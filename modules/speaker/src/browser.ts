@@ -165,12 +165,19 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
       const rows = attrs.map(attribution => attributionRow(form, attribution, candidates, scenes.value, context, status));
       list.append(...rows);
       collectDisposers(rows, cleanups);
+      const details = form.el('details');
+      details.append(
+        form.el('summary', '解析の詳細'),
+        form.help(`話者モデル: ${String(data.model)}@${String(data.modelVersion)}`),
+        form.help(`共有トークナイザー: ${String(data.tokenizerModel)}@${String(data.tokenizerModelVersion)}`),
+      );
       results.append(
         form.el('h4', '話者の推定結果', 'heading'),
         form.help(
           `${attrs.filter(row => row.speakerGroupId !== null).length}/${attrs.length} 件を話者ごとにまとめました。推定した話者数は ${String(data.estimatedN)} 人${data.fromManual ? '（手動指定あり）' : ''}です。`,
         ),
         attrs.length === 0 ? form.help('このシーンには台詞がありません。') : list,
+        details,
       );
       const estimated = Number(data.estimatedN);
       if (Number.isSafeInteger(estimated) && estimated > 0) count.value = String(estimated);

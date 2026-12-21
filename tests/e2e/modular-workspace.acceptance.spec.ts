@@ -1746,11 +1746,15 @@ test('a failed workspace record write preserves the previous dock and floating l
   await useLayoutControl(page, '配置を保存');
   const notice = page.locator('.st-workspace-message');
   await expect(notice).toContainText('保存できませんでした');
-  // A bottom-clamped float must not paint over the reason the previous record was kept.
-  await page.setViewportSize({ width: 640, height: 450 });
-  const [frameBox, noticeBox] = await Promise.all([floating.boundingBox(), notice.boundingBox()]);
-  assert.ok(frameBox && noticeBox);
-  expect(frameBox.y + frameBox.height).toBeLessThanOrEqual(noticeBox.y);
+  // The failure remains readable below both a bottom-clamped and a maximized float.
+  await page.setViewportSize({ width: 640, height: 290 });
+  for (const maximized of [false, true]) {
+    if (maximized) await floating.getByRole('button', { name: '作品と構成を最大化' }).press('Space');
+    const [frameBox, noticeBox] = await Promise.all([floating.boundingBox(), notice.boundingBox()]);
+    assert.ok(frameBox && noticeBox);
+    expect(frameBox.y + frameBox.height).toBeLessThanOrEqual(noticeBox.y);
+  }
+  await floating.getByRole('button', { name: '作品と構成を元のサイズに戻す' }).press('Space');
   await page.evaluate(() => {
     const prototype = Storage.prototype as Storage & { __workspaceOriginalSetItem?: typeof Storage.prototype.setItem };
     if (prototype.__workspaceOriginalSetItem) prototype.setItem = prototype.__workspaceOriginalSetItem;

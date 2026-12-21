@@ -580,7 +580,7 @@ const floatFrameRule = (maximized: boolean): StyleRule => ({
   display: 'flex',
   flexDirection: 'column',
   minWidth: '180px',
-  minHeight: '150px',
+  minHeight: maximized ? '0' : '150px',
   ...(maximized
     ? { inset: maximizedInsets, width: 'auto', height: 'auto', maxWidth: 'none', maxHeight: 'none', resize: 'none' }
     : {

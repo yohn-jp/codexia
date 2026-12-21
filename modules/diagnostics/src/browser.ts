@@ -227,6 +227,16 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
   root.append(form.stack(form.field('確認する本文', text), form.actions(run, propose), status, results));
 }
 
+const CONSISTENCY_KINDS: Record<string, string> = {
+  DUPLICATE_ID: '設定項目の識別子が重複しています',
+  MISSING_ID: '設定項目に識別子がありません',
+  MISSING_MANUSCRIPT: '参照する本文が見つかりません',
+  MISSING_LINK_SOURCE: '参照元が見つかりません',
+  MISSING_LINK_TARGET: '参照先が見つかりません',
+  THREAD_NO_PLANT: '伏線に仕込みの場面がありません',
+  THREAD_NO_PAYOFF: '伏線に回収の場面がありません',
+};
+
 const CONTINUITY_REASONS: Record<ContinuityWarning['reason'], string> = {
   'non-adjacent-location': '場所の隣接関係が登録されていません',
   'item-owner-mismatch': '持ち物の所有者が一致しません',
@@ -237,6 +247,39 @@ const CONTINUITY_REASONS: Record<ContinuityWarning['reason'], string> = {
   'travel-severe': '移動の日程が厳しくなっています',
   'travel-tight': '移動の日程に余裕がありません',
 };
+
+function projectDocumentTitle(context: BrowserModuleContext, id?: string): string | null | undefined {
+  return id ? context.readDocumentTitle?.(`documents/${id}.md`) : undefined;
+}
+
+function consistencyRow(form: PanelForm, context: BrowserModuleContext, issue: ValidationIssue): HTMLElement {
+  const item = form.el('li', undefined, 'item');
+  const severity = issue.severity === 'error' ? '要修正' : '注意';
+  const title = issue.filePath ? context.readDocumentTitle?.(issue.filePath) : projectDocumentTitle(context, issue.entityId);
+  const source = title === undefined ? issue.filePath : title;
+  item.append(form.el('strong', `${severity} · ${CONSISTENCY_KINDS[issue.code] ?? '設定の指摘'}`), form.el('span', issue.message));
+  if (source) item.append(form.el('span', `出典: ${source}`));
+  return item;
+}
+
+function continuityRow(form: PanelForm, context: BrowserModuleContext, warning: ContinuityWarning): HTMLElement {
+  const item = form.el('li', undefined, 'item');
+  item.append(form.el('strong', CONTINUITY_REASONS[warning.reason]));
+  const previous = projectDocumentTitle(context, warning.previousSceneId);
+  const current = projectDocumentTitle(context, warning.sceneId);
+  if (previous) item.append(form.el('span', `前の場面: ${previous}`));
+  if (current) item.append(form.el('span', `指摘先の場面: ${current}`));
+  if (warning.detail && warning.requiredTravelDays !== undefined) item.append(form.el('span', warning.detail));
+  else {
+    const evidence =
+      warning.detail ??
+      `場面: ${warning.previousSceneId} → ${warning.sceneId}、人物 ${warning.characterEntityId}: ${warning.fromLocationId} → ${warning.toLocationId}`;
+    const details = form.el('details');
+    details.append(form.el('summary', '診断の根拠'), form.el('span', evidence));
+    item.append(details);
+  }
+  return item;
+}
 
 function mountProjectCheck(
   action: 'diagnostics.checkConsistency' | 'diagnostics.checkContinuity',
@@ -257,18 +300,8 @@ function mountProjectCheck(
       const data = await invoke(context, action, {});
       const rows =
         action === 'diagnostics.checkConsistency'
-          ? (data.issues as ValidationIssue[]).map(issue => form.el('li', issue.message, 'item'))
-          : (data.warnings as ContinuityWarning[]).map(warning => {
-              const item = form.el('li', undefined, 'item');
-              item.append(
-                form.el('strong', CONTINUITY_REASONS[warning.reason]),
-                form.el('span', `場面: ${warning.previousSceneId} → ${warning.sceneId}`),
-              );
-              if (warning.detail) item.append(form.el('span', warning.detail));
-              else if (warning.fromLocationId && warning.toLocationId)
-                item.append(form.el('span', `人物 ${warning.characterEntityId}: ${warning.fromLocationId} → ${warning.toLocationId}`));
-              return item;
-            });
+          ? (data.issues as ValidationIssue[]).map(issue => consistencyRow(form, context, issue))
+          : (data.warnings as ContinuityWarning[]).map(warning => continuityRow(form, context, warning));
       for (const row of rows) results.append(row);
       status.textContent = rows.length === 0 ? '指摘はありませんでした。' : `${rows.length} 件の指摘があります。`;
     } catch (error) {

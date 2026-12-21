@@ -1,6 +1,8 @@
 import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import type { ContradictionCandidate, ContradictionEvidence } from './contradictions.js';
 
+type CandidateEvidence = ContradictionEvidence & { sourceTitle?: string };
 type Data = Record<string, unknown>;
 const CONTRADICTION_KINDS: Record<string, string> = {
   embedding_midband: '意味が近い文',
@@ -145,9 +147,10 @@ function mountSearch(
     status.textContent = '検索しています…';
     const stopProgress = startProgress(context, taskId, status, cleanup);
     try {
+      const searchMode = expressionOnly ? 'expression' : mode.value;
       const data = await invoke(context, expressionOnly ? 'semantic.expressions.search' : 'semantic.search', {
         query: query.value,
-        mode: expressionOnly ? 'expression' : mode.value,
+        mode: searchMode,
         limit: 20,
         ...(!expressionOnly ? { rerank: rerank.checked } : {}),
         taskId,
@@ -169,13 +172,20 @@ function mountSearch(
         item.append(form.el('small', `関連度 ${hit.score.toFixed(3)}`, 'help'));
         results.append(item);
       }
-      const warnings = [data.warning, data.rerankWarning].filter(
-        (warning): warning is string => typeof warning === 'string' && warning.length > 0,
-      );
-      status.textContent =
-        hits.length === 0 && warnings.length === 0
-          ? '該当する箇所は見つかりませんでした。'
-          : `${hits.length} 件${data.indexAvailable === false ? ' · 意味インデックスがありません' : ''}${warnings.map(warning => ` · ${warning}`).join('')}`;
+      const vectorUnavailable = data.warning === 'semantic_index_missing_or_model_unavailable';
+      const summary = hits.length ? `${hits.length} 件` : '該当する箇所は見つかりませんでした。';
+      const messages = [summary];
+      if (vectorUnavailable) {
+        if (searchMode === 'expression') messages[0] = '意味で検索できなかったため、表現を探せませんでした。';
+        else messages.push('意味で検索できなかったため、語句の一致だけで検索しました。');
+        messages.push(
+          '「意味インデックスとプライバシー」で索引の状態を確認してください。索引がなければ再構築し、ある場合は時間をおいて再試行してください。',
+        );
+      } else if (data.warning) {
+        messages.push('検索処理の一部を完了できませんでした。もう一度検索してください。');
+      }
+      if (data.rerankWarning) messages.push('並べ替え用モデルを利用できなかったため、通常の順序で表示しています。');
+      status.textContent = messages.join(' ');
     } catch (error) {
       status.textContent = `${message(error)} もう一度検索してください。`;
     } finally {
@@ -232,18 +242,20 @@ function mountContradictions(root: HTMLElement, context: BrowserModuleContext, f
     const stopProgress = startProgress(context, taskId, status, cleanup);
     try {
       const data = await invoke(context, 'semantic.contradictions.rebuild', { taskId });
-      const candidates = data.candidates as Array<{
-        id: string;
-        kind: string;
-        score: number;
-        suspicion: string;
-        evidenceA: { quote: string };
-        evidenceB: { quote: string };
-      }>;
+      const candidates = data.candidates as Array<ContradictionCandidate & { evidenceA: CandidateEvidence; evidenceB: CandidateEvidence }>;
+      const sourceLabel = (evidence: CandidateEvidence) =>
+        `${evidence.sourceTitle ?? '場面名なし'}${evidence.sentenceIndex == null ? '' : ` · ${evidence.sentenceIndex + 1}文目`}`;
       for (const candidate of candidates) {
         const item = form.el('li', undefined, 'item');
         item.append(form.el('strong', CONTRADICTION_KINDS[candidate.kind] ?? '矛盾の疑い'), form.el('p', candidate.suspicion));
-        item.append(form.el('blockquote', candidate.evidenceA.quote, 'help'), form.el('blockquote', candidate.evidenceB.quote, 'help'));
+        const evidence = [candidate.evidenceA, candidate.evidenceB];
+        for (const source of evidence) item.append(form.help(sourceLabel(source)), form.el('blockquote', source.quote, 'help'));
+        const references = form.el('details');
+        references.append(
+          form.el('summary', '出典の参照情報'),
+          ...evidence.map(source => form.help(`${sourceLabel(source)}: ${source.sceneId}`)),
+        );
+        item.append(references);
         const dismiss = form.button('棄却案を作成');
         const onDismiss = async () => {
           dismiss.disabled = true;
@@ -259,10 +271,10 @@ function mountContradictions(root: HTMLElement, context: BrowserModuleContext, f
         item.append(form.actions(dismiss));
         results.append(item);
       }
-      status.textContent =
-        candidates.length === 0
-          ? '矛盾の候補は見つかりませんでした。'
-          : `${candidates.length} 件 · ${data.indexAvailable ? '意味の近さも使った候補です' : '意味インデックスがないため、規則だけで探した候補です'}`;
+      const summary = candidates.length ? `${candidates.length} 件` : '矛盾の候補は見つかりませんでした。';
+      status.textContent = data.indexAvailable
+        ? `${summary} 意味の近さも確認しました。`
+        : `${summary} 意味インデックスがないため、規則だけで確認しました。`;
     } catch (error) {
       status.textContent = `${message(error)} 更新を押して再試行してください。`;
     } finally {

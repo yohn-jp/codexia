@@ -12,6 +12,7 @@ const snapshot = { projectId, projectVersion: 1 };
 const calls = [];
 let activeTask;
 let rejectRebuild;
+let contradictionDismissed = false;
 
 const server = await createServer({
   configFile: false,
@@ -46,6 +47,7 @@ try {
           model: 'fixture-embedding',
           modelVersion: 'fixture-v1',
           ...(input.rerank ? { rerankWarning: 'semantic_reranker_unavailable' } : {}),
+          ...(input.query === '駅の案内' ? { warning: 'semantic_index_missing_or_model_unavailable' } : {}),
           results: [
             { sceneId: 'sc-station', sentenceIndex: 0, name: 'Station', type: 'scene', snippet: '夜遅く駅に着いた。', score: 0.04 },
           ],
@@ -59,9 +61,13 @@ try {
           query: input.query,
           mode: 'expression',
           modelVersion: 'fixture-v1',
-          results: [
-            { sceneId: 'sc-station', sentenceIndex: 0, name: 'Station', type: 'scene', snippet: '夜遅く駅に着いた。', score: 0.91 },
-          ],
+          ...(input.query === '検索できない表現'
+            ? { results: [], warning: 'semantic_index_missing_or_model_unavailable' }
+            : {
+                results: [
+                  { sceneId: 'sc-station', sentenceIndex: 0, name: 'Station', type: 'scene', snippet: '夜遅く駅に着いた。', score: 0.91 },
+                ],
+              }),
         },
       };
     if (actionId === 'semantic.contradictions.rebuild')
@@ -70,25 +76,29 @@ try {
         snapshot,
         data: {
           indexAvailable: false,
-          count: 1,
-          candidates: [
-            {
-              id: 'rule:item-owner-mismatch:sc-1:sc-2:char-1:item-1',
-              kind: 'rule_ownership',
-              score: 1,
-              suspicion: 'Synthetic item ownership conflict',
-              evidenceA: { sceneId: 'sc-1', quote: 'Scene one owns item.' },
-              evidenceB: { sceneId: 'sc-2', quote: 'Scene two uses item.' },
-            },
-          ],
+          count: contradictionDismissed ? 0 : 1,
+          candidates: contradictionDismissed
+            ? []
+            : [
+                {
+                  id: 'rule:item-owner-mismatch:sc-1:sc-2:char-1:item-1',
+                  kind: 'rule_ownership',
+                  score: 1,
+                  suspicion: 'Synthetic item ownership conflict',
+                  evidenceA: { sceneId: 'sc-1', sourceTitle: '駅前', quote: 'Scene one owns item.' },
+                  evidenceB: { sceneId: 'sc-2', sourceTitle: '倉庫', sentenceIndex: 2, quote: 'Scene two uses item.' },
+                },
+              ],
         },
       };
-    if (actionId === 'semantic.contradictions.dismiss')
+    if (actionId === 'semantic.contradictions.dismiss') {
+      contradictionDismissed = true;
       return {
         ok: true,
         snapshot,
         data: { candidateId: input.candidateId, dismissed: true, proposal: { id: 'proposal-dismissal-1' } },
       };
+    }
     if (actionId === 'semantic.index.status')
       return {
         ok: true,
@@ -162,7 +172,12 @@ try {
   assert.equal(searchCall?.input.rerank, true);
   assert.match(searchCall?.input.taskId ?? '', /^[0-9a-f-]{36}$/);
   assert.match(await page.locator('output').textContent(), /1 件/);
-  assert.match(await page.locator('output').textContent(), /semantic_reranker_unavailable/);
+  assert.match(await page.locator('output').textContent(), /通常の順序で表示/);
+  assert.doesNotMatch(await page.locator('output').textContent(), /semantic_reranker_unavailable/);
+  await page.getByLabel('検索語').fill('駅の案内');
+  await page.getByRole('button', { name: '検索' }).click();
+  await page.getByText(/語句の一致だけで検索しました/).waitFor();
+  assert.doesNotMatch(await page.locator('output').textContent(), /semantic_index_missing_or_model_unavailable/);
   await page.evaluate(() => window.semanticUnmount());
 
   await page.evaluate(() => window.semanticMount('semantic.expressions'));
@@ -172,14 +187,23 @@ try {
   const expressionCall = calls.findLast(call => call.actionId === 'semantic.expressions.search');
   assert.equal(expressionCall?.input.query, '雨の描写');
   assert.equal(expressionCall?.input.mode, 'expression');
+  await page.getByLabel('検索語').fill('検索できない表現');
+  await page.getByRole('button', { name: '検索' }).click();
+  await page.getByText(/表現を探せませんでした/).waitFor();
+  assert.doesNotMatch(await page.locator('output').textContent(), /該当する箇所は見つかりませんでした|semantic_index_missing/);
   await page.evaluate(() => window.semanticUnmount());
 
   await page.evaluate(() => window.semanticMount('semantic.contradictions'));
   await page.getByText('Synthetic item ownership conflict', { exact: true }).waitFor();
+  await page.getByText('駅前', { exact: true }).waitFor();
+  await page.getByText('倉庫 · 3文目', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('blockquote').allTextContents(), ['Scene one owns item.', 'Scene two uses item.']);
   await page.getByRole('button', { name: '棄却案を作成' }).click();
   await page.getByText('棄却案をレビューに送りました。', { exact: true }).waitFor();
   const dismissalCall = calls.findLast(call => call.actionId === 'semantic.contradictions.dismiss');
   assert.equal(dismissalCall?.input.candidateId, 'rule:item-owner-mismatch:sc-1:sc-2:char-1:item-1');
+  await page.getByRole('button', { name: '候補を更新' }).click();
+  await page.getByText(/矛盾の候補は見つかりませんでした。.*規則だけで確認/).waitFor();
   await page.evaluate(() => window.semanticUnmount());
 
   await page.evaluate(() => window.semanticMount('semantic.index'));

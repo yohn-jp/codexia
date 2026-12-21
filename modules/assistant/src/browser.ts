@@ -1,4 +1,10 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, protectedResourceMetadataUrl } from '@codexia/contracts';
+import {
+  type BrowserEditorDocument,
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  protectedResourceMetadataUrl,
+  snapshotKey,
+} from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
@@ -71,7 +77,7 @@ async function runAction(
     outcome.textContent = '完了しました。';
     onSuccess?.(data);
   } catch (error) {
-    if (!context.signal.aborted)
+    if (!context.signal.aborted && (!stillCurrent || stillCurrent()))
       outcome.textContent = `${error instanceof Error ? error.message : '処理できませんでした。'} 条件を確認して、もう一度お試しください。`;
   } finally {
     if (!context.signal.aborted) trigger.disabled = false;
@@ -386,7 +392,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   );
   let diagnosing = false;
   let availableModels: string[] = [];
-  let directController: AbortController | null = null;
+  let directRequest: { controller: AbortController; streaming: boolean } | null = null;
   let bridgeInferenceActive = false;
   const bridge = new StationInferenceBridge({
     projectId: context.projectId,
@@ -411,10 +417,9 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   });
   cleanup.push(() => bridge.dispose());
 
-  let directGeneration = 0;
   const updateInferenceControls = () => {
     const hasModel = availableModels.includes(model.value);
-    const requestActive = directController !== null || bridgeInferenceActive;
+    const requestActive = directRequest !== null || bridgeInferenceActive;
     const settingsLocked = diagnosing || requestActive;
     port.disabled = settingsLocked;
     apiKey.disabled = settingsLocked;
@@ -422,8 +427,8 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
     diagnose.setAttribute('aria-busy', String(diagnosing));
     model.disabled = settingsLocked || availableModels.length === 0;
     generate.disabled = !hasModel || settingsLocked || !promptInputReady();
-    cancel.disabled = directController === null;
-    externalAllowed.disabled = !hasModel || diagnosing || directController !== null || (bridgeInferenceActive && !externalAllowed.checked);
+    cancel.disabled = directRequest === null;
+    externalAllowed.disabled = !hasModel || diagnosing || directRequest !== null || (bridgeInferenceActive && !externalAllowed.checked);
   };
   const installModels = (models: LocalModel[]) => {
     const previous = model.value;
@@ -536,64 +541,108 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   const promptInputReady = () =>
     Boolean(currentSceneId(context) && question.value.trim() && (scope.value !== 'character' || characterChoice.value));
   updateInferenceControls();
-  const request = () => ({
-    sceneId: currentSceneId(context),
+  const request = (sceneId: string) => ({
+    sceneId,
     scope: scope.value,
     ...(scope.value === 'character' ? { characterId: characterChoice.value } : {}),
   });
-  const promptInput = () => ({ ...request(), purpose: purpose.value, question: question.value.trim(), maxTokens: 4096 });
-  bind(
-    view,
-    () =>
-      void runAction(
-        form,
-        context,
-        'assistant.context.preview',
-        {
-          ...request(),
-          budget: 12000,
-        },
-        view,
-        outcome,
-        result,
-      ),
-    cleanup,
-  );
-  const invalidateDirectRequest = () => {
-    directGeneration++;
-    if (directController) {
-      directController.abort(new DOMException('Prompt inputs changed.', 'AbortError'));
-      directController = null;
+  const promptInput = (sceneId: string) => ({
+    ...request(sceneId),
+    purpose: purpose.value,
+    question: question.value.trim(),
+    maxTokens: 4096,
+  });
+  const editorKey = (editor: BrowserEditorDocument | null | undefined) =>
+    editor ? JSON.stringify([editor.sceneId, editor.documentRevision, editor.sceneRevision, snapshotKey(editor.snapshot)]) : null;
+  let editorIdentity = editorKey(context.readCurrentEditor?.());
+  let promptGeneration = 0;
+  const abortDirectRequest = (reason: string) => {
+    if (!directRequest) return;
+    directRequest.controller.abort(new DOMException(reason, 'AbortError'));
+    // Release the UI immediately while a detached preview is pending, but wait for the local stream to stop.
+    if (!directRequest.streaming) directRequest = null;
+  };
+  const invalidatePromptWork = (message = '') => {
+    promptGeneration++;
+    abortDirectRequest('Prompt source changed.');
+    for (const [output, content] of [
+      [outcome, result],
+      [promptStatus, promptResult],
+      [inferenceStatus, inferenceResult],
+    ] as const) {
+      output.textContent = output.textContent ? message : '';
+      content.replaceChildren();
     }
-    inferenceResult.textContent = '';
-    inferenceStatus.textContent = '';
     updateInferenceControls();
   };
+  const readTarget = () => {
+    const editor = context.readCurrentEditor?.();
+    const key = editorKey(editor);
+    if (key !== editorIdentity) {
+      editorIdentity = key;
+      invalidatePromptWork('場面または保存済みの版が変わりました。必要ならもう一度実行してください。');
+    }
+    return editor;
+  };
+  const guardTarget = () => {
+    const generation = promptGeneration;
+    return () => {
+      if (context.signal.aborted || generation !== promptGeneration) return false;
+      readTarget();
+      return generation === promptGeneration;
+    };
+  };
+  const unsubscribeEditor = context.subscribeCurrentEditor?.(readTarget);
+  if (unsubscribeEditor) cleanup.push(unsubscribeEditor);
+  const preview =
+    (
+      action: 'assistant.context.preview' | 'assistant.context.prompt.preview',
+      trigger: HTMLButtonElement,
+      output: HTMLOutputElement,
+      content: HTMLElement,
+    ) =>
+    () => {
+      const editor = readTarget();
+      if (!editor) {
+        output.textContent = OPEN_SCENE_FIRST;
+        return;
+      }
+      const input = action === 'assistant.context.preview' ? { ...request(editor.sceneId), budget: 12000 } : promptInput(editor.sceneId);
+      void runAction(form, context, action, input, trigger, output, content, undefined, guardTarget());
+    };
+  bind(view, preview('assistant.context.preview', view, outcome, result), cleanup);
+  bind(prompt, preview('assistant.context.prompt.preview', prompt, promptStatus, promptResult), cleanup);
+  const handlePromptInput = () => invalidatePromptWork();
   for (const node of [question, characterChoice, scope, purpose]) {
-    node.addEventListener('input', invalidateDirectRequest);
-    node.addEventListener('change', invalidateDirectRequest);
+    node.addEventListener('input', handlePromptInput);
+    node.addEventListener('change', handlePromptInput);
     cleanup.push(
-      () => node.removeEventListener('input', invalidateDirectRequest),
-      () => node.removeEventListener('change', invalidateDirectRequest),
+      () => node.removeEventListener('input', handlePromptInput),
+      () => node.removeEventListener('change', handlePromptInput),
     );
   }
   const handleGenerate = async () => {
-    if (directController || !availableModels.includes(model.value) || !promptInputReady()) return;
-    const generation = ++directGeneration;
+    const editor = readTarget();
+    if (!editor || directRequest || !availableModels.includes(model.value) || !promptInputReady()) return;
+    const stillCurrent = guardTarget();
+    const input = promptInput(editor.sceneId);
     const controller = new AbortController();
-    directController = controller;
+    const attempt = { controller, streaming: false };
+    directRequest = attempt;
     const selection = { model: model.value, apiKey: apiKey.value };
     inferenceStatus.textContent = '共有プロンプトを作成しています…';
     inferenceResult.textContent = '';
     updateInferenceControls();
+    const canPublish = () => !controller.signal.aborted && directRequest === attempt && stillCurrent();
     try {
-      const response = await context.invoke('assistant.context.prompt.preview', promptInput());
-      if (context.signal.aborted || controller.signal.aborted || generation !== directGeneration) return;
+      const response = await context.invoke('assistant.context.prompt.preview', input);
+      if (!canPublish()) return;
       if (!response.ok) throw new Error(response.error.message);
       const data = response.data !== null && typeof response.data === 'object' ? (response.data as RecordValue) : {};
       if (typeof data.system !== 'string' || typeof data.prompt !== 'string') {
         throw new Error('共有コンテキストからsystem/promptを取得できませんでした。');
       }
+      attempt.streaming = true;
       inferenceStatus.textContent = 'ローカルモデルで生成しています…';
       const text = await client.infer(
         data.system,
@@ -601,48 +650,38 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
         selection,
         controller.signal,
         characters => {
-          if (!context.signal.aborted && generation === directGeneration) {
-            inferenceStatus.textContent = `${characters}文字を受信しました…`;
-          }
+          if (canPublish()) inferenceStatus.textContent = `${characters}文字を受信しました…`;
         },
         currentText => {
-          if (!context.signal.aborted && generation === directGeneration) inferenceResult.textContent = currentText;
+          if (canPublish()) inferenceResult.textContent = currentText;
         },
       );
-      if (!context.signal.aborted && !controller.signal.aborted && generation === directGeneration) {
+      if (canPublish()) {
         inferenceResult.textContent = text;
         inferenceStatus.textContent = '生成が完了しました。';
       }
     } catch (error) {
-      if (!context.signal.aborted && generation === directGeneration) {
-        inferenceStatus.textContent = controller.signal.aborted
-          ? '生成をキャンセルしました。'
-          : error instanceof Error
-            ? error.message
-            : 'ローカル推論を実行できませんでした。';
+      if (canPublish()) {
+        inferenceStatus.textContent = error instanceof Error ? error.message : 'ローカル推論を実行できませんでした。';
       }
     } finally {
-      if (directController === controller) directController = null;
+      if (directRequest === attempt) directRequest = null;
       if (!context.signal.aborted) updateInferenceControls();
     }
   };
   bind(generate, () => void handleGenerate(), cleanup);
   const cancelInference = () => {
-    if (!directController) return;
-    directController.abort(new DOMException('Cancelled by the user.', 'AbortError'));
+    if (!directRequest) return;
+    abortDirectRequest('Cancelled by the user.');
+    updateInferenceControls();
     inferenceStatus.textContent = '生成をキャンセルしました。';
   };
   cancel.addEventListener('click', cancelInference);
   cleanup.push(() => cancel.removeEventListener('click', cancelInference));
   cleanup.push(() => {
-    directController?.abort(new DOMException('Assistant panel closed.', 'AbortError'));
+    abortDirectRequest('Assistant panel closed.');
     apiKey.value = '';
   });
-  bind(
-    prompt,
-    () => void runAction(form, context, 'assistant.context.prompt.preview', promptInput(), prompt, promptStatus, promptResult),
-    cleanup,
-  );
   const scopeField = field('範囲', scope);
   const charactersStatus = status();
   const characterFields = form.stack(field('登場人物（登場人物の視点のみ）', characterChoice), charactersStatus);

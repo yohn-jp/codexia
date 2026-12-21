@@ -55,6 +55,7 @@ export function MountedContribution({
   const [error, setError] = useState('');
   const mountSnapshotId = !keepAcrossSnapshots && snapshot ? snapshotKey(snapshot) : null;
   const snapshotRef = useRef(snapshot);
+  const editorListeners = useRef(new Set<() => void>());
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
@@ -79,6 +80,9 @@ export function MountedContribution({
       refresh,
     };
   }, [readCurrentEditor, readDocumentTitle, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh]);
+  useLayoutEffect(() => {
+    for (const listener of editorListeners.current) listener();
+  }, [readCurrentEditor]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +115,11 @@ export function MountedContribution({
           signal: controller.signal,
           formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
+          subscribeCurrentEditor: listener => {
+            const listeners = editorListeners.current;
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+          },
           readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
           navigateDocument: navigateDocument
             ? async path => {

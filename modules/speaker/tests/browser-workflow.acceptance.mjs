@@ -209,6 +209,11 @@ try {
   await scene.selectOption('sc-1');
   await page.getByRole('button', { name: '話者を推定' }).click();
   await page.getByText('1 件の台詞を推定しました。', { exact: true }).waitFor();
+  const attributionDetails = page.getByText('解析の詳細', { exact: true });
+  assert.equal(await page.getByText(/話者モデル: codexia-speaker-cpu@1\.0\.0/).isVisible(), false);
+  await attributionDetails.click();
+  await page.getByText('話者モデル: codexia-speaker-cpu@1.0.0', { exact: true }).waitFor();
+  await page.getByText('共有トークナイザー: lindera-wasm-nodejs-ipadic@2.0.0', { exact: true }).waitFor();
   await page.getByRole('button', { name: '口調・文体を診断' }).click();
   await page.getByText('想定外の一人称', { exact: false }).waitFor();
   const speaker = page.locator('main select').nth(1);

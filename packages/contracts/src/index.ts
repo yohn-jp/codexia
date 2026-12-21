@@ -825,6 +825,8 @@ export interface BrowserModuleContext {
   formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */
   readCurrentEditor?(): BrowserEditorDocument | null;
+  /** Re-read the active editor when the host commits an updated editor view, without remounting the panel. */
+  subscribeCurrentEditor?(listener: () => void): () => void;
   invoke(actionId: string, input: unknown): Promise<ActionResult>;
   /** The shell journals the complete proposal before acknowledging it to the module UI. */
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string): Promise<ChangeProposal>;

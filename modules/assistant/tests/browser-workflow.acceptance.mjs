@@ -68,6 +68,8 @@ try {
     if (request.url().includes('/api/') || request.url().includes('provider')) outbound.push(request.url());
   });
   const chats = [];
+  const slowChat = Promise.withResolvers();
+  const slowChatStarted = new EventEmitter();
   await page.route('http://127.0.0.1:1234/v1/**', async route => {
     const req = route.request();
     const headers = {
@@ -77,7 +79,18 @@ try {
     };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (req.url().endsWith('/models')) return route.fulfill({ headers, json: { data: [{ id: 'first' }, { id: 'second' }] } });
-    chats.push(req.postDataJSON());
+    const body = req.postDataJSON();
+    if (body.messages[1].content === '前の場面の入力') {
+      slowChatStarted.emit('request');
+      await slowChat.promise;
+      await route.fulfill({
+        headers,
+        contentType: 'text/event-stream',
+        body: 'data: {"choices":[{"delta":{"content":"前の場面の遅い回答"}}]}\n\ndata: [DONE]\n\n',
+      });
+      return;
+    }
+    chats.push(body);
     await route.fulfill({
       headers,
       contentType: 'text/event-stream',
@@ -109,23 +122,39 @@ try {
       unexpected.push(actionId);
       throw new Error(`unexpected assistant action: ${actionId}`);
     }
-    const data = actionData[actionId];
+    const data =
+      actionId === 'assistant.context.prompt.preview' && input.question === '切り替える前の質問'
+        ? { system: '根拠に基づきます。', prompt: '前の場面の入力' }
+        : actionData[actionId];
     return { ok: true, snapshot, data, ...(data.proposal ? { proposals: [data.proposal] } : {}) };
   });
   await page.evaluate(async base => {
     const { browserModule } = await import(`${base}/src/browser.ts`);
-    window.currentSceneId = 'sc-1';
+    let sceneId = 'sc-1';
+    let revision = 'revision-1';
+    const snapshot = { projectId: 'assistant-browser-fixture', projectVersion: 1 };
+    const editorChanges = new Set();
+    window.switchScene = (id, nextRevision = 'revision-1') => {
+      sceneId = id;
+      revision = nextRevision;
+      for (const listener of editorChanges) listener();
+    };
     const context = {
       projectId: 'assistant-browser-fixture',
-      snapshot: { projectId: 'assistant-browser-fixture', projectVersion: 1 },
+      snapshot,
       signal: new AbortController().signal,
-      readCurrentEditor: () => ({ sceneId: window.currentSceneId, documentRevision: 'revision-1' }),
+      readCurrentEditor: () => ({ sceneId, documentRevision: revision, sceneRevision: revision, snapshot }),
+      subscribeCurrentEditor: listener => {
+        editorChanges.add(listener);
+        return () => editorChanges.delete(listener);
+      },
       invoke: (id, input) => window.assistantInvoke(id, input),
       propose: async () => {
         throw new Error('UI may not approve mutations');
       },
       refresh: async () => {},
     };
+    window.editorSubscriptionCount = () => editorChanges.size;
     window.mountAssistant = async id => {
       window.unmountAssistant?.();
       window.unmountAssistant = await browserModule.mount(id, document.querySelector('#assistant-root'), context);
@@ -151,7 +180,7 @@ try {
   });
 
   await page.evaluate(() => {
-    window.currentSceneId = 'sc-2'; // The saved project version is unchanged by navigation.
+    window.switchScene('sc-2'); // Navigation does not change the saved project version.
   });
   await page.getByRole('button', { name: 'この候補をレビューへ送る' }).first().click();
   assert.equal(calls.filter(call => call.actionId === 'assistant.rewrite.propose').length, 1, 'must not send scene 1 from scene 2');
@@ -225,6 +254,29 @@ try {
   assert.equal(chats.length, 2);
   assert.equal(chats[0].model, 'second');
   assert.deepEqual(chats[1], chats[0]);
+
+  const question = page.getByRole('textbox', { name: '質問', exact: true });
+  await question.fill('切り替える前の質問');
+  await generate.click();
+  await Promise.race([slowChatStarted.promise, once(new EventEmitter(), 'never', { signal: AbortSignal.timeout(10_000) })]);
+  await page.evaluate(() => window.switchScene('sc-3'));
+  slowChat.resolve();
+  await page.waitForFunction(
+    () => ![...document.querySelectorAll('button')].find(button => button.textContent === 'ローカル生成').disabled,
+  );
+  assert.equal(await page.getByText('前の場面の遅い回答', { exact: true }).count(), 0, 'late answer must not be shown in the next scene');
+  assert.equal(await page.getByText('前の場面の入力').count(), 0, 'a finished preview from the previous scene must also be cleared');
+  assert.equal(connections, 1, 'changing scenes must not reconnect the project bridge');
+  assert.equal(await page.getByLabel('接続中だけ推論を許可する').isChecked(), true);
+  assert.equal(await question.inputValue(), '切り替える前の質問', 'changing scenes must retain settings and the question');
+  await question.fill('新しい場面について');
+  await generate.click();
+  await page.getByText('ローカル回答', { exact: true }).waitFor();
+  assert.equal(calls.findLast(call => call.actionId === 'assistant.context.prompt.preview').input.sceneId, 'sc-3');
+  await page.evaluate(() => window.switchScene('sc-3', 'revision-2'));
+  assert.equal(await page.getByText('ローカル回答', { exact: true }).count(), 0, 'saving a new revision must clear old results');
+  assert.equal(connections, 1);
+  assert.equal(await page.getByLabel('接続中だけ推論を許可する').isChecked(), true);
   await page.getByLabel('接続中だけ推論を許可する').uncheck();
   const port = page.getByLabel('ポート番号（127.0.0.1に固定）');
   const apiKey = page.getByLabel('任意のAPIキー（この画面を閉じると破棄）');
@@ -235,6 +287,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(pageErrors, []);
   await page.evaluate(() => window.unmountAssistant());
+  assert.equal(await page.evaluate(() => window.editorSubscriptionCount()), 0);
   await page.close();
   console.log('PASS: independent Assistant previews and shared opt-in local inference');
 } finally {
