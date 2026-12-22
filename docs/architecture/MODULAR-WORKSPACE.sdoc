@@ -214,6 +214,8 @@ STATEMENT: >>>
 **Terminology capability:** canonical term registry、alias、target参照、表示中のtextに対する文書範囲を返すresolverを提供する。任意のSearch moduleとそのindexを共有する。
 **既存のNLP／Semantic module:** tokenization、抽出、embedding、semantic rankingを任意に提供する。宣言されたcapabilityを通じて検索を強化したり、別の検索modeを提供したりできる。lexical searchのためにmodelを暗黙にloadしない。
 
+Semantic検索の派生索引は、projectと埋め込みmodel版ごとに、直近にcommitしたsnapshotと、残りのうちproject versionが最も大きいsnapshotの2件だけを保持し、参照されないvectorはcommit時に回収する。保持していないversionを別のversionの索引で代用しない。再順位付けの既定値は`CODEXIA_RERANK=1`で有効にでき、保存済みのproject設定と要求ごとの指定が優先する。
+
 Core snapshot検索、indexを使うlexical検索、Semantic検索は、それぞれ異なるownerとconsumerを持つ。変更時は外部から観測できる契約を維持し、重複indexを作らない。
 <<<
 
