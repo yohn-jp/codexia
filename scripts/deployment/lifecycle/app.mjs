@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
+import { constants, createReadStream, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -451,7 +451,12 @@ export function selectLifecycleTransition(head, prior) {
   return { from: 'prior', to: 'head', kind: 'published-upgrade' };
 }
 
-// A published baseline must serve the origin socket and support the host's PostgreSQL catalog.
+// The disposable host's auth schema is installed by the head image, so a baseline must certify the same catalog.
+function authSchemaFingerprints(source) {
+  return String(source.match(/sha256:[a-f0-9]{64}/gu));
+}
+
+// A published baseline must serve the origin socket, support the host's PostgreSQL catalog and accept its auth schema.
 function supportsCurrentDeployment({ sourceSha }) {
   try {
     execFileSync('git', ['-C', root, 'cat-file', '-e', `${sourceSha}:packages/api/src/server/publication.ts`], { stdio: 'ignore' });
@@ -460,7 +465,12 @@ function supportsCurrentDeployment({ sourceSha }) {
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     parsePostgresImage(quadlet);
-    return true;
+    const authSchema = 'packages/api/src/auth-schema.ts';
+    const published = execFileSync('git', ['-C', root, 'show', `${sourceSha}:${authSchema}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return authSchemaFingerprints(published) === authSchemaFingerprints(readFileSync(path.join(root, authSchema), 'utf8'));
   } catch {
     return false;
   }
@@ -474,7 +484,7 @@ async function certifiedCompatibleCandidate(head) {
     head.identity,
     supportsCurrentDeployment,
   );
-  check(prior, 'No compatible published baseline for the current API, persistence format, publication socket and PostgreSQL host');
+  check(prior, 'No compatible published baseline for the current API, persistence format, publication socket, auth schema and PostgreSQL host');
   const { release, metadata } = prior;
   let scratch;
   try {
