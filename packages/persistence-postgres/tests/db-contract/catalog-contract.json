@@ -5594,16 +5594,6 @@
     {
       "schema": "public",
       "relation": "document",
-      "name": "document_project_id_id_head_revision_id_key",
-      "kind": "u",
-      "deferrable": false,
-      "initially_deferred": false,
-      "validated": true,
-      "definition": "UNIQUE (project_id, id, head_revision_id)"
-    },
-    {
-      "schema": "public",
-      "relation": "document",
       "name": "document_project_id_not_null",
       "kind": "n",
       "deferrable": false,
@@ -7519,17 +7509,6 @@
       "valid": true,
       "ready": true,
       "definition": "CREATE UNIQUE INDEX document_pkey ON public.document USING btree (project_id, id)"
-    },
-    {
-      "schema": "public",
-      "relation": "document",
-      "name": "document_project_id_id_head_revision_id_key",
-      "unique": true,
-      "primary": false,
-      "exclusion": false,
-      "valid": true,
-      "ready": true,
-      "definition": "CREATE UNIQUE INDEX document_project_id_id_head_revision_id_key ON public.document USING btree (project_id, id, head_revision_id)"
     },
     {
       "schema": "public",

@@ -29,6 +29,15 @@ setup_oci_postgres() {
   return 1
 }
 
+# The API never runs DDL; initialize the disposable database with the packaged schema entrypoint.
+initialize_oci_schema() {
+  local engine=$1 image=$2 network=$3 database=$4
+  CODEXIA_DATABASE_URL="postgres://codexia:$database_password@$database:5432/codexia_verify" \
+    "$engine" run --rm --network "$network" --read-only --tmpfs /tmp:rw,nosuid,nodev,noexec,size=64m \
+    --cap-drop ALL --security-opt no-new-privileges --env CODEXIA_DATABASE_URL --entrypoint=node "$image" \
+    --input-type=module -e 'import { initializeFreshPostgresSchema } from "@codexia/persistence-postgres"; await initializeFreshPostgresSchema(process.env.CODEXIA_DATABASE_URL);'
+}
+
 wait_oci_api_ready() {
   local engine=$1 container=$2 port=$3 attempts=$4 interval=$5 attempt
   for ((attempt=0; attempt<attempts; attempt++)); do

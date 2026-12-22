@@ -1089,65 +1089,6 @@ test('adopting the database head is dropped when text is typed while it is read'
   m.coordinator.actor.stop();
 });
 
-test('an old Draft import replaces a settled text once; extra input, a protection failure and a changed document refuse it', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
-  const imported = await m.coordinator.importLegacyDraft('base from old draft', docA);
-  assert.deepEqual(imported, { kind: 'imported', dirty: true });
-  assert.equal(m.coordinator.readSession()?.markdown, 'base from old draft');
-  assert.equal(w.journal.draft(docA)?.markdown, 'base from old draft');
-  assert.equal(m.coordinator.readProjection().exclusive, null);
-  assert.equal((await m.coordinator.importLegacyDraft('again', docA)).kind, 'changed-after-preview', 'the preview is consumed');
-  await w.flush();
-
-  const x = world();
-  const n = x.mount();
-  await n.open(docA);
-  assert.deepEqual(await n.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
-  n.type('base typed after preview');
-  assert.equal((await n.coordinator.importLegacyDraft('old', docA)).kind, 'changed-after-preview');
-  assert.equal(n.coordinator.readSession()?.markdown, 'base typed after preview');
-
-  const y = world();
-  const k = y.mount();
-  await k.open(docA);
-  assert.deepEqual(await k.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
-  y.journal.failWrites = new Error('quota');
-  const failed = await k.coordinator.importLegacyDraft('old text', docA);
-  assert.equal(failed.kind, 'protection-failed');
-  assert.equal(k.coordinator.readSession()?.markdown, 'base', 'the previous text is put back');
-  m.coordinator.actor.stop();
-  n.coordinator.actor.stop();
-  k.coordinator.actor.stop();
-});
-
-test('an old Draft import cannot be prepared over unsent text or an unsynchronised editor', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  m.type('base unsent');
-  await w.flush();
-  const unsettled = await m.coordinator.prepareLegacyImport(docA.projectId);
-  assert.deepEqual(unsettled, { ok: false, reason: 'unsettled' });
-  assert.equal((await m.coordinator.prepareLegacyImport('other-project')).ok, false);
-  m.coordinator.actor.stop();
-});
-
-test('an old Draft import refused during a composition says why, so the view can show it', async () => {
-  const w = world();
-  const m = w.mount();
-  await m.open(docA);
-  m.view.composing = true;
-  assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), {
-    ok: false,
-    reason: 'not-protected',
-    blocked: 'ime-composing',
-  });
-  m.coordinator.actor.stop();
-});
-
 test('requests that still fail while the session is blocked do not start another reconfirmation', async () => {
   const { m, stop, call, counts } = authLossWorld();
   await m.open(docA);
@@ -1366,20 +1307,3 @@ test('a revalidation answer is dropped when the selection intent, the signal or 
   assert.deepEqual(await m.coordinator.revalidateOpenDocument(new AbortController().signal), { kind: 'dropped' }, 'nothing is open');
   m.coordinator.actor.stop();
 });
-
-for (const phase of ['before import', 'during editor settlement']) {
-  test(`a resumed session refuses an old Draft prepared before session loss (${phase})`, async () => {
-    const w = world();
-    const m = w.mount();
-    await m.open(docA);
-    assert.deepEqual(await m.coordinator.prepareLegacyImport(docA.projectId), { ok: true });
-    const start = () => m.coordinator.importLegacyDraft('old text', docA);
-    const pending = phase === 'before import' ? undefined : start();
-    m.coordinator.setSessionBlocked(true);
-    m.coordinator.setSessionBlocked(false);
-    assert.equal((await (pending ?? start())).kind, 'changed-after-preview');
-    assert.equal(m.coordinator.readSession()?.markdown, 'base');
-    assert.equal(m.coordinator.readProjection().exclusive, null);
-    m.coordinator.actor.stop();
-  });
-}

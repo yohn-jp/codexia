@@ -52,7 +52,7 @@ const SETTINGS_PATH = `${STATE_ROOT}/settings.json`;
 const DISMISSALS_PATH = `${STATE_ROOT}/contradiction-dismissals.jsonl`;
 const MAX_QUERY_LENGTH = 8192;
 const MAX_CANDIDATES = 2000;
-const DEFAULT_RERANKER_ENABLED = process.env.ARCADIA_RERANK === '1';
+const DEFAULT_RERANKER_ENABLED = process.env.CODEXIA_RERANK === '1';
 
 type ObjectValue = Record<string, unknown>;
 interface SemanticSettings {

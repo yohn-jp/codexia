@@ -3,7 +3,7 @@ import type { TextChange } from '../editor/evidence';
 import type { PersistenceDraftEntry } from '../storage/journal';
 import type { AuthoringDocumentRead, AuthoringSaveActor, TypedEditorProjectionMode } from './authoring-coordinator-contracts';
 import { composeDraftChanges, type PendingSave, recoveredTextChanges } from './draft-changes';
-import type { PersistenceSaveIdentity, PersistenceSaveProjection, SessionProtection } from './persistence-save-machine';
+import type { PersistenceSaveIdentity, PersistenceSaveProjection } from './persistence-save-machine';
 import type { ActiveDocument } from './persistence-save-state';
 import { withRemoteHead } from './persistence-save-state';
 
@@ -204,27 +204,6 @@ export function createSessionCommands<TEvidence>(dependencies: {
     return projection.dirty || projection.conflictRevisionId !== undefined;
   }
 
-  function replaceText(markdown: string, state: { dirty: boolean; protection: SessionProtection }): number | null {
-    const current = readSession();
-    if (!current || !canWriteDocument()) return null;
-    const generation = current.generation + 1;
-    writeSession({ ...current, markdown, textChanges: undefined, generation });
-    machine.send({
-      type: 'SESSION.REPLACED',
-      identity: { projectId: current.document.projectId, documentId: current.document.id },
-      generation,
-      dirty: state.dirty,
-      protection: state.protection,
-    });
-    return generation;
-  }
-
-  function revertText(markdown: string, replacedGeneration: number): boolean {
-    const current = readSession();
-    if (!current || current.generation !== replacedGeneration) return false;
-    return replaceText(markdown, { dirty: false, protection: 'pending' }) !== null;
-  }
-
   function applyRevision(next: {
     document: PersistenceDocument;
     revision: DocumentRevision;
@@ -277,12 +256,12 @@ export function createSessionCommands<TEvidence>(dependencies: {
     return true;
   }
 
-  function requestExclusive(kind: 'restore' | 'legacy-import', identity: PersistenceSaveIdentity): boolean {
+  function requestExclusive(kind: 'restore', identity: PersistenceSaveIdentity): boolean {
     machine.send({ type: 'EXCLUSIVE.REQUESTED', kind, identity });
     return readProjection().exclusive === kind;
   }
 
-  function releaseExclusive(kind: 'restore' | 'legacy-import'): void {
+  function releaseExclusive(kind: 'restore'): void {
     machine.send({ type: 'EXCLUSIVE.RELEASED', kind });
   }
 
@@ -295,8 +274,6 @@ export function createSessionCommands<TEvidence>(dependencies: {
     attachEvidence,
     replaceEvidence,
     hasUnsettledText,
-    replaceText,
-    revertText,
     applyRevision,
     adoptRecoveredDraft,
     requestExclusive,

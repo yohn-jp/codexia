@@ -1221,8 +1221,14 @@ describe('Codexia HTTP boundary', () => {
       await writeFile(resolve(staticDir, ui, 'main.js'), `${ui} bundle`);
       await writeFile(resolve(staticDir, ui, 'assets', 'chunk.js'), `${ui} chunk`);
     }
+    await writeFile(resolve(staticDir, 'favicon.svg'), '<svg>brand</svg>');
     const apiServer = await startApi(staticDir);
     t.after(apiServer.close);
+
+    const brandMark = await fetch(`${apiServer.base}/favicon.svg`);
+    assert.equal(brandMark.status, 200);
+    assert.equal(brandMark.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(await brandMark.text(), '<svg>brand</svg>');
 
     for (const ui of ['desktop']) {
       for (const route of [

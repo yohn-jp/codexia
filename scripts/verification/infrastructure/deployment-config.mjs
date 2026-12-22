@@ -80,7 +80,6 @@ assert.doesNotMatch(apiQuadlet, /CODEXIA_AUTH_TOKEN|codexia-auth-token/u);
 assert.doesNotMatch(apiQuadlet, /GITHUB_TOKEN|github-token/u, 'PostgreSQL authoring does not mount Git credentials');
 assert.match(apiQuadlet, /CODEXIA_DATABASE_PASSWORD_FILE=\/run\/secrets\/app-password/u);
 assert.match(apiSource, /CODEXIA_DATABASE_URL is required for Codexia authoring/u, 'PostgreSQL startup is always required');
-assert.match(apiQuadlet, /^Environment=CODEXIA_DATABASE_MIGRATE_ON_START=0$/mu);
 assert.match(apiQuadlet, /^Environment=CODEXIA_PROFILE=CODEXIA_BACKEND_PROFILE$/mu);
 assert.match(apiQuadlet, /Requires=codexia-db\.service/u);
 assert.match(apiQuadlet, /Network=codexia-data\.network/u);

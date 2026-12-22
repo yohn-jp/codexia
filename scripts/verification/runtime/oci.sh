@@ -54,6 +54,7 @@ umask 077
 codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 40 0.5
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
+initialize_oci_schema "$engine" "$image" "$verification_network" "$database_container"
 
 "$engine" run --detach \
   --name "$container" \
@@ -67,7 +68,6 @@ setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_cont
   --env CODEXIA_DATABASE_USER=codexia \
   --env CODEXIA_DATABASE_NAME=codexia_verify \
   --env "CODEXIA_DATABASE_HOST=$database_container" \
-  --env CODEXIA_DATABASE_MIGRATE_ON_START=1 \
   "$image" >/dev/null
 
 wait_oci_api_ready "$engine" "$container" "$port" 40 0.5

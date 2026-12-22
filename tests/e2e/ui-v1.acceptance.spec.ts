@@ -36,36 +36,6 @@ preparedAuthorTest.use({ hasTouch: true, preparedAuthorEntries: true });
 async function expectMarkdown(page: Page, text: string) {
   await expect.poll(() => markdown(page)).toBe(text);
 }
-const legacyKey = 'scriptorium:draft:legacy-project:legacy-scene';
-async function seedLegacy(page: Page, text = '旧記録の日本語原稿😀') {
-  await page.evaluate(
-    ({ key, text }) =>
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          version: 1,
-          projectId: 'legacy-project',
-          sceneId: 'legacy-scene',
-          text,
-          revision: 'old-revision',
-          savedAt: Date.now(),
-        }),
-      ),
-    { key: legacyKey, text },
-  );
-}
-async function previewLegacy(page: Page) {
-  const section = page.locator('details.pg-legacy-import');
-  if (!(await section.evaluate(element => (element as HTMLDetailsElement).open))) {
-    await section.locator('summary').click();
-  }
-  await page.getByRole('button', { name: '旧Draftを確認', exact: true }).click();
-  await page.getByRole('button', { name: 'legacy-project / legacy-scene', exact: true }).click();
-  await expect(page.getByRole('region', { name: '旧Draftのプレビュー' })).toBeVisible();
-}
-async function sourceExists(page: Page) {
-  return page.evaluate(key => localStorage.getItem(key) !== null, legacyKey);
-}
 async function persistedMarkdown(author: AuthorSession, projectId: string, documentId: string): Promise<string> {
   const response = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents/${documentId}`);
   if (!response.ok()) return '';
@@ -108,53 +78,6 @@ async function denyWrites(page: Page, enabled: boolean) {
   }, enabled);
 }
 
-preparedAuthorTest(
-  'legacy draft import preserves active input when its journal debounce is pending',
-  { tag: '@author-desktop' },
-  async ({ page, authorizeAuthor }) => {
-    const { scene } = await createOAuthWritingFixture(authorizeAuthor, page);
-    await seedLegacy(page);
-    await previewLegacy(page);
-    await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
-      route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
-    );
-    const text = '現在入力中の原稿を旧記録で消さない。';
-    await replaceManuscript(page, text);
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    await expectMarkdown(page, text);
-    expect(await sourceExists(page)).toBe(true);
-    await expect
-      .poll(async () => (await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === text))
-      .toBe(true);
-  },
-);
-
-preparedAuthorTest(
-  'legacy draft import can be canceled, reloads its source, and removes it only after journal durability',
-  { tag: '@author-desktop' },
-  async ({ page, authorizeAuthor }) => {
-    const { scene } = await createOAuthWritingFixture(authorizeAuthor, page);
-    await seedLegacy(page);
-    await previewLegacy(page);
-    await page.getByRole('button', { name: '取り込みをキャンセル' }).click();
-    expect(await sourceExists(page)).toBe(true);
-    await seedLegacy(page, '再読込した元原稿。');
-    await page.getByRole('button', { name: 'legacy-project / legacy-scene', exact: true }).click();
-    await expect(page.getByRole('region', { name: '旧Draftのプレビュー' })).toContainText('再読込した元原稿。');
-    await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
-      route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
-    );
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    await expect(editor(page)).toHaveText('再読込した元原稿。');
-    await expect
-      .poll(async () =>
-        (await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === '再読込した元原稿。'),
-      )
-      .toBe(true);
-    expect(await sourceExists(page)).toBe(false);
-  },
-);
-
 // Keep the original fill-based acceptance intact while comparing it with a
 // user-facing selection + typing path. This isolates the automation boundary
 // without weakening the canonical persisted-body assertion.
@@ -176,92 +99,6 @@ preparedAuthorTest(
       .toBe(text);
   },
 );
-
-preparedAuthorTest(
-  'legacy draft import retains the confirmed PostgreSQL revision and creates a new generation',
-  { tag: '@author-desktop' },
-  async ({ page, authorizeAuthor }) => {
-    const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page);
-    const text = '先に確定した本文。';
-    // Use the user-facing replacement path rather than a diagnostic contenteditable fill.
-    await replaceManuscript(page, text);
-    // "Saved" may still describe the previous revision until the async PATCH
-    // completes. Pin only a revision whose canonical PostgreSQL body is this text.
-    const url = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
-    await expect
-      .poll(async () => {
-        const response = await author.fetch(url);
-        return response.ok() ? ((await response.json()) as { revision: { markdown: string } }).revision.markdown : '';
-      })
-      .toBe(text);
-    const before = await author.fetch(url);
-    const original = await before.json();
-    await seedLegacy(page);
-    await previewLegacy(page);
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    await expect(editor(page)).toHaveText('旧記録の日本語原稿😀');
-    await expectServerSaved(page);
-    const pinned = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}?revision=${original.revision.id}`);
-    expect((await pinned.json()).revision.markdown).toBe(text);
-    expect(await sourceExists(page)).toBe(false);
-  },
-);
-
-preparedAuthorTest(
-  'legacy draft import preserves input after its strict journal write fails',
-  { tag: '@author-desktop' },
-  async ({ page, authorizeAuthor }) => {
-    await createOAuthWritingFixture(authorizeAuthor, page);
-    const original = await markdown(page);
-    await seedLegacy(page);
-    await previewLegacy(page);
-    await denyWrites(page, true);
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    // Import is asynchronous. Keep the synthetic IndexedDB failure enabled until
-    // the application confirms the failed durable write; otherwise the pending
-    // write succeeds after denyWrites(false), silently removing the source.
-    await expect(page.locator('details.pg-legacy-import').getByRole('status')).toContainText('ブラウザーの保存領域がいっぱいです');
-    await expectMarkdown(page, original);
-    expect(await sourceExists(page)).toBe(true);
-    await denyWrites(page, false);
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    await expect(editor(page)).toHaveText('旧記録の日本語原稿😀');
-  },
-);
-
-preparedAuthorTest(
-  'legacy draft import reports a rejected composition flush and keeps its source',
-  { tag: '@author-desktop' },
-  async ({ page, authorizeAuthor }) => {
-    await createOAuthWritingFixture(authorizeAuthor, page);
-    await seedLegacy(page);
-    await previewLegacy(page);
-    const text = await markdown(page);
-    await editor(page).dispatchEvent('compositionstart', { data: 'にほんご' });
-    await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-    await expectMarkdown(page, text);
-    expect(await sourceExists(page)).toBe(true);
-    await expect(page.getByRole('alert').first()).toContainText(/変換|入力/u);
-    await editor(page).dispatchEvent('compositionend', { data: '日本語' });
-  },
-);
-
-test('[TEST-UI-004-001] legacy draft composition cannot write old scene text into a newly selected scene', {
-  tag: '@author-desktop',
-}, async ({ page, authorizeAuthor }) => {
-  const { second } = await createOAuthWritingFixture(authorizeAuthor, page);
-  await seedLegacy(page);
-  await previewLegacy(page);
-  await editor(page).dispatchEvent('compositionstart', { data: 'にほんご' });
-  await page.getByRole('button', { name: 'この文書へ取り込む' }).click();
-  await editor(page).dispatchEvent('compositionend', { data: '日本語' });
-  await page
-    .locator('.pg-document-list')
-    .getByRole('treeitem', { name: new RegExp(second.title) })
-    .click();
-  await expect(editor(page)).toContainText('最初の本文。');
-  expect(await sourceExists(page)).toBe(true);
-});
 
 test('[TEST-UI-001-001] the launcher opens Desktop for new and legacy choices and rejects retired Mobile routes', async ({
   page,

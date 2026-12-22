@@ -22,6 +22,8 @@ const INDEX_FORMAT = 3;
 const EMBEDDING_BATCH_SIZE = 32;
 const RERANK_BATCH_SIZE = 8;
 const MAX_PASSAGE_LENGTH = 1_000_000;
+// The committed snapshot and one other, so that a request still reading the previous version keeps its index.
+const RETAINED_SNAPSHOTS = 2;
 
 interface CachedPassage {
   entityId: string;
@@ -80,6 +82,7 @@ type FeaturePipeline = (
 type ScorePipeline = (input: unknown) => Promise<{ logits: { data: ArrayLike<number> } }>;
 
 const builds = new Map<string, IndexBuild>();
+// Cached stores are shared with every reader and must be replaced, never mutated.
 const storeCache = new Map<string, IndexStore>();
 let extractorPromise: Promise<FeaturePipeline> | null = null;
 let tokenizerPromise: Promise<(text: string[], options: unknown) => unknown> | null = null;
@@ -241,7 +244,7 @@ async function loadStore(cacheFile: string, projectId: string): Promise<IndexSto
   if (cached) {
     try {
       await access(cacheFile);
-      return structuredClone(cached);
+      return cached;
     } catch {
       storeCache.delete(cacheFile);
     }
@@ -251,7 +254,7 @@ async function loadStore(cacheFile: string, projectId: string): Promise<IndexSto
     if (!validIndexStore(parsed, projectId)) return emptyStore();
     const store = parsed;
     storeCache.set(cacheFile, store);
-    return structuredClone(store);
+    return store;
   } catch {
     return emptyStore();
   }
@@ -263,7 +266,7 @@ async function saveStore(cacheFile: string, store: IndexStore): Promise<void> {
   const staging = `${cacheFile}.${randomUUID()}.tmp`;
   await writeFile(staging, `${JSON.stringify(store)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   await rename(staging, cacheFile);
-  storeCache.set(cacheFile, structuredClone(store));
+  storeCache.set(cacheFile, store);
 }
 
 function validatePassage(value: unknown): SemanticPassage {
@@ -472,17 +475,24 @@ async function commitIndex(
   try {
     const previous = build.store.snapshots[build.snapshotKey]?.passages ?? [];
     const removed = previous.filter(passage => !build.liveLocations.has(stableKey(passage.entityId, passage.sentenceIndex))).length;
-    for (const [key, entry] of build.vectors) build.store.passages[key] = entry;
-    build.store.snapshots[build.snapshotKey] = {
+    const others = Object.entries(build.store.snapshots)
+      .filter(([key]) => key !== build.snapshotKey)
+      .sort(([, a], [, b]) => b.snapshot.projectVersion - a.snapshot.projectVersion)
+      .slice(0, RETAINED_SNAPSHOTS - 1);
+    const committed: SnapshotMembership = {
       snapshot: build.snapshot,
       passages: [...build.snapshotPassages.values()],
       updatedAt: new Date().toISOString(),
     };
-    const retained = new Set(
-      Object.values(build.store.snapshots).flatMap(snapshot => snapshot.passages.map(({ reference }) => reference.key)),
-    );
-    for (const key of Object.keys(build.store.passages)) if (!retained.has(key)) delete build.store.passages[key];
-    await saveStore(build.cacheFile, build.store);
+    const snapshots = Object.fromEntries([...others, [build.snapshotKey, committed]]);
+    const passages: IndexStore['passages'] = {};
+    for (const { passages: members } of Object.values(snapshots)) {
+      for (const { reference } of members) {
+        const entry = build.vectors.get(reference.key) ?? build.store.passages[reference.key];
+        if (entry) passages[reference.key] = entry;
+      }
+    }
+    await saveStore(build.cacheFile, { ...build.store, snapshots, passages });
     return { scanned: build.scanned, embedded: build.embedded, reused: build.reused, removed };
   } finally {
     builds.delete(input.indexId);

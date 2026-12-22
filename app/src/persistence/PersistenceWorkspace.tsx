@@ -64,7 +64,7 @@ import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog'
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import type { WorkspaceEvidence } from './saved-evidence';
-import { navigationBlockMessage, saveErrorMessage } from './saveMessages';
+import { navigationBlockMessage } from './saveMessages';
 import { useWorkspaceJournal } from './use-workspace-journal';
 import { useWorkspaceSelection } from './use-workspace-selection';
 import {
@@ -348,7 +348,6 @@ export function PersistenceWorkspace({
     coordinator.closeDocument();
   }, [coordinator]);
   const restoring = saveProjection.exclusive === 'restore';
-  const legacyImportBusy = saveProjection.exclusive === 'legacy-import';
   // What the coordinator can observe of the editor and protect before a transition. It is bound while mounted.
   useEffect(() => {
     coordinator.bindView({
@@ -537,54 +536,6 @@ export function PersistenceWorkspace({
     },
   );
   const loading = outline.loading || creation.busy || loadingDocument;
-
-  const beforeLegacyImport = useCallback(async (): Promise<void> => {
-    const prepared = await coordinator.prepareLegacyImport(projectId);
-    if (prepared.ok) return;
-    switch (prepared.reason) {
-      case 'journal-unavailable':
-        throw new Error(journalError || '回復Journalが利用できません。');
-      case 'not-protected': {
-        const message = prepared.blocked ? navigationBlockMessage(prepared.blocked) : '';
-        if (message) setPageError(message);
-        throw new Error('現在の原稿を回復Journalへ保護できませんでした。');
-      }
-      case 'no-document':
-        throw new Error('先に移行先のPostgreSQL文書を開いてください。');
-      case 'unsettled':
-        throw new Error('現在の原稿に未保存または競合中の変更があります。PostgreSQLへ保存してから旧Draftを取り込んでください。');
-      case 'editor-not-synced':
-        throw new Error('現在の入力が画面状態へ反映されていません。原稿を保護してから再試行してください。');
-    }
-  }, [coordinator, journalError, projectId]);
-
-  const importLegacyDraft = useCallback(
-    async (markdown: string): Promise<void> => {
-      const result = await coordinator.importLegacyDraft(markdown, { projectId, documentId });
-      switch (result.kind) {
-        case 'same':
-          return;
-        case 'imported':
-          setNotice(
-            result.dirty
-              ? '旧DraftをIndexedDB回復Journalへ取り込みました。PostgreSQLへ保存します。'
-              : '旧DraftとPostgreSQLの原稿は同じ内容でした。',
-          );
-          return;
-        case 'changed-after-preview':
-          throw new Error('プレビュー後に移行先の文書またはRevisionが変わりました。元Draftは保持しています。');
-        case 'edited-during-import':
-          throw new Error('取り込み中に原稿が変更されました。元Draftは保持しています。');
-        case 'protection-failed':
-          throw new Error(
-            result.error === 'other-tab'
-              ? '別タブに新しい回復Draftがあります。元Draftは保持しています。'
-              : `${result.error ? saveErrorMessage(result.error) : '旧Draftを回復Journalへ保護できませんでした。'}元Draftは保持しています。`,
-          );
-      }
-    },
-    [coordinator, documentId, projectId],
-  );
 
   const editStructure = useDocumentStructure(
     coordinator,
@@ -860,7 +811,6 @@ export function PersistenceWorkspace({
           outlineFocusId={outlineFocusId}
           resume={resume}
           active={active}
-          hasJournal={journal !== null}
           canCreateDocument={canCreateDocument}
           creation={creation}
           structureForm={{
@@ -877,8 +827,6 @@ export function PersistenceWorkspace({
           selectDocument={selectDocument}
           revealHeading={revealHeading}
           editStructure={editStructure}
-          beforeLegacyImport={beforeLegacyImport}
-          importLegacyDraft={importLegacyDraft}
         />
       )}
     </LibraryPanel>
@@ -888,13 +836,7 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
-    !hasWriter ||
-    Boolean(journalError) ||
-    journal === null ||
-    legacyImportBusy ||
-    restoring ||
-    sessionBlocked ||
-    saveProjection.protection === 'other-tab';
+    !hasWriter || Boolean(journalError) || journal === null || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
       {active && !hasWriter && !sessionBlocked && (

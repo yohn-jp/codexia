@@ -279,11 +279,9 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     authorScope,
     readSession: () => session,
     readJournal: () => journal,
-    readView: () => view,
     readProjection,
     isBlocked,
     isSelectionCurrent: navigation.isSelectionCurrent,
-    canWriteDocument,
     createId,
     capture,
     closeDocument,
@@ -360,8 +358,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
     observeConflict: sessionCommands.observeConflict,
     attachEvidence: sessionCommands.attachEvidence,
     replaceEvidence: sessionCommands.replaceEvidence,
-    replaceText: sessionCommands.replaceText,
-    revertText: sessionCommands.revertText,
     applyRevision: sessionCommands.applyRevision,
     adoptRecoveredDraft: sessionCommands.adoptRecoveredDraft,
 
@@ -376,7 +372,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
 
     protectTransition: protection.protectTransition,
     confirmTransition: protection.confirmTransition,
-    protectionOutcome: protection.protectionOutcome,
     beginSelection: navigation.beginSelection,
     openDocument: (command: OpenDocumentCommand, options: { isProjectCurrent(): boolean }) => navigation.openDocument(command, options),
     revalidateOpenDocument: navigation.revalidateOpenDocument,
@@ -401,8 +396,6 @@ export function createAuthoringCoordinator<TEvidence, TJournal extends Authoring
           })
         : Promise.resolve({ kind: 'refused' as const });
     },
-    prepareLegacyImport: protectedOperations.prepareLegacyImport,
-    importLegacyDraft: protectedOperations.importLegacyDraft,
 
     setSessionBlocked,
     dispose,

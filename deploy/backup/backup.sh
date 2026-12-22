@@ -278,7 +278,6 @@ verify_drill_candidate_api(){
     'CODEXIA_DATABASE_USER=codexia' \
     'CODEXIA_DATABASE_NAME=codexia' \
     'CODEXIA_DATABASE_HOST=127.0.0.1' \
-    'CODEXIA_DATABASE_MIGRATE_ON_START=0' \
     'CODEXIA_TRUST_PROXY=1' \
     'CODEXIA_PROFILE=full' \
     'HOST=0.0.0.0' \

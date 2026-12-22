@@ -10,7 +10,6 @@ import { type Persistence, PersistenceError, type ProjectId } from '@codexia/per
 import {
   createHostDatabasePool,
   createPostgresPersistence,
-  initializeFreshPostgresSchema,
   type PostgresPersistence,
   verifyPostgresSchema,
 } from '@codexia/persistence-postgres';
@@ -67,7 +66,6 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/oauth2/introspect'],
   ['POST', '/api/auth/oauth2/consent'],
   ['POST', '/api/auth/oauth2/continue'],
-  ['POST', '/api/auth/oauth2/register'],
   ['GET', '/api/auth/get-session'],
   ['GET', '/api/auth/list-sessions'],
   ['POST', '/api/auth/revoke-session'],
@@ -812,11 +810,6 @@ async function postgresPersistenceOptions() {
   if (!connectionString) {
     throw new Error('CODEXIA_DATABASE_URL is required for Codexia authoring');
   }
-  const migrateOnStart = readCodexiaEnvironment('DATABASE_MIGRATE_ON_START');
-  if (migrateOnStart !== undefined && migrateOnStart !== '0' && migrateOnStart !== '1') {
-    throw new Error('CODEXIA_DATABASE_MIGRATE_ON_START must be 1 or 0');
-  }
-  if (migrateOnStart === '1') await initializeFreshPostgresSchema(connectionString);
   // A healthy connection alone cannot prove that this image supports the deployed schema.
   await verifyPostgresSchema(connectionString);
   startupMark('db_schema_verified');

@@ -44,14 +44,14 @@ STATEMENT: >>>
 [[SECTION]]
 MID: 8772502139efd18a44a3c151132bb882
 UID: DOC-VERIFICATION-CI-CD-desktop-toolchain--independent-migration-gates
-TITLE: Desktopの開発ツール一式と独立した移行ゲート
+TITLE: Desktopの開発ツール一式と独立した受入
 
 [TEXT]
 MID: 79143939223c1b7c24affc6529b60214
 STATEMENT: >>>
-WEB-01 ([#790](https://github.com/yohn-jp/codexia/issues/790)) では、CSS移行とは独立して、Vite 8と組み合わせたTypeScript 7標準の型検査を受け入れる。workspaceとtestの型検査、宣言ファイルの出力、Node組み込み型、Core/FullのbuildとOCI、OAuthのソース境界、Desktopのbrowser E2E、既存の必須検証とsecurity checkを要求する。TypeScript 5へのfallback、診断の抑制、taskのskipを証拠に使わない。
+WEB-01では、CSSの受入とは独立して、Vite 8と組み合わせたTypeScript 7標準の型検査を受け入れる。workspaceとtestの型検査、宣言ファイルの出力、Node組み込み型、Core/FullのbuildとOCI、OAuthのソース境界、Desktopのbrowser E2E、既存の必須検証とsecurity checkを要求する。TypeScript 5へのfallback、診断の抑制、taskのskipを証拠に使わない。
 
-WEB-02 ([#791](https://github.com/yohn-jp/codexia/issues/791)) ではvanilla-extractをDesktop buildに統合した。その検証ではLight/Dark/Paper各themeの同等性、CSS/JSの出力と性能比較、CodeMirrorの操作、Desktopのbrowser E2Eを確認する。WEB-01のcompiler受入とiOS SwiftUIのnative受入は、それぞれ独立している。
+WEB-02では、Desktop buildのvanilla-extractについて、Light/Dark/Paper各themeの同等性、CSS/JSの出力と性能比較、CodeMirrorの操作、Desktopのbrowser E2Eを確認する。WEB-01のcompiler受入とiOS SwiftUIのnative受入は、それぞれ独立している。
 
 workspaceのbuildと `pnpm typecheck`、`pnpm typecheck:tests`、`pnpm typecheck:safety`、`pnpm typecheck:deployment` は、rootのTypeScript 7標準 `tsc` を使う。test-source runnerは既存の各検証範囲をprojectとして渡し、対応する `test-types-*` taskでcompiler診断を報告する。共通tsconfigは導入済みのNode型を明示的に使い、project検査と宣言出力でNode組み込み型を一貫して解決する。
 
