@@ -316,7 +316,6 @@ export interface NativeChangeSetReference {
   projectId: string;
 }
 export {
-  convertPublishingEpisodesYaml,
   PUBLISHING_EPISODES_KEY,
   type PublishingEpisode,
   type PublishingEpisodeDocument,
@@ -324,7 +323,6 @@ export {
   parsePublishingEpisodeUpdate,
 } from './publishing-episodes.js';
 export {
-  convertPublishingShareGrantJsonl,
   PUBLISHING_SHARE_GRANTS_KEY,
   type PublishingShareGrant,
   parsePublishingShareGrantIndex,

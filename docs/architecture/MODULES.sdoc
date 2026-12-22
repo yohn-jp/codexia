@@ -60,6 +60,8 @@ STATEMENT: >>>
 manifestはidentity／version、契約の互換性、dependency／capability、browser／server／workerのentry、state schema、資源メタデータを宣言する。メタデータの解決時にモジュールのコードをimportしない。未導入モジュールの有効化には互換imageが必要であり、ランタイムはpackageをインストールしない。
 
 共通capability providerが互換性のあるmodel／tokenizerの割当を所有する。consumerは同じmodelを個別にロードせず、providerからleaseを取得する。最後のconsumerがleaseを解放した後、該当processを終了させる。worker jobにはsnapshotとjobの識別子、期限、上限付きの入出力を持たせる。workerは結果または提案を返すだけで、独立した原稿の書込権限を持たず、不要な資格情報も引き継がない。
+
+tokenizerの設定は次の環境変数で指定する。`CODEXIA_TOKENIZER_BACKEND` は `approx` で近似計数に固定し、それ以外は自動選択とする。`CODEXIA_TOKENIZER_MODEL` はmodel IDを指定し、未指定なら近似計数を使う。`CODEXIA_TOKENIZER_MODELS_DIR` はmodelの読込み元で、既定は `~/.codexia/models` とする。診断の `CODEXIA_VOICE_MIN_DIALOGUES` は、話者の文体逸脱を判定する台詞数の下限を指定する。
 <<<
 
 [[/SECTION]]

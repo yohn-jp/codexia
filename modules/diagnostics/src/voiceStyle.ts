@@ -61,7 +61,7 @@ export interface DetectStyleDeviationOptions {
 function resolveMinDialogueForDeviation(override?: number): number {
   if (typeof override === 'number' && Number.isFinite(override) && override >= 0) return Math.floor(override);
   const processRef = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  const env = processRef?.env?.ARCADIA_VOICE_MIN_DIALOGUES;
+  const env = processRef?.env?.CODEXIA_VOICE_MIN_DIALOGUES;
   if (env !== undefined && env !== '') {
     const parsed = Number.parseInt(env, 10);
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;

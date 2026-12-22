@@ -176,9 +176,28 @@ function workerError(value: unknown): MachineError | undefined {
   return machineError(error.code, error.message, error.retryable);
 }
 
+// Module settings documented in docs/architecture/MODULES.sdoc. None of them is a credential.
+const WORKER_MODULE_SETTINGS = [
+  'CODEXIA_TOKENIZER_BACKEND',
+  'CODEXIA_TOKENIZER_MODEL',
+  'CODEXIA_TOKENIZER_MODELS_DIR',
+  'CODEXIA_VOICE_MIN_DIALOGUES',
+] as const;
+
 function workerEnvironment(mode: 'job' | 'service' = 'job'): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const key of ['PATH', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TZ', 'LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH'] as const) {
+  for (const key of [
+    'PATH',
+    'TMPDIR',
+    'TMP',
+    'TEMP',
+    'LANG',
+    'LC_ALL',
+    'TZ',
+    'LD_LIBRARY_PATH',
+    'DYLD_LIBRARY_PATH',
+    ...WORKER_MODULE_SETTINGS,
+  ] as const) {
     const value = process.env[key];
     if (typeof value === 'string') env[key] = value;
   }

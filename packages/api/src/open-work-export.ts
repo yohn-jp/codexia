@@ -13,7 +13,13 @@ import {
 } from '@codexia/persistence-contracts';
 import { ZipWriter } from '@zip.js/zip.js';
 import schema from './open-work-export-v1.schema.json' with { type: 'json' };
-import { omitPortableModuleRecord, safeSettings, unresolvedSchema, WorkArchiveError } from './work-archive.js';
+import {
+  assertRetiredRecordsReplaced,
+  omitPortableModuleRecord,
+  safeSettings,
+  unresolvedSchema,
+  WorkArchiveError,
+} from './work-archive.js';
 
 export { WorkArchiveError };
 
@@ -189,6 +195,7 @@ export async function generateOpenWorkZip(
           const { value: project } = await iterator.next();
           await iterator.return?.();
           if (!project) throw new WorkArchiveError(404, 'WORK_NOT_FOUND', 'Work was not found');
+          await assertRetiredRecordsReplaced((moduleId, key) => reader.getModuleRecord(projectId, moduleId, key));
 
           const documents = new Map<DocumentId, Document>();
           const manuscriptSegments = new Map<DocumentId, string>();

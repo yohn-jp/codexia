@@ -151,7 +151,6 @@ export const unresolvedSchema = z
   })
   .strict();
 const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: nonEmpty, value: jsonObject }).strict();
-const [legacyEpisodesPath] = PRIVATE_PUBLISHING_PATHS;
 
 export const workArchiveSchema = z
   .object({
@@ -263,19 +262,37 @@ function isRetiredPublishingRecord(moduleId: string, key: string): boolean {
 function isRetiredNlpFeatureSettings(moduleId: string, key: string): boolean {
   return moduleId === 'core.artifacts' && key === NLP_LEGACY_FEATURE_SETTINGS_PATH;
 }
+const retiredSources = [
+  {
+    path: PRIVATE_PUBLISHING_PATHS[0],
+    moduleId: 'publishing',
+    key: PUBLISHING_EPISODES_KEY,
+    code: 'PUBLISHING_MAINTENANCE_REQUIRED',
+    label: 'Publishing episodes',
+  },
+  {
+    path: NLP_LEGACY_FEATURE_SETTINGS_PATH,
+    moduleId: 'nlp',
+    key: NLP_FEATURE_SETTINGS_KEY,
+    code: 'NLP_FEATURE_SETTINGS_MAINTENANCE_REQUIRED',
+    label: 'NLP feature settings',
+  },
+] as const;
+
+/** Retired records are never exported, so one without a current record would be silently lost. */
+export async function assertRetiredRecordsReplaced(
+  find: (moduleId: string, key: string) => Promise<{ value: JsonObject } | undefined>,
+): Promise<void> {
+  for (const { path, moduleId, key, code, label } of retiredSources) {
+    const retired = await find('core.artifacts', path);
+    if (!retired || retired.value.deleted === true) continue;
+    if (!(await find(moduleId, key))) {
+      fail(409, code, `${label} exist only in an unsupported former format; save them again before portable export`);
+    }
+  }
+}
 export function omitPortableModuleRecord(moduleId: string, key: string, value: JsonObject): boolean {
-  if (isRetiredPublishingRecord(moduleId, key)) {
-    if (key === legacyEpisodesPath && value.deleted !== true) {
-      fail(409, 'PUBLISHING_MAINTENANCE_REQUIRED', 'Publishing episodes require maintenance before portable export');
-    }
-    return true;
-  }
-  if (isRetiredNlpFeatureSettings(moduleId, key)) {
-    if (value.deleted !== true) {
-      fail(409, 'NLP_FEATURE_SETTINGS_MAINTENANCE_REQUIRED', 'NLP feature settings require maintenance before portable export');
-    }
-    return true;
-  }
+  if (isRetiredPublishingRecord(moduleId, key) || isRetiredNlpFeatureSettings(moduleId, key)) return true;
   return excludedRecord(moduleId, key, value);
 }
 function safeSettingsValue(value: unknown, omitted: string[], path: string): unknown {
@@ -646,6 +663,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       status: item.status,
     }));
     addSizeFloor(assertions);
+    await assertRetiredRecordsReplaced(async (moduleId, key) => modules.find(item => item.moduleId === moduleId && item.key === key));
     const moduleRecords: WorkArchive['moduleRecords'] = [];
     for (const item of modules) {
       if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
