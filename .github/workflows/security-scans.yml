@@ -36,6 +36,21 @@ jobs:
           CODEXIA_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha || '' }}
           CODEXIA_MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha || '' }}
         run: node scripts/ci/impact/security-admission.mjs
+      # 既知の脆弱性は報告に留め、差分が新たに持ち込むCritical advisoryだけを拒否する。
+      - name: Reject newly introduced critical vulnerabilities
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/dependency-graph/compare/$BASE_SHA...$HEAD_SHA" --paginate |
+            jq -es '
+              def critical(type): [.[][] | select(.change_type == type) | .name as $name |
+                .vulnerabilities[] | select(.severity == "critical") | "\($name) \(.advisory_ghsa_id)"];
+              (critical("added") - critical("removed") | unique) as $new | $new[], ($new | length == 0)
+            '
       - name: Scan repository
         if: steps.scope.outputs.trivy == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
