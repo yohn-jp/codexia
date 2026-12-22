@@ -47,7 +47,7 @@ STATEMENT: >>>
 | 対象 | 正本/変更責務 | 照合方式 |
 | --- | --- | --- |
 | データ不変条件と採否 | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、[LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細契約] | 要求/受入シナリオを明文化 |
-| 正式なアプリDDL | packages/persistence-postgres/schema/*.sql（4アプリschemaとbackup/） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
+| 正式なアプリDDL | packages/persistence-postgres/schema/ 配下の宣言的SQL（backup/ を含む） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
 | release識別 | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
 | 認証DDL | Better Auth公式migration + Codexiaのrevocation追加、独立したcodexia_auth schema | 専用role/schema、catalog fingerprint、公式バージョン間の変更の明示承認 |
 | 作成済みDBの観測 | PostgreSQL pg_catalog | table/column/PK/FK/CHECK/index/trigger/function/grantsを実DBから読取 |
