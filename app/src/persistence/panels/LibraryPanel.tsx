@@ -113,14 +113,7 @@ export function LibraryPanel({
         {Boolean(library.pageReady) && (
           <>
             <p>読み込み済みの作品: {projects.length}</p>
-            <Button
-              type="button"
-              tone="outline"
-              size="control"
-              className={libraryStyle.loadMore}
-              onClick={library.refresh}
-              disabled={library.pageLoading}
-            >
+            <Button type="button" tone="outline" size="control" className={libraryStyle.loadMore} onClick={library.refresh}>
               作品一覧を最新にする
             </Button>
           </>
