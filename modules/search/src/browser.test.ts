@@ -100,6 +100,8 @@ async function mountSearchPanel(options: {
   signal?: AbortSignal;
   readDocumentTitle?(path: string): string | null | undefined;
   navigateDocument?(path: string): Promise<void>;
+  listDocuments?(): Array<{ id: string; label: string }>;
+  resolveDocumentPath?(documentId: string): Promise<string>;
   propose?(): Promise<unknown>;
 }): Promise<{
   root: TestElement;
@@ -121,6 +123,8 @@ async function mountSearchPanel(options: {
     refresh: async () => undefined,
     readDocumentTitle: options.readDocumentTitle,
     navigateDocument: options.navigateDocument,
+    listDocuments: options.listDocuments,
+    resolveDocumentPath: options.resolveDocumentPath,
   };
   const dispose = await browserModule.mount('search.panel', root as never, context as never);
   const mode = findField(root, '検索方法');
@@ -129,7 +133,7 @@ async function mountSearchPanel(options: {
     root,
     run: find(root, node => node.tagName === 'button' && node.textContent === '検索'),
     query: findField(root, '検索語'),
-    scope: findField(root, '範囲（任意）'),
+    scope: findField(root, '範囲'),
     mode,
     status: find(root, node => node.tagName === 'output'),
     results: find(root, node => node.tagName === 'ol'),
@@ -176,6 +180,8 @@ test('repeated submissions keep the latest empty response and report freshness w
     const inputs: Array<{ actionId: string; input: Record<string, unknown> }> = [];
     let proposals = 0;
     const panel = await mountSearchPanel({
+      listDocuments: () => [{ id: 'volume-one', label: '第一巻（巻の本文のみ）' }],
+      resolveDocumentPath: async id => `documents/${id}.md`,
       invoke: (actionId, input) => {
         inputs.push({ actionId, input: input as Record<string, unknown> });
         return inputs.length === 1 ? first.promise : second.promise;
@@ -194,21 +200,22 @@ test('repeated submissions keep the latest empty response and report freshness w
     assert.equal(inputs.length, 1, 'the pending conditions must not be submitted twice');
     panel.query.value = 'query B';
     panel.query.dispatch('input');
-    panel.scope.value = 'manuscript/vol-1';
-    panel.scope.dispatch('input');
+    panel.scope.value = 'volume-one';
+    panel.scope.dispatch('change');
     panel.mode.value = 'exact';
     panel.mode.dispatch('change');
     const semantic = findField(panel.root, '意味の近さも使う');
     semantic.checked = true;
     semantic.dispatch('change');
     panel.run.click();
+    await settle();
     assert.equal(inputs.length, 2, 'a new submission should run while the older response is pending');
     assert.deepEqual(
       inputs.map(({ actionId }) => actionId),
       ['search.query', 'search.query'],
     );
     assert.equal(inputs[1]?.input.query, 'query B');
-    assert.equal(inputs[1]?.input.scope, 'manuscript/vol-1');
+    assert.equal(inputs[1]?.input.scope, 'documents/volume-one.md');
     assert.equal(inputs[1]?.input.mode, 'exact');
     assert.equal(inputs[1]?.input.useNlp, false);
     assert.equal(inputs[1]?.input.includeSemantic, true);
@@ -227,7 +234,8 @@ test('repeated submissions keep the latest empty response and report freshness w
     assert.match(panel.status.textContent, /0 件/u);
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /完全一致/u);
-    assert.match(panel.status.textContent, /manuscript\/vol-1/u);
+    assert.match(panel.status.textContent, /第一巻（巻の本文のみ）/u);
+    assert.doesNotMatch(panel.status.textContent, /documents\//u);
     assert.match(panel.status.textContent, /語句 0 件/u);
     assert.match(panel.status.textContent, /意味検索 1 件/u);
     assert.match(panel.status.textContent, /意味検索では候補が見つかりました/u);
@@ -331,6 +339,67 @@ test('a failed search can retry the same conditions and open a recovered result'
     term.click();
     await settle();
     assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
+    panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('the scope offers the whole work and single documents, and follows the current choice', async () => {
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    let documents: Array<{ id: string; label: string }> = [];
+    const scopes: unknown[] = [];
+    let failResolution = false;
+    const panel = await mountSearchPanel({
+      listDocuments: () => documents,
+      resolveDocumentPath: async id => {
+        if (failResolution) throw new Error('Request failed (503)');
+        return `documents/${id}.md`;
+      },
+      invoke: async (_actionId, input) => {
+        scopes.push((input as Record<string, unknown>).scope);
+        return actionResult({ results: [], indexedDocuments: 2 });
+      },
+    });
+    const search = async () => {
+      panel.run.click();
+      await settle();
+      await settle();
+    };
+    const choose = (id: string) => {
+      panel.scope.value = id;
+      panel.scope.dispatch('change');
+    };
+    const labels = () => panel.scope.children.map(option => option.textContent);
+    assert.deepEqual(labels(), ['作品全体']);
+    documents = [
+      { id: 'first', label: '港 同名の1件目' },
+      { id: 'second', label: '港 同名の2件目' },
+    ];
+    panel.scope.dispatch('focus');
+    assert.deepEqual(labels(), ['作品全体', '港 同名の1件目', '港 同名の2件目']);
+
+    panel.query.value = 'lantern';
+    await search();
+    choose('second');
+    assert.match(panel.status.textContent, /検索条件が変更/u);
+    await search();
+    assert.match(panel.status.textContent, /港 同名の2件目/u);
+    choose('first');
+    await search();
+    assert.deepEqual(scopes, ['', 'documents/second.md', 'documents/first.md']);
+
+    failResolution = true;
+    await search();
+    assert.equal(scopes.length, 3, 'an unresolved document must not fall back to another scope');
+    assert.match(panel.status.textContent, /検索できませんでした/u);
+
+    documents = documents.slice(1);
+    panel.scope.dispatch('focus');
+    assert.equal(panel.scope.value, '');
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

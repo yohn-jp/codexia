@@ -36,6 +36,8 @@ export function MountedContribution({
   readCurrentEditor,
   readDocumentTitle,
   navigateDocument,
+  listDocuments,
+  resolveDocumentPath,
   keepAcrossSnapshots = false,
 }: {
   item: UiContribution;
@@ -49,6 +51,8 @@ export function MountedContribution({
   readCurrentEditor: () => BrowserEditorDocument | null;
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument?: (path: string) => Promise<void>;
+  listDocuments?: BrowserModuleContext['listDocuments'];
+  resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
   keepAcrossSnapshots?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
@@ -66,6 +70,8 @@ export function MountedContribution({
     readCurrentEditor,
     readDocumentTitle,
     navigateDocument,
+    listDocuments,
+    resolveDocumentPath,
     onProposalStored,
     onNativeChangeSetProposed,
     refresh,
@@ -75,11 +81,22 @@ export function MountedContribution({
       readCurrentEditor,
       readDocumentTitle,
       navigateDocument,
+      listDocuments,
+      resolveDocumentPath,
       onProposalStored,
       onNativeChangeSetProposed,
       refresh,
     };
-  }, [readCurrentEditor, readDocumentTitle, navigateDocument, onProposalStored, onNativeChangeSetProposed, refresh]);
+  }, [
+    readCurrentEditor,
+    readDocumentTitle,
+    navigateDocument,
+    listDocuments,
+    resolveDocumentPath,
+    onProposalStored,
+    onNativeChangeSetProposed,
+    refresh,
+  ]);
   useLayoutEffect(() => {
     for (const listener of editorListeners.current) listener();
   }, [readCurrentEditor]);
@@ -121,6 +138,12 @@ export function MountedContribution({
             return () => listeners.delete(listener);
           },
           readDocumentTitle: path => hostCallbacksRef.current.readDocumentTitle?.(path),
+          listDocuments: () => hostCallbacksRef.current.listDocuments?.() ?? [],
+          resolveDocumentPath: async documentId => {
+            const resolve = hostCallbacksRef.current.resolveDocumentPath;
+            if (!resolve) throw new Error('この表示では文書を範囲に指定できません。');
+            return resolve(documentId);
+          },
           navigateDocument: navigateDocument
             ? async path => {
                 if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');

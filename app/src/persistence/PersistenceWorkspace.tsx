@@ -44,6 +44,7 @@ import {
   buildDocumentOutline,
   buildOutlineTreeItems,
   documentMoveTargets,
+  documentScopeOptions,
   filterDocumentOutline,
   findOutlineNode,
   findOutlineTreeItem,
@@ -1085,6 +1086,14 @@ export function PersistenceWorkspace({
       return target ? target.title : target;
     },
     navigateDocument: navigateReference,
+    listDocuments: () => documentScopeOptions([...documentsById.values()]),
+    resolveDocumentPath: async documentId => {
+      const document = documentsById.get(documentId);
+      if (!document || !moduleSnapshot) throw new Error('この作品の文書が見つかりません。');
+      // Only scenes can be stored under a path other than the flat one.
+      const scenePath = document.kind === 'scene' ? await api.sceneDocumentPath(projectId, documentId, moduleSnapshot) : null;
+      return scenePath ?? `documents/${documentId}.md`;
+    },
   });
   const assistantPanel = modulePanels.find(panel => panel.id === 'module:assistant.context');
   panels.push(

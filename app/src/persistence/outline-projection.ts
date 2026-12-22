@@ -47,6 +47,31 @@ export function documentMoveTargets(documents: PersistenceDocument[], selected: 
   return targets.map(target => (labelCounts.get(target.label) === 1 ? target : { ...target, label: `${target.label} · ${target.id}` }));
 }
 
+/** One choice per document for a single-document scope, named by its place in the outline. */
+export function documentScopeOptions(documents: readonly PersistenceDocument[]): Array<{ id: string; label: string }> {
+  const options: Array<{ id: string; label: string }> = [];
+  const collect = (nodes: readonly OutlineDocument[], ancestors: readonly string[]) => {
+    for (const node of nodes) {
+      // A volume or chapter scope covers its own text only, never the documents below it.
+      const kind = documentKindLabel(node.kind) + (node.kind === 'volume' || node.kind === 'chapter' ? 'の本文のみ' : '');
+      // The title leads so that it stays readable when the closed control cuts the label off.
+      const place = ancestors.length ? ` — ${ancestors.join(' / ')}` : '';
+      options.push({ id: node.id, label: `${node.title}（${kind}）${place}` });
+      collect(node.children, [...ancestors, node.title]);
+    }
+  };
+  collect(buildDocumentOutline(documents), []);
+  const totals = new Map<string, number>();
+  for (const { label } of options) totals.set(label, (totals.get(label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return options.map(option => {
+    if (totals.get(option.label) === 1) return option;
+    const position = (seen.get(option.label) ?? 0) + 1;
+    seen.set(option.label, position);
+    return { id: option.id, label: `${option.label} 同名の${position}件目（目次順）` };
+  });
+}
+
 export function buildDocumentOutline(documents: readonly PersistenceDocument[]): OutlineDocument[] {
   const nodes: OutlineDocument[] = documents.map(document => ({ ...document, children: [] }));
   const byId = new Map(nodes.map(node => [node.id, node]));

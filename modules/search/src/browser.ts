@@ -57,10 +57,23 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     option.value = value;
     mode.append(option);
   }
-  const scope = element('input');
-  scope.type = 'text';
-  scope.maxLength = 1024;
-  scope.placeholder = 'manuscript/vol-1/ch-1';
+  const scope = element('select');
+  let scopeSignature: string | undefined;
+  const drawScopes = () => {
+    const documents = context.listDocuments?.() ?? [];
+    const signature = JSON.stringify(documents);
+    if (signature === scopeSignature) return;
+    scopeSignature = signature;
+    const selected = scope.value;
+    const options = [{ id: '', label: '作品全体' }, ...documents].map(({ id, label }) => {
+      const option = element('option', label);
+      option.value = id;
+      return option;
+    });
+    scope.replaceChildren(...options);
+    scope.value = documents.some(document => document.id === selected) ? selected : '';
+    if (selected && !scope.value) onConditionsChange();
+  };
   const useNlp = element('input');
   useNlp.type = 'checkbox';
   const includeSemantic = element('input');
@@ -92,10 +105,11 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     hasSearched = true;
     conditionsInvalidated = false;
     const current = ++generation;
-    const submitted = {
+    const documentId = scope.value;
+    const scopeLabel = context.listDocuments?.().find(document => document.id === documentId)?.label ?? '作品全体';
+    const conditions = {
       query: query.value,
       mode: mode.value,
-      scope: scope.value,
       limit: 50,
       useNlp: useNlp.checked,
       includeSemantic: includeSemantic.checked,
@@ -106,6 +120,10 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     run.textContent = '検索中';
     status.textContent = '検索しています…';
     try {
+      const path = documentId ? await context.resolveDocumentPath?.(documentId) : '';
+      if (context.signal.aborted || current !== generation) return;
+      if (path === undefined) throw new Error('A document scope cannot be resolved');
+      const submitted = { ...conditions, scope: path };
       const result = await invokeResult(context, 'search.query', submitted);
       const data = result.data as Data;
       if (context.signal.aborted || current !== generation) return;
@@ -145,7 +163,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const summary = [
         `「${submitted.query.trim()}」：${submitted.includeSemantic ? '語句 ' : ''}${hits.length} 件`,
         modes[submitted.mode] ?? submitted.mode,
-        submitted.scope.trim() || '全範囲',
+        scopeLabel,
         `${String(data.indexedDocuments ?? 0)} 文書を索引`,
       ];
       if (submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:')))
@@ -166,7 +184,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       if (context.signal.aborted || current !== generation) return;
       if (error instanceof Error && 'code' in error && error.code === 'invalid_input') {
         run.textContent = '検索';
-        status.textContent = '検索条件を確認してください。範囲を指定する場合は、作品内のパスを入力します。';
+        status.textContent = '検索条件を確認してください。';
       } else {
         status.textContent = '検索できませんでした。同じ条件で再試行できます。';
         run.textContent = '再試行';
@@ -181,7 +199,10 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   };
   query.addEventListener('keydown', onKeyDown);
   query.addEventListener('input', onConditionsChange);
-  scope.addEventListener('input', onConditionsChange);
+  scope.addEventListener('change', onConditionsChange);
+  // The document list can arrive or be renamed while the panel stays open.
+  scope.addEventListener('focus', drawScopes);
+  drawScopes();
   mode.addEventListener('change', onConditionsChange);
   useNlp.addEventListener('change', onConditionsChange);
   includeSemantic.addEventListener('change', onConditionsChange);
@@ -189,7 +210,8 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     () => run.removeEventListener('click', onSearch),
     () => query.removeEventListener('keydown', onKeyDown),
     () => query.removeEventListener('input', onConditionsChange),
-    () => scope.removeEventListener('input', onConditionsChange),
+    () => scope.removeEventListener('change', onConditionsChange),
+    () => scope.removeEventListener('focus', drawScopes),
     () => mode.removeEventListener('change', onConditionsChange),
     () => useNlp.removeEventListener('change', onConditionsChange),
     () => includeSemantic.removeEventListener('change', onConditionsChange),
@@ -206,7 +228,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     form.stack(
       form.field('検索語', query),
       form.field('検索方法', mode),
-      form.field('範囲（任意）', scope),
+      form.field('範囲', scope),
       form.consent('日本語の語として分けて探す', useNlp),
       form.consent('意味の近さも使う', includeSemantic),
       form.actions(run),
