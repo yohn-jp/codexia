@@ -247,7 +247,7 @@ test('the supervised NLP tokenizer uses the pinned model and releases its child 
   const runtime = await createRuntime(join(root, 'runtime-cache'));
   const reader = await currentReader(fixture.store, fixture.project.id);
   const host = actionHost(fixture.store, fixture.project.id, reader);
-  const envNames = ['CODEXIA_TOKENIZER_MODELS_DIR', 'ARCADIA_TOKENIZER_BACKEND', 'ARCADIA_TOKENIZER_MODEL', 'ARCADIA_LLM_MODEL'];
+  const envNames = ['CODEXIA_TOKENIZER_MODELS_DIR', 'CODEXIA_TOKENIZER_BACKEND', 'CODEXIA_TOKENIZER_MODEL', 'CODEXIA_LLM_MODEL'];
   const originalEnv = new Map(envNames.map(name => [name, process.env[name]]));
   t.after(async () => {
     for (const [name, value] of originalEnv) {
@@ -258,9 +258,9 @@ test('the supervised NLP tokenizer uses the pinned model and releases its child 
     await fixture.close();
     await rm(root, { recursive: true, force: true });
   });
-  delete process.env.ARCADIA_TOKENIZER_BACKEND;
-  process.env.ARCADIA_TOKENIZER_MODEL = model;
-  delete process.env.ARCADIA_LLM_MODEL;
+  delete process.env.CODEXIA_TOKENIZER_BACKEND;
+  process.env.CODEXIA_TOKENIZER_MODEL = model;
+  delete process.env.CODEXIA_LLM_MODEL;
 
   const exact = await runtime.invokeAction(
     'nlp',

@@ -15,7 +15,7 @@ import { postgresFixture } from '../helpers/postgres-fixture.mjs';
 import { seedModelFixture } from './model-postgres-fixture.mjs';
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.arcadia/models';
+const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.codexia/models';
 const modelCache = resolve(process.env.CODEXIA_P13_MODEL_CACHE ?? defaultModelCache);
 const { embedding, reranker } = MODEL_IDENTITIES;
 const semanticCapability = 'semantic.embedding';

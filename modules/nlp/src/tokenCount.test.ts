@@ -10,24 +10,24 @@ test('source-approved approximation counts CJK code points and conservatively ro
 });
 
 test('token counter selects only explicit and tokenizer-scoped model configurations', () => {
-  const environment = { ARCADIA_TOKENIZER_MODEL: 'env/tokenizer', ARCADIA_LLM_MODEL: 'env/llm' };
+  const environment = { CODEXIA_TOKENIZER_MODEL: 'env/tokenizer', CODEXIA_LLM_MODEL: 'env/llm' };
   assert.equal(resolveTokenCountConfiguration(environment, { modelId: ' explicit/model ' }).modelId, 'explicit/model');
   assert.equal(resolveTokenCountConfiguration(environment).modelId, 'env/tokenizer');
   assert.equal(
-    resolveTokenCountConfiguration({ ARCADIA_LLM_MODEL: 'env/llm' }).fallbackReason,
+    resolveTokenCountConfiguration({ CODEXIA_LLM_MODEL: 'env/llm' }).fallbackReason,
     'model_unconfigured',
-    'legacy provider settings must not select the tokenizer',
+    'provider settings must not select the tokenizer',
   );
   assert.equal(resolveTokenCountConfiguration({}).fallbackReason, 'model_unconfigured');
   assert.equal(
-    resolveTokenCountConfiguration({ ARCADIA_TOKENIZER_BACKEND: 'approx', ARCADIA_TOKENIZER_MODEL: 'env/tokenizer' }).fallbackReason,
+    resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_BACKEND: 'approx', CODEXIA_TOKENIZER_MODEL: 'env/tokenizer' }).fallbackReason,
     'backend_approx',
   );
   assert.equal(
-    resolveTokenCountConfiguration({ ARCADIA_TOKENIZER_MODEL: 'https://secret.example/tokenizer' }).fallbackReason,
+    resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_MODEL: 'https://secret.example/tokenizer' }).fallbackReason,
     'tokenizer_unavailable',
   );
-  assert.equal(resolveTokenCountConfiguration({ ARCADIA_TOKENIZER_MODEL: 'https://secret.example/tokenizer' }).modelId, undefined);
+  assert.equal(resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_MODEL: 'https://secret.example/tokenizer' }).modelId, undefined);
   assert.equal(isSafeHuggingFaceModelId('Xenova/multilingual-e5-small'), true);
   assert.equal(isSafeHuggingFaceModelId('../../outside'), false);
   assert.equal(isSafeHuggingFaceModelId('https://example.test/model'), false);
@@ -36,7 +36,7 @@ test('token counter selects only explicit and tokenizer-scoped model configurati
 test('standalone runtime can select a mounted read-only tokenizer cache', () => {
   assert.equal(resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_MODELS_DIR: '/models' }).modelsDir, '/models');
   assert.equal(
-    resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_MODELS_DIR: '/models', ARCADIA_TOKENIZER_MODEL: 'env/tokenizer' }).modelId,
+    resolveTokenCountConfiguration({ CODEXIA_TOKENIZER_MODELS_DIR: '/models', CODEXIA_TOKENIZER_MODEL: 'env/tokenizer' }).modelId,
     'env/tokenizer',
   );
 });
