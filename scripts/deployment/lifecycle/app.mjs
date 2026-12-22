@@ -484,7 +484,10 @@ async function certifiedCompatibleCandidate(head) {
     head.identity,
     supportsCurrentDeployment,
   );
-  check(prior, 'No compatible published baseline for the current API, persistence format, publication socket, auth schema and PostgreSQL host');
+  check(
+    prior,
+    'No compatible published baseline for the current API, persistence format, publication socket, auth schema and PostgreSQL host',
+  );
   const { release, metadata } = prior;
   let scratch;
   try {
