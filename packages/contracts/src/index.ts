@@ -832,6 +832,10 @@ export interface BrowserModuleContext {
   readDocumentTitle?(path: string): string | null | undefined;
   /** Host-validated navigation within the bound project/snapshot. */
   navigateDocument?(path: string): Promise<void>;
+  /** The project's loaded documents in outline order, with labels that tell same-titled documents apart. Never performs I/O. */
+  listDocuments?(): ReadonlyArray<{ id: string; label: string }>;
+  /** The bound snapshot's body path of a listed document, or null while it has no body. */
+  resolveDocumentPath?(documentId: string): Promise<string | null>;
   refresh(): Promise<void>;
 }
 export interface BrowserModuleDefinition {

@@ -323,6 +323,11 @@ export class CoreReadModel {
     const document = id ? this.snapshotIndex(manifest).documentsById.get(id) : undefined;
     return { snapshot: manifest.snapshot, documentId: document?.id ?? null };
   }
+  /** The body path of exactly this document; lookup by logical ID could name another one. */
+  async resolveSnapshotDocumentPath(projectId: string, documentId: string, pinned?: SnapshotId) {
+    const manifest = await this.snapshots.manifest(projectId, pinned);
+    return { snapshot: manifest.snapshot, path: this.snapshotIndex(manifest).pathsByDocumentId.get(documentId)?.bodyPath ?? null };
+  }
   async searchSnapshot(
     projectId: string,
     query: string,
