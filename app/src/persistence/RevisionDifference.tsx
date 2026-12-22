@@ -1,6 +1,7 @@
 import { type Change, presentableDiff } from '@codemirror/merge';
 import type { DocumentRevision } from '@codexia/persistence-contracts';
 import { useEffect, useState } from 'react';
+import { formatDateTime } from '../ui/date-time';
 import { diffMark } from '../ui/diff-mark.css';
 import * as conflict from './PersistenceConflict.css';
 import * as diffStyle from './PersistenceRevisionDiff.css';
@@ -63,13 +64,13 @@ export function RevisionDifference({ previous, current }: { previous: DocumentRe
             <div>
               <dt>以前のRevision</dt>
               <dd className={diffStyle.metadataValue}>
-                <time dateTime={previous.createdAt}>{new Date(previous.createdAt).toLocaleString()}</time> <code>{previous.id}</code>
+                <time dateTime={previous.createdAt}>{formatDateTime(previous.createdAt)}</time> <code>{previous.id}</code>
               </dd>
             </div>
             <div>
               <dt>現在のRevision</dt>
               <dd className={diffStyle.metadataValue}>
-                <time dateTime={current.createdAt}>{new Date(current.createdAt).toLocaleString()}</time> <code>{current.id}</code>
+                <time dateTime={current.createdAt}>{formatDateTime(current.createdAt)}</time> <code>{current.id}</code>
               </dd>
             </div>
           </dl>

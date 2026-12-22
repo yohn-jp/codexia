@@ -1,5 +1,6 @@
 import { createVar, type StyleRule, style, styleVariants } from '@vanilla-extract/css';
 import { themeVars } from '../theme.css';
+import { selectedSurface } from '../ui/selection.css';
 
 // Runtime geometry of a floating panel. The inline style sets these; the classes read them.
 export const floatLeft = createVar();
@@ -179,8 +180,8 @@ export const presetButton = style({
   selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
-export const panelMenuSummary = style({
-  anchorName: panelMenuAnchor,
+/** The shared look of the two triggers at the end of the workspace toolbar. */
+export const toolbarTrigger = style({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -195,7 +196,10 @@ export const panelMenuSummary = style({
   background: 'transparent',
   fontSize: '12px',
   fontWeight: '600',
+  selectors: { '&[aria-expanded="true"]': selectedSurface },
 });
+
+export const panelMenuSummary = style([toolbarTrigger, { anchorName: panelMenuAnchor }]);
 
 export const panelMenuList = style({
   position: 'absolute',

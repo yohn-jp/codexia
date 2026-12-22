@@ -95,7 +95,7 @@ export function EditorActions({
               Boolean(documentEvidence.issue)
             }
           >
-            選択範囲をText Anchorにする
+            選択範囲を本文の根拠にする
           </button>
         </div>
       </details>

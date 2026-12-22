@@ -49,7 +49,7 @@ export interface DocumentEvidence {
   /** A changed node is embedded in the saved rows only while it is mentioned by the open document. */
   reloadAfterNodeConfirmation(projectId: string, nodeId: string): Promise<void>;
   retry(): void;
-  /** Saves a confirmed Text Anchor for the range of the saved open Revision, then reads the evidence again. */
+  /** Saves a confirmed 本文の根拠 for the range of the saved open Revision, then reads the evidence again. */
   createAnchor(range: { from: number; to: number }): Promise<CreateAnchorResult>;
   /** Saves the mention of a Knowledge node on an anchor of the open document, then reads the evidence again. */
   linkMention(anchorId: string, nodeId: string, status: 'proposed' | 'confirmed'): Promise<LinkMentionResult>;

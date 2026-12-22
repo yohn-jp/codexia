@@ -1,5 +1,6 @@
 import type { DocumentRevision } from '@codexia/persistence-contracts';
 import { Button } from '../../ui/Button';
+import { formatDateTime } from '../../ui/date-time';
 import * as conflict from '../PersistenceConflict.css';
 import * as revisionPanel from '../PersistenceRevisions.css';
 import { RevisionDifference } from '../RevisionDifference';
@@ -42,7 +43,7 @@ export function RevisionHistoryPanel({
       {history.revisions.map(revision => (
         <article key={revision.id} className={revisionPanel.item} data-revision-id={revision.id}>
           <p>
-            {new Date(revision.createdAt).toLocaleString()} · {revision.id === current.id ? '現在' : '保存済み'}
+            {formatDateTime(revision.createdAt)} · {revision.id === current.id ? '現在' : '保存済み'}
           </p>
           <pre className={conflict.text}>{revisionPreview(revision.markdown)}</pre>
           {revision.id !== current.id && <RevisionDifference previous={revision} current={current} />}

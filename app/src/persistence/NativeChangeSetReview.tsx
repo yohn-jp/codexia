@@ -12,6 +12,7 @@ import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
+import { ASSERTION_MODALITY_LABELS } from './knowledge-status-label';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
 
@@ -201,10 +202,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '命題', value: operation.command.proposition },
         {
           label: '種別',
-          value:
-            ({ fact: '世界の事実', belief: '人物の認識', disclosure: '読者への開示', hypothesis: '仮説' } as Record<string, string>)[
-              operation.command.modality
-            ] ?? operation.command.modality,
+          value: ASSERTION_MODALITY_LABELS[operation.command.modality] ?? operation.command.modality,
         },
         { label: '確度', value: operation.command.confidence },
         { label: '視点', value: operation.command.perspective },
@@ -810,7 +808,7 @@ export function NativeChangeSetReview({
                       </div>
                       <DocumentBodyReview projectId={projectId} operation={operation} />
                       {operation.type === 'knowledge.merge' && (
-                        <section className={styles.mergeSection} aria-label="Knowledge merge proposal">
+                        <section className={styles.mergeSection} aria-label="知識の統合提案">
                           <p className={styles.mergeText}>
                             <strong>{mergePlanName(operation.command.plan, 'source')}</strong> (<code>{operation.command.sourceId}</code>) →{' '}
                             <strong>{mergePlanName(operation.command.plan, 'target')}</strong> (<code>{operation.command.targetId}</code>)
@@ -838,7 +836,7 @@ export function NativeChangeSetReview({
                           )}
                           <details className={styles.mergeDetails}>
                             <summary className={styles.summary()}>統合計画と対象リソースを確認</summary>
-                            <ReviewText label="Knowledge統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
+                            <ReviewText label="知識統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
                           </details>
                         </section>
                       )}

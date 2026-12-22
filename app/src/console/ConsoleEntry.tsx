@@ -14,7 +14,7 @@ import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleRe
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
 
 const SECTIONS = [
-  { path: '/console/security', title: 'セキュリティ', description: 'Passkeyとセッションを管理します。' },
+  { path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
   { path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーとアプリのアクセスを確認します。' },
   { path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
 ] as const;
@@ -113,13 +113,13 @@ export function ConsoleEntry() {
     setMessage('');
     try {
       const result = await authClient.signIn.passkey();
-      if (hasAuthError(result)) throw new Error('Passkeyでサインインできませんでした。');
+      if (hasAuthError(result)) throw new Error('パスキーでサインインできませんでした。');
       const status = await inspect();
       if (status === 'forbidden') setMessage('このアカウントには管理コンソールの権限がありません。');
       else if (status === 'unavailable') setMessage('認証状態を確認できません。接続を確認して再試行してください。');
       else if (status === 'unauthorized') setMessage('サインインを確認できません。もう一度お試しください。');
     } catch {
-      setMessage('Passkeyでサインインできませんでした。キャンセルした場合は、そのまま再試行できます。');
+      setMessage('パスキーでサインインできませんでした。キャンセルした場合は、そのまま再試行できます。');
     } finally {
       setBusy(false);
     }
@@ -244,7 +244,7 @@ export function ConsoleEntry() {
               <div className={styles.actions}>
                 {Boolean(methods.passkey) && (
                   <Button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
-                    {busy ? '認証を確認しています…' : 'Passkeyでサインイン'}
+                    {busy ? '認証を確認しています…' : 'パスキーでサインイン'}
                   </Button>
                 )}
                 {Boolean(methods.upstreamOidc) && (
@@ -339,7 +339,7 @@ export function ConsoleEntry() {
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
             )}
             <div className={styles.authActions}>
-              <Button type="button" disabled={busy} onClick={() => void inspect()}>
+              <Button tone="outline" type="button" disabled={busy} onClick={() => void inspect()}>
                 セッションを再確認
               </Button>
             </div>

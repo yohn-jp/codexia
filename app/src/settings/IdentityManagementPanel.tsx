@@ -3,6 +3,7 @@ import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { api } from '../api';
 import { fetchAuthMethodAvailability } from '../oauth-login';
 import { Button } from '../ui/Button';
+import { formatDateTime } from '../ui/date-time';
 import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
@@ -41,19 +42,6 @@ async function mutationErrorMessage(error: unknown, fallback: string, reload: ()
   return refreshed
     ? '操作の応答を確認できませんでした。再取得した一覧で状態を確認してください。'
     : '操作の応答を確認できず、一覧も取得できませんでした。再試行する前にページを再読み込みしてください。';
-}
-
-function formatDate(value: string | Date | null | undefined): string {
-  if (!value) return '日時不明';
-  const date = value instanceof Date ? value : new Date(value);
-  if (!Number.isFinite(date.getTime())) return '日時不明';
-  return new Intl.DateTimeFormat('ja-JP', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
 }
 
 function supportsPasskeyRegistration(): boolean {
@@ -638,7 +626,7 @@ function PasskeyRow({
         <p className={styles.meta}>
           {deviceLabel} · {backupLabel}
         </p>
-        {passkey.createdAt ? <p className={styles.meta}>登録日：{formatDate(passkey.createdAt)}</p> : null}
+        {passkey.createdAt ? <p className={styles.meta}>登録日：{formatDateTime(passkey.createdAt)}</p> : null}
       </div>
       {!editing && !confirmingDelete ? (
         <div className={styles.actions}>
@@ -774,9 +762,9 @@ function SessionRow({
         ) : (
           <p className={styles.meta}>デバイス情報はありません</p>
         )}
-        {session.createdAt ? <p className={styles.meta}>開始：{formatDate(session.createdAt)}</p> : null}
-        {session.updatedAt ? <p className={styles.meta}>最終更新：{formatDate(session.updatedAt)}</p> : null}
-        {session.expiresAt ? <p className={styles.meta}>有効期限：{formatDate(session.expiresAt)}</p> : null}
+        {session.createdAt ? <p className={styles.meta}>開始：{formatDateTime(session.createdAt)}</p> : null}
+        {session.updatedAt ? <p className={styles.meta}>最終更新：{formatDateTime(session.updatedAt)}</p> : null}
+        {session.expiresAt ? <p className={styles.meta}>有効期限：{formatDateTime(session.expiresAt)}</p> : null}
       </div>
       {canRevoke && !confirming ? (
         <div className={styles.actions}>
@@ -785,7 +773,7 @@ function SessionRow({
             className={styles.actionButton}
             type="button"
             disabled={disabled}
-            aria-label={`セッションを終了: ${session.userAgent ?? formatDate(session.updatedAt ?? session.createdAt)}`}
+            aria-label={`セッションを終了: ${session.userAgent ?? formatDateTime(session.updatedAt ?? session.createdAt)}`}
             onClick={() => setConfirming(true)}
           >
             セッションを終了

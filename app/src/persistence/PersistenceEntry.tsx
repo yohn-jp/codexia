@@ -230,7 +230,7 @@ export function PersistenceEntry() {
       if (method === 'passkey') {
         const result = await authClient.signIn.passkey();
         if (result && typeof result === 'object' && 'error' in result && result.error) {
-          throw new Error('Passkeyでサインインできませんでした。');
+          throw new Error('パスキーでサインインできませんでした。');
         }
         await inspect();
       } else {
@@ -301,7 +301,7 @@ export function PersistenceEntry() {
                 再試行
               </Button>
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
-                Passkeyで再認証
+                パスキーで再認証
               </Button>
               {Boolean(authMethods?.upstreamOidc) && (
                 <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
@@ -369,7 +369,7 @@ export function PersistenceEntry() {
         <h1 className={loginTitle} id={`${uniqueElementId}-pg-sign-in-title`}>
           Codexiaへサインイン
         </h1>
-        <p className={loginText}>Passkeyまたは設定済みのIDプロバイダーでサインインします。</p>
+        <p className={loginText}>パスキーまたは設定済みのIDプロバイダーでサインインします。</p>
         {Boolean(message) && (
           <p className={loginText} role="alert">
             {message}
@@ -383,7 +383,7 @@ export function PersistenceEntry() {
         {authMethods ? (
           <>
             <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
-              {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
+              {busy ? '認証を開始しています…' : 'パスキーでサインイン'}
             </Button>
             {Boolean(authMethods.upstreamOidc) && (
               <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>

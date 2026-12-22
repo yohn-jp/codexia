@@ -141,8 +141,8 @@ export function LibraryPanel({
         >
           <summary className={libraryStyle.summary}>作品のエクスポート・インポート</summary>
           <p>
-            交換用の作品 JSON には、現在の Markdown 本文、構成、Knowledge、Evidence、作者データを収録します。離脱用 ZIP には保存済みの
-            Revision 履歴も含まれます。
+            交換用の作品 JSON には、現在の Markdown 本文、構成、知識、根拠、作者データを収録します。離脱用 ZIP には保存済みの Revision
+            履歴も含まれます。
           </p>
           {project !== null && (
             <Button

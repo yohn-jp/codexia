@@ -1101,9 +1101,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </div>
       </details>
       <div className={styles.layoutActions}>
-        <Button
-          tone={layoutEditing ? 'outline' : 'quietMuted'}
-          size="control"
+        <button
+          className={styles.toolbarTrigger}
           type="button"
           title="ドラッグまたはSpaceと矢印キーで配置"
           aria-expanded={layoutEditing}
@@ -1113,7 +1112,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           }}
         >
           レイアウト
-        </Button>
+        </button>
       </div>
     </div>
   );

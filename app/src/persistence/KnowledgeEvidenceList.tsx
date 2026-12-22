@@ -37,7 +37,7 @@ export function KnowledgeEvidenceList({
     <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-evidence-heading`}>
       <div className={styles.sectionHeading}>
         <div className={styles.headingCopy}>
-          <p className={styles.kicker}>Text Anchor · 最大500件</p>
+          <p className={styles.kicker}>本文の根拠 · 最大500件</p>
           <h4 id={`${uniqueElementId}-kci-evidence-heading`} className={styles.headingTitle}>
             根拠・引用
           </h4>
@@ -53,7 +53,7 @@ export function KnowledgeEvidenceList({
         <p className={styles.statusNote}>文書階層を取得できませんでした。文書IDとRevisionを使って照合できます。</p>
       )}
       {items.length === 0 ? (
-        <p className={styles.empty}>このKnowledgeにリンクされた保存済み根拠はありません。</p>
+        <p className={styles.empty}>この知識にリンクされた保存済み根拠はありません。</p>
       ) : (
         <ul className={styles.list}>
           {items.map(item => {
@@ -70,7 +70,7 @@ export function KnowledgeEvidenceList({
                       {path ?? (documentsLoading ? '文書階層を照合中' : '文書名を取得できません')}
                     </strong>
                   </div>
-                  <span className={styles.evidenceStatus}>Anchor · {knowledgeStatusLabel(item.anchor.status)}</span>
+                  <span className={styles.evidenceStatus}>根拠 · {knowledgeStatusLabel(item.anchor.status)}</span>
                 </div>
                 <blockquote className={styles.quote}>
                   {item.quote || '引用本文を取得できません。保存された位置とRevisionを確認してください。'}
@@ -81,7 +81,7 @@ export function KnowledgeEvidenceList({
                     <dd className={styles.factValue}>{revisionLabel(item, documentId, revisionId, clean)}</dd>
                   </div>
                   <div className={styles.factRow}>
-                    <dt className={styles.factTerm}>Knowledgeリンク</dt>
+                    <dt className={styles.factTerm}>知識リンク</dt>
                     <dd className={styles.factValue}>{link ? knowledgeStatusLabel(link.status) : '状態を確認できません'}</dd>
                   </div>
                 </dl>
@@ -97,7 +97,7 @@ export function KnowledgeEvidenceList({
                   {currentReference ? '現在の原稿で位置を確認' : '引用と位置を確認'}
                 </Button>
                 <details className={`${styles.technical} ${styles.technicalFull}`}>
-                  <summary className={styles.technicalSummary}>RevisionとAnchorの識別情報</summary>
+                  <summary className={styles.technicalSummary}>Revisionと根拠の識別情報</summary>
                   <dl className={styles.technicalList}>
                     <div className={styles.factRow}>
                       <dt className={styles.factTerm}>Document ID</dt>

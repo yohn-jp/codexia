@@ -7,6 +7,7 @@ import {
 } from '../application/persistence-save-machine';
 import { getStorageProtection, subscribeStorageProtection } from '../storage/journal';
 import { Button } from '../ui/Button';
+import { formatDateTime } from '../ui/date-time';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import * as noticeStyle from './PersistenceNotice.css';
 import * as saveState from './PersistenceSaveState.css';
@@ -133,7 +134,7 @@ export function SaveStateDisclosure({
                 : '開いた版を表示しています。'}
         </p>
         <p className={saveState.detailText}>
-          確認した版の保存日時 <time dateTime={revisionCreatedAt}>{new Date(revisionCreatedAt).toLocaleString()}</time>
+          確認した版の保存日時 <time dateTime={revisionCreatedAt}>{formatDateTime(revisionCreatedAt)}</time>
         </p>
         {Boolean(pendingSaveForDisplay) && (
           <p className={saveState.detailText}>
