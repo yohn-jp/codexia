@@ -227,8 +227,6 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
   const targetPath = element('input');
   targetPath.maxLength = 1024;
   const save = form.button('用語の提案を作成', 'primary');
-  const editor = context.readCurrentEditor?.();
-  if (editor) targetPath.value = editor.documentPath;
   const draw = async () => {
     if (context.signal.aborted) return;
     list.replaceChildren();
@@ -353,7 +351,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
         '用語を提案',
         form.field('用語', canonical),
         form.field('別名（読点またはカンマ区切り）', aliases),
-        form.field('参照先の文書', targetPath),
+        form.field('参照先の文書パス（未入力なら開いている文書）', targetPath),
         form.actions(save),
       ),
       status,

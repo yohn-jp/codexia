@@ -78,6 +78,8 @@ export async function serveStatic(
   const publicReaderPath = isPublicReaderPath(path);
   const files: Record<string, { filename: string; contentType: string }> = {
     '/': { filename: 'index.html', contentType: 'text/html; charset=utf-8' },
+    // The brand mark and tab icon of the launcher, Desktop and Console entries.
+    '/favicon.svg': { filename: 'favicon.svg', contentType: 'image/svg+xml' },
     '/oauth/login': { filename: 'oauth/oauth-login.html', contentType: 'text/html; charset=utf-8' },
     '/oauth/consent': { filename: 'oauth/oauth-consent.html', contentType: 'text/html; charset=utf-8' },
     '/main.js': { filename: 'main.js', contentType: 'text/javascript; charset=utf-8' },

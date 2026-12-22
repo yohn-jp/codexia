@@ -76,6 +76,13 @@ test('streaming inference shares the OpenAI-compatible client, and reports text'
   });
 });
 
+test('a refused local connection is explained in Japanese', async () => {
+  const client = new LocalInferenceClient(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(client.listModels(), /ローカルモデルへ接続できませんでした/u);
+});
+
 test('input is bounded by UTF-8 bytes before any local request starts', async () => {
   let fetchCalls = 0;
   const client = new LocalInferenceClient(async () => {

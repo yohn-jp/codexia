@@ -54,6 +54,13 @@ export class LocalInferenceClient {
       cache: 'no-store',
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
+    }).catch(error => {
+      // The browser reports a refused or blocked connection only as an English TypeError.
+      if (error instanceof TypeError)
+        throw new Error(
+          'ローカルモデルへ接続できませんでした。サーバーの起動、ポート番号、ローカルネットワーク接続の許可を確認してください。',
+        );
+      throw error;
     });
     if (
       !response.ok ||
