@@ -24,6 +24,7 @@ import {
   type DocumentRevision,
   type DocumentRevisionKey,
   type DocumentRevisionPage,
+  type DocumentRevisionSummaryPage,
   type DocumentWriteResult,
   type EvidenceAnchor,
   type EvidenceAnchorHistory,
@@ -409,6 +410,36 @@ export class PostgresTransaction implements PersistenceTransaction {
     const rows = result.rows.slice(0, limit);
     return {
       revisions: rows.map(mapRevision),
+      nextBefore: hasMore && rows.length > 0 ? encodeCursor(rows[rows.length - 1]?.id) : null,
+    };
+  }
+
+  async listRevisionSummaries(
+    projectId: ProjectId,
+    documentId: DocumentId,
+    limit: number,
+    before?: string,
+  ): Promise<DocumentRevisionSummaryPage> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Revision page size must be between 1 and 200');
+    const result = await this.query(
+      `SELECT revision.id, revision.project_id, revision.document_id, revision.parent_revision_id, revision.sha256,
+         revision.author_id, revision.created_at, left(revision.markdown, 701) AS markdown
+       FROM document_revision AS revision
+       WHERE revision.project_id = $1 AND revision.document_id = $2
+         AND ($3::uuid IS NULL OR (revision.created_at, revision.id) < (
+           SELECT cursor.created_at, cursor.id FROM document_revision AS cursor
+           WHERE cursor.project_id = $1 AND cursor.document_id = $2 AND cursor.id = $3
+         ))
+       ORDER BY revision.created_at DESC, revision.id DESC LIMIT $4`,
+      [projectId, documentId, before ?? null, limit + 1],
+    );
+    const hasMore = result.rows.length > limit;
+    const rows = result.rows.slice(0, limit);
+    return {
+      revisions: rows.map(row => {
+        const { markdown, ...revision } = mapRevision(row);
+        return { ...revision, preview: markdown };
+      }),
       nextBefore: hasMore && rows.length > 0 ? encodeCursor(rows[rows.length - 1]?.id) : null,
     };
   }

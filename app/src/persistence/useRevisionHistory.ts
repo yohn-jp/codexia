@@ -1,4 +1,4 @@
-import type { DocumentRevision } from '@codexia/persistence-contracts';
+import type { DocumentRevisionSummary } from '@codexia/persistence-contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
@@ -14,7 +14,7 @@ import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
  */
 export interface RevisionHistory {
   readonly open: boolean;
-  readonly revisions: readonly DocumentRevision[];
+  readonly revisions: readonly DocumentRevisionSummary[];
   readonly cursor: string | null;
   readonly loading: boolean;
   readonly error: string;
@@ -33,7 +33,7 @@ export function useRevisionHistory(
   sessionBlocked: boolean,
 ): RevisionHistory {
   const [open, setOpen] = useState(false);
-  const [revisions, setRevisions] = useState<DocumentRevision[]>([]);
+  const [revisions, setRevisions] = useState<DocumentRevisionSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -96,7 +96,7 @@ export function useRevisionHistory(
       setLoading(true);
       setError('');
       try {
-        const page = await api.persistenceRevisions(projectId, requestedDocumentId, 50, before, controller.signal);
+        const page = await api.persistenceRevisionSummaries(projectId, requestedDocumentId, 50, before, controller.signal);
         if (!isCurrent()) return;
         setRevisions(current => {
           if (replace) return [...page.revisions];

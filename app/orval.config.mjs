@@ -63,7 +63,7 @@ export const operationIds = [
   'persistence_document_metadata_patch',
   'persistence_document_patch',
   'persistence_document_restore_post',
-  'persistence_document_revisions_get',
+  'persistence_document_revision_summaries_get',
   'persistence_documents_get',
   'persistence_documents_post',
   'persistence_import_post',

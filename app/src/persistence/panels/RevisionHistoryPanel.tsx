@@ -1,4 +1,4 @@
-import type { DocumentRevision } from '@codexia/persistence-contracts';
+import type { DocumentRevision, DocumentRevisionSummary } from '@codexia/persistence-contracts';
 import { Button } from '../../ui/Button';
 import { formatDateTime } from '../../ui/date-time';
 import * as conflict from '../PersistenceConflict.css';
@@ -35,7 +35,7 @@ export function RevisionHistoryPanel({
   restoring: boolean;
   dirty: boolean;
   hasConflict: boolean;
-  requestRestore: (source: DocumentRevision) => void;
+  requestRestore: (source: DocumentRevisionSummary) => void;
 }) {
   return (
     <section className={`pg-revisions ${revisionPanel.section}`} aria-label="Revision履歴">
@@ -45,7 +45,7 @@ export function RevisionHistoryPanel({
           <p>
             {formatDateTime(revision.createdAt)} · {revision.id === current.id ? '現在' : '保存済み'}
           </p>
-          <pre className={conflict.text}>{revisionPreview(revision.markdown)}</pre>
+          <pre className={conflict.text}>{revisionPreview(revision.preview)}</pre>
           {revision.id !== current.id && <RevisionDifference previous={revision} current={current} />}
           {revision.id !== current.id && (
             <Button

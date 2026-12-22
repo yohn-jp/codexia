@@ -132,6 +132,7 @@ test('document read and write responses use the PostgreSQL persistence DTOs', ()
     ['patch', '/api/v1/persistence/projects/{projectId}/documents/{documentId}', 'SaveDocumentResponse'],
     ['post', '/api/v1/persistence/projects/{projectId}/documents/{documentId}/restore', 'SaveDocumentResponse'],
     ['get', '/api/v1/persistence/projects/{projectId}/documents/{documentId}/revisions', 'DocumentRevisionPageResponse'],
+    ['get', '/api/v1/persistence/projects/{projectId}/documents/{documentId}/revision-summaries', 'DocumentRevisionSummaryPageResponse'],
   ];
 
   for (const [method, route, model, status = '200'] of expected) {

@@ -95,11 +95,15 @@ export function PersistenceEntry() {
     let versionChecked = false;
     let observed: ObservedFailure | undefined;
     try {
-      await api.version();
+      // The three checks are sent together; their answers are judged in this order.
+      const [version, sessionRead, persistenceRead] = await Promise.allSettled([api.version(), api.session(), api.persistenceStatus()]);
       if (sequence !== inspectSequenceRef.current) return;
+      if (version.status === 'rejected') throw version.reason;
       versionChecked = true;
-      const session = await api.session();
-      const persistence: PersistenceStatus = await api.persistenceStatus();
+      if (sessionRead.status === 'rejected') throw sessionRead.reason;
+      if (persistenceRead.status === 'rejected') throw persistenceRead.reason;
+      const session = sessionRead.value;
+      const persistence: PersistenceStatus = persistenceRead.value;
       if (!persistence.available || persistence.provider !== 'postgres') {
         observed = 'persistence-unavailable';
         throw new Error('保存基盤が利用できません。');

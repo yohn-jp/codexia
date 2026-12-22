@@ -1651,6 +1651,25 @@ model DocumentRevisionPageResponse {
   ...Record<unknown>;
 }
 
+model PersistenceDocumentRevisionSummary {
+  id: string;
+  projectId: string;
+  documentId: string;
+  parentRevisionId: string | null;
+  preview: string;
+  @pattern("^[0-9a-f]{64}$")
+  sha256: string;
+  authorId: string;
+  createdAt: utcDateTime;
+  ...Record<unknown>;
+}
+
+model DocumentRevisionSummaryPageResponse {
+  revisions: PersistenceDocumentRevisionSummary[];
+  nextBefore: string | null;
+  ...Record<unknown>;
+}
+
 model BackupDestinationView {
   provider: "aws-s3" | "s3-compatible";
   endpoint: string;

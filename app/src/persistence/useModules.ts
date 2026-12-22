@@ -31,7 +31,7 @@ export interface ModuleFeature {
   readonly snapshot: SnapshotId | null;
   readonly proposals: JournalProposal[];
   readonly error: string;
-  /** Reads the modules again. A read that is still waiting is replaced. */
+  /** Reads everything again, including the module catalog. A read that is still waiting is replaced. */
   refresh(): Promise<void>;
   /** The page returned or the open document was revalidated: reads again and withholds the older snapshot until then. */
   revalidate(): void;
@@ -69,6 +69,9 @@ export function useModules(
   const [loaded, setLoaded] = useState<ModuleRead | null>(null);
   const [errorState, setErrorState] = useState<{ projectId: string; message: string } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  // Statuses and contributions do not follow the open document. They are kept for the project, author and
+  // freshness they were read for, so that opening or saving a document reads only what depends on it.
+  const catalogRef = useRef<{ key: string; statuses: ModuleStatus[]; catalog: UiContribution[] } | null>(null);
   // The project this feature is bound to now. A refresh requested by a panel of another project is ignored, so it
   // cannot abandon the read that belongs to the open one.
   const liveRef = useRef({ projectId, freshness });
@@ -77,7 +80,7 @@ export function useModules(
   });
 
   const readFor = useCallback(
-    async (startedFor: number): Promise<void> => {
+    async (startedFor: number, reuseCatalog: boolean): Promise<void> => {
       if (liveRef.current.projectId !== projectId) return;
       controllerRef.current?.abort();
       controllerRef.current = null;
@@ -93,14 +96,17 @@ export function useModules(
       const session = coordinator.readSession();
       const openDocumentId = session?.document.projectId === projectId ? session.document.id : undefined;
       const openRevisionId = openDocumentId ? session?.revision.id : undefined;
+      const catalogKey = JSON.stringify([projectId, authorScope, startedFor]);
+      const kept = reuseCatalog && catalogRef.current?.key === catalogKey ? catalogRef.current : null;
       try {
         const [statuses, catalog, read, remote] = await Promise.all([
-          api.modules(projectId, controller.signal),
-          api.contributions(projectId, controller.signal),
+          kept ? kept.statuses : api.modules(projectId, controller.signal),
+          kept ? kept.catalog : api.contributions(projectId, controller.signal),
           api.moduleSnapshot(projectId, openDocumentId, controller.signal),
           api.proposalStatuses(projectId, controller.signal),
         ]);
         if (!isCurrent()) return;
+        catalogRef.current = { key: catalogKey, statuses, catalog };
         if (read.snapshot.projectId !== projectId) throw new Error('作品のRevisionが一致しません。');
         let proposals: JournalProposal[] = [];
         const currentJournal = coordinator.journal();
@@ -130,34 +136,35 @@ export function useModules(
     },
     [coordinator, projectId, authorScope],
   );
-  const refresh = useCallback((): Promise<void> => readFor(liveRef.current.freshness), [readFor]);
+  const refresh = useCallback((): Promise<void> => readFor(liveRef.current.freshness, false), [readFor]);
   /** The page returned or the open document was revalidated: what was read before is replaced by a new read. */
   const revalidate = useCallback((): void => {
     const next = liveRef.current.freshness + 1;
     liveRef.current = { projectId: liveRef.current.projectId, freshness: next };
     setFreshness(next);
-    if (!coordinator.isSessionBlocked()) void readFor(next);
+    if (!coordinator.isSessionBlocked()) void readFor(next, false);
   }, [coordinator, readFor]);
 
   // A lost session ends what was read under it: after the same author resumes nothing of it is offered again,
   // and the read that follows the resume provides the modules, the snapshot and the proposals.
   useEffect(() => {
     if (!sessionBlocked) return;
+    catalogRef.current = null;
     setLoaded(null);
     setErrorState(null);
   }, [sessionBlocked]);
 
   // The read follows its key. Leaving the key, or unmounting, abandons the read that is still waiting.
   // `journal`, `documentId`, `revisionId` and `sessionBlocked` are the parts of the key that
-  // do not appear in `refresh` but decide when the modules are read again.
+  // do not appear in `readFor` but decide when the modules are read again.
   useEffect(() => {
     if (sessionBlocked) return;
-    void refresh();
+    void readFor(liveRef.current.freshness, true);
     return () => {
       controllerRef.current?.abort();
       controllerRef.current = null;
     };
-  }, [refresh, journal, documentId, revisionId, sessionBlocked]);
+  }, [readFor, journal, documentId, revisionId, sessionBlocked]);
 
   // What is read per project and author (statuses, contributions, proposals) is shown for that project and author
   // only, and not while the session is lost. The snapshot is bound to the document, the head and the freshness it was read for: for

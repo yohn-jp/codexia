@@ -498,6 +498,13 @@ const handlers: Record<string, PersistenceHandler> = {
     const before = input.query.get('before') ?? undefined;
     return { status: 200, body: await persistence.read(reader => reader.listRevisions(projectId, documentId, limit, before)) };
   },
+  persistence_document_revision_summaries_get: async (input, persistence) => {
+    const projectId = input.params.projectId as ProjectId;
+    const documentId = input.params.documentId as DocumentId;
+    const limit = requestLimit(input.query.get('limit'), 50, 200);
+    const before = input.query.get('before') ?? undefined;
+    return { status: 200, body: await persistence.read(reader => reader.listRevisionSummaries(projectId, documentId, limit, before)) };
+  },
   persistence_document_restore_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;

@@ -197,6 +197,14 @@ export interface DocumentRevisionPage {
   nextBefore: string | null;
 }
 
+/** One history entry without its body. `preview` is at most the first 701 characters of the Markdown. */
+export type DocumentRevisionSummary = Omit<DocumentRevision, 'markdown'> & { preview: string };
+
+export interface DocumentRevisionSummaryPage {
+  revisions: readonly DocumentRevisionSummary[];
+  nextBefore: string | null;
+}
+
 export interface DocumentRevisionKey {
   documentId: DocumentId;
   revisionId: RevisionId;
@@ -669,6 +677,8 @@ export interface PersistenceReader {
     before?: string,
     throughHead?: RevisionId,
   ): Promise<DocumentRevisionPage>;
+  /** The page of `listRevisions` without `throughHead`, for a history list that does not need the bodies. */
+  listRevisionSummaries(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage>;
   /** Globally bounded metadata from the ancestry of the supplied immutable heads, in input-document order for timestamp ties. */
   listProjectRevisionHistory(
     projectId: ProjectId,

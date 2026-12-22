@@ -3278,7 +3278,7 @@ preparedAuthorTest(
       'desktop',
       `Feature ownership revision abort ${crypto.randomUUID()}`,
     );
-    const revisionsUrl = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}/revisions`;
+    const revisionsUrl = `/api/v1/persistence/projects/${fixture.project.id}/documents/${fixture.scene.id}/revision-summaries`;
     const abandoned: string[] = [];
     page.on('requestfailed', request => {
       if (new URL(request.url()).pathname === revisionsUrl) abandoned.push(request.failure()?.errorText ?? '');
@@ -3388,7 +3388,7 @@ preparedAuthorTest(
   'a Revision history page that was waiting when the session was lost is gone after the same author resumes',
   async ({ page, authorizeAuthor }) => {
     const { second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, 'Before.');
-    const revisionsUrl = (url: URL) => /\/documents\/[^/]+\/revisions$/u.test(url.pathname);
+    const revisionsUrl = (url: URL) => /\/documents\/[^/]+\/revision-summaries$/u.test(url.pathname);
     const release = await holdRevisionHistory(page, revisionsUrl);
     try {
       await Promise.all([

@@ -2,7 +2,7 @@ import { OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
 import type {
   CreateDocumentCommand,
   CreateProjectCommand,
-  DocumentRevisionPage,
+  DocumentRevisionSummaryPage,
   DocumentWriteResult,
   Document as PersistenceDocument,
   Project as PersistenceProject,
@@ -17,7 +17,7 @@ import {
   persistenceDocumentMetadataPatch,
   persistenceDocumentPatch,
   persistenceDocumentRestorePost,
-  persistenceDocumentRevisionsGet,
+  persistenceDocumentRevisionSummariesGet,
   persistenceDocumentsGet,
   persistenceDocumentsPost,
   persistenceImportPost,
@@ -56,7 +56,7 @@ export type PersistenceDocumentRead = Omit<GeneratedPersistenceDocumentGetRespon
 export type PersistenceDocumentWriteResult = DocumentWriteResult;
 export type PersistenceDocumentList = Omit<GeneratedPersistenceDocumentListResponse, 'documents'> & { documents: PersistenceDocument[] };
 export type PersistenceDocumentEnvelope = Omit<GeneratedPersistenceDocumentEnvelope, 'document'> & { document: PersistenceDocument };
-export type PersistenceRevisionPage = DocumentRevisionPage;
+export type PersistenceRevisionSummaryPage = DocumentRevisionSummaryPage;
 
 const apiOptions = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 
@@ -190,13 +190,13 @@ export const documentApi = {
     }) as unknown as Promise<PersistenceDocumentWriteResult>;
   },
 
-  persistenceRevisions: (projectId: string, documentId: string, limit = 50, before?: string, signal?: AbortSignal) =>
-    persistenceDocumentRevisionsGet(
+  persistenceRevisionSummaries: (projectId: string, documentId: string, limit = 50, before?: string, signal?: AbortSignal) =>
+    persistenceDocumentRevisionSummariesGet(
       projectId,
       documentId,
       { limit, ...(before ? { before } : {}) },
       apiOptions(signal),
-    ) as unknown as Promise<PersistenceRevisionPage>,
+    ) as unknown as Promise<PersistenceRevisionSummaryPage>,
 
   restorePersistenceDocument: (
     projectId: string,

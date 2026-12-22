@@ -87,6 +87,10 @@ op updatePersistenceDocumentMetadata(@path projectId: PersistenceId, @path docum
 @route("/api/v1/persistence/projects/{projectId}/documents/{documentId}/revisions") @get @operationId("persistence_document_revisions_get")
 op listPersistenceDocumentRevisions(@path projectId: PersistenceId, @path documentId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32, @query before?: PersistenceId): DocumentRevisionPageResponse | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | PersistenceUnauthorized;
 
+@tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
+@route("/api/v1/persistence/projects/{projectId}/documents/{documentId}/revision-summaries") @get @operationId("persistence_document_revision_summaries_get")
+op listPersistenceDocumentRevisionSummaries(@path projectId: PersistenceId, @path documentId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32, @query before?: PersistenceId): DocumentRevisionSummaryPageResponse | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | PersistenceUnauthorized;
+
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" }) @extension("x-codexia-postgres-nul-free-input", true)
 @route("/api/v1/persistence/projects/{projectId}/documents/{documentId}/restore") @post @operationId("persistence_document_restore_post")
 op restorePersistenceDocumentRevision(@path projectId: PersistenceId, @path documentId: PersistenceId, @body body: PersistenceDocumentRestoreRequest, @header("Idempotency-Key") idempotencyKey: PersistenceIdempotencyKey): SaveDocumentResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnauthorized;
