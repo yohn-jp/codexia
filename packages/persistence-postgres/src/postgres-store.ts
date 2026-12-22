@@ -1,4 +1,3 @@
-import { NLP_LEGACY_FEATURE_SETTINGS_PATH, PRIVATE_PUBLISHING_PATHS } from '@codexia/contracts';
 import type { Persistence, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
 import { Pool, type PoolClient, type PoolConfig } from 'pg';
 import { databaseError, databaseUnavailable, validationError } from './persistence-errors.js';
@@ -66,42 +65,6 @@ export class PostgresPersistence implements Persistence {
          )
        ORDER BY p.id LIMIT $4`,
       [projectionEpoch, projectId, after, limit],
-    );
-    return result.rows.map(row => row.id);
-  }
-
-  async findUnmigratedPublishingProjectIds(
-    options: { projectId?: ProjectId; after?: ProjectId; limit?: number } = {},
-  ): Promise<readonly ProjectId[]> {
-    return this.findLegacyArtifactProjectIds(PRIVATE_PUBLISHING_PATHS, options);
-  }
-
-  async findUnmigratedNlpFeatureSettingsProjectIds(
-    options: { projectId?: ProjectId; after?: ProjectId; limit?: number } = {},
-  ): Promise<readonly ProjectId[]> {
-    return this.findLegacyArtifactProjectIds([NLP_LEGACY_FEATURE_SETTINGS_PATH], options);
-  }
-
-  private async findLegacyArtifactProjectIds(
-    paths: readonly string[],
-    options: { projectId?: ProjectId; after?: ProjectId; limit?: number },
-  ): Promise<readonly ProjectId[]> {
-    const { projectId = null, after = null, limit = 100 } = options;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-      throw validationError('Invalid legacy artifact maintenance project page size');
-    }
-    const result = await this.pool.query<{ id: ProjectId }>(
-      `SELECT p.id FROM project p
-       WHERE ($2::uuid IS NULL OR p.id = $2)
-         AND ($3::uuid IS NULL OR p.id > $3)
-         AND EXISTS (
-           SELECT 1 FROM module_record source
-           WHERE source.project_id = p.id AND source.module_id = 'core.artifacts'
-             AND source.key = ANY($1::text[])
-             AND source.value->'deleted' IS DISTINCT FROM 'true'::jsonb
-         )
-       ORDER BY p.id LIMIT $4`,
-      [paths, projectId, after, limit],
     );
     return result.rows.map(row => row.id);
   }
