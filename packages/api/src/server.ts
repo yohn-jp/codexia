@@ -790,17 +790,11 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
 
 async function assertSnapshotProjectionReady(persistence: PostgresPersistence, projectionEpoch: number): Promise<void> {
   await persistence.snapshotStartupMode();
-  const selection = { limit: 10 };
-  const [unprovenSnapshots, unmigratedPublishing, unmigratedNlpSettings] = await Promise.all([
-    persistence.findUnprovenCurrentSnapshotProjectIds(projectionEpoch, selection),
-    persistence.findUnmigratedPublishingProjectIds(selection),
-    persistence.findUnmigratedNlpFeatureSettingsProjectIds(selection),
-  ]);
-  const pending = [...new Set([...unprovenSnapshots, ...unmigratedPublishing, ...unmigratedNlpSettings])];
+  const pending = await persistence.findUnprovenCurrentSnapshotProjectIds(projectionEpoch, { limit: 10 });
   if (pending.length > 0) {
     const maintenanceScript = fileURLToPath(new URL('./maintain-snapshot-projections.js', import.meta.url)).replaceAll("'", "'\\''");
     throw new Error(
-      `SNAPSHOT_PROJECTION_MAINTENANCE_REQUIRED: PostgreSQL projects ${pending.join(', ')} require maintenance for snapshot projections, Publishing records, or NLP feature settings. ` +
+      `SNAPSHOT_PROJECTION_MAINTENANCE_REQUIRED: PostgreSQL projects ${pending.join(', ')} require snapshot projection maintenance. ` +
         `Run node '${maintenanceScript}' --check, then replace --check with --apply using the PostgreSQL writer before starting Codexia.`,
     );
   }

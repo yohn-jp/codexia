@@ -3,7 +3,6 @@ import {
   isPrivatePublishingPath,
   NLP_FEATURE_SETTINGS_KEY,
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
-  PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
   parseNlpFeatureSettings,
   parsePublishingEpisodesRecord,
@@ -151,7 +150,6 @@ export const unresolvedSchema = z
   })
   .strict();
 const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: nonEmpty, value: jsonObject }).strict();
-const [legacyEpisodesPath] = PRIVATE_PUBLISHING_PATHS;
 
 export const workArchiveSchema = z
   .object({
@@ -264,18 +262,7 @@ function isRetiredNlpFeatureSettings(moduleId: string, key: string): boolean {
   return moduleId === 'core.artifacts' && key === NLP_LEGACY_FEATURE_SETTINGS_PATH;
 }
 export function omitPortableModuleRecord(moduleId: string, key: string, value: JsonObject): boolean {
-  if (isRetiredPublishingRecord(moduleId, key)) {
-    if (key === legacyEpisodesPath && value.deleted !== true) {
-      fail(409, 'PUBLISHING_MAINTENANCE_REQUIRED', 'Publishing episodes require maintenance before portable export');
-    }
-    return true;
-  }
-  if (isRetiredNlpFeatureSettings(moduleId, key)) {
-    if (value.deleted !== true) {
-      fail(409, 'NLP_FEATURE_SETTINGS_MAINTENANCE_REQUIRED', 'NLP feature settings require maintenance before portable export');
-    }
-    return true;
-  }
+  if (isRetiredPublishingRecord(moduleId, key) || isRetiredNlpFeatureSettings(moduleId, key)) return true;
   return excludedRecord(moduleId, key, value);
 }
 function safeSettingsValue(value: unknown, omitted: string[], path: string): unknown {
