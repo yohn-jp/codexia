@@ -168,8 +168,8 @@ model OwnerOidcRemoveRequest {
   ...Record<never>;
 }
 
+/** `url` is null when this operation identity already started its verification. */
 model OwnerOidcLinkStarted {
-  /** Null when this operation identity already started its verification. */
   url: url | null;
 }
 
