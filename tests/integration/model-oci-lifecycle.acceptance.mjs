@@ -316,7 +316,6 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
         `P13_OAUTH_IOS_CLIENT=${iosClientId}`,
         `P13_PROJECT_ID=${projectId}`,
         `CODEXIA_DATABASE_URL=postgres://codexia:${databasePassword}@${databaseName}:5432/codexia_test`,
-        'CODEXIA_DATABASE_MIGRATE_ON_START=1',
         '',
       ].join('\n'),
       { mode: 0o600 },
