@@ -184,6 +184,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   };
   assert.equal(authorizationServerMetadata.client_id_metadata_document_supported, true);
   assert.equal(authorizationServerMetadata.registration_endpoint, undefined);
+  const registration = await apiRequest(`${baseAuth}/oauth2/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify({ redirect_uris: [`${origin}/callback`] }),
+  });
+  assert.equal(registration.status, 404, 'Dynamic Client Registration has no admitted route');
   assert.equal(
     authorizationServerMetadata.authorization_response_iss_parameter_supported,
     true,

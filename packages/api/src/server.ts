@@ -66,7 +66,6 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/oauth2/introspect'],
   ['POST', '/api/auth/oauth2/consent'],
   ['POST', '/api/auth/oauth2/continue'],
-  ['POST', '/api/auth/oauth2/register'],
   ['GET', '/api/auth/get-session'],
   ['GET', '/api/auth/list-sessions'],
   ['POST', '/api/auth/revoke-session'],
