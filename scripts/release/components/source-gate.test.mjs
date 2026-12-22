@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createVerificationPlan } from '../../ci/impact/plan.mjs';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
-import { frontendPushConfigMatches, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
+import { frontendPushConfigMatches, lastPublishedRelease, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
 
 const sha = 'a'.repeat(40);
 const run = {
@@ -96,6 +96,30 @@ test('full main verification persists the real push boundary as release evidence
   assert.deepEqual(plan.excluded, []);
 });
 
+test('the last publication is the newest recorded first-parent source other than the candidate', () => {
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 100, ownerId: 50 };
+  const [newest, candidate, oldest] = ['c', 'b', 'a'].map(value => value.repeat(40));
+  const history = [newest, candidate, oldest];
+  const record = (tagName, target, metadata = {}) => ({
+    tag_name: tagName,
+    target_commitish: target,
+    draft: false,
+    body: `\`\`\`json\n${JSON.stringify({ component: 'backend', sourceSha: target, ...context, ...metadata })}\n\`\`\``,
+  });
+  const select = (...releases) => lastPublishedRelease('backend', releases, candidate, history, context)?.sha ?? null;
+  assert.equal(select(record('backend-v1.0.1', oldest), record('backend-v1.0.3', newest)), newest);
+  assert.equal(select(record('backend-v1.0.1', oldest), record('backend-v1.0.2', candidate)), oldest);
+  assert.equal(select({ ...record('backend-v1.0.3', newest), draft: true }, record('frontend-v1.0.0', newest)), null);
+  for (const altered of [
+    record('backend-v1.0.1', 'd'.repeat(40)),
+    record('backend-v1.0.1', oldest, { sourceSha: newest }),
+    record('backend-v1.0.1', oldest, { component: 'frontend' }),
+    record('backend-v1.0.1', oldest, { repositoryId: 101 }),
+    { ...record('backend-v1.0.1', oldest), body: '' },
+  ])
+    assert.throws(() => select(altered));
+});
+
 test('only a newer change to the same component supersedes an affected source', t => {
   const cwd = mkdtempSync(path.join(tmpdir(), 'codexia-release-source-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -125,7 +149,12 @@ test('only a newer change to the same component supersedes an affected source', 
   assert.equal(
     selectReleaseSource('frontend', unrelated, unrelated, git, null).affected,
     true,
-    'A missing push plan cannot silently drop a release',
+    'Without a publication nothing is silently dropped',
+  );
+  assert.equal(
+    selectReleaseSource('frontend', unrelated, unrelated, git, initial).affected,
+    true,
+    'An unpublished component change stays pending after an unrelated push',
   );
   assert.equal(selectReleaseSource('backend', backend, unrelated, git).affected, true);
 
