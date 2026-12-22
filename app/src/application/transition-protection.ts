@@ -1,12 +1,7 @@
 import { waitFor } from 'xstate';
 import type { AuthoringSaveActor, AuthoringView, TransitionProtection } from './authoring-coordinator-contracts';
 import { minimalTextChanges } from './draft-changes';
-import {
-  type PersistenceSaveIdentity,
-  type PersistenceSaveProjection,
-  selectPersistenceNavigationResult,
-  selectPersistenceSaveProjection,
-} from './persistence-save-machine';
+import { selectPersistenceNavigationResult } from './persistence-save-machine';
 import type { ActiveDocument } from './persistence-save-state';
 
 export function createTransitionProtection<TEvidence>(dependencies: {
@@ -77,32 +72,7 @@ export function createTransitionProtection<TEvidence>(dependencies: {
     return previous.state === 'allowed' && selectPersistenceNavigationResult(machine.getSnapshot(), requestId).state === 'consumed';
   }
 
-  async function protectionOutcome(
-    identity: PersistenceSaveIdentity,
-  ): Promise<{ protected: true } | { protected: false; error: PersistenceSaveProjection['error'] }> {
-    try {
-      const settled = await waitFor(
-        machine,
-        snapshot => {
-          const projection = selectPersistenceSaveProjection(snapshot);
-          return (
-            projection.identity?.projectId !== identity.projectId ||
-            projection.identity.documentId !== identity.documentId ||
-            projection.protection !== 'pending'
-          );
-        },
-        { timeout: Number.POSITIVE_INFINITY },
-      );
-      const projection = selectPersistenceSaveProjection(settled);
-      return projection.protection === 'protected' && projection.identity?.documentId === identity.documentId
-        ? { protected: true }
-        : { protected: false, error: projection.error };
-    } catch {
-      return { protected: false, error: null };
-    }
-  }
-
-  return { protectTransition, confirmTransition, protectionOutcome };
+  return { protectTransition, confirmTransition };
 }
 
 export type TransitionProtectionCommands = ReturnType<typeof createTransitionProtection>;

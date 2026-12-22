@@ -31,7 +31,7 @@ export type PersistenceNavigationBlockReason =
   | 'edited-during-protection'
   | 'superseded';
 
-export type PersistenceExclusiveKind = 'restore' | 'legacy-import';
+export type PersistenceExclusiveKind = 'restore';
 
 /** What the editor session reports about its own journal state after it replaced the document text. */
 export type SessionProtection = 'protected' | 'pending' | 'other-tab';

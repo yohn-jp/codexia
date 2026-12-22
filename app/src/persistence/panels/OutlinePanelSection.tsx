@@ -8,7 +8,6 @@ import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
-import { PersistenceLegacyDraftImport } from '../PersistenceLegacyDraftImport';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
 import type { ActiveStructure } from '../useAuthoringProjection';
@@ -58,7 +57,6 @@ export function OutlinePanelSection({
   outlineFocusId,
   resume,
   active,
-  hasJournal,
   canCreateDocument,
   creation,
   structureForm,
@@ -66,8 +64,6 @@ export function OutlinePanelSection({
   selectDocument,
   revealHeading,
   editStructure,
-  beforeLegacyImport,
-  importLegacyDraft,
 }: {
   idPrefix: string;
   project: { id: string; title: string };
@@ -87,8 +83,6 @@ export function OutlinePanelSection({
   outlineFocusId: string | null;
   resume: RecentActivityResumeState;
   active: ActiveStructure | null;
-  /** Whether the recovery journal is open; the legacy draft import needs it. */
-  hasJournal: boolean;
   canCreateDocument: boolean;
   creation: Pick<
     WorkCreation,
@@ -108,8 +102,6 @@ export function OutlinePanelSection({
   ) => Promise<boolean>;
   revealHeading: (documentId: string, offset: number) => void;
   editStructure: (update: DocumentStructureUpdate, remove?: boolean, requestedDocumentId?: string) => Promise<void>;
-  beforeLegacyImport: () => Promise<void>;
-  importLegacyDraft: (markdown: string) => Promise<void>;
 }) {
   const searching = outline.view.query.trim().length > 0;
   const noResults = searching && !loading && !outlineError && outline.readyProject === projectId && outlineTreeItems.length === 0;
@@ -290,14 +282,6 @@ export function OutlinePanelSection({
         }}
         kindLabel={documentKindLabel}
       />
-      {hasJournal && active !== null && (
-        <PersistenceLegacyDraftImport
-          targetKey={JSON.stringify([authorScope, projectId, active.document.id, active.revision.id])}
-          targetLabel={`${project.title} / ${active.document.title}`}
-          beforeImport={beforeLegacyImport}
-          onImport={importLegacyDraft}
-        />
-      )}
       <details className="pg-library-create-document" ref={creationDetails}>
         <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
         <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
