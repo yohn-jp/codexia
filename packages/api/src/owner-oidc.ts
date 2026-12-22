@@ -276,13 +276,13 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
         body: { providerId: target, callbackURL: returnTo, errorCallbackURL: returnTo },
         returnHeaders: true,
       });
-      const oauthState = new URL(started.response.url).searchParams.get('state');
-      if (!oauthState) reject('CONFLICT', 'OWNER_OIDC_STATE_MISSING');
+      const callbackState = new URL(started.response.url).searchParams.get('state');
+      if (!callbackState) reject('CONFLICT', 'OWNER_OIDC_STATE_MISSING');
       await writeState(database, state, {
         ...receipt,
         verifiedRef: null,
         linkRef: target,
-        linkState: digest('state', oauthState),
+        linkState: digest('state', callbackState),
         linkSessionId: session.id,
         linkExpiresAt: new Date(Date.now() + LINK_LIFETIME_MS),
       });
@@ -392,15 +392,15 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
       // Owner enrollment: the same owner session, candidate revision and Better Auth OIDC state, consumed once
       // in the transaction that links the account.
       const ctx = (await getCurrentAuthContext()) as unknown as Parameters<typeof getAuthoritativeSessionFromCtx>[0];
-      const oauthState: unknown = ctx.query?.state;
+      const callbackState: unknown = ctx.query?.state;
       const session = await getAuthoritativeSessionFromCtx(ctx);
       if (
         verificationTarget(state) !== input.providerId ||
         state.linkRef !== input.providerId ||
-        typeof oauthState !== 'string' ||
+        typeof callbackState !== 'string' ||
         state.linkState !==
           createHmac('sha256', options.digestKey)
-            .update(JSON.stringify(['state', oauthState]))
+            .update(JSON.stringify(['state', callbackState]))
             .digest('base64url') ||
         !state.linkExpiresAt ||
         state.linkExpiresAt.getTime() <= Date.now() ||
