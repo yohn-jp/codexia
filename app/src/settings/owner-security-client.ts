@@ -1,5 +1,14 @@
 import { ApiError } from '../api-error';
-import { ownerSecurityIdentityGet, ownerSecurityRevokeConsentPost } from '../generated/http/client';
+import {
+  ownerOidcActivatePost,
+  ownerOidcDisablePost,
+  ownerOidcGet,
+  ownerOidcLinkStartPost,
+  ownerOidcRemovePost,
+  ownerOidcStagePost,
+  ownerSecurityIdentityGet,
+  ownerSecurityRevokeConsentPost,
+} from '../generated/http/client';
 import type { GeneratedHttpOptions } from '../generated-http-fetch';
 
 export interface OwnerOAuthClient {
@@ -19,7 +28,10 @@ export interface OwnerConsent {
 }
 
 export interface OwnerIdentity {
-  readonly provider: { readonly status: 'not-configured' | 'operator-configured-unverified' };
+  readonly provider: {
+    readonly status: 'not-configured' | 'operator-configured-unverified';
+    readonly managed: 'unavailable' | 'unconfigured' | 'staged' | 'verified' | 'active' | 'disabled';
+  };
   readonly clients: readonly OwnerOAuthClient[];
   readonly consents: readonly OwnerConsent[];
 }
@@ -70,7 +82,7 @@ export async function fetchOwnerIdentity(fetcher: typeof fetch = fetch, signal?:
   try {
     const { provider, clients, consents } = await ownerSecurityIdentityGet(ownerSecurityOptions(fetcher, signal));
     return {
-      provider: { status: provider.status },
+      provider: { status: provider.status, managed: provider.managed },
       clients: clients.map(({ clientId, name, scopes, redirectUris, disabled }) => ({ clientId, name, scopes, redirectUris, disabled })),
       consents: consents.map(({ id, clientId, scopes, updatedAt, revision }) => ({ id, clientId, scopes, updatedAt, revision })),
     };
@@ -86,6 +98,46 @@ export async function revokeOwnerConsent(consent: OwnerConsent, fetcher: typeof 
     { id, clientId, scopes: [...scopes], revision },
     ownerSecurityOptions(fetcher, AbortSignal.timeout(10_000)),
   );
+}
+
+export type OwnerOidcSummary = Awaited<ReturnType<typeof ownerOidcGet>>;
+
+export type OwnerOidcCommand =
+  | { readonly type: 'stage'; readonly issuer: string; readonly clientId: string; readonly clientSecret: string }
+  | { readonly type: 'link' | 'activate' | 'disable' }
+  | { readonly type: 'remove'; readonly target: 'candidate' | 'active' };
+
+export async function fetchOwnerOidc(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<OwnerOidcSummary> {
+  return ownerOidcGet(ownerSecurityOptions(fetcher, signal ?? AbortSignal.timeout(5_000)));
+}
+
+/** Runs one management command. Returns the provider URL when owner verification starts. */
+export async function runOwnerOidcCommand(
+  command: OwnerOidcCommand,
+  revision: number,
+  fetcher: typeof fetch = fetch,
+): Promise<string | null> {
+  // Registration performs provider discovery, which is slower than a state change.
+  const options = ownerSecurityOptions(fetcher, AbortSignal.timeout(30_000));
+  const identity = { operationId: crypto.randomUUID(), revision };
+  switch (command.type) {
+    case 'stage': {
+      const { issuer, clientId, clientSecret } = command;
+      await ownerOidcStagePost({ ...identity, issuer, clientId, clientSecret }, options);
+      return null;
+    }
+    case 'link':
+      return (await ownerOidcLinkStartPost(identity, options)).url;
+    case 'activate':
+      await ownerOidcActivatePost(identity, options);
+      return null;
+    case 'disable':
+      await ownerOidcDisablePost(identity, options);
+      return null;
+    case 'remove':
+      await ownerOidcRemovePost({ ...identity, target: command.target }, options);
+      return null;
+  }
 }
 
 export function outcomeWasUnconfirmed(error: unknown): boolean {

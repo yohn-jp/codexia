@@ -500,6 +500,8 @@ MID: a6fa24ddd1cfa0669806801115d74834
 UID: OBL-REQ-AUTH-005-O02
 TITLE: owner_oidc_getで秘密を返さない
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_get` はownerに限りactive/candidate概要、revisionと検証状態を返し、秘密値・raw ID tokenを返さずno-storeとする。
 RELATIONS:
 - TYPE: Parent
@@ -512,6 +514,8 @@ MID: 2774a9d1a184f026355d15be2a41480f
 UID: OBL-REQ-AUTH-005-O03
 TITLE: owner_oidc_stage_postで候補変更を検証する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_stage_post` はowner cookie・Origin・CSRF・fresh auth、revision、operation IDとOPERATOR許可issuer境界を検証し、失敗時も従来activeを保持する。
 RELATIONS:
 - TYPE: Parent
@@ -524,6 +528,8 @@ MID: cd5f676bdd41e9a189993b685238d211
 UID: OBL-REQ-AUTH-005-O04
 TITLE: owner_oidc_link_start_postの一回限り紐付け
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_link_start_post` は正確なcandidate revisionと起動owner session・Better Auth stateに短寿命一回限りlinkを結び、callbackの消費とissuer/sub bindingを同一DBトランザクションで確定する。
 RELATIONS:
 - TYPE: Parent
@@ -536,6 +542,8 @@ MID: ff8207a1dee9ce606efec39ad502632d
 UID: OBL-REQ-AUTH-005-O05
 TITLE: owner_oidc_activate_postでactive設定を切り替える
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_activate_post` はfresh owner承認と同一candidateのowner検証を要求し、active referenceを原子的に更新する。
 RELATIONS:
 - TYPE: Parent
@@ -548,6 +556,8 @@ MID: cd2a6a4b4a6a0037d890a77328487a6c
 UID: OBL-REQ-AUTH-005-O06
 TITLE: owner_oidc_disable_postで安全に停止する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_disable_post` はfresh owner承認とrevisionを検証し、active sign-inを停止して検証済み設定とPasskeyを維持する。
 RELATIONS:
 - TYPE: Parent
@@ -560,6 +570,8 @@ MID: 22c01031f057bd48f16817d55c7ed0a5
 UID: OBL-REQ-AUTH-005-O07
 TITLE: owner_oidc_remove_postで設定を安全に削除する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_remove_post` はdisabled/stagedの対象のみを承認付きで削除し、同じownerと独立した利用可能な認証経路を維持する。
 RELATIONS:
 - TYPE: Parent
@@ -2213,6 +2225,16 @@ UID: TEST-AUTH-005-001
 TITLE: 所有者の再認証とPasskeyによる保護
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: fresh owner認証と最後のPasskeyが保持されることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-005
+
+[TEST]
+MID: 73908c2b7db0ac26f7d83ee0c51f5272
+UID: TEST-AUTH-005-002
+TITLE: owner管理OIDCの検証、有効化、停止、削除
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 実PostgreSQLと制御可能なOIDC providerで、本人確認前の非受付、nonceとsessionの不一致拒否、同じownerでのsign-in、停止と削除を確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-005

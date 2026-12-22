@@ -67,6 +67,10 @@ export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRu
       .map(value => value.trim())
       .filter(Boolean),
     ...(apiAudience ? { apiAudience } : {}),
+    oidcAllowedOrigins: (readCodexiaEnvironment('OIDC_ALLOWED_ORIGINS') ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean),
     ...(passkeyBootstrap ? { passkeyBootstrap } : {}),
   };
 }

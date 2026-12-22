@@ -32,17 +32,23 @@ export function oauthConsentContinuationURL(search: string): string {
   return `/oauth/consent${search}`;
 }
 
+const MANAGED_PROVIDER_KEY = 'codexia-owner-oidc';
+
+interface UpstreamSignInClient {
+  signIn: { social(input: { provider: string; callbackURL: string }): Promise<{ error?: unknown } | unknown> };
+  $fetch(path: string, options: { method: 'POST'; body: { providerId: string; callbackURL: string } }): Promise<unknown>;
+}
+
+/** The owner-activated provider supersedes the legacy operator-configured one; the browser names only the fixed key. */
+export function startUpstreamSignIn(client: UpstreamSignInClient, managed: boolean, callbackURL: string): Promise<unknown> {
+  return managed
+    ? client.$fetch('/sign-in/sso', { method: 'POST', body: { providerId: MANAGED_PROVIDER_KEY, callbackURL } })
+    : client.signIn.social({ provider: UPSTREAM_PROVIDER_ID, callbackURL });
+}
+
 /** Starts upstream OIDC while preserving Better Auth's signed request across the provider callback. */
-export async function continueOAuthLogin(
-  client: {
-    signIn: { social(input: { provider: string; callbackURL: string }): Promise<{ error?: unknown } | unknown> };
-  },
-  authorizationSearch: string,
-): Promise<void> {
-  const result = await client.signIn.social({
-    provider: UPSTREAM_PROVIDER_ID,
-    callbackURL: oauthLoginCallbackURL(authorizationSearch),
-  });
+export async function continueOAuthLogin(client: UpstreamSignInClient, authorizationSearch: string, managed = false): Promise<void> {
+  const result = await startUpstreamSignIn(client, managed, oauthLoginCallbackURL(authorizationSearch));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
     throw new Error('Sign-in could not be started. Retry when the identity provider is available.');
   }
@@ -67,6 +73,7 @@ export async function continuePasskeyLogin(
 export interface AuthMethodAvailability {
   readonly passkey: true;
   readonly upstreamOidc: boolean;
+  readonly managedOidc: boolean;
 }
 
 /** Reads the server's public sign-in capability without relying on deployment environment assumptions. */
@@ -86,7 +93,8 @@ export async function fetchAuthMethodAvailability(fetcher: typeof fetch = fetch,
     value === null ||
     Array.isArray(value) ||
     (value as Record<string, unknown>).passkey !== true ||
-    typeof (value as Record<string, unknown>).upstreamOidc !== 'boolean'
+    typeof (value as Record<string, unknown>).upstreamOidc !== 'boolean' ||
+    typeof (value as Record<string, unknown>).managedOidc !== 'boolean'
   ) {
     throw new Error('Sign-in methods could not be loaded.');
   }
