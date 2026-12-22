@@ -31,6 +31,7 @@ import {
   type OwnerOidcOptions,
   ownerOidcManagement,
   parseOidcAllowedOrigins,
+  readOwnerOidc,
 } from './owner-oidc.js';
 import { createOwnerOidcHandler } from './owner-oidc-handler.js';
 import { ownerSecurity } from './owner-security.js';
@@ -74,6 +75,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     redirectURI,
     ownerId: normalOwnerId,
     allowedOrigins,
+    allowInsecureLoopbackForTests: config.allowInsecureLoopbackForTests === true,
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
   };
@@ -124,10 +126,8 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       before: createPasskeyManagementGuard(mode, config.ownerSubject),
     },
     plugins: [
-      codexiaAuthMethodsPlugin(
-        Boolean(oidcIssuer),
-        Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema),
-        activeOwnerOidcRecord,
+      codexiaAuthMethodsPlugin(Boolean(oidcIssuer), Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema), database =>
+        activeOwnerOidcRecord(database, allowedOrigins),
       ),
       ownerOidcManagement(ownerOidc),
       createOwnerSsoPlugin(ownerOidc),
@@ -139,6 +139,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
               ownerId: normalOwnerId,
               oauthClientIds: [...config.ownerClientIds, ...mcpClientIds],
               legacyOidcConfigured: Boolean(oidcIssuer),
+              managedOidcStatus: async database => (await readOwnerOidc(database, allowedOrigins)).status,
             }),
           ]
         : []),
@@ -224,7 +225,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     toHeaders: fromNodeHeaders,
     handler: createOwnerOidcHandler(
       issuer,
-      async () => activeOwnerOidcRecord((await auth.$context).adapter),
+      async () => activeOwnerOidcRecord((await auth.$context).adapter, allowedOrigins),
       createLockedAuthHandler(auth, issuer, mode.kind === 'normal-owner', {
         introspectAccessToken: async token =>
           auth.api.oauth2Introspect({

@@ -28,7 +28,10 @@ export interface OwnerConsent {
 }
 
 export interface OwnerIdentity {
-  readonly provider: { readonly status: 'not-configured' | 'operator-configured-unverified' };
+  readonly provider: {
+    readonly status: 'not-configured' | 'operator-configured-unverified';
+    readonly managed: 'unavailable' | 'unconfigured' | 'staged' | 'verified' | 'active' | 'disabled';
+  };
   readonly clients: readonly OwnerOAuthClient[];
   readonly consents: readonly OwnerConsent[];
 }
@@ -79,7 +82,7 @@ export async function fetchOwnerIdentity(fetcher: typeof fetch = fetch, signal?:
   try {
     const { provider, clients, consents } = await ownerSecurityIdentityGet(ownerSecurityOptions(fetcher, signal));
     return {
-      provider: { status: provider.status },
+      provider: { status: provider.status, managed: provider.managed },
       clients: clients.map(({ clientId, name, scopes, redirectUris, disabled }) => ({ clientId, name, scopes, redirectUris, disabled })),
       consents: consents.map(({ id, clientId, scopes, updatedAt, revision }) => ({ id, clientId, scopes, updatedAt, revision })),
     };

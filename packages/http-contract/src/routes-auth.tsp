@@ -50,7 +50,10 @@ op getOAuthConsentContext(@body body: OAuthConsentContextRequest): OAuthConsentC
 op listOAuthConsents(): OAuthConsentRowList | { @statusCode _: 401; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; };
 
 model OwnerSecurityIdentity {
-  provider: { status: "not-configured" | "operator-configured-unverified"; };
+  provider: {
+    status: "not-configured" | "operator-configured-unverified";
+    managed: "unavailable" | "unconfigured" | "staged" | "verified" | "active" | "disabled";
+  };
   clients: {
     @minLength(1) clientId: string;
     name: string;

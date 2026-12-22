@@ -1,7 +1,11 @@
 import { createHmac, randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { getCurrentAuthContext } from '@better-auth/core/context';
+import { isPublicRoutableHost } from '@better-auth/core/utils/host';
+import { getAuthStateVerificationIdentifier } from '@better-auth/core/utils/state';
 import { sso } from '@better-auth/sso';
-import { createAuthEndpoint, getAuthoritativeSessionFromCtx } from 'better-auth/api';
+import { createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
 import { reject, requireOwner } from './owner-security.js';
 
@@ -12,6 +16,7 @@ export const OWNER_OIDC_PROVIDER_KEY = 'codexia-owner-oidc';
 const PATH = '/codexia/owner-security/oidc';
 const STATE_MODEL = 'ownerOidcState';
 const STATE_ID = 'owner-oidc';
+const OPERATION_MODEL = 'ownerOidcOperation';
 const LINK_LIFETIME_MS = 5 * 60 * 1000;
 
 interface OidcState {
@@ -27,7 +32,6 @@ interface OidcState {
   readonly linkSessionId?: string | null;
   readonly linkExpiresAt?: Date | null;
   readonly operationId?: string | null;
-  readonly operationDigest?: string | null;
 }
 
 interface ProviderRecord {
@@ -47,6 +51,7 @@ interface Database {
     update: Record<string, unknown>;
   }): Promise<number>;
   deleteMany(input: { model: string; where: { field: string; value: string }[] }): Promise<number>;
+  transaction<T>(callback: (database: Database) => Promise<T>): Promise<T>;
 }
 
 export interface OwnerOidcOptions {
@@ -55,6 +60,7 @@ export interface OwnerOidcOptions {
   /** Absent outside the normal owner runtime; the plugin then only contributes its schema. */
   readonly ownerId: string | undefined;
   readonly allowedOrigins: readonly string[];
+  readonly allowInsecureLoopbackForTests: boolean;
   readonly digestKey: string;
   /** Late-bound official endpoints of the runtime that owns this plugin. */
   readonly api: () => {
@@ -99,15 +105,61 @@ function verificationTarget(state: OidcState): string | undefined {
   return state.candidateRef ?? (state.disabled ? (state.activeRef ?? undefined) : undefined);
 }
 
-/** The record ordinary sign-in may use. */
-export async function activeOwnerOidcRecord(database: unknown): Promise<string | undefined> {
-  const state = await readState(database as Database);
-  return state.disabled ? undefined : (state.activeRef ?? undefined);
-}
-
 async function findRecord(database: Database, ref: string | null | undefined): Promise<ProviderRecord | null> {
   if (!ref) return null;
   return database.findOne<ProviderRecord>({ model: 'ssoProvider', where: [{ field: 'providerId', value: ref }] });
+}
+
+/** Every URL the server or the browser is sent to for one record. */
+function destinations(record: ProviderRecord): string[] {
+  const config = JSON.parse(record.oidcConfig ?? '{}') as Record<string, unknown>;
+  const endpoints = ['discoveryEndpoint', 'authorizationEndpoint', 'tokenEndpoint', 'jwksEndpoint', 'userInfoEndpoint'];
+  return [record.issuer, ...endpoints.map(key => config[key]).filter(value => typeof value === 'string')];
+}
+
+/** Whether every destination is still inside the operator's current allow list. */
+function approved(record: ProviderRecord, allowedOrigins: readonly string[]): boolean {
+  return destinations(record).every(url => allowedOrigins.includes(URL.parse(url)?.origin ?? ''));
+}
+
+/** The runtime egress restriction. The operator allow list never exempts a private destination. */
+async function routable(url: string, allowInsecureLoopbackForTests: boolean): Promise<boolean> {
+  const host = new URL(url).hostname.replace(/^\[|\]$/gu, '');
+  if (allowInsecureLoopbackForTests && process.env.NODE_ENV === 'test' && ['127.0.0.1', 'localhost'].includes(host)) return true;
+  if (!isPublicRoutableHost(host)) return false;
+  if (isIP(host)) return true;
+  const addresses = await lookup(host, { all: true }).catch(() => []);
+  return addresses.length > 0 && addresses.every(({ address }) => isPublicRoutableHost(address));
+}
+
+async function reachable(record: ProviderRecord, options: OwnerOidcOptions): Promise<boolean> {
+  if (!approved(record, options.allowedOrigins)) return false;
+  const results = await Promise.all(destinations(record).map(url => routable(url, options.allowInsecureLoopbackForTests)));
+  return results.every(Boolean);
+}
+
+export type OwnerOidcStatus = 'unavailable' | 'unconfigured' | 'staged' | 'verified' | 'active' | 'disabled';
+
+/** The one reading of the managed selection, shared by management, identity and sign-in availability. */
+export async function readOwnerOidc(adapter: unknown, allowedOrigins: readonly string[]) {
+  const database = adapter as Database;
+  const state = await readState(database);
+  const active = await findRecord(database, state.activeRef);
+  const candidate = await findRecord(database, state.candidateRef);
+  const usable = (record: ProviderRecord | null) => record !== null && approved(record, allowedOrigins);
+  let status: OwnerOidcStatus = 'unavailable';
+  if (allowedOrigins.length > 0) {
+    if (usable(candidate)) status = state.verifiedRef === state.candidateRef ? 'verified' : 'staged';
+    else if (usable(active)) status = state.disabled ? 'disabled' : 'active';
+    else if (!active && !candidate) status = 'unconfigured';
+  }
+  const signInRef = !state.disabled && usable(active) ? (state.activeRef ?? undefined) : undefined;
+  return { state, active, candidate, status, signInRef };
+}
+
+/** The record ordinary sign-in may use. */
+export async function activeOwnerOidcRecord(adapter: unknown, allowedOrigins: readonly string[]): Promise<string | undefined> {
+  return (await readOwnerOidc(adapter, allowedOrigins)).signInRef;
 }
 
 async function removeRecord(database: Database, ref: string): Promise<void> {
@@ -141,34 +193,20 @@ async function writeState(database: Database, current: OidcState, update: Record
 }
 
 async function summarize(database: Database, options: OwnerOidcOptions) {
-  const state = await readState(database);
-  const describe = async (ref: string | null | undefined) => {
-    const record = await findRecord(database, ref);
+  const { state, active, candidate, status } = await readOwnerOidc(database, options.allowedOrigins);
+  const describe = (record: ProviderRecord | null) => {
     if (!record) return null;
     const config = JSON.parse(record.oidcConfig ?? '{}') as { clientId?: string };
     const displayName = new URL(record.issuer).hostname;
     return { issuer: record.issuer, clientId: config.clientId ?? '', displayName, verified: state.verifiedRef === record.providerId };
   };
-  const active = await describe(state.activeRef);
-  const candidate = await describe(state.candidateRef);
   return {
-    status:
-      options.allowedOrigins.length === 0
-        ? ('unavailable' as const)
-        : candidate
-          ? candidate.verified
-            ? ('verified' as const)
-            : ('staged' as const)
-          : active
-            ? state.disabled
-              ? ('disabled' as const)
-              : ('active' as const)
-            : ('unconfigured' as const),
+    status,
     revision: state.revision,
     allowedOrigins: [...options.allowedOrigins],
     callbackURL: options.redirectURI,
-    active,
-    candidate,
+    active: describe(active),
+    candidate: describe(candidate),
     disabled: state.disabled,
     lastCheckedAt: state.lastCheckedAt ?? null,
     operationId: state.operationId ?? null,
@@ -200,10 +238,31 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
     const body = ctx.body as { operationId: string; revision: number };
     const state = await readState(database);
     const operationDigest = digest(name, body);
-    const replay = state.operationId === body.operationId;
-    if (replay && state.operationDigest !== operationDigest) reject('CONFLICT', 'OWNER_OIDC_OPERATION_REUSED');
+    const previous = await database.findOne<{ digest: string }>({
+      model: OPERATION_MODEL,
+      where: [{ field: 'id', value: body.operationId }],
+    });
+    const replay = previous !== null;
+    if (previous && previous.digest !== operationDigest) reject('CONFLICT', 'OWNER_OIDC_OPERATION_REUSED');
     if (!replay && state.revision !== body.revision) reject('PRECONDITION_FAILED', 'OWNER_OIDC_REVISION_CHANGED');
     return { database, state, session, replay, receipt: { operationId: body.operationId, operationDigest } };
+  }
+
+  /** The state change, its operation identity and any record removal commit or roll back together. */
+  async function commit(
+    { database, state, receipt }: Awaited<ReturnType<typeof admit>>,
+    update: Record<string, unknown>,
+    obsoleteRef?: string | null,
+  ) {
+    await database.transaction(async transaction => {
+      await writeState(transaction, state, { ...update, operationId: receipt.operationId });
+      await transaction.create({
+        model: OPERATION_MODEL,
+        data: { id: receipt.operationId, digest: receipt.operationDigest, createdAt: new Date() },
+        forceAllowId: true,
+      });
+      if (obsoleteRef) await removeRecord(transaction, obsoleteRef);
+    });
   }
 
   const stage = mutation('stage', {
@@ -223,11 +282,14 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
     }),
 
     ownerOidcStage: createAuthEndpoint(stage.path, stage.config, async ctx => {
-      const { database, state, replay, receipt } = await admit(ctx, 'stage');
+      const admission = await admit(ctx, 'stage');
+      const { database, state, replay } = admission;
       if (replay) return ctx.json(await summarize(database, options));
       const { issuer, clientId, clientSecret } = ctx.body;
       const allowed = (value: unknown) => typeof value === 'string' && options.allowedOrigins.includes(new URL(value).origin);
-      if (!allowed(issuer)) reject('BAD_REQUEST', 'OWNER_OIDC_ISSUER_NOT_ALLOWED');
+      if (!allowed(issuer) || !(await routable(issuer, options.allowInsecureLoopbackForTests))) {
+        reject('BAD_REQUEST', 'OWNER_OIDC_ISSUER_NOT_ALLOWED');
+      }
       const providerId = `${OWNER_OIDC_PROVIDER_KEY}-${randomBytes(12).toString('hex')}`;
       try {
         await options.api().registerSSOProvider({
@@ -244,28 +306,30 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
       }
       try {
         const record = await findRecord(database, providerId);
-        const config = JSON.parse(record?.oidcConfig ?? '{}') as Record<string, unknown>;
-        const endpoints = ['discoveryEndpoint', 'authorizationEndpoint', 'tokenEndpoint', 'jwksEndpoint'].map(key => config[key]);
-        if (config.userInfoEndpoint) endpoints.push(config.userInfoEndpoint);
-        if (record?.issuer !== issuer || !endpoints.every(allowed)) reject('BAD_REQUEST', 'OWNER_OIDC_ENDPOINT_NOT_ALLOWED');
-        await writeState(database, state, {
-          ...receipt,
-          candidateRef: providerId,
-          verifiedRef: null,
-          linkRef: null,
-          linkState: null,
-          lastCheckedAt: new Date(),
-        });
+        if (record?.issuer !== issuer || !(await reachable(record, options))) {
+          reject('BAD_REQUEST', 'OWNER_OIDC_ENDPOINT_NOT_ALLOWED');
+        }
+        await commit(
+          admission,
+          {
+            candidateRef: providerId,
+            verifiedRef: null,
+            linkRef: null,
+            linkState: null,
+            lastCheckedAt: new Date(),
+          },
+          state.candidateRef,
+        );
       } catch (error) {
         await removeRecord(database, providerId);
         throw error;
       }
-      if (state.candidateRef) await removeRecord(database, state.candidateRef);
       return ctx.json(await summarize(database, options));
     }),
 
     ownerOidcLink: createAuthEndpoint(link.path, link.config, async ctx => {
-      const { database, state, session, replay, receipt } = await admit(ctx, 'link');
+      const admission = await admit(ctx, 'link');
+      const { state, session, replay } = admission;
       // A retried start must not open a second authentication transaction.
       if (replay) return ctx.json({ url: null });
       const target = verificationTarget(state);
@@ -278,8 +342,7 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
       });
       const callbackState = new URL(started.response.url).searchParams.get('state');
       if (!callbackState) reject('CONFLICT', 'OWNER_OIDC_STATE_MISSING');
-      await writeState(database, state, {
-        ...receipt,
+      await commit(admission, {
         verifiedRef: null,
         linkRef: target,
         linkState: digest('state', callbackState),
@@ -293,25 +356,28 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
     }),
 
     ownerOidcActivate: createAuthEndpoint(activate.path, activate.config, async ctx => {
-      const { database, state, replay, receipt } = await admit(ctx, 'activate');
+      const admission = await admit(ctx, 'activate');
+      const { database, state, replay } = admission;
       if (replay) return ctx.json(await summarize(database, options));
       const target = verificationTarget(state);
       if (!target || state.verifiedRef !== target) reject('CONFLICT', 'OWNER_OIDC_NOT_VERIFIED');
-      await writeState(database, state, { ...receipt, activeRef: target, disabled: false, candidateRef: null, verifiedRef: null });
-      if (state.activeRef && state.activeRef !== target) await removeRecord(database, state.activeRef);
+      const replaced = state.activeRef === target ? null : state.activeRef;
+      await commit(admission, { activeRef: target, disabled: false, candidateRef: null, verifiedRef: null }, replaced);
       return ctx.json(await summarize(database, options));
     }),
 
     ownerOidcDisable: createAuthEndpoint(disable.path, disable.config, async ctx => {
-      const { database, state, replay, receipt } = await admit(ctx, 'disable');
+      const admission = await admit(ctx, 'disable');
+      const { database, state, replay } = admission;
       if (replay) return ctx.json(await summarize(database, options));
       if (!state.activeRef || state.disabled) reject('CONFLICT', 'OWNER_OIDC_NOT_ACTIVE');
-      await writeState(database, state, { ...receipt, disabled: true, verifiedRef: null, linkRef: null, linkState: null });
+      await commit(admission, { disabled: true, verifiedRef: null, linkRef: null, linkState: null });
       return ctx.json(await summarize(database, options));
     }),
 
     ownerOidcRemove: createAuthEndpoint(remove.path, remove.config, async ctx => {
-      const { database, state, replay, receipt } = await admit(ctx, 'remove');
+      const admission = await admit(ctx, 'remove');
+      const { database, state, replay } = admission;
       if (replay) return ctx.json(await summarize(database, options));
       const { target } = ctx.body;
       const ref = target === 'candidate' ? state.candidateRef : state.activeRef;
@@ -320,14 +386,16 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
       if ((await database.count({ model: 'passkey', where: [{ field: 'userId', value: options.ownerId }] })) < 1) {
         reject('CONFLICT', 'OWNER_OIDC_LAST_SIGN_IN_METHOD');
       }
-      await writeState(database, state, {
-        ...receipt,
-        ...(target === 'candidate' ? { candidateRef: null } : { activeRef: null, disabled: false }),
-        verifiedRef: null,
-        linkRef: null,
-        linkState: null,
-      });
-      await removeRecord(database, ref);
+      await commit(
+        admission,
+        {
+          ...(target === 'candidate' ? { candidateRef: null } : { activeRef: null, disabled: false }),
+          verifiedRef: null,
+          linkRef: null,
+          linkState: null,
+        },
+        ref,
+      );
       return ctx.json(await summarize(database, options));
     }),
   };
@@ -352,10 +420,41 @@ export function ownerOidcManagement(options: OwnerOidcOptions) {
           linkSessionId: { type: 'string', required: false, fieldName: 'link_session_id' },
           linkExpiresAt: { type: 'date', required: false, fieldName: 'link_expires_at' },
           operationId: { type: 'string', required: false, fieldName: 'operation_id' },
-          operationDigest: { type: 'string', required: false, fieldName: 'operation_digest' },
+        },
+      },
+      [OPERATION_MODEL]: {
+        modelName: 'owner_oidc_operation',
+        fields: {
+          digest: { type: 'string', required: true },
+          createdAt: { type: 'date', required: true, fieldName: 'created_at' },
         },
       },
     } as const,
+    hooks: {
+      before: [
+        {
+          // Sign-in, owner verification and the callback all re-check the operator's current limits.
+          matcher: (context: { path?: string }) => context.path === '/sign-in/sso' || context.path === '/sso/callback',
+          handler: createAuthMiddleware(async ctx => {
+            let providerId: unknown = (ctx.body as { providerId?: unknown } | undefined)?.providerId;
+            if (ctx.path === '/sso/callback') {
+              const callbackState: unknown = ctx.query?.state;
+              const stored =
+                typeof callbackState === 'string'
+                  ? await ctx.context.internalAdapter.findVerificationValue(getAuthStateVerificationIdentifier(callbackState))
+                  : null;
+              providerId = stored
+                ? (JSON.parse(stored.value) as { serverContext?: { ssoProviderReference?: { providerId?: unknown } } }).serverContext
+                    ?.ssoProviderReference?.providerId
+                : undefined;
+            }
+            if (typeof providerId !== 'string') return;
+            const record = await findRecord(ctx.context.adapter as unknown as Database, providerId);
+            if (record && !(await reachable(record, options))) reject('FORBIDDEN', 'OWNER_OIDC_DESTINATION_NOT_ALLOWED');
+          }),
+        },
+      ],
+    },
     endpoints: options.ownerId ? managementEndpoints({ ...options, ownerId: options.ownerId }) : {},
   };
 }
@@ -379,6 +478,15 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
       const record = await findRecord(database, input.providerId);
       if (!record || input.accountKey.issuer !== record.issuer) return denied;
       const accept = { action: 'link', userId: ownerId, profile: 'preserve' } as const;
+      // Re-verifying a record must yield the identity already bound to it; a second subject is never added.
+      const bound = await database.findOne<{ accountId: string }>({
+        model: 'account',
+        where: [
+          { field: 'providerId', value: input.providerId },
+          { field: 'userId', value: ownerId },
+        ],
+      });
+      if (bound && bound.accountId !== input.accountKey.accountId) return denied;
       if (input.providerId === state.activeRef && !state.disabled) {
         const linked = await database.findOne<{ userId: string; accountId: string }>({
           model: 'account',

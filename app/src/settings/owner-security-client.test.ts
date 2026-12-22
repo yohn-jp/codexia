@@ -26,7 +26,7 @@ test('owner identity uses the same-origin cookie and exposes only whitelisted cl
     assert.equal(init?.mode, 'same-origin');
     assert.equal(new Headers(init?.headers).has('authorization'), false);
     return Response.json({
-      provider: { status: 'operator-configured-unverified', clientSecret: 'never-expose' },
+      provider: { status: 'operator-configured-unverified', managed: 'active', clientSecret: 'never-expose' },
       clients: [
         {
           clientId: 'web',
@@ -42,7 +42,7 @@ test('owner identity uses the same-origin cookie and exposes only whitelisted cl
     });
   });
   assert.deepEqual(identity, {
-    provider: { status: 'operator-configured-unverified' },
+    provider: { status: 'operator-configured-unverified', managed: 'active' },
     clients: [
       { clientId: 'web', name: 'Codexia Desktop', scopes: ['openid'], redirectUris: ['https://codexia.example/callback'], disabled: false },
     ],
@@ -59,7 +59,7 @@ test('owner identity fails closed for anonymous and malformed responses', async 
   await assert.rejects(
     fetchOwnerIdentity(async () =>
       Response.json({
-        provider: { status: 'not-configured' },
+        provider: { status: 'not-configured', managed: 'unconfigured' },
         clients: [],
         consents: [{ ...consent, scopes: [2] }],
       }),

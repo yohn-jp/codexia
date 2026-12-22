@@ -19,6 +19,9 @@ export function createOwnerOidcHandler(
       return next(new Request(url, { method: request.method, headers: request.headers }));
     }
     if (relative === '/sign-in/sso') {
+      // Provider origins are trusted for server requests only; they never start a sign-in from a browser.
+      const origin = request.headers.get('origin');
+      if (origin !== null && origin !== new URL(issuer).origin) return unavailable();
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       if (body?.providerId !== OWNER_OIDC_PROVIDER_KEY) return unavailable();
       // The approved provider origins are trusted for server requests only, never as a browser return target.

@@ -14,7 +14,7 @@ import {
 } from './owner-security-client';
 
 const STATUS_TEXT: Record<OwnerOidcSummary['status'], string> = {
-  unavailable: '運用者が許可した接続先がないため、この画面からは登録できません。',
+  unavailable: '運用者が許可した接続先の範囲外のため、管理プロバイダーは使えません。',
   unconfigured: '管理プロバイダーは未登録です。',
   staged: '候補を登録しました。所有者としての確認が必要です。',
   verified: '候補の確認が完了しました。有効化するまでサインインには使いません。',
@@ -124,7 +124,7 @@ export function OwnerOidcPanel() {
           </Button>
         )}
       </div>
-      {status !== 'unavailable' && (
+      {summary.allowedOrigins.length > 0 && (
         <form
           className={styles.providerForm}
           onSubmit={event => {

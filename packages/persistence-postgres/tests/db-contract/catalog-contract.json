@@ -134,6 +134,17 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "owner_oidc_operation",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "owner_oidc_state",
       "kind": "r",
       "persistence": "p",
@@ -1723,6 +1734,42 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "ordinal": 2,
+      "name": "digest",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "ordinal": 3,
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "owner_oidc_state",
       "ordinal": 1,
       "name": "id",
@@ -1858,18 +1905,6 @@
       "relation": "owner_oidc_state",
       "ordinal": 12,
       "name": "operation_id",
-      "type": "text",
-      "not_null": false,
-      "identity": "",
-      "generated": "",
-      "collation": "\"default\"",
-      "default_expression": null
-    },
-    {
-      "schema": "codexia_auth",
-      "relation": "owner_oidc_state",
-      "ordinal": 13,
-      "name": "operation_digest",
       "type": "text",
       "not_null": false,
       "identity": "",
@@ -4669,6 +4704,46 @@
       "schema": "codexia_auth",
       "relation": "oauthResource",
       "name": "oauthResource_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "name": "owner_oidc_operation_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "name": "owner_oidc_operation_digest_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL digest"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "name": "owner_oidc_operation_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "name": "owner_oidc_operation_pkey",
       "kind": "p",
       "deferrable": false,
       "initially_deferred": false,
@@ -7697,6 +7772,17 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "name": "owner_oidc_operation_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX owner_oidc_operation_pkey ON codexia_auth.owner_oidc_operation USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "owner_oidc_state",
       "name": "owner_oidc_state_pkey",
       "unique": true,
@@ -9652,6 +9738,15 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "_owner_oidc_operation",
+      "kind": "b",
+      "type": "codexia_auth.owner_oidc_operation[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "_owner_oidc_state",
       "kind": "b",
       "type": "codexia_auth.owner_oidc_state[]",
@@ -9781,6 +9876,15 @@
       "name": "oauthResource",
       "kind": "c",
       "type": "codexia_auth.\"oauthResource\"",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "owner_oidc_operation",
+      "kind": "c",
+      "type": "codexia_auth.owner_oidc_operation",
       "not_null": false,
       "owner": "codexia_auth_runtime",
       "enum_values": []
@@ -10672,6 +10776,78 @@
     {
       "schema": "codexia_auth",
       "relation": "oauthResource",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_operation",
       "kind": "r",
       "grantor": "codexia_auth_runtime",
       "grantee": "codexia_auth_runtime",

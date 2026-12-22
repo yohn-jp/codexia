@@ -3,6 +3,7 @@ import type { GenericEndpointContext } from '@better-auth/core';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
 import { httpContract } from './http-contract.js';
+import type { OwnerOidcStatus } from './owner-oidc.js';
 
 const OWNER_FRESH_AGE_MS = 5 * 60 * 1000;
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -33,6 +34,7 @@ interface OwnerSecurityPolicyOptions {
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
   readonly oauthClientIds: readonly string[];
   readonly legacyOidcConfigured: boolean;
+  readonly managedOidcStatus: (database: unknown) => Promise<OwnerOidcStatus>;
 }
 
 interface OAuthClient {
@@ -178,7 +180,10 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
         });
         const registered = new Set(clients.map(({ clientId }) => clientId));
         return ctx.json({
-          provider: { status: options.legacyOidcConfigured ? 'operator-configured-unverified' : 'not-configured' },
+          provider: {
+            status: options.legacyOidcConfigured ? 'operator-configured-unverified' : 'not-configured',
+            managed: await options.managedOidcStatus(adapter),
+          },
           clients: clients.map(({ clientId, name, scopes, redirectUris, disabled }) => ({
             clientId,
             name: name ?? clientId,
