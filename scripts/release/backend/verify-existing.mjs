@@ -6,34 +6,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import {
-  actionsRepository,
-  assertBackendImageDigest,
-  assertReleaseRepositoryBinding,
-  matchesRunRepository,
-} from '../../github/repository.mjs';
+import { actionsRepository, assertBackendImageDigest, matchesRunRepository } from '../../github/repository.mjs';
 import { apiEpochSource, backendCompatibility, parseApiEpoch, readBackendCompatibility } from '../../shared/api-epoch.mjs';
+import { assertComponentReleaseBinding } from '../components/record.mjs';
 import {
   backendPublicationFromEnvironment,
   buildComponentReleaseRecord,
   publicationInWorkflowWindow,
 } from '../components/record-model.mjs';
 
-function parseMetadata(body) {
-  assert.equal(typeof body, 'string', 'Existing backend release metadata is missing');
-  const blocks = [...body.matchAll(/```json\s*\n([\s\S]*?)\n```/gu)];
-  assert.equal(blocks.length, 1, 'Existing backend release metadata block is ambiguous');
-  return JSON.parse(blocks[0][1]);
-}
 export function assertExistingBackendReleaseBinding(release, tagRef, expected, context) {
-  assert.equal(release?.tag_name, `backend-v${expected.version}`, 'Existing backend release tag mismatch');
-  assert.equal(release?.draft, false, 'Existing backend release must be published');
-  assert.equal(release?.prerelease, false, 'Existing backend release cannot be a prerelease');
-  assert.equal(tagRef?.object?.type, 'commit', 'Existing backend tag must directly name its source');
-  assert.equal(tagRef.object.sha, expected.mainSha, 'Existing backend tag/main source mismatch');
-  const metadata = parseMetadata(release.body);
-  assertReleaseRepositoryBinding(metadata, context);
-  for (const image of [metadata.images?.core, metadata.images?.full]) assertBackendImageDigest(image, context.repository);
+  const binding = { component: 'backend', version: expected.version, sourceSha: expected.mainSha };
+  const metadata = assertComponentReleaseBinding(release, tagRef, binding, context);
   assert.equal(metadata.images[expected.profile], expected.image, 'Existing backend release does not bind the immutable registry digest');
   if (expected.event === 'pull_request') {
     const record = buildComponentReleaseRecord(
@@ -84,7 +68,7 @@ export function successfulPublicationJobs(jobs, promoted, hasPromotion = promote
   };
   const buildPrefix = 'Build and test backend OCI image';
   const buildJobs = jobs.filter(job => typeof job?.name === 'string' && job.name.startsWith(buildPrefix));
-  const aggregateName = 'Build and test backend OCI image (${{ matrix.profile }})';
+  const aggregateName = `${buildPrefix} (\${{ matrix.profile }})`;
   const perProfileNames = [`${buildPrefix} (core)`, `${buildPrefix} (full)`];
   const buildPathIsValid = promoted
     ? (buildJobs.length === 1 &&
