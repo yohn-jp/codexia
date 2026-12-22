@@ -3430,3 +3430,70 @@ preparedAuthorTest(
     await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
   },
 );
+
+preparedAuthorTest(
+  'refreshing the work list finds a work updated between pages and keeps the selection and the draft',
+  async ({ page, authorizeAuthor }) => {
+    const setup = await authorizeAuthor('desktop', page, { apiSetupOnly: true });
+    const seed = async (title: string) => (await seedWritingProject(setup.fetch, setup.origin, title, '本文。')).project;
+    const newest = await seed(`一覧先頭 ${crypto.randomUUID()}`);
+    const older = await seed(`一覧後続 ${crypto.randomUUID()}`);
+    const updated = await seed(`途中更新 ${crypto.randomUUID()}`);
+    let moved = false;
+    let held: Promise<void> | undefined;
+    await page.route(
+      url => url.pathname === '/api/v1/persistence/projects',
+      async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const cursor = new URL(route.request().url()).searchParams.get('cursor');
+        // After the update the work sorts ahead of the cursor, so the continuation no longer returns it.
+        const body = cursor
+          ? { projects: [older], nextCursor: moved ? null : 'after-older' }
+          : { projects: moved ? [updated, newest] : [newest], nextCursor: moved ? 'after-newest' : 'after-first' };
+        if (cursor === 'after-first') moved = true;
+        if (cursor) await held;
+        return route.fulfill({ json: body });
+      },
+    );
+    const fixture = await createOAuthWritingFixture(
+      authorizeAuthor,
+      page,
+      'desktop',
+      `一覧再読込 ${crypto.randomUUID()}`,
+      '保存済みの本文。',
+    );
+
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    const works = outline.getByLabel('作品', { exact: true });
+    const option = (id: string) => works.locator(`option[value="${id}"]`);
+    await outline.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await expect(option(older.id)).toHaveCount(1);
+    await expect(option(updated.id)).toHaveCount(0);
+    await replaceManuscript(page, '未保存の下書き。');
+
+    await outline.getByRole('button', { name: '作品一覧を最新にする', exact: true }).click();
+    await expect(option(updated.id)).toHaveCount(1);
+    await expect(option(older.id)).toHaveCount(0);
+    await expect(works).toHaveValue(fixture.project.id);
+    await expect(option(fixture.project.id)).toHaveCount(1);
+    await expect.poll(() => readManuscriptMarkdown(page)).toBe('未保存の下書き。');
+
+    // A refresh while a continuation is pending abandons it; its late response is not adopted.
+    let release!: () => void;
+    held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await expect(outline.getByRole('button', { name: '作品一覧を読み込み中', exact: true })).toBeVisible();
+    await outline.getByRole('button', { name: '作品一覧を最新にする', exact: true }).click();
+    await expect(outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true })).toBeEnabled();
+    release();
+    held = undefined;
+    await expect(option(older.id)).toHaveCount(0);
+
+    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await expect(option(older.id)).toHaveCount(1);
+    await expect(option(updated.id)).toHaveCount(1);
+  },
+);
