@@ -13,6 +13,8 @@ export interface BetterAuthRuntimeConfig {
   readonly oidcIssuer?: string;
   readonly oidcClientId?: string;
   readonly oidcClientSecret?: string;
+  /** Operator-approved HTTPS origins for owner-registered providers. Empty disables registration. */
+  readonly oidcAllowedOrigins?: readonly string[];
   readonly authSecret: string;
   /** Protected root for the OAuth client secret storage key; defaults to authSecret. Setup-only runtimes keep a scoped signing secret but must share this root. */
   readonly clientSecretStorageRoot?: string;

@@ -20,7 +20,8 @@ const exactPaths = new Set([
   'packages/persistence-postgres/tests/db-contract/toolchain.json',
   'packages/api/src/auth-schema.ts',
 ]);
-const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'packages/persistence-postgres/schema/'];
+// `patches/` is required for any frozen pnpm install of this workspace.
+const wholeTrees = ['scripts/', 'deploy/', 'profiles/', 'patches/', 'packages/persistence-postgres/schema/'];
 const safeLiteral = file => !/[\s[\]*?\\]/u.test(file);
 
 export function evidenceCheckoutInputs(tracked) {

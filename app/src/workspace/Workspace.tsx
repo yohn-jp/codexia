@@ -16,6 +16,7 @@ import { createPortal } from 'react-dom';
 import { Group, type GroupImperativeHandle, Panel, Separator } from 'react-resizable-panels';
 import type { UiMode } from '../application/navigation';
 import { Button } from '../ui/Button';
+import { buttonStyle } from '../ui/button.css';
 import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
@@ -1036,7 +1037,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           panelMenuTriggerRef.current?.focus({ preventScroll: true });
         }}
       >
-        <summary className={styles.panelMenuSummary} ref={panelMenuTriggerRef}>
+        <summary className={`${buttonStyle({ tone: 'toolbar', size: 'toolbar' })} ${styles.panelMenuSummary}`} ref={panelMenuTriggerRef}>
           パネル一覧
         </summary>
         <div className={`${styles.panelMenuList} st-workspace-panel-menu-list`}>
@@ -1102,8 +1103,8 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       </details>
       <div className={styles.layoutActions}>
         <Button
-          tone={layoutEditing ? 'outline' : 'quietMuted'}
-          size="control"
+          tone="toolbar"
+          size="toolbar"
           type="button"
           title="ドラッグまたはSpaceと矢印キーで配置"
           aria-expanded={layoutEditing}

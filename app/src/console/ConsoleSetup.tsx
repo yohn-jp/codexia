@@ -160,15 +160,15 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       const state = await refresh();
       if (state !== 'setup-pending') return;
       if (code === 'REGISTRATION_CANCELLED' || code === 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY') {
-        setMessage('Passkeyの作成がキャンセルされたか、時間内に完了しませんでした。もう一度お試しください。');
+        setMessage('パスキーの作成がキャンセルされたか、時間内に完了しませんでした。もう一度お試しください。');
       } else if (code === 'ERROR_INVALID_DOMAIN' || code === 'ERROR_INVALID_RP_ID') {
-        setMessage('このURLではPasskeyを作成できません。構築担当者へ連絡してください。');
+        setMessage('このURLではパスキーを作成できません。構築担当者へ連絡してください。');
       } else if (code === 'SETUP_CEREMONY_UNAVAILABLE') {
         setMessage('登録を再開するには、初期登録キーをもう一度入力してください。');
         transaction.current = undefined;
         setStep('key');
       } else {
-        setMessage('Passkeyの登録を確認できませんでした。端末の本人確認を確認して再試行してください。');
+        setMessage('パスキーの登録を確認できませんでした。端末の本人確認を確認して再試行してください。');
       }
     });
   }
@@ -178,7 +178,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
     current === 'setup-pending' && step === 'profile'
       ? '所有者プロフィール'
       : current === 'setup-pending' && step === 'passkey'
-        ? 'Passkeyを作成'
+        ? 'パスキーを作成'
         : '初回所有者登録';
 
   return (
@@ -213,15 +213,15 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       )}
       {current === 'active' && (
         <p role="status" className={styles.lead}>
-          初回登録は完了しています。Passkey でサインインして執筆を始められます。
+          初回登録は完了しています。パスキーでサインインして執筆を始められます。
         </p>
       )}
       {typeof status !== 'string' && status.state === 'owner-enrolled' && (
         <>
           <p role="status" className={styles.lead}>
             {status.clientsReady
-              ? 'Passkey と OAuth クライアントの準備が完了しました。通常の機能はまだ利用できません。'
-              : '所有者の Passkey を登録しました。OAuth クライアントの準備状況はまだ確認できていません。'}
+              ? 'パスキーと OAuth クライアントの準備が完了しました。通常の機能はまだ利用できません。'
+              : '所有者のパスキーを登録しました。OAuth クライアントの準備状況はまだ確認できていません。'}
           </p>
           <p className={styles.lead}>
             構築を担当している場合は、SSH 端末で Bootstrap を再開し、通常 Backend の有効化を確認してください。
@@ -235,7 +235,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
           <p className={styles.lead}>初期登録キーと、画面ロックやセキュリティキーで本人確認できる端末をご用意ください。</p>
           {!webAuthnSupported && (
             <p role="status" className={styles.lead}>
-              このブラウザーではPasskeyを作成できません。対応ブラウザーまたは別の端末で開いてください。
+              このブラウザーではパスキーを作成できません。対応ブラウザーまたは別の端末で開いてください。
             </p>
           )}
           <form className={styles.setupForm} onSubmit={submitKey} autoComplete="off">
@@ -310,10 +310,10 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
       )}
       {current === 'setup-pending' && step === 'passkey' && (
         <>
-          <p className={styles.lead}>{name} さんのPasskeyを登録します。ボタンを押し、ブラウザーの案内に沿って本人確認を行ってください。</p>
+          <p className={styles.lead}>{name} さんのパスキーを登録します。ボタンを押し、ブラウザーの案内に沿って本人確認を行ってください。</p>
           <div className={styles.actions}>
             <Button type="button" disabled={busy} onClick={createPasskey}>
-              Passkeyを作成
+              パスキーを作成
             </Button>
             <Button tone="quiet" type="button" disabled={busy} onClick={clearTransaction}>
               キー入力へ戻る

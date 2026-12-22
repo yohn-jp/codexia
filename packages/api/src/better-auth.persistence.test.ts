@@ -283,7 +283,7 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     // The composition root registers the public auth-methods plugin on the real handler.
     const authMethods = await requestHandler(firstRuntime, `${authBase}/codexia/auth-methods`);
     assert.equal(authMethods.status, 200);
-    assert.deepEqual(await authMethods.json(), { passkey: true, upstreamOidc: true });
+    assert.deepEqual(await authMethods.json(), { passkey: true, upstreamOidc: true, managedOidc: false });
     const cookies = cookieJar();
     const signIn = await requestHandler(firstRuntime, `${authBase}/sign-in/social`, {
       method: 'POST',

@@ -96,14 +96,16 @@ try {
   await desktopPage.route('**/api/session', route =>
     route.fulfill({ status: 401, json: { error: 'Sign in required', code: 'UNAUTHORIZED' } }),
   );
-  await desktopPage.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
+  await desktopPage.route('**/api/auth/codexia/auth-methods', route =>
+    route.fulfill({ json: { passkey: true, upstreamOidc: false, managedOidc: false } }),
+  );
   await desktopPage.route('**/api/auth/passkey/generate-authenticate-options**', route =>
     route.fulfill({ status: 400, json: { message: 'Static smoke fixture does not authenticate' } }),
   );
   try {
     await desktopPage.goto(`${fixtureOrigin}/desktop`, { waitUntil: 'domcontentloaded' });
     await desktopPage.getByRole('heading', { name: 'Codexiaへサインイン', exact: true }).waitFor({ timeout: 20000 });
-    const passkey = desktopPage.getByRole('button', { name: 'Passkeyでサインイン', exact: true });
+    const passkey = desktopPage.getByRole('button', { name: 'パスキーでサインイン', exact: true });
     await passkey.waitFor();
     assert.equal(await desktopPage.getByRole('button', { name: 'OAuthでサインイン', exact: true }).count(), 0);
     assert.equal(await desktopPage.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).count(), 0);

@@ -14,7 +14,13 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
-import { knowledgeStatusLabel } from './knowledge-status-label';
+import {
+  ASSERTION_MODALITY_LABELS,
+  assertionModalityLabel,
+  knowledgeStatusLabel,
+  knowledgeTypeLabel,
+  perspectiveLabel,
+} from './knowledge-status-label';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
@@ -216,18 +222,18 @@ export function KnowledgeContextInspector({
   const canEdit = node.status !== 'retired' && !node.deletedAt;
 
   return (
-    <section className={styles.root} aria-label="Knowledge詳細">
+    <section className={styles.root} aria-label="知識詳細">
       <header className={styles.header}>
         <h3 className={styles.title}>{node.name}</h3>
         <p className={styles.kicker}>
-          {node.type} · {knowledgeStatusLabel(node.status)}
+          {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
         </p>
-        <p className={styles.lead}>作品内のKnowledge。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
+        <p className={styles.lead}>作品内の知識。別名・関係・保存済み根拠・命題を、確定状態と一緒に確認できます。</p>
         <details className={styles.technical}>
           <summary className={styles.technicalSummary}>識別情報と保存済み属性</summary>
           <dl className={styles.technicalList}>
             <div className={styles.factRow}>
-              <dt className={styles.factTerm}>Knowledge ID</dt>
+              <dt className={styles.factTerm}>知識ID</dt>
               <dd className={styles.factValue}>
                 <code className={styles.inlineCode}>{node.id}</code>
               </dd>
@@ -235,11 +241,11 @@ export function KnowledgeContextInspector({
             <div className={styles.factRow}>
               <dt className={styles.factTerm}>状態</dt>
               <dd className={styles.factValue}>
-                {node.status} · version {node.version}
+                {knowledgeStatusLabel(node.status)} · version {node.version}
               </dd>
             </div>
           </dl>
-          <section aria-label="Knowledgeの保存済み属性">
+          <section aria-label="知識の保存済み属性">
             <pre className={styles.codeBlock}>{JSON.stringify(node.attributes, null, 2)}</pre>
           </section>
         </details>
@@ -258,13 +264,13 @@ export function KnowledgeContextInspector({
               onChanged();
             }}
           >
-            Knowledge詳細を再読み込み
+            知識詳細を再読み込み
           </Button>
         </div>
       )}
       {!detail && !error && (
         <p className={styles.loading} role="status">
-          Knowledge詳細を読み込んでいます。
+          知識詳細を読み込んでいます。
         </p>
       )}
 
@@ -281,16 +287,15 @@ export function KnowledgeContextInspector({
               <span className={styles.count}>{detail.aliases.length}件</span>
             </div>
             {detail.aliases.length === 0 ? (
-              <p className={styles.empty}>このKnowledgeに登録された別名はありません。</p>
+              <p className={styles.empty}>この知識に登録された別名はありません。</p>
             ) : (
               <ul className={styles.list}>
                 {detail.aliases.map(alias => (
                   <li className={styles.item} key={alias.id}>
                     <div className={styles.aliasCopy}>
                       <strong className={styles.aliasTitle}>
-                        {alias.surface} · {alias.status}
+                        {alias.surface} · {knowledgeStatusLabel(alias.status)}
                       </strong>
-                      <span className={styles.meta}>{knowledgeStatusLabel(alias.status)}</span>
                       {Boolean(alias.scope) && <small className={styles.meta}>範囲: {alias.scope}</small>}
                     </div>
                     <div className={styles.actions}>
@@ -464,17 +469,17 @@ export function KnowledgeContextInspector({
                     }}
                     required
                   >
-                    <option value="">Knowledgeを選択</option>
+                    <option value="">知識を選択</option>
                     {targetNode && targetNode.id === target && !nodes.some(candidate => candidate.id === targetNode.id) && (
                       <option value={targetNode.id}>
-                        {targetNode.name} · {targetNode.type} · 選択中
+                        {targetNode.name} · {knowledgeTypeLabel(targetNode.type)} · 選択中
                       </option>
                     )}
                     {nodes
                       .filter(candidate => candidate.id !== node.id && candidate.projectId === projectId && candidate.status !== 'retired')
                       .map(candidate => (
                         <option value={candidate.id} key={candidate.id}>
-                          {candidate.name} · {candidate.type} · {candidate.status}
+                          {candidate.name} · {knowledgeTypeLabel(candidate.type)} · {knowledgeStatusLabel(candidate.status)}
                         </option>
                       ))}
                   </Select>
@@ -515,7 +520,7 @@ export function KnowledgeContextInspector({
               <span className={styles.count}>{assertions.length}件</span>
             </div>
             {assertions.length === 0 ? (
-              <p className={styles.empty}>このKnowledgeに結び付いた命題はありません。</p>
+              <p className={styles.empty}>この知識に結び付いた命題はありません。</p>
             ) : (
               <ul className={styles.list}>
                 {assertions.map(({ assertion, item }) => {
@@ -523,13 +528,9 @@ export function KnowledgeContextInspector({
                   return (
                     <li className={styles.item} key={assertion.id}>
                       <p className={styles.assertionSummary}>
-                        {statementText} · {assertion.modality} · {assertion.perspective} · {assertion.status}
+                        {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
+                        {knowledgeStatusLabel(assertion.status)}
                       </p>
-                      <div className={styles.assertionMeta}>
-                        <span>{knowledgeStatusLabel(assertion.status)}</span>
-                        <span>視点: {assertion.perspective}</span>
-                        <span>種別: {assertion.modality}</span>
-                      </div>
                       <Button
                         type="button"
                         tone="quiet"
@@ -542,7 +543,7 @@ export function KnowledgeContextInspector({
                       <details className={styles.technical}>
                         <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
                         <p className={styles.technicalText}>
-                          Revision <code className={styles.inlineCode}>{item.anchor.revisionId}</code> · Anchor{' '}
+                          Revision <code className={styles.inlineCode}>{item.anchor.revisionId}</code> · 根拠{' '}
                           <code className={styles.inlineCode}>{item.anchor.id}</code>
                         </p>
                         <section aria-label="命題の保存内容">
@@ -594,8 +595,8 @@ export function KnowledgeContextInspector({
 
             <p className={styles.guidance}>
               {current
-                ? '選択中の保存済みText Anchorを根拠に命題候補を作成します。'
-                : '現在の保存済みRevisionで、このKnowledgeへのリンクが確定したText Anchorを選択してください。'}
+                ? '選択中の保存済みの本文の根拠から命題候補を作成します。'
+                : '現在の保存済みRevisionで、この知識へのリンクが確定した本文の根拠を選択してください。'}
             </p>
             <details className="kci__edit-disclosure">
               <summary>命題候補を作成</summary>
@@ -644,10 +645,11 @@ export function KnowledgeContextInspector({
                         onDraftChange(current => ({ ...current, modality }));
                       }}
                     >
-                      <option value="fact">世界の事実</option>
-                      <option value="belief">人物の認識</option>
-                      <option value="disclosure">読者への開示</option>
-                      <option value="hypothesis">仮説</option>
+                      {Object.entries(ASSERTION_MODALITY_LABELS).map(([value, label]) => (
+                        <option value={value} key={value}>
+                          {label}
+                        </option>
+                      ))}
                     </Select>
                   </label>
                   <label className={styles.field}>
@@ -676,16 +678,16 @@ export function KnowledgeContextInspector({
           </section>
 
           <details className={`kci__edit-disclosure ${styles.section}`} aria-labelledby={`${uniqueElementId}-kci-merge-heading`}>
-            <summary>Knowledgeを統合</summary>
+            <summary>知識を統合</summary>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
                 <p className={styles.kicker}>正本の統合</p>
                 <h4 id={`${uniqueElementId}-kci-merge-heading`} className={styles.headingTitle}>
-                  Knowledge統合
+                  知識統合
                 </h4>
               </div>
             </div>
-            <p className={styles.guidance}>同じ型の確定済みKnowledgeを選び、統合先・影響・競合を確認してから適用します。</p>
+            <p className={styles.guidance}>同じ型の確定済み知識を選び、統合先・影響・競合を確認してから適用します。</p>
             <label className={styles.field}>
               統合先
               <Select
@@ -749,7 +751,7 @@ export function KnowledgeContextInspector({
                 )}
                 <details className={styles.technical}>
                   <summary className={styles.technicalSummary}>統合対象とAPIプレビュー</summary>
-                  <section aria-label="Knowledge統合のAPIプレビュー">
+                  <section aria-label="知識統合のAPIプレビュー">
                     <pre className={styles.codeBlock}>{JSON.stringify(mergePreview, null, 2)}</pre>
                   </section>
                 </details>
@@ -790,7 +792,7 @@ export function KnowledgeContextInspector({
 
           <details className={styles.technicalAssociation}>
             <summary className={styles.technicalAssociationSummary}>Storyとの明示的な関連付け（詳細）</summary>
-            <p className={styles.guidance}>IDを手入力する詳細操作です。同名のKnowledgeからStory実体を推定しません。</p>
+            <p className={styles.guidance}>IDを手入力する詳細操作です。同名の知識からStory実体を推定しません。</p>
             <label className={styles.field}>
               Story entity ID
               <TextInput value={storyEntityId} onChange={event => setStoryEntityId(event.target.value)} />

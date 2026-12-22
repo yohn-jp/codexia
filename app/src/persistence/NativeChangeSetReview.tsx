@@ -12,6 +12,7 @@ import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
+import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
 
@@ -137,8 +138,8 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
     fields: operation => {
       return [
         { label: '名前', value: operation.command.name },
-        { label: '種類', value: operation.command.type },
-        { label: '状態', value: operation.command.status },
+        { label: '種類', value: knowledgeTypeLabel(operation.command.type) },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
         { label: '属性', value: operation.command.attributes },
       ];
     },
@@ -151,7 +152,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '別名', value: operation.command.surface },
         { label: '対象の知識ID', value: operation.command.nodeId },
         { label: '適用範囲', value: operation.command.scope ?? '指定なし' },
-        { label: '状態', value: operation.command.status },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
       ];
     },
   },
@@ -163,7 +164,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '関係元', value: operation.command.sourceId },
         { label: '関係先', value: operation.command.targetId },
         { label: '関係の種類', value: operation.command.type },
-        { label: '状態', value: operation.command.status },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
         { label: '有効範囲', value: operation.command.validity },
       ];
     },
@@ -176,7 +177,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '文書ID', value: operation.command.documentId },
         { label: 'Revision', value: operation.command.revisionId },
         { label: '引用範囲', value: `${operation.command.fromUtf16}–${operation.command.toUtf16}` },
-        { label: '状態', value: operation.command.status },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
       ];
     },
   },
@@ -189,7 +190,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '知識ID', value: operation.command.nodeId },
         { label: '抽出元', value: operation.command.source },
         { label: '確度', value: operation.command.confidence },
-        { label: '状態', value: operation.command.status },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
       ];
     },
   },
@@ -201,15 +202,12 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
         { label: '命題', value: operation.command.proposition },
         {
           label: '種別',
-          value:
-            ({ fact: '世界の事実', belief: '人物の認識', disclosure: '読者への開示', hypothesis: '仮説' } as Record<string, string>)[
-              operation.command.modality
-            ] ?? operation.command.modality,
+          value: assertionModalityLabel(operation.command.modality),
         },
         { label: '確度', value: operation.command.confidence },
-        { label: '視点', value: operation.command.perspective },
+        { label: '視点', value: perspectiveLabel(operation.command.perspective) },
         { label: '物語上の時間', value: operation.command.narrativeTime },
-        { label: '状態', value: operation.command.status },
+        { label: '状態', value: knowledgeStatusLabel(operation.command.status) },
       ];
     },
   },
@@ -810,7 +808,7 @@ export function NativeChangeSetReview({
                       </div>
                       <DocumentBodyReview projectId={projectId} operation={operation} />
                       {operation.type === 'knowledge.merge' && (
-                        <section className={styles.mergeSection} aria-label="Knowledge merge proposal">
+                        <section className={styles.mergeSection} aria-label="知識の統合提案">
                           <p className={styles.mergeText}>
                             <strong>{mergePlanName(operation.command.plan, 'source')}</strong> (<code>{operation.command.sourceId}</code>) →{' '}
                             <strong>{mergePlanName(operation.command.plan, 'target')}</strong> (<code>{operation.command.targetId}</code>)
@@ -838,7 +836,7 @@ export function NativeChangeSetReview({
                           )}
                           <details className={styles.mergeDetails}>
                             <summary className={styles.summary()}>統合計画と対象リソースを確認</summary>
-                            <ReviewText label="Knowledge統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
+                            <ReviewText label="知識統合計画">{JSON.stringify(operation.command.plan, null, 2)}</ReviewText>
                           </details>
                         </section>
                       )}

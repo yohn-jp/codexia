@@ -46,7 +46,7 @@ export function OAuthLoginPage() {
       await continuePasskeyLogin(authClient, window.location.search);
       window.location.replace(oauthConsentContinuationURL(window.location.search));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Passkeyでサインインできませんでした。');
+      setMessage(error instanceof Error ? error.message : 'パスキーでサインインできませんでした。');
       setBusy(false);
     }
   }
@@ -56,7 +56,7 @@ export function OAuthLoginPage() {
     setBusy(true);
     setMessage('');
     try {
-      await continueOAuthLogin(authClient, window.location.search);
+      await continueOAuthLogin(authClient, window.location.search, methods?.managedOidc === true);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'サインインを開始できませんでした。');
       setBusy(false);
@@ -86,10 +86,10 @@ export function OAuthLoginPage() {
           methods && (
             <>
               <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
-                {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
+                {busy ? '認証を開始しています…' : 'パスキーでサインイン'}
               </button>
-              {methods.upstreamOidc ? (
-                <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
+              {methods.upstreamOidc || methods.managedOidc ? (
+                <button type="button" className="secondary" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
                   IDプロバイダーでサインイン
                 </button>
               ) : null}

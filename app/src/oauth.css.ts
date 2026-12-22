@@ -24,6 +24,8 @@ globalStyle('button', {
   font: 'inherit',
 });
 globalStyle('button:hover:not(:disabled)', { background: oauthThemeVars.accentStrong });
+globalStyle('button.secondary', { color: oauthThemeVars.ink, background: oauthThemeVars.paper });
+globalStyle('button.secondary:hover:not(:disabled)', { background: oauthThemeVars.surfaceHover });
 globalStyle('button:disabled', { opacity: '0.55', cursor: 'not-allowed' });
 globalStyle('button:focus-visible, a:focus-visible', { outline: `3px solid ${oauthThemeVars.focusRing}`, outlineOffset: '2px' });
 globalStyle('a', { color: oauthThemeVars.accentStrong });
@@ -49,6 +51,6 @@ globalStyle('.pg-login', {
   background: oauthThemeVars.paper,
   boxShadow: `0 1rem 3rem ${oauthThemeVars.focusShadow}`,
 });
-globalStyle('.pg-login h1', { margin: '0' });
+globalStyle('.pg-login h1', { margin: '0', fontSize: '1.55rem', lineHeight: '1.5', textWrap: 'balance' });
 globalStyle('.pg-login p', { margin: '0.2rem 0', color: oauthThemeVars.muted });
 globalStyle('.pg-login a', { color: oauthThemeVars.accentStrong });

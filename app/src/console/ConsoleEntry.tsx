@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import edgeRedirects from '../../../edge/frontend/static/_redirects?raw';
 import { authClient } from '../auth-client';
-import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
+import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
 import { BrandMark } from '../ui/BrandMark';
@@ -14,7 +14,7 @@ import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleRe
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
 
 const SECTIONS = [
-  { path: '/console/security', title: 'セキュリティ', description: 'Passkeyとセッションを管理します。' },
+  { path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
   { path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーとアプリのアクセスを確認します。' },
   { path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
 ] as const;
@@ -113,13 +113,13 @@ export function ConsoleEntry() {
     setMessage('');
     try {
       const result = await authClient.signIn.passkey();
-      if (hasAuthError(result)) throw new Error('Passkeyでサインインできませんでした。');
+      if (hasAuthError(result)) throw new Error('パスキーでサインインできませんでした。');
       const status = await inspect();
       if (status === 'forbidden') setMessage('このアカウントには管理コンソールの権限がありません。');
       else if (status === 'unavailable') setMessage('認証状態を確認できません。接続を確認して再試行してください。');
       else if (status === 'unauthorized') setMessage('サインインを確認できません。もう一度お試しください。');
     } catch {
-      setMessage('Passkeyでサインインできませんでした。キャンセルした場合は、そのまま再試行できます。');
+      setMessage('パスキーでサインインできませんでした。キャンセルした場合は、そのまま再試行できます。');
     } finally {
       setBusy(false);
     }
@@ -131,7 +131,7 @@ export function ConsoleEntry() {
     setMessage('');
     try {
       const callbackURL = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      const result = await authClient.signIn.social({ provider: 'workspace-oidc', callbackURL });
+      const result = await startUpstreamSignIn(authClient, methods?.managedOidc === true, callbackURL);
       if (hasAuthError(result)) throw new Error('IDプロバイダーでのサインインを開始できませんでした。');
       const status = await inspect();
       if (status === 'forbidden') setMessage('このアカウントには管理コンソールの権限がありません。');
@@ -244,10 +244,10 @@ export function ConsoleEntry() {
               <div className={styles.actions}>
                 {Boolean(methods.passkey) && (
                   <Button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
-                    {busy ? '認証を確認しています…' : 'Passkeyでサインイン'}
+                    {busy ? '認証を確認しています…' : 'パスキーでサインイン'}
                   </Button>
                 )}
-                {Boolean(methods.upstreamOidc) && (
+                {Boolean(methods.upstreamOidc || methods.managedOidc) && (
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
                     IDプロバイダーでサインイン
                   </Button>
@@ -339,7 +339,7 @@ export function ConsoleEntry() {
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />
             )}
             <div className={styles.authActions}>
-              <Button type="button" disabled={busy} onClick={() => void inspect()}>
+              <Button tone="outline" type="button" disabled={busy} onClick={() => void inspect()}>
                 セッションを再確認
               </Button>
             </div>

@@ -4,13 +4,13 @@ import { api, type PersistenceNodeRead } from '../api';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './KnowledgeContextInspector.css';
-import { knowledgeStatusLabel } from './knowledge-status-label';
+import { knowledgeStatusLabel, knowledgeTypeLabel } from './knowledge-status-label';
 
 const MAX_VISIBLE_RELATIONS = 40;
 const actionButtonClass = `${styles.button} ${styles.actionButton}`;
 
 function endpointName(id: KnowledgeNodeId, nodesById: Map<KnowledgeNodeId, KnowledgeNode>): string {
-  return nodesById.get(id)?.name ?? '未取得のKnowledge';
+  return nodesById.get(id)?.name ?? '未取得の知識';
 }
 
 function lineStatus(status: KnowledgeRelation['status']): 'active' | 'proposed' | 'inactive' {
@@ -83,7 +83,7 @@ export function KnowledgeRelationProjection({
       return (
         <span className={styles.endpoint({ kind: 'selected' })} aria-current="true">
           <strong className={styles.endpointTitle}>{node.name}</strong>
-          <small className={styles.endpointMeta}>{node.type} · 表示中</small>
+          <small className={styles.endpointMeta}>{knowledgeTypeLabel(node.type)} · 表示中</small>
         </span>
       );
     }
@@ -102,14 +102,14 @@ export function KnowledgeRelationProjection({
         size="control"
         className={styles.endpoint({ kind: 'link' })}
         type="button"
-        aria-label={`関係先の詳細を表示: ${candidate.name} · ${candidate.type} · ${candidate.id}`}
+        aria-label={`関係先の詳細を表示: ${candidate.name} · ${knowledgeTypeLabel(candidate.type)} · ${candidate.id}`}
         aria-expanded={openNodeId === id}
         aria-controls={openNodeId === id ? 'kci-neighbor-detail' : undefined}
         onClick={() => setOpenNodeId(current => (current === id ? '' : id))}
       >
         <strong className={styles.endpointTitle}>{candidate.name}</strong>
         <small className={styles.endpointMeta}>
-          {candidate.type} · {candidate.status}
+          {knowledgeTypeLabel(candidate.type)} · {knowledgeStatusLabel(candidate.status)}
         </small>
       </Button>
     );
@@ -220,7 +220,7 @@ export function KnowledgeRelationProjection({
                   </div>
                 )}
                 {(!source || !target) && (
-                  <p className={styles.graphNote}>相手のKnowledgeは現在の一覧に含まれていません。IDから別のノードを推定していません。</p>
+                  <p className={styles.graphNote}>相手の知識は現在の一覧に含まれていません。IDから別のノードを推定していません。</p>
                 )}
               </li>
             );
@@ -271,7 +271,7 @@ export function KnowledgeRelationProjection({
               閉じる
             </Button>
           </header>
-          <p className={styles.guidance}>Knowledge一覧の選択と編集状態は変わっていません。</p>
+          <p className={styles.guidance}>知識一覧の選択と編集状態は変わっていません。</p>
           {Boolean(peekLoading) && (
             <p className={styles.loading} role="status">
               関係先の詳細を読み込んでいます。
@@ -296,7 +296,7 @@ export function KnowledgeRelationProjection({
               <dl className={styles.facts}>
                 <div className={styles.factRow}>
                   <dt className={styles.factTerm}>種類</dt>
-                  <dd className={styles.factValue}>{peek.node.type}</dd>
+                  <dd className={styles.factValue}>{knowledgeTypeLabel(peek.node.type)}</dd>
                 </div>
                 <div className={styles.factRow}>
                   <dt className={styles.factTerm}>状態</dt>

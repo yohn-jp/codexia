@@ -30,12 +30,12 @@ export function BackupDestination(props: Props) {
         <DestinationForm config={read.value} {...props} />
       ) : (
         <>
+          <BackupRefresh refresh={refresh} disabled={read.state === 'loading'} />
           <BackupFeedback
             busy={read.state === 'loading'}
             error={read.state === 'error' ? read.error : null}
             onReauthenticate={props.onReauthenticate}
           />
-          <BackupRefresh refresh={refresh} disabled={read.state === 'loading'} />
         </>
       )}
     </>
