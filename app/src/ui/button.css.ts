@@ -66,6 +66,15 @@ export const buttonStyle = recipe({
         background: 'transparent',
         selectors: { '&:hover:not(:disabled)': { color: themeVars.ink, background: themeVars.surfaceHover } },
       },
+      toolbar: {
+        borderColor: themeVars.line,
+        color: themeVars.ink,
+        background: 'transparent',
+        selectors: {
+          '&:hover:not(:disabled)': { background: themeVars.surfaceHover },
+          '&[aria-expanded="true"]': selectedSurface,
+        },
+      },
       ghost: {
         borderColor: 'transparent',
         color: themeVars.ink,
@@ -85,6 +94,18 @@ export const buttonStyle = recipe({
         fontSize: themeVars.fontSizeBody,
       },
       inline: { minBlockSize: '2.3rem', paddingBlock: '0.4rem', paddingInline: '0.6rem', fontSize: '0.82rem' },
+      /** Triggers at the end of a toolbar, shared with disclosure summaries. */
+      toolbar: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minInlineSize: themeVars.controlHeight,
+        minBlockSize: themeVars.controlHeight,
+        paddingBlock: '6px',
+        paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
+        fontSize: '12px',
+        fontWeight: '600',
+      },
       compact: { minBlockSize: themeVars.controlHeightCompact, paddingBlock: '0.35rem', paddingInline: '0.55rem' },
       dense: { minBlockSize: themeVars.controlHeightDense, paddingBlock: '0.125rem', paddingInline: '8px', fontSize: '11px' },
       icon: { minBlockSize: '1.625rem', minInlineSize: '1.625rem', paddingBlock: '0.125rem', paddingInline: '0.3rem' },

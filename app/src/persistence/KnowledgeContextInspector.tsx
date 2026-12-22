@@ -14,7 +14,13 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
-import { ASSERTION_MODALITY_LABELS, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
+import {
+  ASSERTION_MODALITY_LABELS,
+  assertionModalityLabel,
+  knowledgeStatusLabel,
+  knowledgeTypeLabel,
+  perspectiveLabel,
+} from './knowledge-status-label';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
@@ -522,8 +528,8 @@ export function KnowledgeContextInspector({
                   return (
                     <li className={styles.item} key={assertion.id}>
                       <p className={styles.assertionSummary}>
-                        {statementText} · {ASSERTION_MODALITY_LABELS[assertion.modality] ?? assertion.modality} ·{' '}
-                        {perspectiveLabel(assertion.perspective)} · {knowledgeStatusLabel(assertion.status)}
+                        {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
+                        {knowledgeStatusLabel(assertion.status)}
                       </p>
                       <Button
                         type="button"

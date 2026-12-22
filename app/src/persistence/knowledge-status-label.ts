@@ -28,12 +28,21 @@ export const ASSERTION_MODALITY_LABELS: Record<string, string> = {
   hypothesis: '仮説',
 };
 
+/** Stored values are free strings in places; an unlisted one stays visible instead of being merged into a label. */
+function labelOf(labels: Record<string, string>, value: string): string | undefined {
+  return Object.hasOwn(labels, value) ? labels[value] : undefined;
+}
+
 export function knowledgeStatusLabel(status: string): string {
-  return KNOWLEDGE_STATUS_LABELS[status] ?? '状態を確認';
+  return labelOf(KNOWLEDGE_STATUS_LABELS, status) ?? `${status} · 状態を確認`;
 }
 
 export function knowledgeTypeLabel(type: string): string {
-  return KNOWLEDGE_TYPE_LABELS[type] ?? '知識';
+  return labelOf(KNOWLEDGE_TYPE_LABELS, type) ?? type;
+}
+
+export function assertionModalityLabel(modality: string): string {
+  return labelOf(ASSERTION_MODALITY_LABELS, modality) ?? modality;
 }
 
 /** A perspective is free text; only the stored default has a display word. */
