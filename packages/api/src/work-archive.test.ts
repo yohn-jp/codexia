@@ -13,8 +13,14 @@ import type {
   ProjectId,
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import { generateOpenWorkZip } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { exportWorkArchive, importWorkArchive } from './work-archive.js';
+
+function required<T>(value: T): NonNullable<T> {
+  assert.ok(value !== null && value !== undefined, 'fixture value is missing');
+  return value;
+}
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for portable work integration tests');
@@ -249,6 +255,26 @@ test('portable NLP consent keeps native settings and refuses the retired source 
   );
 });
 
+test('portable export stops when a retired source record has no current replacement', async () => {
+  for (const [path, code] of [
+    ['meta/scriptorium/modules/publishing/episodes.yaml', 'PUBLISHING_MAINTENANCE_REQUIRED'],
+    ['meta/scriptorium/modules/nlp/feature-settings.json', 'NLP_FEATURE_SETTINGS_MAINTENANCE_REQUIRED'],
+  ] as const) {
+    const project = await core.createProject({ title: `Retired only ${randomUUID()}` });
+    await persistence.transaction(tx =>
+      tx.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'core.artifacts',
+        key: path,
+        value: { content: 'old' },
+        expectedVersion: null,
+      }),
+    );
+    await assert.rejects(exportWorkArchive(persistence, project.id), { code });
+    await assert.rejects(generateOpenWorkZip(persistence, project.id, new AbortController().signal), { code });
+  }
+});
+
 test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQL', async () => {
   const source = await core.createProject({ title: `Archive reservation ${randomUUID()}` });
   const proposeCreation = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyCreate']>[1]) => {
@@ -325,7 +351,7 @@ test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQ
   });
   await approveAndApply(newScene.changeSet);
 
-  const sourceScene = archive.documents.find(document => document.kind === 'scene')!;
+  const sourceScene = required(archive.documents.find(document => document.kind === 'scene'));
   assert.ok(
     await persistence.read(reader =>
       reader.getRevision(
@@ -385,7 +411,9 @@ test('invalid imported references fail without creating a partial work', async (
   });
   await assert.rejects(importWorkArchive(persistence, corrupt, 'owner'), /parent|reference|archive/i);
   assert.equal((await exportWorkArchive(persistence, projectId)).documents.length, 0);
-  const matchingWork = (await persistence.read(reader => reader.listProjectPage!(200))).filter(project => project.title === title);
+  const matchingWork = (await persistence.read(reader => required(reader.listProjectPage).call(reader, 200))).filter(
+    project => project.title === title,
+  );
   assert.deepEqual(
     matchingWork.map(project => project.id),
     [projectId],
@@ -572,7 +600,7 @@ test('unresolved evidence links require bundled anchors and graph records before
   });
   archive.evidence.unresolved.assertionEvidence.push({ assertionId, evidenceId: anchorId, role: 'supports' });
   await assert.rejects(importWorkArchive(persistence, archive, 'owner'), /missing evidence or knowledge|missing evidence or assertion/u);
-  const projects = await persistence.read(reader => reader.listProjectPage!(200));
+  const projects = await persistence.read(reader => required(reader.listProjectPage).call(reader, 200));
   assert.deepEqual(
     projects.filter(project => project.title === title).map(project => project.id),
     [sourceId],
@@ -600,7 +628,7 @@ test('overlapping identical portable import requests replay the committed projec
   await persistence.transaction(tx => tx.createProject({ id: sourceId, title: `Concurrent ${sourceId}` }));
   const archive = await exportWorkArchive(persistence, sourceId);
   let arrivals = 0;
-  let release!: () => void;
+  let release: () => void = () => {};
   const bothReadyToInsert = new Promise<void>(resolve => {
     release = resolve;
   });
@@ -645,11 +673,12 @@ test('overlapping identical portable import requests replay the committed projec
     const responses = await Promise.all([request(), request()]);
     assert.equal(arrivals, 2);
     for (const response of responses) assert.equal(response?.status, 201);
-    const results = responses.map(response => response!.body as Awaited<ReturnType<typeof importWorkArchive>>);
-    assert.equal(results[0]!.project.id, results[1]!.project.id);
+    const results = responses.map(response => required(response).body as Awaited<ReturnType<typeof importWorkArchive>>);
+    const [first, second] = [required(results[0]), required(results[1])];
+    assert.equal(first.project.id, second.project.id);
     assert.deepEqual(results.map(result => result.replayed).sort(), [false, true]);
-    assert.deepEqual(results[0]!.project, await persistence.read(reader => reader.getProject(results[0]!.project.id)));
-    assert.deepEqual(results[1]!.project, results[0]!.project);
+    assert.deepEqual(first.project, await persistence.read(reader => reader.getProject(first.project.id)));
+    assert.deepEqual(second.project, first.project);
   } finally {
     clearTimeout(timer);
     release();
