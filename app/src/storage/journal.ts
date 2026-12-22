@@ -685,63 +685,6 @@ export class BrowserJournal {
     }
   }
 
-  /** Keep one editable draft per document while retaining every authorized operation. */
-  async putLatestDraft(entry: JournalEntry): Promise<boolean> {
-    try {
-      if (!entry.authorScope) throw new JournalError('The recovery record has no author identity scope.');
-      if (entry.state !== 'draft') throw new JournalError('Only an editable draft can replace the latest draft.');
-      assertJournalEntry(entry);
-      const transaction = this.database.transaction(ENTRY_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const store = transaction.objectStore(ENTRY_STORE);
-      const existing = (await requestValue(store.index('documentKey').getAll(entry.documentKey))) as JournalEntry[];
-      for (const candidate of existing) {
-        if (candidate.authorScope !== entry.authorScope) continue;
-        if (candidate.operation.generation > entry.operation.generation) {
-          await done;
-          return false;
-        }
-        if (candidate.operation.generation === entry.operation.generation) {
-          if (candidate.operation.id !== entry.operation.id || candidate.state !== 'draft') {
-            await done;
-            return false;
-          }
-          if (JSON.stringify(candidate.operation) !== JSON.stringify(entry.operation)) {
-            await done;
-            throw new JournalError('A journal generation cannot be replaced with different content.');
-          }
-        }
-      }
-      const key = journalEntryKey(entry);
-      for (const candidate of existing) {
-        if (candidate.authorScope === entry.authorScope && candidate.state === 'draft' && candidate.key !== key) {
-          store.delete(candidate.key);
-        }
-      }
-      store.put({ ...entry, key, updatedAt: Date.now() });
-      await done;
-      return true;
-    } catch (error) {
-      if (error instanceof JournalError) throw error;
-      throw storageMessage(error, 'draft');
-    }
-  }
-
-  async getDocument(projectId: string, path: string, authorScope: string): Promise<JournalEntry[]> {
-    const key = documentKey(projectId, path);
-    try {
-      const transaction = this.database.transaction(ENTRY_STORE, 'readonly');
-      const done = transactionDone(transaction);
-      const records = (await requestValue(transaction.objectStore(ENTRY_STORE).index('documentKey').getAll(key))) as JournalEntry[];
-      await done;
-      return records
-        .filter(entry => entry.version === 1 && entry.documentKey === key && entry.authorScope === authorScope)
-        .sort((left, right) => left.operation.generation - right.operation.generation || left.updatedAt - right.updatedAt);
-    } catch (error) {
-      throw storageMessage(error, 'recovery journal');
-    }
-  }
-
   async getProject(projectId: string, authorScope: string): Promise<JournalEntry[]> {
     const key = projectKey(projectId);
     try {
@@ -752,23 +695,6 @@ export class BrowserJournal {
       return records
         .filter(entry => entry.version === 1 && entry.projectKey === key && entry.authorScope === authorScope)
         .sort((left, right) => left.updatedAt - right.updatedAt);
-    } catch (error) {
-      throw storageMessage(error, 'recovery journal');
-    }
-  }
-
-  async getAllEntries(): Promise<JournalEntry[]> {
-    try {
-      const transaction = this.database.transaction(ENTRY_STORE, 'readonly');
-      const done = transactionDone(transaction);
-      const entries = (await requestValue(transaction.objectStore(ENTRY_STORE).getAll())) as JournalEntry[];
-      await done;
-      return entries
-        .filter(entry => entry.version === 1)
-        .map(entry => ({
-          ...entry,
-          authorScope: typeof entry.authorScope === 'string' && entry.authorScope.length > 0 ? entry.authorScope : null,
-        }));
     } catch (error) {
       throw storageMessage(error, 'recovery journal');
     }
@@ -964,21 +890,6 @@ export class BrowserJournal {
     }
   }
 
-  async getAllProposals(): Promise<JournalProposal[]> {
-    try {
-      const transaction = this.database.transaction(PROPOSAL_STORE, 'readonly');
-      const done = transactionDone(transaction);
-      const records = (await requestValue(transaction.objectStore(PROPOSAL_STORE).getAll())) as JournalProposal[];
-      await done;
-      return records.map(record => ({
-        ...record,
-        authorScope: typeof record.authorScope === 'string' && record.authorScope.length > 0 ? record.authorScope : null,
-      }));
-    } catch (error) {
-      throw storageMessage(error, 'module proposal');
-    }
-  }
-
   async removeProposal(projectId: string, authorScope: string, proposalId: string, ownership?: JournalProposalOwnership): Promise<boolean> {
     try {
       const transaction = this.database.transaction(PROPOSAL_STORE, 'readwrite', { durability: 'strict' });
@@ -1045,33 +956,6 @@ export class BrowserJournal {
     } catch (error) {
       if (error instanceof JournalError) throw error;
       throw storageMessage(error, 'draft state');
-    }
-  }
-
-  async removeEntry(entry: JournalEntry): Promise<void> {
-    try {
-      const transaction = this.database.transaction(ENTRY_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      transaction.objectStore(ENTRY_STORE).delete(journalEntryKey(entry));
-      if (entry.key && entry.key !== journalEntryKey(entry)) transaction.objectStore(ENTRY_STORE).delete(entry.key);
-      await done;
-    } catch (error) {
-      throw storageMessage(error, 'draft');
-    }
-  }
-
-  async removeDrafts(projectId: string, path: string, authorScope: string): Promise<number> {
-    const entries = await this.getDocument(projectId, path, authorScope);
-    const drafts = entries.filter(entry => entry.state === 'draft');
-    try {
-      const transaction = this.database.transaction(ENTRY_STORE, 'readwrite', { durability: 'strict' });
-      const done = transactionDone(transaction);
-      const store = transaction.objectStore(ENTRY_STORE);
-      for (const entry of drafts) store.delete(entry.key);
-      await done;
-      return drafts.length;
-    } catch (error) {
-      throw storageMessage(error, 'draft');
     }
   }
 
