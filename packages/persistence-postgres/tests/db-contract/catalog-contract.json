@@ -134,6 +134,17 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "owner_oidc_state",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "passkey",
       "kind": "r",
       "persistence": "p",
@@ -157,6 +168,17 @@
     {
       "schema": "codexia_auth",
       "name": "session",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "ssoProvider",
       "kind": "r",
       "persistence": "p",
       "owner": "codexia_auth_runtime",
@@ -1701,6 +1723,162 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 2,
+      "name": "revision",
+      "type": "integer",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 3,
+      "name": "active_ref",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 4,
+      "name": "disabled",
+      "type": "boolean",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 5,
+      "name": "candidate_ref",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 6,
+      "name": "verified_ref",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 7,
+      "name": "last_checked_at",
+      "type": "timestamp with time zone",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 8,
+      "name": "link_ref",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 9,
+      "name": "link_state",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 10,
+      "name": "link_session_id",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 11,
+      "name": "link_expires_at",
+      "type": "timestamp with time zone",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 12,
+      "name": "operation_id",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "ordinal": 13,
+      "name": "operation_digest",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "passkey",
       "ordinal": 1,
       "name": "id",
@@ -2004,6 +2182,102 @@
       "relation": "session",
       "ordinal": 8,
       "name": "userId",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 2,
+      "name": "issuer",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 3,
+      "name": "oidcConfig",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 4,
+      "name": "samlConfig",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 5,
+      "name": "userId",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 6,
+      "name": "providerId",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 7,
+      "name": "organizationId",
+      "type": "text",
+      "not_null": false,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "ordinal": 8,
+      "name": "domain",
       "type": "text",
       "not_null": true,
       "identity": "",
@@ -4403,6 +4677,46 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "name": "owner_oidc_state_disabled_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL disabled"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "name": "owner_oidc_state_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "name": "owner_oidc_state_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "name": "owner_oidc_state_revision_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL revision"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "passkey",
       "name": "passkey_backedUp_not_null",
       "kind": "n",
@@ -4655,6 +4969,86 @@
       "schema": "codexia_auth",
       "relation": "session",
       "name": "session_userId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"userId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_domain_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL domain"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_issuer_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL issuer"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_providerId_key",
+      "kind": "u",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "UNIQUE (\"providerId\")"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_providerId_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL \"providerId\""
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_userId_fkey",
+      "kind": "f",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "FOREIGN KEY (\"userId\") REFERENCES codexia_auth.\"user\"(id) ON DELETE CASCADE"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_userId_not_null",
       "kind": "n",
       "deferrable": false,
       "initially_deferred": false,
@@ -7303,6 +7697,17 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "name": "owner_oidc_state_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX owner_oidc_state_pkey ON codexia_auth.owner_oidc_state USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "passkey",
       "name": "passkey_credentialID_idx",
       "unique": false,
@@ -7377,6 +7782,28 @@
       "valid": true,
       "ready": true,
       "definition": "CREATE INDEX \"session_userId_idx\" ON codexia_auth.session USING btree (\"userId\")"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX \"ssoProvider_pkey\" ON codexia_auth.\"ssoProvider\" USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "ssoProvider_providerId_key",
+      "unique": true,
+      "primary": false,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX \"ssoProvider_providerId_key\" ON codexia_auth.\"ssoProvider\" USING btree (\"providerId\")"
     },
     {
       "schema": "codexia_auth",
@@ -8137,6 +8564,24 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "RI_ConstraintTrigger_c_<oid>",
+      "enabled": "O",
+      "internal": true,
+      "function": "RI_FKey_check_ins",
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_<oid>\" AFTER INSERT ON codexia_auth.\"ssoProvider\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_ins\"()"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "name": "RI_ConstraintTrigger_c_<oid>",
+      "enabled": "O",
+      "internal": true,
+      "function": "RI_FKey_check_upd",
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_c_<oid>\" AFTER UPDATE ON codexia_auth.\"ssoProvider\" FROM codexia_auth.\"user\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_check_upd\"()"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "user",
       "name": "RI_ConstraintTrigger_a_<oid>",
       "enabled": "O",
@@ -8170,6 +8615,15 @@
       "internal": true,
       "function": "RI_FKey_cascade_del",
       "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_<oid>\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "RI_ConstraintTrigger_a_<oid>",
+      "enabled": "O",
+      "internal": true,
+      "function": "RI_FKey_cascade_del",
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_<oid>\" AFTER DELETE ON codexia_auth.\"user\" FROM codexia_auth.\"ssoProvider\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_cascade_del\"()"
     },
     {
       "schema": "codexia_auth",
@@ -8233,6 +8687,15 @@
       "internal": true,
       "function": "RI_FKey_noaction_upd",
       "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_<oid>\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"oauthRefreshToken\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "user",
+      "name": "RI_ConstraintTrigger_a_<oid>",
+      "enabled": "O",
+      "internal": true,
+      "function": "RI_FKey_noaction_upd",
+      "definition": "CREATE CONSTRAINT TRIGGER \"RI_ConstraintTrigger_a_<oid>\" AFTER UPDATE ON codexia_auth.\"user\" FROM codexia_auth.\"ssoProvider\" NOT DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION \"RI_FKey_noaction_upd\"()"
     },
     {
       "schema": "codexia_auth",
@@ -9189,6 +9652,15 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "_owner_oidc_state",
+      "kind": "b",
+      "type": "codexia_auth.owner_oidc_state[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "_passkey",
       "kind": "b",
       "type": "codexia_auth.passkey[]",
@@ -9210,6 +9682,15 @@
       "name": "_session",
       "kind": "b",
       "type": "codexia_auth.session[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "_ssoProvider",
+      "kind": "b",
+      "type": "codexia_auth.\"ssoProvider\"[]",
       "not_null": false,
       "owner": "codexia_auth_runtime",
       "enum_values": []
@@ -9306,6 +9787,15 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "owner_oidc_state",
+      "kind": "c",
+      "type": "codexia_auth.owner_oidc_state",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "passkey",
       "kind": "c",
       "type": "codexia_auth.passkey",
@@ -9327,6 +9817,15 @@
       "name": "session",
       "kind": "c",
       "type": "codexia_auth.session",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "ssoProvider",
+      "kind": "c",
+      "type": "codexia_auth.\"ssoProvider\"",
       "not_null": false,
       "owner": "codexia_auth_runtime",
       "enum_values": []
@@ -10181,6 +10680,78 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "owner_oidc_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "passkey",
       "kind": "r",
       "grantor": "codexia_auth_runtime",
@@ -10389,6 +10960,78 @@
     {
       "schema": "codexia_auth",
       "relation": "session",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "ssoProvider",
       "kind": "r",
       "grantor": "codexia_auth_runtime",
       "grantee": "codexia_auth_runtime",
