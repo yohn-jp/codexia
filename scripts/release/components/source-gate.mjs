@@ -67,10 +67,11 @@ export { selectReleaseSource } from './source-selection.mjs';
  * its own publication stays eligible. record.mjs writes these records only after the publication succeeded.
  */
 export function lastPublishedRelease(component, releases, source, history, context) {
-  const tag = new RegExp(`^${component}-v(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*)){2}$`, 'u');
+  const prefix = `${component}-v`;
   let latest = null;
   for (const release of releases) {
-    if (release.draft || !tag.test(release.tag_name)) continue;
+    if (release.draft || !release.tag_name.startsWith(prefix)) continue;
+    if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u.test(release.tag_name.slice(prefix.length))) continue;
     const metadata = JSON.parse(/```json\n([\s\S]*?)\n```/u.exec(release.body ?? '')?.[1] ?? 'null');
     assertReleaseRepositoryBinding(metadata, context);
     assert.equal(metadata.component, component, `${release.tag_name} records another component`);
