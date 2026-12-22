@@ -361,6 +361,9 @@ function managementEndpoints(options: OwnerOidcOptions & { ownerId: string }) {
       if (replay) return ctx.json(await summarize(database, options));
       const target = verificationTarget(state);
       if (!target || state.verifiedRef !== target) reject('CONFLICT', 'OWNER_OIDC_NOT_VERIFIED');
+      // Approval may have been withdrawn since verification; an unusable record must not replace the current one.
+      const record = await findRecord(database, target);
+      if (!record || !(await reachable(record, options))) reject('FORBIDDEN', 'OWNER_OIDC_DESTINATION_NOT_ALLOWED');
       const replaced = state.activeRef === target ? null : state.activeRef;
       await commit(admission, { activeRef: target, disabled: false, candidateRef: null, verifiedRef: null }, replaced);
       return ctx.json(await summarize(database, options));

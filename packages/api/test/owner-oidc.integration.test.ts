@@ -320,6 +320,16 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
   assert.equal((await status()).status, 'staged');
   await signsIn();
   await callback(await link());
+  // Approval withdrawn after verification: activation is refused and the previous record survives.
+  const withdrawn = await ownerBrowser(startRuntime(['https://other.example.test']));
+  const late = await withdrawn.send(`${MANAGEMENT}/activate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ operationId: randomUUID(), revision: (await status()).revision }),
+  });
+  assert.equal(late.status, 403);
+  assert.equal(await context.adapter.count({ model: 'ssoProvider' }), 2);
+  await signsIn();
   assert.equal((await command('activate')).status, 200);
   assert.equal(await context.adapter.count({ model: 'account' }), 1);
   assert.equal(await context.adapter.count({ model: 'ssoProvider' }), 1);
