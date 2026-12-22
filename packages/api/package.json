@@ -21,7 +21,7 @@
   "scripts": {
     "build": "pnpm --filter @codexia/http-contract generate && tsc -p tsconfig.json && node scripts/compile-http-contract.mjs",
     "typecheck": "pnpm --filter @codexia/http-contract generate && tsc -p tsconfig.json --noEmit",
-    "test": "pnpm run build && node --test --test-concurrency=1 dist/*.test.js && pnpm --filter @codexia/app generate:http && node scripts/run-integration-tests.mjs --test test/better-auth.integration.test.ts test/passkey-bootstrap.acceptance.test.ts test/persistence-author-api.integration.test.ts test/persistence-route-admission.integration.test.ts test/backup-console.integration.test.ts",
+    "test": "pnpm run build && node --test --test-concurrency=1 dist/*.test.js && pnpm --filter @codexia/app generate:http && node scripts/run-integration-tests.mjs --test test/better-auth.integration.test.ts test/passkey-bootstrap.acceptance.test.ts test/persistence-author-api.integration.test.ts test/persistence-route-admission.integration.test.ts test/backup-console.integration.test.ts test/owner-oidc.integration.test.ts",
     "test:passkey-acceptance": "pnpm run build && node scripts/run-passkey-acceptance.mjs",
     "start": "node dist/server.js",
     "migrate:auth": "node dist/migrate-auth.js",
@@ -35,6 +35,7 @@
     "@better-auth/core": "1.7.31",
     "@better-auth/oauth-provider": "catalog:production",
     "@better-auth/passkey": "catalog:production",
+    "@better-auth/sso": "catalog:production",
     "@codexia/contracts": "workspace:*",
     "@codexia/core": "workspace:*",
     "@codexia/module-runtime": "workspace:*",

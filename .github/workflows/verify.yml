@@ -54,6 +54,7 @@ jobs:
             scripts
             .node-version
             .github/actions
+            patches
       - uses: ./.github/actions/setup-node-pnpm
       - name: Materialize exact evidence inputs
         env:
@@ -572,6 +573,7 @@ jobs:
             scripts
             .node-version
             .github/actions
+            patches
       - uses: ./.github/actions/setup-node-pnpm
       - name: Materialize exact evidence inputs
         env:
