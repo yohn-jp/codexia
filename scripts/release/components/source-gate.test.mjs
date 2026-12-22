@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createVerificationPlan } from '../../ci/impact/plan.mjs';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
-import { frontendPushConfigMatches, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
+import { frontendPushConfigMatches, lastPublishedSource, selectReleaseSource, verifiedReleaseEvent } from './source-gate.mjs';
 
 const sha = 'a'.repeat(40);
 const run = {
@@ -96,6 +96,62 @@ test('full main verification persists the real push boundary as release evidence
   assert.deepEqual(plan.excluded, []);
 });
 
+test('the last publication is the newest recorded first-parent source other than the candidate', async () => {
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 100, ownerId: 50 };
+  const [newest, candidate, oldest] = ['c', 'b', 'a'].map(value => value.repeat(40));
+  const history = [newest, candidate, oldest];
+  const images = { core: 'd', full: 'e' };
+  for (const profile of Object.keys(images)) images[profile] = `ghcr.io/yohn-jp/codexia-backend@sha256:${images[profile].repeat(64)}`;
+  const record = (version, target, metadata = {}, release = {}) => ({
+    tag_name: `backend-v${version}`,
+    target_commitish: target,
+    draft: false,
+    prerelease: false,
+    body: `\`\`\`json\n${JSON.stringify({ component: 'backend', version, sourceSha: target, images, ...context, ...metadata })}\n\`\`\``,
+    ...release,
+  });
+  const select = (releases, readTagRef, component = 'backend') =>
+    lastPublishedSource(component, releases, candidate, history, context, async tag => {
+      const target = releases.find(release => release.tag_name === tag).target_commitish;
+      return readTagRef?.(target) ?? { object: { type: 'commit', sha: target } };
+    });
+  assert.equal(await select([record('1.0.1', oldest), record('1.0.3', newest)]), newest);
+  assert.equal(await select([record('1.0.1', oldest), record('1.0.2', candidate)]), oldest);
+  assert.equal(await select([record('1.0.3', newest, {}, { draft: true })]), null);
+  for (const altered of [
+    record('1.0.1', 'f'.repeat(40)),
+    record('1.0.1', oldest, {}, { prerelease: true }),
+    record('1.0.1', oldest, { version: '1.0.2' }),
+    record('1.0.1', oldest, { sourceSha: newest }),
+    record('1.0.1', oldest, { component: 'frontend' }),
+    record('1.0.1', oldest, { repositoryId: 101 }),
+    record('1.0.1', oldest, { images: {} }),
+    record('1.0.1', oldest, {}, { body: '' }),
+  ])
+    await assert.rejects(select([altered]));
+  await assert.rejects(select([record('1.0.1', oldest)], () => ({ object: { type: 'commit', sha: newest } })));
+  await assert.rejects(select([record('1.0.1', oldest)], sha => ({ object: { type: 'tag', sha } })));
+  const frontend = metadata => ({
+    tag_name: 'frontend-v1.0.1',
+    target_commitish: oldest,
+    draft: false,
+    prerelease: false,
+    body: `\`\`\`json\n${JSON.stringify({
+      component: 'frontend',
+      version: '1.0.1',
+      sourceSha: oldest,
+      profile: 'full',
+      worker: 'codexia-frontend',
+      requiredApiEpoch: 1,
+      ...context,
+      ...metadata,
+    })}\n\`\`\``,
+  });
+  assert.equal(await select([frontend({})], undefined, 'frontend'), oldest);
+  for (const metadata of [{ profile: 'core' }, { worker: 'other' }, { requiredApiEpoch: 0 }, { requiredApiEpoch: undefined }])
+    await assert.rejects(select([frontend(metadata)], undefined, 'frontend'));
+});
+
 test('only a newer change to the same component supersedes an affected source', t => {
   const cwd = mkdtempSync(path.join(tmpdir(), 'codexia-release-source-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
@@ -125,7 +181,12 @@ test('only a newer change to the same component supersedes an affected source', 
   assert.equal(
     selectReleaseSource('frontend', unrelated, unrelated, git, null).affected,
     true,
-    'A missing push plan cannot silently drop a release',
+    'Without a publication nothing is silently dropped',
+  );
+  assert.equal(
+    selectReleaseSource('frontend', unrelated, unrelated, git, initial).affected,
+    true,
+    'An unpublished component change stays pending after an unrelated push',
   );
   assert.equal(selectReleaseSource('backend', backend, unrelated, git).affected, true);
 

@@ -9,11 +9,12 @@ import { downloadArtifact, extractJsonEntry } from '../../ci/evidence/download-a
 import { validateVerificationPlan } from '../../ci/impact/plan.mjs';
 import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 // A completed, exact-source Verify main run authorizes one component release.
 // Evaluate only after Verify completes. Only a net change to the same component supersedes a source.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { assertFrontendConfigurationCertification } from '../frontend/configuration-verification.mjs';
+import { assertComponentReleaseBinding } from './record.mjs';
 import { selectReleaseSource } from './source-selection.mjs';
 
 export function verifiedReleaseEvent(payload, env, checkoutSha, { allowFrontendCandidate = false } = {}) {
@@ -56,6 +57,28 @@ export function frontendPushConfigMatches(plan, env) {
 
 export { selectReleaseSource } from './source-selection.mjs';
 
+/**
+ * The newest first-parent source with a component publication record, other than the candidate itself so that a retry of
+ * its own publication stays eligible. record.mjs writes these records only after the publication succeeded.
+ */
+export async function lastPublishedSource(component, releases, source, history, context, readTagRef) {
+  const prefix = `${component}-v`;
+  let latest = null;
+  for (const release of releases) {
+    if (release.draft || !release.tag_name.startsWith(prefix)) continue;
+    const version = release.tag_name.slice(prefix.length);
+    if (!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u.test(version)) continue;
+    const position = history.indexOf(release.target_commitish);
+    assert.ok(position >= 0, `${release.tag_name} is outside the first-parent history of main`);
+    if (release.target_commitish !== source && (latest === null || position < latest.position)) latest = { position, version, release };
+  }
+  if (latest === null) return null;
+  const { release, version } = latest;
+  const sourceSha = release.target_commitish;
+  assertComponentReleaseBinding(release, await readTagRef(release.tag_name), { component, version, sourceSha }, context);
+  return sourceSha;
+}
+
 async function readVerifiedPlan(run, runId, repository, token) {
   assert.ok(token, 'Release requires Actions read permission');
   assert.ok(Number.isSafeInteger(runId) && runId > 0, 'Invalid trusted Verify run ID');
@@ -97,14 +120,26 @@ const main = async () => {
     allowFrontendCandidate: component === 'frontend',
   });
   const runId = Number(process.env.CODEXIA_VERIFY_RUN_ID);
+  const manualFrontend = component === 'frontend' && run.event === 'workflow_dispatch';
+  // Publication records are read before main is fetched, so every recorded source is already part of the fetched history.
+  let releases = [];
+  let github;
+  if (!manualFrontend) {
+    assert.ok(process.env.GH_TOKEN, 'Release requires publication record access');
+    github = createGitHubOctokit({ token: process.env.GH_TOKEN });
+    const { owner, repo } = deploymentRepository(process.env.GITHUB_REPOSITORY);
+    releases = await paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo }, { maxItems: 9_999 });
+  }
   git('fetch', '--no-tags', 'origin', 'refs/heads/main');
   const remoteMain = git('rev-parse', 'FETCH_HEAD').trim();
-  const manualFrontend = component === 'frontend' && run.event === 'workflow_dispatch';
   // For manual recertification the plan artifact is required and errors must not
   // turn into a permissive source-selection fallback.
-  const verified = manualFrontend
-    ? await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN)
-    : await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN).catch(() => null);
+  const verified =
+    component !== 'frontend'
+      ? null
+      : manualFrontend
+        ? await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN)
+        : await readVerifiedPlan(run, runId, process.env.GITHUB_REPOSITORY, process.env.GH_TOKEN).catch(() => null);
   if (manualFrontend) {
     assert.equal(checkoutSha, remoteMain, 'Configuration recertification requires current protected main');
     const expectedIdentity = deploymentConfigIdentity(
@@ -132,15 +167,17 @@ const main = async () => {
     );
     return;
   }
-  let before = verified?.plan.base ?? null;
-  if (before !== null) {
-    try {
-      git('cat-file', '-e', `${before}^{commit}`);
-    } catch {
-      before = null;
-    }
-  }
-  const { affected, successor } = selectReleaseSource(component, checkoutSha, remoteMain, git, before);
+  const history = git('rev-list', '--first-parent', remoteMain).trim().split('\n');
+  const published = await lastPublishedSource(
+    component,
+    releases,
+    checkoutSha,
+    history,
+    actionsRepository(process.env),
+    async tag => (await github.rest.git.getRef({ ...deploymentRepository(process.env.GITHUB_REPOSITORY), ref: `tags/${tag}` })).data,
+  );
+  // Without any publication record the component is unpublished and the candidate stays eligible.
+  const { affected, successor } = selectReleaseSource(component, checkoutSha, remoteMain, git, published);
   if (affected) {
     assert.ok(process.env.GH_TOKEN, 'Release requires Actions read permission');
     execFileSync(process.execPath, ['scripts/release/components/verify-source.mjs'], {
@@ -158,7 +195,7 @@ const main = async () => {
       affected,
       sourceSha: checkoutSha,
       verifyRunId: runId,
-      pushBase: before,
+      publishedSource: published,
       ...(successor ? { skipped: 'superseded by a newer component change', successor } : {}),
     }),
   );

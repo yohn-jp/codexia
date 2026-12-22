@@ -7,6 +7,13 @@ import { readComponentVersion } from './version.mjs';
 const sha = /^[a-f0-9]{40}$/u;
 const digest = /^[a-f0-9]{64}$/u;
 const positive = value => Number.isSafeInteger(value) && value > 0;
+const frontendWorker = 'codexia-frontend';
+
+export function assertFrontendPublicationMetadata(metadata) {
+  assert.equal(metadata.profile, 'full', 'Released frontend must be the Full profile');
+  assert.equal(metadata.worker, frontendWorker, 'Frontend release Worker mismatch');
+  assert.ok(positive(metadata.requiredApiEpoch), 'Frontend release API epoch is invalid');
+}
 
 export function assertBackendPublication(publication) {
   assert.ok(publication && typeof publication === 'object' && !Array.isArray(publication), 'Backend publication proof is missing');
@@ -44,7 +51,8 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
   let version, metadata;
   if (component === 'frontend') {
     assertFrontendIdentity(identity);
-    assert.equal(identity.profile, 'full', 'Released frontend must be the Full profile');
+    const publication = { profile: identity.profile, requiredApiEpoch: identity.apiEpoch, worker: frontendWorker };
+    assertFrontendPublicationMetadata(publication);
     assert.ok(producer && typeof producer === 'object' && !Array.isArray(producer), 'Frontend producer receipt is missing');
     assert.ok(['push', 'workflow_run', 'pull_request'].includes(producer.event), 'Unsupported frontend producer event');
     assert.match(producer.sourceSha ?? '', sha, 'Frontend producer source SHA is invalid');
@@ -77,9 +85,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       component,
       version,
       sourceSha,
-      profile: identity.profile,
-      requiredApiEpoch: identity.apiEpoch,
-      worker: 'codexia-frontend',
+      ...publication,
       ...(producer.event === 'pull_request'
         ? {
             producer: {

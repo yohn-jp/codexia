@@ -5,9 +5,15 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { actionsRepository, assertReleaseRepositoryBinding, deploymentRepository, matchesRepository } from '../../github/repository.mjs';
+import {
+  actionsRepository,
+  assertBackendImageDigest,
+  assertReleaseRepositoryBinding,
+  deploymentRepository,
+  matchesRepository,
+} from '../../github/repository.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
-import { backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
+import { assertFrontendPublicationMetadata, backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
@@ -93,6 +99,27 @@ async function main() {
   const release = componentReleaseRecordFromEnvironment(env);
   assert.equal(release.tag, expectedTag, 'Component release metadata differs from the trusted producer version');
   await recordComponentRelease(release, { github, context });
+}
+
+// What makes a GitHub release a component publication record; shared by the publisher retry and the release source gate.
+export function assertComponentReleaseBinding(release, tagRef, { component, version, sourceSha }, context) {
+  assert.equal(release?.tag_name, `${component}-v${version}`, `Existing ${component} release tag mismatch`);
+  assert.equal(release?.draft, false, `Existing ${component} release must be published`);
+  assert.equal(release?.prerelease, false, `Existing ${component} release cannot be a prerelease`);
+  assert.equal(tagRef?.object?.type, 'commit', `Existing ${component} tag must directly name its source`);
+  assert.equal(tagRef.object.sha, sourceSha, `Existing ${component} tag/main source mismatch`);
+  assert.equal(typeof release.body, 'string', `Existing ${component} release metadata is missing`);
+  const blocks = [...release.body.matchAll(/```json\s*\n([\s\S]*?)\n```/gu)];
+  assert.equal(blocks.length, 1, `Existing ${component} release metadata block is ambiguous`);
+  const metadata = JSON.parse(blocks[0][1]);
+  assertReleaseRepositoryBinding(metadata, context);
+  assert.equal(metadata.component, component, `Existing release records another component than ${component}`);
+  assert.equal(metadata.version, version, `Existing ${component} release records another version`);
+  assert.equal(metadata.sourceSha, sourceSha, `Existing ${component} release records another source`);
+  if (component === 'backend')
+    for (const image of [metadata.images?.core, metadata.images?.full]) assertBackendImageDigest(image, context.repository);
+  else assertFrontendPublicationMetadata(metadata);
+  return metadata;
 }
 
 export async function assertComponentReleaseRecorded(release, { github, context }) {

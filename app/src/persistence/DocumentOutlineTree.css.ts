@@ -7,10 +7,21 @@ import { selectedSurface } from '../ui/selection.css';
 
 export const list = style({ display: 'grid', gap: '4px', marginBlock: '8px 16px', padding: '0', listStyle: 'none' });
 
-export const item = style({ minWidth: '0' });
+// Each item is its own size container, so nesting depth counts as much as the panel width.
+export const item = style({ minWidth: '0', containerType: 'inline-size' });
+
+/** Below this row width the title takes the whole row and the row actions move under it. */
+const narrowRow = '(max-width: 200px)';
+const actionBelowTitle = { gridRow: '2', minHeight: '28px', padding: '2px 5px' };
 
 export const row = recipe({
-  base: { display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) 2.75rem 1.75rem', alignItems: 'stretch', gap: '2px' },
+  base: {
+    display: 'grid',
+    gridTemplateColumns: '24px minmax(0, 1fr) 2.75rem 1.75rem',
+    alignItems: 'stretch',
+    gap: '2px',
+    '@container': { [narrowRow]: { gridTemplateColumns: '24px minmax(0, 1fr) 1.75rem' } },
+  },
   variants: {
     heading: {
       true: { gridTemplateColumns: '24px minmax(0, 1fr)' },
@@ -51,6 +62,7 @@ export const spacer = slot;
 
 export const documentItem = style({
   display: 'grid',
+  '@container': { [narrowRow]: { gridColumn: '2 / -1' } },
   width: '100%',
   gridTemplateColumns: 'minmax(0, 1fr)',
   justifyItems: 'start',
@@ -86,6 +98,7 @@ export const meta = recipe({
 
 export const zoom = style({
   gridColumn: '3',
+  '@container': { [narrowRow]: { ...actionBelowTitle, gridColumn: '2', justifySelf: 'start', width: 'auto' } },
   display: 'grid',
   width: '100%',
   placeItems: 'center',
@@ -103,6 +116,7 @@ export const zoom = style({
 
 export const drag = style({
   gridColumn: '4',
+  '@container': { [narrowRow]: { ...actionBelowTitle, gridColumn: '3' } },
   display: 'grid',
   width: '100%',
   placeItems: 'center',
@@ -137,6 +151,7 @@ export const children = style({
 /** Inline rename field of an outline row. */
 export const renameInput = style({
   boxSizing: 'border-box',
+  '@container': { [narrowRow]: { gridColumn: '2 / -1' } },
   width: '100%',
   minWidth: '0',
   minHeight: '34px',
