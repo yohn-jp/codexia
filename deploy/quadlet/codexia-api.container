@@ -24,7 +24,6 @@ Environment=CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password
 Environment=CODEXIA_DATABASE_USER=codexia
 Environment=CODEXIA_DATABASE_NAME=codexia
 Environment=CODEXIA_DATABASE_HOST=codexia-db
-Environment=CODEXIA_DATABASE_MIGRATE_ON_START=0
 Environment=CODEXIA_PROFILE=CODEXIA_BACKEND_PROFILE
 Environment=CODEXIA_API_SOCKET=/run/codexia/api.sock
 Environment=CODEXIA_DATA_DIR=/data

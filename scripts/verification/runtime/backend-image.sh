@@ -28,6 +28,7 @@ trap cleanup EXIT INT TERM
 
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 60 1
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
+initialize_oci_schema "$engine" "$image" "$verification_network" "$database_container"
 
 "$engine" run --detach --name "$container_name" --network "$verification_network" --network-alias codexia-api \
   --publish 127.0.0.1::3000 \
@@ -39,7 +40,6 @@ setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_cont
   --env CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password \
   --env CODEXIA_DATABASE_USER=codexia --env CODEXIA_DATABASE_NAME=codexia_verify \
   --env "CODEXIA_DATABASE_HOST=$database_container" \
-  --env CODEXIA_DATABASE_MIGRATE_ON_START=1 \
   "$image" >/dev/null
 
 port="$("$engine" port "$container_name" 3000/tcp | sed -n 's/.*://p')"
@@ -166,7 +166,7 @@ start_snapshot_preflight() {
     --env CODEXIA_DATA_DIR=/data \
     --env CODEXIA_DATABASE_PASSWORD_FILE=/run/secrets/app-password \
     --env CODEXIA_DATABASE_USER=codexia_preflight --env CODEXIA_DATABASE_NAME=codexia_verify \
-    --env "CODEXIA_DATABASE_HOST=$database_container" --env CODEXIA_DATABASE_MIGRATE_ON_START=0 \
+    --env "CODEXIA_DATABASE_HOST=$database_container" \
     --env 'PGOPTIONS=-c default_transaction_read_only=on' \
     "$image" >/dev/null
 }
