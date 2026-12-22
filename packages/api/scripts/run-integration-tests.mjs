@@ -20,7 +20,8 @@ function appendNoProxyHosts(value) {
 const environment = {
   ...process.env,
   NO_PROXY: appendNoProxyHosts(process.env.NO_PROXY),
-  no_proxy: appendNoProxyHosts(process.env.no_proxy),
+  // Node は no_proxy を NO_PROXY より優先するため、未設定時は NO_PROXY の指定を引き継ぐ。
+  no_proxy: appendNoProxyHosts(process.env.no_proxy || process.env.NO_PROXY),
 };
 const defaultTestFiles = [
   '../test/better-auth.integration.test.ts',
