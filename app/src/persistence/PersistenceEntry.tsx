@@ -5,7 +5,7 @@ import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
-import { type AuthMethodAvailability, fetchAuthMethodAvailability } from '../oauth-login';
+import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import {
@@ -235,7 +235,7 @@ export function PersistenceEntry() {
         await inspect();
       } else {
         const callbackURL = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-        const result = await authClient.signIn.social({ provider: 'workspace-oidc', callbackURL });
+        const result = await startUpstreamSignIn(authClient, authMethods?.managedOidc === true, callbackURL);
         if (result && typeof result === 'object' && 'error' in result && result.error) {
           throw new Error('IDプロバイダーでのサインインを開始できませんでした。');
         }
@@ -303,7 +303,7 @@ export function PersistenceEntry() {
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 Passkeyで再認証
               </Button>
-              {Boolean(authMethods?.upstreamOidc) && (
+              {Boolean(authMethods?.upstreamOidc || authMethods?.managedOidc) && (
                 <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                   IDプロバイダーで再認証
                 </Button>
@@ -385,7 +385,7 @@ export function PersistenceEntry() {
             <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
               {busy ? '認証を開始しています…' : 'Passkeyでサインイン'}
             </Button>
-            {Boolean(authMethods.upstreamOidc) && (
+            {Boolean(authMethods.upstreamOidc || authMethods.managedOidc) && (
               <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                 IDプロバイダーでサインイン
               </Button>

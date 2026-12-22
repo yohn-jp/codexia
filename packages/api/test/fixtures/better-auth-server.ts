@@ -80,6 +80,7 @@ export interface BetterAuthFixture {
   readonly audience: string;
   readonly idpIssuer: string;
   readonly iosClientId: string;
+  readonly upstreamOidcIssuer: string;
   readonly mcpClientId?: string;
   readonly mcpProjectId?: string;
   readonly unassignedMcpProjectId?: string;
@@ -552,6 +553,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       oidcIssuer: idpIssuer,
       oidcClientId: 'codexia-fixture-client',
       oidcClientSecret: 'fixture-oidc-client-secret-with-sufficient-length',
+      oidcAllowedOrigins: [idpIssuer],
       authSecret: 'codexia-fixture-auth-secret-at-least-32-bytes-long',
       oauthIntrospectionClientId: 'fixture-introspector-pending-registration',
       oauthIntrospectionClientSecret: 'fixture-introspector-secret-placeholder-32-long',
@@ -562,6 +564,8 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     };
     runtime = createBetterAuthRuntime(runtimeConfig);
     await (await runtime.auth.$context).runMigrations();
+    // A reused disposable database must not keep a provider selection that points at an earlier fixture's IdP.
+    await runtime.pool.query('DELETE FROM codexia_auth.owner_oidc_state; DELETE FROM codexia_auth."ssoProvider"');
 
     if (options.usePostgresPersistence) {
       domainPersistence = createPostgresPersistence(options.databaseUrl);
@@ -842,6 +846,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       audience,
       idpIssuer,
       iosClientId: registered.iosClientId,
+      upstreamOidcIssuer: idpIssuer,
       ...(mcpClient ? { mcpClientId: mcpClient.client_id } : {}),
       ...(mcpProjectId ? { mcpProjectId } : {}),
       ...(unassignedMcpProjectId ? { unassignedMcpProjectId } : {}),

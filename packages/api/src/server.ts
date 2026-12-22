@@ -419,7 +419,16 @@ function createApiServer(
     });
   };
 
-  const ownerSecurityAdapters = new Set(['owner_security_identity_get', 'owner_security_revoke_consent_post']);
+  const ownerSecurityAdapters = new Set([
+    'owner_security_identity_get',
+    'owner_security_revoke_consent_post',
+    'owner_oidc_get',
+    'owner_oidc_stage_post',
+    'owner_oidc_link_start_post',
+    'owner_oidc_activate_post',
+    'owner_oidc_disable_post',
+    'owner_oidc_remove_post',
+  ]);
   const requiredHandler = (operationId: string) => {
     const found = handlers[operationId];
     if (!found) throw new Error(`Handler ${operationId} is not registered`);
@@ -649,6 +658,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     mcpClientIds: readCodexiaEnvironment('OAUTH_MCP_CLIENT_IDS'),
     mcpProjectAssignments: readCodexiaEnvironment('OAUTH_MCP_PROJECT_ASSIGNMENTS'),
     apiAudience: readCodexiaEnvironment('API_AUDIENCE'),
+    oidcAllowedOrigins: readCodexiaEnvironment('OIDC_ALLOWED_ORIGINS'),
   };
   const betterAuthOidcSettings = resolveBetterAuthOidcSettings({
     oidcIssuer: betterAuthValues.oidcIssuer,
@@ -685,6 +695,10 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     databaseUrl: databaseUrl,
     publicOrigin: publicOrigin,
     ...betterAuthOidcSettings,
+    oidcAllowedOrigins: (betterAuthValues.oidcAllowedOrigins ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean),
     authSecret: authSecret,
     oauthIntrospectionClientId: introspectionClientId,
     oauthIntrospectionClientSecret: introspectionClientSecret,

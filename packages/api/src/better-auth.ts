@@ -24,6 +24,15 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
+import {
+  activeOwnerOidcRecord,
+  createOwnerSsoPlugin,
+  OWNER_OIDC_PROVIDER_KEY,
+  type OwnerOidcOptions,
+  ownerOidcManagement,
+  parseOidcAllowedOrigins,
+} from './owner-oidc.js';
+import { createOwnerOidcHandler } from './owner-oidc-handler.js';
 import { ownerSecurity } from './owner-security.js';
 
 export {
@@ -57,9 +66,23 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     connectionString: config.databaseUrl,
     options: `-c search_path=${CODEXIA_AUTH_SCHEMA}${config.readOnlyDatabase ? ' -c default_transaction_read_only=on' : ''}`,
   });
+  const allowedOrigins = parseOidcAllowedOrigins(config.oidcAllowedOrigins ?? [], config.allowInsecureLoopbackForTests);
+  const redirectURI = new URL(`/api/auth/sso/callback/${OWNER_OIDC_PROVIDER_KEY}`, publicOrigin).toString();
+  let authReference: unknown;
+  const ownerOidc: OwnerOidcOptions = {
+    publicOrigin: publicOrigin.origin,
+    redirectURI,
+    ownerId: normalOwnerId,
+    allowedOrigins,
+    digestKey: config.authSecret,
+    api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
+  };
   const auth = betterAuth({
     database: pool,
     baseURL: issuer,
+    // Discovery and token requests may reach the approved providers only; no other request trusts them.
+    trustedOrigins: async request =>
+      !request || /\/(codexia\/owner-security\/oidc|sso|sign-in\/sso)(\/|$)/u.test(new URL(request.url).pathname) ? allowedOrigins : [],
     secret: config.authSecret,
     disabledPaths: ['/oauth2/get-consent', '/oauth2/get-consents', '/oauth2/update-consent', '/oauth2/delete-consent'],
     account: { accountLinking: { enabled: false } },
@@ -101,7 +124,13 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       before: createPasskeyManagementGuard(mode, config.ownerSubject),
     },
     plugins: [
-      codexiaAuthMethodsPlugin(Boolean(oidcIssuer), Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema)),
+      codexiaAuthMethodsPlugin(
+        Boolean(oidcIssuer),
+        Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema),
+        activeOwnerOidcRecord,
+      ),
+      ownerOidcManagement(ownerOidc),
+      createOwnerSsoPlugin(ownerOidc),
       setupProvisioningSessionPlugin(() => bootstrap?.setupProvisioningOwner?.()),
       ...(normalOwnerId
         ? [
@@ -133,6 +162,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         : []),
     ],
   });
+  authReference = auth;
   const sessions = createSessionOperations(auth, {
     ownerSubject: config.ownerSubject,
     origin: publicOrigin.origin,
@@ -192,18 +222,22 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     issuer,
     audience,
     toHeaders: fromNodeHeaders,
-    handler: createLockedAuthHandler(auth, issuer, mode.kind === 'normal-owner', {
-      introspectAccessToken: async token =>
-        auth.api.oauth2Introspect({
-          body: {
-            token,
-            token_type_hint: 'access_token',
-            client_id: config.oauthIntrospectionClientId,
-            client_secret: config.oauthIntrospectionClientSecret,
-          },
-        }),
-      onCredentialRevocation: publishCredentialRevocation,
-    }),
+    handler: createOwnerOidcHandler(
+      issuer,
+      async () => activeOwnerOidcRecord((await auth.$context).adapter),
+      createLockedAuthHandler(auth, issuer, mode.kind === 'normal-owner', {
+        introspectAccessToken: async token =>
+          auth.api.oauth2Introspect({
+            body: {
+              token,
+              token_type_hint: 'access_token',
+              client_id: config.oauthIntrospectionClientId,
+              client_secret: config.oauthIntrospectionClientSecret,
+            },
+          }),
+        onCredentialRevocation: publishCredentialRevocation,
+      }),
+    ),
     subscribeCredentialRevocations(listener: (revocation: CredentialRevocation) => void): () => void {
       credentialRevocationListeners.add(listener);
       return () => credentialRevocationListeners.delete(listener);

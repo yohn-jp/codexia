@@ -31,5 +31,6 @@ overrides:
   "@huggingface/transformers>sharp": 0.35.6
 minimumReleaseAgeExclude:
   - ws@8.23.4
+# Temporary: SSO ID token nonce binding (better-auth#12083). Remove once a release includes it.
 patchedDependencies:
   '@better-auth/sso@1.7.31': patches/@better-auth__sso@1.7.31.patch

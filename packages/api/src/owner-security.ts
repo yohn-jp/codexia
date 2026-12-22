@@ -53,7 +53,10 @@ interface OAuthConsent {
   readonly requestedUserInfoClaims?: string[] | null;
 }
 
-function reject(status: 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT', code: string): never {
+export function reject(
+  status: 'BAD_REQUEST' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'PRECONDITION_FAILED',
+  code: string,
+): never {
   throw new APIError(status, { code, message: code }, NO_STORE);
 }
 
@@ -80,7 +83,11 @@ function consentRevision(consent: OAuthConsent): string {
     .digest('base64url');
 }
 
-async function requireOwner(ctx: GenericEndpointContext, options: OwnerSecurityPolicyOptions, { write = false, fresh = false } = {}) {
+export async function requireOwner(
+  ctx: GenericEndpointContext,
+  options: OwnerSecurityPolicyOptions,
+  { write = false, fresh = false } = {},
+) {
   ctx.setHeader('cache-control', 'no-store');
   const origin = ctx.headers?.get('origin');
   const fetchSite = ctx.headers?.get('sec-fetch-site');

@@ -127,6 +127,105 @@ op revokeOwnerSecurityConsent(@header("Origin") origin: string, @body body: Owne
   | OwnerSecurityResponse<415, ApiError>
   | OwnerSecurityResponse<500, OwnerSecurityError>;
 
+model OwnerOidcProvider {
+  issuer: string;
+  clientId: string;
+  displayName: string;
+  verified: boolean;
+}
+
+model OwnerOidcSummary {
+  status: "unavailable" | "unconfigured" | "staged" | "verified" | "active" | "disabled";
+  revision: int32;
+  allowedOrigins: string[];
+  callbackURL: url;
+  active: OwnerOidcProvider | null;
+  candidate: OwnerOidcProvider | null;
+  disabled: boolean;
+  lastCheckedAt: utcDateTime | null;
+  operationId: string | null;
+}
+
+model OwnerOidcCommand {
+  @format("uuid") operationId: string;
+  @minValue(0) revision: int32;
+  ...Record<never>;
+}
+
+model OwnerOidcStageRequest {
+  @format("uuid") operationId: string;
+  @minValue(0) revision: int32;
+  issuer: url;
+  @minLength(1) @maxLength(512) clientId: string;
+  @minLength(16) @maxLength(1024) clientSecret: string;
+  ...Record<never>;
+}
+
+model OwnerOidcRemoveRequest {
+  @format("uuid") operationId: string;
+  @minValue(0) revision: int32;
+  target: "candidate" | "active";
+  ...Record<never>;
+}
+
+model OwnerOidcLinkStarted {
+  /** Null when this operation identity already started its verification. */
+  url: url | null;
+}
+
+alias OwnerOidcMutationFailure =
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<400, OwnerSecurityError | ApiError>
+  | OwnerSecurityResponse<404, OwnerSecurityError>
+  | OwnerSecurityResponse<409, OwnerSecurityError>
+  | OwnerSecurityResponse<412, OwnerSecurityError>
+  | OwnerSecurityResponse<413, ApiError>
+  | OwnerSecurityResponse<415, ApiError>
+  | OwnerSecurityResponse<500, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth" })
+@route("/api/auth/codexia/owner-security/oidc") @get @operationId("owner_oidc_get")
+op getOwnerOidc():
+  | OwnerSecurityResponse<200, OwnerOidcSummary>
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<500, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/oidc/stage") @post @operationId("owner_oidc_stage_post")
+op stageOwnerOidc(@header("Origin") origin: string, @body body: OwnerOidcStageRequest):
+  | OwnerSecurityResponse<200, OwnerOidcSummary>
+  | OwnerOidcMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/oidc/link") @post @operationId("owner_oidc_link_start_post")
+op linkOwnerOidc(@header("Origin") origin: string, @body body: OwnerOidcCommand):
+  | OwnerSecurityResponse<200, OwnerOidcLinkStarted>
+  | OwnerOidcMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/oidc/activate") @post @operationId("owner_oidc_activate_post")
+op activateOwnerOidc(@header("Origin") origin: string, @body body: OwnerOidcCommand):
+  | OwnerSecurityResponse<200, OwnerOidcSummary>
+  | OwnerOidcMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/oidc/disable") @post @operationId("owner_oidc_disable_post")
+op disableOwnerOidc(@header("Origin") origin: string, @body body: OwnerOidcCommand):
+  | OwnerSecurityResponse<200, OwnerOidcSummary>
+  | OwnerOidcMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/oidc/remove") @post @operationId("owner_oidc_remove_post")
+op removeOwnerOidc(@header("Origin") origin: string, @body body: OwnerOidcRemoveRequest):
+  | OwnerSecurityResponse<200, OwnerOidcSummary>
+  | OwnerOidcMutationFailure;
+
 model OwnerSetupKeyInput {
   @pattern("^[A-Za-z0-9_-]{43}$")
   key: string;

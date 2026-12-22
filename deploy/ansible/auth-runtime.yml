@@ -41,6 +41,7 @@
         ((codexia_oidc_issuer is defined and codexia_oidc_client_id is defined and codexia_oidc_client_secret_file is defined) or
          (codexia_oidc_issuer is not defined and codexia_oidc_client_id is not defined and codexia_oidc_client_secret_file is not defined))
       - codexia_public_origin is string and codexia_public_origin is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?$')
+      - codexia_oidc_allowed_origins is not defined or codexia_oidc_allowed_origins | reject('match', '^https://[a-zA-Z0-9.-]+(:[0-9]+)?$') | list | length == 0
       - codexia_oidc_issuer is not defined or (codexia_oidc_issuer is string and codexia_oidc_issuer is match('^[!-~]+$'))
       - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('scheme')) == 'https'
       - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('hostname')) is string
