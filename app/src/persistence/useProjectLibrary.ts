@@ -40,6 +40,11 @@ export interface Library {
   upsert(project: PersistenceProject): void;
   /** Reads the first page again (the page returned, or the open document was revalidated). */
   revalidate(): void;
+  /**
+   * Starts the list over from the first page at the author's request. A work updated while later pages were
+   * being loaded moves ahead of the cursor, so only a read from the top finds it again.
+   */
+  refresh(): void;
   /** Reads one work again (after a ChangeSet was applied). Resolves when it settled; rejects with the reason. */
   reload(projectId: string): Promise<void>;
 }
@@ -60,49 +65,58 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
 
   // The workspace's latest suggestion handler, read when a result arrives (after the render that started the read).
   const suggest = useRef(listeners.onSuggested);
+  const selected = useRef(projectId);
   useLayoutEffect(() => {
     suggest.current = listeners.onSuggested;
+    selected.current = projectId;
   });
 
-  // Reads the first page. The mount, a returning page and a revalidation request all come here; a newer read
-  // abandons the older, and the effect below abandons the read that the session or the scope outlives.
-  const readFirstPage = useCallback(() => {
-    const controller = new AbortController();
-    pageControllerRef.current?.abort();
-    pageControllerRef.current = controller;
-    // The address is read when the page is read, not on every render. A deep link needs no page to choose its work.
-    const deepLinkProjectId = parseApplicationLocation(window.location.href)?.resource?.projectId;
-    if (deepLinkProjectId) {
-      setPageLoading(false);
-      suggest.current(deepLinkProjectId, 'deep-link');
-      setError('');
-      return;
-    }
-    recordReads.begin();
-    setPageLoading(true);
-    void api
-      .persistenceProjectPage(200, undefined, controller.signal)
-      .then(page => {
-        if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
-        setProjects(page.projects);
-        setPageReady(true);
-        setNextCursor(page.nextCursor);
-        const first = page.projects[0]?.id;
-        if (first) suggest.current(first, 'first-page');
+  // Reads the first page. The mount, a returning page, a revalidation request and a refresh all come here; a newer
+  // read abandons the older, and the effect below abandons the read that the session or the scope outlives.
+  const readFirstPage = useCallback(
+    (followDeepLink: boolean) => {
+      const controller = new AbortController();
+      pageControllerRef.current?.abort();
+      pageControllerRef.current = controller;
+      // The address is read when the page is read, not on every render. A deep link needs no page to choose its work.
+      const deepLinkProjectId = followDeepLink ? parseApplicationLocation(window.location.href)?.resource?.projectId : undefined;
+      if (deepLinkProjectId) {
+        setPageLoading(false);
+        suggest.current(deepLinkProjectId, 'deep-link');
         setError('');
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setPageLoading(false);
-      });
-  }, [coordinator, recordReads]);
+        return;
+      }
+      recordReads.begin();
+      setPageLoading(true);
+      void api
+        .persistenceProjectPage(200, undefined, controller.signal)
+        .then(page => {
+          if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
+          setProjects(current => {
+            // The selected work may lie beyond the first page: it stays held while further pages remain.
+            const held = page.nextCursor ? current.find(item => item.id === selected.current) : undefined;
+            return held && !page.projects.some(item => item.id === held.id) ? [...page.projects, held] : page.projects;
+          });
+          setPageReady(true);
+          setNextCursor(page.nextCursor);
+          const first = page.projects[0]?.id;
+          if (first) suggest.current(first, 'first-page');
+          setError('');
+        })
+        .catch((cause: unknown) => {
+          if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : '作品一覧を読み込めませんでした。');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setPageLoading(false);
+        });
+    },
+    [coordinator, recordReads],
+  );
 
   const startFirstPage = useEffectEvent(readFirstPage);
   useEffect(() => {
     if (sessionBlocked) return;
-    startFirstPage();
+    startFirstPage(true);
     return () => {
       pageControllerRef.current?.abort();
       pageControllerRef.current = null;
@@ -110,7 +124,11 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   }, [sessionBlocked]);
 
   const revalidate = useCallback(() => {
-    if (!coordinator.isSessionBlocked()) readFirstPage();
+    if (!coordinator.isSessionBlocked()) readFirstPage(true);
+  }, [coordinator, readFirstPage]);
+
+  const refresh = useCallback(() => {
+    if (!coordinator.isSessionBlocked()) readFirstPage(false);
   }, [coordinator, readFirstPage]);
 
   const known = projects.some(candidate => candidate.id === projectId);
@@ -210,5 +228,6 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     upsert,
     reload,
     revalidate,
+    refresh,
   };
 }

@@ -110,7 +110,21 @@ export function LibraryPanel({
             {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
           </Button>
         )}
-        {Boolean(library.pageReady) && <p>読み込み済みの作品: {projects.length}</p>}
+        {Boolean(library.pageReady) && (
+          <>
+            <p>読み込み済みの作品: {projects.length}</p>
+            <Button
+              type="button"
+              tone="outline"
+              size="control"
+              className={libraryStyle.loadMore}
+              onClick={library.refresh}
+              disabled={library.pageLoading}
+            >
+              作品一覧を最新にする
+            </Button>
+          </>
+        )}
         <details className="pg-library-create" ref={creationDetails}>
           <summary className={libraryStyle.summary} ref={creationSummary}>
             作品を作成

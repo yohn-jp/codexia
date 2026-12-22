@@ -40,6 +40,7 @@ TITLE: プロジェクト一覧
 MID: b122f7fb069fd323155184afc38b9d3e
 STATEMENT: >>>
 - Ownerによるproject検索は上限付きのkeyset readとし、`updatedAt`の降順、project IDの昇順で並べる。`GET /api/v1/persistence/projects`は`{ projects, nextCursor }`を返す。任意の`limit`は1から200までで、既定値は200。続行時は不透明な`nextCursor`を`cursor`として渡す。続きがnullなら一覧は終了する。
+- 一覧の継続取得は時点を固定しない。取得の途中で更新されたprojectはカーソルより前へ移動し、続きのpageに現れないことがある。Webは先頭pageから読み直す操作を提供する。読み直しは取得中の読み込みを中止して古い応答を採用せず、後続pageがある間は先頭pageにない選択中のprojectを一覧に残す。
 - 成功した`GET /api/projects`は常に`{ projects, nextCursor }`を返す。任意の`limit`（1–200、既定値200）を指定し、返された不透明な文字列を`cursor`に渡す。続きがnullなら一覧は終了する。MCPの`list_projects`では続きの値を`next_cursor`として公開する。OAuth経由のMCP検索にはclientに割り当てられたprojectだけを含める。projectへのdeep linkでは要求された識別子を直接読み、projectがなければerrorを返す。
 - `core.projects.list`は、同じ認可済み検索の先頭ページを`limit` 200で取得して`{ projects }`を返す。scopeが限定されたMCP callerでは、上限を適用する前に割当済みprojectを選ぶ。
 <<<
