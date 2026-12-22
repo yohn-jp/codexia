@@ -2928,7 +2928,7 @@ preparedAuthorTest(
 );
 
 preparedAuthorTest(
-  'an IME composition that starts while the next manuscript loads keeps the current manuscript and its text',
+  '[TEST-UI-004-001] an IME composition that starts while the next manuscript loads keeps the current manuscript and its text',
   async ({ page, authorizeAuthor }) => {
     const { project, scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, 'Before composing.');
     const editor = manuscriptEditor(page);

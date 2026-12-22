@@ -622,7 +622,7 @@ test('an exclusive document operation is accepted only for a settled document an
   assert.equal(settled.projection().exclusive, 'restore');
   settled.actor.send({ type: 'SAVE.MANUAL', identity: docA });
   assert.equal(settled.saves.length, 0);
-  settled.actor.send({ type: 'EXCLUSIVE.REQUESTED', kind: 'legacy-import', identity: docA });
+  settled.actor.send({ type: 'EXCLUSIVE.REQUESTED', kind: 'restore', identity: docA });
   assert.equal(settled.projection().exclusive, 'restore', 'a second exclusive operation is refused');
   settled.actor.send({ type: 'EXCLUSIVE.RELEASED', kind: 'restore' });
   assert.equal(settled.projection().exclusive, null);

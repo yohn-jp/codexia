@@ -1,11 +1,5 @@
 import type { DocumentRevision } from '@codexia/persistence-contracts';
-import type {
-  AuthoringCoordinatorInput,
-  AuthoringJournal,
-  AuthoringSelection,
-  AuthoringView,
-  SessionGuard,
-} from './authoring-coordinator-contracts';
+import type { AuthoringCoordinatorInput, AuthoringJournal, AuthoringSelection, SessionGuard } from './authoring-coordinator-contracts';
 import { assertDocumentHead, type createSessionCommands, sameDocument } from './authoring-session';
 import type { PersistenceNavigationBlockReason, PersistenceSaveProjection } from './persistence-save-machine';
 import type { ActiveDocument } from './persistence-save-state';
@@ -16,11 +10,9 @@ export function createProtectedDocumentOperations<TEvidence, TJournal extends Au
   authorScope: string;
   readSession(): ActiveDocument<TEvidence> | null;
   readJournal(): TJournal | null;
-  readView(): AuthoringView | null;
   readProjection(): PersistenceSaveProjection;
   isBlocked(): boolean;
   isSelectionCurrent(intent: number): boolean;
-  canWriteDocument(): boolean;
   createId(): string;
   capture(): SessionGuard;
   closeDocument(): void;
@@ -33,11 +25,9 @@ export function createProtectedDocumentOperations<TEvidence, TJournal extends Au
     authorScope,
     readSession,
     readJournal,
-    readView,
     readProjection,
     isBlocked,
     isSelectionCurrent,
-    canWriteDocument,
     createId,
     capture,
     closeDocument,
@@ -192,100 +182,5 @@ export function createProtectedDocumentOperations<TEvidence, TJournal extends Au
     }
   }
 
-  let legacyImportTarget: {
-    guard: SessionGuard;
-    projectId: string;
-    documentId: string;
-    revisionId: string;
-    generation: number;
-    markdown: string;
-  } | null = null;
-
-  type PrepareLegacyImportResult =
-    | { ok: true }
-    | { ok: false; reason: 'journal-unavailable' | 'no-document' | 'unsettled' | 'editor-not-synced' }
-    | { ok: false; reason: 'not-protected'; blocked: PersistenceNavigationBlockReason | null };
-
-  async function prepareLegacyImport(projectId: string): Promise<PrepareLegacyImportResult> {
-    legacyImportTarget = null;
-    const guard = capture();
-    if (!readJournal()) return { ok: false, reason: 'journal-unavailable' };
-    if (!canWriteDocument()) return { ok: false, reason: 'not-protected', blocked: 'other-tab' };
-    const result = await protection.protectTransition();
-    if (!guard.isCurrent()) return { ok: false, reason: 'not-protected', blocked: 'superseded' };
-    if (!result.allowed) return { ok: false, reason: 'not-protected', blocked: result.reason };
-    const current = readSession();
-    if (!current || !projectId || current.document.projectId !== projectId) return { ok: false, reason: 'no-document' };
-    if (!readProjection().settled) return { ok: false, reason: 'unsettled' };
-    const editorMarkdown = readView()?.readForNavigation();
-    if (editorMarkdown !== undefined && editorMarkdown !== current.markdown) return { ok: false, reason: 'editor-not-synced' };
-    legacyImportTarget = {
-      guard,
-      projectId,
-      documentId: current.document.id,
-      revisionId: current.revision.id,
-      generation: current.generation,
-      markdown: current.markdown,
-    };
-    return { ok: true };
-  }
-
-  type LegacyImportResult =
-    | { kind: 'same' }
-    | { kind: 'imported'; dirty: boolean }
-    | { kind: 'changed-after-preview' }
-    | { kind: 'edited-during-import' }
-    | { kind: 'protection-failed'; error: PersistenceSaveProjection['error'] };
-
-  async function importLegacyDraft(markdown: string, expected: { projectId: string; documentId: string }): Promise<LegacyImportResult> {
-    const target = legacyImportTarget;
-    legacyImportTarget = null;
-    const current = readSession();
-    if (
-      !target?.guard.isCurrent() ||
-      target.projectId !== expected.projectId ||
-      target.documentId !== expected.documentId ||
-      !current ||
-      current.document.projectId !== target.projectId ||
-      current.document.id !== target.documentId ||
-      current.revision.id !== target.revisionId ||
-      current.generation !== target.generation ||
-      current.markdown !== target.markdown
-    )
-      return { kind: 'changed-after-preview' };
-    const editorMarkdown = readView()?.readForNavigation();
-    if (editorMarkdown !== undefined && editorMarkdown !== target.markdown) return { kind: 'edited-during-import' };
-    if (markdown === current.markdown) return { kind: 'same' };
-    const identity = { projectId: current.document.projectId, documentId: current.document.id };
-    if (!sessionCommands.requestExclusive('legacy-import', identity)) return { kind: 'changed-after-preview' };
-    try {
-      await readView()?.settle();
-      if (!target.guard.isCurrent()) return { kind: 'changed-after-preview' };
-      const latest = readSession();
-      const editorText = readView()?.readForNavigation();
-      if (
-        !latest ||
-        latest.document.projectId !== target.projectId ||
-        latest.document.id !== target.documentId ||
-        latest.revision.id !== target.revisionId ||
-        latest.generation !== target.generation ||
-        latest.markdown !== target.markdown ||
-        (editorText !== undefined && editorText !== target.markdown)
-      )
-        return { kind: 'edited-during-import' };
-      const dirty = markdown !== latest.baseMarkdown;
-      const generation = sessionCommands.replaceText(markdown, { dirty, protection: dirty ? 'pending' : 'protected' });
-      if (generation === null) return { kind: 'edited-during-import' };
-      const outcome = dirty ? await protection.protectionOutcome(identity) : { protected: true as const };
-      if (!outcome.protected) {
-        sessionCommands.revertText(target.markdown, generation);
-        return { kind: 'protection-failed', error: outcome.error };
-      }
-      return { kind: 'imported', dirty };
-    } finally {
-      sessionCommands.releaseExclusive('legacy-import');
-    }
-  }
-
-  return { transitionTo, restoreRevision, adoptDatabaseRevision, prepareLegacyImport, importLegacyDraft };
+  return { transitionTo, restoreRevision, adoptDatabaseRevision };
 }
