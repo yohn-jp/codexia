@@ -20,7 +20,6 @@ CREATE TABLE document (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   deleted_at timestamptz,
   PRIMARY KEY (project_id, id),
-  UNIQUE (project_id, id, head_revision_id),
   FOREIGN KEY (project_id, parent_id) REFERENCES document(project_id, id) ON DELETE RESTRICT,
   CHECK (parent_id IS NULL OR parent_id <> id)
 );
