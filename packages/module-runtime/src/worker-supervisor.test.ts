@@ -122,6 +122,29 @@ test('child job uses isolated IPC, strips injected credentials, and exits after 
   }
 });
 
+test('child job receives the documented module settings', async () => {
+  const supervisor = new WorkerSupervisor();
+  const settings = {
+    CODEXIA_TOKENIZER_BACKEND: 'approx',
+    CODEXIA_TOKENIZER_MODEL: 'local/tokenizer',
+    CODEXIA_TOKENIZER_MODELS_DIR: '/models',
+    CODEXIA_VOICE_MIN_DIALOGUES: '3',
+  };
+  const prior = Object.keys(settings).map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, settings);
+  try {
+    const outcome = await supervisor.run<{ settings: Record<string, string> }>(request(), workerEntry);
+    assert.equal(outcome.ok, true);
+    if (outcome.ok) assert.deepEqual(outcome.result.output.settings, settings);
+  } finally {
+    for (const [key, value] of prior) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await supervisor.shutdown();
+  }
+});
+
 test('one-shot lifecycle subscription awaits ordered metadata and omits request and result payloads', async () => {
   const supervisor = new WorkerSupervisor();
   const events: WorkerJobLifecycleSnapshot[] = [];
@@ -513,7 +536,9 @@ test('a timed-out unready service keeps its process slot until its resistant chi
       if (initialized) await rm(initialized, { force: true });
     }
     await new Promise(resolve => setTimeout(resolve, Math.max(0, 1025 - (Date.now() - startedAt))));
-    assert.doesNotThrow(() => process.kill(pid!, 0), 'the startup timeout should still be draining the SIGTERM-resistant process');
+    const unreadyPid = pid;
+    assert.ok(unreadyPid);
+    assert.doesNotThrow(() => process.kill(unreadyPid, 0), 'the startup timeout should still be draining the SIGTERM-resistant process');
 
     const replacement = await supervisor.createService('story', '0.1.0', workerServiceEntry).then(
       service => ({ service }),
