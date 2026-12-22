@@ -2927,35 +2927,35 @@ preparedAuthorTest(
   },
 );
 
-preparedAuthorTest(
-  '[TEST-UI-004-001] an IME composition that starts while the next manuscript loads keeps the current manuscript and its text',
-  async ({ page, authorizeAuthor }) => {
-    const { project, scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, 'Before composing.');
-    const editor = manuscriptEditor(page);
-    const hold = await holdDocumentRead(page, project.id, second.id);
-    const typed = 'Before composing. typed before composing.';
-    try {
-      await outlineDocument(page, second.id).click();
-      await hold.started;
-      await editor.press('Control+End');
-      await page.keyboard.insertText(' typed before composing.');
-      await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: 'にほん', bubbles: true })));
-      hold.release();
-      await expect(page.locator('.pg-editor-column').getByRole('alert')).toContainText('日本語入力の変換が完了していません');
-      await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
-      await expect(editor).toHaveText(typed);
-      await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本', bubbles: true })));
-    } finally {
-      hold.release();
-    }
-    await page.unrouteAll({ behavior: 'wait' });
+test('[TEST-UI-004-001] an IME composition that starts while the next manuscript loads keeps the current manuscript and its text', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  const { project, scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, 'Before composing.');
+  const editor = manuscriptEditor(page);
+  const hold = await holdDocumentRead(page, project.id, second.id);
+  const typed = 'Before composing. typed before composing.';
+  try {
     await outlineDocument(page, second.id).click();
-    await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
-    await outlineDocument(page, scene.id).click();
+    await hold.started;
+    await editor.press('Control+End');
+    await page.keyboard.insertText(' typed before composing.');
+    await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: 'にほん', bubbles: true })));
+    hold.release();
+    await expect(page.locator('.pg-editor-column').getByRole('alert')).toContainText('日本語入力の変換が完了していません');
     await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
     await expect(editor).toHaveText(typed);
-  },
-);
+    await editor.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: '日本', bubbles: true })));
+  } finally {
+    hold.release();
+  }
+  await page.unrouteAll({ behavior: 'wait' });
+  await outlineDocument(page, second.id).click();
+  await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
+  await outlineDocument(page, scene.id).click();
+  await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
+  await expect(editor).toHaveText(typed);
+});
 
 preparedAuthorTest(
   "undo, redo and the cursor survive a document round trip only through the document's own session",
