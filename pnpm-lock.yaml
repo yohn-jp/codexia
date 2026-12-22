@@ -665,8 +665,8 @@ importers:
   packages/http-contract:
     devDependencies:
       '@redocly/cli':
-        specifier: 2.95.1
-        version: 2.95.1
+        specifier: 2.97.0
+        version: 2.97.0
       '@typespec/compiler':
         specifier: 1.19.0
         version: 1.19.0(@types/node@26.6.12)
@@ -1916,8 +1916,8 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@redocly/cli@2.95.1':
-    resolution: {integrity: sha512-X7xpC0rLHUrSwCXTN09gF03wQUaFfnp+oqu1RnKO2KI6rjz/EyX9tA1K8/Zj7gWzDbp1zgEp44CE0qyEClXE5w==}
+  '@redocly/cli@2.97.0':
+    resolution: {integrity: sha512-MGfyoK3NsVWIuerJOkQu+noM7ktUufrJgin4o59siQDHNN0kv7OHDDjMA55o6j6k2V9bCkMT+n3EwqExIH5EyA==}
     engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
@@ -4642,7 +4642,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@redocly/cli@2.95.1': {}
+  '@redocly/cli@2.97.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.5.0':
     optional: true
