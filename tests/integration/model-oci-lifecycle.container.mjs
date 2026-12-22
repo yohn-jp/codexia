@@ -455,8 +455,8 @@ function createObservationGate(id, context, gate, events, valueIds, sharedUseObs
 }
 
 async function runLifecycle() {
-  await mkdir('/data/.arcadia', { recursive: true });
-  await symlink('/models', '/data/.arcadia/models', 'dir');
+  await mkdir('/data/.codexia', { recursive: true });
+  await symlink('/models', '/data/.codexia/models', 'dir');
 
   const [{ CoreStore }, { ModuleRuntime }, { start }, composition] = await Promise.all([
     import('/app/node_modules/.pnpm/node_modules/@codexia/core/dist/index.js'),

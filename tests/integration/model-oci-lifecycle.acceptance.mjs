@@ -15,7 +15,7 @@ import { isRealDirectory, validateImageReference, validateModelCachePath, valida
 const execFile = promisify(execFileCallback);
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const helperDirectory = dirname(fileURLToPath(import.meta.url));
-const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.arcadia/models';
+const defaultModelCache = '/tmp/codexia-model-runtime-edc033c/home/.codexia/models';
 const modelCache = validateModelCachePath(process.env.CODEXIA_P13_MODEL_CACHE, defaultModelCache);
 // The production image runs as UID/GID 1000 (`node`). Map the rootless
 // runner's owned private bind mounts to that identity while preserving the
@@ -357,7 +357,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       '--env',
       `P13_MODEL_IDENTITIES=${JSON.stringify({ modelRefs, embeddingDimensions: EMBEDDING_DIMENSIONS })}`,
       '--env',
-      'ARCADIA_TOKENIZER_BACKEND=auto',
+      'CODEXIA_TOKENIZER_BACKEND=auto',
       '--env',
       'HF_HUB_OFFLINE=1',
     ];
