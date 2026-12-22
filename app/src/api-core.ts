@@ -152,4 +152,21 @@ export const coreApi = {
     }
     return data.documentId;
   },
+  /** The body path of exactly this document in the snapshot, or null while it has no body. */
+  resolveDocumentPath: async (projectId: string, documentId: string, snapshot: SnapshotId): Promise<string | null> => {
+    const resolution = await coreApi.action(projectId, 'core.document.resolve', { documentId }, undefined, snapshot);
+    if (!resolution.ok) throw new Error(resolution.error.message);
+    const { data } = resolution;
+    if (
+      resolution.snapshot.projectId !== projectId ||
+      resolution.snapshot.projectVersion !== snapshot.projectVersion ||
+      !data ||
+      typeof data !== 'object' ||
+      !('path' in data) ||
+      (data.path !== null && (typeof data.path !== 'string' || !data.path.trim()))
+    ) {
+      throw new ApiError('The server returned an invalid document path', 502, 'INVALID_RESPONSE');
+    }
+    return data.path;
+  },
 };

@@ -17,6 +17,8 @@ export function availableModulePanels({
   readCurrentEditor,
   readDocumentTitle,
   navigateDocument,
+  listDocuments,
+  resolveDocumentPath,
 }: {
   items: UiContribution[];
   contributions: UiContribution[];
@@ -31,6 +33,8 @@ export function availableModulePanels({
   readCurrentEditor: () => BrowserEditorDocument | null;
   readDocumentTitle?: BrowserModuleContext['readDocumentTitle'];
   navigateDocument: (path: string) => Promise<void>;
+  listDocuments?: BrowserModuleContext['listDocuments'];
+  resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
@@ -57,6 +61,8 @@ export function availableModulePanels({
             readCurrentEditor={readCurrentEditor}
             readDocumentTitle={readDocumentTitle}
             navigateDocument={navigateDocument}
+            listDocuments={listDocuments}
+            resolveDocumentPath={resolveDocumentPath}
           />
         ) : (
           <p>作品を選択してください。</p>

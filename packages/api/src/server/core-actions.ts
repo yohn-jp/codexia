@@ -438,14 +438,29 @@ export function createCoreActionBuilder(deps: {
           outputSchema: jsonSchema,
           inputSchema: {
             parse(value: unknown) {
-              if (!isRecord(value) || typeof value.path !== 'string') throw new Error('A document path is required');
+              if (isRecord(value) && value.path === undefined && typeof value.documentId === 'string') {
+                if (!isPostgresRevisionId(value.documentId)) throw new Error('A canonical document identifier is required');
+                return { documentId: value.documentId };
+              }
+              if (!isRecord(value) || typeof value.path !== 'string' || value.documentId !== undefined)
+                throw new Error('Either a document path or a document identifier is required');
               assertProjectPath(value.path);
               return { path: value.path };
             },
           },
           async invoke(input, context) {
-            const { path } = input as { path: string };
-            if (isModulePreservationArchivePath(path) || (!canReviewPrivateChangeSets && isPrivatePublishingPath(path))) {
+            const isWithheld = (path: string) =>
+              isModulePreservationArchivePath(path) || (!canReviewPrivateChangeSets && isPrivatePublishingPath(path));
+            const { path, documentId } = input as { path: string; documentId?: string };
+            if (documentId !== undefined) {
+              const result = await store.resolveSnapshotDocumentPath(projectId, documentId, context.reader.snapshot);
+              return {
+                ok: true,
+                snapshot: result.snapshot,
+                data: { path: result.path === null || isWithheld(result.path) ? null : result.path },
+              };
+            }
+            if (isWithheld(path)) {
               return { ok: true, snapshot: context.reader.snapshot, data: { documentId: null, document: null } };
             }
             if (!store.resolveSnapshotDocument)

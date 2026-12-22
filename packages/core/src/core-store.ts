@@ -141,6 +141,9 @@ export class CoreStore implements MutationCoordinator {
   async resolveSnapshotDocument(projectId: string, path: string, pinned?: SnapshotId) {
     return this.reads.resolveSnapshotDocument(projectId, path, pinned);
   }
+  async resolveSnapshotDocumentPath(projectId: string, documentId: string, pinned?: SnapshotId) {
+    return this.reads.resolveSnapshotDocumentPath(projectId, documentId, pinned);
+  }
 
   async searchSnapshot(
     projectId: string,
