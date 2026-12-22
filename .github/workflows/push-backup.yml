@@ -14,6 +14,9 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
+      - deploy/ansible/site.yml
+      - deploy/ansible/repository-vars.yml
+      - deploy/ansible/backup-extract-runtime.sh
       - deploy/ansible/requirements.txt
       - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
@@ -33,6 +36,9 @@ on:
       - deploy/ansible/backup-release.yml
       - deploy/systemd/**
       - deploy/ansible/restore-drill.yml
+      - deploy/ansible/site.yml
+      - deploy/ansible/repository-vars.yml
+      - deploy/ansible/backup-extract-runtime.sh
       - deploy/ansible/requirements.txt
       - deploy/ansible/lifecycle.mjs
       - scripts/deployment/recovery/backup.test.mjs
