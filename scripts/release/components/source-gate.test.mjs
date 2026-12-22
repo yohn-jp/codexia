@@ -110,8 +110,8 @@ test('the last publication is the newest recorded first-parent source other than
     body: `\`\`\`json\n${JSON.stringify({ component: 'backend', version, sourceSha: target, images, ...context, ...metadata })}\n\`\`\``,
     ...release,
   });
-  const select = (releases, readTagRef) =>
-    lastPublishedSource('backend', releases, candidate, history, context, async tag => {
+  const select = (releases, readTagRef, component = 'backend') =>
+    lastPublishedSource(component, releases, candidate, history, context, async tag => {
       const target = releases.find(release => release.tag_name === tag).target_commitish;
       return readTagRef?.(target) ?? { object: { type: 'commit', sha: target } };
     });
@@ -131,6 +131,25 @@ test('the last publication is the newest recorded first-parent source other than
     await assert.rejects(select([altered]));
   await assert.rejects(select([record('1.0.1', oldest)], () => ({ object: { type: 'commit', sha: newest } })));
   await assert.rejects(select([record('1.0.1', oldest)], sha => ({ object: { type: 'tag', sha } })));
+  const frontend = metadata => ({
+    tag_name: 'frontend-v1.0.1',
+    target_commitish: oldest,
+    draft: false,
+    prerelease: false,
+    body: `\`\`\`json\n${JSON.stringify({
+      component: 'frontend',
+      version: '1.0.1',
+      sourceSha: oldest,
+      profile: 'full',
+      worker: 'codexia-frontend',
+      requiredApiEpoch: 1,
+      ...context,
+      ...metadata,
+    })}\n\`\`\``,
+  });
+  assert.equal(await select([frontend({})], undefined, 'frontend'), oldest);
+  for (const metadata of [{ profile: 'core' }, { worker: 'other' }, { requiredApiEpoch: 0 }, { requiredApiEpoch: undefined }])
+    await assert.rejects(select([frontend(metadata)], undefined, 'frontend'));
 });
 
 test('only a newer change to the same component supersedes an affected source', t => {

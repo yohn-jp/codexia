@@ -13,7 +13,7 @@ import {
   matchesRepository,
 } from '../../github/repository.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
-import { backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
+import { assertFrontendPublicationMetadata, backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
@@ -118,6 +118,7 @@ export function assertComponentReleaseBinding(release, tagRef, { component, vers
   assert.equal(metadata.sourceSha, sourceSha, `Existing ${component} release records another source`);
   if (component === 'backend')
     for (const image of [metadata.images?.core, metadata.images?.full]) assertBackendImageDigest(image, context.repository);
+  else assertFrontendPublicationMetadata(metadata);
   return metadata;
 }
 
