@@ -83,7 +83,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | 性能計測 | [性能計測](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime計測](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
 | リリース判定条件 | [OCIリリース](verification/OCI-RELEASE.sdoc) |
 
-未採用のDesktop/Knowledge再設計は[Issue #1480](https://github.com/yohn-jp/codexia/issues/1480)、製品サイトの比較検討は[Issue #1481](https://github.com/yohn-jp/codexia/issues/1481)に移管しました。残る文書移行作業は[Issue #1477](https://github.com/yohn-jp/codexia/issues/1477)で管理します。公開Plugin Platformの提案は[Issue #1478](https://github.com/yohn-jp/codexia/issues/1478)、将来の統合創作基盤は[Issue #1479](https://github.com/yohn-jp/codexia/issues/1479)に移管しました。既存の提案文書を新たな設計正本として参照しません。上記の領域別文書を正本として参照し、競合する仕様を追加せず、正本を直接更新してください。
+上記の領域別文書を正本として参照し、競合する仕様を追加せず、正本を直接更新してください。提案文書は設計正本として参照しません。
 
 採用済み設計の正本はStrictDocに限定します。未採用案、時点情報、証拠、履歴はそれぞれIssue、マニフェスト、CI/PR、Gitが所有します。実行結果は試験報告とビルド成果物に記録します。貢献規約は[CONTRIBUTING.md](../CONTRIBUTING.md)を参照してください。
 
