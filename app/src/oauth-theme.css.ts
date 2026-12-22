@@ -15,6 +15,7 @@ const oauthTokenNames = [
   'muted',
   'pageBg',
   'paper',
+  'surfaceHover',
 ] as const satisfies readonly (keyof typeof themeTokens.light)[];
 
 type OAuthTokenName = (typeof oauthTokenNames)[number];

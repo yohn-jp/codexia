@@ -176,7 +176,7 @@ export function useKnowledge(
         .then(read => {
           if (controller.signal.aborted || coordinator.isSessionBlocked()) return;
           // A canonical evidence link can point outside the current browse page.
-          if (read.node.projectId !== projectId || read.node.id !== nodeId) throw new Error('Knowledgeの識別情報が一致しません。');
+          if (read.node.projectId !== projectId || read.node.id !== nodeId) throw new Error('知識の識別情報が一致しません。');
           setDetailRead({ projectId, nodeId, read });
         })
         .catch((cause: unknown) => {
@@ -184,7 +184,7 @@ export function useKnowledge(
             setDetailFailure({
               projectId,
               nodeId,
-              message: cause instanceof Error ? cause.message : 'Knowledge詳細を読み込めませんでした。',
+              message: cause instanceof Error ? cause.message : '知識詳細を読み込めませんでした。',
             });
         })
         .finally(() => {
@@ -316,11 +316,11 @@ export function useKnowledge(
         );
         restartBrowse();
         setConfirmError(null);
-        notice(`Knowledge「${result.node.name}」を確定しました。`);
+        notice(`知識「${result.node.name}」を確定しました。`);
         return true;
       } catch (cause) {
         if (projectEpochRef.current === epoch)
-          setConfirmError({ projectId, message: cause instanceof Error ? cause.message : 'Knowledgeを確定できませんでした。' });
+          setConfirmError({ projectId, message: cause instanceof Error ? cause.message : '知識を確定できませんでした。' });
         return false;
       }
     },
@@ -344,7 +344,7 @@ export function useKnowledge(
       setPicked(target);
       setNodeId(target.id);
       restartBrowse();
-      notice('Knowledgeを統合しました。');
+      notice('知識を統合しました。');
     },
     [restartBrowse, notice],
   );
@@ -372,7 +372,7 @@ export function useKnowledge(
         setPicked(node);
         restartBrowse();
         setName('');
-        notice('Knowledge候補を保存しました。内容を確認してから確定してください。');
+        notice('知識候補を保存しました。内容を確認してから確定してください。');
       };
       const matchesIntent = (node: KnowledgeNode): boolean =>
         node.projectId === intent.projectId &&
@@ -424,7 +424,7 @@ export function useKnowledge(
       } catch (cause) {
         intent.needsReconciliation = true;
         markUncertain();
-        const saveMessage = cause instanceof Error ? cause.message : 'Knowledgeを保存できませんでした。';
+        const saveMessage = cause instanceof Error ? cause.message : '知識を保存できませんでした。';
         try {
           const { node } = await api.persistenceNode(intent.projectId, intent.id);
           if (matchesIntent(node)) complete(node);

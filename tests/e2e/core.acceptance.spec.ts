@@ -829,7 +829,7 @@ test('undoing an autosave draft back to the saved revision removes only that dra
   await expectNoUnsavedDeviceChanges(page);
   await editor(page).press('Control+A');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await expect(page.getByRole('button', { name: '選択範囲をText Anchorにする' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '選択範囲を本文の根拠にする' })).toBeEnabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
@@ -1291,7 +1291,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
     const request = await seen;
     const failed = page.waitForEvent('requestfailed', candidate => candidate === request);
     await page.getByRole('button', { name: 'ログアウト' }).click();
-    await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
     expect((await failed).failure()).not.toBeNull();
   } finally {
     release();

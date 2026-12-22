@@ -7,6 +7,7 @@ import { fieldHeading } from '../../ui/field.css';
 import { ActiveEvidence } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
+import { knowledgeStatusLabel, knowledgeTypeLabel } from '../knowledge-status-label';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
 import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -18,19 +19,6 @@ import type { Knowledge } from '../useKnowledge';
 export interface NodeEvidenceTarget {
   anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
   quote: string;
-}
-
-function knowledgeTypeLabel(type: string): string {
-  const labels: Record<string, string> = {
-    person: '人物',
-    character: '人物',
-    place: '場所',
-    event: '出来事',
-    setting: '設定',
-    term: '用語',
-    object: '物・道具',
-  };
-  return labels[type] ?? '知識';
 }
 
 /** The landmark of the knowledge panel. The workspace places the knowledge and the evidence sections in it. */
@@ -90,7 +78,7 @@ export function KnowledgeSection({
         <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
         <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
           <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-name`}>
-            Knowledge候補を追加
+            知識候補を追加
           </label>
           <TextInput
             id={`${idPrefix}-pg-knowledge-name`}
@@ -127,7 +115,7 @@ export function KnowledgeSection({
           </Button>
         </form>
         <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-target`}>
-          Text AnchorのKnowledge先
+          本文の根拠の知識先
         </label>
         <Select
           className={knowledgeStyle.select}
@@ -139,13 +127,13 @@ export function KnowledgeSection({
           }}
           disabled={nodes.length === 0 && !selectedNode}
         >
-          <option value="">Knowledgeを選択</option>
+          <option value="">知識を選択</option>
           {selectedNode && !nodes.some(item => item.id === selectedNode.id) && (
             <option value={selectedNode.id}>{selectedNode.name} · 選択中</option>
           )}
           {nodes.map(node => (
             <option key={node.id} value={node.id}>
-              {node.name} · {node.status === 'confirmed' ? '確定' : node.status === 'proposed' ? '候補' : '退役'}
+              {node.name} · {knowledgeStatusLabel(node.status)}
             </option>
           ))}
         </Select>
@@ -155,7 +143,7 @@ export function KnowledgeSection({
           {knowledge.create.error}
         </p>
       )}
-      <search aria-label="Knowledgeを検索・絞り込み">
+      <search aria-label="知識を検索・絞り込み">
         <form className={knowledgeStyle.form} onSubmit={event => event.preventDefault()}>
           <div className={fieldHeading}>
             <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-search`}>
@@ -237,9 +225,9 @@ export function KnowledgeSection({
       </search>
       <p className={knowledgeStyle.note} role="status" aria-live="polite">
         {knowledge.listLoading
-          ? 'Knowledgeを検索しています。'
+          ? '知識を検索しています。'
           : knowledge.listError
-            ? `${nodes.length}件取得済み。Knowledgeの取得に失敗しました。`
+            ? `${nodes.length}件取得済み。知識の取得に失敗しました。`
             : nodes.length === 0 && knowledge.complete
               ? filtered
                 ? '条件に合う知識はありません。'
@@ -251,7 +239,7 @@ export function KnowledgeSection({
       <ul className={`pg-knowledge-list ${knowledgeStyle.list}`}>
         {knowledge.listLoading && nodes.length === 0 && (
           <li className={knowledgeStyle.listItem} role="status">
-            Knowledge一覧を読み込んでいます。
+            知識一覧を読み込んでいます。
           </li>
         )}
         {nodes.map(node => (
@@ -263,8 +251,7 @@ export function KnowledgeSection({
             >
               <span>{node.name}</span>
               <small className={knowledgeStyle.meta}>
-                {knowledgeTypeLabel(node.type)} ·{' '}
-                {node.status === 'confirmed' ? '作者確定' : node.status === 'proposed' ? '未確認候補' : '退役'}
+                {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
               </small>
             </button>
             {node.status === 'proposed' && (
@@ -284,7 +271,7 @@ export function KnowledgeSection({
       </ul>
       {Boolean(knowledge.nextCursor) && (
         <Button tone="outline" size="control" type="button" onClick={knowledge.loadMore} disabled={knowledge.pageLoading}>
-          {knowledge.pageLoading ? '読み込み中…' : '続きのKnowledgeを読み込む'}
+          {knowledge.pageLoading ? '読み込み中…' : '続きの知識を読み込む'}
         </Button>
       )}
       {Boolean(knowledge.writeError) && (
@@ -294,7 +281,7 @@ export function KnowledgeSection({
       )}
       {Boolean(knowledge.listError) && (
         <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          <p>Knowledge一覧を読み込めませんでした。{knowledge.listError}</p>
+          <p>知識一覧を読み込めませんでした。{knowledge.listError}</p>
           <Button tone="outline" size="control" type="button" onClick={() => knowledge.refresh()} disabled={knowledge.listLoading}>
             再試行
           </Button>
@@ -307,7 +294,7 @@ export function KnowledgeSection({
             {knowledge.selectionError}
           </p>
         ) : (
-          <p role="status">Knowledge詳細を読み込んでいます。</p>
+          <p role="status">知識詳細を読み込んでいます。</p>
         ))}
       {selectedNode !== null && knowledge.draftKey !== null && (
         <KnowledgeContextInspector
@@ -339,11 +326,11 @@ export function KnowledgeSection({
         />
       )}
       {selectedNode !== null && (
-        <section className={knowledgeStyle.nested} aria-label="Knowledgeの根拠">
+        <section className={knowledgeStyle.nested} aria-label="知識の根拠">
           <h3>{selectedNode.name}の根拠</h3>
           {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
           {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}
-          {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>このKnowledgeにリンクされた根拠はありません。</p>}
+          {selectedNodeEvidence?.length === 0 && <p className={knowledgeStyle.note}>この知識にリンクされた根拠はありません。</p>}
           <ul className={`pg-node-evidence-list ${knowledgeStyle.list}`}>
             {selectedNodeEvidence?.map(item => {
               const { anchor, quote } = item;
@@ -376,7 +363,7 @@ export function KnowledgeSection({
   );
 }
 
-/** The Text Anchors of the open Revision, and linking one to the selected Knowledge. */
+/** The 本文の根拠s of the open Revision, and linking one to the selected Knowledge. */
 export function EvidenceSection({
   coordinator,
   active,
@@ -402,12 +389,12 @@ export function EvidenceSection({
     <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
       <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
       {!active && <p className={knowledgeStyle.note}>文書を開くと、この作品の知識と根拠を利用できます。</p>}
-      {Boolean(documentEvidence.loading) && <p className={knowledgeStyle.note}>Text Anchorを読み込んでいます。</p>}
+      {Boolean(documentEvidence.loading) && <p className={knowledgeStyle.note}>本文の根拠を読み込んでいます。</p>}
       {!documentEvidence.loading && documentEvidence.issue && (
         <div className={`pg-alert ${noticeStyle.alert}`}>
-          <p>Text Anchorを取得できませんでした。{documentEvidence.issue.message}</p>
+          <p>本文の根拠を取得できませんでした。{documentEvidence.issue.message}</p>
           <Button tone="outline" size="control" type="button" disabled={sessionBlocked} onClick={() => documentEvidence.retry()}>
-            Text Anchorを再試行
+            本文の根拠を再試行
           </Button>
         </div>
       )}
@@ -416,7 +403,7 @@ export function EvidenceSection({
           {evidence => (
             <>
               {!documentEvidence.loading && !documentEvidence.issue && evidence.anchors.length === 0 && (
-                <p className={knowledgeStyle.note}>このRevisionにText Anchorはありません。本文で範囲を選び、作成してください。</p>
+                <p className={knowledgeStyle.note}>このRevisionに本文の根拠はありません。本文で範囲を選び、作成してください。</p>
               )}
               {evidence.anchors.length > 0 && (
                 <ul className={`pg-evidence-list ${knowledgeStyle.list}`}>
@@ -444,7 +431,7 @@ export function EvidenceSection({
                         <p className={knowledgeStyle.paragraph} key={target.id}>
                           確定先: {target.label}{' '}
                           <Button tone="outline" size="control" type="button" onClick={() => knowledge.select(null, target.id)}>
-                            Knowledgeの根拠を表示
+                            知識の根拠を表示
                           </Button>
                         </p>
                       ))}
@@ -466,7 +453,7 @@ export function EvidenceSection({
                             disabled={selectedNode.status !== 'confirmed'}
                             onClick={() => void linkKnowledge(anchor.id, 'confirmed')}
                           >
-                            Knowledgeリンクを確定
+                            知識リンクを確定
                           </Button>
                         </div>
                       )}

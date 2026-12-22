@@ -198,7 +198,7 @@ export function useWorkTransfer(
         (imported.replayed ? 'このJSONは既に取り込み済みです。' : '新しい作品としてJSONを取り込みました。') +
           (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
           (imported.unresolvedAnchors
-            ? ` 旧RevisionのEvidence ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
+            ? ` 旧Revisionの根拠 ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
             : '') +
           (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : ''),
       );

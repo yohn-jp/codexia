@@ -54,7 +54,7 @@ export function useKnowledgeBrowse(coordinator: WorkspaceAuthoringCoordinator, p
             setListError('');
           })
           .catch((cause: unknown) => {
-            if (!controller.signal.aborted) setListError(cause instanceof Error ? cause.message : 'Knowledge一覧を読み込めませんでした。');
+            if (!controller.signal.aborted) setListError(cause instanceof Error ? cause.message : '知識一覧を読み込めませんでした。');
           })
           .finally(() => {
             if (!controller.signal.aborted) setListLoading(false);
@@ -109,7 +109,7 @@ export function useKnowledgeBrowse(coordinator: WorkspaceAuthoringCoordinator, p
         setListError('');
       })
       .catch((cause: unknown) => {
-        if (isCurrent()) setListError(cause instanceof Error ? cause.message : 'Knowledge一覧を読み込めませんでした。');
+        if (isCurrent()) setListError(cause instanceof Error ? cause.message : '知識一覧を読み込めませんでした。');
       })
       .finally(() => {
         if (pageControllerRef.current === controller) pageControllerRef.current = null;

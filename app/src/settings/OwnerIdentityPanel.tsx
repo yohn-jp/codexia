@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { authClient } from '../auth-client';
 import { checkOwnerSession } from '../console/console-session';
 import { Button } from '../ui/Button';
+import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
 import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
@@ -40,18 +41,6 @@ async function requireFreshOwnerPasskey(): Promise<void> {
   if (!nextToken || nextToken === previousToken || nextToken !== result?.session?.token) {
     throw new Error('OWNER_SECURITY_REAUTH_REQUIRED');
   }
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '日時不明';
-  return new Intl.DateTimeFormat('ja-JP', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -207,7 +196,7 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
                       <h4 className={styles.heading({ level: 'h4' })}>{client?.name ?? consent.clientId}</h4>
                       <p className={styles.meta}>{consent.clientId}</p>
                       <p className={styles.meta}>{consent.scopes.length ? consent.scopes.join('、') : 'スコープなし'}</p>
-                      <p className={styles.meta}>更新: {formatDate(consent.updatedAt)}</p>
+                      <p className={styles.meta}>更新: {formatDateTime(consent.updatedAt)}</p>
                       {Boolean(client?.disabled) && <p className={styles.meta}>このアプリは現在無効です。</p>}
                     </div>
                     {confirming ? (

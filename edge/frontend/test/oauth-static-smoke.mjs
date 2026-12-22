@@ -103,7 +103,7 @@ try {
   try {
     await desktopPage.goto(`${fixtureOrigin}/desktop`, { waitUntil: 'domcontentloaded' });
     await desktopPage.getByRole('heading', { name: 'Codexiaへサインイン', exact: true }).waitFor({ timeout: 20000 });
-    const passkey = desktopPage.getByRole('button', { name: 'Passkeyでサインイン', exact: true });
+    const passkey = desktopPage.getByRole('button', { name: 'パスキーでサインイン', exact: true });
     await passkey.waitFor();
     assert.equal(await desktopPage.getByRole('button', { name: 'OAuthでサインイン', exact: true }).count(), 0);
     assert.equal(await desktopPage.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).count(), 0);
