@@ -365,6 +365,36 @@
     },
     {
       "kind": "route",
+      "id": "GET /api/auth/codexia/owner-security/oidc",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC read via same-origin OWNER-SESSION cookie; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/oidc/stage",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC mutation requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/oidc/link",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC mutation requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/oidc/activate",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC mutation requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/oidc/disable",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC mutation requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/oidc/remove",
+      "classification": "candidate REQ-AUTH-005; owner-managed OIDC mutation requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
       "id": "GET /api/auth/codexia/setup/status",
       "classification": "candidate REQ-AUTH-004; production activation observed only after separate acceptance"
     },

@@ -1,12 +1,12 @@
 import { useActorRef, useSelector } from '@xstate/react';
 import { useEffect, useId, useMemo, useState } from 'react';
-import { authClient } from '../auth-client';
-import { checkOwnerSession } from '../console/console-session';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
+import { OwnerOidcPanel } from './OwnerOidcPanel';
 import { createOwnerGrantRevocationMachine } from './owner-grant-revocation-machine';
+import { requireFreshOwnerPasskey } from './owner-reauthentication';
 import {
   fetchOwnerIdentity,
   type OwnerConsent,
@@ -16,32 +16,6 @@ import {
 } from './owner-security-client';
 
 type IdentityState = { status: 'loading' | 'unavailable' } | { status: 'ready'; identity: OwnerIdentity };
-type AuthResult<T> = { data?: T | null; error?: unknown };
-type SessionPayload = { session?: { token?: string | null } | null };
-
-function responseData<T>(value: unknown): T | null {
-  if (!value || typeof value !== 'object') throw new Error('Better Auth response is unavailable');
-  const result = value as AuthResult<T>;
-  if (result.error) throw result.error;
-  if (!('data' in result)) throw new Error('Better Auth response is unavailable');
-  return result.data ?? null;
-}
-
-async function ownerSessionToken(): Promise<string | null> {
-  if ((await checkOwnerSession()) !== 'owner') return null;
-  const result = responseData<SessionPayload>(await authClient.getSession());
-  return result?.session?.token ?? null;
-}
-
-async function requireFreshOwnerPasskey(): Promise<void> {
-  const previousToken = await ownerSessionToken();
-  if (!previousToken) throw new Error('OWNER_SESSION_REQUIRED');
-  const result = responseData<SessionPayload>(await authClient.signIn.passkey());
-  const nextToken = await ownerSessionToken();
-  if (!nextToken || nextToken === previousToken || nextToken !== result?.session?.token) {
-    throw new Error('OWNER_SECURITY_REAUTH_REQUIRED');
-  }
-}
 
 function errorCode(error: unknown): string | undefined {
   if (error instanceof OwnerSecurityRequestError) return error.code;
@@ -155,7 +129,8 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
         {providerStatus === 'operator-configured-unverified' && (
           <p className={styles.intro}>運用者による設定があります。所有者との連携はこの画面では未確認です。</p>
         )}
-        {providerStatus === 'not-configured' && <p className={styles.intro}>外部IDプロバイダーは未設定です。</p>}
+        {providerStatus === 'not-configured' && <p className={styles.intro}>運用者設定の外部IDプロバイダーはありません。</p>}
+        <OwnerOidcPanel />
       </section>
       <section className={styles.section} aria-labelledby={`${id}-consents`}>
         <Heading className={headingClass} id={`${id}-consents`}>

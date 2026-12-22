@@ -96,7 +96,9 @@ try {
   await desktopPage.route('**/api/session', route =>
     route.fulfill({ status: 401, json: { error: 'Sign in required', code: 'UNAUTHORIZED' } }),
   );
-  await desktopPage.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, upstreamOidc: false } }));
+  await desktopPage.route('**/api/auth/codexia/auth-methods', route =>
+    route.fulfill({ json: { passkey: true, upstreamOidc: false, managedOidc: false } }),
+  );
   await desktopPage.route('**/api/auth/passkey/generate-authenticate-options**', route =>
     route.fulfill({ status: 400, json: { message: 'Static smoke fixture does not authenticate' } }),
   );

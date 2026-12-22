@@ -44,6 +44,8 @@ export const section = style({
   },
 });
 
+export const providerActions = style({ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginBlockStart: '0.55rem' });
+export const providerForm = style([formGrid, { marginBlockStart: '1rem', justifyItems: 'start' }]);
 export const intro = style([note, { marginBlock: '0.45rem 1rem' }]);
 export const hint = style([note, { marginBlockStart: '0.5rem' }]);
 export const empty = style([note, { marginBlockStart: '0.7rem' }]);

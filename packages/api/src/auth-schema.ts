@@ -5,8 +5,8 @@ export const CODEXIA_AUTH_SCHEMA = 'codexia_auth';
 
 // These catalogs come from fresh PostgreSQL 18 databases using the Better Auth
 // migrations, with the setup constraints applied for the initial-install schema.
-const EXPECTED_SETUP_AUTH_SCHEMA = 'sha256:d95b6c1b0085524987e809d078e3c80fcab4a75d53affd645d0a58e235b9c306';
-const EXPECTED_AUTH_SCHEMA = 'sha256:8b0563208ac121b212d52feb1cde4e9fd1b0721751151688233d385a92ff076a';
+const EXPECTED_SETUP_AUTH_SCHEMA = 'sha256:fe73ef74628d55b38d7c5532c199c1efa326ff15efcb3ccd22e2e47cf7b0e15f';
+const EXPECTED_AUTH_SCHEMA = 'sha256:a2b12b6f8d6fd87d906984734e13881aea1e204ff03d28d4326712dfd2deda33';
 
 export async function authSchemaFingerprint(pool: Pool): Promise<string> {
   // One catalog snapshot. Compare logical definitions, independent of creation

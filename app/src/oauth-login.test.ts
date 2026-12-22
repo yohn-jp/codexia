@@ -12,9 +12,9 @@ test('auth-method capability preserves same-origin credentials through the gener
   let request: { input: string | URL | Request; init?: RequestInit } | undefined;
   const methods = await fetchAuthMethodAvailability(async (input, init) => {
     request = { input, init };
-    return Response.json({ passkey: true, upstreamOidc: false });
+    return Response.json({ passkey: true, upstreamOidc: false, managedOidc: false });
   });
-  assert.deepEqual(methods, { passkey: true, upstreamOidc: false });
+  assert.deepEqual(methods, { passkey: true, upstreamOidc: false, managedOidc: false });
   assert.equal(request?.input, '/api/auth/codexia/auth-methods');
   assert.equal(request?.init?.method, 'GET');
   assert.equal(request?.init?.credentials, 'same-origin');
@@ -22,7 +22,7 @@ test('auth-method capability preserves same-origin credentials through the gener
   assert.equal(request?.init?.redirect, 'error');
   assert.equal(new Headers(request?.init?.headers).get('accept'), 'application/json');
   await assert.rejects(
-    fetchAuthMethodAvailability(async () => Response.json({ passkey: false, upstreamOidc: false })),
+    fetchAuthMethodAvailability(async () => Response.json({ passkey: false, upstreamOidc: false, managedOidc: false })),
     /Sign-in methods could not be loaded/u,
   );
 });
@@ -48,6 +48,7 @@ test('upstream sign-in preserves the signed prompt on the fixed same-origin retu
     '?client_id=web&redirect_uri=%2Fdesktop&state=s&exp=1790000000&sig=opaque&ba_param=client_id&ba_param=redirect_uri&ba_param=state&ba_param=exp';
   await continueOAuthLogin(
     {
+      $fetch: async () => ({}),
       signIn: {
         social: async input => {
           request = input;
@@ -76,6 +77,7 @@ test('upstream sign-in errors are surfaced without exposing provider details', a
   await assert.rejects(
     continueOAuthLogin(
       {
+        $fetch: async () => ({}),
         signIn: { social: async () => ({ error: { message: 'private provider response' } }) },
       },
       '?sig=s&exp=1&client_id=c&redirect_uri=%2F&state=s',
@@ -114,7 +116,8 @@ test('the configured sign-in client forwards only the signed authorization query
   const { authClient } = await import('./auth-client.js');
   await continueOAuthLogin(authClient, `?${signed}`);
   assert.equal(requests.length, 1);
-  const request = requests[0]!;
+  const [request] = requests;
+  assert.ok(request);
   assert.equal(request.method, 'POST');
   assert.equal(request.url, 'https://codexia.example.test/api/auth/sign-in/social');
   assert.equal(request.credentials, 'same-origin');
@@ -123,4 +126,13 @@ test('the configured sign-in client forwards only the signed authorization query
   assert.equal(forwarded.get('sig'), 'signed-prompt');
   assert.equal(forwarded.get('state'), 'request-state');
   assert.equal(forwarded.has('untrusted_extra'), false);
+
+  // The managed entrance names only the fixed provider key and carries the same signed request.
+  await continueOAuthLogin(authClient, `?${signed}`, true);
+  const [, managed] = requests;
+  assert.ok(managed);
+  assert.equal(managed.url, 'https://codexia.example.test/api/auth/sign-in/sso');
+  const managedBody = (await managed.json()) as { providerId: string; oauth_query: string };
+  assert.equal(managedBody.providerId, 'codexia-owner-oidc');
+  assert.equal(new URLSearchParams(managedBody.oauth_query).get('sig'), 'signed-prompt');
 });

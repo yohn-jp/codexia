@@ -139,6 +139,52 @@ const ownerConsoleTest = test.extend<{ authorServer: BetterAuthFixture }>({
 });
 
 ownerConsoleTest(
+  'Owner Console registers, verifies and activates a managed provider that then signs the same owner in',
+  async ({ page, authorServer }) => {
+    await authorServer.issueIosOAuthTokens();
+    await authorServer.restartApi();
+    const origin = authorServer.apiOrigin;
+    await signInAuthorBrowser(page, authorServer, 'desktop');
+    const authenticator = await page.context().newCDPSession(page);
+    await authenticator.send('WebAuthn.enable');
+    await authenticator.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
+    try {
+      // Every management command re-authenticates the owner with a Passkey.
+      await page.goto(`${origin}/console/security`);
+      await page.getByLabel('名前（任意）').fill('Provider key');
+      await page.getByRole('button', { name: 'パスキーを追加', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Provider key', exact: true })).toBeVisible();
+
+      await page.goto(`${origin}/console/identity`);
+      await page.getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
+      await page.getByLabel('クライアントID').fill('codexia-fixture-client');
+      await page.getByLabel('クライアントシークレット').fill('fixture-oidc-client-secret-with-sufficient-length');
+      await page.getByRole('button', { name: '候補を登録', exact: true }).click();
+      await page.getByRole('button', { name: 'プロバイダーで本人確認', exact: true }).click();
+      await page.getByRole('button', { name: '有効化', exact: true }).click();
+      await expect(page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true })).toBeVisible();
+
+      await page.context().clearCookies();
+      await page.goto(`${origin}/console/identity`);
+      await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
+      await expect(page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true })).toBeVisible();
+    } finally {
+      await authenticator.send('WebAuthn.disable');
+    }
+  },
+);
+
+ownerConsoleTest(
   'Owner Console manages Passkeys and sessions and revokes an OAuth grant after Passkey authentication',
   async ({ page, authorServer }) => {
     // The first fixture runtime registers clients. The restart starts the ordinary
