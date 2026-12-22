@@ -376,27 +376,35 @@ export class PostgresTransaction implements PersistenceTransaction {
     throughHead?: RevisionId,
   ): Promise<DocumentRevisionPage> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Revision page size must be between 1 and 200');
-    const ancestry =
+    const result =
       throughHead === undefined
-        ? ''
-        : `WITH RECURSIVE ancestry(id,parent_revision_id) AS (
-      SELECT id,parent_revision_id FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$5
-      UNION ALL
-      SELECT r.id,r.parent_revision_id FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
-      WHERE r.project_id=$1 AND r.document_id=$2
-    )`;
-    const result = await this.query(
-      `${ancestry} SELECT revision.* FROM document_revision AS revision
-       ${throughHead === undefined ? '' : 'JOIN ancestry ON revision.id=ancestry.id'}
+        ? await this.query(
+            `SELECT revision.* FROM document_revision AS revision
        WHERE revision.project_id = $1 AND revision.document_id = $2
          AND ($3::uuid IS NULL OR (revision.created_at, revision.id) < (
            SELECT cursor.created_at, cursor.id FROM document_revision AS cursor
            WHERE cursor.project_id = $1 AND cursor.document_id = $2 AND cursor.id = $3
-           ${throughHead === undefined ? '' : 'AND cursor.id IN (SELECT id FROM ancestry)'}
          ))
        ORDER BY revision.created_at DESC, revision.id DESC LIMIT $4`,
-      [projectId, documentId, before ?? null, limit + 1, ...(throughHead === undefined ? [] : [throughHead])],
-    );
+            [projectId, documentId, before ?? null, limit + 1],
+          )
+        : // Page over the walk's own keys so that only the returned revisions are joined back to their rows.
+          await this.query(
+            `WITH RECURSIVE ancestry(id,parent_revision_id,created_at) AS (
+         SELECT id,parent_revision_id,created_at FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$5
+         UNION ALL
+         SELECT r.id,r.parent_revision_id,r.created_at FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
+         WHERE r.project_id=$1 AND r.document_id=$2
+       ), page AS (
+         SELECT id FROM ancestry
+         WHERE $3::uuid IS NULL OR (created_at, id) < (SELECT cursor.created_at, cursor.id FROM ancestry AS cursor WHERE cursor.id = $3)
+         ORDER BY created_at DESC, id DESC LIMIT $4
+       )
+       SELECT revision.* FROM page JOIN document_revision AS revision
+         ON revision.project_id = $1 AND revision.document_id = $2 AND revision.id = page.id
+       ORDER BY revision.created_at DESC, revision.id DESC`,
+            [projectId, documentId, before ?? null, limit + 1, throughHead],
+          );
     const hasMore = result.rows.length > limit;
     const rows = result.rows.slice(0, limit);
     return {
