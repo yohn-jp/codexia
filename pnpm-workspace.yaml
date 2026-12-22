@@ -15,6 +15,7 @@ catalogs:
     '@better-auth/cimd': 1.7.31
     '@better-auth/oauth-provider': 1.7.31
     '@better-auth/passkey': 1.7.31
+    '@better-auth/sso': 1.7.31
     better-auth: 1.7.31
     react: ^19.3.1
     react-dom: ^19.3.1
@@ -30,3 +31,5 @@ overrides:
   "@huggingface/transformers>sharp": 0.35.6
 minimumReleaseAgeExclude:
   - ws@8.23.4
+patchedDependencies:
+  '@better-auth/sso@1.7.31': patches/@better-auth__sso@1.7.31.patch
