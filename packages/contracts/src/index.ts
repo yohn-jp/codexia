@@ -834,8 +834,8 @@ export interface BrowserModuleContext {
   navigateDocument?(path: string): Promise<void>;
   /** The project's loaded documents in outline order, with labels that tell same-titled documents apart. Never performs I/O. */
   listDocuments?(): ReadonlyArray<{ id: string; label: string }>;
-  /** The bound snapshot's path of a listed document. */
-  resolveDocumentPath?(documentId: string): Promise<string>;
+  /** The bound snapshot's body path of a listed document, or null while it has no body. */
+  resolveDocumentPath?(documentId: string): Promise<string | null>;
   refresh(): Promise<void>;
 }
 export interface BrowserModuleDefinition {

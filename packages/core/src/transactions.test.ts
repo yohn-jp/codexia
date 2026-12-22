@@ -315,3 +315,20 @@ test('Core author review feed presents durable proposal and ChangeSet lifecycles
   assert.equal(native.receipt?.replayed, false);
   assert.equal(native.receipt?.results.length, 1);
 });
+test('a body path follows the document ID even when another logical ID equals it', async () => {
+  const p = await project(),
+    other = await doc(p.id, 'Other'),
+    chosen = await doc(p.id, 'Chosen');
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: p.id,
+      moduleId: 'core.document-paths',
+      key: other.document.id,
+      value: { metadata: { id: chosen.document.id } },
+      expectedVersion: null,
+    }),
+  );
+  const { snapshot } = await core.reader(p.id);
+  assert.equal((await core.resolveSnapshotDocumentPath(p.id, chosen.document.id, snapshot)).path, `documents/${chosen.document.id}.md`);
+  assert.equal((await core.resolveSnapshotDocumentPath(p.id, randomUUID(), snapshot)).path, null);
+});

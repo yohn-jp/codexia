@@ -123,6 +123,12 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const path = documentId ? await context.resolveDocumentPath?.(documentId) : '';
       if (context.signal.aborted || current !== generation) return;
       if (path === undefined) throw new Error('A document scope cannot be resolved');
+      // Without a body there is nothing to search; an empty scope would search the whole work instead.
+      if (path === null) {
+        run.textContent = '検索';
+        status.textContent = `「${scopeLabel}」には、まだ本文がありません。`;
+        return;
+      }
       const submitted = { ...conditions, scope: path };
       const result = await invokeResult(context, 'search.query', submitted);
       const data = result.data as Data;

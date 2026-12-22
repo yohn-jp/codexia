@@ -120,16 +120,6 @@ export const coreApi = {
     }
     return result;
   },
-  /** A scene's body path in the snapshot, or null while the scene has no body. */
-  sceneDocumentPath: async (projectId: string, sceneId: string, snapshot: SnapshotId): Promise<string | null> => {
-    try {
-      const result = await generated.projectSceneGet(projectId, sceneId, { projectVersion: snapshot.projectVersion }, requestOptions());
-      return result.document?.path ?? null;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'scene_not_found') return null;
-      throw error;
-    }
-  },
   modules: (projectId: string, signal?: AbortSignal): Promise<ModuleStatus[]> =>
     generated.projectModulesGet(projectId, requestOptions(signal)) as Promise<ModuleStatus[]>,
   contributions: (projectId: string, signal?: AbortSignal): Promise<UiContribution[]> =>
@@ -161,5 +151,22 @@ export const coreApi = {
       throw new ApiError('The server returned an invalid document reference', 502, 'INVALID_RESPONSE');
     }
     return data.documentId;
+  },
+  /** The body path of exactly this document in the snapshot, or null while it has no body. */
+  resolveDocumentPath: async (projectId: string, documentId: string, snapshot: SnapshotId): Promise<string | null> => {
+    const resolution = await coreApi.action(projectId, 'core.document.resolve', { documentId }, undefined, snapshot);
+    if (!resolution.ok) throw new Error(resolution.error.message);
+    const { data } = resolution;
+    if (
+      resolution.snapshot.projectId !== projectId ||
+      resolution.snapshot.projectVersion !== snapshot.projectVersion ||
+      !data ||
+      typeof data !== 'object' ||
+      !('path' in data) ||
+      (data.path !== null && (typeof data.path !== 'string' || !data.path.trim()))
+    ) {
+      throw new ApiError('The server returned an invalid document path', 502, 'INVALID_RESPONSE');
+    }
+    return data.path;
   },
 };

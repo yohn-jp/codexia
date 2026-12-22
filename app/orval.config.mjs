@@ -91,7 +91,6 @@ export const operationIds = [
   'project_proposals_list_get',
   'project_recent_activity_get',
   'project_recent_activity_put',
-  'project_scene_get',
   'project_snapshot_get',
   'public_share_get',
   'public_share_scene_get',

@@ -101,7 +101,7 @@ async function mountSearchPanel(options: {
   readDocumentTitle?(path: string): string | null | undefined;
   navigateDocument?(path: string): Promise<void>;
   listDocuments?(): Array<{ id: string; label: string }>;
-  resolveDocumentPath?(documentId: string): Promise<string>;
+  resolveDocumentPath?(documentId: string): Promise<string | null>;
   propose?(): Promise<unknown>;
 }): Promise<{
   root: TestElement;
@@ -357,7 +357,7 @@ test('the scope offers the whole work and single documents, and follows the curr
       listDocuments: () => documents,
       resolveDocumentPath: async id => {
         if (failResolution) throw new Error('Request failed (503)');
-        return `documents/${id}.md`;
+        return id === 'empty' ? null : `documents/${id}.md`;
       },
       invoke: async (_actionId, input) => {
         scopes.push((input as Record<string, unknown>).scope);
@@ -378,9 +378,10 @@ test('the scope offers the whole work and single documents, and follows the curr
     documents = [
       { id: 'first', label: '港 同名の1件目' },
       { id: 'second', label: '港 同名の2件目' },
+      { id: 'empty', label: '白紙' },
     ];
     panel.scope.dispatch('focus');
-    assert.deepEqual(labels(), ['作品全体', '港 同名の1件目', '港 同名の2件目']);
+    assert.deepEqual(labels(), ['作品全体', '港 同名の1件目', '港 同名の2件目', '白紙']);
 
     panel.query.value = 'lantern';
     await search();
@@ -391,6 +392,12 @@ test('the scope offers the whole work and single documents, and follows the curr
     choose('first');
     await search();
     assert.deepEqual(scopes, ['', 'documents/second.md', 'documents/first.md']);
+
+    choose('empty');
+    await search();
+    assert.equal(scopes.length, 3, 'a document without a body must not widen the search');
+    assert.match(panel.status.textContent, /本文がありません/u);
+    choose('first');
 
     failResolution = true;
     await search();
