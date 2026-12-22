@@ -238,7 +238,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   });
 
   await page.goto(new URL('/desktop/', authorServer.apiOrigin).href);
-  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
   expect(apiRequestsBeforeLogin).toEqual([]);
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   ownerSessionReady = true;

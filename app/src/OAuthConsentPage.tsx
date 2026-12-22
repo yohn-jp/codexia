@@ -87,7 +87,7 @@ export function OAuthConsentPage() {
         <button type="button" disabled={busy || loading || !approvable} onClick={() => void decide(true)}>
           {busy ? '処理しています…' : '許可して続ける'}
         </button>
-        <button type="button" disabled={busy || loading} onClick={() => void decide(false)}>
+        <button type="button" className="secondary" disabled={busy || loading} onClick={() => void decide(false)}>
           拒否して戻る
         </button>
       </section>

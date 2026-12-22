@@ -120,7 +120,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openResearchInspector(page);
   const browse = page.locator('.pg-knowledge-list');
-  const detail = page.getByRole('region', { name: 'Knowledge詳細' });
+  const detail = page.getByRole('region', { name: '知識詳細' });
   const relationTarget = detail.locator('form.kci__form--relation select');
   const assertionStatement = detail.getByRole('textbox', { name: '命題', exact: true });
   const assertionModality = detail
@@ -281,27 +281,27 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
   await editor.press('Shift+Home');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await page.getByRole('button', { name: '選択範囲をText Anchorにする' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('Text Anchorを保存しました: Last.A');
+  await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
   const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
-  expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the Text Anchor does.
+  expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the 本文の根拠 does.
   await openResearchInspector(page);
-  await page.getByLabel('Knowledge候補を追加').fill('Last');
+  await page.getByLabel('知識候補を追加').fill('Last');
   await page.getByRole('button', { name: '候補を保存' }).click();
   const knowledge = page.locator('.pg-knowledge-list').getByRole('listitem').filter({ hasText: 'Last' });
-  const inspector = page.getByRole('region', { name: 'Knowledge詳細' });
+  const inspector = page.getByRole('region', { name: '知識詳細' });
   await expect(inspector.getByRole('heading', { name: '別名' })).toBeVisible();
   expect(anchorReads()).toBe(1);
   await knowledge.getByRole('button', { name: '内容を確認して確定' }).click();
   const evidence = page.locator('.pg-evidence-list');
   await evidence.getByRole('button', { name: /Last\.A/u }).click();
   const refreshed = page.waitForResponse(response => response.ok() && readsOpenAnchors(response.request()));
-  await evidence.getByRole('button', { name: 'Knowledgeリンクを確定' }).click();
+  await evidence.getByRole('button', { name: '知識リンクを確定' }).click();
   await refreshed;
   await expect(evidence).toContainText('確定先: Last');
   expect(anchorReads()).toBe(2);
-  const backlinks = page.getByRole('region', { name: 'Knowledgeの根拠' });
+  const backlinks = page.getByRole('region', { name: '知識の根拠' });
   await backlinks.getByRole('button', { name: /Last\.A/u }).click();
   await expect(page.locator('.pg-notice')).toContainText('現在のRevisionの根拠箇所を選択しました');
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Last.A');
@@ -471,11 +471,11 @@ preparedAuthorTest(
     await expect(page.getByRole('alert')).toContainText('根拠');
     await openResearchInspector(page);
     const evidence = page.locator('.pg-knowledge section').filter({ has: page.getByRole('heading', { name: '本文の根拠', exact: true }) });
-    await expect(evidence.getByText('このRevisionにText Anchorはありません。', { exact: false })).toHaveCount(0);
-    await expect(evidence.getByText('Text Anchorを取得できませんでした。', { exact: false })).toBeVisible();
-    await evidence.getByRole('button', { name: 'Text Anchorを再試行' }).click();
+    await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toHaveCount(0);
+    await expect(evidence.getByText('本文の根拠を取得できませんでした。', { exact: false })).toBeVisible();
+    await evidence.getByRole('button', { name: '本文の根拠を再試行' }).click();
     await expect(page.getByRole('alert')).toHaveCount(0);
-    await expect(evidence.getByText('このRevisionにText Anchorはありません。', { exact: false })).toBeVisible();
+    await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toBeVisible();
     expect(anchorReads).toBe(2);
     await expect(manuscriptEditor(page)).toContainText('Readable manuscript while evidence is unavailable.');
   },
@@ -519,18 +519,18 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toBeVisible();
     await openResearchInspector(page);
     const evidence = page.locator('.pg-knowledge section').filter({ has: page.getByRole('heading', { name: '本文の根拠', exact: true }) });
-    await expect(evidence.getByText('このRevisionにText Anchorはありません。', { exact: false })).toHaveCount(0);
-    await expect(evidence.getByText('Text Anchorを読み込んでいます。', { exact: false })).toBeVisible();
+    await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toHaveCount(0);
+    await expect(evidence.getByText('本文の根拠を読み込んでいます。', { exact: false })).toBeVisible();
     const commands = page.locator('.pg-editor-command-menu');
     if (!(await commands.evaluate(element => (element as HTMLDetailsElement).open))) await commands.locator('summary').click();
-    await expect(commands.getByRole('button', { name: '選択範囲をText Anchorにする' })).toBeDisabled();
+    await expect(commands.getByRole('button', { name: '選択範囲を本文の根拠にする' })).toBeDisabled();
     await commands.locator('summary').click();
     await appendManuscript(page, addition);
     await expect(editor).toHaveText(original + addition);
     await expectDeviceDraft(page);
     releaseAnchors();
     await expect(page.locator('.pg-editor-column').getByRole('status').filter({ hasText: '根拠を確認中' })).toHaveCount(0);
-    await expect(evidence.getByText('このRevisionにText Anchorはありません。', { exact: false })).toBeVisible();
+    await expect(evidence.getByText('このRevisionに本文の根拠はありません。', { exact: false })).toBeVisible();
     await expect(editor).toHaveText(original + addition);
   } finally {
     releaseAnchors();
@@ -594,7 +594,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID() as KnowledgeNodeId);
   const duplicateIds = [present(ids[10]), present(ids[11])].sort();
-  const longJapaneseName = '長い日本語のKnowledge名'.repeat(30);
+  const longJapaneseName = '長い日本語の知識名'.repeat(30);
   try {
     await persistence.transaction(async transaction => {
       for (let index = 0; index < ids.length; index += 1) {
@@ -656,8 +656,8 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openResearchInspector(page);
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  await expect(page.getByRole('button', { name: '続きのKnowledgeを読み込む' })).toBeVisible();
-  await page.getByRole('button', { name: '続きのKnowledgeを読み込む' }).click();
+  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toBeVisible();
+  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
   await expect(page.getByRole('status').filter({ hasText: '100件取得済み' })).toBeVisible();
   await expect(page.locator('.pg-knowledge-list')).toContainText('Browse 0050');
 
@@ -681,13 +681,13 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
     } else await route.continue();
   };
   await page.route(nodeRoute, holdContinuation);
-  await page.getByRole('button', { name: '続きのKnowledgeを読み込む' }).click();
+  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
   await started;
   await search.fill('Browse 0100');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
   releaseContinuation();
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: '続きのKnowledgeを読み込む' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toHaveCount(0);
   await page.unroute(nodeRoute, holdContinuation);
 
   await search.fill('literal%_!alias');
@@ -716,15 +716,15 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   };
   await page.route(nodeRoute, failBrowse);
   await search.fill('unavailable');
-  await expect(page.getByRole('alert')).toContainText('Knowledge一覧を読み込めませんでした');
-  await expect(page.locator('.pg-knowledge p[role=status]')).toContainText('Knowledgeの取得に失敗しました');
+  await expect(page.getByRole('alert')).toContainText('知識一覧を読み込めませんでした');
+  await expect(page.locator('.pg-knowledge p[role=status]')).toContainText('知識の取得に失敗しました');
   await page.unroute(nodeRoute, failBrowse);
 
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   const selectedNode = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0000' }).getByRole('button').first();
   await selectedNode.click();
-  const detail = page.getByRole('region', { name: 'Knowledge詳細' });
+  const detail = page.getByRole('region', { name: '知識詳細' });
   const relationDisclosure = detail.locator('details').filter({ hasText: '関係を追加' });
   await relationDisclosure.locator('summary').click();
   const targetSelect = relationDisclosure.locator('select');
@@ -735,7 +735,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(targetSelect.locator(`option[value="${targetNodeId}"]`)).toContainText('選択中');
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  const textAnchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
+  const textAnchorTarget = page.getByLabel('本文の根拠の知識先', { exact: true });
   await textAnchorTarget.selectOption(present(ids[2]));
   await search.fill('Browse 0000');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
@@ -756,9 +756,9 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   };
   await page.route(nodeRoute, unpagedResponse);
   await search.fill(retryQuery);
-  const browseError = page.locator('.pg-knowledge').getByRole('alert').filter({ hasText: 'Knowledge一覧を読み込めませんでした' });
+  const browseError = page.locator('.pg-knowledge').getByRole('alert').filter({ hasText: '知識一覧を読み込めませんでした' });
   await expect(browseError).toBeVisible();
-  await expect(page.locator('.pg-knowledge p[role=status]')).toContainText('Knowledgeの取得に失敗しました');
+  await expect(page.locator('.pg-knowledge p[role=status]')).toContainText('知識の取得に失敗しました');
   await expect(page.locator('.pg-knowledge-list')).not.toContainText(retryQuery);
   expect(browseLimits).toEqual(['50']);
   await page.unroute(nodeRoute, unpagedResponse);
@@ -782,19 +782,19 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await statusFilter.selectOption('proposed');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   for (const expectedCount of [100, 150]) {
-    await page.getByRole('button', { name: '続きのKnowledgeを読み込む' }).click();
+    await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
     await expect(page.locator('.pg-knowledge-list li')).toHaveCount(expectedCount);
   }
   const mutationTarget = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0200' });
   await expect(mutationTarget).toHaveCount(1);
   await mutationTarget.getByRole('button').first().click();
-  const anchorTarget = page.getByLabel('Text AnchorのKnowledge先', { exact: true });
+  const anchorTarget = page.getByLabel('本文の根拠の知識先', { exact: true });
   const selectedId = await anchorTarget.inputValue();
   expect(selectedId).toBeTruthy();
   await mutationTarget.getByRole('button', { name: '内容を確認して確定' }).click();
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   await expect(mutationTarget).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '続きのKnowledgeを読み込む' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toBeVisible();
   await expect(anchorTarget).toHaveValue(selectedId);
   await expect(anchorTarget.locator(`option[value="${selectedId}"]`)).toContainText('選択中');
 
@@ -806,7 +806,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(page.locator('.pg-knowledge-list')).toContainText(longJapaneseName);
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  await page.getByRole('button', { name: '続きのKnowledgeを読み込む' }).click();
+  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
   await expect(page.getByRole('status').filter({ hasText: '100件取得済み' })).toBeVisible();
 });
 
@@ -1255,14 +1255,14 @@ preparedAuthorTest('a Knowledge save error stays with the visible form across De
   );
   const alert = page.getByRole('alert').filter({ hasText: error });
   const submit = async () => {
-    const name = page.getByLabel('Knowledge候補を追加');
+    const name = page.getByLabel('知識候補を追加');
     if (!(await name.isVisible())) await page.locator('.pg-knowledge-tools > summary').click();
     await expect(name).toBeVisible();
     await name.fill('入力を保持する候補');
     await page.getByRole('button', { name: '候補を保存', exact: true }).click();
     await expect(alert).toHaveCount(1);
     await expect(alert).toBeVisible();
-    await expect(page.getByLabel('Knowledge候補を追加')).toHaveValue('入力を保持する候補');
+    await expect(page.getByLabel('知識候補を追加')).toHaveValue('入力を保持する候補');
   };
 
   await openResearchInspector(page);
@@ -1343,7 +1343,7 @@ preparedAuthorTest(
     try {
       await page.route(nodeRoute, interceptNodeSave);
       await openResearchInspector(page);
-      const name = page.getByLabel('Knowledge候補を追加');
+      const name = page.getByLabel('知識候補を追加');
       if (!(await name.isVisible())) await page.locator('.pg-knowledge-tools > summary').click();
       const submit = page.locator('.pg-knowledge-tools form button[type=submit]');
       const save = async (value: string) => {
@@ -1352,7 +1352,7 @@ preparedAuthorTest(
       };
 
       await save(normalName);
-      await expect(page.locator('.pg-notice')).toContainText('Knowledge候補を保存しました');
+      await expect(page.locator('.pg-notice')).toContainText('知識候補を保存しました');
       await expect(name).toHaveValue('');
       let nodes = await readNodes();
       expect(nodes).toHaveLength(existingIds.size + 1);
@@ -1371,7 +1371,7 @@ preparedAuthorTest(
 
       const lostReadsBeforeRetry = lostReconciliationIds.length;
       await submit.click();
-      await expect(page.locator('.pg-notice')).toContainText('Knowledge候補を保存しました');
+      await expect(page.locator('.pg-notice')).toContainText('知識候補を保存しました');
       await expect(name).toHaveValue('');
       expect(lostReconciliationIds.length).toBeGreaterThan(lostReadsBeforeRetry);
       expect(lostReconciliationIds.every(id => id === lostId)).toBe(true);
@@ -1392,7 +1392,7 @@ preparedAuthorTest(
       expect(nodes.some(node => node.id === preCommitId)).toBe(false);
 
       await submit.click();
-      await expect(page.locator('.pg-notice')).toContainText('Knowledge候補を保存しました');
+      await expect(page.locator('.pg-notice')).toContainText('知識候補を保存しました');
       await expect(name).toHaveValue('');
       nodes = await readNodes();
       expect(nodes).toHaveLength(existingIds.size + 3);
@@ -1401,10 +1401,10 @@ preparedAuthorTest(
       ]);
 
       await save(duplicateName);
-      await expect(page.locator('.pg-notice')).toContainText('Knowledge候補を保存しました');
+      await expect(page.locator('.pg-notice')).toContainText('知識候補を保存しました');
       await expect(name).toHaveValue('');
       await save(duplicateName);
-      await expect(page.locator('.pg-notice')).toContainText('Knowledge候補を保存しました');
+      await expect(page.locator('.pg-notice')).toContainText('知識候補を保存しました');
       await expect(name).toHaveValue('');
       nodes = await readNodes();
       const sameNameNodes = nodes.filter(node => node.name === duplicateName);
@@ -2343,7 +2343,7 @@ preparedAuthorTest(
   },
 );
 
-test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to Text Anchors', async ({
+test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowledge to 本文の根拠s', async ({
   browser,
   page,
   authorizeAuthor,
@@ -2380,36 +2380,36 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
 
   await editor.press('Control+A');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await page.getByRole('button', { name: '選択範囲をText Anchorにする' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('Text Anchorを保存しました');
+  await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   await openResearchInspector(page);
   const evidence = page.locator('.pg-evidence-list');
   await expect(evidence).toContainText(firstDraft);
 
-  await page.getByLabel('Knowledge候補を追加').fill('青い塔');
+  await page.getByLabel('知識候補を追加').fill('青い塔');
   await page.getByRole('button', { name: '候補を保存' }).click();
   const knowledge = page.locator('.pg-knowledge-list').getByRole('listitem').filter({ hasText: '青い塔' });
   await expect(knowledge).toBeVisible();
   await knowledge.getByRole('button', { name: '内容を確認して確定' }).click();
   await expect(knowledge).toContainText('作者確定');
   await evidence.getByRole('button', { name: /第一稿/u }).click();
-  await evidence.getByRole('button', { name: 'Knowledgeリンクを確定' }).click();
-  await expect(page.locator('.pg-notice')).toContainText('Knowledge参照を作者確認済みとして保存しました');
+  await evidence.getByRole('button', { name: '知識リンクを確定' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('知識参照を作者確認済みとして保存しました');
   await expect(evidence).toContainText('確定先: 青い塔');
-  const context = page.getByRole('region', { name: 'Knowledge詳細' });
+  const context = page.getByRole('region', { name: '知識詳細' });
   await context.locator('.kci__edit-disclosure').filter({ hasText: '別名を追加' }).locator('summary').click();
   await context.getByLabel('別名候補').fill('塔');
   await context.getByRole('button', { name: '別名候補を追加' }).click();
-  await expect(context).toContainText('塔 · proposed');
+  await expect(context).toContainText('塔 · 候補');
   await context.getByRole('button', { name: '別名を確定' }).click();
-  await expect(context).toContainText('塔 · confirmed');
+  await expect(context).toContainText('塔 · 作者確定');
   await context.locator('.kci__edit-disclosure').filter({ hasText: '命題候補を作成' }).locator('summary').click();
   await context.getByLabel('命題', { exact: true }).fill('塔は青い。');
   await context.getByRole('button', { name: '命題候補を保存' }).click();
-  await expect(context).toContainText('塔は青い。 · fact · author · proposed');
+  await expect(context).toContainText('塔は青い。 · 世界の事実 · 作者 · 候補');
   await context.getByRole('button', { name: '命題を確定' }).click();
-  await expect(context).toContainText('塔は青い。 · fact · author · confirmed');
-  const backlinks = page.getByRole('region', { name: 'Knowledgeの根拠' });
+  await expect(context).toContainText('塔は青い。 · 世界の事実 · 作者 · 作者確定');
+  const backlinks = page.getByRole('region', { name: '知識の根拠' });
   await expect(backlinks).toContainText(documentTitle);
   await expect(backlinks).toContainText(firstDraft);
   await expect(backlinks).toContainText('確定リンク · 確認済みの根拠');
@@ -2565,8 +2565,8 @@ test('Knowledge relation pagination keeps the forty-first fetched relation actio
   await expect(manuscriptEditor(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: '日本語の原稿', exact: true })).toBeVisible();
   await openResearchInspector(page);
-  await page.getByLabel('Text AnchorのKnowledge先').selectOption(source);
-  const context = page.getByRole('region', { name: 'Knowledge詳細' });
+  await page.getByLabel('本文の根拠の知識先').selectOption(source);
+  const context = page.getByRole('region', { name: '知識詳細' });
   await expect(context.locator('.kci__graph-row')).toHaveCount(40);
   await context.getByRole('button', { name: '次の関係', exact: true }).click();
   const row = context.locator('.kci__graph-row');
@@ -2794,15 +2794,15 @@ test('an evidence link opens Knowledge outside the current filter and ignores a 
   const results = page.locator('.pg-knowledge-list li');
   await expect(results).toHaveCount(1);
   await expect(results).toContainText('一覧に表示する知識');
-  const evidenceLink = page.getByRole('button', { name: 'Knowledgeの根拠を表示', exact: true });
-  const detail = page.getByRole('region', { name: 'Knowledge詳細' });
+  const evidenceLink = page.getByRole('button', { name: '知識の根拠を表示', exact: true });
+  const detail = page.getByRole('region', { name: '知識詳細' });
 
   const detailPath = (url: URL) => url.pathname === `${path}/nodes/${hidden}`;
   const requestedDetail = page.waitForRequest(request => detailPath(new URL(request.url())));
   await evidenceLink.click();
   await requestedDetail;
   await expect(detail.getByRole('heading', { name: '絞り込み外の知識' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Knowledgeの根拠' })).toContainText('最初の本文。');
+  await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('最初の本文。');
   await results.getByRole('button', { name: /一覧に表示する知識/ }).click();
 
   let release!: () => void;
@@ -3143,10 +3143,8 @@ preparedAuthorTest(
     };
     page.on('request', observe);
     await page.locator('.pg-knowledge-list li').filter({ hasText: 'Ownership A' }).getByRole('button').first().click();
-    await expect(
-      page.getByRole('region', { name: 'Knowledge詳細' }).getByRole('heading', { name: 'Ownership A', exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Knowledgeの根拠' })).toContainText('このKnowledgeにリンクされた根拠はありません。');
+    await expect(page.getByRole('region', { name: '知識詳細' }).getByRole('heading', { name: 'Ownership A', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('この知識にリンクされた根拠はありません。');
     page.off('request', observe);
     test.info().annotations.push({ type: 'reads-on-node-selection', description: JSON.stringify(reads) });
     console.log(`reads on node selection: ${JSON.stringify(reads)}`);
@@ -3230,8 +3228,8 @@ preparedAuthorTest(
     await list.locator('li').filter({ hasText: 'Late A' }).getByRole('button').first().click();
     await reached;
     await list.locator('li').filter({ hasText: 'Late B' }).getByRole('button').first().click();
-    await expect(page.getByRole('region', { name: 'Knowledge詳細' }).getByRole('heading', { name: 'Late B', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Knowledgeの根拠' })).toContainText('Late Bの根拠');
+    await expect(page.getByRole('region', { name: '知識詳細' }).getByRole('heading', { name: 'Late B', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('Late Bの根拠');
     await test.step('E2E phase: deliver stale evidence and assert selected node', async () => {
       expect(heldRequest).toBeDefined();
       release();
@@ -3244,7 +3242,7 @@ preparedAuthorTest(
         // Selection may abort the obsolete read before the deliberately delayed answer is delivered.
         expect(outcome.error).toMatch(/ABORTED/u);
       }
-      const evidence = page.getByRole('region', { name: 'Knowledgeの根拠' });
+      const evidence = page.getByRole('region', { name: '知識の根拠' });
       await expect(evidence).toContainText('Late Bの根拠');
       await expect(evidence).not.toContainText('STALE-QUOTE');
       page.off('response', observeStaleResponse);
@@ -3317,7 +3315,7 @@ preparedAuthorTest(
     await openResearchInspector(page);
     const list = page.locator('.pg-knowledge-list');
     await expect(list.locator('li')).toHaveCount(2);
-    const detail = page.getByRole('region', { name: 'Knowledge詳細' });
+    const detail = page.getByRole('region', { name: '知識詳細' });
 
     await list.locator('li').filter({ hasText: 'Write A' }).getByRole('button').first().click();
     await expect(detail.getByRole('heading', { name: 'Write A', exact: true })).toBeVisible();
@@ -3380,8 +3378,8 @@ preparedAuthorTest(
       expect(await response.finished()).toBeNull();
     });
     releaseRead();
-    await expect(page.getByRole('status').filter({ hasText: 'Knowledge詳細を読み込んでいます。' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: 'Knowledgeの根拠' })).toContainText('このKnowledgeにリンクされた根拠はありません。');
+    await expect(page.getByRole('status').filter({ hasText: '知識詳細を読み込んでいます。' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('この知識にリンクされた根拠はありません。');
     expect(readsOfA).toEqual([]);
   },
 );

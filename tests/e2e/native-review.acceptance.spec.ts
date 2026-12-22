@@ -553,7 +553,7 @@ test('desktop author review presents exact native merge effects and refreshes ca
   await openReview(page);
   await page.locator('.native-changeset-select').filter({ hasText: merge.changeSet.id }).click();
   const card = page.locator('.native-changeset-card');
-  const mergeRegion = card.getByRole('region', { name: 'Knowledge merge proposal' });
+  const mergeRegion = card.getByRole('region', { name: '知識の統合提案' });
   await expect(mergeRegion).toContainText('統合元人物');
   await expect(mergeRegion).toContainText('統合先人物');
   await expect(mergeRegion).toContainText(merge.sourceId);

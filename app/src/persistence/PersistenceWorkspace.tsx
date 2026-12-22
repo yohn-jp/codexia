@@ -553,21 +553,21 @@ export function PersistenceWorkspace({
         ? rememberedSelection
         : null);
     if (!project || !current || !selection) {
-      setNotice('Text Anchorにする本文範囲を選択してください。');
+      setNotice('本文の根拠にする本文範囲を選択してください。');
       return;
     }
     const created = await documentEvidence.createAnchor(selection);
     switch (created.kind) {
       case 'created':
         setSelectedEvidenceId(created.anchorId);
-        setNotice(`Text Anchorを保存しました: ${created.quote}`);
+        setNotice(`本文の根拠を保存しました: ${created.quote}`);
         requestPanel({ id: 'inspector' });
         return;
       case 'unsaved':
-        setNotice('Text Anchorを作るには、先に本文をPostgreSQLへ保存してください。');
+        setNotice('本文の根拠を作るには、先に本文をPostgreSQLへ保存してください。');
         return;
       case 'failed':
-        setPageError(created.error instanceof Error ? created.error.message : 'Text Anchorを保存できませんでした。');
+        setPageError(created.error instanceof Error ? created.error.message : '本文の根拠を保存できませんでした。');
         return;
       case 'no-document':
         return;
@@ -578,9 +578,9 @@ export function PersistenceWorkspace({
     if (!selectedNode) return;
     const linked = await documentEvidence.linkMention(anchorId, selectedNode.id, status);
     if (linked.kind === 'linked') {
-      setNotice(status === 'confirmed' ? 'Knowledge参照を作者確認済みとして保存しました。' : 'Knowledge参照候補を保存しました。');
+      setNotice(status === 'confirmed' ? '知識参照を作者確認済みとして保存しました。' : '知識参照候補を保存しました。');
     } else if (linked.kind === 'failed') {
-      setPageError(linked.error instanceof Error ? linked.error.message : 'Knowledge参照を保存できませんでした。');
+      setPageError(linked.error instanceof Error ? linked.error.message : '知識参照を保存できませんでした。');
     }
   }
 
@@ -1142,8 +1142,8 @@ export function PersistenceWorkspace({
             {assistantPanel && (
               <Button
                 type="button"
-                tone="quietMuted"
-                size="inline"
+                tone="chrome"
+                size="dense"
                 disabled={!projectId || !moduleSnapshot}
                 title={
                   !projectId

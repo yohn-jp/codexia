@@ -532,7 +532,7 @@ preparedAuthorTest(
         await route.fulfill({
           status: 503,
           contentType: 'application/json',
-          body: JSON.stringify({ error: 'Knowledge一覧を利用できません。', code: 'TEST_FAILURE' }),
+          body: JSON.stringify({ error: '知識一覧を利用できません。', code: 'TEST_FAILURE' }),
         });
         return;
       }
@@ -550,7 +550,7 @@ preparedAuthorTest(
 
     await expect(page.locator(`.pg-document-list [data-document-id="${document.id}"]`)).toBeVisible();
     await expectMarkdown(page, '初期本文。');
-    const draft = 'Knowledge一覧が使えなくても編集して保存できる。';
+    const draft = '知識一覧が使えなくても編集して保存できる。';
     await replaceManuscript(page, draft);
     await expect.poll(() => persistedMarkdown(author, project.id, document.id)).toBe(draft);
 
@@ -559,7 +559,7 @@ preparedAuthorTest(
     if (!(await panelMenu.evaluate(element => (element as HTMLDetailsElement).open))) await panelMenu.locator('summary').click();
     await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
     const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
-    await expect(knowledge.getByRole('alert')).toContainText('Knowledge一覧を利用できません。');
+    await expect(knowledge.getByRole('alert')).toContainText('知識一覧を利用できません。');
     await knowledge.getByRole('button', { name: '再試行', exact: true }).click();
     await expect(knowledge.getByRole('alert')).toHaveCount(0);
     await expectMarkdown(page, draft);
@@ -600,7 +600,7 @@ preparedAuthorTest('same-named scenes show their chapter in the Desktop writing 
 
 preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name for retry', async ({ page, authorizeAuthor }) => {
   const { project } = await createOAuthWritingFixture(authorizeAuthor, page);
-  const failure = 'Knowledge候補を保存できませんでした。';
+  const failure = '知識候補を保存できませんでした。';
   await page.route(`**/api/v1/persistence/projects/${project.id}/nodes/*`, async route => {
     if (route.request().method() === 'PUT') {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: failure }) });
@@ -615,7 +615,7 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
   await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
   const knowledge = page.locator('[data-workspace-panel="inspector"] .pg-knowledge');
   await knowledge.locator('.pg-knowledge-tools > summary').click();
-  const name = knowledge.getByLabel('Knowledge候補を追加');
+  const name = knowledge.getByLabel('知識候補を追加');
   await name.fill('失敗する候補');
   await knowledge.getByRole('button', { name: '候補を保存', exact: true }).click();
   await expect(knowledge.getByRole('alert')).toHaveText(failure);
@@ -819,8 +819,8 @@ preparedAuthorTest(
     await expect(editor(page)).toHaveAttribute('data-original-editor', 'retained');
     await editor(page).press('Control+A');
     await page.locator('.pg-editor-command-menu > summary').click();
-    await page.getByRole('button', { name: '選択範囲をText Anchorにする' }).click();
-    await expect(page.locator('.pg-notice')).toContainText('Text Anchorを保存しました');
+    await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+    await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   },
 );
 

@@ -151,6 +151,11 @@ async function attachVirtualAuthenticator(
   return { session, authenticatorId: result.authenticatorId };
 }
 
+function required<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
+
 async function newPasskeyPage(browser: Browser, contexts: BrowserContext[], origin: string): Promise<Page> {
   const context = await browser.newContext();
   contexts.push(context);
@@ -223,7 +228,7 @@ async function registerPasskey(
         }
         if (keyOffset < 0) throw new Error('Attestation omitted authenticator data');
         const headerOffset = keyOffset + key.length;
-        const header = bytes[headerOffset]!;
+        const header = bytes[headerOffset] ?? 0;
         if (header >> 5 !== 2) throw new Error('Attestation authenticator data is not a CBOR byte string');
         const extra = header & 31;
         const lengthBytes = extra < 24 ? 0 : extra === 24 ? 1 : extra === 25 ? 2 : extra === 26 ? 4 : 8;
@@ -233,8 +238,9 @@ async function registerPasskey(
           bytes.fill(0, dataOffset, dataOffset + 32);
         } else {
           const flagsOffset = dataOffset + 32;
-          if ((bytes[flagsOffset]! & 0x04) === 0) throw new Error('Virtual authenticator did not set the user-verification flag');
-          bytes[flagsOffset] = bytes[flagsOffset]! & ~0x04;
+          const flags = bytes[flagsOffset] ?? 0;
+          if ((flags & 0x04) === 0) throw new Error('Virtual authenticator did not set the user-verification flag');
+          bytes[flagsOffset] = flags & ~0x04;
         }
         let binary = '';
         for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -488,7 +494,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 
   const bootstrapConfig: Omit<BetterAuthRuntimeConfig, 'publicOrigin'> = {
     databaseUrl: runtimeDatabase.toString(),
-    apiAudience: migrationEnvironment.CODEXIA_API_AUDIENCE!,
+    apiAudience: required(migrationEnvironment.CODEXIA_API_AUDIENCE),
     authSecret,
     oauthIntrospectionClientId: 'passkey-fixture-introspector',
     oauthIntrospectionClientSecret: 'passkey-fixture-introspection-secret-over-32-bytes',
@@ -623,8 +629,8 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 
   // Keep rejected attestations out of the authenticators participating in the
   // race: WebAuthn creates a local credential before the server accepts it.
-  const raceFirstPage = await newPasskeyPage(browser!, contexts, apiOrigin);
-  const secondPage = await newPasskeyPage(browser!, contexts, apiOrigin);
+  const raceFirstPage = await newPasskeyPage(required(browser), contexts, apiOrigin);
+  const secondPage = await newPasskeyPage(required(browser), contexts, apiOrigin);
   const race = await Promise.all([
     registerPasskey(raceFirstPage, replacementGrant.enrollmentToken),
     registerPasskey(secondPage, replacementGrant.enrollmentToken),
@@ -637,7 +643,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   assert.equal(winners.length, 1, 'only one concurrent attestation may consume the owner grant');
   const winnerIndex = race.findIndex(attempt => attempt.verifyStatus === 200);
   const winnerPage = winnerIndex === 0 ? raceFirstPage : secondPage;
-  const winnerResponse = winners[0]!.response;
+  const winnerResponse = required(winners[0]).response;
   assert.ok(winnerResponse);
   assert.ok(
     race.some(attempt => (attempt.verifyStatus ?? 0) >= 400),
@@ -684,7 +690,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
   const ownerCookie = sessionCookies.map(({ name, value }) => `${name}=${value}`).join('; ');
   assert.ok(ownerCookie, 'passkey registration must create an owner session usable for OAuth client setup');
   const ownerHeaders = new Headers({ cookie: ownerCookie, origin: apiOrigin });
-  const iosClientId = bootstrapConfig.ownerClientIds[0]!;
+  const iosClientId = required(bootstrapConfig.ownerClientIds[0]);
   // The disposable auth listener runs on HTTP, but the registered public
   // redirect belongs to the reviewed production HTTPS origin. The OAuth
   // acceptance exercises the code flow without navigating to that callback.
@@ -943,7 +949,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const startedAt = performance.now();
     const phase = (name: string) => t.diagnostic(`setup-owner: ${name} (+${Math.round(performance.now() - startedAt)}ms)`);
     phase('prepare database and setup fixture');
-    const sourceDatabaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL!;
+    const sourceDatabaseUrl = required(process.env.CODEXIA_AUTH_TEST_DATABASE_URL);
     assertDisposableAuthFixtureDatabaseUrl(sourceDatabaseUrl);
     const previousEnvironment = process.env.NODE_ENV;
     process.env.NODE_ENV = 'test';
@@ -1104,7 +1110,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await app.listen({ host: 'localhost', port });
     const setupPath = '/api/auth/codexia/setup';
     const originHeaders = { origin: config.publicOrigin, 'content-type': 'application/json', host: new URL(config.publicOrigin).host };
-    const status = async () => (await app!.inject({ method: 'GET', url: `${setupPath}/status` })).json();
+    const status = async () => (await required(app).inject({ method: 'GET', url: `${setupPath}/status` })).json();
     assert.deepEqual(await status(), { state: 'blocked' });
     assert.equal(
       (
@@ -1156,7 +1162,7 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       ...(process.env.CODEXIA_E2E_CHROMIUM ? { executablePath: process.env.CODEXIA_E2E_CHROMIUM } : {}),
     });
     async function setupPage() {
-      const browserContext = await browser!.newContext();
+      const browserContext = await required(browser).newContext();
       const page = await browserContext.newPage();
       await page.route(`${config.publicOrigin}/`, route =>
         route.fulfill({
@@ -1211,14 +1217,14 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       await wizard.getByLabel('表示名').fill('Browser owner');
       await wizard.getByLabel('連絡先メールアドレス').fill('browser-owner@example.test');
       await wizard.getByRole('button', { name: '次へ' }).click();
-      await expect(wizard.getByRole('heading', { name: 'Passkeyを作成' })).toBeFocused();
+      await expect(wizard.getByRole('heading', { name: 'パスキーを作成' })).toBeFocused();
       const noCredential = await wizard.evaluate(() => ({
         url: window.location.href,
         local: JSON.stringify(localStorage),
         session: JSON.stringify(sessionStorage),
       }));
       assert.ok(Object.values(noCredential).every(value => !value.includes(key)));
-      const prompt = wizard.getByRole('button', { name: 'Passkeyを作成' });
+      const prompt = wizard.getByRole('button', { name: 'パスキーを作成' });
       const verificationPath = `${config.publicOrigin}/api/auth/passkey/verify-registration`;
       // Hold the ceremony at the browser boundary so the independent race below
       // can exercise two verified registrations with an unconsumed setup grant.
@@ -1279,9 +1285,9 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     const winner = attempts[0] === 200 ? 0 : 1;
     assert.equal([firstAttempt, secondAttempt][winner]?.rpId, 'localhost');
     assert.equal([firstAttempt, secondAttempt][winner]?.userVerification, 'required');
-    const winningPage = [first, second][winner]!;
-    const winnerToken = [firstToken, secondToken][winner]!;
-    const losingToken = [firstToken, secondToken][winner === 0 ? 1 : 0]!;
+    const winningPage = required([first, second][winner]);
+    const winnerToken = required([firstToken, secondToken][winner]);
+    const losingToken = required([firstToken, secondToken][winner === 0 ? 1 : 0]);
     assert.equal((await authPool.query('SELECT 1 FROM "user"')).rowCount, 1);
     assert.equal((await authPool.query('SELECT 1 FROM "passkey"')).rowCount, 1);
     const enrolledId = await installedSetupOwner(authPool, undefined);
@@ -1381,14 +1387,14 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await active.runtime.assertRegisteredClients();
     await active.runtime.verifyIntrospectionCredentials();
     await winningPage.bringToFront();
-    const signedIn = await authenticatePasskey(winningPage, credential.rows[0]!.credentialID);
+    const signedIn = await authenticatePasskey(winningPage, required(credential.rows[0]).credentialID);
     assert.equal(signedIn.verifyStatus, 200, signedIn.verifyCode);
     assert.equal(signedIn.credentialId, credential.rows[0]?.credentialID);
     assert.deepEqual(await active.runtime.checkOwnerSession(await sessionHeaders()), { status: 200, ownerId: enrolledId });
 
     // DEP-01 B4: the same owner's normal Cookie Session drives the real PostgreSQL manuscript path (project -> document -> body save
     // -> reload -> database Revision) on the application schema that setup initialised. Cookie, origin and runtime are the ones above.
-    const ownerCookie = (await sessionHeaders()).get('cookie')!;
+    const ownerCookie = required((await sessionHeaders()).get('cookie'));
     // The production topology is one origin: the author API (which also serves Better Auth) takes over the origin the setup fixture held.
     phase('save and reload the first manuscript revision');
     await active.fixture.close();

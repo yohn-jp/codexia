@@ -93,7 +93,7 @@ test('an unauthenticated standalone browser offers Cookie Session sign-in withou
   );
   await page.goto('/desktop/');
   await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
 });
 
@@ -257,8 +257,8 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
 
   const reauthenticatedCheck = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session');
   if (virtualAuthenticator) {
-    await expect(page.getByRole('button', { name: 'Passkeyでサインイン', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Passkeyでサインイン', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'パスキーでサインイン', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'パスキーでサインイン', exact: true }).click();
   } else {
     await expect(page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
@@ -338,7 +338,7 @@ test('a failed Cookie Session logout keeps the editor protected and lets the aut
   await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
   expect(logoutRequests).toBe(2);
   const session = await page.request.get(new URL('/api/auth/get-session', page.url()).href);
   expect(session.ok()).toBe(true);
@@ -441,7 +441,7 @@ test('recovery-session failure cannot discard an unjournaled manuscript through 
     (window as Window & { __recoveryJournalWritesDenied?: boolean }).__recoveryJournalWritesDenied = false;
   });
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'Passkeyでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
   expect(logoutRequests, 'only the protected retry is allowed to send logout').toBe(1);
   expect((await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === currentInput)).toBe(true);
 });

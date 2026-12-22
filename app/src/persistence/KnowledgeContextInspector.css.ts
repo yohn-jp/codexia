@@ -396,13 +396,6 @@ export const assertionSummary = style({
   overflowWrap: 'anywhere',
 });
 
-export const assertionMeta = style({
-  ...metaText,
-  display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.35rem 0.8rem',
-});
-
 export const evidence = style({
   display: 'grid',
   gap: kciSpace2,

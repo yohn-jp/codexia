@@ -179,23 +179,7 @@ export const presetButton = style({
   selectors: { '&:focus-visible': { zIndex: '2' } },
 });
 
-export const panelMenuSummary = style({
-  anchorName: panelMenuAnchor,
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  minWidth: '2.75rem',
-  minHeight: '2.75rem',
-  paddingBlock: '6px',
-  paddingInline: 'clamp(0.45rem, 0.9vw, 0.8rem)',
-  border: `1px solid ${themeVars.line}`,
-  borderRadius: '0.35rem',
-  cursor: 'pointer',
-  color: themeVars.ink,
-  background: 'transparent',
-  fontSize: '12px',
-  fontWeight: '600',
-});
+export const panelMenuSummary = style({ anchorName: panelMenuAnchor });
 
 export const panelMenuList = style({
   position: 'absolute',
