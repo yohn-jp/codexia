@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ChangeOperation, ModuleActionContext, ModuleContext, ModuleManifest, SnapshotId } from '@codexia/contracts';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { CandidateTerm, CanonicalSnapshotEntity } from '@codexia/module-nlp';
 import { buildEmbeddablePassages } from '@codexia/module-nlp';
 import { ModuleRuntime, WorkerSupervisor } from '@codexia/module-runtime';
@@ -26,6 +27,12 @@ const snapshot: SnapshotId = {
   projectId: 'semantic-production-fixture',
   projectVersion: 11,
 };
+
+function requiredAction(context: ModuleContext, id: string) {
+  const action = createSemanticActions(context).find(item => item.id === id);
+  assert.ok(action);
+  return action;
+}
 
 test('source sentence rows preserve embeddable types, body/description/notes order, and trimmed indexes', () => {
   const entities: CanonicalSnapshotEntity[] = [
@@ -144,7 +151,7 @@ test("semantic search caps vector overfetch at the provider's 100-hit contract",
       return { value: embedding, async release() {} };
     },
   } as unknown as ModuleContext;
-  const search = createSemanticActions(moduleContext).find(action => action.id === 'semantic.search')!;
+  const search = requiredAction(moduleContext, 'semantic.search');
   for (const limit of [34, 100]) {
     const context = {
       reader: makeSemanticReader(snapshot, new Map()),
@@ -191,7 +198,7 @@ test('expression search orders indexed passages without scanning the manuscript'
       };
     },
   } as unknown as ModuleContext;
-  const search = createSemanticActions(moduleContext).find(item => item.id === 'semantic.expressions.search')!;
+  const search = requiredAction(moduleContext, 'semantic.expressions.search');
   const context = { reader, signal: new AbortController().signal } as unknown as ModuleActionContext;
   const result = await search.invoke(search.inputSchema.parse({ query: '波', limit: 2 }), context);
   assert.ok(result.ok);
@@ -263,7 +270,7 @@ test('semantic search scopes lexical and vector results to files and path segmen
       return { value: embedding, async release() {} };
     },
   } as unknown as ModuleContext;
-  const search = createSemanticActions(moduleContext).find(action => action.id === 'semantic.search')!;
+  const search = requiredAction(moduleContext, 'semantic.search');
   const reader = makeSemanticReader(
     snapshot,
     new Map([
@@ -339,7 +346,8 @@ test('semantic workers can reopen a healthy empty cache but reject corrupt persi
 
     const files = (await readdir(cacheDirectory, { recursive: true })).filter(entry => entry.endsWith('.json'));
     assert.equal(files.length, 1, 'the committed empty index supplies one persisted artifact');
-    const cacheFile = path.join(cacheDirectory, files[0]!);
+    assert.ok(files[0]);
+    const cacheFile = path.join(cacheDirectory, files[0]);
     const stored = await readFile(cacheFile, 'utf8');
     const corruptPassages = [
       {},
@@ -359,6 +367,86 @@ test('semantic workers can reopen a healthy empty cache but reject corrupt persi
       await writeFile(cacheFile, JSON.stringify(corrupted));
       assert.equal((await reopen(`corrupt-status-${index}`)).indexAvailable, false);
     }
+  } finally {
+    await supervisor.shutdown();
+    await rm(cacheDirectory, { recursive: true, force: true });
+  }
+});
+
+test('semantic index commit retains the committed and newest other snapshot and reclaims their unused vectors', async () => {
+  const workerEntry = fileURLToPath(new URL('../dist/worker.js', import.meta.url));
+  const supervisor = new WorkerSupervisor({ maxJobDurationMs: 5_000 });
+  const cacheDirectory = await mkdtemp(path.join(os.tmpdir(), 'codexia-semantic-retention-'));
+  const projectId = 'semantic-retention';
+  const keyOf = (projectVersion: number) => JSON.stringify([projectId, projectVersion]);
+  const passage = (text: string) => ({ entityId: 'scene-1', sceneId: 'scene-1', sentenceIndex: 0, text });
+  const vectorKeyOf = (text: string) => `scene-1\x000\x00${fnv1aHash(text)}`;
+  try {
+    let service = await supervisor.createService('semantic', '0.1.0', workerEntry);
+    const run = async (projectVersion: number, task: string, input: Record<string, unknown>) => {
+      const outcome = await service.request(
+        {
+          id: randomUUID(),
+          module: 'semantic',
+          task,
+          snapshot: { projectId, projectVersion },
+          model: EMBEDDING_MODEL_ID,
+          modelVersion: EMBEDDING_MODEL_VERSION,
+          moduleVersion: '0.1.0',
+          deadline: Date.now() + 5_000,
+          input: { cacheDirectory, ...input },
+        },
+        new AbortController().signal,
+      );
+      assert.ok(outcome.ok);
+      return outcome.result.output;
+    };
+    const index = async (projectVersion: number, passages: unknown[]) => {
+      const indexId = `build-${projectVersion}`;
+      await run(projectVersion, 'semantic.index.begin', { indexId, key: keyOf(projectVersion), total: passages.length });
+      if (passages.length) await run(projectVersion, 'semantic.index.batch', { indexId, passages });
+      await run(projectVersion, 'semantic.index.commit', { indexId });
+    };
+    await index(1, []);
+    const file = (await readdir(cacheDirectory, { recursive: true })).find(entry => entry.endsWith('.json'));
+    assert.ok(file);
+    const cacheFile = path.join(cacheDirectory, file);
+    const seeded = JSON.parse(await readFile(cacheFile, 'utf8'));
+    for (const [projectVersion, text] of [
+      [1, 'first'],
+      [2, 'second'],
+    ] as const) {
+      seeded.snapshots[keyOf(projectVersion)] = {
+        snapshot: { projectId, projectVersion },
+        passages: [{ ...passage(text), reference: { key: vectorKeyOf(text) } }],
+        updatedAt: new Date().toISOString(),
+      };
+      seeded.passages[vectorKeyOf(text)] = {
+        entityId: 'scene-1',
+        sceneId: 'scene-1',
+        sentenceIndex: 0,
+        textHash: fnv1aHash(text),
+        modelId: EMBEDDING_MODEL_ID,
+        modelVersion: EMBEDDING_MODEL_VERSION,
+        dimensions: EMBEDDING_DIMENSIONS,
+        embedding: Array.from({ length: EMBEDDING_DIMENSIONS }, () => 0),
+      };
+    }
+    // A fresh worker reads the seeded file; the next commits reuse its vectors without loading a model.
+    await service.dispose();
+    await writeFile(cacheFile, JSON.stringify(seeded));
+    service = await supervisor.createService('semantic', '0.1.0', workerEntry);
+    const stored = async () => {
+      const store = JSON.parse(await readFile(cacheFile, 'utf8'));
+      return { snapshots: Object.keys(store.snapshots).sort(), passages: Object.keys(store.passages).sort() };
+    };
+
+    await index(3, [passage('second')]);
+    assert.deepEqual(await stored(), { snapshots: [keyOf(2), keyOf(3)], passages: [vectorKeyOf('second')] });
+
+    // An older build that commits last stays available beside the newest version.
+    await index(1, []);
+    assert.deepEqual(await stored(), { snapshots: [keyOf(1), keyOf(3)], passages: [vectorKeyOf('second')] });
   } finally {
     await supervisor.shutdown();
     await rm(cacheDirectory, { recursive: true, force: true });
@@ -434,15 +522,18 @@ test('semantic reranker setting is returned as a revision-guarded author proposa
   } as unknown as ModuleActionContext;
   const actions = createSemanticActions({} as ModuleContext);
   const update = actions.find(action => action.id === 'semantic.settings.update');
-  assert.equal(update?.effect, 'propose');
-  const result = await update!.invoke({ rerankerEnabled: true }, context);
+  assert.ok(update);
+  assert.equal(update.effect, 'propose');
+  const result = await update.invoke({ rerankerEnabled: true }, context);
   assert.equal(result.ok, true);
   assert.equal(proposed.length, 1);
   assert.equal(proposed[0]?.effect, 'settings');
   assert.deepEqual(proposed[0]?.reads, [{ path: 'meta/scriptorium/modules/semantic/settings.json', revision: 'settings-rev-1' }]);
   assert.equal(proposed[0]?.writes[0]?.path, 'meta/scriptorium/modules/semantic/settings.json');
   assert.equal(proposed[0]?.writes[0]?.revision, 'settings-rev-1');
-  assert.equal(JSON.parse(proposed[0]!.writes[0]!.content!).rerankerEnabled, true);
+  const written = proposed[0]?.writes[0]?.content;
+  assert.ok(written);
+  assert.equal(JSON.parse(written).rerankerEnabled, true);
   assert.equal(proposalSignal, controller.signal);
 });
 
@@ -486,10 +577,14 @@ test('term clustering retains source reading, edit distance, canonical ordering,
       };
     },
   };
-  const semantic = await clusterSimilarTerms(
-    [candidates[2]!, { term: '浜辺', reading: null, sourceEntityIds: ['e'], occurrenceCount: 3 }],
-    { useEmbedding: true, embedding, snapshot, signal: new AbortController().signal },
-  );
+  const coast = candidates[2];
+  assert.ok(coast);
+  const semantic = await clusterSimilarTerms([coast, { term: '浜辺', reading: null, sourceEntityIds: ['e'], occurrenceCount: 3 }], {
+    useEmbedding: true,
+    embedding,
+    snapshot,
+    signal: new AbortController().signal,
+  });
   assert.deepEqual(semantic, [{ canonical: '海岸', variants: ['浜辺'], semanticOnly: true }]);
 });
 
@@ -514,14 +609,15 @@ test('mention groups use the source name trie and only retain prose entity menti
     ],
   );
   assert.deepEqual(groups, [{ entityId: 'char-1', anchors: [{ sceneId: 'sc-1', sentenceIndex: 0, text: '青い騎士は東へ歩いた。' }] }]);
-  const candidate = embeddingContradictionsToCandidates([
+  const [candidate] = embeddingContradictionsToCandidates([
     {
       entityId: 'char-1',
       evidenceA: { sceneId: 'sc-1', sentenceIndex: 0, text: 'A' },
       evidenceB: { sceneId: 'sc-2', sentenceIndex: 1, text: 'B' },
       score: 0.5,
     },
-  ])[0]!;
+  ]);
+  assert.ok(candidate);
   assert.equal(candidate.id, 'embed:char-1:sc-1:0:sc-2:1');
   assert.equal(candidate.evidenceA.quote, 'A');
 });
@@ -558,7 +654,8 @@ test('default ModuleRuntime composes semantic status, real CPU rebuild/search/re
   skip: !process.env.CODEXIA_SEMANTIC_MODEL_CACHE,
   timeout: 300_000,
 }, async () => {
-  const modelCache = process.env.CODEXIA_SEMANTIC_MODEL_CACHE!;
+  const modelCache = process.env.CODEXIA_SEMANTIC_MODEL_CACHE;
+  assert.ok(modelCache);
   const cacheDirectory = await mkdtemp(path.join(os.tmpdir(), 'codexia-semantic-p09-'));
   const modelDirectory = path.join(cacheDirectory, 'semantic', 'semantic', 'models');
   await mkdir(path.dirname(modelDirectory), { recursive: true });
@@ -656,7 +753,8 @@ test('default ModuleRuntime composes semantic status, real CPU rebuild/search/re
     assert.equal(rerankedData.reranker?.id, RERANKER_MODEL_ID);
     assert.ok(rerankedData.results.length > 1);
     assert.ok(rerankedData.results.every(result => Number.isFinite(result.scores.rerank)));
-    assert.ok(rerankedData.results[0]!.scores.rerank! > rerankedData.results[1]!.scores.rerank!);
+    const [first, second] = rerankedData.results.map(result => result.scores.rerank ?? Number.NaN);
+    assert.ok(first !== undefined && second !== undefined && first > second);
 
     const nextSnapshot: SnapshotId = { ...snapshot, projectVersion: 12 };
     const nextFiles = new Map(initialFiles);
@@ -703,7 +801,8 @@ test('default ModuleRuntime composes semantic status, real CPU rebuild/search/re
     const indexDirectory = path.join(cacheDirectory, 'semantic', 'semantic', 'indexes');
     const files = (await readdir(indexDirectory)).filter(entry => entry.endsWith('.json'));
     assert.equal(files.length, 1, 'both snapshots of the selected project share one persisted cache');
-    await rm(path.join(indexDirectory, files[0]!));
+    assert.ok(files[0]);
+    await rm(path.join(indexDirectory, files[0]));
     const missing = await runtime.invokeAction('semantic', 'semantic.index.status', {}, initialHost);
     assert.equal(
       missing.ok,
