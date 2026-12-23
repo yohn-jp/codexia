@@ -138,7 +138,7 @@ export async function clusterSimilarTerms(candidates: CandidateTerm[], options: 
       await forEachPair(candidates.length, options.signal, (i, j) => {
         const left = cache.get(i);
         const right = cache.get(j);
-        if (left && right && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD && !clusterable(i, j)) {
+        if (left && right && !clusterable(i, j) && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD) {
           union.union(i, j);
           semanticEdges.add(i);
         }
