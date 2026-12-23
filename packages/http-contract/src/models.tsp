@@ -973,6 +973,8 @@ model PersistenceDocumentMetadataRequest {
   title?: string;
   @minLength(1) @maxLength(256) @pattern(".*\\S.*")
   orderKey?: string;
+  @minValue(1)
+  position?: int32;
   ...Record<never>;
 }
 

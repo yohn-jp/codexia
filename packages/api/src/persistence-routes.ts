@@ -414,6 +414,7 @@ const handlers: Record<string, PersistenceHandler> = {
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
         ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title', 256) }),
         ...(body.orderKey === undefined ? {} : { orderKey: requiredString(body.orderKey, 'orderKey', 256) }),
+        ...(body.position === undefined ? {} : { position: integer(body.position, 'position', 1) }),
         ...(body.parentId === undefined
           ? {}
           : { parentId: body.parentId === null ? null : (requiredString(body.parentId, 'parentId') as DocumentId) }),

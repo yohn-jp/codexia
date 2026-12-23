@@ -56,10 +56,18 @@ export interface ScopeRevision {
   prefix: string;
   revision: string;
 }
+/** The longest order key a portable work archive carries. */
+export const ORDER_KEY_MAX_LENGTH = 512;
+
+/** The fixed-width key of a 1-based sibling position, whose text order is the position order. */
+export function orderKeyAt(position: number): string {
+  return String(position).padStart(10, '0');
+}
+
 /** Return a decimal order key after every existing text-ordered key without rewriting them. */
 export function nextOrderKey(orderKeys: readonly string[]): string {
   const last = [...orderKeys].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)).at(-1);
-  if (last === undefined) return '0000000001';
+  if (last === undefined) return orderKeyAt(1);
   if (!/^\d+$/.test(last)) return `${last}0`;
   const incremented = (BigInt(last) + 1n).toString().padStart(last.length, '0');
   // An unpadded boundary such as 9 -> 10 would sort backwards as text. Extending

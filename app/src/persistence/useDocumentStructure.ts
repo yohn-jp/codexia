@@ -27,7 +27,7 @@ export interface DocumentStructureCommands {
   readonly refreshModules: () => Promise<void>;
 }
 
-export type DocumentStructureUpdate = { title?: string; parentId?: string | null; orderKey?: string };
+export type DocumentStructureUpdate = { title?: string; parentId?: string | null; position?: number };
 
 export function useDocumentStructure(
   coordinator: WorkspaceAuthoringCoordinator,

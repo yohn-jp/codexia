@@ -1,4 +1,3 @@
-import { nextOrderKey } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
 import { type Ref, useImperativeHandle, useRef } from 'react';
 import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
@@ -22,8 +21,6 @@ export interface StructureForm {
   readonly setRenameTitle: (value: string) => void;
   readonly moveParent: string;
   readonly setMoveParent: (value: string) => void;
-  readonly orderRank: number;
-  readonly setOrderRank: (value: number) => void;
   readonly moveTargets: ReadonlyArray<{ id: string; label: string }>;
   readonly moveTargetAvailable: boolean;
 }
@@ -108,8 +105,12 @@ export function OutlinePanelSection({
   const noResults = searching && !loading && !outlineError && outline.readyProject === projectId && outlineTreeItems.length === 0;
   const { createDocument, documentTitle, setDocumentTitle, documentKind, setDocumentKind, newDocumentParent, setNewDocumentParent } =
     creation;
-  const { renameTitle, setRenameTitle, moveParent, setMoveParent, orderRank, setOrderRank, moveTargets, moveTargetAvailable } =
-    structureForm;
+  const { renameTitle, setRenameTitle, moveParent, setMoveParent, moveTargets, moveTargetAvailable } = structureForm;
+  const activePosition = active
+    ? documents
+        .filter(item => item.projectId === projectId && item.parentId === active.document.parentId)
+        .findIndex(item => item.id === active.document.id) + 1
+    : 0;
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
@@ -276,12 +277,8 @@ export function OutlinePanelSection({
         onMove={async (id, parentId) => {
           const source = documents.find(item => item.id === id && item.projectId === projectId);
           if (!source || source.parentId === parentId) return;
-          const orderKey = nextOrderKey(
-            documents
-              .filter(item => item.projectId === projectId && item.parentId === parentId && item.id !== id)
-              .map(item => item.orderKey),
-          );
-          await editStructure({ parentId, orderKey }, false, id);
+          const position = documents.filter(item => item.projectId === projectId && item.parentId === parentId).length + 1;
+          await editStructure({ parentId, position }, false, id);
         }}
         kindLabel={documentKindLabel}
       />
@@ -394,24 +391,19 @@ export function OutlinePanelSection({
             </Button>
           </form>
           <form
+            // Remounting drops a value typed for another document or a previous order.
+            key={`${active.document.id}:${activePosition}`}
             className={libraryStyle.form}
             data-ux-control="OUT-01.D"
             onSubmit={event => {
               event.preventDefault();
-              void editStructure({ orderKey: String(orderRank).padStart(8, '0') });
+              void editStructure({ position: Number(new FormData(event.currentTarget).get('position')) });
             }}
           >
             <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-order`}>
-              並び順
+              並び順（同じ階層の何番目か）
             </label>
-            <TextInput
-              id={`${idPrefix}-pg-order`}
-              type="number"
-              min="0"
-              max="99999999"
-              value={orderRank}
-              onChange={event => setOrderRank(Number(event.target.value))}
-            />
+            <TextInput id={`${idPrefix}-pg-order`} name="position" type="number" min="1" required defaultValue={activePosition} />
             <Button tone="outline" size="control" type="submit">
               並び順を変更
             </Button>

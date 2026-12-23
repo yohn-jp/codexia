@@ -56,6 +56,8 @@ export interface UpdateDocumentCommand {
   parentId?: DocumentId | null;
   title?: string;
   orderKey?: string;
+  /** 1-based place among the active siblings; renumbers them atomically. Excludes `orderKey`. */
+  position?: number;
 }
 
 export interface DeleteDocumentCommand {
