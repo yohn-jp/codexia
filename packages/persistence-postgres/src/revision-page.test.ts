@@ -53,7 +53,7 @@ test('a pinned head bounds listed revisions and cursors to its own ancestry', as
   }
 
   const page = (before?: string, project = projectId) =>
-    persistence.read(reader => reader.listRevisions(project, documentId, 1, before, head));
+    persistence.read(reader => reader.listRevisionsThroughHead(project, documentId, 1, head, before));
   const first = await page();
   assert.deepEqual(
     first.revisions.map(revision => revision.id),
@@ -68,3 +68,51 @@ test('a pinned head bounds listed revisions and cursors to its own ancestry', as
   assert.deepEqual((await page(sibling)).revisions, []);
   assert.deepEqual((await page(undefined, randomUUID() as ProjectId)).revisions, []);
 });
+
+test('history summaries page like the full list and carry only the head of each body', async () => {
+  const projectId = randomUUID() as ProjectId;
+  const documentId = randomUUID() as DocumentId;
+  const root = randomUUID() as RevisionId;
+  const head = randomUUID() as RevisionId;
+  // Supplementary characters: the preview is cut by code point, never inside a surrogate pair.
+  const long = '𠮟'.repeat(800);
+  const client = await directPool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('INSERT INTO project(id,title) VALUES ($1,$2)', [projectId, 'revision summaries']);
+    await client.query(`INSERT INTO document(project_id,id,kind,order_key,title,head_revision_id) VALUES ($1,$2,'scene','a','t',$3)`, [
+      projectId,
+      documentId,
+      head,
+    ]);
+    for (const [id, parent, markdown, second] of [
+      [root, null, 'short', 0],
+      [head, root, long, 1],
+    ] as const) {
+      await client.query(
+        `INSERT INTO document_revision(project_id,document_id,id,parent_revision_id,markdown,sha256,author_id,created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,'author',timestamptz '2026-01-01' + $7 * interval '1 second')`,
+        [projectId, documentId, id, parent, markdown, 'a'.repeat(64), second],
+      );
+    }
+    await client.query('COMMIT');
+  } finally {
+    client.release();
+  }
+
+  const read = (before?: string) => persistence.read(reader => reader.listRevisions(projectId, documentId, 1, before));
+  const full = await persistence.read(reader => reader.listRevisionsThroughHead(projectId, documentId, 1, head));
+  const first = await read();
+  assert.equal(first.nextBefore, full.nextBefore);
+  assert.deepEqual(first.revisions, [{ ...full.revisions[0], markdown: undefined, preview: '𠮟'.repeat(701) }].map(stripBody));
+  const second = await read(first.nextBefore ?? undefined);
+  assert.deepEqual(
+    second.revisions.map(revision => [revision.id, revision.preview]),
+    [[root, 'short']],
+  );
+  assert.equal(second.nextBefore, null);
+});
+
+function stripBody<T extends { markdown?: string }>({ markdown: _, ...revision }: T) {
+  return revision;
+}

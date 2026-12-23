@@ -454,7 +454,7 @@ export class CoreReadModel {
       document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
     const headRevisionId = document.headRevisionId;
     const page = headRevisionId
-      ? await this.persistence.read(reader => reader.listRevisions(pid(projectId), document.id, 100, undefined, headRevisionId))
+      ? await this.persistence.read(reader => reader.listRevisionsThroughHead(pid(projectId), document.id, 100, headRevisionId))
       : { revisions: [] };
     return {
       snapshot: manifest.snapshot,

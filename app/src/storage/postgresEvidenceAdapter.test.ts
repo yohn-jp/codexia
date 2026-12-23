@@ -182,14 +182,11 @@ test('PostgreSQL editor reads keep raw mentions, candidates, and confirmed Knowl
   ]);
   assert.equal(snapshot.anchors.find(item => item.id === 'raw')?.assertions?.[0]?.status, 'proposed');
   assert.match(snapshot.anchors.find(item => item.id === 'raw')?.assertions?.[0]?.label ?? '', /^fact:/u);
-  const [readDocument, readAnchors] = requests;
-  assert.ok(readDocument && readAnchors);
-  const documentRequest = new URL(readDocument.url, 'http://localhost');
+  const [readAnchors, ...otherReads] = requests;
+  assert.ok(readAnchors);
+  assert.deepEqual(otherReads, []);
   const anchorRequest = new URL(readAnchors.url, 'http://localhost');
-  const documentPath = `/api/v1/persistence/projects/${projectId}/documents/${documentId}`;
-  assert.equal(documentRequest.pathname, documentPath);
-  assert.equal(documentRequest.searchParams.get('revision'), revisionId);
-  assert.equal(anchorRequest.pathname, `${documentPath}/anchors`);
+  assert.equal(anchorRequest.pathname, `/api/v1/persistence/projects/${projectId}/documents/${documentId}/anchors`);
   assert.equal(anchorRequest.searchParams.get('revision'), revisionId);
   anchorsRevision = '00000000-0000-4000-8000-000000000006';
   await assert.rejects(

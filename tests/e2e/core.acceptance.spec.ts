@@ -732,10 +732,10 @@ test('[TEST-UI-002-001] [TEST-UI-006-002] a lost save response survives newer in
   expect(after.revision.markdown).toBe(newer);
   const revisionResponse = await f.fetch(`${documentPath(f)}/revisions?limit=50`);
   expect(revisionResponse.ok()).toBe(true);
-  const revisionPage = (await revisionResponse.json()) as { revisions: Array<{ id: string; markdown: string }> };
+  const revisionPage = (await revisionResponse.json()) as { revisions: Array<{ id: string; preview: string }> };
   expect(revisionPage.revisions).toHaveLength(3);
-  expect(revisionPage.revisions.map(revision => revision.markdown)).toContain(submitted);
-  expect(revisionPage.revisions.map(revision => revision.markdown)).toContain(newer);
+  expect(revisionPage.revisions.map(revision => revision.preview)).toContain(submitted);
+  expect(revisionPage.revisions.map(revision => revision.preview)).toContain(newer);
   expect((await drafts(page)).filter(draft => draft.documentId === f.one.document.id)).toEqual([]);
   expect(after.revision.id).not.toBe(before.revision.id);
 });

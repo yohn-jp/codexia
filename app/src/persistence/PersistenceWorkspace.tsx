@@ -1,6 +1,6 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
-import type { ChangeSet, DocumentRevision, Document as ProjectDocument } from '@codexia/persistence-contracts';
+import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
   type CSSProperties,
@@ -90,7 +90,7 @@ import { useWorkTransfer } from './useWorkTransfer';
 
 type ActiveDocument = PersistenceActiveDocument<WorkspaceEvidence>;
 
-type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevision };
+type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevisionSummary };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
 
 function inlineVarName(variable: `var(--${string})`): `--${string}` {
@@ -612,7 +612,7 @@ export function PersistenceWorkspace({
     else void adoptDatabaseRevision();
   }
 
-  async function restoreRevision(source: DocumentRevision): Promise<void> {
+  async function restoreRevision(source: DocumentRevisionSummary): Promise<void> {
     if (!project) return;
     setPageError('');
     const result = await coordinator.restoreRevision(source);

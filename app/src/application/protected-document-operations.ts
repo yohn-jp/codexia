@@ -71,7 +71,7 @@ export function createProtectedDocumentOperations<TEvidence, TJournal extends Au
     | { kind: 'dropped' }
     | { kind: 'failed'; phase: 'restore' | 'conflict-readback'; error: unknown };
 
-  async function restoreRevision(source: DocumentRevision): Promise<RestoreResult> {
+  async function restoreRevision(source: Pick<DocumentRevision, 'id' | 'projectId' | 'documentId' | 'sha256'>): Promise<RestoreResult> {
     const captured = readSession();
     if (!captured || isBlocked()) return { kind: 'refused', blocked: null };
     if (source.projectId !== captured.document.projectId || source.documentId !== captured.document.id)
