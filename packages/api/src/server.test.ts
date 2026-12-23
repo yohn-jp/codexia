@@ -742,9 +742,8 @@ function testClientSettings(projectId: string, introspectAccessToken: (token: st
     oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [TEST_IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
-      allowedClientIds: [TEST_MCP_CLIENT],
       ownerClientIds: [TEST_IOS_CLIENT],
-      projectIdsByClient: { [TEST_MCP_CLIENT]: [projectId] },
+      projectIdsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? [projectId] : undefined),
     },
   };
 }
@@ -2401,11 +2400,11 @@ describe('Codexia HTTP boundary', () => {
       audience,
       ownerSubject: 'owner-subject',
       ownerClientIds: ['codexia-ios'],
-      allowedClientIds: ['codexia-mcp-client', 'single-project-client'],
-      projectIdsByClient: {
-        'codexia-mcp-client': ['project-1', missingAssignedId, firstAssignedId],
-        'single-project-client': [firstAssignedId],
-      },
+      projectIdsFor: async clientId =>
+        ({
+          'codexia-mcp-client': ['project-1', missingAssignedId, firstAssignedId],
+          'single-project-client': [firstAssignedId],
+        })[clientId],
       introspectAccessToken: async token => {
         onlineChecks += 1;
         return introspection.get(token) ?? { active: false };

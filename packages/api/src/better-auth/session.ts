@@ -51,7 +51,8 @@ export function createSessionOperations(
     readonly origin: string;
     readonly authSecret: string;
     readonly audience: string;
-    readonly mcpClientIds?: readonly string[];
+    /** Whether the owner currently permits this MCP client. */
+    readonly isMcpClientPermitted?: (adapter: unknown, clientId: string) => Promise<boolean>;
   },
 ) {
   const { ownerSubject, origin, authSecret, audience } = options;
@@ -124,7 +125,9 @@ export function createSessionOperations(
         throw new Error('OAuth consent request includes an unsupported scope');
       const publicClient = await auth.api.getOAuthClientPublicPrelogin({ headers, body: { client_id: clientId, oauth_query: oauthQuery } });
       const context = await auth.$context;
-      const discovered = isCimdClientIdUrlCandidate(clientId) && options.mcpClientIds?.includes(clientId) === true;
+      const discovered = isCimdClientIdUrlCandidate(clientId);
+      if (discovered && !(await options.isMcpClientPermitted?.(context.adapter, clientId)))
+        throw new Error('OAuth consent requires a permitted MCP client');
       let clientScopes: readonly string[];
       if (discovered) {
         // The provider has verified the signed query and resolved the metadata above. CIMD records have no owning user,

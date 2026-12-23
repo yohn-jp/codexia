@@ -364,9 +364,8 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       }
       if (controller.signal.aborted) return unknown();
       if (error instanceof WriteBlockedError) return unknown('session-blocked');
-      if (error instanceof PersistenceSaveConflictJournalError) {
-        return { kind: 'conflict', session: sessionOf(session.read()), revisionId: null, failure: 'journal' };
-      }
+      // The journal still binds the rejected operation, so it stays retryable under its ID until that record is cleared.
+      if (error instanceof PersistenceSaveConflictJournalError) return unknown('conflict-journal-failed');
       if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
         pendingSaves.delete(key);
         try {

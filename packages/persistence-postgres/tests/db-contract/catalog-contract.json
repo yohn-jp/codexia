@@ -57,6 +57,39 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "mcp_client_audit",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "mcp_client_grant",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "mcp_client_state",
+      "kind": "r",
+      "persistence": "p",
+      "owner": "codexia_auth_runtime",
+      "row_security": false,
+      "force_row_security": false,
+      "replica_identity": "d",
+      "options": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "oauthAccessToken",
       "kind": "r",
       "persistence": "p",
@@ -526,6 +559,114 @@
       "ordinal": 13,
       "name": "updatedAt",
       "type": "timestamp with time zone",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "ordinal": 2,
+      "name": "client_id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "ordinal": 3,
+      "name": "operation",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "ordinal": 4,
+      "name": "project_ids",
+      "type": "jsonb",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "ordinal": 5,
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "ordinal": 2,
+      "name": "project_ids",
+      "type": "jsonb",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": null,
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "ordinal": 1,
+      "name": "id",
+      "type": "text",
+      "not_null": true,
+      "identity": "",
+      "generated": "",
+      "collation": "\"default\"",
+      "default_expression": null
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "ordinal": 2,
+      "name": "revision",
+      "type": "integer",
       "not_null": true,
       "identity": "",
       "generated": "",
@@ -4192,6 +4333,126 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_client_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL client_id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_created_at_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL created_at"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_operation_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL operation"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_project_ids_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_ids"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "name": "mcp_client_grant_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "name": "mcp_client_grant_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "name": "mcp_client_grant_project_ids_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL project_ids"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "name": "mcp_client_state_id_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL id"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "name": "mcp_client_state_pkey",
+      "kind": "p",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "name": "mcp_client_state_revision_not_null",
+      "kind": "n",
+      "deferrable": false,
+      "initially_deferred": false,
+      "validated": true,
+      "definition": "NOT NULL revision"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "oauthAccessToken",
       "name": "oauthAccessToken_clientId_fkey",
       "kind": "f",
@@ -7486,6 +7747,39 @@
     },
     {
       "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "name": "mcp_client_audit_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX mcp_client_audit_pkey ON codexia_auth.mcp_client_audit USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "name": "mcp_client_grant_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX mcp_client_grant_pkey ON codexia_auth.mcp_client_grant USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "name": "mcp_client_state_pkey",
+      "unique": true,
+      "primary": true,
+      "exclusion": false,
+      "valid": true,
+      "ready": true,
+      "definition": "CREATE UNIQUE INDEX mcp_client_state_pkey ON codexia_auth.mcp_client_state USING btree (id)"
+    },
+    {
+      "schema": "codexia_auth",
       "relation": "oauthAccessToken",
       "name": "oauthAccessToken_authorizationCodeId_idx",
       "unique": false,
@@ -9675,6 +9969,33 @@
     },
     {
       "schema": "codexia_auth",
+      "name": "_mcp_client_audit",
+      "kind": "b",
+      "type": "codexia_auth.mcp_client_audit[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "_mcp_client_grant",
+      "kind": "b",
+      "type": "codexia_auth.mcp_client_grant[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "_mcp_client_state",
+      "kind": "b",
+      "type": "codexia_auth.mcp_client_state[]",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
       "name": "_oauthAccessToken",
       "kind": "b",
       "type": "codexia_auth.\"oauthAccessToken\"[]",
@@ -9813,6 +10134,33 @@
       "name": "account",
       "kind": "c",
       "type": "codexia_auth.account",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "mcp_client_audit",
+      "kind": "c",
+      "type": "codexia_auth.mcp_client_audit",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "mcp_client_grant",
+      "kind": "c",
+      "type": "codexia_auth.mcp_client_grant",
+      "not_null": false,
+      "owner": "codexia_auth_runtime",
+      "enum_values": []
+    },
+    {
+      "schema": "codexia_auth",
+      "name": "mcp_client_state",
+      "kind": "c",
+      "type": "codexia_auth.mcp_client_state",
       "not_null": false,
       "owner": "codexia_auth_runtime",
       "enum_values": []
@@ -10272,6 +10620,222 @@
     {
       "schema": "codexia_auth",
       "relation": "account",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_audit",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_grant",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "UPDATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "DELETE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "INSERT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "MAINTAIN",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "REFERENCES",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "SELECT",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRIGGER",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
+      "kind": "r",
+      "grantor": "codexia_auth_runtime",
+      "grantee": "codexia_auth_runtime",
+      "privilege": "TRUNCATE",
+      "grantable": false
+    },
+    {
+      "schema": "codexia_auth",
+      "relation": "mcp_client_state",
       "kind": "r",
       "grantor": "codexia_auth_runtime",
       "grantee": "codexia_auth_runtime",

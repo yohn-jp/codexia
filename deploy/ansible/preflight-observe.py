@@ -205,8 +205,8 @@ def require_fields(value, fields):
                 for key, pattern in fields.items()))
 
 
-def read_recovery_handoff(state_dir):
-    path = state_dir / "recovery-handoff.json"
+def read_protected_record(path):
+    """A host-local record only the deployment account can have written, with the digest of its bytes."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -222,7 +222,14 @@ def read_recovery_handoff(state_dir):
         require(len(raw) == info.st_size and
                 os.path.samestat(info, path.stat(follow_symlinks=False)) and
                 os.path.samestat(parent, path.parent.stat(follow_symlinks=False)))
-    value = json.loads(raw, object_pairs_hook=no_duplicate_keys)
+    return json.loads(raw, object_pairs_hook=no_duplicate_keys), hashlib.sha256(raw).hexdigest()
+
+
+def read_recovery_handoff(state_dir):
+    record = read_protected_record(state_dir / "recovery-handoff.json")
+    if record is None:
+        return None
+    value, evidence_digest = record
     require(isinstance(value, dict) and set(value) == {
         "format", "operationId", "environment", "repository", "repositoryId", "ownerId", "backup", "target", "release",
         "window", "writerFence", "executorFenceSha256", "credentialsRecordSha256",
@@ -264,7 +271,7 @@ def read_recovery_handoff(state_dir):
     require_fields(value["writerFence"], {
         "kind": r"(?:decommissioned|write-access-revoked)", "recordSha256": RAW_HASH,
     })
-    return value, hashlib.sha256(raw).hexdigest()
+    return value, evidence_digest
 
 
 @lru_cache(maxsize=1)
@@ -341,6 +348,39 @@ def assert_restored_target(record, database, host_id):
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
 
 
+# The rows backup.sh deletes before a restored database may be published.
+REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
+    'sessions', (SELECT count(*) FROM codexia_auth.session),
+    'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
+    'authorizationCodes', (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+    'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
+    'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
+    'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant));"""
+
+
+def require_revocation_complete(state_dir, record):
+    """Publication needs the restore evidence of this operation, database and release, and no revoked row left."""
+    found = read_protected_record(state_dir / f"restore-{record['operationId']}.json")
+    require(found is not None)
+    evidence = found[0]
+    bound = {
+        "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
+        "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
+        "databaseFingerprint": record["backup"]["databaseFingerprint"],
+        "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
+        "releaseImage": record["release"]["image"],
+    }
+    require(isinstance(evidence, dict) and evidence.keys() == bound.keys() |
+            {"quarantinedOid", "writerStoppedEvidenceSha256", "releaseLedger", "revoked", "retainedFingerprint"})
+    require(all(evidence[key] == value for key, value in bound.items()))
+    require(digest(evidence["releaseLedger"]) == record["target"]["ledgerSha256"])
+    retained = evidence["retainedFingerprint"]
+    require(isinstance(retained, str) and re.fullmatch(RAW_HASH, retained))
+    remaining = json_sql("codexia", REVOCABLE_ROWS_QUERY)
+    require(remaining.keys() == evidence["revoked"].keys() and all(count == 0 for count in remaining.values()))
+    return retained
+
+
 def require_recovery_worker_stopped():
     _, status = command(["systemctl", "--user", "show", "--property=LoadState",
                          "--property=UnitFileState", "--property=ActiveState",
@@ -373,7 +413,7 @@ def verify_recovery_handoff(expected_digest, operation_id, image, source_sha, lo
     database["authSchemaSha256"] = read_auth_schema_fingerprint(os.environ["CODEXIA_AUTH_SCHEMA_QUERY"])
     database.update(restored_owner_settings(home / ".config/codexia-auth"))
     assert_restored_target(record, database, machine_identity())
-    return {key: record["backup"][key] for key in ("databaseFingerprint",)}
+    return {"databaseFingerprint": require_revocation_complete(state_dir, record)}
 
 
 def read_owner_installation_intent(path, cluster):
@@ -833,6 +873,7 @@ def observe():
             require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready" and
                     datetime.now(timezone.utc) <= datetime.fromisoformat(record["window"]["notAfter"]))
             assert_restored_target(record, database, host_id)
+            require_revocation_complete(state_dir, record)
             result["recovery"] = {"operationId": record["operationId"], "evidenceSha256": evidence_digest,
                                   "release": record["release"], "window": record["window"]}
         return result

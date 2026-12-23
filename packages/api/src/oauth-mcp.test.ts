@@ -31,9 +31,8 @@ function authenticator(options: { active?: boolean; allowedClientIds?: readonly 
   const admission = createOAuthMcpAuthenticator({
     issuer,
     audience,
-    allowedClientIds,
     ownerClientIds: ['codexia-ios'],
-    projectIdsByClient: Object.fromEntries(allowedClientIds.map(clientId => [clientId, ['project-1']])),
+    projectIdsFor: async clientId => (allowedClientIds.includes(clientId) ? ['project-1'] : undefined),
     ownerSubject: 'internal-user-17',
     introspectAccessToken: async token => {
       activeChecks += 1;
@@ -70,23 +69,33 @@ test('MCP admission requires a configured MCP client and rejects owner clients',
     assert.equal((error as { code?: unknown }).code, 'OAUTH_MCP_CLIENT_NOT_ALLOWED');
     return true;
   });
-  assert.throws(() => authenticator({ allowedClientIds: ['codexia-ios'] }), /allowlists must be disjoint/u);
+  const owner = authenticator({ allowedClientIds: ['codexia-ios'] });
+  await assert.rejects(owner.verify(token({ client_id: 'codexia-ios', azp: 'codexia-ios' })), { code: 'OAUTH_MCP_CLIENT_NOT_ALLOWED' });
 });
 
-test('MCP authenticator refuses an allowed client without a project assignment', () => {
-  assert.throws(
-    () =>
-      createOAuthMcpAuthenticator({
-        issuer,
-        audience,
-        allowedClientIds: ['codexia-mcp-client'],
-        ownerClientIds: ['codexia-ios'],
-        projectIdsByClient: {},
-        ownerSubject: 'internal-user-17',
-        introspectAccessToken: async () => ({ active: true }),
-      }),
-    /Every allowed OAuth MCP client/u,
-  );
+test('[TEST-AUTH-003-001] the stored assignment is read per request and fails closed', async () => {
+  let projectIds: readonly string[] | undefined = ['project-1'];
+  let unreadable = false;
+  const admission = createOAuthMcpAuthenticator({
+    issuer,
+    audience,
+    ownerSubject: 'internal-user-17',
+    projectIdsFor: async () => {
+      if (unreadable) throw new Error('database unavailable');
+      return projectIds;
+    },
+    introspectAccessToken: async value => replies.get(value) ?? { active: false },
+  });
+  const admit = async () => admission.authorize(await admission.verify(token()));
+  assert.deepEqual((await admit()).projectIds, ['project-1']);
+  projectIds = ['project-2'];
+  assert.deepEqual((await admit()).projectIds, ['project-2']);
+  for (const removed of [undefined, []]) {
+    projectIds = removed;
+    await assert.rejects(admit(), { status: 403, code: 'OAUTH_MCP_CLIENT_NOT_ALLOWED' });
+  }
+  unreadable = true;
+  await assert.rejects(admit(), { status: 503, code: 'OAUTH_MCP_PERMISSIONS_UNAVAILABLE' });
 });
 
 test('MCP principal stays bound to the explicitly configured internal user', async () => {

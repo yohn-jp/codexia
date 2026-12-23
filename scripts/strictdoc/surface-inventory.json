@@ -395,6 +395,21 @@
     },
     {
       "kind": "route",
+      "id": "GET /api/auth/codexia/owner-security/mcp-clients",
+      "classification": "candidate REQ-AUTH-003; stored MCP client permissions read via same-origin OWNER-SESSION cookie; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/mcp-clients/set",
+      "classification": "candidate REQ-AUTH-003; MCP permission change requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/mcp-clients/remove",
+      "classification": "candidate REQ-AUTH-003; MCP permission removal requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
       "id": "GET /api/auth/codexia/setup/status",
       "classification": "candidate REQ-AUTH-004; production activation observed only after separate acceptance"
     },

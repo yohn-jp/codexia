@@ -26,7 +26,7 @@ async function fixture(database?: Pool) {
       ownerSecurity({
         origin,
         ownerId,
-        oauthClientIds: [iosClientId, mcpClientId],
+        oauthClientIds: async () => [iosClientId, mcpClientId],
         legacyOidcConfigured: true,
         managedOidcStatus: async () => 'unconfigured' as const,
       }),

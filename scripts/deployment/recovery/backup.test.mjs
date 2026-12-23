@@ -901,6 +901,7 @@ save();
         'CODEXIA_PUBLIC_ORIGIN=https://fixture.example.test',
         'CODEXIA_OIDC_ISSUER=https://identity.example.test',
         'CODEXIA_OIDC_CLIENT_ID=fixture-web',
+        'CODEXIA_OIDC_ALLOWED_ORIGINS=https://identity.example.test,https://keys.example.test',
         'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=fixture-introspection',
         'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-owner',
         'CODEXIA_OAUTH_OWNER_CLIENT_IDS=fixture-web,fixture-ios',
