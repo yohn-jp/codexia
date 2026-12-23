@@ -60,6 +60,13 @@ export const brandMark = style({ color: themeVars.accent });
 /** Placement only; color, border and size come from Button. */
 export const returnButton = style({ minWidth: '0', whiteSpace: 'normal' });
 
+export const session = style({
+  color: themeVars.success,
+  fontSize: '0.875rem',
+  overflowWrap: 'anywhere',
+  '@media': { '(max-width: 35rem)': { flex: '1 1 100%' } },
+});
+
 export const layout = style({
   display: 'grid',
   gridTemplateColumns: 'minmax(12rem, 15rem) minmax(0, 1fr)',

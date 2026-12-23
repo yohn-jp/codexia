@@ -283,7 +283,7 @@ export function ConsoleEntry() {
   return (
     <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
       <div className={styles.wrap}>
-        <ConsoleMasthead />
+        <ConsoleMasthead ownerConfirmed />
         <div className={styles.layout}>
           <aside className={styles.sidebar} aria-label="管理メニュー">
             <nav className={styles.sidebarNav} aria-label="管理コンソール">
@@ -356,7 +356,7 @@ function consoleReturnTarget(action: 'preview' | 'consume'): string {
   }
 }
 
-function ConsoleMasthead() {
+function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean }) {
   const [returnError, setReturnError] = useState(false);
 
   function returnToAuthoring(): void {
@@ -390,6 +390,11 @@ function ConsoleMasthead() {
           </span>
         </a>
         <div className={styles.mastheadActions}>
+          {Boolean(ownerConfirmed) && (
+            <span className={styles.session} role="status">
+              本人認証済み
+            </span>
+          )}
           <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
             執筆画面へ戻る
           </Button>
