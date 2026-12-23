@@ -622,6 +622,19 @@ test('graph query keeps native documents for manuscript graphs and skips them fo
   }
 });
 
+test('declared action input is the single source of runtime validation and its JSON Schema', () => {
+  const schema = actionById('story.entities.update').inputSchema;
+  const published = schema.toJSONSchema?.() as { properties: Record<string, unknown>; required: string[] };
+  assert.deepEqual(published.required, ['id', 'patch', 'base_revision']);
+  assert.throws(() => schema.parse({ id: ' ', patch: {}, base_revision: 'r1' }), /id: must be a non-empty string/u);
+  assert.throws(() => schema.parse({ id: 'char-a', base_revision: 'r1' }), /patch/u);
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), /base_revision/u);
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, base_revision: ' ' }), /base_revision: must be a non-empty string/u);
+  // Unknown keys still reach the handler.
+  const valid = { id: 'char-a', patch: {}, base_revision: 'r1', operation_id: 'op-1' };
+  assert.deepEqual(schema.parse(valid), valid);
+});
+
 test('entity updates validate source revisions and return a reviewable Core proposal', async () => {
   const files = fixtureFiles();
   const reader = makeReader(files);
@@ -2080,7 +2093,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
       type: 'scene',
       chapter: 'ch-main-1',
       volume: 'vol-main',
-      order,
+      order: String(order).padStart(10, '0'),
       ...(day === null ? {} : { world_time: { earliest: day, latest: day } }),
       appears: ['char-uma'],
       state_events: events,
@@ -2352,6 +2365,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   );
   assert.equal(requiredValue(adopted.data.proposals[0]).event.replacesEventId, 'rank-lieutenant');
   assert.equal(requiredValue(adopted.data.proposals[0]).event.eventId, 'rank-general');
+  assert.equal(requiredValue(adopted.data.proposals[0]).event.order, 4);
   assert.match(JSON.stringify(scenario.data.alternatives[0]), /"eventId":"rank-general"/);
   assert.equal(
     requiredValue(adopted.data.proposals[0]).event.status,
@@ -2372,6 +2386,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   ) as { event_json: string; status: string };
   const adoptedEvent = JSON.parse(adoptedRow.event_json) as Record<string, unknown>;
   assert.equal(adoptedEvent.replacesEventId, 'rank-lieutenant');
+  assert.equal(adoptedEvent.order, 4);
   assert.equal(adoptedRow.status, 'proposed');
   files.set(
     STATE_PROPOSALS_PATH,
@@ -3336,4 +3351,27 @@ test('entity updates through an action and a NarrativeChangeSet share the same d
   assert.equal(labeled.ok, true, labeled.ok ? undefined : labeled.error.message);
   const written = requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content ?? '';
   assert.equal(YAML.parse(written).name, 'Uma Kato');
+});
+
+test('state proposals carry the scene narrative position when order keys are text', async () => {
+  const files = fixtureFiles();
+  for (const [index, id] of ['sc-1', 'sc-2'].entries()) {
+    const path = `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
+    files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: String(index + 1).padStart(10, '0') }));
+  }
+  const event = { kind: 'location', subject: 'char-uma', object: 'loc-cafe', payload: {} };
+  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const created = await invoke<{ id: string; event: { order: number } }>(
+    'story.state-proposals.create',
+    { sceneId: 'sc-2', event },
+    makeActionContext(makeReader(files), { proposals }),
+  );
+  assert.equal(created.data.event.order, 2);
+  files.set(STATE_PROPOSALS_PATH, requiredValue(requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content));
+  const updated = await invoke<{ event: { order: number } }>(
+    'story.state-proposals.update',
+    { id: created.data.id, event },
+    makeActionContext(makeReader(files), { proposals: [] }),
+  );
+  assert.equal(updated.data.event.order, 2);
 });

@@ -60,6 +60,7 @@ export function defineModuleAction(
       parse(value) {
         return validateModuleActionInput(() => inputSchema.parse(value));
       },
+      ...(inputSchema.toJSONSchema ? { toJSONSchema: () => inputSchema.toJSONSchema?.() as object } : {}),
     },
     outputSchema: options.outputSchema ?? objectOutputSchema,
     ...(options.job ? { job: options.job } : {}),

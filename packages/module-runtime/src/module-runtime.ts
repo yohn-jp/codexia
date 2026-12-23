@@ -584,6 +584,17 @@ export class ModuleRuntime {
     return filtered;
   }
 
+  /** JSON Schema of one action visible to this host, or undefined when its validation is not declared. */
+  async describeActionInput(actionId: string, host: ActionHostContext): Promise<object | undefined> {
+    const descriptor = (await this.listActions(host)).find(action => action.id === actionId);
+    if (!descriptor) return undefined;
+    const actions =
+      descriptor.module === 'core'
+        ? (host.actions ?? []).map(entry => entry.action)
+        : (this.sessions.get(descriptor.module)?.definition?.actions ?? []);
+    return actions.find(action => actionIdFor(descriptor.module, action) === actionId)?.inputSchema.toJSONSchema?.();
+  }
+
   async invokeAction(id: string, actionId: string, input: unknown, host: ActionHostContext): Promise<ActionResult> {
     return this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
   }
@@ -1034,6 +1045,7 @@ export class ModuleRuntime {
         return result;
       },
       listActions: () => (host.access === 'public' ? Promise.resolve([]) : this.listActions(host)),
+      describeActionInput: actionId => (host.access === 'public' ? Promise.resolve(undefined) : this.describeActionInput(actionId, host)),
       linkedReader: async projectId => {
         if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
         if (host.access === 'public') throw new ModuleRuntimeError('public_access_restricted', 'Public routes cannot read linked projects');
