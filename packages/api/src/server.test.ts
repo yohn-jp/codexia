@@ -2802,6 +2802,25 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(write.status, 503);
     assert.deepEqual(await write.json(), { error: 'PostgreSQL persistence is not ready', code: 'PERSISTENCE_UNAVAILABLE' });
 
+    const projectPath = `${path}/00000000-0000-4000-8000-000000000000`;
+    const projectRead = await fetch(projectPath, { headers });
+    assert.equal(projectRead.status, 503);
+    const documentWrite = await fetch(`${projectPath}/documents`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': 'unavailable-document' },
+      body: JSON.stringify({ kind: 'scene', title: 'Unavailable storage fixture', markdown: '' }),
+    });
+    assert.equal(documentWrite.status, 503);
+
+    // Every persistence operation reaches PostgreSQL, so the generated contract must declare the response observed above.
+    const undeclared = httpContract.routes.filter(
+      route => route.operationId.startsWith('persistence_') && !(route.schema.response as Record<string, unknown>)['503'],
+    );
+    assert.deepEqual(
+      undeclared.map(route => route.operationId),
+      [],
+    );
+
     const coreRead = await fetch(`${apiServer.base}/api/projects`, { headers });
     assert.equal(coreRead.status, 503);
     assert.deepEqual(await coreRead.json(), { error: 'PostgreSQL persistence is not ready', code: 'PERSISTENCE_UNAVAILABLE' });

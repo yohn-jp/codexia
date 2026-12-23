@@ -386,7 +386,7 @@ export function KnowledgeContextInspector({
                       const alias = event.currentTarget.value;
                       onDraftChange(current => ({ ...current, alias }));
                     }}
-                    maxLength={512}
+                    maxCodePoints={512}
                     required
                   />
                 </label>
@@ -454,7 +454,7 @@ export function KnowledgeContextInspector({
                       const relationType = event.currentTarget.value;
                       onDraftChange(current => ({ ...current, relationType }));
                     }}
-                    maxLength={128}
+                    maxCodePoints={128}
                     required
                   />
                 </label>
@@ -631,7 +631,7 @@ export function KnowledgeContextInspector({
                       const statement = event.currentTarget.value;
                       onDraftChange(current => ({ ...current, statement }));
                     }}
-                    maxLength={4000}
+                    maxCodePoints={4000}
                     required
                   />
                 </label>
@@ -660,7 +660,7 @@ export function KnowledgeContextInspector({
                         const perspective = event.currentTarget.value;
                         onDraftChange(current => ({ ...current, perspective }));
                       }}
-                      maxLength={128}
+                      maxCodePoints={128}
                       required
                     />
                   </label>

@@ -201,7 +201,6 @@ export function DocumentOutlineTree({
                 {...item.getRenameInputProps()}
                 className={`pg-outline-rename ${outline.renameInput}`}
                 aria-label={`${node.title}の名前を変更`}
-                maxLength={256}
               />
             ) : (
               // biome-ignore lint/a11y/useAriaPropsSupportedByRole: `item.getProps()` supplies role="treeitem" at runtime, which supports aria-selected.

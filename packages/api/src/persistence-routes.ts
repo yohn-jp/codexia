@@ -75,16 +75,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function requiredString(value: unknown, label: string, maximum = 512): string {
-  if (typeof value !== 'string' || value.trim().length === 0 || value.length > maximum) {
+// Lengths are declared once in TypeSpec and enforced by the generated HTTP contract (Unicode code points).
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
     failure(400, 'INVALID_BODY', `${label} must be a non-empty string`);
   }
   return value;
 }
 
-function optionalString(value: unknown, label: string, maximum = 512): string | undefined {
+function optionalString(value: unknown, label: string): string | undefined {
   if (value === undefined) return undefined;
-  return requiredString(value, label, maximum);
+  return requiredString(value, label);
 }
 
 function integer(value: unknown, label: string, minimum = 0): number {
@@ -109,7 +110,7 @@ function decoded(value: string, label: string): string {
 
 function idempotencyKey(value: string | string[] | undefined): string {
   const key = Array.isArray(value) ? (value.length === 1 ? value[0] : undefined) : value;
-  return requiredString(key, 'Idempotency-Key', 200);
+  return requiredString(key, 'Idempotency-Key');
 }
 
 function sha256(value: string): string {
@@ -229,7 +230,7 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_projects_post: async (input, persistence) => {
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const title = requiredString(body.title, 'title', 256);
+    const title = requiredString(body.title, 'title');
     if (body.settings !== undefined && !isRecord(body.settings)) failure(400, 'INVALID_BODY', 'settings must be a JSON object');
     const project = await persistence.transaction(transaction =>
       transaction.createProject({
@@ -291,7 +292,7 @@ const handlers: Record<string, PersistenceHandler> = {
       transaction.updateProject({
         projectId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
-        ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title', 256) }),
+        ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title') }),
         ...(body.settings === undefined
           ? {}
           : {
@@ -334,8 +335,8 @@ const handlers: Record<string, PersistenceHandler> = {
           : typeof body.parentId === 'string'
             ? { parentId: body.parentId as DocumentId }
             : {}),
-        kind: requiredString(body.kind, 'kind', 64),
-        title: requiredString(body.title, 'title', 256),
+        kind: requiredString(body.kind, 'kind'),
+        title: requiredString(body.title, 'title'),
         orderKey: typeof body.orderKey === 'string' ? body.orderKey : '0000',
         ...(body.appendToEnd === undefined || body.appendToEnd === false
           ? {}
@@ -356,8 +357,6 @@ const handlers: Record<string, PersistenceHandler> = {
     const status = input.query.get('status') ?? '';
     const suppliedCursor = parseKnowledgeCursor(input.query.get('cursor'));
     if (
-      query.length > 128 ||
-      type.length > 64 ||
       Array.from(type).some(character => character < ' ' || character === '\x7f') ||
       query.includes('\0') ||
       (status && !(KNOWLEDGE_NODE_STATUSES as readonly string[]).includes(status))
@@ -412,8 +411,8 @@ const handlers: Record<string, PersistenceHandler> = {
         projectId,
         documentId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
-        ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title', 256) }),
-        ...(body.orderKey === undefined ? {} : { orderKey: requiredString(body.orderKey, 'orderKey', 256) }),
+        ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title') }),
+        ...(body.orderKey === undefined ? {} : { orderKey: requiredString(body.orderKey, 'orderKey') }),
         ...(body.position === undefined ? {} : { position: integer(body.position, 'position', 1) }),
         ...(body.parentId === undefined
           ? {}
@@ -472,9 +471,9 @@ const handlers: Record<string, PersistenceHandler> = {
           documentId,
           baseRevisionId: requiredString(body.baseRevisionId, 'baseRevisionId') as RevisionId,
           changes,
-          resultingSha256: requiredString(body.resultingSha256, 'resultingSha256', 64),
+          resultingSha256: requiredString(body.resultingSha256, 'resultingSha256'),
           authorId,
-          clientId: requiredString(input.requestHeaders?.['x-client-id'] ?? body.clientId, 'clientId', 128),
+          clientId: requiredString(input.requestHeaders?.['x-client-id'] ?? body.clientId, 'clientId'),
           idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
         }),
       );
@@ -614,9 +613,9 @@ const handlers: Record<string, PersistenceHandler> = {
     const body = input.body as Record<string, unknown>;
     const assertionId = requiredString(body.id, 'id') as AssertionId;
     const nodeId = requiredString(body.nodeId, 'nodeId') as KnowledgeNodeId;
-    const statement = requiredString(body.statement, 'statement', 4000);
+    const statement = requiredString(body.statement, 'statement');
     const modality = allowedStatus(body.modality, ['fact', 'belief', 'disclosure', 'hypothesis'] as const, 'modality');
-    const perspective = requiredString(body.perspective, 'perspective', 128);
+    const perspective = requiredString(body.perspective, 'perspective');
     const revisionId = requiredString(body.revisionId, 'revisionId') as RevisionId;
     const expectedAnchorVersion = integer(body.expectedAnchorVersion, 'expectedAnchorVersion', 1);
     const assertion = await persistence.transaction(async transaction => {
@@ -698,8 +697,8 @@ const handlers: Record<string, PersistenceHandler> = {
       transaction.saveKnowledgeNode({
         projectId,
         id: nodeId,
-        type: requiredString(body.type, 'type', 64),
-        name: requiredString(body.name, 'name', 512),
+        type: requiredString(body.type, 'type'),
+        name: requiredString(body.name, 'name'),
         attributes: (isRecord(body.attributes)
           ? body.attributes
           : failure(400, 'INVALID_BODY', 'attributes must be an object')) as JsonObject,
@@ -726,7 +725,7 @@ const handlers: Record<string, PersistenceHandler> = {
     if (body.confirm !== true) failure(400, 'AUTHOR_CONFIRMATION_REQUIRED', 'Confirm the displayed merge preview');
     const targetId = requiredString(body.targetId, 'targetId') as KnowledgeNodeId;
     const projectVersion = integer(body.projectVersion, 'projectVersion', 0);
-    const previewDigest = requiredString(body.previewDigest, 'previewDigest', 64);
+    const previewDigest = requiredString(body.previewDigest, 'previewDigest');
     return {
       status: 200,
       body: await persistence.transaction(tx =>
@@ -744,8 +743,8 @@ const handlers: Record<string, PersistenceHandler> = {
         projectId,
         id: (typeof body.id === 'string' ? body.id : randomUUID()) as never,
         nodeId,
-        surface: requiredString(body.surface, 'surface', 512),
-        normalized: requiredString(body.normalized, 'normalized', 512),
+        surface: requiredString(body.surface, 'surface'),
+        normalized: requiredString(body.normalized, 'normalized'),
         scope: typeof body.scope === 'string' ? body.scope : null,
         status: allowedStatus(body.status ?? 'proposed', KNOWLEDGE_ALIAS_STATUSES, 'status'),
       }),
@@ -763,7 +762,7 @@ const handlers: Record<string, PersistenceHandler> = {
         id: (typeof body.id === 'string' ? body.id : randomUUID()) as never,
         sourceId: nodeId,
         targetId: requiredString(body.targetId, 'targetId') as KnowledgeNodeId,
-        type: requiredString(body.type, 'type', 128),
+        type: requiredString(body.type, 'type'),
         attributes: (isRecord(body.attributes) ? body.attributes : {}) as JsonObject,
         validity: (isRecord(body.validity) ? body.validity : {}) as JsonObject,
         status: allowedStatus(body.status ?? 'proposed', KNOWLEDGE_RELATION_STATUSES, 'status'),
@@ -826,8 +825,8 @@ const handlers: Record<string, PersistenceHandler> = {
         proposition: (isRecord(body.proposition)
           ? body.proposition
           : failure(400, 'INVALID_BODY', 'proposition must be an object')) as JsonObject,
-        modality: requiredString(body.modality, 'modality', 128),
-        perspective: requiredString(body.perspective, 'perspective', 128),
+        modality: requiredString(body.modality, 'modality'),
+        perspective: requiredString(body.perspective, 'perspective'),
         narrativeTime: (isRecord(body.narrativeTime) ? body.narrativeTime : {}) as JsonObject,
         confidence: body.confidence === null || body.confidence === undefined ? null : Number(body.confidence),
         status: allowedStatus(body.status, ASSERTION_STATUSES, 'status'),

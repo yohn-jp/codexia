@@ -312,7 +312,8 @@ function createApiServer(
               : error.validationContext === 'params'
                 ? 'INVALID_ID'
                 : 'INVALID_BODY';
-      failure = httpFailure(400, code, 'Request does not match the HTTP contract');
+      // The validator message names the field and the violated rule, so an over-limit value is distinguishable from a blank one.
+      failure = httpFailure(400, code, `Request does not match the HTTP contract: ${error.message}`);
     } else if (error.statusCode === 400) failure = httpFailure(400, 'INVALID_JSON', 'Request body must be valid JSON');
     else {
       console.error('Unhandled Codexia API error', error);
