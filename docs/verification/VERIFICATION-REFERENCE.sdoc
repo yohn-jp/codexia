@@ -104,7 +104,7 @@ MID: d3a4a37c9495b610f97b57bbddba9eb3
 STATEMENT: >>>
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD設計] は実行、証拠、認定の契約を定める。[LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計] は証明の配置とmodel-based/代表的なE2E戦略を定める。[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] はbrowser最適化の目標と移行gateを定める。実行可能なtask一覧は [ci-contract.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/impact/contract.mjs) が所有する。
 
-ローカル検証とCIは別の結果として扱う。正確なcommand、source identity、終了結果、skipまたはblockされたcaseは、PR checkと機械可読artifactに記録する。検証によって公開や配備を行わない。配布と運用の検査は [LINK: DOC-VERIFICATION-OCI-RELEASE, OCIリリース] と [LINK: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE, 配備] を参照する。
+ローカル検証とCIは別の結果として扱う。正確なcommand、source identity、終了結果、skipまたはblockされたcaseは、PR checkと機械可読artifactに記録する。検証によって公開や配備を行わない。配布と運用の検査は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-REFERENCE, 配備] を参照する。
 <<<
 
 [[/SECTION]]

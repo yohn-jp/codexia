@@ -39,7 +39,6 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
-  'Dockerfile',
   'Dockerfile.backend',
   'app/**',
   'modules/**',
