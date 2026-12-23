@@ -169,7 +169,6 @@ export function PersistenceWorkspace({
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
   const [renameTitle, setRenameTitle] = useState('');
-  const [orderRank, setOrderRank] = useState(0);
   const [moveParent, setMoveParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
@@ -525,7 +524,7 @@ export function PersistenceWorkspace({
   );
   const creation = useWorkCreation(
     coordinator,
-    { project, documents, canCreateDocument, projectIdRef },
+    { project, canCreateDocument, projectIdRef },
     {
       protectTransition,
       setPageError,
@@ -819,8 +818,6 @@ export function PersistenceWorkspace({
             setRenameTitle,
             moveParent,
             setMoveParent,
-            orderRank,
-            setOrderRank,
             moveTargets,
             moveTargetAvailable,
           }}
