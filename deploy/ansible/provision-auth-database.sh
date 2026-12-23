@@ -121,11 +121,12 @@ installed_release(){
   podman run --rm --pull=missing --network codexia-data \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$1" --input-type=module -e '
-      import { readdirSync, readFileSync } from "node:fs";
+      import { readdirSync, readFileSync, realpathSync } from "node:fs";
       import { createRequire } from "node:module";
       const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
       const { verifyAuthSchema } = await import(auth);
-      const { Pool } = createRequire(auth)("pg");
+      // pg is a dependency of the API package only, so it resolves from the package real path, not from its link.
+      const { Pool } = createRequire(realpathSync(auth))("pg");
       const password = readFileSync("/run/secrets/admin-password", "utf8").trim();
       if (!/^[a-fA-F0-9]{64}$/.test(password)) throw new Error("Database administrator secret is invalid");
       const pool = new Pool({ connectionString: `postgres://codexia_admin:${password}@codexia-db:5432/codexia`, options: "-c search_path=codexia_auth" });
@@ -151,7 +152,7 @@ application_schema(){
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
-      import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+      import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
       import { createRequire } from "node:module";
       // The same script runs in the installed release too (receipt and first initialization), which may predate the
       // migration functions: a namespace import binds them only where they are called.
@@ -201,7 +202,7 @@ application_schema(){
         const administrator = adminConnection();
         const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
         const { verifyAuthSchema } = await import(auth);
-        const { Pool } = createRequire(auth)("pg");
+        const { Pool } = createRequire(realpathSync(auth))("pg");
         const { applied } = await schema.applyPostgresMigration(administrator, {
           installedDirectory: installed.directory,
           digest: fingerprint,
