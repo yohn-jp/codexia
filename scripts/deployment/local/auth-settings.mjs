@@ -1,5 +1,5 @@
-// 稼働後の認証設定（MCPの作品割当・管理SSOの許可origin）を、ステージ済み runtime.env に反映する。
-// 保持先は runtime.env だけで、指定しない項目は変更しない。稼働中APIへの適用は既存の R8 認証設定承認が行う。
+// 稼働後の管理SSOの許可originを、ステージ済み runtime.env に反映する。
+// 保持先は runtime.env だけで、他の行は変更しない。稼働中APIへの適用は既存の R8 認証設定承認が行う。
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -7,80 +7,25 @@ import path from 'node:path';
 import { withHostLock } from '../engine/lock.mjs';
 
 const ORIGINS = 'CODEXIA_OIDC_ALLOWED_ORIGINS';
-const CLIENTS = 'CODEXIA_OAUTH_MCP_CLIENT_IDS';
-const ASSIGNMENTS = 'CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS';
 // 形式は deploy/ansible の auth-runtime.yml と同じ。
 const ORIGIN_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/u;
-const CLIENT_PATTERN = /^[a-zA-Z0-9._:/|+-]+$/u;
-const PROJECT_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
-const uniqueList = (value, pattern) =>
-  Array.isArray(value) && value.every(item => typeof item === 'string' && pattern.test(item)) && new Set(value).size === value.length;
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const settingValue = (lines, key) => lines.find(line => line.startsWith(`${key}=`))?.slice(key.length + 1);
+const originsOf = settings =>
+  settings
+    .split('\n')
+    .find(line => line.startsWith(`${ORIGINS}=`))
+    ?.slice(ORIGINS.length + 1)
+    .split(',') ?? [];
 
-/** 運用者が指定するJSON。`oidcAllowedOrigins` と `mcpProjectAssignments` のうち、書いた項目だけを置き換える。 */
-export function parseAuthSettingsInput(text) {
-  const input = JSON.parse(text);
-  assert.ok(isObject(input), '認証設定はJSONオブジェクトで指定する');
-  const { oidcAllowedOrigins, mcpProjectAssignments, ...unknown } = input;
-  assert.deepEqual(Object.keys(unknown), [], `認証設定に未知の項目がある: ${Object.keys(unknown).join(', ')}`);
-  assert.ok(oidcAllowedOrigins !== undefined || mcpProjectAssignments !== undefined, '認証設定に反映する項目がない');
-  if (oidcAllowedOrigins !== undefined) {
-    assert.ok(uniqueList(oidcAllowedOrigins, ORIGIN_PATTERN), 'oidcAllowedOrigins は重複のないHTTPS originの配列で指定する');
-  }
-  if (mcpProjectAssignments !== undefined) {
-    assert.ok(isObject(mcpProjectAssignments), 'mcpProjectAssignments は client ID ごとの作品UUID配列で指定する');
-    for (const [client, projects] of Object.entries(mcpProjectAssignments)) {
-      assert.ok(CLIENT_PATTERN.test(client), `MCP client ID の形式が不正: ${client}`);
-      assert.ok(uniqueList(projects, PROJECT_PATTERN) && projects.length > 0, `${client} には作品UUIDを重複なく1件以上指定する`);
-    }
-  }
-  return input;
-}
-
-/** 指定した項目の行だけを置き換える。空の配列・オブジェクトはその設定を解除する。 */
-export function applyAuthSettings(settings, { oidcAllowedOrigins, mcpProjectAssignments }) {
-  let lines = settings.split('\n').filter(line => line !== '');
-  const replace = (keys, entries) => {
-    lines = [...lines.filter(line => !keys.some(key => line.startsWith(`${key}=`))), ...entries];
-  };
-  if (oidcAllowedOrigins !== undefined) {
-    replace([ORIGINS], oidcAllowedOrigins.length ? [`${ORIGINS}=${oidcAllowedOrigins.join(',')}`] : []);
-  }
-  if (mcpProjectAssignments !== undefined) {
-    const clients = Object.keys(mcpProjectAssignments).sort();
-    const reserved = [
-      settingValue(lines, 'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID'),
-      ...(settingValue(lines, 'CODEXIA_OAUTH_OWNER_CLIENT_IDS')?.split(',') ?? []),
-    ];
-    assert.ok(!clients.some(client => reserved.includes(client)), 'MCP client ID は owner・introspection の client と分ける');
-    const assignments = Object.fromEntries(clients.map(client => [client, mcpProjectAssignments[client]]));
-    replace(
-      [CLIENTS, ASSIGNMENTS],
-      clients.length ? [`${CLIENTS}=${clients.join(',')}`, `${ASSIGNMENTS}=${JSON.stringify(assignments)}`] : [],
-    );
-  }
-  return `${lines.join('\n')}\n`;
-}
-
-// 承認画面には、置換後の値ではなく追加と解除を1件ずつ示す。
-const grants = settings => {
-  const lines = settings.split('\n');
-  const assignments = JSON.parse(settingValue(lines, ASSIGNMENTS) ?? '{}');
-  return [
-    ...(settingValue(lines, ORIGINS)?.split(',') ?? []).map(origin => `許可origin ${origin}`),
-    ...Object.entries(assignments).flatMap(([client, projects]) => projects.map(project => `MCP割当 ${client} → 作品 ${project}`)),
-  ];
-};
-
-export function describeAuthChanges(before, after) {
-  const [current, next] = [grants(before), grants(after)];
-  return [
-    ...current.filter(grant => !next.includes(grant)).map(grant => `解除: ${grant}`),
-    ...next.filter(grant => !current.includes(grant)).map(grant => `追加: ${grant}`),
-  ];
+/** カンマ区切りの指定。空文字は全ての許可を解除する。 */
+export function parseOrigins(value) {
+  const origins = value === '' ? [] : value.split(',');
+  assert.ok(
+    origins.every(origin => ORIGIN_PATTERN.test(origin)) && new Set(origins).size === origins.length,
+    '許可originは重複のないHTTPS originをカンマ区切りで指定する',
+  );
+  return origins;
 }
 
 // 検査と読取りは同じ descriptor に対して行う。
@@ -109,22 +54,26 @@ const readStaged = (file, stateDirectory) => {
  * `apply` が偽（plan）なら差分を表示するだけで書き込まない。書込みは表示した前後の内容に拘束した承認の後、
  * host lock の下で行う。保留中の配備transactionがあるか、承認後に内容が変わった場合は停止する。
  */
-export async function stageAuthSettings({ inputFile, serviceHome, stateDirectory, apply, approve, notice }) {
-  assert.ok(path.isAbsolute(inputFile), '--auth-settings は絶対パスで指定する');
-  const input = parseAuthSettingsInput(fs.readFileSync(inputFile, 'utf8'));
+export async function stageOidcOrigins({ value, serviceHome, stateDirectory, apply, approve, notice }) {
+  const origins = parseOrigins(value);
   const file = path.join(serviceHome, '.config/codexia-auth/runtime.env');
   const before = readStaged(file, stateDirectory);
-  const after = applyAuthSettings(before, input);
-  const details = describeAuthChanges(before, after);
+  const current = originsOf(before);
+  const details = [
+    ...current.filter(origin => !origins.includes(origin)).map(origin => `解除: 許可origin ${origin}`),
+    ...origins.filter(origin => !current.includes(origin)).map(origin => `追加: 許可origin ${origin}`),
+  ];
   if (details.length === 0) {
-    notice('認証設定: ステージ済みの内容と同じ（変更なし）');
+    notice('許可origin: ステージ済みの内容と同じ（変更なし）');
     return 'unchanged';
   }
   if (!apply) {
-    notice('認証設定の差分（plan は書き込まない）');
+    notice('許可originの差分（plan は書き込まない）');
     for (const line of details) notice(`  ${line}`);
     return 'pending';
   }
+  const lines = before.split('\n').filter(line => line !== '' && !line.startsWith(`${ORIGINS}=`));
+  const after = `${[...lines, ...(origins.length ? [`${ORIGINS}=${origins.join(',')}`] : [])].join('\n')}\n`;
   const approved = await approve({
     id: 'auth-settings-stage',
     title: '認証設定のステージ',
