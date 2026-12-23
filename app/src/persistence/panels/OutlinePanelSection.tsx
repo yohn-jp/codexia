@@ -74,7 +74,7 @@ export function OutlinePanelSection({
   documentId: string;
   reading: boolean;
   documents: readonly PersistenceDocument[];
-  outline: Pick<Outline, 'view' | 'readyProject'>;
+  outline: Pick<Outline, 'view' | 'readyProject' | 'refresh'>;
   outlineError: string;
   documentOutline: readonly OutlineDocument[];
   zoomAncestors: readonly OutlineDocument[];
@@ -201,9 +201,12 @@ export function OutlinePanelSection({
         </section>
       </details>
       {Boolean(outlineError) && (
-        <p className={`pg-alert ${noticeStyle.alert}`} role="alert">
-          {outlineError}
-        </p>
+        <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
+          <p>{outlineError}</p>
+          <Button tone="outline" size="control" type="button" onClick={outline.refresh}>
+            目次を再取得
+          </Button>
+        </div>
       )}
       {!outlineError && documents.length >= 999 && <p>現在の作品構成上限に達しています。文書を追加できません。</p>}
       <label className={`pg-outline-search ${visuallyHidden}`} htmlFor={`${idPrefix}-pg-outline-search`}>
