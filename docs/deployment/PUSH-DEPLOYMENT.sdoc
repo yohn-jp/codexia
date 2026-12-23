@@ -166,7 +166,7 @@ TITLE: DBとschema変更の境界
 [TEXT]
 MID: bc85fbd6a55297aec75c8a01bc33749e
 STATEMENT: >>>
-初回schema作成後のimage-only `deploy`が受け入れるのは、schema fingerprint、API epoch、永続化形式に変更がない場合だけである。schemaの変更には、変更前の暗号化backup、加算的schema更新の実行と検証、試験済み復元手順を定めた、独立審査と明示承認を受ける手順が必要となる。[LINK: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-schema-on-a-restored-backup, 隔離復元drill]で、復元backupのcopyに候補schemaを適用して検証できる。PostgreSQL roleとPodman secretは別途復旧する。本番activationには引き続き互換性gateと、既存の保護された初回Backend activationまたは互換更新手順を適用する。
+初回schema作成後のimage-only `deploy`が受け入れるのは、schema fingerprint、API epoch、永続化形式に変更がない場合だけである。schemaの変更は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従い、移行ステップの明示承認、変更前の暗号化backup、適用後の検証を要する。[LINK: DOC-DEPLOYMENT-BACKUP-verify-a-candidate-schema-on-a-restored-backup, 隔離復元drill]で、復元backupのcopyに候補schemaを適用して検証できる。PostgreSQL roleとPodman secretは別途復旧する。本番activationには引き続き互換性gateと、既存の保護された初回Backend activationまたは互換更新手順を適用する。
 <<<
 
 [[/SECTION]]

@@ -164,7 +164,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- | --- |
 | `DLV-R8-01` | 現稼働と同一Digestの再適用 | readiness・release/Quadlet/identityを再検査し、無条件のAPI再起動・backup・DB変更をしない | H | X,Y,K |
 | `DLV-R8-02` | 同一DigestでQuadlet linkだけdrift | canonical linkのみ修復し、writer/process/Releaseを維持 | H | X |
-| `DLV-R8-03` | 候補のAPI epoch、persistence、schema fingerprint、Auth schemaが不一致 | image-only更新を一切許可せず、既存Writer/DB/Owner不変で停止 | L＋I＋H | P,O,A |
+| `DLV-R8-03` | 候補のAPI epoch、persistenceが不一致、または導入済み版の移行ステップ一覧が候補の一覧の先頭部分でない | image-only更新を一切許可せず、既存Writer/DB/Owner不変で停止 | L＋I＋H | P,O,A |
 | `DLV-R8-04` | 証明済み互換Backend digest更新、公開Frontend互換 | 旧identityとcandidateを記録して正常切替。単一Writer、DB/Volume/schema binding/dataを維持 | I＋H | X,K |
 | `DLV-R8-05` | Frontendのみ更新、Backend unchanged、互換と認定あり | Backend/DBを更新せずFrontendを独立適用。非互換・未認証は拒否 | L＋I＋E | O,A |
 | `DLV-R8-06` | Backend変更前にBackup Executor未設定/未起動 | 保全未成立としてCandidate起動前に拒否し既存Writerを復旧 | I＋H | X,K |
@@ -178,6 +178,7 @@ STATEMENT: >>>
 | `DLV-R8-14` | 候補起動・readiness失敗、旧Writerは健全 | 旧Digest/Quadlet/release/Ownerを復旧し、Candidateを公開しない | H | X,Y,K |
 | `DLV-R8-15` | durable pending作成後のcontroller SIGKILL、再実行 | 同じ記録と実状態に基づき再開/切戻し。pending解消、Writer/DB保持、新規更新を混入させない | I＋H | X,R,K |
 | `DLV-R8-16` | 同一source・digest・対象・intentの重複通知/並行起動 | 同じ承認済み対象への副作用は高々1回。失敗後の正規再試行は許す | L＋I＋H | P,A |
+| `DLV-R8-17` | 基準版および直近の公開版（基準版以降で、候補とAPI epoch・永続化形式が同じもの）で導入したDBから候補版へのDB更新 | 公開版imageと移行ステップで実経路を通し、データと認証状態を保持する。epoch・形式が異なる組はR0停止を確認し、この成功をepochをまたぐ更新の証明にしない。基準版の決定前と対象版がない場合は未受入とし、合成imageの更新で代替しない | H | X,K |
 <<<
 
 [[/SECTION]]

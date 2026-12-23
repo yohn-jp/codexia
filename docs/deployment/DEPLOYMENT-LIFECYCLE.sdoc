@@ -266,7 +266,7 @@ MID: 6db3368fcec06708175627094973c024
 STATEMENT: >>>
 本番の実行系統は Bootstrap / Activation（R4・R5・R6）、Update（R8）、Recovery（R1・R2・R3）の三つとする。Preflightは共通の読取専用入口である。R7は廃止し、非互換releaseを実行する経路を持たない。
 
-API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。互換性のない既存環境は無変更で停止する。非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。汎用的な移行契約catalog、transition resolver、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
+API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。アプリschemaと認証schemaの版差は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] で導入済み版から候補版まで適用できる場合に、R8の明示承認付き変更として扱う。それ以外の互換性のない既存環境は無変更で停止する。API epochや永続化形式の非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。移行ステップは既存の配備トランザクションで適用し、汎用的な移行契約catalog、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
 
 DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 
