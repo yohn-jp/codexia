@@ -87,9 +87,9 @@ TITLE: OCIと統合検証
 [TEXT]
 MID: b2505666bbac35fa94703e9495821b54
 STATEMENT: >>>
-[LINK: DOC-VERIFICATION-OCI, OCI検証] はCoreとFull profileのpackage化および起動を確認する。[LINK: DOC-VERIFICATION-INTEGRATION, 統合検証] はMCP、import、実際のmodel実行、PostgreSQL復元とcontainer置換を定める。
+[LINK: DOC-VERIFICATION-OCI, OCI検証] はFull profileのpackage化および起動を確認する。[LINK: DOC-VERIFICATION-INTEGRATION, 統合検証] はMCP、import、実際のmodel実行、PostgreSQL復元とcontainer置換を定める。
 
-`pnpm verify` はfrozen install、production/test-source/safetyの型検査、test、CoreとFullのbuild、Core監査、browserとOCIの検査、MCPおよびDiagnosticsの永続化受入を実行する。設定済みのbrowser、OCI engine、tokenizer artifactが必要である。CPU modelのライフサイクルとPostgreSQL復元・container復旧の検査には、それぞれ専用の入力とcommandを使う。
+`pnpm verify` はfrozen install、production/test-source/safetyの型検査、test、CoreとFullのbuild、Core監査、Fullのbrowserの検査とOCIの検査、MCPおよびDiagnosticsの永続化受入を実行する。設定済みのbrowser、OCI engine、tokenizer artifactが必要である。CPU modelのライフサイクルとPostgreSQL復元・container復旧の検査には、それぞれ専用の入力とcommandを使う。
 <<<
 
 [[/SECTION]]

@@ -17,7 +17,6 @@ STATEMENT: >>>
 APIは起動時に必ずPostgreSQLを必要とする。OCI検証scriptは隔離networkとPostgreSQL sidecarを作り、宣言的schemaを初期化し、Better AuthのownerとOAuth clientを登録する。その上で、health、profile metadata、非root実行、書き込み可能な一時領域、正常なshutdownと併せて認可を検査する。終了時にはfixtureのcontainerとnetworkを削除する。
 
 ```sh
-CODEXIA_PROFILE=core bash scripts/verification/runtime/oci.sh
 CODEXIA_PROFILE=full bash scripts/verification/runtime/oci.sh
 ```
 

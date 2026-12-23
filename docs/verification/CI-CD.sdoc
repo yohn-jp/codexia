@@ -79,7 +79,7 @@ STATEMENT: >>>
 | taskごとの入力閉包証明の検証 | [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs) |
 | task producerの起動、入力証明の生成、coverage入力inventory | [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs), [ci-task-input-proof.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/input-proof.mjs), [ci-coverage-inputs.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/coverage-inputs.mjs) |
 | workspaceの前提条件と実行 | [ci-workspace.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/workspace.mjs), [group.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/execution/group.mjs) |
-| 検証DAG | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は `profile-core` と `profile-full` について [verify-profile.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify-profile.yml) を呼び出す。各callが該当profileのBuildとBrowser matrixを所有する。 |
+| 検証DAG | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は `profile-core` と `profile-full` について [verify-profile.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify-profile.yml) を呼び出す。各callが該当profileのBuildを所有し、Browser matrixは `profile-full` だけが持つ。 |
 | 同一runのartifact取得と最終認定 | [verify.yml](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/verify.yml) は [download-artifacts.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs) を使い、selectorで検証した各不変artifact IDを取得し、SHA-256を検証してplanまたはreportのJSONだけを展開する。Certificationは一度に最大2件の選択済みreportを取得する。各reportには専用出力directoryがあり、失敗したbatchで認定を止める前に両方の取得結果を確定する。[certify.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/certification/certify.mjs) が取得した証拠を検証する。 |
 | release適格性とexact main source | [policy.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/policy.mjs), [verify-source.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/release/components/verify-source.mjs) |
 
@@ -168,7 +168,7 @@ flowchart TD
 | iOS SwiftUI/transportとXcode project | iOS設計で定めるNative Swift build、API契約、simulator・実機受入 | Desktop browser E2E、backend OCI、実model OCI |
 
 | DB契約だけのtest / 隔離proof fixture | DB契約、影響するtype/unit、coverage | Backend/Frontend image release build、app host lifecycle、実model OCI |
-| Runtime Backend/Core/Full sourceとpackage入力 | 適用されるunit/type、実際のCore/Full OCI、API/integration、exact-image identity | 無関係なPagesとiOS workflow |
+| Runtime Backend/Core/Full sourceとpackage入力 | 適用されるunit/type、実際のFull OCI、Core build・依存監査、API/integration、exact-image identity | 無関係なPagesとiOS workflow |
 | Desktop React、static asset、Frontend build入力 | Desktop type/build、影響するbrowser shard、UI assetのpackage化・配信 | 共有runtime入力が変わらない限り、Backend公開とVM lifecycle |
 | Auth、PostgreSQL runtime schema、配備state machine | 所有するDB/API契約、auth E2E、関連host、rollback受入 | 無関係なmodel、native、Pages integration |
 | StrictDoc/specification入力 | 固定StrictDoc/Chromium toolchainによるrequirements trace、影響するPages受入 | trace test変更だけを理由とするFull modelまたはBackend image |
@@ -319,7 +319,7 @@ MID: 5b787177fc24cb1dcce53e0cbbd8418f
 STATEMENT: >>>
 認定対象のBrowser E2Eは、明示した `ubuntu-24.04` x64のGitHub-hosted VM上で実行する。セキュリティ検査と、既存の24.04実行契約に依存しない配布・配備系ジョブは `ubuntu-26.04` で実行する。`verify.yml` と `verify-profile.yml` の検証証跡、認定Chromiumのビルドと利用、監査サイトのChromium利用、Cloud開発環境の旧イメージ検証には、それぞれ既存のRunner指定を維持する。PRは隔離された使い捨てVMを使用し、永続Runnerや長寿命資格情報は使用しない。pnpm storeと同一プロファイルのBuild成果物は独立した検証済み入力として維持し、Docker save/loadをActions Cacheへ保存しない。
 
-`VERIFICATION_GROUPS` をブラウザ検証の単一正本とする。Core/Fullの各プロファイルおよびrequirements-traceのブラウザ受入は、digest固定の既存GHCR Chromium OCIイメージの `/ms-playwright` から事前生成したSquashFSを共用する。取得・検証・マウント・アンマウントは単一の `scripts/ci/browser/squashfs.sh` を利用し、requirements-traceでは固定Python環境と実Chromium受入を維持する。生成はVerifyの外で配布元の更新時のみ行う。GHCRのCI専用OCI Artifactに登録し、Manifest digest、生成元OCI digest、SquashFS SHA-256を `scripts/ci/browser/image-digests.mjs` とWorkflowの整合性検証で束縛する。Verify内での再生成・再圧縮・Actions Artifact配布は行わない。新しい認定ジョブを設けず既存のジョブ数上限とリリース認定の厳密なインベントリを維持する。消費側は一致を検証してからread-only、nodev、nosuidでマウントし、非rootで実行する。Node、pnpm、Playwrightの固定版、Ubuntu Noble、実Chromiumの描画、マウントと取得元の識別を実行前に検証する。PostgreSQLは同じdigest固定サービスをループバックのみに公開し、ホスト上で既存の正規サービス名 `postgres` が `127.0.0.1` のみに解決されることを実行前に確認する。既存の分離DBとfixtureの安全ガードを変更しない。同じBrowser jobに複数の通常作者fixtureが選ばれた場合は、現行ソースの正規スキーマ初期化で空DBを一度収束させ、PostgreSQLのCREATE DATABASE TEMPLATEで各タスク専用DBを複製する。テンプレート利用可否は `BROWSER_SHARDS` の明示的な指定に従う。実際に複製したDBの識別子をfixtureに渡し、当該DBの収束済み状態を確認した場合に限り再初期化を省略する。認証初期化・バックアップ固有の検証には空DBを割り当て、従来の初期化経路を維持する。DB契約・物理収束・復元・本番起動の独立証明は変更しない。使い捨てのBrowser E2Eとunit-modulesのPostgreSQLサービスは、上限付きtmpfsにデータを置く。PostgreSQLの物理永続性・復元・DB契約を独立して証明するサービスやコンテナには適用せず、fsync等の耐久性設定を無効化しない。準備失敗時に旧配布方式へ切り戻して認定してはならない。終了時はアンマウントする。使い捨てのGitHub-hosted VMでホストの監視プロセスだけが参照して通常のアンマウントが失敗した場合に限り、マウントを切り離し、マウントが残っていないことを確認する。ジョブ自身または不明な参照保持でアンマウントできない場合は失敗とする。本番OCIの検証・配備は変更しない。
+`VERIFICATION_GROUPS` をブラウザ検証の単一正本とする。Full profileおよびrequirements-traceのブラウザ受入は、digest固定の既存GHCR Chromium OCIイメージの `/ms-playwright` から事前生成したSquashFSを共用する。取得・検証・マウント・アンマウントは単一の `scripts/ci/browser/squashfs.sh` を利用し、requirements-traceでは固定Python環境と実Chromium受入を維持する。生成はVerifyの外で配布元の更新時のみ行う。GHCRのCI専用OCI Artifactに登録し、Manifest digest、生成元OCI digest、SquashFS SHA-256を `scripts/ci/browser/image-digests.mjs` とWorkflowの整合性検証で束縛する。Verify内での再生成・再圧縮・Actions Artifact配布は行わない。新しい認定ジョブを設けず既存のジョブ数上限とリリース認定の厳密なインベントリを維持する。消費側は一致を検証してからread-only、nodev、nosuidでマウントし、非rootで実行する。Node、pnpm、Playwrightの固定版、Ubuntu Noble、実Chromiumの描画、マウントと取得元の識別を実行前に検証する。PostgreSQLは同じdigest固定サービスをループバックのみに公開し、ホスト上で既存の正規サービス名 `postgres` が `127.0.0.1` のみに解決されることを実行前に確認する。既存の分離DBとfixtureの安全ガードを変更しない。同じBrowser jobに複数の通常作者fixtureが選ばれた場合は、現行ソースの正規スキーマ初期化で空DBを一度収束させ、PostgreSQLのCREATE DATABASE TEMPLATEで各タスク専用DBを複製する。テンプレート利用可否は `BROWSER_SHARDS` の明示的な指定に従う。実際に複製したDBの識別子をfixtureに渡し、当該DBの収束済み状態を確認した場合に限り再初期化を省略する。認証初期化・バックアップ固有の検証には空DBを割り当て、従来の初期化経路を維持する。DB契約・物理収束・復元・本番起動の独立証明は変更しない。使い捨てのBrowser E2Eとunit-modulesのPostgreSQLサービスは、上限付きtmpfsにデータを置く。PostgreSQLの物理永続性・復元・DB契約を独立して証明するサービスやコンテナには適用せず、fsync等の耐久性設定を無効化しない。準備失敗時に旧配布方式へ切り戻して認定してはならない。終了時はアンマウントする。使い捨てのGitHub-hosted VMでホストの監視プロセスだけが参照して通常のアンマウントが失敗した場合に限り、マウントを切り離し、マウントが残っていないことを確認する。ジョブ自身または不明な参照保持でアンマウントできない場合は失敗とする。本番OCIの検証・配備は変更しない。
 
 基盤イメージのdigest更新は、Renovateの更新候補が承認制である間、既存のレビューとsmoke testを通じて行う。配布元digestの変更は全対象Browser E2Eの受入を要求する。[LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計] の機能、セキュリティ、アクセシビリティの義務と端末認定の分離を維持する。配布物の更新では既存のブラウザイメージ発行Workflowが固定OCI digestからZstd level 1・256KiBブロックで生成し、生成元・生成手順・SHA-256・Manifest digestを記録する。GHCRのCI専用Packageへの書き込みは公式リポジトリmainの発行処理に限定し、Verifyはpackages:readで固定Manifest digestをORASに渡して取得する。固定版ORAS自体もSHA-256照合してから実行する。製品ReleaseにCI配布物を置かず、既存参照のdigestは保持し、pin更新を別途レビューする。初回配布物の生成元・手順は [固定producer commit](https://github.com/yohn-jp/codexia/blob/8a81179bbbd8fd846373cdb22ccdbb8a6e7facda/scripts/ci/browser/publish-squashfs.sh) と [生成・GHCR登録の実行証跡](https://github.com/yohn-jp/codexia/actions/runs/46987234651) に固定する。取得・マウント・実行・終了処理、PostgreSQL readiness、待機、クリティカルパスと累積Runner時間を既存OCI方式と比較する。実験単体の成功を認定証跡とせず、更新時も同一候補のBrowser E2EとCertificationを要求する。PRのsupersession以外の認定・リリース実行をキャンセルしない。
 <<<
@@ -342,7 +342,7 @@ PRではworkflowが選んだexact sourceをaffected-task planに基づいて検�
 
 `coverage` taskは静的検査専用のtaskごとの入力閉包をreportする。閉包はcoverageとorchestration source、Verify workflow、workspace manifestとdirectory、検出されたtest fileのpathと内容、runtime/toolchain identity、呼出recipe、前提条件が空であることに束縛する。成功したmainの全plan runでは、他のPASSED taskもそれぞれtask実行証明をreportする。この保守的な閉包は、impact selectorが除外した文書pathを除く正確なGit tree、test file identity、dependency manifest、runner/toolchain identity、正本taskの呼出、宣言されたproducer前提条件に束縛する。root testがassertする文書はroot unitを選択し、Git tree fingerprintに残す。各processはexact sourceとrunnerごとに、source tree上のpackage managerも含む共有入力digestを一度だけ取得する。plannerとcertifierは独立に再計算し、各taskは自身のrecipeとproducer前提条件にも引き続き束縛する。PR実行ではimpact選択が正本である。検証済み変更入力閉包の外にあるtaskは `NOT_SELECTED` であり、PASSEDやREUSEDではなく、過去task証明も要求しない。diff履歴の欠落、未知入力、共有foundationの変更があればgraph全体を選択する。Certificationは正確なPR baseと変更file inventoryをGitと独立照合し、正本planを再計算し、選択された全taskの検証済み実行reportを要求する。静的な `coverage` checkだけは、7つの入力閉包次元が一致すれば、選択済みの自身の最新成功exact-base main証明を任意で再利用してよい。coverage証明がない、古い、不完全、失敗、他source、期限切れ、不一致の場合はそのcheckを通常実行し、planを拡大しない。補助CI契約testは引き続き必須実行とする。main/manual pushでは、以前に全検証済みのPRと厳密に同じtreeであり、独立認定を通る場合を除きgraph全体が必須である。affected PR planはcompact main認定を許可しない。
 
-**全plan時の規範job DAG。** 各leafは必須実行の所有者である。affected planでは明示的に `NOT_SELECTED` とした義務だけを除く。compact main pathは別途定めた証拠契約を維持する。Certificationへのedgeはjobの終了と評価を表し、成功jobだけをscheduleする意味ではない。補助Full-model OCIは22-job認定inventoryの外にあるが、選択時の失敗はworkflow全体を失敗させる。
+**全plan時の規範job DAG。** 各leafは必須実行の所有者である。affected planでは明示的に `NOT_SELECTED` とした義務だけを除く。compact main pathは別途定めた証拠契約を維持する。Certificationへのedgeはjobの終了と評価を表し、成功jobだけをscheduleする意味ではない。ブラウザー受入とimageの起動検証はFull profileだけで行う。Core profileはbuildと依存監査でmodule非依存を証明する。補助Full-model OCIは22-job認定inventoryの外にあるが、選択時の失敗はworkflow全体を失敗させる。
 
 ```mermaid
 flowchart TD
@@ -356,15 +356,11 @@ flowchart TD
   P --> J6[types-sources]
   P --> J7[types-tests]
   P --> J8[types-trace]
-  P --> J9[oci-core]
   P --> J10[oci-full]
   P --> CB[build-core]
   P --> FB[build-full]
-  CB --> C0[browser-core-writing]
   FB --> F0[browser-full-writing]
-  CB --> C1[browser-core-reference]
   FB --> F1[browser-full-reference]
-  CB --> C2[browser-core-ui-v1]
   FB --> F2[browser-full-ui-v1]
   P --> G[certification]
   J0 --> G
@@ -376,13 +372,9 @@ flowchart TD
   J6 --> G
   J7 --> G
   J8 --> G
-  J9 --> G
   J10 --> G
   CB --> G
   FB --> G
-  C0 --> G
-  C1 --> G
-  C2 --> G
   F0 --> G
   F1 --> G
   F2 --> G
@@ -403,14 +395,13 @@ flowchart TD
 | types-sources | Foundation、Core/API、HTTP contract、app・moduleのtypecheck、安全性 | ローカル生成型と宣言済み型の入力のみ |
 | types-tests | app E2E、package・module testのtypecheck、静的inventory coverage | 静的型・inventory検査にはtest実行の成功は不要 |
 | types-trace | StrictDocのrequirement/test対応とtrace検証 | pin済みtrace toolchain。Pagesはreceiptを観測してよいが待機しない |
-| oci-core | 実際のCore image build、起動・終了、profile contract | 実OCI package化を独自に検証。browser buildで代用できない |
-| oci-full | 実際のFull image build、起動・終了、profile contract | 実OCI package化を独自に検証し、Coreから独立 |
-| build-core / build-full | 正確なprofile build。CoreはFull限定内容がないことも追加検証 | Core auditは自身のbuild後に実施。各profileが別々に不変browser入力を公開 |
-| profileごとのbrowser writing / reference / ui-v1 | 執筆と保存、reference/activity、auth、backup、review、visual受入、UI/workspace/native-review/headings/jobs | 同profileで受付済みのBuildと隔離fixtureのみ。他profileへの前提依存なし |
+| oci-full | 実際のFull image build、起動・終了、profile contract | 実OCI package化を独自に検証。browser buildで代用できない |
+| build-core / build-full | 正確なprofile build。CoreはFull限定内容がないことも追加検証 | Core auditは自身のbuild後に実施。Fullの出力をbrowser入力にする |
+| Fullのbrowser writing / reference / ui-v1 | 執筆と保存、reference/activity、auth、backup、review、visual受入、UI/workspace/native-review/headings/jobs | 受付済みのFull Buildと隔離fixtureのみ。Coreへの前提依存なし |
 | Supplemental Full-model OCI | pin済み実Full model lifecycle | 所有者による入力選択。認定artifact inventoryから独立 |
 | certification | 再計算plan、選択結果すべて、producer identity、digest、許可された再利用 | 必須producerすべての終了を待ち、証明の欠落・失敗・blockedをfail-closedで扱う |
 
-**影響範囲の限定。** 共通authorブラウザーfixture（author-oauth-fixture、author-oauth-server、prepared-author-session）のみの変更は、両profileの全ブラウザー受入・同profile build・E2E型検査・preview/performance等のroot consumer・静的検証を選択する。製品runtimeや未分類入力の全量選択は維持する。Swift LinuxはSwiftPMのソース・試験・依存、OpenAPIの実際の生成入力と生成器、固定toolchainおよび共通実行・認定レシピに影響する場合に選択する。Fastify専用生成器や破壊的変更比較スクリプトだけの変更はSwift生成入力ではない。diff欠落は保守的に扱う。共通Verify workflow変更時は、正確なGit比較元・候補のYAMLを解析し、workflow共通設定、plan、unit、certification、およびjob集合が不変で、独立jobのみの変更と証明できる場合に限りSwiftを除外する。認定時に同じ不変入力から独立に照合し、不明・不一致なら除外しない。共有unit/plan/certificationの変更は引き続きSwiftを選択する。
+**影響範囲の限定。** 共通authorブラウザーfixture（author-oauth-fixture、author-oauth-server、prepared-author-session）のみの変更は、Fullの全ブラウザー受入・Full build・E2E型検査・preview/performance等のroot consumer・静的検証を選択する。製品runtimeや未分類入力の全量選択は維持する。Swift LinuxはSwiftPMのソース・試験・依存、OpenAPIの実際の生成入力と生成器、固定toolchainおよび共通実行・認定レシピに影響する場合に選択する。Fastify専用生成器や破壊的変更比較スクリプトだけの変更はSwift生成入力ではない。diff欠落は保守的に扱う。共通Verify workflow変更時は、正確なGit比較元・候補のYAMLを解析し、workflow共通設定、plan、unit、certification、およびjob集合が不変で、独立jobのみの変更と証明できる場合に限りSwiftを除外する。認定時に同じ不変入力から独立に照合し、不明・不一致なら除外しない。共有unit/plan/certificationの変更は引き続きSwiftを選択する。
 
 **既存レーン内の再配分。** root統合検証は多数のmodule buildを消費するため、`unit-modules`に配置し、同laneの比較的長いDesktop app・Speaker単体検証を`unit-core`へ移す。各laneのfixtureと前提buildは独立し、既存の22-job上限・task inventory・証拠の全件認定を維持する。性能は実CIで観測し、未達の場合は追加runnerや試験削除を自動採用しない。
 

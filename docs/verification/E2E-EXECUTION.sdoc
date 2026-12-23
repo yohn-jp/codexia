@@ -32,9 +32,9 @@ STATEMENT: >>>
 | Public readerと外部向けauth/consent | 実Chromium、独立したroute、authentication、authorization、reader動作、accessibility契約 | 機能・security証拠を維持する。通常CIに独立WebKit互換性義務はない |
 | Native iOS | native/device義務には、承認済みsimulatorと実iPhoneでSwift Testing/XCTest、XCUITestを行い、実APIと同じ意味を検証する | Playwright WebKitは実端末Safariでもnative SwiftUI/TextKit/Keychain/system-authの証拠でもない。macOS build hostはmacOS製品clientではない |
 | 旧Mobile React/Capacitor | 対応製品から廃止済み。Mobile Webのviewport受入目標はない | 本番route、執筆shell、package依存、実装testは削除済み。route不存在のassertion、共有Desktop、独立public/auth証明は維持する。将来native releaseを行う場合は実機受入が引き続き必要 |
-| CoreとFull | 両実profile、profile固有UI/module境界、API/authz、永続化、代表的browser受入、OCI起動 | 実装共有だけではruntime構成の同等性を証明しない。重複義務を移す場合は証拠配置契約に従う |
+| CoreとFull | Fullはbrowser受入とOCI起動。Coreはbuildと依存監査でmodule境界を証明する | 配布・配備対象はFull profileであり、Coreのbrowser受入とOCI起動は行わない |
 
-通常のbrowser CIは、public/authと残存legacy動作を含め、Core/Full両方でChromiumのみを使う。重複したWebKit projectとimageを廃止し、混在操作や狭いviewportの挙動を含む既存Chromium specはすべて選択し続ける。Mobile Webの廃止とnative実機の受付はそれぞれの契約に従う。Chromium証拠欠落時にWebKitで代替しない。API、auth、永続化、accessibility、nativeの独立義務を維持し、browserを減らす目的だけで機能testを削除しない。このCI廃止でbrowser固有の本番変更を認可しない。
+通常のbrowser CIは、public/authと残存legacy動作を含め、Full profileでChromiumのみを使う。重複したWebKit projectとimageを廃止し、混在操作や狭いviewportの挙動を含む既存Chromium specはすべて選択し続ける。Mobile Webの廃止とnative実機の受付はそれぞれの契約に従う。Chromium証拠欠落時にWebKitで代替しない。API、auth、永続化、accessibility、nativeの独立義務を維持し、browserを減らす目的だけで機能testを削除しない。このCI廃止でbrowser固有の本番変更を認可しない。
 <<<
 
 [[/SECTION]]
@@ -47,11 +47,11 @@ TITLE: 2. 唯一の実行正本と想定graph
 [TEXT]
 MID: 32d0a3a6f8f119e4caa885e225c57b2a
 STATEMENT: >>>
-Chromiumのみの6 lane（Core/Full × writing/reference/ui-v1）を使い、既存runner予算、runnerあたり独立検証最大2つ、spec内worker 1つを維持する。全laneは同じdigest固定Chromium OCI imageから事前生成したものを使う。GHCRのOCI ArtifactからManifest digestとSHA-256で固定したSquashFSを直接取得・検証・mountし、Ubuntu Noble hostの固定Node/pnpm/Playwrightと組み合わせる。PostgreSQLには同一digestのserviceをloopbackで使い、正規service名 `postgres` と既存の分離DB契約を維持する。CI/CDのbrowser配布方針に従う。UI-v1 laneはUI suiteにmodular workspace、native review、outline headings、job inboxを組み合わせる。reference laneは他の選択task完了後にvisual性能計測を行う。runner数の増加を提案する前に、実測コストと依存関係・fixtureの親和性に基づいて再配分する。
+Chromiumのみの3 lane（Fullのwriting/reference/ui-v1）を使い、既存runner予算、runnerあたり独立検証最大2つ、spec内worker 1つを維持する。全laneは同じdigest固定Chromium OCI imageから事前生成したものを使う。GHCRのOCI ArtifactからManifest digestとSHA-256で固定したSquashFSを直接取得・検証・mountし、Ubuntu Noble hostの固定Node/pnpm/Playwrightと組み合わせる。PostgreSQLには同一digestのserviceをloopbackで使い、正規service名 `postgres` と既存の分離DB契約を維持する。CI/CDのbrowser配布方針に従う。UI-v1 laneはUI suiteにmodular workspace、native review、outline headings、job inboxを組み合わせる。reference laneは他の選択task完了後にvisual性能計測を行う。runner数の増加を提案する前に、実測コストと依存関係・fixtureの親和性に基づいて再配分する。
 
 ```mermaid
 flowchart TD
-  P[exact sourceとimpact plan] --> B[Core/Full profile producer]
+  P[exact sourceとimpact plan] --> B[Full profile producer]
   P --> R[選択browser runnerの準備]
   B --> V[不変profile receiptを検証]
   R --> V
