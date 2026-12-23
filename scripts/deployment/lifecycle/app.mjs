@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream, readFileSync } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +17,6 @@ import { successfulPublicationJobs, verifyExistingBackendRelease } from '../../r
 import { publicationInWorkflowWindow } from '../../release/components/record-model.mjs';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
-import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
 import { selectPushDeploymentCertificateArtifact, validatePushDeploymentCertificatePair } from '../handoff/verify-push.mjs';
 
@@ -410,84 +409,86 @@ async function loadExactSourceFullCandidate() {
     await rm(folder, { recursive: true, force: true });
   }
 }
-export function selectPriorPublication(releases, identity, supportsCurrentDeployment = () => true) {
+export function selectPriorPublication(releases, identity, accepts = () => true, { incompatible = false } = {}) {
   let prior;
   for (const release of releases) {
-    if (!/^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(release?.tag_name) || release.draft || release.prerelease)
+    const version = /^backend-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(release?.tag_name ?? '')?.[1];
+    if (!version || release.draft || release.prerelease || compareComponentVersions(version, identity.version) >= 0 || !accepts(version))
       continue;
+    // The release is a candidate from here on: unreadable or incomplete evidence fails instead of reading as "no candidate".
     let metadata;
     try {
       metadata = parseRelease(release);
-    } catch {
-      continue;
+    } catch (error) {
+      throw new Error(`${release.tag_name}: unreadable release metadata`, { cause: error });
     }
-    if (
-      release.tag_name !== `backend-v${metadata.version}` ||
-      !shaPattern.test(metadata.sourceSha || '') ||
-      !metadata.producer ||
-      metadata.sourceSha === identity.sourceSha ||
-      metadata.producer.sourceSha === identity.sourceSha ||
-      metadata.providedApiEpoch !== identity.apiEpoch ||
-      metadata.persistenceFormat !== identity.persistenceFormat ||
-      compareComponentVersions(metadata.version, identity.version) >= 0 ||
-      !supportsCurrentDeployment(metadata)
-    )
+    // Only a release that states its compatibility correctly can be excluded as incompatible.
+    check(
+      metadata.version === version &&
+        shaPattern.test(metadata.sourceSha || '') &&
+        shaPattern.test(metadata.producer?.sourceSha || '') &&
+        positive(metadata.providedApiEpoch) &&
+        positive(metadata.persistenceFormat),
+      `${release.tag_name}: incomplete release metadata`,
+    );
+    const compatible = metadata.providedApiEpoch === identity.apiEpoch && metadata.persistenceFormat === identity.persistenceFormat;
+    if (metadata.sourceSha === identity.sourceSha || metadata.producer.sourceSha === identity.sourceSha || (!compatible && !incompatible))
       continue;
     if (!prior || compareComponentVersions(metadata.version, prior.metadata.version) > 0) prior = { release, metadata };
   }
   return prior;
 }
 
-export function selectLifecycleTransition(head, prior) {
+export function selectLifecycleTransition(head, prior, { incompatible = false } = {}) {
   if (!prior) return { from: 'head', to: 'app-update', kind: 'test-only-digest' };
   check(
-    prior.profile === 'full' &&
-      compareComponentVersions(prior.version, head.version) < 0 &&
-      prior.apiEpoch === head.apiEpoch &&
-      prior.persistenceFormat === head.persistenceFormat &&
-      prior.migrationFingerprint === head.migrationFingerprint,
-    'The earlier Full image must have compatible database and API identities',
+    prior.profile === 'full' && compareComponentVersions(prior.version, head.version) < 0,
+    'The earlier image must be a lower Full release',
   );
-  return { from: 'prior', to: 'head', kind: 'published-upgrade' };
+  const compatible = prior.apiEpoch === head.apiEpoch && prior.persistenceFormat === head.persistenceFormat;
+  check(compatible || incompatible, 'The earlier Full image must have compatible API and persistence identities');
+  // An incompatible published pair proves the refusal, never an upgrade.
+  return { from: 'prior', to: 'head', kind: compatible ? 'published-upgrade' : 'published-incompatible' };
 }
 
-// The disposable host's auth schema is installed by the head image, so a baseline must certify the same catalog.
-function authSchemaFingerprints(source) {
-  return String(source.match(/sha256:[a-f0-9]{64}/gu));
+// The baseline scenario is redundant while the newest compatible publication is the baseline itself.
+export function baselineCoveredByApp(releases, identity) {
+  const newest = selectPriorPublication(releases, identity, version => compareComponentVersions(version, migrationBaseline) >= 0);
+  return newest?.metadata.version === migrationBaseline;
 }
 
-// A published baseline must serve the origin socket, support the host's PostgreSQL catalog and accept its auth schema.
-function supportsCurrentDeployment({ sourceSha }) {
-  try {
-    execFileSync('git', ['-C', root, 'cat-file', '-e', `${sourceSha}:packages/api/src/server/publication.ts`], { stdio: 'ignore' });
-    const quadlet = execFileSync('git', ['-C', root, 'show', `${sourceSha}:deploy/quadlet/codexia-db.container`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    parsePostgresImage(quadlet);
-    const authSchema = 'packages/api/src/auth-schema.ts';
-    const published = execFileSync('git', ['-C', root, 'show', `${sourceSha}:${authSchema}`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return authSchemaFingerprints(published) === authSchemaFingerprints(readFileSync(path.join(root, authSchema), 'utf8'));
-  } catch {
-    return false;
+// Databases created by an earlier release are reinitialized, never migrated (DATABASE-DETAIL-CONTRACT 版間移行).
+const migrationBaseline = '0.1.3983';
+
+const baselineScenario = () => env.CODEXIA_LIFECYCLE_SCENARIO === 'app-baseline';
+async function publishedReleases() {
+  const { owner, repo } = target();
+  return paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 });
+}
+async function reportBaselineCoverage() {
+  check(shaPattern.test(sourceSha || ''), 'Lifecycle source must be an exact commit');
+  // The head image does not exist yet; every published release is earlier than it.
+  const identity = { sourceSha, version: '999999999.0.0', ...readBackendCompatibility(root) };
+  const covered = baselineCoveredByApp(await publishedReleases(), identity);
+  if (covered) {
+    const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    report.detail = `baseline ${migrationBaseline} is the newest compatible publication; proved by the app scenario`;
+    await writeLifecycleJson(reportPath, report);
   }
+  console.log(`covered=${covered}`);
 }
 
 async function certifiedCompatibleCandidate(head) {
   const context = target();
   const { owner, repo, repository, repositoryId, ownerId } = context;
   const prior = selectPriorPublication(
-    await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
+    await publishedReleases(),
     head.identity,
-    supportsCurrentDeployment,
+    // The baseline scenario proves the oldest supported release, upgraded or refused; the other the newest compatible one.
+    baselineScenario() ? version => version === migrationBaseline : version => compareComponentVersions(version, migrationBaseline) >= 0,
+    { incompatible: baselineScenario() },
   );
-  check(
-    prior,
-    'No compatible published baseline for the current API, persistence format, publication socket, auth schema and PostgreSQL host',
-  );
+  if (!prior) return;
   const { release, metadata } = prior;
   let scratch;
   try {
@@ -552,7 +553,7 @@ async function certifiedCompatibleCandidate(head) {
     );
     check(fullCertificate.image === metadata.images?.full, 'Release metadata Full digest differs from its verified certificate');
     check(fullCertificate.identity.version === metadata.version, 'Full certificate version differs from release metadata');
-    selectLifecycleTransition(head.identity, fullCertificate.identity);
+    selectLifecycleTransition(head.identity, fullCertificate.identity, { incompatible: baselineScenario() });
     const receiptPath = path.join(
       scratch,
       fullCertificate.producer.event === 'pull_request' ? 'codexia-backend-promotion.json' : 'codexia-backend-build.json',
@@ -644,18 +645,18 @@ async function prepareImages() {
   const head = await loadExactSourceFullCandidate();
   validateImageIdentity(head.identity, sourceSha);
   check(digestPattern.test(head.artifactDigest || ''), 'Head candidate must bind an immutable artifact digest');
-  let published;
-  try {
-    const candidate = await certifiedCompatibleCandidate(head);
-    validateImageIdentity(candidate.identity, candidate.sourceSha);
-    check(digestPattern.test(candidate.certificateArtifactDigest || ''), 'Publication certificate must bind an immutable artifact digest');
+  // A published release that exists but cannot be verified fails the run; only its absence allows the synthetic transition.
+  const published = await certifiedCompatibleCandidate(head);
+  if (published) {
+    validateImageIdentity(published.identity, published.sourceSha);
+    check(digestPattern.test(published.certificateArtifactDigest || ''), 'Publication certificate must bind an immutable artifact digest');
     check(
-      /^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(candidate.releaseTag || ''),
+      /^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(published.releaseTag || ''),
       'Published release must use a canonical version tag',
     );
-    published = candidate;
-  } catch (error) {
-    report.fixtureFallbackReason = publicError(error);
+  } else {
+    report.fixtureFallbackReason =
+      'No published release at or after the migration baseline shares the API epoch and persistence format; the database upgrade is not accepted';
   }
   const prepared = {
     format: 'codexia-push-app-lifecycle-prepared/v1',
@@ -727,7 +728,7 @@ async function mirrorPreparedImages() {
       conclusion: head.producerConclusion,
     },
     candidates: { head: headRef, ...(publishedRef ? { prior: publishedRef } : {}) },
-    transition: selectLifecycleTransition(headRef.identity, publishedRef?.identity),
+    transition: selectLifecycleTransition(headRef.identity, publishedRef?.identity, { incompatible: baselineScenario() }),
     ...(published && {
       publishedRelease: {
         role: 'prior',
@@ -837,7 +838,38 @@ async function recordFailedCandidate(image) {
   await writeLifecycleJson(reportPath, report);
 }
 
-async function recordAuthCandidate(scenario, image) {
+// Same application, next API epoch: the deployment must refuse it before touching the database.
+async function recordIncompatibleCandidate(image) {
+  check(
+    actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
+    'Incompatible candidate proof must remain bound to the current Actions run',
+  );
+  assertBackendImageDigest(image, target().repository);
+  const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
+  check(
+    evidence.format === 'codexia-push-app-lifecycle-evidence/v1' &&
+      matchesEvidenceRepository(evidence) &&
+      evidence.sourceSha === sourceSha &&
+      evidence.runId === runId &&
+      evidence.runAttempt === attempt,
+    'Incompatible candidate evidence belongs to another workflow run',
+  );
+  const base = evidence.candidates[evidence.transition.to];
+  rootlessPodman(['pull', image], { timeout: 180_000 });
+  const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
+  assert.deepEqual(observed.identity, { ...base.identity, apiEpoch: base.identity.apiEpoch + 1 }, 'Unexpected incompatible identity');
+  evidence.candidates.incompatible = {
+    image,
+    digest: image.slice(image.indexOf('@') + 1),
+    imageId: observed.imageId,
+    profile: 'full',
+    identity: observed.identity,
+    testOnly: true,
+  };
+  await writeLifecycleJson(evidencePath, evidence);
+}
+
+async function recordAuthCandidate(scenario, image, baseRole = 'head') {
   check(
     actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
     'Better Auth test image proof must remain bound to the current Actions run',
@@ -853,14 +885,13 @@ async function recordAuthCandidate(scenario, image) {
       evidence.runAttempt === attempt,
     'Better Auth image evidence belongs to another run',
   );
-  const base = imageIdentity(evidence.candidates.head.image, { expectedImage: true, disposableRegistry: true });
+  check(['head', 'prior'].includes(baseRole) && evidence.candidates[baseRole], 'Invalid Better Auth fixture base');
+  const baseReference = evidence.candidates[baseRole].image;
+  const base = imageIdentity(baseReference, { expectedImage: true, disposableRegistry: true });
   rootlessPodman(['pull', image], { timeout: 180_000 });
   const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
   assert.deepEqual(observed.identity, base.identity, 'Better Auth fixture image lost the verified Full application identity');
-  check(
-    observed.imageId !== base.imageId && image !== evidence.candidates.head.image,
-    'Better Auth fixture image must be a distinct immutable image',
-  );
+  check(observed.imageId !== base.imageId && image !== baseReference, 'Better Auth fixture image must be a distinct immutable image');
   assert.ok(Array.isArray(base.layers) && base.layers.length > 0);
   assert.deepEqual(
     observed.layers?.slice(0, base.layers.length),
@@ -874,7 +905,7 @@ async function recordAuthCandidate(scenario, image) {
     imageId: observed.imageId,
     profile: 'full',
     identity: observed.identity,
-    baseImage: evidence.candidates.head.image,
+    baseImage: baseReference,
     testOnly: true,
   };
   evidence.candidates[scenario] = candidate;
@@ -951,18 +982,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       ? prefetchExactSourceFullCandidate
       : command === 'prepare'
         ? prepareImages
-        : command === 'mirror'
-          ? mirrorPreparedImages
-          : command === 'record-failed'
-            ? () => recordFailedCandidate(process.argv[3])
-            : command === 'record-auth'
-              ? () => recordAuthCandidate(process.argv[3], process.argv[4])
-              : command === 'record-schema'
-                ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
-                : null;
+        : command === 'baseline-covered'
+          ? reportBaselineCoverage
+          : command === 'mirror'
+            ? mirrorPreparedImages
+            : command === 'record-incompatible'
+              ? () => recordIncompatibleCandidate(process.argv[3])
+              : command === 'record-failed'
+                ? () => recordFailedCandidate(process.argv[3])
+                : command === 'record-auth'
+                  ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
+                  : command === 'record-schema'
+                    ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
+                    : null;
   if (!operation)
     throw new Error(
-      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>|record-schema <scenario> <base-key> <immutable-image>]',
+      'Usage: app.mjs [prefetch|prepare|baseline-covered|mirror|record-failed <immutable-image>|record-incompatible <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
     );
   operation().catch(async error => {
     const bounded = publicError(error);

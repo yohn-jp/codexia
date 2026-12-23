@@ -8,6 +8,23 @@ const digestPattern = /^sha256:[a-f0-9]{64}$/u;
 const schemaBindingQuery = "SELECT obj_description('public'::regnamespace, 'pg_namespace')";
 const sentinelQuery = 'SELECT value FROM codexia_lifecycle.sentinel WHERE id = 1';
 
+// A manuscript in the managed schema, written by the installed release, that the upgrade must keep.
+const [projectId, documentId, revisionId] = [1, 2, 3].map(index => `00000000-0000-4000-8000-00000000000${index}`);
+const manuscriptSeed = `BEGIN;
+INSERT INTO project (id, title) VALUES ('${projectId}', 'lifecycle');
+INSERT INTO document (project_id, id, kind, title, order_key) VALUES ('${projectId}', '${documentId}', 'scene', 'kept', 'a');
+INSERT INTO document_revision (project_id, document_id, id, markdown, sha256, author_id)
+  VALUES ('${projectId}', '${documentId}', '${revisionId}', 'kept text', repeat('0', 64), 'codexia-fixture-owner');
+UPDATE document SET head_revision_id = '${revisionId}' WHERE id = '${documentId}';
+COMMIT;`;
+const keptDataQuery = `SELECT jsonb_build_array(
+  (SELECT jsonb_agg(jsonb_build_array(id, title) ORDER BY id) FROM project),
+  (SELECT jsonb_agg(jsonb_build_array(id, title, head_revision_id) ORDER BY id) FROM document),
+  (SELECT jsonb_agg(jsonb_build_array(id, markdown, sha256, author_id) ORDER BY id) FROM document_revision),
+  (SELECT jsonb_agg(jsonb_build_array(id, email) ORDER BY id) FROM codexia_auth."user"),
+  (SELECT jsonb_agg(jsonb_build_array("providerId", "accountId", "userId") ORDER BY "accountId") FROM codexia_auth.account),
+  (SELECT jsonb_agg("clientId" ORDER BY "clientId") FROM codexia_auth."oauthClient"))`;
+
 const readJSON = async path => JSON.parse(await readFile(path, 'utf8'));
 const output = async result => (await result).stdout.trim();
 const db = (ctx, sql) =>
@@ -46,7 +63,7 @@ const interruptController =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest Bash fault wrapper.
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "${1:-}" == --user && "${2:-}" == stop && -f /home/codexia/.local/state/codexia-deploy/deploy-transaction.json ]] && \\\n   grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
 
-async function candidate(ctx, key, base, { baseKey, table, historyTable, failed = false } = {}) {
+async function candidate(ctx, key, base, { baseKey, table, historyTable, failed = false, nextEpoch = false } = {}) {
   const context = join(ctx.state.buildContext, key);
   const dockerfile = join(context, 'Dockerfile');
   const buildLog = join(ctx.tmp, `${key}-build.log`);
@@ -61,6 +78,11 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
   }
   if (key === 'app-update') recipe += 'LABEL org.codexia.lifecycle-scenario="app-update"\n';
   if (failed) recipe += 'ENTRYPOINT ["/bin/false"]\n';
+  if (nextEpoch) {
+    const edit =
+      'const fs=require("fs"),f="/app/update-identity.json",i=JSON.parse(fs.readFileSync(f));i.apiEpoch+=1;fs.writeFileSync(f,JSON.stringify(i))';
+    recipe += `USER root\nRUN node -e '${edit}'\nUSER node\n`;
+  }
   await install(ctx, `${key}.Dockerfile`, recipe, dockerfile);
   const tag = `${ctx.fixtureImageRepository}:${key === 'failed' ? 'lifecycle-failed' : key}-${ctx.sourceSha}`;
   const options = table ? ['--no-cache', '--label', `org.codexia.lifecycle-scenario=${key}`] : [];
@@ -76,8 +98,8 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
   const image = `${ctx.imageRepository}@${digest}`;
   const record = table
     ? ['record-schema', key, baseKey, image]
-    : key === 'failed'
-      ? ['record-failed', image]
+    : key === 'failed' || key === 'incompatible'
+      ? [`record-${key}`, image]
       : ['record-auth', 'app-update', image];
   await ctx.run(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs'), ...record]);
   return image;
@@ -318,6 +340,17 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true });
   await ctx.observeRuntime('first-activation', from);
+  if (evidence.transition.kind === 'published-incompatible') {
+    const installed = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
+    await expectDeployFailure(ctx, to, {
+      stage: 'deploy-incompatible-published',
+      message: /API epoch or persistence format changed/u,
+    });
+    await fileMissing(ctx, journalFile(ctx));
+    assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), installed);
+    await ctx.setState('published_pair', 'PASS', 'incompatible published baseline refused before any change (R0); not an upgrade proof');
+    return;
+  }
   assert.equal((await artifacts()).length, 0);
   await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
   assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
@@ -376,8 +409,17 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('same_digest_reapply', 'PASS', 'same immutable digest remained healthy with stable Quadlet and release record');
 
   await seedDatabaseSentinel(ctx);
+  await db(ctx, manuscriptSeed);
+  const keptData = await db(ctx, keptDataQuery);
+  assert.ok(
+    JSON.parse(keptData).every(rows => rows?.length > 0),
+    'Manuscript or owner identity is missing before the upgrade',
+  );
+  // A release with migration steps since the published one needs the operator's approved plan for this upgrade.
+  const schemaChanged = evidence.candidates[from].identity.migrationFingerprint !== evidence.candidates[to].identity.migrationFingerprint;
+  const upgradeVars = schemaChanged ? await schemaVars(ctx, 'published', await plan(ctx, updateImage, priorImage)) : undefined;
   const admissionFailure = /Deployment transaction failed during off-VM backup admission/u;
-  await expectDeployFailure(ctx, to, { stage: 'deploy-executor-missing', message: admissionFailure });
+  await expectDeployFailure(ctx, to, { stage: 'deploy-executor-missing', message: admissionFailure, varsFile: upgradeVars });
   await ctx.observeRuntime('missing-executor', from);
   await ctx.verifyPrivateBackupSocket();
   await ctx.observeRuntime('private-backup-socket-restart', from);
@@ -398,19 +440,42 @@ export async function runApplicationLifecycle(ctx) {
     ctx.state.extractionBenchmarkMs = ctx.now() - start;
     await ctx.phase('backup_extraction_comparison', start);
   }
-  await expectDeployFailure(ctx, to, { stage: 'deploy-console-unconfigured', message: admissionFailure });
+  await expectDeployFailure(ctx, to, { stage: 'deploy-console-unconfigured', message: admissionFailure, varsFile: upgradeVars });
   await ctx.observeRuntime('console-unconfigured', from);
   await fileMissing(ctx, journalFile(ctx));
   assert.equal((await artifacts()).length, 0);
   await ctx.activateBackupDestination();
-  await ctx.runDeploy(to);
+  await ctx.runDeploy(to, { varsFile: upgradeVars });
   await ctx.observeRuntime('compatible-update', to);
   assert.equal(
     await output(ctx.rootless('readlink', ['-e', join(home, '.local/share/codexia-backup/current')])),
     join(home, '.local/share/codexia-backup/releases', updateImage.split(':').at(-1)),
   );
   await ctx.systemctl(['is-active', '--quiet', executorService]);
-  await ctx.setState('compatible_update', 'PASS', `${from} to ${to} activated the verified digest as the sole healthy API writer`);
+  assert.equal(await db(ctx, keptDataQuery), keptData, 'The upgrade changed manuscript or owner identity data');
+  const proof = evidence.transition.kind === 'published-upgrade' ? 'published upgrade' : 'synthetic image, not an upgrade proof';
+  await ctx.setState('compatible_update', 'PASS', `${from} to ${to} (${proof}) kept manuscript and owner identity`);
+  if (ctx.scenario === 'app-baseline') {
+    assert.equal(evidence.transition.kind, 'published-upgrade', 'The published baseline is not available for this candidate');
+    await ctx.setState('published_pair', 'PASS', 'published baseline upgraded');
+    return;
+  }
+
+  const incompatible = await candidate(ctx, 'incompatible', updateImage, { nextEpoch: true });
+  assert.notEqual(incompatible, updateImage);
+  await expectDeployFailure(ctx, 'incompatible', {
+    stage: 'deploy-incompatible-epoch',
+    message: /API epoch or persistence format changed/u,
+  });
+  await fileMissing(ctx, journalFile(ctx));
+  await ctx.observeRuntime('incompatible-refused', to);
+
+  // A migrated database cannot go back to the published writer, so later switches use another build of the same schema.
+  let alternate = from;
+  if (schemaChanged) {
+    await candidate(ctx, 'app-update', updateImage);
+    alternate = 'app-update';
+  }
 
   const backups = await artifacts();
   assert.equal(backups.length, 1);
@@ -444,7 +509,7 @@ export async function runApplicationLifecycle(ctx) {
     'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server',
   );
   await ctx.setState('backup_host_lifecycle', 'IN_PROGRESS');
-  await ctx.verifyBackupHost(to, from);
+  await ctx.verifyBackupHost(to, alternate);
   await ctx.setState('backup_host_lifecycle', 'PASS', 'host lock, interrupted backup recovery and required off-VM failure verified');
 
   const waitStart = ctx.now();
@@ -475,7 +540,7 @@ export async function runApplicationLifecycle(ctx) {
   const faultDir = join(stateDir(ctx), 'fault-bin');
   await ctx.rootless('mkdir', ['-p', faultDir]);
   await install(ctx, 'fault-systemctl', interruptController, join(faultDir, 'systemctl'), '0755');
-  await expectDeployFailure(ctx, from, { stage: 'deploy-interrupted-controller', faultPath: faultDir });
+  await expectDeployFailure(ctx, alternate, { stage: 'deploy-interrupted-controller', faultPath: faultDir });
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'pending');
   await ctx.runDeploy(to);
   await ctx.observeRuntime('interrupted-recovery', to);
