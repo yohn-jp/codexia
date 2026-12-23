@@ -203,7 +203,16 @@ export function OutlinePanelSection({
       {Boolean(outlineError) && (
         <div className={`pg-alert ${noticeStyle.alert}`} role="alert">
           <p>{outlineError}</p>
-          <Button tone="outline" size="control" type="button" onClick={outline.refresh}>
+          <Button
+            tone="outline"
+            size="control"
+            type="button"
+            onClick={() => {
+              // The read clears the message and this button with it, so focus moves to a control that stays.
+              searchInput.current?.focus();
+              outline.refresh();
+            }}
+          >
             目次を再取得
           </Button>
         </div>

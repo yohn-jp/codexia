@@ -1069,7 +1069,8 @@ preparedAuthorTest(
     await projects.selectOption(fixture.project.id);
     await expect(retry).toBeVisible();
     const failedReads = reads;
-    await retry.click();
+    await retry.press('Enter');
+    await expect(outline.getByRole('searchbox', { name: '構成を検索', exact: true })).toBeFocused();
     await expect.poll(() => reads).toBe(failedReads + 1);
     await expect(retry).toBeVisible();
     mode = 'pass';
