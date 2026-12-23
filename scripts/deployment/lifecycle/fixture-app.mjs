@@ -101,15 +101,19 @@ async function expectDeployFailure(ctx, key, { stage, message, varsFile, faultPa
 }
 
 async function plan(ctx, candidateImage, priorImage) {
-  const result = await output(
-    ctx.rootless(join(ctx.fixtureHome, '.local/bin/codexia-auth-runtime-bootstrap'), [
-      'plan-maintenance',
-      join(stateDir(ctx), 'host.lock'),
-      candidateImage,
-      priorImage,
-    ]),
+  const result = await ctx.rootless(
+    join(ctx.fixtureHome, '.local/bin/codexia-auth-runtime-bootstrap'),
+    ['plan-maintenance', join(stateDir(ctx), 'host.lock'), candidateImage, priorImage],
+    { allowFailure: true },
   );
-  return JSON.parse(result.split('\n').at(-1));
+  if (result.code !== 0) {
+    // Planning runs outside Ansible, so its cause is kept with the other bounded logs.
+    const log = join(ctx.tmp, 'schema-plan.log');
+    await writeFile(log, `${result.stdout}\n${result.stderr}`);
+    await ctx.redactLog(log, join(ctx.logsDir, 'schema-plan-bounded.log'));
+  }
+  ctx.must(result, 'Schema maintenance planning');
+  return JSON.parse(result.stdout.trim().split('\n').at(-1));
 }
 
 async function schemaVars(ctx, label, plan, { digest = plan.digest, held } = {}) {
