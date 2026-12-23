@@ -303,18 +303,37 @@ try {
     const show = page.getByRole('button', { name: /を表示$/u }).first();
     const title = (await show.getAttribute('aria-label')).replace(/を表示$/u, '');
     await menu.click();
+    const panelToggles = [];
     await op(
       'panel-toggle',
       async () => {
         for (const name of [`${title}を表示`, `${title}を隠す`, `${title}を表示`, `${title}を隠す`]) {
           const button = page.getByRole('button', { name, exact: true });
           if (!(await button.isVisible())) await menu.click();
+          // Click to the second animation frame after it, matching the keyboard input probe.
+          await page.evaluate(() => {
+            window.__render.clickMs = undefined;
+            document.addEventListener(
+              'click',
+              () => {
+                const start = performance.now();
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    window.__render.clickMs = performance.now() - start;
+                  }),
+                );
+              },
+              { capture: true, once: true },
+            );
+          });
           await button.click();
+          panelToggles.push(await (await page.waitForFunction(() => window.__render.clickMs)).jsonValue());
           await page.waitForTimeout(300);
         }
       },
       { perEvent: 4 },
     );
+    result.panelToggleMs = panelToggles;
     if (await page.getByRole('button', { name: `${title}を表示`, exact: true }).isVisible()) await menu.click();
 
     // Input to device protection, apart from the server save: keydown until the next draft write completes.
