@@ -1,5 +1,4 @@
-import { nextOrderKey } from '@codexia/contracts';
-import type { DocumentId, Document as PersistenceDocument, ProjectId } from '@codexia/persistence-contracts';
+import type { DocumentId, ProjectId } from '@codexia/persistence-contracts';
 import { type FormEvent, type RefObject, useRef, useState } from 'react';
 import { api } from '../api';
 import { ApiError } from '../api-error';
@@ -14,7 +13,6 @@ import type { Library } from './useProjectLibrary';
  */
 export interface WorkCreationScope {
   readonly project: { readonly id: string } | null;
-  readonly documents: readonly PersistenceDocument[];
   readonly canCreateDocument: boolean;
   /** The project an asynchronous result is applied for, compared after an await. */
   readonly projectIdRef: RefObject<string>;
@@ -46,7 +44,7 @@ export interface WorkCreation {
 
 export function useWorkCreation(
   coordinator: WorkspaceAuthoringCoordinator,
-  { project, documents, canCreateDocument, projectIdRef }: WorkCreationScope,
+  { project, canCreateDocument, projectIdRef }: WorkCreationScope,
   { protectTransition, setPageError, commitSelection, setProjectId, setDocumentId, upsertProject, readOutline }: WorkCreationCommands,
 ): WorkCreation {
   const creationInFlightRef = useRef(false);
@@ -57,7 +55,6 @@ export function useWorkCreation(
     parentId: DocumentId | null;
     kind: string;
     title: string;
-    orderKey: string;
     appendToEnd: true;
     markdown: string;
     idempotencyKey: string;
@@ -159,10 +156,7 @@ export function useWorkCreation(
             parentId,
             kind: documentKind,
             title,
-            // Older same-epoch backends use this advisory key. Modern PostgreSQL
-            // assigns the actual key inside the project transaction. Replays
-            // retain both values from this original intent.
-            orderKey: nextOrderKey(documents.filter(document => document.parentId === parentId).map(document => document.orderKey)),
+            // PostgreSQL assigns the order key inside the project transaction.
             appendToEnd: true as const,
             markdown: '',
             idempotencyKey: crypto.randomUUID(),

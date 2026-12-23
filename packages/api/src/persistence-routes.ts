@@ -407,19 +407,20 @@ const handlers: Record<string, PersistenceHandler> = {
     const documentId = input.params.documentId as DocumentId;
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const document = await persistence.transaction(transaction =>
+    const { renumbered, ...document } = await persistence.transaction(transaction =>
       transaction.updateDocument({
         projectId,
         documentId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
         ...(body.title === undefined ? {} : { title: requiredString(body.title, 'title', 256) }),
         ...(body.orderKey === undefined ? {} : { orderKey: requiredString(body.orderKey, 'orderKey', 256) }),
+        ...(body.position === undefined ? {} : { position: integer(body.position, 'position', 1) }),
         ...(body.parentId === undefined
           ? {}
           : { parentId: body.parentId === null ? null : (requiredString(body.parentId, 'parentId') as DocumentId) }),
       }),
     );
-    return { status: 200, body: { document } };
+    return { status: 200, body: { document, ...(renumbered === undefined ? {} : { renumbered }) } };
   },
   persistence_document_delete: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
