@@ -643,7 +643,7 @@ case "${1:-}" in
         [[ "$setting_line" =~ ^(CODEXIA_[A-Z0-9_]+)=([!-~]*)$ ]] || die 'Candidate runtime settings contain an invalid line'
         setting_key="${BASH_REMATCH[1]}"; setting_value="${BASH_REMATCH[2]}"
         case "$setting_key" in
-          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ISSUER|CODEXIA_OIDC_CLIENT_ID|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_API_AUDIENCE) ;;
+          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ISSUER|CODEXIA_OIDC_CLIENT_ID|CODEXIA_OIDC_ALLOWED_ORIGINS|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_API_AUDIENCE) ;;
           *) die 'Candidate runtime settings contain an unsupported or secret field';;
         esac
         [[ ! -v runtime_settings[$setting_key] ]] || die 'Candidate runtime settings contain a duplicate field'
