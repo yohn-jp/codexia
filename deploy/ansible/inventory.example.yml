@@ -42,10 +42,6 @@ all:
         # The internal ID of the owner already enrolled through the browser setup.
         codexia_oauth_owner_subject: enrolled-owner-id
         codexia_oauth_owner_client_ids: codexia-ios
-        # Optional after owner enrollment, for separately registered MCP clients.
-        # codexia_oauth_mcp_client_ids: approved-mcp-client
-        # codexia_oauth_mcp_project_assignments:
-        #   approved-mcp-client: [00000000-0000-4000-8000-000000000001]
         # Optional: match the API resource URI registered with the provider.
         # codexia_api_audience: https://codexia.example.invalid/api
         # Required only for explicitly approved base-secret convergence.

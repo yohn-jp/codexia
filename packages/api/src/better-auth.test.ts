@@ -49,10 +49,6 @@ test('Better Auth runtime rejects non-PostgreSQL or URL-overridden auth database
   );
 });
 
-test('Better Auth runtime rejects owner and limited MCP client overlap before opening PostgreSQL', () => {
-  assert.throws(() => createBetterAuthRuntime({ ...baseConfig, mcpClientIds: ['codexia-web'] }), /must be disjoint/u);
-});
-
 test('Better Auth supports Passkey-first bootstrap without upstream OIDC', async () => {
   const runtime = createBetterAuthRuntime({
     ...baseConfig,
