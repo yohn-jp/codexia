@@ -1393,3 +1393,38 @@ for (const [code, message] of [['RELEASE_SIGNATURE_INVALID', '署名検証結果
     }
   });
 }
+
+test('enable-backup runs the base stage from the verified deployment set with only the backup runtime approval', async () => {
+  const f = fixture();
+  const lines = [];
+  try {
+    const state = path.join(f.home, '.local/state/codexia-deploy');
+    const config = path.join(f.home, '.config/codexia-backup');
+    fs.mkdirSync(state, { recursive: true });
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(path.join(state, 'deployed-release.json'), '{}');
+    fs.writeFileSync(path.join(config, 'age-recipient.txt'), 'age1example\n');
+    fs.writeFileSync(path.join(config, 'policy.json'), '{}');
+    const inventories = [];
+    const seams = {
+      ...f.seams,
+      createTerminalApprover: () => async () => true,
+      localInventory: options => {
+        inventories.push({ stage: options.stage, approvals: options.approvals, repository: options.target.repository });
+        throw new Error('stop before spawning Ansible');
+      },
+    };
+    const source = flags.slice(flags.indexOf('--repository'), flags.indexOf('--repository') + 2);
+    const release = flags.slice(flags.indexOf('--release-dir'), flags.indexOf('--release-dir') + 2);
+    await run(['enable-backup', ...source, ...release, '--service-home', f.home], seams, lines);
+    assert.deepEqual(inventories, [
+      {
+        stage: 'base',
+        approvals: { codexia_backup_runtime_approved: true, codexia_database_initialization_approved: false },
+        repository: source[1],
+      },
+    ]);
+  } finally {
+    f.cleanup();
+  }
+});
