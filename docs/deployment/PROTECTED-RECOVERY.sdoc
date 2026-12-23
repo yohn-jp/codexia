@@ -43,6 +43,40 @@ VMローカルの共通配備処理とhost lockを共有する。将来のAction
 [[/SECTION]]
 
 [[SECTION]]
+MID: 450a7bcd2858bad806070f18bff1ab48
+UID: DOC-DEPLOYMENT-PROTECTED-RECOVERY-本番dbへの復元手順
+TITLE: 本番DBへの復元手順
+
+[TEXT]
+MID: cb27cc78a751cc1a4a34b86f208009d9
+STATEMENT: >>>
+本番DBへの復元は、隔離ドリルと同じ`backup.sh`の復元操作として実装する。VMの保護された管理経路から復旧担当者が実行し、Console、public API、Actionsからは起動しない。隔離ドリルと本番復元は、artifactの検証、復号、所有者と権限の収束を共有する。
+
+**入場条件。** 次をすべて満たす場合だけ開始する。1つでも欠ける場合は無変更で停止する。
+
+- 復元操作ID、対象のhost・cluster・DB、選択したbackup IDを指定した明示承認がある。
+- host lockを保持し、APIと復旧先のbackup executorが停止し、製品公開ゲートが閉じている。
+- artifactの暗号文digestが、独立して保管した受領記録と一致する。
+- 復元先の基盤とDB roleは、既存の基盤収束で構成済みである。
+- 復元先のlogical DBにapplication schemaがない。
+
+**既存データの退避。** 同じVMで、更新や移行の確定後に復元点へ戻す場合は、現在のlogical DBを復元操作IDを含む名前へ変更し、接続を禁止して保持する。空のlogical DBを新しく作り、そこへ復元する。既存DBの削除と上書きは、この手順に含めない。退避には、復元点以後の書込みが製品から見えなくなることを明示した承認を使う。退避DBの削除は別の操作として承認する。
+
+**復元と確定。**
+
+1. 暗号文を復号し、1つのトランザクションで空のDBへ復元する。失敗した場合はDBを空のまま残し、公開ゲートを閉じたまま停止する。
+2. バックアップを取得したreleaseの認定imageで、schema所有者と権限を収束する。版が異なる候補imageは使わない。
+3. 論理fingerprintがartifactの`manifest`と一致することを確認する。一致しない場合は停止し、復元したDBを公開しない。
+4. 復元操作ID、backup ID、artifactと受領記録のdigest、対象のcluster IDとDB OID、fingerprintを非秘密の証拠として記録する。
+
+公開は、この手順では行わない。証拠を次節の照合に渡し、R3の承認後に既存の配備経路で起動する。復元点より新しい版へ更新する場合は、公開後の通常更新で移行ステップを適用する。
+
+中断した場合は、同じ復元操作IDでDBの状態を観測し直す。復元先が空なら復元を再実行する。データがあるがfingerprintを照合できない場合は停止し、担当者が確認する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: ec7b8b19325b7a7e2465fe608f7e42b0
 UID: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合
 TITLE: 復元点と公開承認の照合
