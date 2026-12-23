@@ -14,7 +14,7 @@ MID: 70b151900e858e52e84145696d3c98aa
 STATEMENT: >>>
 **種別: 物理契約検証の規範。** データの意味・正本・整合性は [LINK: DOC-ARCHITECTURE-DATA-MODEL, PostgreSQLデータモデル]、PostgreSQL固有の保存・復旧契約は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、schemaを更新してよい条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] / [LINK: DOC-DEPLOYMENT-BACKUP, バックアップと復旧] / [LINK: DOC-VERIFICATION-CI-CD, CI/CD] が所有する。SQL-first + pgTAP + `pg_catalog` + tblsを**仕様と実DBを照合する方式**として採用する。PostgreSQL正本がGit/ORMへ移るわけではない。
 
-実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runner、期待catalogのexact-source identityを記録し、schema fingerprintと実DB catalogを照合する。
+実装は `packages/persistence-postgres/tests/db-contract/` と `scripts/postgres-contract/` に置く。各実行は検証対象文書、API auth schema、宣言的DDL正本、pgschema固定版、lockfile、runnerのexact-source identityとschema fingerprintを記録し、実DBから一度だけ観測したcatalogをCI証跡へ保存する。期待catalogはGitで追跡せず、正本は宣言的DDL、Better Auth公式migration、role/ACL定義とする。
 <<<
 
 [[SECTION]]
@@ -25,7 +25,7 @@ TITLE: 二択の理由
 [TEXT]
 MID: 34939204fadc42f6ce09cab82b9a8a00
 STATEMENT: >>>
-- **採用:** 固定版pgschemaによる宣言的DDL正本（schema/*.sql）とpgTAP / pg_catalog検査。revision不変trigger、複合FK、CHECK、index、release binding/fingerprint、認証の別schemaを同じ正本から再現し、catalog・pgTAP・pgschema plan差分ゼロで独立に検証する。
+- **採用:** 固定版pgschemaによる宣言的DDL正本（schema/*.sql）とpgTAP / pg_catalog検査。revision不変trigger、複合FK、CHECK、index、release binding/fingerprint、認証の別schemaを同じ正本から再現し、pgTAP・pgschema plan差分ゼロ・認証fingerprintで独立に検証する。
 - **不採用:** Drizzle Schema/Drizzle Kitを物理schemaの正本にする方式。TypeScriptで型安全な構築は有用だが、PostgreSQL固有DDLとBetter Auth schemaの完全再現で別の手書きSQLが残るなら正本が二重化する。
 - **クエリ層:** `pg`を採用し、Kyselyは採用しない。Query Builderは運用上のSQL契約とschema release identityを直接検証しない。
 - **可視化:** tblsで隔離した実DBからデータ辞書/ERDを生成。手書きDBMLは導入しない。
@@ -50,7 +50,7 @@ STATEMENT: >>>
 | 正式なアプリDDL | packages/persistence-postgres/schema/ 配下の宣言的SQL（backup/ を含む） | 隔離DBへpgschemaで適用しschema catalogを取得し、再planの差分ゼロを確認 |
 | release識別 | schema-source.ts、schema.ts、public schemaのcomment | DDL正本ファイルSHA-256から成るfingerprintとbindingの完全一致。物理一致はpgschema plan差分ゼロで別に証明 |
 | 認証DDL | Better Auth公式migration + Codexiaのrevocation追加、独立したcodexia_auth schema | 専用role/schema、catalog fingerprint、公式バージョン間の変更の明示承認 |
-| 作成済みDBの観測 | PostgreSQL pg_catalog | table/column/PK/FK/CHECK/index/trigger/function/grantsを実DBから読取 |
+| 作成済みDBの観測 | PostgreSQL pg_catalog | table/column/PK/FK/CHECK/index/trigger/function/grantsを実DBから読取し、CI証跡に保存 |
 | DB受入test | pgTAP + SQL/Nodeの統合テスト | スキーマ構造、拒否、実transaction、異常系、復旧 |
 | ERD/辞書 | tblsで生成 | 宣言的スキーマを適用した**使い捨てDB**の観測の派生物。手編集しない |
 
@@ -89,7 +89,8 @@ MID: 42d7a97d4c216ccbb4de68de52cf9c29
 STATEMENT: >>>
 毎回新規の合成PostgreSQL 18 DBを作成し、宣言的DDL正本を空DBへ適用し、続けて再planの差分ゼロと、基準版・直近の公開版から移行ステップを適用した結果の一致を検証する。
 
-- `pg_catalog` からrelation/column type/default/nullability、PK/UK/FK/CHECK、index definition、trigger/function、schema/role/grantを抽出して、設計上の期待値と照合する。
+- `pg_catalog` からrelation/column type/default/nullability、PK/UK/FK/CHECK、index definition、trigger/function、schema/role/grantを一度抽出し、source identityと結び付けてCI証跡へ保存する。同じDBの観測を期待値にした自己照合はしない。版間の物理差分が必要な場合は、対象SHAの証跡同士を比較し、証跡がなければ正本から再生成する。
+- 物理定義は宣言的DDLとの再plan差分ゼロと認証catalog fingerprintで認定する。所有者、PUBLIC・列・付与権の有無、default privileges、拡張、RLS、無効なtrigger・index・制約はpgTAPとrole SQLの不変条件で検査する。
 - **pgTAP** は実際に適用したDBのオブジェクト構造を試験する。pgTAP extensionを**使い捨て検証DBにだけ**導入可能な環境で起動し、宣言的DDL正本へ `CREATE EXTENSION pgtap` を混入させない。
 - pgTAPで直接表現できないtransaction/permission/recoveryは既存NodeテストやSQLのnegativeケースを維持する。「pgTAPが成功したから全APIに異常がない」としない。
 - アプリだけでなくauth schemaも、Better Authの承認済みバージョンと対応する公式migrationで再現して照合する。

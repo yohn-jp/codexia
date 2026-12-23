@@ -31,7 +31,7 @@ test('reverse discovery records authority and provenance for HTTP, MCP, DB, UI a
   const publicMcpTools = surfaces.filter(item => item.kind === 'mcpTool');
   assert.equal(publicMcpTools.length, 45, 'all public MCP tools remain discoverable across SDK v1/v2 registration shapes');
   assert.equal(new Set(publicMcpTools.map(item => item.id)).size, 45, 'every public MCP tool has one unique reverse mapping');
-  assert.ok(surfaces.some(item => item.kind === 'databaseCatalogObject' && item.id === 'public.project'));
+  assert.ok(surfaces.some(item => item.kind === 'databaseObject' && item.id === 'project'));
   assert.ok(surfaces.some(item => item.kind === 'uiControl' && item.id === 'WRT-01.A'));
   assert.ok(surfaces.some(item => item.kind === 'backupInterface' && item.id === 'deploy/backup/backup.sh'));
   assert.ok(surfaces.some(item => item.kind === 'ciWorkflow' && item.id === '.github/workflows/repository-audit.yml'));

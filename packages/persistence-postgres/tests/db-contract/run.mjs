@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { authSchemaFingerprint, CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from '../../../../packages/api/dist/auth-schema.js';
 import { migrateBetterAuth, readBetterAuthMigrationConfig } from '../../../../packages/api/dist/migrate-auth.js';
-import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
+import { buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
 import { parsePostgresImage } from '../../../../scripts/shared/postgres-image.mjs';
 import {
   assertPostgresSchemaConverged,
@@ -28,8 +28,6 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(24).toString('hex');
 const pgImage = parsePostgresImage(await readFile(path.join(root, 'deploy/quadlet/codexia-db.container'), 'utf8'));
 const contractImage = `codexia-pgtap-contract:${digest(JSON.stringify([pgImage, toolchain])).slice(0, 16)}`;
-const updateContract = process.argv.slice(2).includes('--update-catalog-contract');
-if (process.argv.slice(2).some(arg => arg !== '--update-catalog-contract')) throw new Error('Unknown database contract runner option');
 
 function invoke(command, args, { input, env = process.env, maxBuffer = 32 * 1024 * 1024 } = {}) {
   const result = spawnSync(command, args, { cwd: root, input, env, encoding: null, maxBuffer });
@@ -90,7 +88,6 @@ async function sourceIdentity() {
     'packages/persistence-postgres/src/schema-source.ts',
     'packages/persistence-postgres/tests/db-contract/Dockerfile',
     'packages/persistence-postgres/tests/db-contract/application-contract.sql',
-    'packages/persistence-postgres/tests/db-contract/catalog-contract.json',
     'packages/persistence-postgres/tests/db-contract/restore-proof-auth.sql',
     'packages/persistence-postgres/tests/db-contract/restore-proof-identity.sql',
     'packages/persistence-postgres/tests/db-contract/restore-proof.sh',
@@ -320,17 +317,15 @@ async function verifyRestoreIdentity(pool, identity) {
   });
 }
 
-async function assertDriftDetected({ adminPool, port, postgresPassword, applicationPassword, expected }) {
+async function assertDriftDetected({ adminPool, containerName, port, postgresPassword, applicationPassword }) {
   const sourceUrl = db => url({ port, database: db, user: 'postgres', password: postgresPassword });
-  const verifyAlteredCatalog = async () => {
-    const name = `codexia_catalog_drift_${randomBytes(3).toString('hex')}`;
+  const verifyAlteredSchema = async () => {
+    const name = `codexia_schema_drift_${randomBytes(3).toString('hex')}`;
     await adminPool.query(`CREATE DATABASE ${name} WITH TEMPLATE codexia OWNER codexia_owner`);
     const pool = new Pool({ connectionString: sourceUrl(name) });
     try {
-      await pool.query('ALTER TABLE public.project ADD COLUMN unreviewed_contract_drift text');
-      const changed = await catalog(pool);
-      assert.throws(() => assertCatalogMatches(expected, changed), /pg_catalog differs/u);
-      // The release binding still matches, so only the physical pgschema diff detects this drift.
+      await pool.query('DROP INDEX public.document_parent_order_idx');
+      // The release binding still matches, so only the diff against the declarative DDL detects this drift.
       await assert.rejects(assertPostgresSchemaConverged(sourceUrl(name)), /Physical schema drift detected in public/u);
     } finally {
       await pool.end();
@@ -375,27 +370,43 @@ async function assertDriftDetected({ adminPool, port, postgresPassword, applicat
       await adminPool.query(`DROP DATABASE ${name}`);
     }
   };
-  await verifyAlteredCatalog();
+  const verifyGrant = async () => {
+    await assert.rejects(
+      createPgtapDatabase({
+        adminPool,
+        containerName,
+        port,
+        password: postgresPassword,
+        database: 'codexia_grant_drift',
+        alteration: 'GRANT SELECT ON public.project TO codexia_auth_runtime',
+      }),
+      /pgTAP reported/u,
+    );
+    await adminPool.query('DROP DATABASE codexia_grant_drift');
+  };
+  await verifyAlteredSchema();
   await verifyBinding();
   await verifyAuth();
-  return { catalogDriftRejected: true, schemaBindingDriftRejected: true, authSchemaDriftRejected: true };
+  await verifyGrant();
+  return { physicalSchemaDriftRejected: true, schemaBindingDriftRejected: true, authSchemaDriftRejected: true, grantDriftRejected: true };
 }
 
-async function createPgtapDatabase({ adminPool, containerName, port, password }) {
-  await adminPool.query('CREATE DATABASE codexia_contract WITH TEMPLATE codexia OWNER codexia_owner');
-  const pool = new Pool({ connectionString: url({ port, database: 'codexia_contract', user: 'postgres', password }) });
+async function createPgtapDatabase({ adminPool, containerName, port, password, database = 'codexia_contract', alteration }) {
+  await adminPool.query(`CREATE DATABASE ${database} WITH TEMPLATE codexia OWNER codexia_owner`);
+  const pool = new Pool({ connectionString: url({ port, database, user: 'postgres', password }) });
   try {
     await waitForDatabase(pool, 'pgTAP contract database');
     await pool.query('CREATE SCHEMA pgtap; CREATE EXTENSION pgtap WITH SCHEMA pgtap');
     const version = await pool.query("SELECT extversion FROM pg_extension WHERE extname='pgtap'");
     assert.equal(version.rows[0]?.extversion, toolchain.pgtap.version);
+    if (alteration) await pool.query(alteration);
   } finally {
     await pool.end();
   }
   const sql = await readFile(path.join(contractDirectory, 'application-contract.sql'));
   const result = invoke(
     'podman',
-    ['exec', '-i', containerName, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'codexia_contract'],
+    ['exec', '-i', containerName, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database],
     { input: sql },
   );
   return parseTapOutput(result.toString('utf8'));
@@ -758,45 +769,15 @@ async function main() {
       'SHOW server_version',
     ]);
     if (!postgresVersion.startsWith(`${toolchain.postgresMajor}.`)) throw new Error(`Expected PostgreSQL ${toolchain.postgresMajor}`);
-    stage = 'pg_catalog contract comparison';
+    stage = 'pg_catalog observation';
     catalogPool = new Pool({ connectionString: url({ port, database: 'codexia', user: 'postgres', password: postgresPassword }) });
     const installedCatalog = await catalog(catalogPool);
     await catalogPool.end();
     catalogPool = undefined;
-    const catalogPath = path.join(contractDirectory, 'catalog-contract.json');
-    if (updateContract) {
-      await writeFile(catalogPath, `${JSON.stringify(installedCatalog, null, 2)}\n`);
-      console.log(`Reviewed pg_catalog fixture generated at ${path.relative(root, catalogPath)}`);
-      return;
-    }
-    const reviewedCatalog = JSON.parse(await readFile(catalogPath, 'utf8'));
-    try {
-      assertCatalogMatches(reviewedCatalog, installedCatalog);
-    } catch (error) {
-      // The gate stays exact; only the failure report names which reviewed rows differ so the
-      // physical contract can be regenerated and reviewed on the pinned PostgreSQL major.
-      for (const [section, rows] of Object.entries(installedCatalog)) {
-        const reviewed = reviewedCatalog[section] ?? [];
-        const differing = rows.map((row, index) => [reviewed[index], row]).filter(([a, b]) => JSON.stringify(a) !== JSON.stringify(b));
-        if (differing.length > 0 || reviewed.length !== rows.length) {
-          console.error(
-            `catalog drift ${section}: reviewed=${reviewed.length} installed=${rows.length} differing=${differing.length} ` +
-              `${JSON.stringify(
-                differing.reduce((tally, [a, b]) => {
-                  const number = value => Number(/(\d+)$/u.exec(String(value?.name ?? ''))?.[1] ?? Number.NaN);
-                  const key = `${b?.schema}:${number(b) - number(a)}`;
-                  tally[key] = (tally[key] ?? 0) + 1;
-                  return tally;
-                }, {}),
-              )} ` +
-              JSON.stringify(differing.slice(0, 2).map(([a, b]) => ({ reviewed: a?.name ?? a, installed: b?.name ?? b }))),
-          );
-        }
-      }
-      throw error;
-    }
+    // Observed once per certified source and kept only as evidence; never compared with a committed copy.
+    await writeFile(path.join(evidenceDirectory, 'catalog.json'), `${JSON.stringify(installedCatalog, null, 2)}\n`, { flag: 'wx' });
     stage = 'migration and schema drift rejection';
-    const drift = await assertDriftDetected({ adminPool, port, postgresPassword, applicationPassword, expected: reviewedCatalog });
+    const drift = await assertDriftDetected({ adminPool, containerName, port, postgresPassword, applicationPassword });
     stage = 'pgTAP physical acceptance';
     const pgTap = await createPgtapDatabase({ adminPool, containerName, port, password: postgresPassword });
 
@@ -875,6 +856,7 @@ async function main() {
         canonicalScript: 'deploy/backup/backup.sh',
       },
       artifacts: {
+        catalog: 'catalog.json',
         tbls: 'tbls/',
         tblsFileCount: generatedTblsFiles.length,
         tblsFingerprint: tblsArtifactFingerprint,

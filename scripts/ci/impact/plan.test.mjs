@@ -303,7 +303,6 @@ test('changes to trace inputs select the existing trace task without dropping do
     ['packages/http-contract/scripts/generate-fastify.mjs', 'unit-http-contract'],
     ['modules/mcp/src/tools/project.ts', 'unit-mcp'],
     ['packages/persistence-postgres/schema/public.sql', 'db-contract'],
-    ['packages/persistence-postgres/tests/db-contract/catalog-contract.json', 'db-contract'],
     ['docs/design/SCREEN-CONTROL-CATALOG.sdoc', null],
     ['docs/design/INTERACTION-CONTRACT.sdoc', null],
     ['app/src/entries/desktop.tsx', 'unit-app'],
