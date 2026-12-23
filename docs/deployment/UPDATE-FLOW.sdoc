@@ -37,7 +37,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/update-1.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=update-1)
 
-**公開前の所望状態と稼働状態を区別する。** CI 成功だけで release 発行や VM 反映を主張しない。認定済み main、Core/Full image digest、配備済み UI epoch、稼働 API の実 identity を段階ごとに照合する。PR の検証には本番 Environment の認証情報を与えない。
+**公開前の所望状態と稼働状態を区別する。** CI 成功だけで release 発行や VM 反映を主張しない。認定済み main、Full image digest、配備済み UI epoch、稼働 API の実 identity を段階ごとに照合する。PR の検証には本番 Environment の認証情報を与えない。
 <<<
 
 [[/SECTION]]

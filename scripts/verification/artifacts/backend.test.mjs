@@ -33,44 +33,35 @@ function artifact(profile, attempt, id, created) {
 }
 function fixture() {
   return {
-    jobs: [job('core', 3, window1), job('full', 3, window3)],
-    artifacts: [
-      artifact('core', 1, 10, '2026-11-15T00:03:00Z'),
-      artifact('full', 1, 11, '2026-11-15T00:03:00Z'),
-      artifact('full', 3, 12, '2026-11-15T01:03:00Z'),
-    ],
+    jobs: [job('full', 3, window3)],
+    artifacts: [artifact('full', 1, 11, '2026-11-15T00:03:00Z'), artifact('full', 3, 12, '2026-11-15T01:03:00Z')],
   };
 }
 
-test('partial rerun selects the prior Core and newly verified Full attempt by actual producer window', () => {
-  const { jobs, artifacts } = fixture();
+test('partial rerun selects the prior Full attempt by actual producer window', () => {
+  const { artifacts } = fixture();
+  const jobs = [job('full', 3, window1)];
   const result = selectBackendArtifacts(run, artifacts, jobs, expected);
   assert.deepEqual(
     result.map(item => [item.profile, item.artifact.id, item.producerAttempt]),
-    [
-      ['core', 10, 1],
-      ['full', 12, 3],
-    ],
+    [['full', 11, 1]],
   );
-  assert.doesNotThrow(() => assertBackendProducerAttempt(result[0], [job('core', 1, window1)], expected));
-  assert.doesNotThrow(() => assertBackendProducerAttempt(result[1], [job('full', 3, window3)], expected));
-  assert.throws(() => assertBackendProducerAttempt(result[0], [job('core', 3, window1)], expected), /attempt mismatch/);
-  assert.throws(() => assertBackendProducerAttempt(result[0], [job('core', 1, window3)], expected), /Missing fresh/);
+  assert.doesNotThrow(() => assertBackendProducerAttempt(result[0], [job('full', 1, window1)], expected));
+  assert.throws(() => assertBackendProducerAttempt(result[0], [job('full', 3, window1)], expected), /attempt mismatch/);
+  assert.throws(() => assertBackendProducerAttempt(result[0], [job('full', 1, window3)], expected), /Missing fresh/);
 });
 
 test('full rerun can upload new immutable names without accepting a stale previous attempt', () => {
-  const { artifacts } = fixture();
-  artifacts.push(artifact('core', 3, 13, '2026-11-15T01:02:00Z'));
-  const jobs = [job('core', 3, window3), job('full', 3, window3)];
+  const { jobs, artifacts } = fixture();
   assert.deepEqual(
     selectBackendArtifacts(run, artifacts, jobs, expected).map(item => item.artifact.id),
-    [13, 12],
+    [12],
   );
   assert.throws(
     () =>
       selectBackendArtifacts(
         run,
-        artifacts.filter(item => item.id !== 13),
+        artifacts.filter(item => item.id !== 12),
         jobs,
         expected,
       ),
@@ -90,14 +81,11 @@ test('backend evidence fails closed on duplicate, digest, size, wrong attempt or
       ),
     );
   }
-  assert.throws(() => selectBackendArtifacts(run, [...artifacts, { ...artifacts[2], id: 99 }], jobs, expected), /one fresh/);
+  assert.throws(() => selectBackendArtifacts(run, [...artifacts, { ...artifacts[1], id: 99 }], jobs, expected), /one fresh/);
   assert.throws(() => selectBackendArtifacts({ ...run, event: 'pull_request' }, artifacts, jobs, expected), /event mismatch/);
   assert.throws(() => selectBackendArtifacts({ ...run, run_attempt: 2 }, artifacts, jobs, expected), /attempt mismatch/);
-  assert.throws(
-    () => selectBackendArtifacts(run, artifacts, [jobs[0], { ...jobs[1], conclusion: 'failure' }], expected),
-    /did not succeed/,
-  );
-  assert.throws(() => selectBackendArtifacts(run, artifacts, [...jobs, jobs[1]], expected), /exactly one latest/);
+  assert.throws(() => selectBackendArtifacts(run, artifacts, [{ ...jobs[0], conclusion: 'failure' }], expected), /did not succeed/);
+  assert.throws(() => selectBackendArtifacts(run, artifacts, [...jobs, jobs[0]], expected), /exactly one latest/);
   assert.throws(
     () =>
       selectBackendArtifacts(
@@ -120,20 +108,20 @@ test('backend source artifact is distinct from the Verify completion workflow en
   const selected = selectBackendArtifacts(completion, workflowArtifacts, workflowJobs, proof);
   assert.deepEqual(
     selected.map(item => item.profile),
-    ['core', 'full'],
+    ['full'],
   );
-  assert.doesNotThrow(() => assertBackendProducerAttempt(selected[1], [workflowJobs[1]], proof));
+  assert.doesNotThrow(() => assertBackendProducerAttempt(selected[0], [workflowJobs[0]], proof));
   assert.throws(() => selectBackendArtifacts(completion, workflowArtifacts, workflowJobs, { ...proof, workflowSha: sha }));
   assert.throws(() => selectBackendArtifacts(completion, workflowArtifacts, workflowJobs, { ...proof, sourceSha: workflowSha }));
 });
 
-test('backend PR artifacts bind both tested profiles to the merged PR source and latest attempt', () => {
+test('backend PR artifacts bind the tested image to the merged PR source and latest attempt', () => {
   const prRun = { ...run, event: 'pull_request', head_branch: 'feature/backend', run_attempt: 3 };
   const prExpected = { ...expected, event: 'pull_request', headBranch: 'feature/backend' };
   const { jobs, artifacts } = fixture();
   assert.deepEqual(
     selectBackendArtifacts(prRun, artifacts, jobs, prExpected).map(item => item.profile),
-    ['core', 'full'],
+    ['full'],
   );
   assert.throws(() => selectBackendArtifacts(prRun, artifacts, jobs, expected), /event mismatch/);
   assert.throws(() => selectBackendArtifacts({ ...prRun, head_branch: 'other' }, artifacts, jobs, prExpected), /branch mismatch/);
@@ -147,10 +135,7 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
       workflowRunId: 123,
       workflowRunNumber: 450,
       sourceTree: 'c'.repeat(40),
-      artifacts: [
-        { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-        { profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
-      ],
+      artifacts: [{ profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) }],
     },
     context,
   );
@@ -162,16 +147,12 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
       workflowRunNumber: 450,
       sourceTree: 'c'.repeat(40),
       event: 'workflow_run',
-      artifacts: [
-        { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-        { profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
-      ],
+      artifacts: [{ profile: 'full', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) }],
     },
     context,
   );
   assert.equal(completionReceipt.event, 'workflow_run');
   assert.equal(receipt.version, readComponentVersion('backend', '450'));
-  assert.equal(receipt.artifacts.core.producerAttempt, 1);
   assert.equal(receipt.artifacts.full.producerAttempt, 3);
   assert.throws(
     () =>
@@ -181,13 +162,10 @@ test('main build receipt binds the exact source tree, artifacts and partial reru
           workflowRunId: 123,
           workflowRunNumber: 450,
           sourceTree: 'c'.repeat(40),
-          artifacts: [
-            { profile: 'core', id: 10, digest, producerAttempt: 1, archiveSha256: 'd'.repeat(64) },
-            { profile: 'core', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) },
-          ],
+          artifacts: [{ profile: 'core', id: 12, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 3, archiveSha256: 'f'.repeat(64) }],
         },
         context,
       ),
-    /Duplicate/,
+    /Invalid backend artifact profile/,
   );
 });

@@ -98,32 +98,25 @@ export async function verifyBackendPromotionHandoff({ env = process.env } = {}) 
     assert.equal(expected.digest, item.artifact.digest, 'Backend producer artifact digest changed');
     assert.equal(expected.producerAttempt, item.producerAttempt, 'Backend producer attempt changed');
   }
-  assert.equal(Object.keys(receipt.artifacts).sort().join(','), 'core,full');
+  assert.equal(Object.keys(receipt.artifacts).join(','), 'full');
   const compatibility = readBackendCompatibility();
   const expectedFingerprint = await expectedBackendMigrationFingerprint();
   const scratch = await mkdtemp(path.join(env.RUNNER_TEMP || tmpdir(), 'codexia-backend-promotion-check-'));
   try {
-    let firstIdentity;
-    for (const profile of ['core', 'full']) {
-      const item = receipt.artifacts[profile];
-      const archive = path.join(DIRECTORY, `${profile}-codexia-backend-image.tar.gz`);
-      const bytes = await readFile(archive);
-      assert.equal(createHash('sha256').update(bytes).digest('hex'), item.archiveSha256, 'Backend handoff archive digest mismatch');
-      const identity = await inspectBackendImageWithoutExecution(
-        archive,
-        profile,
-        proof.headSha,
-        receipt.version,
-        expectedFingerprint,
-        compatibility,
-        scratch,
-      );
-      assert.deepEqual(identity, item.identity, 'Backend image identity differs from the verified receipt');
-      if (firstIdentity) {
-        for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat'])
-          assert.equal(identity[key], firstIdentity[key], `Core and Full image identities differ: ${key}`);
-      } else firstIdentity = identity;
-    }
+    const item = receipt.artifacts.full;
+    const archive = path.join(DIRECTORY, 'full-codexia-backend-image.tar.gz');
+    const bytes = await readFile(archive);
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), item.archiveSha256, 'Backend handoff archive digest mismatch');
+    const identity = await inspectBackendImageWithoutExecution(
+      archive,
+      'full',
+      proof.headSha,
+      receipt.version,
+      expectedFingerprint,
+      compatibility,
+      scratch,
+    );
+    assert.deepEqual(identity, item.identity, 'Backend image identity differs from the verified receipt');
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

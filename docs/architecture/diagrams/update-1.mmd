@@ -2,7 +2,7 @@ flowchart TD
     MAIN["main の確定ソース"] --> VERIFY["Verify Codexia<br/>exact-source必須チェックとcertification"]
     VERIFY --> PASS{"すべての必須検証と証明が成功したか"}
     PASS -->|いいえ / 不明| BLOCK["停止: publish不可"]
-    PASS -->|はい| BUILD["Backend release<br/>Core/Full OCIを不変digestで発行"]
+    PASS -->|はい| BUILD["Backend release<br/>Full OCIを不変digestで発行"]
     BUILD --> HANDOFF["読み取り専用の引継ぎ<br/>main・producer・イメージ・証明書の照合"]
     HANDOFF --> TRUST{"digestとcertificateが一致するか"}
     TRUST -->|いいえ| BLOCK
