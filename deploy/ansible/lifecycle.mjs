@@ -1099,7 +1099,8 @@ async function heldJournal(cfg) {
   requireState(
     (atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
       (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
-      (atPrior?.state === 'unconverged' && atTarget?.state === 'unconverged'),
+      // Only the target image is asked about an unbound database: the installed release may not know the migrating mark.
+      atTarget?.state === 'unconverged',
     'Database release identity does not match the held schema change',
   );
   await checked(backupControl, ['deploy-finished', v.backupRunId], { inheritLock: true });
