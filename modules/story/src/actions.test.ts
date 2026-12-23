@@ -3337,3 +3337,17 @@ test('entity updates through an action and a NarrativeChangeSet share the same d
   const written = requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content ?? '';
   assert.equal(YAML.parse(written).name, 'Uma Kato');
 });
+
+test('state proposals carry the scene narrative position when order keys are text', async () => {
+  const files = fixtureFiles();
+  for (const [index, id] of ['sc-1', 'sc-2'].entries()) {
+    const path = `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
+    files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: String(index + 1).padStart(10, '0') }));
+  }
+  const created = await invoke<{ event: { order: number } }>(
+    'story.state-proposals.create',
+    { sceneId: 'sc-2', event: { kind: 'location', subject: 'char-uma', object: 'loc-cafe', payload: {} } },
+    makeActionContext(makeReader(files), { proposals: [] }),
+  );
+  assert.equal(created.data.event.order, 2);
+});

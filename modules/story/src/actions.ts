@@ -219,7 +219,8 @@ function defineStoryAction(
   );
 }
 
-function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash: string): StateProposal {
+/** `order` is the scene's narrative position, the same one rule events carry; a scene outside the hierarchy has none. */
+function createStateEvent(input: ObjectValue, story: LoadedStorySnapshot, scene: StoryEntity, manuscriptHash: string): StateProposal {
   const raw = parseRecord(input.event, 'event', 'invalid_input');
   const subject = stringValue(raw.subject, 'event.subject');
   const object = raw.object === null ? null : stringValue(raw.object, 'event.object');
@@ -228,7 +229,7 @@ function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash
   const now = new Date().toISOString();
   const event = {
     sceneId: scene.id,
-    order: typeof scene.raw.order === 'number' ? scene.raw.order : 0,
+    order: buildSceneLocationInfos(story).data.find(info => info.sceneId === scene.id)?.order ?? 0,
     kind,
     subject,
     object,
@@ -477,7 +478,7 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
       usedIds.add(id);
     }
     const events = parsed.map((event, eventIndex) => {
-      const candidate = createStateEvent({ event }, scene, 'hypothetical').event;
+      const candidate = createStateEvent({ event }, story, scene, 'hypothetical').event;
       validateStateEventReferences(candidate, story.entities);
       if (candidate.replacesEventId !== undefined) {
         const replaced = canonicalEvents.filter(item => item.eventId === candidate.replacesEventId);
@@ -627,7 +628,7 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
   const scene = requireStoryEntity(story, saved.sceneId);
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, fnv1aHash(manuscript)));
+  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, story, scene, fnv1aHash(manuscript)));
   for (const proposal of proposals) validateStateEventReferences(proposal.event, story.entities);
   const pending = await readStateProposals(context.reader);
   const occupied = new Set<unknown>(listRuleStateEvents(story).data.map(event => event.eventId));
@@ -707,7 +708,7 @@ const createStateProposalAction: StoryActionHandler = async (input, context) => 
   const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
   if (scene?.type !== 'scene') throw moduleActionInputError(`Scene not found: ${String(input.sceneId)}`);
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const proposal = createStateEvent(input, scene, fnv1aHash(manuscript));
+  const proposal = createStateEvent(input, story, scene, fnv1aHash(manuscript));
   validateStateEventReferences(proposal.event, story.entities);
   const { rows, revision } = await readStateProposals(context.reader);
   if (rows.some(row => row.id === proposal.id))
@@ -733,7 +734,7 @@ const updateStateProposalAction: StoryActionHandler = async (input, context) => 
   const scene = story.entities.get(String(prior.event.sceneId));
   if (scene?.type !== 'scene') throw moduleActionInputError('State proposal scene not found');
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const updated = createStateEvent({ id: prior.id, event: input.event }, scene, fnv1aHash(manuscript));
+  const updated = createStateEvent({ id: prior.id, event: input.event }, story, scene, fnv1aHash(manuscript));
   validateStateEventReferences(updated.event, story.entities);
   updated.createdAt = prior.createdAt;
   updated.history = [...prior.history, { action: 'edited', at: updated.updatedAt, event: updated.event }];
