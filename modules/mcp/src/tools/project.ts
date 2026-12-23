@@ -33,12 +33,21 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
   server.registerTool(
     'discover_actions',
     {
-      description: 'List action IDs callable through invoke_action, grouped by effect. Prefer a named tool when one exists',
+      description:
+        'List action IDs callable through invoke_action, grouped by effect. Pass action_id for one action input schema. Prefer a named tool when one exists',
       inputSchema: z.strictObject({
         module: z.string().max(64).optional().describe('Only actions of this module, for example story or core'),
+        action_id: z.string().min(1).max(256).optional().describe('Return this action with its input JSON Schema'),
       }),
     },
-    guarded(async ({ module }) => {
+    guarded(async ({ module, action_id }) => {
+      if (action_id) {
+        const action = (await client.listActions()).find(candidate => candidate.id === action_id);
+        if (!action || !(EFFECTS as readonly string[]).includes(action.effect))
+          return errorResult('ACTION_UNAVAILABLE', `${action_id} is not enabled, or this connection lacks the scope for its effect`);
+        const inputSchema = await client.describeActionInput?.(action_id);
+        return outputResult({ action_id, effect: action.effect, input_schema: inputSchema ?? null });
+      }
       const actions = (await client.listActions()).filter(action => !module || action.module === module);
       return outputResult(
         Object.fromEntries(EFFECTS.map(effect => [effect, actions.filter(action => action.effect === effect).map(action => action.id)])),
@@ -52,7 +61,10 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
       description: 'Invoke one read, compute, or proposal action listed by discover_actions',
       inputSchema: z.strictObject({
         action_id: z.string().min(1).max(256).describe('Action ID from discover_actions'),
-        input: z.record(z.string(), z.unknown()).default({}).describe('Action input; validation errors name the missing fields'),
+        input: z
+          .record(z.string(), z.unknown())
+          .default({})
+          .describe('Action input; discover_actions with action_id returns its schema when declared'),
       }),
     },
     guarded(async ({ action_id, input }) => {

@@ -39,6 +39,9 @@ function setup(actions: ActionDescriptor[], respond: (id: string, input: unknown
       catalogReads += 1;
       return actions;
     },
+    async describeActionInput(id) {
+      return id === 'story.tags.list' ? undefined : { type: 'object', title: id };
+    },
     async invoke(id, input, signal) {
       calls.push({ id, input });
       signals.push(signal);
@@ -389,4 +392,18 @@ test('diagnostics omit chart series and timings unless detail is requested', asy
     ).structuredContent.data;
   assert.deepEqual(await run(false), { analysis: { charCount: 3, sentimentArc: { mean: 0.5 } } });
   assert.deepEqual(await run(true), data);
+});
+
+test('discover_actions returns one action input schema only when asked for that action', async () => {
+  const { tools } = setup(
+    [descriptor('story.entities.backlinks', 'story', 'read'), descriptor('story.tags.list', 'story', 'read')],
+    () => ({ ok: true, snapshot, data: {} }),
+  );
+  const discover = (args: Record<string, unknown>) => registered(tools, 'discover_actions').handler(args, sdkContext());
+  const content = async (args: Record<string, unknown>) => ((await discover(args)) as { structuredContent: unknown }).structuredContent;
+
+  assert.doesNotMatch(JSON.stringify(await content({})), /input_schema/u);
+  assert.match(JSON.stringify(await content({ action_id: 'story.entities.backlinks' })), /"title":"story\.entities\.backlinks"/u);
+  assert.match(JSON.stringify(await content({ action_id: 'story.tags.list' })), /"input_schema":null/u);
+  assert.match(JSON.stringify(await content({ action_id: 'story.missing' })), /ACTION_UNAVAILABLE/u);
 });

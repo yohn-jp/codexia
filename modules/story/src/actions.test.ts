@@ -622,6 +622,17 @@ test('graph query keeps native documents for manuscript graphs and skips them fo
   }
 });
 
+test('declared action input is the single source of runtime validation and its JSON Schema', () => {
+  const schema = actionById('story.entities.update').inputSchema;
+  const published = schema.toJSONSchema?.() as { properties: Record<string, unknown>; required: string[] };
+  assert.deepEqual(published.required, ['id', 'patch']);
+  assert.ok(published.properties.base_revision);
+  assert.throws(() => schema.parse({ id: ' ', patch: {} }), /id: must be a non-empty string/u);
+  assert.throws(() => schema.parse({ id: 'char-a' }), /patch/u);
+  // Aliases that handlers still read must reach them.
+  assert.deepEqual(schema.parse({ id: 'char-a', patch: {}, baseRevision: 'r1' }), { id: 'char-a', patch: {}, baseRevision: 'r1' });
+});
+
 test('entity updates validate source revisions and return a reviewable Core proposal', async () => {
   const files = fixtureFiles();
   const reader = makeReader(files);

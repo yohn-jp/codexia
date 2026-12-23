@@ -100,6 +100,7 @@ export function signalAwareClient(client: McpActionClient): McpActionClient {
   return {
     projectId: client.projectId,
     listActions: () => client.listActions(signal()),
+    describeActionInput: async actionId => client.describeActionInput?.(actionId),
     invoke: (actionId, input) => client.invoke(actionId, input, signal()),
   };
 }

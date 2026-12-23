@@ -279,6 +279,8 @@ export type JobOutcome<T = unknown> =
   | { ok: false; id: string; snapshot: SnapshotId; error: MachineError };
 export interface ValueSchema<T = unknown> {
   parse(value: unknown): T;
+  /** Present when the runtime validation is declared, so a JSON Schema can be derived from the same definition. */
+  toJSONSchema?(): object;
 }
 export type ActionResult<T = unknown> =
   | { ok: true; snapshot: SnapshotId; data: T; proposals?: ChangeProposal[] }
@@ -337,6 +339,8 @@ export interface ModuleActionContext {
   /** Same authenticated project/snapshot; never exposes author mutation ports. */
   invoke(actionId: string, input: unknown, signal?: AbortSignal): Promise<ActionResult>;
   listActions(): Promise<ActionDescriptor[]>;
+  /** JSON Schema of one listed action's input; undefined while its validation is not declared. */
+  describeActionInput?(actionId: string): Promise<object | undefined>;
   /** Explicit read-only composition with another project of this owner. */
   linkedReader(projectId: string): Promise<SnapshotReader>;
   signal: AbortSignal;

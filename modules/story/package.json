@@ -30,6 +30,7 @@
     "@codexia/contracts": "workspace:*",
     "@codexia/module-runtime": "workspace:*",
     "yaml": "catalog:production",
+    "zod": "catalog:production",
     "react": "catalog:production",
     "react-dom": "catalog:production"
   },

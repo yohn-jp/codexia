@@ -4,6 +4,7 @@ import type { ActionDescriptor, ActionResult } from '@codexia/contracts';
 export interface McpActionClient {
   readonly projectId: string;
   listActions(signal?: AbortSignal): Promise<ActionDescriptor[]>;
+  describeActionInput?(actionId: string): Promise<object | undefined>;
   invoke(actionId: string, input: unknown, signal?: AbortSignal): Promise<ActionResult>;
 }
 
@@ -12,5 +13,6 @@ export function actionClientFromContext(context: McpActionClient): McpActionClie
     projectId: context.projectId,
     invoke: (actionId, input, signal) => context.invoke(actionId, input, signal),
     listActions: signal => context.listActions(signal),
+    describeActionInput: async actionId => context.describeActionInput?.(actionId),
   };
 }
