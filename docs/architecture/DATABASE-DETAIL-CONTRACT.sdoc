@@ -79,7 +79,7 @@ STATEMENT: >>>
 - plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成し、その実行が作ったものだけを破棄する。DB名は所有・生成・用途の証拠ではないため、既存の同名prefixのDBや異常終了で残ったDBを自動で削除せず、運用者の判断に委ねる。CREATEDB権限は管理者だけが持つ。
 - 初期化は、未収束かつ作品データを持たない状態だけを同一リリースとして再開できる。空のDB（拡張・event trigger・他schema・未管理objectなし）または同一fingerprintで中断した状態で、各schemaをネイティブplanで適用し、収束後に受領印を書く。別リリース、作品データのある未収束、未知objectを含む状態は無変更で拒否する。同時実行はadvisory lockで直列化され、適用は1回だけ行われる。
 - 未管理objectを含むDBの初期化拒否は、他のschemaを作る前に行い、拒否時に物理状態を変えない。バックアップ用スキーマは、関係を1つも持たない管理者所有namespaceだけを初期化（またはその中断再実行）として扱う。初期化の完了は、最後に書く schema comment の完了印（`codexia-backup:initialized`）と state singleton で表し、DDL適用後・singleton作成前の中断は初期化印（`codexia-backup:initializing`）で稼働状態の喪失と区別して再開できる。初期化印のない稼働状態でtableが欠損している場合（全relationの喪失を含む）は、createで再作成せず無変更で停止し、state singletonも黙って再作成しない。
-- 保守（導入済みDBのschema更新）は、導入済み状態から候補版まで連なる移行ステップを、明示の承認を得て適用する方法だけで行う。解決、承認、適用、失敗時の扱いは [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。pgschema の native plan は移行SQLの起草と検証に使い、導入済みDBへ直接適用しない。
+- 保守（導入済みDBのschema更新）は、導入済み版の後に追記された移行ステップを、明示の承認を得て適用する方法だけで行う。解決、承認、適用、失敗時の扱いは [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。pgschema の native plan は移行SQLの起草と検証に使い、導入済みDBへ直接適用しない。
 - 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。バックアップ用スキーマは同じネイティブなplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
 - 通常起動はschema変更を暗黙適用しない。受領印が対象版と異なる更新は、承認された物理schema変更としてだけ実行できる。
 - Better Authの認証スキーマは公式Better Auth migrationとCodexiaの失効migrationが定義し、pgschemaの管理対象外である。packages/api/src/auth-schema.ts はcatalog fingerprintを照合する。初期化は packages/api/src/migrate-auth.ts の明示 --apply と専用role/schema identityで行う。導入済みDBの変更は、同じ公式migrationが出力するSQLを移行ステップの認証部分として収録して適用する。
@@ -115,9 +115,9 @@ STATEMENT: >>>
 | 新規空 | cluster/DBと初期化intent・R4承認が一致し、未管理object・作品データがない | 認定された同一所望状態のnative初期化。未知状態は無変更停止 |
 | 収束済み | 対応する受領印、全対象schemaのnative再plan差分ゼロ、必要な実効権限・データ契約が一致 | 認定済み互換releaseの通常配備。変更のないDBへDDLを再適用しない |
 | ソース表現のみ変更 | DDL source識別は異なるがnative planに物理stepがなく、再plan差分ゼロとACL等を検証済み | DDL承認・DDL実行なしで受領印を更新できる。互換性は別途照合 |
-| 移行可能な版差 | 導入済み版の受領印・物理完全性・認証catalogを確認し、候補版まで移行ステップが連なる。対象/成果物/承認の同一性を確認 | R8の明示承認付きschema移行。無承認の通常更新には混ぜない |
+| 移行可能な版差 | 導入済み版の受領印・物理完全性・認証catalogを確認し、導入済み版の移行ステップ一覧が候補の一覧の先頭部分である。対象/成果物/承認の同一性を確認 | R8の明示承認付きschema移行。無承認の通常更新には混ぜない |
 | 初期化の中断 | 同cluster/DB・同認定版の初期化intent、データ不存在、未知objectなしを証明 | 同じ初期化の再観測と再収束。別版の新規初期化として採用しない |
-| 移行後の未認定 | 移行transactionは確定し受領印がない。既存Deployment journal、元の認定release・事前backup、閉じた公開gateと停止したwriterが一致 | 旧releaseを起動せず、候補版との物理一致と認証catalogを再検証して認定するか、明示restore |
+| 移行後の未公開 | 移行transactionは確定し、受領印の発行または公開が未完了。既存Deployment journal、元の認定release・事前backup、閉じた公開gateと停止したwriterが一致 | 旧releaseを起動せず、収束認定または候補の起動確認から再開するか、明示restore |
 | 不明・不整合 | 欠落/未知object、物理drift、無効index、権限・identity不一致、未知intent、検証不能、承認失効 | fail-closed。自動追加・削除・採用・旧イメージへの切戻しをしない |
 
 **不変条件:** 未収束DBを公開しない。旧受領印が残っていても物理検査でdriftが判明したDBを正常として扱わない。すでに存在した構造の欠落を「安全なcreate」として修復しない。スキーマ全体を包む単一トランザクションは要求しないが、作者データの保存トランザクションとRevision不変性は維持する。初回導入前を理由にデータの上書き・権限拡大・復元の省略を認めない。
@@ -135,15 +135,17 @@ MID: 5b0d6f1c9a3e4c57b8f2a1d4e6c70922
 STATEMENT: >>>
 **種別: 採用済み規範的設計。** 導入済みDBを保持したまま版を進める手順を定める。宣言的SQLは到達すべき状態を所有し、移行ステップは直前の状態からそこへ移す操作だけを所有する。
 
-**単位。** アプリschemaまたは認証schemaのfingerprintを変える変更は、移行ステップを一つだけ追加する。ステップは移行元の状態（アプリschemaのソースfingerprintと認証catalog fingerprint）、移行先の状態、必要最小限のSQLを持つ。SQLはアプリ部分（DDLと既存データの変換）と認証部分からなる。fingerprintが変わらないreleaseはステップを持たない。
+**単位。** アプリschemaの物理構造、認証catalog、または既存データを変える変更は、移行ステップを一つだけ追加する。ステップは必要最小限のSQLで、アプリ部分（DDLと既存データの変換）と認証部分からなる。書式・コメントだけの変更はソースfingerprintが変わってもステップを持たない。
 
-**保持と累積。** 公開したステップは変更も削除もせず、誤りは後続のステップで直す。基準版以降のステップをすべて候補imageに収録し、導入済み版が何版前でも順に適用する。列は分岐しない。逆方向の移行は持たない。
+**順序と累積。** ステップの順序は、収録する一覧への追記順だけで定める。公開した一覧は以後の版の一覧の先頭部分になり、公開したステップの変更、削除、並べ替え、途中への挿入はしない。誤りは後続のステップで直し、逆方向の移行は持たない。候補imageは基準版以降の一覧全体を収録する。
+
+**適用範囲の特定。** 導入済みの位置は、既存の配備記録が指す導入済みの認定release（source SHAとimage）が収録する一覧で定める。その一覧が候補の一覧の先頭部分であることを確認し、残りを順に適用する。ステップをfingerprintで探索しないため、同じschemaに戻る変更（A→B→A）があっても順序は一意であり、何版前からでも列は途切れない。適用台帳は持たない。
 
 **SQLの制約。** 全ステップを一つのトランザクションで適用するため、トランザクション内で実行できない文を含めない。drop、型変更、データ変換は、PRで既存データへの影響を示し、適用前後の保持条件を検証する場合に認める。pgschema の native plan は起草の入力にできるが、収録するSQLがレビュー対象である。認証部分は、固定版Better Authの公式migrationが出力するSQLとCodexiaの失効制約から作る。
 
-**基準版。** 実原稿を受け入れる最初の版を、所有者の承認により基準版とする。基準版より前に導入したDBは移行の対象にせず、必要なら個別の承認を得て再初期化する。旧DB・旧バックアップの互換を持たないという扱いは、この範囲に適用する。基準版以降の導入済みDBは、移行ステップで前進させる。
+**基準版。** 基準版は所有者が決定し、実原稿を受け入れる最初の版を指定する。基準版以降に導入したDBの実データは、更新で保持しなければならない。基準版より前に導入したDBは移行の対象にせず、必要なら個別の承認を得て再初期化する。旧DB・旧バックアップの互換を持たないという扱いは、この範囲に適用する。
 
-**適用しない範囲。** API epochと永続化形式の変更、バックアップ用スキーマ、PostgreSQL major versionの更新は、移行ステップの対象外とする。
+**適用しない範囲。** API epochと永続化形式の互換性は、移行ステップとは独立した配備の互換性判定であり、移行ステップがあっても非互換は通常更新で停止する。基準版以降にこれらを変える版は、実データを保持する更新条件を別途承認するまで、導入済み環境へ適用できない。バックアップ用スキーマとPostgreSQL major versionの更新も対象外とする。
 <<<
 
 [[/SECTION]]
@@ -156,17 +158,18 @@ TITLE: 版間移行の承認境界・適用・中断復旧
 [TEXT]
 MID: a471b5d2517c4803989a15b783ff6204
 STATEMENT: >>>
-**承認はDeployment Engineが一回だけ所有する。** Preflightは本番対象DBを変更せず、導入済みDBの受領印と認証catalog fingerprintを読み、候補版に収録された移行ステップから候補版までの列を解決する。承認対象は適用するステップの順序付き集合のdigestであり、既存Deployment planの対象host・cluster identity・DB OID・旧/候補OCI・source SHA・互換性へ束縛する。digestだけでターゲット同一性や変更の許可を代替しない。
+**承認はDeployment Engineが一回だけ所有する。** Preflightは本番対象DBを変更せず、導入済みの認定releaseと候補版が収録する移行ステップの一覧から適用範囲を定め、DBが導入済み版に一致することを受領印、物理状態、認証catalogで確認する。承認対象は適用するステップの順序付き集合のdigestであり、既存Deployment planの対象host・cluster identity・DB OID・旧/候補OCI・source SHA・互換性へ束縛する。digestだけでターゲット同一性や変更の許可を代替しない。
 
 | 境界 | 必須の事前条件・実行 | 禁止・失敗時の帰結 |
 | --- | --- | --- |
-| 解決 | 導入済み状態を移行元とするステップから、候補版の状態まで一本に連なる列を選ぶ。列は認定済み候補imageの収録物だけから作る | 列がない、分岐する、導入済み状態が認定できない場合は無変更で停止する。推定した版やステップの省略で補わない |
+| 解決 | 導入済み版の一覧が候補の一覧の先頭部分であることを確認し、残りを適用範囲とする。一覧は認定済みimageの収録物だけから読む | 先頭部分にならない、導入済み版または導入済み状態が認定できない場合は無変更で停止する。推定した版やステップの省略で補わない |
 | 承認 | 同じ対象・同じ候補・同じステップ列digestに対する既存の `database-schema-change` 承認を要求する | 独自の承認形式、部分集合の再利用、別controller、第二journalを作らない |
 | 適用前の最終観測 | 同じhost lock、対象DB identity、候補OCI、ステップ列digest、旧版との物理一致を再検証する。writerを停止し、公開gateを閉じ、既存backup契約で変更前の保全証拠を確定する | 変更前の保全や排他を省略した適用、通常API起動経路からの暗黙適用を拒否する |
 | 適用 | 受領印の削除と、列のアプリ部分・認証部分を、順序どおり一つのトランザクションで適用する。アプリ部分は所有者role、認証部分は認証schemaのroleで実行し、ACLは別責務の正本で収束させる | 失敗時は全体がロールバックし、DBは導入済み版のままになる。一部のステップだけを確定しない |
-| 収束認定・公開 | 全対象schemaをpgschemaで再planして差分ゼロを検査し、認証catalog fingerprint、無効index、owner/ACL、互換性、候補readinessを確認してから受領印と公開を確定する | 受領印だけを見て公開しない。検査失敗時は受領印を発行せず、新candidateを起動・公開しない |
-| 中断と再開 | 既存transaction、保存済み旧Quadlet・認定release、完了済み事前backup、実DB、閉じたgateと停止writerを再照合する。受領印と物理状態から未適用か適用済みかを判定し、適用済みなら検証と認定だけを再開する | 適用済みの列を再実行しない。journal破棄、異なる候補への暗黙移行を禁止する |
-| 失敗後の切戻し | ロールバックした場合など、旧版の受領印と旧版自身のnative plan差分ゼロ、認証catalogの一致を証明できれば旧サービスへ戻す。確定後の失敗は公開を閉じ、修正版の認定候補による前進移行か、独立backupからの明示restoreで収束する | 旧Quadletを書き戻したことをDB復元の証拠にしない。逆方向の移行SQLは持たない |
+| 収束認定 | 移行の確定後、全対象schemaをpgschemaで再planして差分ゼロを検査し、認証catalog fingerprint、無効index、owner/ACL、実データ契約を確認してから受領印を発行する | 検査失敗時は受領印を発行せず、新candidateを起動・公開しない |
+| 起動確認・公開 | 受領印の発行後、公開gateを閉じたまま候補を起動し、互換性とreadinessを確認してから公開する | 受領印だけを見て公開しない。起動またはreadinessの失敗時は公開を閉じたまま保留する |
+| 中断と再開 | 既存transaction、保存済み旧Quadlet・認定release、完了済み事前backup、実DB、閉じたgateと停止writerを再照合し、未適用、確定済みで受領印なし、受領印発行済みで未公開を判別する。確定済みは収束認定から、受領印発行済みは起動確認から再開する | 適用済みの列を再実行しない。journal破棄、異なる候補への暗黙移行を禁止する |
+| 失敗後の切戻し | ロールバックした場合など、旧版の受領印と旧版自身のnative plan差分ゼロ、認証catalogの一致を証明できれば旧サービスへ戻す。移行の確定後の失敗（受領印の発行前後を問わない）は旧版を起動せず公開を閉じ、同じ候補の再開、修正版の認定候補による前進移行、または独立backupからの明示restoreで収束する | 旧Quadletを書き戻したことをDB復元の証拠にしない。逆方向の移行SQLは持たない |
 
 **排他と権限:** Deploymentのhost lockはAPI停止・保全・公開の一連の操作を直列化し、PostgreSQL advisory lockはスキーマ収束処理を直列化する。pgschemaと移行ステップが生成するオブジェクトの所有者は管理されたNOLOGIN role（認証schemaは認証role）、通常APIのroleはDMLのみとし、DDL・所有者へのSET ROLE・資格情報更新を許さない。停止・通信断・プロセス強制終了を含む失敗は、実際のゲート・writer・DB・journalを再観測してから次の遷移を決める。観測不能は成功ではない。
 
@@ -190,12 +193,12 @@ STATEMENT: >>>
 | 正本の一意性 | 適用台帳、旧累積migration、旧runner、比較専用経路、旧backup手書きupgradeが実行系にない。移行ステップの到達状態が宣言的DDLと認証catalogに一致する。宣言的DDL、pgschema配布物/checksum、運用・StrictDoc参照が同じ正本を指す |
 | 初期化と再実行 | [DB契約検証ツールチェーン](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/tests/db-contract/toolchain.json) が宣言するPostgreSQL major version、管理されたNOLOGIN所有者、Unix Socket/rootless Podmanを使い、空DBからネイティブ初期化して物理差分ゼロを確認する。中断後は同一初期化intentだけを再開する。未管理object・作品データあり・異なる認定版は書換え前に拒否 |
 | 互換・無変更 | 同一DDLは再planゼロ、DDLの書式/コメントだけの変更は物理DDLを実行せず、正当な受領印更新だけ実施。通常API起動とimage-only更新はDDL無変更 |
-| ステップの網羅 | 基準版以降、schema fingerprintを変えるPRは直前状態からのステップを一つ追加する。欠落、分岐、公開済みステップの変更を失敗にする |
-| 版間移行 | 基準版と直近の公開版の合成データ入りDBへ列を適用し、差分ゼロ、認証catalog一致、既存行/Revision、所有者・ACLを確認する。複数版を飛ばした適用を含む |
+| ステップの網羅 | 基準版以降、物理構造、認証catalog、既存データを変えるPRはステップを一つ末尾に追加する。欠落、公開済み一覧の変更・並べ替え・途中挿入を失敗にする |
+| 版間移行 | 基準版と直近の公開版の合成データ入りDBへ列を適用し、差分ゼロ、認証catalog一致、既存行/Revision、所有者・ACLを確認する。複数版を飛ばした適用、書式だけの版差とA→B→Aを含む列を確認する |
 | 承認済み移行 | 承認digestの一致でのみ適用し、変更/陳腐化、旧構造の欠落、列の不足、別候補を拒否 |
 | 変更前の失敗 | 誤digest/未承認のplanを拒否し、DBが不変なら旧版を安全復旧してjournalを消せる。復旧不能は成功にせず保護状態を保持 |
 | 移行中の失敗 | SQL失敗とプロセス中断で全体がロールバックし、旧版の物理一致を証明して復旧できる |
-| 確定後の失敗 | 検証失敗と候補起動失敗では公開閉・writer停止・旧版未起動・journal/backup保持を実測。receiptだけの判断を禁止 |
+| 確定後の失敗 | 収束認定の失敗と受領印発行後の起動失敗では公開閉・旧版未起動・journal/backup保持を実測し、該当段階から再開できる |
 | 再開 | 適用済みの列を再実行せず、検証と認定だけを再開する。再開失敗/電源断からの再々開と一時ファイル残存を実経路で検証 |
 | restoreと運用状態 | 独立復元で物理カタログ、実データ・Revision、所有者/ACL、認証/バックアップの一致を証明。Backup初期化中断と稼働中の物理欠損を区別 |
 | 並行性・安全境界 | host lock/DB advisory lock、API writerの停止確認、管理者role境界、未管理object、無効index、pgTAP/catalog、保護された公開gateを検証 |

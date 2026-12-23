@@ -55,7 +55,7 @@ STATEMENT: >>>
 | API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、schema fingerprint、persistence format、auth schema 互換 |
 | 稼働中と同一 digest の再適用 | **安全な no-op** | image identity・release record・readiness を検証し、無条件の再起動を行わない |
 | 静的 UI のみの変更 | **別の Frontend lane** | 稼働 API epoch と Access / route の preflight を確認 |
-| アプリschema・認証schemaの版差（移行ステップ） | **別承認の通常更新** | 導入済み状態から候補版まで [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 移行ステップ] が連なる場合だけ許可する。Preflightがステップ列のdigestをDeployment planと承認に束縛し、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経て適用する。列がない、または導入済み状態を認定できない場合は無変更停止 |
+| アプリschema・認証schemaの版差（移行ステップ） | **別承認の通常更新** | 導入済み版の [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 移行ステップ] の一覧が候補の一覧の先頭部分である場合に、残りを適用する。Preflightがステップ列のdigestをDeployment planと承認に束縛し、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経て適用する。一覧が一致しない、または導入済み状態を認定できない場合は無変更停止 |
 | 宣言的SQLの書式・コメントだけの差 | **通常更新** | 物理step・認証catalog差がないことを検証し、DDLを実行せず受領印だけを更新する |
 | API epoch / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
@@ -80,7 +80,7 @@ STATEMENT: >>>
 
 移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、受領印を確認できるまで候補を適用しない。
 
-以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の検証と認定の再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epoch・persistence format の変更は引き続き通常更新の対象外である。
+以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epoch・persistence format の変更は引き続き通常更新の対象外である。
 
 runner や SSH が途中で消えた場合は、`~/.local/state/codexia-deploy` の durable transaction intent / release record / 実稼働 digest を再観測する。推測で新たな更新を開始しない。旧版 health と identity を確認できない間は製品公開ゲートを閉鎖し、管理接続は維持して明示的な復旧判断を待つ。journal の作成前や完了後の清掃中に中断して rollback 用の複製だけが残った場合、既存 release があるときに限り、host lock 下で現行 release・稼働 identity・Auth 設定の検証後に、現行の unit・release record の先頭一致、またはコミット済み release の previousImage に一致し、かつ複製の unit と release record が相互に整合して保持済みの Auth 設定と照合できるものに限り、自身の複製と証明して削除する。証明できない内容は未知の状態として停止を維持する。
 <<<
