@@ -86,7 +86,7 @@ export const item = style({
   },
 });
 
-export const meta = style({ color: themeVars.muted });
+export const meta = style({ display: 'flex', flexWrap: 'wrap', columnGap: '0.75rem', color: themeVars.muted });
 
 export const quote = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
 

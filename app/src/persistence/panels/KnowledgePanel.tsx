@@ -4,6 +4,7 @@ import type { PersistenceAnchorView } from '../../api';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading } from '../../ui/field.css';
+import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { ActiveEvidence } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
@@ -163,7 +164,6 @@ export function KnowledgeSection({
             maxLength={128}
             value={knowledge.query}
             onChange={event => knowledge.setQuery(event.target.value)}
-            placeholder="名前・別名"
           />
           <div className={knowledgeStyle.filters}>
             <div>
@@ -223,7 +223,13 @@ export function KnowledgeSection({
           )}
         </form>
       </search>
-      <p className={knowledgeStyle.note} role="status" aria-live="polite">
+      <p
+        className={
+          !knowledge.listLoading && !knowledge.listError && knowledge.complete && nodes.length > 0 ? visuallyHidden : knowledgeStyle.note
+        }
+        role="status"
+        aria-live="polite"
+      >
         {knowledge.listLoading
           ? '知識を検索しています。'
           : knowledge.listError
@@ -251,7 +257,8 @@ export function KnowledgeSection({
             >
               <span>{node.name}</span>
               <small className={knowledgeStyle.meta}>
-                {knowledgeTypeLabel(node.type)} · {knowledgeStatusLabel(node.status)}
+                <span>{knowledgeTypeLabel(node.type)}</span>
+                <span>{knowledgeStatusLabel(node.status)}</span>
               </small>
             </button>
             {node.status === 'proposed' && (

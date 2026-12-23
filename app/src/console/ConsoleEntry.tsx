@@ -301,7 +301,6 @@ export function ConsoleEntry() {
                 </a>
               ))}
             </nav>
-            <p className={styles.sidebarNote}>本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
           </aside>
           <section className={styles.content} aria-labelledby={`${uniqueElementId}-console-title`}>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -313,20 +312,17 @@ export function ConsoleEntry() {
               </StatusMessage>
             )}
             {route === 'home' ? (
-              <>
-                <p className={styles.lead}>本人の認証・連携先・バックアップの設定を管理します。</p>
-                <nav className={styles.cards} aria-label="設定項目">
-                  {SECTIONS.map(section => (
-                    <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
-                      <span className={styles.cardTitle}>{section.title}</span>
-                      <span>{section.description}</span>
-                      <span className={styles.cardAction} aria-hidden="true">
-                        開く →
-                      </span>
-                    </a>
-                  ))}
-                </nav>
-              </>
+              <nav className={styles.cards} aria-label="設定項目">
+                {SECTIONS.map(section => (
+                  <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
+                    <span className={styles.cardTitle}>{section.title}</span>
+                    <span>{section.description}</span>
+                    <span className={styles.cardChevron} aria-hidden="true">
+                      ›
+                    </span>
+                  </a>
+                ))}
+              </nav>
             ) : route === 'security' ? (
               <div className={styles.pageBody}>
                 <IdentityManagementPanel placement="console" />
@@ -396,7 +392,7 @@ function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean 
         <div className={styles.mastheadActions}>
           {Boolean(ownerConfirmed) && (
             <span className={styles.session} role="status">
-              所有者セッションを確認済み
+              本人認証済み
             </span>
           )}
           <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>

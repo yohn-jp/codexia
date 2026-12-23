@@ -71,9 +71,8 @@ export const toolbar = style({
   color: themeVars.muted,
   fontSize: '0.82rem',
 });
-export const toolbarLabel = style({ flex: '1 1 auto', color: themeVars.accentStrong, fontWeight: '650' });
 export const toolbarStatus = style({ flex: '1 1 100%' });
-export const refreshButton = style({ fontSize: '0.82rem' });
+export const refreshButton = style({ marginInlineStart: 'auto', fontSize: '0.82rem' });
 
 export const notice = recipe({
   variants: {
@@ -202,6 +201,9 @@ export const selectHeadline = style({ fontSize: '0.92rem', lineHeight: '1.35' })
 // On the selected surface the muted colour falls below 4.5:1 in the Light theme, so selected rows use the ink colour.
 const onSelected = `${changesetSelect}[aria-pressed="true"] &`;
 export const selectSmall = style({
+  display: 'flex',
+  flexWrap: 'wrap',
+  columnGap: '0.75rem',
   color: themeVars.muted,
   fontSize: '0.74rem',
   lineHeight: '1.4',
@@ -293,25 +295,10 @@ export const createdTime = style({ fontSize: '0.8rem', fontVariantNumeric: 'tabu
 
 export const facts = style({
   display: 'grid',
-  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-  gap: '0',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
   borderBottom: `1px solid ${themeVars.line}`,
-  background: 'transparent',
-  '@container': { 'native-review (max-width: 35rem)': { gridTemplateColumns: '1fr' } },
 });
-export const factItem = style({
-  display: 'grid',
-  minWidth: '0',
-  gap: '0.2rem',
-  margin: '0',
-  padding: '0.65rem 0.75rem',
-  selectors: { '& + &': { borderLeft: `1px solid ${themeVars.line}` } },
-  '@container': {
-    'native-review (max-width: 35rem)': {
-      selectors: { '& + &': { borderTop: `1px solid ${themeVars.line}`, borderLeft: '0' } },
-    },
-  },
-});
+export const factItem = style({ display: 'grid', minWidth: '0', gap: '0.2rem', margin: '0', padding: '0.65rem 0.75rem' });
 export const factLabel = style({ color: themeVars.muted, fontSize: '0.71rem' });
 export const factValue = style({ overflowWrap: 'anywhere', fontSize: '0.82rem', fontWeight: '650', lineHeight: '1.4' });
 

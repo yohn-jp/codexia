@@ -113,17 +113,6 @@ export const sidebarLink = style({
   },
 });
 
-export const sidebarNote = style({
-  margin: '1rem 0 0',
-  paddingBlockStart: '0.75rem',
-  borderTop: panelBorder,
-  color: themeVars.muted,
-  fontSize: '0.85rem',
-  lineHeight: '1.55',
-  overflowWrap: 'anywhere',
-  '@media': { '(max-width: 52rem)': { marginBlockStart: '0.75rem' } },
-});
-
 export const content = style({ minWidth: '0', padding: '0.35rem 0 2rem' });
 
 export const heading = style({
@@ -155,9 +144,9 @@ export const cards = style({
 export const card = style({
   display: 'grid',
   alignContent: 'start',
-  gap: '0.55rem',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  gap: '0.55rem 1rem',
   minWidth: '0',
-  minHeight: '9rem',
   padding: '1rem',
   border: panelBorder,
   borderRadius: themeVars.radiusPanel,
@@ -170,11 +159,16 @@ export const card = style({
     '&:hover': { borderColor: themeVars.inputBorder, background: themeVars.surfaceSubtle },
     '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
   },
-  '@media': { '(max-width: 35rem)': { minHeight: '0' } },
 });
 
 export const cardTitle = style({ color: themeVars.accentStrong, fontSize: '1.1rem', fontWeight: '700' });
-export const cardAction = style({ alignSelf: 'end', color: themeVars.muted, fontSize: '0.9rem' });
+export const cardChevron = style({
+  gridColumn: '2',
+  gridRow: '1 / span 2',
+  alignSelf: 'center',
+  color: themeVars.muted,
+  fontSize: '1.5rem',
+});
 
 export const panel = style({
   minWidth: '0',

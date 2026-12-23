@@ -72,12 +72,11 @@ function InterfaceChoice() {
       <h1 className={styles.headline} id={`${uniqueElementId}-title`}>
         章を重ねても、物語の脈絡を手放さない。
       </h1>
-      <p className={styles.lead}>長編小説のための執筆環境です。原稿は一か所に保存され、書きかけの一文は保護されます。</p>
+      <p className={styles.lead}>長編小説のための執筆環境です。書きかけの一文は保護されます。</p>
       <div className={styles.actions}>
         <Button type="button" onClick={start}>
           執筆を始める
         </Button>
-        <p className={styles.note}>Windowsの Chrome / Edge で、キーボードで執筆します。</p>
       </div>
     </main>
   );
