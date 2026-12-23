@@ -71,14 +71,14 @@ function report(group, failed = false) {
 const successfulJobs = [
   job('plan', '2026-10-24T19:40:00Z', '2026-10-24T19:45:00Z'),
   ...selectedGroups.map(group =>
-    job(group, group === 'oci-core' ? '2026-10-24T19:55:00Z' : '2026-10-24T19:49:00Z', '2026-10-24T20:05:00Z'),
+    job(group, group === 'oci-full' ? '2026-10-24T19:55:00Z' : '2026-10-24T19:49:00Z', '2026-10-24T20:05:00Z'),
   ),
 ];
 
 function ordinaryArtifacts() {
   const artifacts = [artifact(1000, 'ci-plan', '2026-10-24T19:44:00Z')];
   for (const [index, group] of selectedGroups.entries()) {
-    const createdAt = group === 'oci-core' ? '2026-10-24T20:00:04Z' : '2026-10-24T19:50:00Z';
+    const createdAt = group === 'oci-full' ? '2026-10-24T20:00:04Z' : '2026-10-24T19:50:00Z';
     artifacts.push(artifact(2000 + index, `ci-evidence-${group}`, createdAt));
   }
   return artifacts;
@@ -127,27 +127,27 @@ test('certification selector emits exact IDs for selected requirements and full-
 });
 
 test('selects plan and evidence by latest successful job window and artifact created_at, not ID', () => {
-  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core' && item.name !== 'ci-plan');
+  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-full' && item.name !== 'ci-plan');
   const stalePlan = artifact(12_573_768_277, 'ci-plan', '2026-10-24T19:43:00Z');
   const latestPlan = artifact(12_572_824_349, 'ci-plan', '2026-10-24T19:44:30Z');
-  const staleOci = artifact(12_573_768_277, 'ci-evidence-oci-core', '2026-10-24T19:53:33Z');
-  const latestOci = artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z');
+  const staleOci = artifact(12_573_768_277, 'ci-evidence-oci-full', '2026-10-24T19:53:33Z');
+  const latestOci = artifact(12_572_824_349, 'ci-evidence-oci-full', '2026-10-24T20:00:04Z');
   artifacts.push(stalePlan, latestPlan, staleOci, latestOci);
 
   assert.equal(selectLatestPlanArtifact(artifacts, successfulJobs, identity).id, latestPlan.id);
   const selected = selectLatestEvidenceArtifacts(plan, artifacts, successfulJobs, identity);
-  const selectedOci = selected.find(item => item.name === 'ci-evidence-oci-core');
+  const selectedOci = selected.find(item => item.name === 'ci-evidence-oci-full');
   assert.equal(selectedOci.id, latestOci.id);
   assert.equal(selectedOci.created_at, '2026-10-24T20:00:04Z');
-  assert.equal(staleOci.created_at < successfulJobs.find(item => item.name === 'oci-core').started_at, true);
+  assert.equal(staleOci.created_at < successfulJobs.find(item => item.name === 'oci-full').started_at, true);
 });
 
 test('selection sees latest artifacts on later Octokit pages', async () => {
-  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
+  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-full');
   artifacts.push(...Array.from({ length: 100 - artifacts.length }, (_, index) => ({ name: `diagnostic-${index}` })));
   artifacts.push(
-    artifact(12_573_768_277, 'ci-evidence-oci-core', '2026-10-24T19:53:33Z'),
-    artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z'),
+    artifact(12_573_768_277, 'ci-evidence-oci-full', '2026-10-24T19:53:33Z'),
+    artifact(12_572_824_349, 'ci-evidence-oci-full', '2026-10-24T20:00:04Z'),
   );
   assert.equal(artifacts.length, 102);
   const requested = [];
@@ -162,7 +162,7 @@ test('selection sees latest artifacts on later Octokit pages', async () => {
     [1, 2],
   );
   const selected = selectLatestEvidenceArtifacts(plan, paginated, successfulJobs, identity);
-  assert.equal(selected.find(item => item.name === 'ci-evidence-oci-core').id, 12_572_824_349);
+  assert.equal(selected.find(item => item.name === 'ci-evidence-oci-full').id, 12_572_824_349);
 });
 
 test('producer restore inventories only the exact artifact name and still rejects incomplete pages', async () => {
@@ -178,19 +178,19 @@ test('producer restore inventories only the exact artifact name and still reject
 });
 
 test('a latest failed artifact remains selected and cannot certify', () => {
-  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-core');
-  const oldFailure = artifact(12_573_768_277, 'ci-evidence-oci-core', '2026-10-24T19:53:33Z');
-  const newPass = artifact(12_572_824_349, 'ci-evidence-oci-core', '2026-10-24T20:00:04Z');
+  const artifacts = ordinaryArtifacts().filter(item => item.name !== 'ci-evidence-oci-full');
+  const oldFailure = artifact(12_573_768_277, 'ci-evidence-oci-full', '2026-10-24T19:53:33Z');
+  const newPass = artifact(12_572_824_349, 'ci-evidence-oci-full', '2026-10-24T20:00:04Z');
   artifacts.push(oldFailure, newPass);
   const selected = selectLatestEvidenceArtifacts(plan, artifacts, successfulJobs, identity);
   const reportByArtifactId = new Map([
-    [oldFailure.id, report('oci-core', true)],
-    [newPass.id, report('oci-core')],
+    [oldFailure.id, report('oci-full', true)],
+    [newPass.id, report('oci-full')],
   ]);
   const latestReports = selected.map(item => reportByArtifactId.get(item.id) ?? report(item.name.slice('ci-evidence-'.length)));
   assert.doesNotThrow(() => assertPlanEvidence(plan, successfulJobs, latestReports));
 
-  reportByArtifactId.set(newPass.id, report('oci-core', true));
+  reportByArtifactId.set(newPass.id, report('oci-full', true));
   const latestFailedReports = selected.map(item => reportByArtifactId.get(item.id) ?? report(item.name.slice('ci-evidence-'.length)));
   assert.throws(() => assertPlanEvidence(plan, successfulJobs, latestFailedReports), /A selected validation failed/);
 });
@@ -199,7 +199,7 @@ test('partial rerun resolves a carried-over producer to its original execution a
   const old = { ...job('profile-core / build-core', '2026-11-16T12:53:24Z', '2026-11-16T12:54:14Z'), id: 100, run_attempt: 1 };
   const carried = { ...old, id: 200, run_attempt: 2 };
   const fresh = { ...job('profile-full / build-full', '2026-11-17T03:37:00Z', '2026-11-17T03:38:00Z'), id: 201, run_attempt: 2 };
-  const failed = { ...fresh, name: 'oci-core', conclusion: 'failure' };
+  const failed = { ...fresh, name: 'oci-full', conclusion: 'failure' };
   const run = { id: Number(runId), run_attempt: 2 };
   const request = createGitHubProofClient({
     repository: 'yohn-jp/codexia',
@@ -218,7 +218,7 @@ test('partial rerun resolves a carried-over producer to its original execution a
     [carried, fresh, failed],
     run,
     (runId, attempt) => request.paginate(`actions/runs/${runId}/attempts/${attempt}/jobs`, {}, 'jobs'),
-    ['build-core', 'build-full', 'oci-core'],
+    ['build-core', 'build-full', 'oci-full'],
   );
   assert.deepEqual(
     resolved.map(item => item.run_attempt),

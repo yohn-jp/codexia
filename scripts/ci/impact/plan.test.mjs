@@ -5,7 +5,7 @@ import { matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
 import { isTaskInputDocument } from '../evidence/task-inputs.mjs';
-import { PROFILES, VERIFICATION_TASKS } from './contract.mjs';
+import { VERIFICATION_TASKS } from './contract.mjs';
 import { synchronizeReleasePaths } from './sync-release-paths.mjs';
 
 // Independent of the production trace predicate: every registered test source in these fixtures is named *.test.<ext>.
@@ -444,14 +444,13 @@ test('Search browser changes do not run unrelated units or native image builds',
   assert.ok(!selected.tasks.some(task => task.startsWith('oci-')));
 });
 
-test('shared app changes retain both profile browser coverage without backend units', async () => {
+test('shared app changes retain both builds and Full browser coverage without backend units', async () => {
   const selected = await plan(['app/src/application/SharedApplication.tsx']);
   assert.ok(selected.tasks.includes('unit-app'));
-  for (const profile of ['core', 'full']) {
-    assert.ok(selected.tasks.includes(`build-${profile}`));
-    assert.ok(selected.tasks.includes(`browser-${profile}-ui-v1`));
-    assert.ok(selected.tasks.includes(`browser-${profile}-core`));
-  }
+  assert.ok(selected.tasks.includes('build-core'));
+  assert.ok(selected.tasks.includes('build-full'));
+  assert.ok(selected.tasks.includes('browser-full-ui-v1'));
+  assert.ok(selected.tasks.includes('browser-full-core'));
   assert.ok(!selected.tasks.includes('unit-api'));
 });
 
@@ -622,41 +621,37 @@ test('shared author browser fixture changes retain all browser and root consumer
     assert.equal(selected.full_model_oci, false, file);
     assert.ok(selected.tasks.includes('unit-root'), file);
     assert.ok(selected.tasks.includes('test-types-app-e2e'), file);
-    for (const profile of ['core', 'full']) {
-      assert.ok(selected.tasks.includes(`build-${profile}`), file);
-      assert.deepEqual(
-        selected.tasks.filter(task => task.startsWith(`browser-${profile}-`)),
-        VERIFICATION_TASKS.filter(task => task.startsWith(`browser-${profile}-`)),
-        file,
-      );
-    }
-    for (const unrelated of ['unit-api', 'unit-persistence-postgres', 'db-contract', 'swift-linux', 'oci-core', 'oci-full'])
+    assert.ok(!selected.tasks.includes('build-core'), file);
+    assert.ok(selected.tasks.includes('build-full'), file);
+    assert.deepEqual(
+      selected.tasks.filter(task => task.startsWith('browser-')),
+      VERIFICATION_TASKS.filter(task => task.startsWith('browser-')),
+      file,
+    );
+    for (const unrelated of ['unit-api', 'unit-persistence-postgres', 'db-contract', 'swift-linux', 'oci-full'])
       assert.ok(!selected.tasks.includes(unrelated), `${file}: ${unrelated}`);
   }
 });
 
-test('OAuth browser acceptance is selected in both profile browser lanes', async () => {
+test('OAuth browser acceptance is selected in the Full browser lane', async () => {
   const selected = await plan(['tests/e2e/oauth-web.acceptance.spec.ts']);
   assert.ok(selected.tasks.includes('test-types-app-e2e'));
-  for (const profile of ['core', 'full']) {
-    assert.ok(selected.tasks.includes(`build-${profile}`));
-    assert.ok(selected.tasks.includes(`browser-${profile}-oauth-web`));
-    assert.ok(selected.groups.includes(`browser-${profile}-reference`));
-    assert.ok(!selected.groups.includes(`browser-${profile}-ui-v1`));
-  }
+  assert.ok(selected.tasks.includes('build-full'));
+  assert.ok(selected.tasks.includes('browser-full-oauth-web'));
+  assert.ok(selected.groups.includes('browser-full-reference'));
+  assert.ok(!selected.groups.includes('browser-full-ui-v1'));
   assert.ok(!selected.tasks.includes('unit-api'));
 });
 
-test('reference browser lanes keep their profile matrix without a screenshot upload flag', async () => {
+test('reference browser lanes keep the Full matrix without a screenshot upload flag', async () => {
   const { verificationPlanOutputs } = await import('./plan.mjs');
 
   for (const file of ['recent-activity', 'redesign-visual']) {
     const selected = await plan([`tests/e2e/${file}.acceptance.spec.ts`]);
     const outputs = verificationPlanOutputs(selected);
-    for (const profile of ['core', 'full']) {
-      assert.equal(selected.tasks.includes(`browser-${profile}-redesign-visual`), file === 'redesign-visual');
-      assert.deepEqual(JSON.parse(outputs[`browser_${profile}`]), [{ group: `${profile}-reference`, profile }]);
-    }
+    assert.equal(selected.tasks.includes('browser-full-redesign-visual'), file === 'redesign-visual');
+    assert.deepEqual(JSON.parse(outputs.browser_full), [{ group: 'full-reference', profile: 'full' }]);
+    assert.equal(outputs.browser_core, undefined);
   }
 });
 
@@ -728,13 +723,11 @@ test('known operational inputs retain root proof and trace evidence for register
       expected.push('requirements-trace');
     if (isRegisteredTestFile(file) && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'deploy/quadlet/codexia-db.container') {
-      // A pin-only change must exercise its new consumers, including both browser profiles and real DB conformance.
+      // A pin-only change must exercise its new consumers, including browser lanes and real DB conformance.
       const required = VERIFICATION_TASKS.filter(
         task =>
           /^(unit-|browser-)/u.test(task) ||
-          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-core', 'build-full', 'oci-core', 'oci-full', 'coverage'].includes(
-            task,
-          ),
+          ['db-contract', 'http-conformance', 'mcp-conformance', 'build-full', 'oci-full', 'coverage'].includes(task),
       );
       assert.deepEqual(selected.tasks, required, file);
       assert.equal(selected.full_model_oci, true, file);
@@ -753,7 +746,7 @@ test('known operational inputs retain root proof and trace evidence for register
     assert.deepEqual((await plan([file])).tasks, NON_SWIFT_TASKS, file);
   }
   const mixed = await plan(['deploy/ansible/host.yml', 'app/src/api.ts']);
-  assert.ok(mixed.tasks.includes('unit-root') && mixed.tasks.includes('unit-app') && mixed.tasks.includes('browser-core-core'));
+  assert.ok(mixed.tasks.includes('unit-root') && mixed.tasks.includes('unit-app') && mixed.tasks.includes('browser-full-core'));
   assert.deepEqual((await plan(['deploy/ansible/host.yml', 'pnpm-lock.yaml'])).tasks, VERIFICATION_TASKS);
   assert.deepEqual((await plan(['deploy/ansible/host.yml'], 'push')).tasks, NON_SWIFT_TASKS);
   assert.deepEqual((await plan(null)).tasks, VERIFICATION_TASKS);
@@ -895,8 +888,8 @@ test('the Passkey browser acceptance source selects its owner proofs and trace e
     'unit-api',
     'typecheck-core-api',
     'test-types-packages',
-    'build-core',
-    'browser-core-passkey-bootstrap',
+    'build-full',
+    'browser-full-passkey-bootstrap',
     'coverage',
     'biome-ci',
   ];
@@ -911,19 +904,16 @@ test('the Passkey browser acceptance source selects its owner proofs and trace e
     assert.equal(result.full_model_oci, expectedModelOci, `Full-model OCI admission: ${file}`);
   }
   const browserSpec = await plan(['tests/e2e/passkey-bootstrap.acceptance.spec.ts']);
-  assert.ok(browserSpec.tasks.includes('browser-core-passkey-bootstrap'));
   assert.ok(browserSpec.tasks.includes('browser-full-passkey-bootstrap'));
   assert.ok(browserSpec.tasks.includes('test-types-app-e2e'));
 });
 
-test('Backup Console browser coverage selects its existing profile reference lanes', async () => {
+test('Backup Console browser coverage selects its Full reference lane', async () => {
   const selected = await plan(['tests/e2e/backup-console.acceptance.spec.ts']);
   assert.equal(selected.mode, 'affected');
   assert.ok(selected.tasks.includes('test-types-app-e2e'));
-  for (const profile of PROFILES) {
-    assert.ok(selected.tasks.includes(`browser-${profile}-backup-console`));
-    assert.ok(selected.groups.includes(`browser-${profile}-reference`));
-  }
+  assert.ok(selected.tasks.includes('browser-full-backup-console'));
+  assert.ok(selected.groups.includes('browser-full-reference'));
 });
 
 test('native Swift-only PR inputs select owner contract without unrelated Desktop or OCI jobs', async () => {

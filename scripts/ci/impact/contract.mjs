@@ -49,6 +49,8 @@ export const TEST_TYPECHECK_WORKSPACES = new Map([
 
 export const TEST_TYPECHECK_SCOPES = [...TEST_TYPECHECK_WORKSPACES.keys()];
 export const PROFILES = ['core', 'full'];
+// Only the Full profile is distributed. Core is built and audited to prove the module boundary.
+export const DISTRIBUTED_PROFILE = 'full';
 export const CONFORMANCE_TASKS = Object.freeze({
   'http-conformance': 'tests/conformance/http/run.mjs',
   'mcp-conformance': 'tests/conformance/mcp/run.mjs',
@@ -128,9 +130,8 @@ export const VERIFICATION_TASKS = [
   'build-core',
   'build-full',
   'audit-core',
-  'oci-core',
   'oci-full',
-  ...PROFILES.flatMap(profile => BROWSER_SHARDS.map(({ id }) => `browser-${profile}-${id}`)),
+  ...BROWSER_SHARDS.map(({ id }) => `browser-${DISTRIBUTED_PROFILE}-${id}`),
   'coverage',
   'biome-ci',
   'architecture-g5',
@@ -168,29 +169,18 @@ export const VERIFICATION_GROUPS = {
   'types-trace': ['requirements-trace'],
   'build-core': ['build-core', 'audit-core'],
   'build-full': ['build-full'],
-  'oci-core': ['oci-core'],
   'oci-full': ['oci-full'],
-  ...Object.fromEntries(
-    PROFILES.flatMap(profile => [
-      [`browser-${profile}-writing`, ['core', 'persistence-database'].map(id => `browser-${profile}-${id}`)],
-      [
-        `browser-${profile}-reference`,
-        [
-          'recent-activity',
-          'oauth-web',
-          'auth-recovery',
-          'backup-console',
-          'passkey-bootstrap',
-          'review-contributions',
-          'redesign-visual',
-        ].map(id => `browser-${profile}-${id}`),
-      ],
-      [
-        `browser-${profile}-ui-v1`,
-        ['ui-v1', 'modular-workspace', 'native-review', 'outline-headings', 'job-inbox'].map(id => `browser-${profile}-${id}`),
-      ],
-    ]),
-  ),
+  'browser-full-writing': ['core', 'persistence-database'].map(id => `browser-full-${id}`),
+  'browser-full-reference': [
+    'recent-activity',
+    'oauth-web',
+    'auth-recovery',
+    'backup-console',
+    'passkey-bootstrap',
+    'review-contributions',
+    'redesign-visual',
+  ].map(id => `browser-full-${id}`),
+  'browser-full-ui-v1': ['ui-v1', 'modular-workspace', 'native-review', 'outline-headings', 'job-inbox'].map(id => `browser-full-${id}`),
 };
 // A single dependency authority for profile artifact consumers and certification.
 /** @param {string} group */

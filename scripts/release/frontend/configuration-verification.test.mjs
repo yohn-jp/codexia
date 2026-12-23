@@ -47,6 +47,6 @@ test('accepted manual Verify has every exact-source job and detects any skipped 
     conclusion: 'success',
   }));
   assert.equal(assertFrontendConfigurationCertification(run, plan, sha, identity, jobs).configurationIdentity, identity);
-  const weakened = jobs.map(job => (job.name === 'browser-core-writing' ? { ...job, conclusion: 'skipped' } : job));
+  const weakened = jobs.map(job => (job.name === 'browser-full-writing' ? { ...job, conclusion: 'skipped' } : job));
   assert.throws(() => assertFrontendConfigurationCertification(run, plan, sha, identity, weakened), /did not succeed/u);
 });
