@@ -317,6 +317,9 @@ export function ConsoleEntry() {
                   <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
                     <span className={styles.cardTitle}>{section.title}</span>
                     <span>{section.description}</span>
+                    <span className={styles.cardChevron} aria-hidden="true">
+                      ›
+                    </span>
                   </a>
                 ))}
               </nav>

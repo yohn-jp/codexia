@@ -137,9 +137,9 @@ export const cards = style({
 export const card = style({
   display: 'grid',
   alignContent: 'start',
-  gap: '0.55rem',
+  gridTemplateColumns: 'minmax(0, 1fr) auto',
+  gap: '0.55rem 1rem',
   minWidth: '0',
-  minHeight: '9rem',
   padding: '1rem',
   border: panelBorder,
   borderRadius: themeVars.radiusPanel,
@@ -152,10 +152,17 @@ export const card = style({
     '&:hover': { borderColor: themeVars.inputBorder, background: themeVars.surfaceSubtle },
     '&:focus-visible': { outline: `3px solid ${themeVars.focusRing}`, outlineOffset: '2px' },
   },
-  '@media': { '(max-width: 35rem)': { minHeight: '0' } },
 });
 
 export const cardTitle = style({ color: themeVars.accentStrong, fontSize: '1.1rem', fontWeight: '700' });
+export const cardChevron = style({
+  gridColumn: '2',
+  gridRow: '1 / span 2',
+  alignSelf: 'center',
+  color: themeVars.muted,
+  fontSize: '1.5rem',
+});
+
 export const panel = style({
   minWidth: '0',
   marginBlockStart: '1.25rem',
