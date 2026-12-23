@@ -748,6 +748,10 @@ export function NativeChangeSetReview({
                     <span className={styles.factLabel}>提案元</span>
                     <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
                   </p>
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>適用先</span>
+                    <strong className={styles.factValue}>この作品</strong>
+                  </p>
                 </div>
                 <section className={styles.changes} aria-labelledby={`${uniqueElementId}-native-review-changes-title`}>
                   <div className={styles.sectionHeading}>

@@ -293,7 +293,11 @@ export const created = style({
 export const createdLabel = style({ fontSize: '0.8rem' });
 export const createdTime = style({ fontSize: '0.8rem', fontVariantNumeric: 'tabular-nums' });
 
-export const facts = style({ borderBottom: `1px solid ${themeVars.line}` });
+export const facts = style({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  borderBottom: `1px solid ${themeVars.line}`,
+});
 export const factItem = style({ display: 'grid', minWidth: '0', gap: '0.2rem', margin: '0', padding: '0.65rem 0.75rem' });
 export const factLabel = style({ color: themeVars.muted, fontSize: '0.71rem' });
 export const factValue = style({ overflowWrap: 'anywhere', fontSize: '0.82rem', fontWeight: '650', lineHeight: '1.4' });
