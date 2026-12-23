@@ -153,7 +153,9 @@ application_schema(){
     --entrypoint=node "$image" --input-type=module -e '
       import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
       import { createRequire } from "node:module";
-      import { applyPostgresMigration, assertPostgresSchemaConverged, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresMigration, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
+      // The same script runs in the installed release too (receipt and first initialization), which may predate the
+      // migration functions: a namespace import binds them only where they are called.
+      import * as schema from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -183,7 +185,7 @@ application_schema(){
       if (operation === "plan") {
         // Read-only for the database: resolve the steps the candidate adds and prove the database is where they start.
         const installed = installedRelease();
-        const migration = await planPostgresMigration(adminConnection(), {
+        const migration = await schema.planPostgresMigration(adminConnection(), {
           ownerRole: "codexia_owner",
           installedDirectory: installed.directory,
           verifyInstalled: async () => {
@@ -200,7 +202,7 @@ application_schema(){
         const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
         const { verifyAuthSchema } = await import(auth);
         const { Pool } = createRequire(auth)("pg");
-        const { applied } = await applyPostgresMigration(administrator, {
+        const { applied } = await schema.applyPostgresMigration(administrator, {
           installedDirectory: installed.directory,
           digest: fingerprint,
           ownerRole: "codexia_owner",
@@ -219,10 +221,10 @@ application_schema(){
       } else if (operation === "receipt") {
         // Read-only: whether the database still carries exactly the release of this image. The release receipt is written
         // last, so only a zero native diff against the image declarations proves that no approved DDL has been applied.
-        const observed = await inspectPostgresSchema(connection);
+        const observed = await schema.inspectPostgresSchema(connection);
         let detail;
         const physical = observed.state === "converged"
-          ? await assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
+          ? await schema.assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
         console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, ...(detail ? { detail } : {}) }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
@@ -230,11 +232,11 @@ application_schema(){
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
         const administrator = `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
-        const applied = await initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
-        await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+        const applied = await schema.initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+        await schema.reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else {
-        const observed = await inspectPostgresSchema(connection);
+        const observed = await schema.inspectPostgresSchema(connection);
         const expected = fingerprint === "candidate" ? identity.migrationFingerprint : fingerprint;
         if (operation === "require-pristine" && observed.state !== "pristine") {
           throw new Error("Fresh owner setup refuses an existing application schema");
