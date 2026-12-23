@@ -63,6 +63,9 @@ const proxy = createServer(incoming => {
   upstream.on('error', () => incoming.destroy());
   incoming.pipe(upstream).pipe(incoming);
 });
+// The benchmark serves Core assets. The browser lane restores only the Full profile,
+// so generate the Core module registry that the Core asset build imports.
+await promisify(execFile)(process.execPath, ['scripts/build/packaging/profile-build.mjs', '--profile', 'core']);
 let created = false;
 await control.connect();
 try {
