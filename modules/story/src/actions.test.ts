@@ -2080,7 +2080,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
       type: 'scene',
       chapter: 'ch-main-1',
       volume: 'vol-main',
-      order,
+      order: String(order).padStart(10, '0'),
       ...(day === null ? {} : { world_time: { earliest: day, latest: day } }),
       appears: ['char-uma'],
       state_events: events,
@@ -2352,6 +2352,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   );
   assert.equal(requiredValue(adopted.data.proposals[0]).event.replacesEventId, 'rank-lieutenant');
   assert.equal(requiredValue(adopted.data.proposals[0]).event.eventId, 'rank-general');
+  assert.equal(requiredValue(adopted.data.proposals[0]).event.order, 4);
   assert.match(JSON.stringify(scenario.data.alternatives[0]), /"eventId":"rank-general"/);
   assert.equal(
     requiredValue(adopted.data.proposals[0]).event.status,
@@ -2372,6 +2373,7 @@ test('temporal context respects explicit world days, competing facts, reader sco
   ) as { event_json: string; status: string };
   const adoptedEvent = JSON.parse(adoptedRow.event_json) as Record<string, unknown>;
   assert.equal(adoptedEvent.replacesEventId, 'rank-lieutenant');
+  assert.equal(adoptedEvent.order, 4);
   assert.equal(adoptedRow.status, 'proposed');
   files.set(
     STATE_PROPOSALS_PATH,
