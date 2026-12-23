@@ -144,7 +144,7 @@ STATEMENT: >>>
 
 **外部取得の境界。** 許可の追加は、そのURLへのmetadata取得をAPIに認める操作である。取得には公式Node transportのDNS・接続先拘束とredirect拒否を使い、非公開の宛先へ接続しない。未認証の要求から許可を増やせない。Fastifyの受付を通さないBetter Authのclient管理endpointを公開しない。
 
-**切替。** この正本を実装する版は、旧環境変数と旧Ansible変数を読まず、配備テンプレートからも除く。読取元の切替は版の切替と同時であり、二つの正本が併存する期間を持たない。切替直後の許可は空で、OwnerがコンソールでMCPクライアントを登録し直す。schemaの追加は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] の認証部分として追加する。保存済みの許可は認証schemaの保全と復元に含まれる。復元で戻った許可と資格は公開せず、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, R3の公開承認]に基づいて公開前に削除・失効する。MCPを再び使うには、公開後にOwnerがコンソールで許可を登録し、同意し直す。
+**切替。** この正本を実装する版は、旧環境変数と旧Ansible変数を読まず、配備テンプレートからも除く。読取元の切替は版の切替と同時であり、二つの正本が併存する期間を持たない。切替直後の許可は空で、OwnerがコンソールでMCPクライアントを登録し直す。schemaの追加は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] の認証部分として追加する。保存済みの許可は認証schemaの保全と復元に含まれる。復元で戻った許可と資格は公開せず、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, R3の公開承認]に基づいて公開前にownerのsessionおよびiOSの資格とともに削除・失効する。MCPを再び使うには、公開後にOwnerがコンソールで許可を登録し、同意し直す。
 
 **受入条件。** 実PostgreSQLとBetter Authで、許可の追加後に再起動せず認可できること、作品の解除と許可の削除後に旧ATと旧RTで対象作品を利用できないこと、未許可URLへのmetadata取得が発生しないことを確認する。MCP bearer、OWNER-API bearer、cross-origin、再認証切れ、古いrevision、存在しない作品、owner clientのIDを拒否することを否定試験で示す。実ブラウザーで追加、変更、削除と再読込後の状態を確認する。
 <<<
