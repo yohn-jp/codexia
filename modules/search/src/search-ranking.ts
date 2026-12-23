@@ -27,7 +27,8 @@ export function normalizeSearchText(value: string): string {
 // Kana and ideographs. Japanese is written without spaces, so these have no word boundary to anchor on.
 const JAPANESE = '\\u3040-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff';
 const JAPANESE_RUN = new RegExp(`^[${JAPANESE}]+$`, 'u');
-const HAS_JAPANESE = new RegExp(`[${JAPANESE}]`, 'u');
+// Script=Han also covers the ideographs outside the BMP, such as 𠮷.
+const HAS_JAPANESE = new RegExp(`[${JAPANESE}\\p{Script=Han}]`, 'u');
 
 export function lexicalTokens(value: string): string[] {
   const normalized = normalizeSearchText(value);

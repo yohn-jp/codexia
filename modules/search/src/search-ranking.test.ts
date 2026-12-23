@@ -71,6 +71,7 @@ test('Japanese prefix search keeps a match while the query is extended', () => {
     for (const query of ['東', '東京', '東京都', '東京都市計画']) assert.deepEqual(paths(content, query), found, `${content} ${query}`);
   }
   assert.deepEqual(paths('本書のAPI設計', 'ａｐｉ設計'), found);
+  assert.deepEqual(paths('彼は𠮷田', '𠮷'), found);
   assert.deepEqual(paths('序章。東京都市計画', '京都府'), []);
   assert.deepEqual(paths('The harbor', 'arbor'), []);
 });
