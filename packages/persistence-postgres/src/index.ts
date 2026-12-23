@@ -5,8 +5,15 @@ export {
   PostgresPersistence,
   runClientTransaction,
 } from './postgres-store.js';
-export type { SchemaConvergenceOptions, SchemaPlanOptions, SchemaRoleOptions } from './schema.js';
+export type {
+  PostgresMigration,
+  PostgresMigrationOptions,
+  SchemaConvergenceOptions,
+  SchemaPlanOptions,
+  SchemaRoleOptions,
+} from './schema.js';
 export {
+  applyPostgresMigration,
   assertPostgresSchemaConverged,
   convergeApplication,
   convergeBackupSchema,
@@ -15,6 +22,7 @@ export {
   packagedSchemaFingerprint,
   planPostgresSchemaChange,
   reconcilePostgresPrivileges,
+  resolvePostgresMigration,
   savedPlanDigest,
   verifyPostgresSchema,
 } from './schema.js';
