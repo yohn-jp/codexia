@@ -14,10 +14,11 @@ import type {
   SnapshotId,
   SnapshotReader,
 } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import YAML from 'yaml';
 import { createStoryActions } from './actions.js';
 import type { StoryVolumeTree } from './domain/graph.js';
-import { orderChapterScenesWithInsertion, sceneOrderKey } from './operations.js';
+import { orderChapterScenesWithInsertion } from './operations.js';
 import { readStorySnapshot } from './snapshot.js';
 
 interface ZukanSuggestion {
@@ -1520,7 +1521,7 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
   // PostgreSQL projects the canonical order key as text, so unmoved siblings keep their revision.
   for (const [index, id] of ['sc-1', 'sc-2'].entries()) {
     const path = `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
-    files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: sceneOrderKey(index + 1) }));
+    files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: orderKeyAt(index + 1) }));
   }
   const reader = makeReader(files);
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
@@ -3369,7 +3370,6 @@ test('scene insertion keeps the canonical sibling order when text keys pass nine
   assert.deepEqual(place(1), ['new', ...ids]);
   assert.deepEqual(place(2), ['sc-1', 'new', ...ids.slice(1)]);
   assert.deepEqual(place(10), [...ids, 'new']);
-  assert.ok(sceneOrderKey(2) < sceneOrderKey(10));
   // Stored keys of mixed width order as text; the database order wins over them when it is known.
   const mixed = [scene('long', '0000000002'), scene('short', '00000001')];
   assert.deepEqual(orderChapterScenesWithInsertion(mixed, 'ch', 'new', 3), ['long', 'short', 'new']);

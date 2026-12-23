@@ -277,9 +277,6 @@ export function orderChapterScenesWithInsertion(
   return ordered;
 }
 
-/** A fixed-width order key, so that the canonical text order is the position order. */
-export const sceneOrderKey = (position: number): string => String(position).padStart(10, '0');
-
 export function validateStateEventSemantics(kind: unknown, object: unknown, payload: ObjectValue): SceneStateEventKind {
   if (typeof kind !== 'string' || !(SCENE_STATE_EVENT_KINDS as readonly string[]).includes(kind)) throw storyError('event.kind is invalid');
   if (payload.layer !== undefined && !STATE_EVENT_LAYERS.has(String(payload.layer))) throw storyError('Invalid state layer');

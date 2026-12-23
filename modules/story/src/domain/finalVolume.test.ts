@@ -51,4 +51,8 @@ test('the final volume and its warning follow the volume tree order', () => {
     assert.equal(warnedInFinalVolume(story, last), true);
     assert.equal(warnedInFinalVolume(story, earlier), false);
   }
+  // A last volume without scenes is still the final one, so a scene in an earlier volume does not warn.
+  const story = input(['0000000002', '0000000001']);
+  assert.equal(findFinalVolumeId(story).data, 'long');
+  assert.equal(warnedInFinalVolume(story, 'short'), false);
 });

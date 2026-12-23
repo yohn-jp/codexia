@@ -6,6 +6,7 @@ import {
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
+  orderKeyAt,
   type SnapshotId,
   snapshotKey,
   snapshotScopeRevision,
@@ -106,7 +107,6 @@ import {
   sanitizeEntityLabels,
   sceneManuscriptPath,
   sceneManuscriptStub,
-  sceneOrderKey,
   serializeEntityYaml,
   stableJson,
   storyEntityScopes,
@@ -979,7 +979,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
         input.position as number,
         story.documentOrderByEntityId,
       );
-      data.order = sceneOrderKey(finalIds.indexOf(id) + 1);
+      data.order = orderKeyAt(finalIds.indexOf(id) + 1);
       filesToWrite[0] = { path, revision: null, content: serializeEntityYaml(data) };
       for (const sceneId of finalIds) {
         if (sceneId === id) continue;
@@ -987,7 +987,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
         const revision = story.revisions.get(sibling.filePath);
         if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
         reads.push({ path: sibling.filePath, revision });
-        const nextOrder = sceneOrderKey(finalIds.indexOf(sceneId) + 1);
+        const nextOrder = orderKeyAt(finalIds.indexOf(sceneId) + 1);
         if (sibling.raw.order !== nextOrder) {
           filesToWrite.push({
             path: sibling.filePath,

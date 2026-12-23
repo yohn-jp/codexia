@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -27,7 +28,6 @@ import {
   sanitizeEntityLabels,
   sceneManuscriptPath,
   sceneManuscriptStub,
-  sceneOrderKey,
   serializeEntityYaml,
   storyEntityScopes,
   validateEntityReferences,
@@ -881,7 +881,7 @@ export async function buildNarrativeChangeProposal(
       );
       for (const [position, id] of ordered.entries()) {
         const entity = requireTarget(id, 'Scene');
-        entity.raw = { ...entity.raw, order: sceneOrderKey(position + 1) };
+        entity.raw = { ...entity.raw, order: orderKeyAt(position + 1) };
         writeEntity(entity, serializeEntityYaml(entity.raw), files, reads, writes);
       }
       const createId = createdScenes.get(sceneId);
