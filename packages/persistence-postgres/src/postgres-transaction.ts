@@ -884,13 +884,14 @@ export class PostgresTransaction implements PersistenceTransaction {
   async listChangeSets(
     projectId: ProjectId,
     limit = 50,
-    { excludeSources = [] }: { excludeSources?: readonly string[] } = {},
+    { excludeSources = [], offset = 0 }: { excludeSources?: readonly string[]; offset?: number } = {},
   ): Promise<readonly ChangeSet[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('ChangeSet page size must be between 1 and 200');
+    if (!Number.isSafeInteger(offset) || offset < 0) throw validationError('ChangeSet page offset must be a non-negative integer');
     const result = await this.query(
       `SELECT * FROM change_set WHERE project_id = $1 AND COALESCE(provenance->>'source', '') <> ALL($2::text[])
-       ORDER BY created_at DESC, id LIMIT $3`,
-      [projectId, excludeSources, limit],
+       ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
+      [projectId, excludeSources, limit, offset],
     );
     return result.rows.map(mapChangeSet);
   }
