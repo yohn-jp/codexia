@@ -18,7 +18,7 @@ import { publicationInWorkflowWindow } from '../../release/components/record-mod
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
-import { selectPushDeploymentCertificateArtifact, validatePushDeploymentCertificatePair } from '../handoff/verify-push.mjs';
+import { readPushDeploymentCertificates, selectPushDeploymentCertificateArtifact } from '../handoff/verify-push.mjs';
 
 const target = () => actionsRepository();
 const imageRepository = () => backendImageName(target().repository);
@@ -539,14 +539,7 @@ async function certifiedCompatibleCandidate(head) {
       maxArchive: 4 * 1024 * 1024,
       maxUncompressed: 4 * 1024 * 1024,
     });
-    check(
-      certFiles.length === 2 && certFiles.includes('core.json') && certFiles.includes('full.json'),
-      'Release certificate artifact is incomplete',
-    );
-    const certificates = await Promise.all(
-      ['core.json', 'full.json'].map(async file => JSON.parse(await readFile(path.join(scratch, file), 'utf8'))),
-    );
-    const [, fullCertificate] = validatePushDeploymentCertificatePair(certificates, metadata.sourceSha, context);
+    const [fullCertificate] = await readPushDeploymentCertificates(scratch, certFiles, metadata.sourceSha, context);
     check(
       successfulPublicationJobs(jobs, fullCertificate.producer.event === 'pull_request', true),
       'Backend publication jobs do not prove a successful producer path',

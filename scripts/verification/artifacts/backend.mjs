@@ -18,8 +18,9 @@ import {
 } from '../../github/repository.mjs';
 import { readComponentVersion } from '../../release/components/version.mjs';
 
-const PROFILES = ['core', 'full'];
-// Current Core/Full archives are approximately 117/250 MB. Bound the input
+// Only the Full profile is published.
+const PROFILES = ['full'];
+// Bound the input
 // and extraction separately; no unverified archive reaches podman load.
 const MAX_IMAGE_ARCHIVE = 512 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 512 * 1024 * 1024;
@@ -75,7 +76,6 @@ export function selectBackendArtifacts(run, artifacts, jobs, expected) {
     );
     return { profile, jobName, artifact, producerAttempt };
   });
-  assert.notEqual(selected[0].artifact.id, selected[1].artifact.id, 'Backend profiles must use distinct artifacts');
   return selected;
 }
 
@@ -104,7 +104,7 @@ export function buildBackendBuildReceipt({ sourceSha, workflowRunId, workflowRun
     [workflowRunNumber, 'Backend workflow run number'],
   ])
     assert.ok(Number.isSafeInteger(value) && value > 0, `${label} is invalid`);
-  assert.ok(Array.isArray(artifacts) && artifacts.length === 2, 'Expected Core and Full backend artifacts');
+  assert.ok(Array.isArray(artifacts) && artifacts.length === 1, 'Expected the Full backend artifact');
   const receipt = {
     format: 'codexia-backend-build/v1',
     event,
@@ -117,8 +117,7 @@ export function buildBackendBuildReceipt({ sourceSha, workflowRunId, workflowRun
     artifacts: {},
   };
   for (const artifact of artifacts) {
-    assert.ok(['core', 'full'].includes(artifact.profile), 'Invalid backend artifact profile');
-    assert.ok(!receipt.artifacts[artifact.profile], 'Duplicate backend artifact profile');
+    assert.equal(artifact.profile, 'full', 'Invalid backend artifact profile');
     assert.ok(Number.isSafeInteger(artifact.id) && artifact.id > 0, 'Backend artifact ID is invalid');
     assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'Backend artifact digest is invalid');
     assert.ok(Number.isSafeInteger(artifact.producerAttempt) && artifact.producerAttempt > 0, 'Backend producer attempt is invalid');
@@ -130,9 +129,6 @@ export function buildBackendBuildReceipt({ sourceSha, workflowRunId, workflowRun
       archiveSha256: artifact.archiveSha256,
     };
   }
-  assert.deepEqual(Object.keys(receipt.artifacts).sort(), ['core', 'full']);
-  assert.notEqual(receipt.artifacts.core.id, receipt.artifacts.full.id);
-  assert.notEqual(receipt.artifacts.core.digest, receipt.artifacts.full.digest);
   return receipt;
 }
 
