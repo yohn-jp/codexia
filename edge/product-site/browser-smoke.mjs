@@ -80,6 +80,8 @@ try {
       await page.locator('#workspace-frame').screenshot({ path: path.join(evidence, `${name}-workspace.png`), animations: 'disabled' });
       await page.locator('#tab-proposal').click();
       await page.locator('#btn-prop-approve').click();
+      assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第2稿/, 'approval alone keeps the manuscript');
+      await page.locator('#btn-prop-apply').click();
       assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第3稿/);
       await page.locator('[data-chapter-id="ch02"]').click();
       await page.locator('#btn-prop-reject').click();
@@ -111,6 +113,8 @@ try {
     await page.goto(site, { waitUntil: 'load' });
     await page.locator('#tab-proposal').tap();
     await page.locator('#btn-prop-approve').tap();
+    assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第2稿/, 'approval alone keeps the manuscript');
+    await page.locator('#btn-prop-apply').tap();
     assert.match(await page.locator('#topbar-chapter-meta').textContent(), /第3稿/);
     results.push({ name: 'touch-mobile', status: 'pass' });
   } finally {

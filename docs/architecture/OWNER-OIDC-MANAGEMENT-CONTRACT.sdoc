@@ -27,7 +27,7 @@ OIDC discovery、authorization code flow、署名とclaimの検証、accountの�
 
 Codexiaは、段階中／有効なproviderの参照、Ownerとの紐付けを示す証拠、操作状態を、アクセス制限された`codexia_auth` schemaに保存する。providerの資格情報は、参照先のSSO provider recordが保持する。有効な管理providerと現在の候補は、それぞれ最大1件である。候補ごとに別のSSO recordを持たせるため、資格情報のrotationや検証失敗があっても有効な設定を利用できる。公開時の選択には、既存の固定identity-provider key `codexia-owner-oidc`を使う。その背後にある段階中／有効なSSO recordの参照はserverが所有する。client secretは保護されたBetter Auth provider storageにだけ保存する。読取結果、receipt、例外、監査eventにsecretや生のID tokenを含めない。
 
-運用者は、保護されたruntime設定`CODEXIA_OIDC_ALLOWED_ORIGINS`で、許可する外部identity providerのoriginを正確に指定する。値はカンマ区切りのHTTPS originで、path、query、fragment、userinfoを含めない。originの集合は公開アプリケーションorigin、Better Auth trusted origins、作者権限とは別に管理する。継続性を保つ移行期間中は、既存の設定issuerを利用可能な状態に保つ。管理originが空の場合もPasskey sign-inは利用できるが、管理providerの登録は受け付けない。
+運用者は、保護されたruntime設定`CODEXIA_OIDC_ALLOWED_ORIGINS`で、許可する外部identity providerのoriginを正確に指定する。値はカンマ区切りのHTTPS originで、path、query、fragment、userinfoを含めない。初回有効化（R6）後の指定は `codexia-bootstrap run --oidc-allowed-origins <origin,...>` で行う。指定値に置き換え、空文字は解除する。`run` は追加と解除を示す承認の後にステージ済み設定を更新し、稼働中APIへの適用は `r8-auth-settings` を別に承認する。`plan` は差分の表示だけを行う。originの集合は公開アプリケーションorigin、Better Auth trusted origins、作者権限とは別に管理する。継続性を保つ移行期間中は、既存の設定issuerを利用可能な状態に保つ。管理originが空の場合もPasskey sign-inは利用できるが、管理providerの登録は受け付けない。
 
 候補のissuer metadataは、設定されたHTTPS issuerと正確に一致しなければならない。discoveryおよびserver側のOIDC要求では、各endpointを運用者が許可したoriginとruntimeの送信先ネットワーク制限に照らして検証する。DNS解決とredirectにも同じ制限を適用する。検証済みissuerを保存し、serverが生成したapplication callbackを使う。Ownerが選べるissuerは運用者の境界内に限られ、Owner sessionによって許可範囲を広げない。
 <<<

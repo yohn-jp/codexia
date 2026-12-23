@@ -75,6 +75,27 @@ PRには、新しく担わせる独立した実装責務と、追加する各テ
 [[/SECTION]]
 
 [[SECTION]]
+MID: 4c071de24e51f2e38e63a839392b3d87
+UID: DOC-ARCHITECTURE-SPECIFICATION-IMPLEMENTATION-CONTRACT-coding-structure
+TITLE: コーディング規約：関数の構成
+
+[TEXT]
+MID: 4d8edc58d8b2b8549ef3c28ee8d470f0
+STATEMENT: >>>
+分割の単位と指標の扱い、抽象化の抑制、構造変更で維持する性質、ファイルへの分割は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-logical-ownership-and-physical-structure, 論理的な責務と実装の階層化]、配置と命名は [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置・命名規約] に従う。本節は関数内の構成を定める。
+
+TypeScript・JavaScriptの関数を新設または変更するときは、次に従う。無関係な既存コードの整理を、変更の条件にはしない。
+
+- 複数の手順を持つ親関数は、目次のように読めるように書く。手順の順序を親関数に残し、各手順の詳細は目的を表す名前の局所helperにまとめる。
+- helperは、操作の種類、処理の段階、失敗の扱いなど、目的の違いを単位にする。名前を付けても意図が明確にならない数行は切り出さない。
+- helperが必要とする状態は、引数と戻り値で明示し、クロージャーを介した可変状態の暗黙の共有を避ける。
+
+レビューでは、親関数から処理の流れを追えるかを確認する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: c2a8a807bbc24ee46df85c91ead39612
 UID: DOC-ARCHITECTURE-SPECIFICATION-IMPLEMENTATION-CONTRACT-並列性統合順序
 TITLE: 並列性・統合順序

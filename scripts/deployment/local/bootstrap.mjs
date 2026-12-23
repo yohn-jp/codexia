@@ -22,6 +22,7 @@ import {
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
+import { stageOidcOrigins } from './auth-settings.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import {
@@ -76,6 +77,7 @@ const optionSpec = {
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
   'enable-public-protocol': { type: 'boolean' },
+  'oidc-allowed-origins': { type: 'string' },
   'diagnostics-file': { type: 'string' },
   'window-minutes': { type: 'string' },
   'service-home': { type: 'string' },
@@ -99,6 +101,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプシ�
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
+管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
 自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。public-protocol と R5（Owner登録・初回有効化）は手動のまま）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
@@ -1069,6 +1072,16 @@ export async function buildDeps(
     allow: { update: values['allow-update'] ?? [], rotate: values['allow-rotate'] ?? [], delete: values['allow-delete'] ?? [] },
     // doctor, plan and run judge the same preconditions: the environment and the tmpfs-only credential storage.
     checkEnvironment: () => environmentChecks(seam, { repositoryRoot, serviceHome, stateDirectory, socketDirectory }),
+    stageAuthSettings:
+      values['oidc-allowed-origins'] !== undefined &&
+      (request =>
+        stageOidcOrigins({
+          ...request,
+          value: values['oidc-allowed-origins'],
+          serviceHome,
+          stateDirectory,
+          notice: line => ui.notice(line),
+        })),
     diagnostics,
     progress,
     acquireRelease,
@@ -1081,6 +1094,7 @@ export async function buildDeps(
       // 導入時に確認した対象identityを失わない。インストール済みセットは再開時も指定不要。
       if (target.repository) parts.push('--repository', quote(target.repository));
       if (target.repositoryId) parts.push('--repository-id', String(target.repositoryId), '--owner-id', String(target.ownerId));
+      if (values['oidc-allowed-origins'] !== undefined) parts.push('--oidc-allowed-origins', quote(values['oidc-allowed-origins']));
       if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));

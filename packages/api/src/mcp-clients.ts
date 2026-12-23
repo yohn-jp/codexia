@@ -106,6 +106,31 @@ function assertPermittableClientId(clientId: string, reserved: readonly string[]
   }
 }
 
+/** The sorted assignment, only when every ID is unique and names an existing project. */
+async function verifiedProjectIds(options: McpClientOptions, requested: readonly string[]): Promise<string[]> {
+  const projectIds = [...requested].sort();
+  if (new Set(projectIds).size !== projectIds.length) reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+  if (!options.existingProjectIds) throw new APIError('SERVICE_UNAVAILABLE', { code: 'MCP_CLIENT_PROJECTS_UNAVAILABLE' });
+  const existing = new Set(await options.existingProjectIds(projectIds));
+  if (projectIds.some(id => !existing.has(id))) reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+  return projectIds;
+}
+
+async function storeGrant(transaction: TransactionAdapter, grant: GrantRecord, exists: boolean): Promise<void> {
+  const { id, projectIds } = grant;
+  if (exists) await transaction.updateMany({ model: GRANT_MODEL, where: [{ field: 'id', value: id }], update: { projectIds } });
+  else await transaction.create({ model: GRANT_MODEL, data: { id, projectIds }, forceAllowId: true });
+}
+
+async function recordAudit(
+  transaction: TransactionAdapter,
+  clientId: string,
+  operation: 'set' | 'remove',
+  projectIds: readonly string[],
+): Promise<void> {
+  await transaction.create({ model: AUDIT_MODEL, data: { clientId, operation, projectIds, createdAt: new Date() } });
+}
+
 function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
   const policy = { origin: options.publicOrigin, ownerId: options.ownerId };
   const revoked = (clientId: string) => options.onRevoked(oauthGrantId(options.issuer, options.ownerId, clientId));
@@ -131,21 +156,12 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
         const { body } = ctx;
         await assertExpected(ctx, body.revision);
         assertPermittableClientId(body.clientId, options.reservedClientIds);
-        const projectIds = [...body.projectIds].sort();
-        if (new Set(projectIds).size !== projectIds.length) reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
-        if (!options.existingProjectIds) throw new APIError('SERVICE_UNAVAILABLE', { code: 'MCP_CLIENT_PROJECTS_UNAVAILABLE' });
-        const existing = new Set(await options.existingProjectIds(projectIds));
-        if (projectIds.some(id => !existing.has(id))) reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+        const projectIds = await verifiedProjectIds(options, body.projectIds);
         const previous = await findGrant(ctx.context.adapter, body.clientId);
         await ctx.context.adapter.transaction(async transaction => {
           await advanceRevision(transaction, body.revision);
-          const where = [{ field: 'id', value: body.clientId }];
-          if (previous) await transaction.updateMany({ model: GRANT_MODEL, where, update: { projectIds } });
-          else await transaction.create({ model: GRANT_MODEL, data: { id: body.clientId, projectIds }, forceAllowId: true });
-          await transaction.create({
-            model: AUDIT_MODEL,
-            data: { clientId: body.clientId, operation: 'set', projectIds, createdAt: new Date() },
-          });
+          await storeGrant(transaction, { id: body.clientId, projectIds }, previous !== null);
+          await recordAudit(transaction, body.clientId, 'set', projectIds);
         });
         // Long-running work admitted for a withdrawn project stops now; the next request reads the new assignment.
         if (previous?.projectIds.some(id => !projectIds.includes(id))) revoked(body.clientId);
@@ -167,10 +183,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
           await transaction.deleteMany({ model: GRANT_MODEL, where: [{ field: 'id', value: body.clientId }] });
           await transaction.deleteMany({ model: 'oauthConsent', where: [{ field: 'clientId', value: body.clientId }] });
           await revokeClientCredentials(transaction, body.clientId);
-          await transaction.create({
-            model: AUDIT_MODEL,
-            data: { clientId: body.clientId, operation: 'remove', projectIds: previous.projectIds, createdAt: new Date() },
-          });
+          await recordAudit(transaction, body.clientId, 'remove', previous.projectIds);
         });
         revoked(body.clientId);
         return ctx.json(await summarize(ctx.context.adapter));

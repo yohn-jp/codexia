@@ -317,6 +317,61 @@
       font-weight: 600;
     }
 
+    /* 操作見本と断片は本体の作者画面（app/src/theme-tokens.ts の Light/Dark）の面・墨・選択色に追従する。朱は差分と参照に残す。 */
+    .workspace-frame,
+    .frag {
+      --surface-desk: #f3f1eb;
+      --surface-tray: #eee9df;
+      --surface-panel: #faf8f4;
+      --surface-sheet: #fffefa;
+      --surface-hover: #e9dfd2;
+      --ink-primary: #27231e;
+      --ink-secondary: #4f4a42;
+      --ink-muted: #6d675e;
+      --line-subtle: #e4e0d6;
+      --line-crisp: #d7cfc2;
+      --line-strong: #8d8375;
+      --forest: #70452f;
+      --forest-hover: #4d2d20;
+      --forest-soft: #e5d5c3;
+      --forest-border: #7f5b3f;
+      --on-forest: #fffefa;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      .workspace-frame,
+      .frag {
+        --surface-desk: #151a18;
+        --surface-tray: #11161d;
+        --surface-panel: #14181e;
+        --surface-sheet: #1a211e;
+        --surface-hover: #182029;
+        --ink-primary: #e9eef3;
+        --ink-secondary: #b9c2cc;
+        --ink-muted: #93a0ae;
+        --line-subtle: #242c36;
+        --line-crisp: #303a34;
+        --line-strong: #687583;
+        --forest: #7daf9f;
+        --forest-hover: #6bd4c3;
+        --forest-soft: #1e3b36;
+        --forest-border: #7daf9f;
+        --on-forest: #08120f;
+      }
+    }
+
+    .topbar-brand {
+      font-family: var(--font-serif);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .outline-volume {
+      margin: 8px 0 0;
+      color: var(--ink-muted);
+      font-size: 0.8rem;
+    }
+
     .workspace-frame {
       border: 1px solid var(--line-strong);
       border-radius: 2px;
@@ -342,21 +397,6 @@
       gap: 9px;
       min-width: 0;
       flex-wrap: wrap;
-    }
-
-    .topbar-mark {
-      width: 19px;
-      height: 19px;
-      border: 1px solid var(--ink-primary);
-      background-color: var(--surface-sheet);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-family: var(--font-serif);
-      font-size: 0.72rem;
-      font-weight: 600;
-      line-height: 1;
-      flex-shrink: 0;
     }
 
     .topbar-work-name {
