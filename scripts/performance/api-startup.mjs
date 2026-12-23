@@ -12,7 +12,6 @@ export const phases = [
   'profile_loaded',
   'db_schema_verified',
   'db_connected',
-  'assignments_verified',
   'projections_verified',
   'history_verified',
   'server_created',
