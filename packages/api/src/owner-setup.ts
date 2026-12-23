@@ -115,7 +115,6 @@ export function createOwnerSetupApp(
     config.ownerSubject ||
     config.passkeyBootstrap ||
     config.oidcIssuer ||
-    config.mcpClientIds?.length ||
     (config.apiAudience && config.apiAudience !== `${origin.origin}/api`) ||
     (config.passkeyRpId && config.passkeyRpId !== origin.hostname)
   ) {

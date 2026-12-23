@@ -139,7 +139,9 @@ case "$operation" in
 esac
 
 # Canonical v3 fingerprint: PostgreSQL is the sole authority, so every application schema is covered.
+# With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
+  local row_filter="''"
   local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state')" password
   local -a query
   if (( $# == 0 )); then
@@ -158,11 +160,17 @@ db_fingerprint(){
       die 'Only an isolated restore target may use the scratch DB SQL path'
     query=(podman exec -i "$1" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia)
   fi
+  if [[ "${retained_only:-}" == 1 ]]; then
+    row_filter="CASE WHEN n.nspname <> 'codexia_auth' THEN ''
+      WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant') THEN 'WHERE false'
+      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{"type":"authorization_code",%'\$f\$
+      ELSE '' END"
+  fi
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
 SELECT obj_description('public'::regnamespace, 'pg_namespace');
-SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname)
+SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t %s ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname, $row_filter)
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE $schema_filter AND c.relkind IN ('r','p')
 ORDER BY n.nspname, c.relname
@@ -392,8 +400,10 @@ write_journal(){
   jq -cn --arg operationId "$operation_id" --arg artifactSha256 "$artifact_hash" --arg clusterId "$cluster_id" \
     --arg sourceOid "$source_oid" --arg targetOid "$target_oid" --arg releaseImage "$release_image" \
     --arg releaseLedger "$release_ledger" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
+    --argjson revocation "${revocation:-null}" \
     '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid,
-      $releaseImage, $releaseLedger, $writerStoppedEvidenceSha256}' > "$temporary"
+      $releaseImage, $releaseLedger, $writerStoppedEvidenceSha256}
+      + (if $revocation == null then {} else {$revocation} end)' > "$temporary"
   sync -f "$temporary"
   mv -T -- "$temporary" "$journal"
   sync -f "$STATE_DIR"
@@ -427,9 +437,51 @@ converge_restored_database(){
     ' "$has_backup")" || die 'The acquiring release could not converge the restored database'
   [[ "$actual" == "$release_ledger" ]] || die 'Restored schema binding differs from the acquiring release'
 }
+# A restore point predates later sign-outs, revocations and permission removals. None of those credentials or MCP
+# permissions may be published again, so they are removed in one transaction before the API can start.
+revocable_counts(){
+  local grants='0'
+  [[ "$(admin_psql codexia <<< "SELECT to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL;")" != t ]] ||
+    grants='(SELECT count(*) FROM codexia_auth.mcp_client_grant)'
+  admin_psql codexia <<SQL
+SELECT json_build_object(
+  'sessions', (SELECT count(*) FROM codexia_auth.session),
+  'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
+  'authorizationCodes', (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+  'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
+  'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
+  'mcpPermissions', $grants);
+SQL
+}
+revoke_restored_credentials(){
+  admin_psql codexia <<'SQL' >/dev/null
+BEGIN;
+DELETE FROM codexia_auth."oauthAccessToken";
+DELETE FROM codexia_auth."oauthRefreshToken";
+DELETE FROM codexia_auth."oauthConsent";
+DELETE FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%';
+DELETE FROM codexia_auth.session;
+SELECT 'DELETE FROM codexia_auth.mcp_client_grant' WHERE to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL
+\gexec
+COMMIT;
+SQL
+}
+retained_fingerprint(){
+  local retained_only=1
+  db_fingerprint codexia-db
+}
+# The restored rows match the backup, or, once revocation was recorded, differ from it only by the revoked rows.
+require_restored_data(){
+  if [[ -z "$revocation" ]]; then
+    [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die "$1"
+  else
+    [[ "$(retained_fingerprint)" == "$(jq -r .retainedFingerprint <<< "$revocation")" ]] || die "$1"
+  fi
+}
 restore_database(){
   local dir="$1" identity="$2" current quarantine quarantined='' expected manifest
   local -a fields
+  revocation=''
   require_commands jq
   journal="$STATE_DIR/deploy-transaction.json"
   quarantine="codexia_before_${operation_id//-/_}"
@@ -460,6 +512,7 @@ restore_database(){
        .releaseImage == $image and .releaseLedger == $ledger and .writerStoppedEvidenceSha256 == $writer' "$journal" >/dev/null ||
       die 'Another deployment or restore transaction is pending; it is left unchanged'
     target_oid="$(jq -r .targetOid "$journal")"
+    revocation="$(jq -c '.revocation // empty' "$journal")"
   else
     current="$(database_oid codexia)"
     if [[ -n "$source_oid" ]]; then
@@ -505,7 +558,7 @@ SQL
         exec pg_restore --single-transaction --exit-on-error --no-owner -U codexia_admin -d codexia' ||
       die 'Restore failed; the database stays empty and publication stays closed'
   fi
-  [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die 'Restored database logical fingerprint mismatch'
+  require_restored_data 'Restored database logical fingerprint mismatch'
   if [[ -n "$source_oid" ]]; then
     # Database-level grants belong to the database, not to the dump.
     admin_psql postgres -v name="$quarantine" <<'SQL' >/dev/null
@@ -518,15 +571,26 @@ FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = :'name'
 SQL
   fi
   converge_restored_database
-  [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die 'Convergence changed the restored data'
+  require_restored_data 'Convergence changed the restored data'
+  require_restore_quiesced
+  # Recording the baseline first makes an interrupted revocation resumable without accepting any other change.
+  if [[ -z "$revocation" ]]; then
+    revocation="$(jq -cn --arg retainedFingerprint "$(retained_fingerprint)" --argjson revoked "$(revocable_counts)" \
+      '{$retainedFingerprint, $revoked}')" || die 'Could not record the credential revocation baseline'
+    write_journal
+  fi
+  revoke_restored_credentials || die 'Could not revoke restored credentials; publication stays closed'
+  [[ "$(revocable_counts | jq '[.[]] | add')" == 0 ]] || die 'Restored credentials remain; publication stays closed'
+  require_restored_data 'Credential revocation changed other restored data'
   require_restore_quiesced
   local evidence="$STATE_DIR/restore-$operation_id.json"
   jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --arg releaseImage "$release_image" --arg releaseLedger "$release_ledger" \
+    --argjson revoked "$(jq -c .revoked <<< "$revocation")" \
     '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger}' > "$evidence.tmp"
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger, $revoked}' > "$evidence.tmp"
   sync -f "$evidence.tmp"
   mv -T -- "$evidence.tmp" "$evidence"
   rm -- "$journal"
@@ -577,7 +641,7 @@ case "${1:-}" in
         [[ "$setting_line" =~ ^(CODEXIA_[A-Z0-9_]+)=([!-~]*)$ ]] || die 'Candidate runtime settings contain an invalid line'
         setting_key="${BASH_REMATCH[1]}"; setting_value="${BASH_REMATCH[2]}"
         case "$setting_key" in
-          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ISSUER|CODEXIA_OIDC_CLIENT_ID|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_OAUTH_MCP_CLIENT_IDS|CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS|CODEXIA_API_AUDIENCE) ;;
+          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ISSUER|CODEXIA_OIDC_CLIENT_ID|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_API_AUDIENCE) ;;
           *) die 'Candidate runtime settings contain an unsupported or secret field';;
         esac
         [[ ! -v runtime_settings[$setting_key] ]] || die 'Candidate runtime settings contain a duplicate field'
@@ -596,9 +660,6 @@ case "${1:-}" in
            "${runtime_settings[CODEXIA_OIDC_CLIENT_ID]}" =~ ^[a-zA-Z0-9._:/|+-]+$ ]] ||
           die 'Candidate OIDC settings are invalid'
       fi
-      [[ ( -v runtime_settings[CODEXIA_OAUTH_MCP_CLIENT_IDS] && -v runtime_settings[CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS] ) ||
-         ( ! -v runtime_settings[CODEXIA_OAUTH_MCP_CLIENT_IDS] && ! -v runtime_settings[CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS] ) ]] ||
-        die 'Candidate MCP client IDs and assignments must be configured together'
       candidate_introspection_secret_file="${13}"
       [[ -f "$candidate_introspection_secret_file" && ! -L "$candidate_introspection_secret_file" && -r "$candidate_introspection_secret_file" ]] ||
         die 'Candidate introspection secret must be a readable private regular file'

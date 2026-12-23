@@ -413,6 +413,11 @@ export async function verifyProductionRestore(ctx, key) {
 
   await gate(ctx, 'close');
   await ctx.systemctl(['stop', ...services]);
+  // A grant that the restore point carries must not be published again.
+  await sql(
+    `INSERT INTO codexia_auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES ('restore-code', 'restore-code', '{"type":"authorization_code","userId":"fixture"}', now() + interval '1 day', now(), now())`,
+  );
   const committed = await output(
     ctx.rootless('bash', ['-s', '--', join(home, '.local/state/codexia-backup-mount'), ctx.state.backupRecipient], {
       input: backupUnderHostLock,
@@ -455,6 +460,9 @@ export async function verifyProductionRestore(ctx, key) {
   const evidence = JSON.parse(await output(ctx.rootless('cat', [join(state, `restore-${operationId}.json`)])));
   assert.equal(evidence.artifactSha256, artifactHash);
   assert.equal(evidence.quarantinedOid, replaced);
+  assert.ok(evidence.revoked.authorizationCodes >= 1);
+  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-code'"), '0');
+  assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
   // Notify=healthy: the start returns only once the API is ready on the restored database.
   await ctx.systemctl(['start', ...services.toReversed()]);

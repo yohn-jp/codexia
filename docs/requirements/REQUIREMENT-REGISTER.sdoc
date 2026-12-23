@@ -394,7 +394,7 @@ MID: 80542f6c2058d64041c4ee2f99c6e995
 UID: OBL-REQ-AUTH-003-O01
 TITLE: REQ-AUTH-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [MCP OAuth契約](../architecture/MCP-OAUTH.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; modules/mcp/src/http.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; packages/api/src/mcp-clients.ts; modules/mcp/src/http.ts
 TEST_IDS: TEST-AUTH-003-001, TEST-AUTH-003-002
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-003, 親要求] の成立を確認する。
@@ -404,6 +404,8 @@ RELATIONS:
   VALUE: REQ-AUTH-003
 - TYPE: File
   PATH: packages/api/src/oauth-mcp.ts
+- TYPE: File
+  PATH: packages/api/src/mcp-clients.ts
 - TYPE: File
   PATH: modules/mcp/src/http.ts
 
@@ -2194,7 +2196,7 @@ MID: f8859594d441465515ed94af70b93c74
 UID: TEST-AUTH-003-001
 TITLE: MCPの作品割当と設定検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: MCPへのproject割当が厳密であり、不正な設定が拒否されることを確認する。
+STATEMENT: 保存済みのMCP許可・作品割当を要求ごとに参照し、許可がない場合と取得できない場合に拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-003

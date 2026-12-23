@@ -90,11 +90,10 @@ function clientAdmission(projectIds, introspectAccessToken, otherClientProjectId
     oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
-      allowedClientIds: otherClientProjectIds.length > 0 ? [MCP_CLIENT, OTHER_MCP_CLIENT] : [MCP_CLIENT],
       ownerClientIds: [IOS_CLIENT],
-      projectIdsByClient: {
-        [MCP_CLIENT]: projectIds,
-        ...(otherClientProjectIds.length > 0 ? { [OTHER_MCP_CLIENT]: otherClientProjectIds } : {}),
+      projectIdsFor: async clientId => {
+        if (clientId === MCP_CLIENT) return projectIds;
+        return clientId === OTHER_MCP_CLIENT && otherClientProjectIds.length > 0 ? otherClientProjectIds : undefined;
       },
     },
   };
