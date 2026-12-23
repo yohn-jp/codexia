@@ -516,16 +516,16 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT count
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d codexia -c "SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typname='phase_b_enum_probe'")" = 1
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'DROP TYPE public.phase_b_enum_probe' >/dev/null
 
+# The interrupted-role fixture temporarily transfers public-schema ownership
+# to the administrator so the application role can be dropped. Restore the
+# default database-owner schema before recovery verifies the role boundary.
+fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO pg_database_owner' >/dev/null
+
 # Simulate initdb interruption after the role transaction rolled back: after
 # removing the test object, the truly empty database is recoverable without
 # replacing its volume or rotating either protected secret.
 apply_base > "$tmp/init-recovery.log" || { cat "$tmp/init-recovery.log"; exit 1; }
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
-
-# The interrupted-role fixture temporarily transfers public-schema ownership
-# to the administrator so the application role can be dropped. Restore the
-# default database-owner schema (the NOLOGIN owner) before exercising the real migrations.
-fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER SCHEMA public OWNER TO pg_database_owner' >/dev/null
 
 # Seed the disposable adoption fixture directly from the sole declarative source.
 # The production planner and atomic application are exercised by the DB contract tests.
