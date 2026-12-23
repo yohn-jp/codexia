@@ -64,6 +64,8 @@ async function installed(t: TestContext) {
   url.pathname = `/${database}`;
   await initializeFreshPostgresSchema(url.toString(), { ownerRole: owner });
   const pool = new Pool({ connectionString: url.toString() });
+  // pool.end() resolves before the server drops the sockets; the forced database drop then terminates them.
+  pool.on('error', () => undefined);
   t.after(async () => {
     await pool.end();
     await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
