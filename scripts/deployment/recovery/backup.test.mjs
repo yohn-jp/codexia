@@ -95,7 +95,7 @@ test('mounted backup extraction preserves the canonical tree and only falls back
     path.join(fixture.bin, 'podman'),
     [
       '#!/bin/sh',
-      'echo "$1 ${2:-}" >> "$TRACE"',
+      `echo "$1 \${2:-}" >> "$TRACE"`,
       'case "$1 $2" in',
       '  "unshare bash") shift; exec "$@" ;;',
       '  "image mount")',
@@ -575,7 +575,7 @@ esac
     path.join(fixture.bin, 'psql'),
     String.raw`#!/usr/bin/env bash
 set -u
-[[ "${'${PGPASSWORD:-}'}" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
+[[ "$(printenv PGPASSWORD)" =~ ^[0-9a-fA-F]{64}$ ]] || exit 98
 [[ "$*" == *codexia-backup-postgres/socket* ]] || exit 99
 cat >/dev/null
 file=${shellQuote(dbCalls)}
@@ -1032,4 +1032,88 @@ save();
   } finally {
     await rm(fixture.directory, { recursive: true, force: true });
   }
+});
+
+test('production restore leaves the database untouched for an unmatched artifact or another pending transaction', async t => {
+  const fixture = await createFixture();
+  t.after(() => rm(fixture.directory, { recursive: true, force: true }));
+  const statements = path.join(fixture.directory, 'statements.sql');
+  const identity = path.join(fixture.directory, 'identity');
+  const digest = contents => createHash('sha256').update(contents).digest('hex');
+  const files = [
+    ['database.dump.age', 'database dump'],
+    ['manifest.age', ['codexia-backup/v3', digest('restored database')].join('\n')],
+  ];
+  for (const [name, contents] of files) await writeFile(path.join(fixture.backupDestination, name), contents);
+  const sums = files.map(([name, contents]) => `${digest(contents)}  ${name}\n`).join('');
+  await writeFile(path.join(fixture.backupDestination, 'SHA256SUMS'), sums);
+  await writeFile(identity, 'fixture recovery identity', { mode: 0o600 });
+  await writeFile(path.join(fixture.bin, 'age'), '#!/bin/sh\nexec cat -- "$4"\n');
+  await writeFile(
+    path.join(fixture.bin, 'podman'),
+    `#!/bin/sh
+case "$1 $2" in
+  'container exists') exit 1;;
+  'run --rm') exit 0;;
+  'exec -i') input=$(cat); printf '%s\\n' "$input" >> ${shellQuote(statements)}
+    case "$input" in *system_identifier*) echo 1;; *'FROM pg_database'*) echo 16384;; esac;;
+  *) exit 2;;
+esac
+`,
+  );
+  const journal = path.join(fixture.stateDir, 'deploy-transaction.json');
+  const restore = artifactHash =>
+    spawnSync(
+      'bash',
+      [
+        backupProgram,
+        'restore',
+        fixture.backupDestination,
+        identity,
+        '--approved',
+        ...['--operation-id', 'restore-1', '--artifact-sha256', artifactHash, '--cluster-id', '1'],
+        ...['--quarantine-database-oid', '16384', '--writer-stopped-evidence-sha256', 'a'.repeat(64)],
+        '--discard-later-writes',
+        ...['--release-image', `ghcr.io/owner/codexia-backend@sha256:${'b'.repeat(64)}`],
+        ...['--release-ledger', `sha256:${'c'.repeat(64)}`],
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: fixture.home,
+          CODEXIA_PUSH_STATE_DIR: fixture.stateDir,
+          CODEXIA_IMAGE_REPOSITORY: 'ghcr.io/owner/codexia-backend',
+          PATH: `${fixture.bin}:${process.env.PATH}`,
+        },
+      },
+    );
+  assert.match(restore('d'.repeat(64)).stderr, /differs from the independent receipt/u);
+  const pending = JSON.stringify({ format: 'codexia-deploy-transaction/v2', phase: 'pending' });
+  await writeFile(journal, pending);
+  assert.match(restore(digest(sums)).stderr, /transaction is pending; it is left unchanged/u);
+  assert.equal(await readFile(journal, 'utf8'), pending);
+  // The same operation resumes only with every input it was approved with.
+  const approved = {
+    format: 'codexia-restore-transaction/v1',
+    operationId: 'restore-1',
+    artifactSha256: digest(sums),
+    clusterId: '1',
+    sourceOid: '16384',
+    targetOid: '',
+    releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'b'.repeat(64)}`,
+    releaseLedger: `sha256:${'c'.repeat(64)}`,
+    writerStoppedEvidenceSha256: 'a'.repeat(64),
+  };
+  for (const change of [
+    { releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'e'.repeat(64)}` },
+    { releaseLedger: `sha256:${'e'.repeat(64)}` },
+    { writerStoppedEvidenceSha256: 'e'.repeat(64) },
+  ]) {
+    const started = JSON.stringify({ ...approved, ...change });
+    await writeFile(journal, started);
+    assert.match(restore(digest(sums)).stderr, /transaction is pending; it is left unchanged/u);
+    assert.equal(await readFile(journal, 'utf8'), started);
+  }
+  assert.doesNotMatch(await readFile(statements, 'utf8'), /ALTER|CREATE|DROP|GRANT/u);
 });
