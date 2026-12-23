@@ -8,6 +8,7 @@ import {
 } from '@codexia/contracts';
 import type { CoreStore, CreateHierarchyInput, HierarchyTarget, ProposeManuscriptRestoreInput, ReorderHierarchyInput } from '@codexia/core';
 import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/persistence-contracts';
+import { z } from 'zod/v4';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
 import { actionFailure } from './action-result.js';
 import { httpFailure, isPostgresRevisionId, isRecord, MAX_SNAPSHOT_BYTES } from './http-support.js';
@@ -59,6 +60,10 @@ export function createCoreActionBuilder(deps: {
         return {};
       },
     };
+    const proposalPageInput = z.strictObject({
+      offset: z.number().int().min(0).default(0),
+      limit: z.number().int().min(1).max(1000).default(1000),
+    });
     const proposalInput: ValueSchema = {
       parse(value: unknown) {
         if (!isRecord(value) || typeof value.proposalId !== 'string' || value.proposalId.length < 1 || value.proposalId.length > 128)
@@ -412,11 +417,12 @@ export function createCoreActionBuilder(deps: {
       },
       {
         module: 'core',
-        action: make('core.proposals.list', emptyInput, async () => {
+        action: make('core.proposals.list', proposalPageInput, async (_context, input) => {
           if (!store.listProposals)
             throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
-          const proposals = await store.listProposals(projectId);
-          return { proposals: proposals.filter(status => isVisibleProposal(status, canReviewPrivateChangeSets)).slice(0, 1000) };
+          const { offset, limit } = input as { offset: number; limit: number };
+          const visible = (await store.listProposals(projectId)).filter(status => isVisibleProposal(status, canReviewPrivateChangeSets));
+          return { proposals: visible.slice(offset, offset + limit), total: visible.length };
         }),
       },
       {

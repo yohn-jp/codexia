@@ -748,7 +748,11 @@ export interface PersistenceReader {
   listEvidenceAssertions(projectId: ProjectId, evidenceId: EvidenceId, limit?: number): Promise<readonly AssertionEvidence[]>;
   getChangeSet(projectId: ProjectId, changeSetId: ChangeSetId): Promise<ChangeSet | undefined>;
   getChangeSetByIdempotencyKey(projectId: ProjectId, key: IdempotencyKey): Promise<ChangeSet | undefined>;
-  listChangeSets(projectId: ProjectId, limit?: number, options?: { excludeSources?: readonly string[] }): Promise<readonly ChangeSet[]>;
+  listChangeSets(
+    projectId: ProjectId,
+    limit?: number,
+    options?: { excludeSources?: readonly string[]; offset?: number },
+  ): Promise<readonly ChangeSet[]>;
   getChangeSetReceipt(projectId: ProjectId, changeSetId: ChangeSetId): Promise<ChangeSetApplicationResult | undefined>;
 }
 

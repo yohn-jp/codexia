@@ -351,26 +351,29 @@ test('list_change_sets and get_change_set cover entity proposals and Knowledge C
   };
   const knowledgeId = '55555555-5555-4555-8555-555555555555';
   const knowledge = { id: knowledgeId, status: 'proposed', operations: [{}] };
-  let changeSets = [knowledge];
-  const { tools } = setup([], (id): ActionResult => {
-    if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: [entity] } };
-    if (id === 'core.changesets.list') return { ok: true, snapshot, data: { changeSets } };
+  const nativePages: unknown[] = [];
+  const { tools } = setup([], (id, input): ActionResult => {
+    const { offset } = (input ?? {}) as { offset?: number };
+    if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: offset ? [] : [entity], total: 1 } };
+    if (id === 'core.changesets.list') {
+      nativePages.push(input);
+      return { ok: true, snapshot, data: { changeSets: [knowledge], hasMore: false } };
+    }
     if (id === 'core.proposals.get')
       return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
     return { ok: true, snapshot, data: { changeSet: { id: knowledgeId } } };
   });
+  const list = async (offset: number, limit: number) =>
+    ((await registered(tools, 'list_change_sets').handler({ offset, limit }, sdkContext())) as { structuredContent: unknown })
+      .structuredContent;
+  const entitySummary = { change_set_id: 'entity-proposal', kind: 'story', status: 'proposed', paths: ['story/a.yaml'] };
+  const knowledgeItem = { change_set_id: knowledgeId, kind: 'knowledge', status: 'proposed', submitted_at: undefined, operation_count: 1 };
 
-  const listed = await registered(tools, 'list_change_sets').handler({ offset: 0, limit: 50 }, sdkContext());
-  assert.deepEqual((listed as { structuredContent: unknown }).structuredContent, {
-    change_sets: [
-      { change_set_id: 'entity-proposal', kind: 'story', status: 'proposed', paths: ['story/a.yaml'] },
-      { change_set_id: knowledgeId, kind: 'knowledge', status: 'proposed', submitted_at: undefined, operation_count: 1 },
-    ],
-  });
-  // A source at its cap may hold more than it returned.
-  changeSets = Array.from({ length: 100 }, () => knowledge);
-  const capped = await registered(tools, 'list_change_sets').handler({ offset: 100, limit: 50 }, sdkContext());
-  assert.equal((capped as { structuredContent: { truncated?: boolean } }).structuredContent.truncated, true);
+  assert.deepEqual(await list(0, 50), { change_sets: [entitySummary, knowledgeItem] });
+  // A page filled by the first source still reports the Knowledge ChangeSets behind it.
+  assert.deepEqual(await list(0, 1), { change_sets: [entitySummary], next_offset: 1 });
+  assert.deepEqual(await list(1, 1), { change_sets: [knowledgeItem] });
+  assert.deepEqual(nativePages.at(-1), { limit: 1, offset: 0 });
   const found = await registered(tools, 'get_change_set').handler({ change_set_id: knowledgeId }, sdkContext());
   assert.deepEqual((found as { structuredContent: { data: unknown } }).structuredContent.data, { changeSet: { id: knowledgeId } });
 });
