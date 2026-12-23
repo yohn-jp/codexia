@@ -129,15 +129,20 @@ function encodeVector(vector: readonly number[]): string {
   return Buffer.from(Float32Array.from(vector).buffer).toString('base64');
 }
 
-function decodeVector(encoded: string): Float32Array {
+function floatsFrom(bytes: Buffer): Float32Array {
   // Copy out of the pooled Buffer so the float view is aligned.
-  return new Float32Array(new Uint8Array(Buffer.from(encoded, 'base64')).buffer);
+  return new Float32Array(new Uint8Array(bytes).buffer);
+}
+
+function decodeVector(encoded: string): Float32Array {
+  return floatsFrom(Buffer.from(encoded, 'base64'));
 }
 
 function validEncodedVector(value: unknown): boolean {
-  if (typeof value !== 'string' || Buffer.byteLength(value, 'base64') !== EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT)
-    return false;
-  return decodeVector(value).every(Number.isFinite);
+  if (typeof value !== 'string') return false;
+  // The decoder skips invalid characters, so only the decoded length is trustworthy.
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.byteLength === EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT && floatsFrom(bytes).every(Number.isFinite);
 }
 
 function emptyStore(): IndexStore {

@@ -367,6 +367,22 @@ test('semantic workers can reopen a healthy empty cache but reject corrupt persi
       await writeFile(cacheFile, JSON.stringify(corrupted));
       assert.equal((await reopen(`corrupt-status-${index}`)).indexAvailable, false);
     }
+
+    // Invalid base64 characters keep the string length but decode to fewer floats.
+    const truncated = JSON.parse(stored);
+    const vectorKey = `scene-1\x000\x00${fnv1aHash('A scene.')}`;
+    const passage = { entityId: 'scene-1', sceneId: 'scene-1', sentenceIndex: 0 };
+    truncated.snapshots[key].passages = [{ ...passage, text: 'A scene.', reference: { key: vectorKey } }];
+    truncated.passages[vectorKey] = {
+      ...passage,
+      textHash: fnv1aHash('A scene.'),
+      modelId: EMBEDDING_MODEL_ID,
+      modelVersion: EMBEDDING_MODEL_VERSION,
+      dimensions: EMBEDDING_DIMENSIONS,
+      embedding: '*'.repeat(16) + Buffer.from(new Float32Array(EMBEDDING_DIMENSIONS).buffer).toString('base64').slice(16),
+    };
+    await writeFile(cacheFile, JSON.stringify(truncated));
+    assert.equal((await reopen('truncated-vector-status')).indexAvailable, false);
   } finally {
     await supervisor.shutdown();
     await rm(cacheDirectory, { recursive: true, force: true });
