@@ -22,6 +22,7 @@ import { removeDialogueBrackets } from '@codexia/module-diagnostics';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { NLP_MODEL_ID, NLP_MODEL_VERSION, NLP_TOKENIZER_CAPABILITY, type NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
+  declaredInput,
   defineModuleAction,
   moduleActionInputError,
   parseRecord,
@@ -30,6 +31,7 @@ import {
 } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
+import { z } from 'zod/v4';
 import type { SpeakerPipelineInput, SpeakerPipelineResult } from './algorithms/pipeline.js';
 import { hashDialogueText, type SpeakerAttribution, type SpeakerOverride } from './algorithms/speakerAttribution.js';
 import { parseSpeakerCorrections, type SpeakerCorrectionRecord } from './algorithms/speakerCorrectionLog.js';
@@ -122,14 +124,6 @@ type PreparedScene = {
 };
 const cacheIdentityByContext = new WeakMap<ModuleActionContext, Promise<SpeakerCacheIdentity>>();
 
-function objectSchema(value: unknown): RecordValue {
-  return parseRecord(value);
-}
-
-function schema(parse: (value: unknown) => unknown = value => value): ValueSchema {
-  return { parse };
-}
-
 function defineSpeakerAction(
   id: string,
   effect: ModuleAction['effect'],
@@ -168,92 +162,74 @@ function defineSpeakerAction(
   );
 }
 
-function parseIdInput(value: unknown): { sceneId: string } {
-  const input = parseRecord(value);
-  if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
-    throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
-  return { sceneId: input.sceneId };
-}
+const emptyInput = declaredInput(z.looseObject({}));
+const idText = (message: string) =>
+  z
+    .string({ error: message })
+    .max(256, message)
+    .refine(value => value.trim() !== '', message);
+const sceneId = idText('sceneId must be a non-empty string of at most 256 characters');
 
-function parseSceneTextInput(value: unknown): { sceneId: string; text?: string } {
-  const input = parseIdInput(value) as { sceneId: string; text?: string };
-  const raw = parseRecord(value);
-  if (raw.text !== undefined && (typeof raw.text !== 'string' || raw.text.length > MAX_SCENE_CHARACTERS))
-    throw new TypeError(`text must be at most ${MAX_SCENE_CHARACTERS} characters`);
-  return { ...input, ...(typeof raw.text === 'string' ? { text: raw.text } : {}) };
-}
+const sceneTextMessage = `text must be at most ${MAX_SCENE_CHARACTERS} characters`;
+const sceneTextInput = declaredInput(
+  z.object({ sceneId, text: z.string({ error: sceneTextMessage }).max(MAX_SCENE_CHARACTERS, sceneTextMessage).optional() }),
+);
 
-function parseDialogueInput(value: unknown): { characterId: string; sceneId?: string; limit: number; minConfidence: 'high' | 'low' } {
-  const input = parseRecord(value);
-  if (typeof input.characterId !== 'string' || !input.characterId.trim() || input.characterId.length > 256)
-    throw new TypeError('characterId must be a non-empty string of at most 256 characters');
-  if (input.sceneId !== undefined && (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256))
-    throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
-  const limit = input.limit === undefined ? 20 : input.limit;
-  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 2_000)
-    throw new TypeError('limit must be an integer between 1 and 2000');
-  const minConfidence = input.minConfidence === undefined ? 'low' : input.minConfidence;
-  if (minConfidence !== 'high' && minConfidence !== 'low') throw new TypeError('minConfidence must be high or low');
-  return {
-    characterId: input.characterId,
-    ...(typeof input.sceneId === 'string' ? { sceneId: input.sceneId } : {}),
-    limit: limit as number,
-    minConfidence,
-  };
-}
+const limitMessage = 'limit must be an integer between 1 and 2000';
+const dialogueInput = declaredInput(
+  z.object({
+    characterId: idText('characterId must be a non-empty string of at most 256 characters'),
+    sceneId: sceneId.optional(),
+    limit: z.int({ error: limitMessage }).min(1, limitMessage).max(2_000, limitMessage).default(20),
+    minConfidence: z.enum(['high', 'low'], { error: 'minConfidence must be high or low' }).default('low'),
+  }),
+);
 
-function parseOverrideInput(value: unknown): {
-  sceneId: string;
-  sentenceIndex: number;
-  dialogueText: string;
-  speakerEntityId: string | null;
-  correction?: { label: 'direct' | 'propagated' };
-} {
-  const input = parseRecord(value);
-  const scene = parseIdInput(input);
-  if (!Number.isSafeInteger(input.sentenceIndex) || (input.sentenceIndex as number) < 1)
-    throw new TypeError('sentenceIndex must be a positive integer');
-  if (typeof input.dialogueText !== 'string' || input.dialogueText.length > 5_000)
-    throw new TypeError('dialogueText must be a string of at most 5000 characters');
-  if (!(input.speakerEntityId === null || (typeof input.speakerEntityId === 'string' && input.speakerEntityId.length <= 256)))
-    throw new TypeError('speakerEntityId must be a character ID or null');
-  let correction: { label: 'direct' | 'propagated' } | undefined;
-  if (input.correction !== undefined) {
-    const raw = parseRecord(input.correction, 'correction');
-    if (raw.label !== 'direct' && raw.label !== 'propagated') throw new TypeError('correction.label must be direct or propagated');
-    correction = { label: raw.label };
-  }
-  return {
-    ...scene,
-    sentenceIndex: input.sentenceIndex as number,
-    dialogueText: input.dialogueText,
-    speakerEntityId: input.speakerEntityId as string | null,
-    ...(correction ? { correction } : {}),
-  };
-}
+const sentenceMessage = 'sentenceIndex must be a positive integer';
+const dialogueTextMessage = 'dialogueText must be a string of at most 5000 characters';
+const speakerIdMessage = 'speakerEntityId must be a character ID or null';
+const overrideInput = declaredInput(
+  z.object({
+    sceneId,
+    sentenceIndex: z.int({ error: sentenceMessage }).min(1, sentenceMessage),
+    dialogueText: z.string({ error: dialogueTextMessage }).max(5_000, dialogueTextMessage),
+    speakerEntityId: z.string({ error: speakerIdMessage }).max(256, speakerIdMessage).nullable(),
+    correction: z
+      .object({ label: z.enum(['direct', 'propagated'], { error: 'correction.label must be direct or propagated' }) })
+      .optional(),
+  }),
+);
 
-function parseEvaluationInput(value: unknown): { writeGates: boolean } {
-  const input = parseRecord(value);
-  if (input.writeGates !== undefined && typeof input.writeGates !== 'boolean') throw new TypeError('writeGates must be boolean');
-  return { writeGates: input.writeGates === true };
-}
+const speakerCountMessage = 'speakerCount must be a positive integer or null';
+const speakerCountInput = declaredInput(
+  z.object({
+    sceneId,
+    speakerCount: z.int({ error: speakerCountMessage }).min(1, speakerCountMessage).max(1000, speakerCountMessage).nullable(),
+  }),
+);
 
-function parseRetrainInput(value: unknown): { holdoutSceneIds?: string[]; dryRun: boolean } {
-  const input = parseRecord(value);
-  if (input.forceWrite !== undefined) throw new TypeError('forceWrite is not supported; adoption requires the held-out improvement gate');
-  if (input.dryRun !== undefined && typeof input.dryRun !== 'boolean') throw new TypeError('dryRun must be boolean');
-  let holdoutSceneIds: string[] | undefined;
-  if (input.holdoutSceneIds !== undefined) {
-    if (
-      !Array.isArray(input.holdoutSceneIds) ||
-      input.holdoutSceneIds.length > MAX_SCENES ||
-      input.holdoutSceneIds.some(id => typeof id !== 'string' || !id.trim() || id.length > 256)
-    )
-      throw new TypeError('holdoutSceneIds must be a bounded string array');
-    holdoutSceneIds = [...new Set(input.holdoutSceneIds as string[])];
-  }
-  return { ...(holdoutSceneIds ? { holdoutSceneIds } : {}), dryRun: input.dryRun === true };
-}
+const evaluationInput = declaredInput(
+  z.object({
+    writeGates: z
+      .boolean({ error: 'writeGates must be boolean' })
+      .optional()
+      .transform(value => value === true),
+  }),
+);
+
+const holdoutMessage = 'holdoutSceneIds must be a bounded string array';
+const retrainInput = declaredInput(
+  z
+    .looseObject({
+      holdoutSceneIds: z.array(idText(holdoutMessage), { error: holdoutMessage }).max(MAX_SCENES, holdoutMessage).optional(),
+      dryRun: z.boolean({ error: 'dryRun must be boolean' }).optional(),
+    })
+    .refine(input => input.forceWrite === undefined, 'forceWrite is not supported; adoption requires the held-out improvement gate')
+    .transform(input => ({
+      ...(input.holdoutSceneIds ? { holdoutSceneIds: [...new Set(input.holdoutSceneIds)] } : {}),
+      dryRun: input.dryRun === true,
+    })),
+);
 
 function assertStoryEntity(value: unknown): asserts value is StoryEntity {
   const entity = parseRecord(value, 'Story entity');
@@ -642,7 +618,7 @@ async function orderedSceneIds(context: ModuleActionContext): Promise<string[]> 
 }
 
 async function speakerDialogueList(
-  input: ReturnType<typeof parseDialogueInput>,
+  input: ReturnType<typeof dialogueInput.parse>,
   context: ModuleActionContext,
   moduleContext: ModuleContext,
 ): Promise<unknown> {
@@ -731,7 +707,7 @@ function proposalEvidence(
 }
 
 async function speakerOverrideAction(
-  input: ReturnType<typeof parseOverrideInput>,
+  input: ReturnType<typeof overrideInput.parse>,
   context: ModuleActionContext,
   moduleContext: ModuleContext,
 ): Promise<unknown> {
@@ -914,7 +890,7 @@ async function deterministicHoldoutIds(scenes: PreparedScene[]): Promise<string[
 }
 
 async function speakerRetrainAction(
-  input: ReturnType<typeof parseRetrainInput>,
+  input: ReturnType<typeof retrainInput.parse>,
   context: ModuleActionContext,
   moduleContext: ModuleContext,
 ): Promise<unknown> {
@@ -1193,20 +1169,20 @@ function displayStylometricWarning(value: RecordValue): RecordValue {
 
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
   return [
-    defineSpeakerAction('speaker.scenes.list', 'read', schema(objectSchema), async (_input, context) => {
+    defineSpeakerAction('speaker.scenes.list', 'read', emptyInput, async (_input, context) => {
       const scenes = await loadSceneEntities(context);
       return {
         scenes: scenes.map(({ id, name, raw, filePath }) => ({ id, name: name ?? id, filePath, volume: raw.volume, chapter: raw.chapter })),
       };
     }),
-    defineSpeakerAction('speaker.dialogue.list', 'compute', schema(parseDialogueInput), async (input, context) =>
-      speakerDialogueList(input as ReturnType<typeof parseDialogueInput>, context, moduleContext),
+    defineSpeakerAction('speaker.dialogue.list', 'compute', dialogueInput, async (input, context) =>
+      speakerDialogueList(input as ReturnType<typeof dialogueInput.parse>, context, moduleContext),
     ),
-    defineSpeakerAction('speaker.voice.profiles', 'compute', schema(objectSchema), async (input, context) =>
+    defineSpeakerAction('speaker.voice.profiles', 'compute', emptyInput, async (input, context) =>
       speakerVoiceProfiles(input, context, moduleContext),
     ),
-    defineSpeakerAction('speaker.attribute', 'compute', schema(parseSceneTextInput), async (input, context) => {
-      const run = await runPipelineAction(input as ReturnType<typeof parseSceneTextInput>, context, moduleContext);
+    defineSpeakerAction('speaker.attribute', 'compute', sceneTextInput, async (input, context) => {
+      const run = await runPipelineAction(input as ReturnType<typeof sceneTextInput.parse>, context, moduleContext);
       return {
         ...generatedResultIdentity(await cacheIdentityFor(context)),
         ...run.result,
@@ -1217,10 +1193,10 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         tokenizerModelVersion: NLP_MODEL_VERSION,
       };
     }),
-    defineSpeakerAction('speaker.voice.check', 'compute', schema(parseSceneTextInput), async (input, context) =>
-      speakerVoiceCheck(input as ReturnType<typeof parseSceneTextInput>, context, moduleContext),
+    defineSpeakerAction('speaker.voice.check', 'compute', sceneTextInput, async (input, context) =>
+      speakerVoiceCheck(input as ReturnType<typeof sceneTextInput.parse>, context, moduleContext),
     ),
-    defineSpeakerAction('speaker.review.queue', 'compute', schema(objectSchema), async (_input, context) => {
+    defineSpeakerAction('speaker.review.queue', 'compute', emptyInput, async (_input, context) => {
       const identity = await cacheIdentityFor(context);
       const { entities, scenes } = await loadCorpusScenes(context);
       const rows: RecordValue[] = [];
@@ -1255,55 +1231,36 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         throw Object.assign(new Error('Speaker review queue exceeds 10000 rows'), { code: 'review_queue_too_large' });
       return { ...generatedResultIdentity(identity), rows };
     }),
-    defineSpeakerAction('speaker.override', 'propose', schema(parseOverrideInput), async (input, context) =>
-      speakerOverrideAction(input as ReturnType<typeof parseOverrideInput>, context, moduleContext),
+    defineSpeakerAction('speaker.override', 'propose', overrideInput, async (input, context) =>
+      speakerOverrideAction(input as ReturnType<typeof overrideInput.parse>, context, moduleContext),
     ),
-    defineSpeakerAction(
-      'speaker.count.update',
-      'propose',
-      schema(value => {
-        const input = parseRecord(value);
-        const scene = parseIdInput(input);
-        if (
-          !(
-            input.speakerCount === null ||
-            (typeof input.speakerCount === 'number' &&
-              Number.isSafeInteger(input.speakerCount) &&
-              input.speakerCount > 0 &&
-              input.speakerCount <= 1000)
-          )
-        )
-          throw new TypeError('speakerCount must be a positive integer or null');
-        return { ...scene, speakerCount: input.speakerCount as number | null };
-      }),
-      async (input, context) => {
-        const result = await context.invoke(
-          'story.scene.metadata.update',
-          { sceneId: input.sceneId, patch: { speakerCount: input.speakerCount } },
-          context.signal,
-        );
-        if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
-        return { proposed: Boolean(result.proposals?.length) };
-      },
-    ),
-    defineSpeakerAction('speaker.evaluation.latest', 'read', schema(objectSchema), async (_input, context) =>
+    defineSpeakerAction('speaker.count.update', 'propose', speakerCountInput, async (input, context) => {
+      const result = await context.invoke(
+        'story.scene.metadata.update',
+        { sceneId: input.sceneId, patch: { speakerCount: input.speakerCount } },
+        context.signal,
+      );
+      if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+      return { proposed: Boolean(result.proposals?.length) };
+    }),
+    defineSpeakerAction('speaker.evaluation.latest', 'read', emptyInput, async (_input, context) =>
       readEvaluationCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
-    defineSpeakerAction('speaker.ruleGates', 'read', schema(objectSchema), async (_input, context) =>
+    defineSpeakerAction('speaker.ruleGates', 'read', emptyInput, async (_input, context) =>
       readGateCache(speakerStateOf(moduleContext), context.reader.snapshot, await cacheIdentityFor(context)),
     ),
     defineSpeakerAction(
       'speaker.evaluation.run',
       'compute',
-      schema(parseEvaluationInput),
-      async (input, context) => runEvaluation(input as ReturnType<typeof parseEvaluationInput>, context, moduleContext),
+      evaluationInput,
+      async (input, context) => runEvaluation(input as ReturnType<typeof evaluationInput.parse>, context, moduleContext),
       { type: 'speaker-eval' },
     ),
     defineSpeakerAction(
       'speaker.retraining.run',
       'propose',
-      schema(parseRetrainInput),
-      async (input, context) => speakerRetrainAction(input as ReturnType<typeof parseRetrainInput>, context, moduleContext),
+      retrainInput,
+      async (input, context) => speakerRetrainAction(input as ReturnType<typeof retrainInput.parse>, context, moduleContext),
       { type: 'speaker-retrain' },
     ),
   ];
