@@ -8,7 +8,7 @@ const sentence = (...surfaces: string[]) => ({
 });
 const repeated = (...surfaces: string[]) => [1, 2, 3].map(() => sentence(...surfaces));
 const summary = (sentences: ReturnType<typeof sentence>[]) =>
-  mineFrequentPhrases(sentences).map(({ phrase, sentenceIndices }) => [phrase, sentenceIndices]);
+  mineFrequentPhrases(sentences).map(({ phrase, sentenceIndices }) => [phrase, sentenceIndices] as const);
 
 test('別の文に独立して現れるフレーズは文字列が包含関係でも両方報告する', () => {
   for (const [short, long] of [
