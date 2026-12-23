@@ -482,9 +482,10 @@ test('only the newest strictly earlier release matching API and storage metadata
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
 
-test('published transitions require an upwards version and matching certified database and API identities', () => {
+test('published transitions require an upwards version and matching API and persistence identities', () => {
   const head = { version: '1.0.101', profile: 'full', apiEpoch: 2, persistenceFormat: 3, migrationFingerprint: `sha256:${'a'.repeat(64)}` };
-  const prior = { ...head, version: '1.0.100' };
+  // A different database fingerprint is upgraded by the migration steps.
+  const prior = { ...head, version: '1.0.100', migrationFingerprint: `sha256:${'b'.repeat(64)}` };
   assert.deepEqual(selectLifecycleTransition(head, prior), { from: 'prior', to: 'head', kind: 'published-upgrade' });
   assert.deepEqual(selectLifecycleTransition(head), { from: 'head', to: 'app-update', kind: 'test-only-digest' });
   for (const mismatch of [
@@ -493,8 +494,7 @@ test('published transitions require an upwards version and matching certified da
     { profile: 'core' },
     { apiEpoch: 3 },
     { persistenceFormat: 4 },
-    { migrationFingerprint: `sha256:${'b'.repeat(64)}` },
   ]) {
-    assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /compatible database and API/u);
+    assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /compatible API and persistence/u);
   }
 });

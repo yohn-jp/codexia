@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, createReadStream, readFileSync } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +17,6 @@ import { successfulPublicationJobs, verifyExistingBackendRelease } from '../../r
 import { publicationInWorkflowWindow } from '../../release/components/record-model.mjs';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
-import { parsePostgresImage } from '../../shared/postgres-image.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
 import { selectPushDeploymentCertificateArtifact, validatePushDeploymentCertificatePair } from '../handoff/verify-push.mjs';
 
@@ -444,37 +443,14 @@ export function selectLifecycleTransition(head, prior) {
     prior.profile === 'full' &&
       compareComponentVersions(prior.version, head.version) < 0 &&
       prior.apiEpoch === head.apiEpoch &&
-      prior.persistenceFormat === head.persistenceFormat &&
-      prior.migrationFingerprint === head.migrationFingerprint,
-    'The earlier Full image must have compatible database and API identities',
+      prior.persistenceFormat === head.persistenceFormat,
+    'The earlier Full image must have compatible API and persistence identities',
   );
   return { from: 'prior', to: 'head', kind: 'published-upgrade' };
 }
 
-// The disposable host's auth schema is installed by the head image, so a baseline must certify the same catalog.
-function authSchemaFingerprints(source) {
-  return String(source.match(/sha256:[a-f0-9]{64}/gu));
-}
-
-// A published baseline must serve the origin socket, support the host's PostgreSQL catalog and accept its auth schema.
-function supportsCurrentDeployment({ sourceSha }) {
-  try {
-    execFileSync('git', ['-C', root, 'cat-file', '-e', `${sourceSha}:packages/api/src/server/publication.ts`], { stdio: 'ignore' });
-    const quadlet = execFileSync('git', ['-C', root, 'show', `${sourceSha}:deploy/quadlet/codexia-db.container`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    parsePostgresImage(quadlet);
-    const authSchema = 'packages/api/src/auth-schema.ts';
-    const published = execFileSync('git', ['-C', root, 'show', `${sourceSha}:${authSchema}`], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return authSchemaFingerprints(published) === authSchemaFingerprints(readFileSync(path.join(root, authSchema), 'utf8'));
-  } catch {
-    return false;
-  }
-}
+// Databases created by an earlier release are reinitialized, never migrated (DATABASE-DETAIL-CONTRACT 版間移行).
+const migrationBaseline = '0.1.3983';
 
 async function certifiedCompatibleCandidate(head) {
   const context = target();
@@ -482,12 +458,9 @@ async function certifiedCompatibleCandidate(head) {
   const prior = selectPriorPublication(
     await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
     head.identity,
-    supportsCurrentDeployment,
+    ({ version }) => compareComponentVersions(version, migrationBaseline) >= 0,
   );
-  check(
-    prior,
-    'No compatible published baseline for the current API, persistence format, publication socket, auth schema and PostgreSQL host',
-  );
+  if (!prior) return;
   const { release, metadata } = prior;
   let scratch;
   try {
@@ -644,18 +617,18 @@ async function prepareImages() {
   const head = await loadExactSourceFullCandidate();
   validateImageIdentity(head.identity, sourceSha);
   check(digestPattern.test(head.artifactDigest || ''), 'Head candidate must bind an immutable artifact digest');
-  let published;
-  try {
-    const candidate = await certifiedCompatibleCandidate(head);
-    validateImageIdentity(candidate.identity, candidate.sourceSha);
-    check(digestPattern.test(candidate.certificateArtifactDigest || ''), 'Publication certificate must bind an immutable artifact digest');
+  // A published release that exists but cannot be verified fails the run; only its absence allows the synthetic transition.
+  const published = await certifiedCompatibleCandidate(head);
+  if (published) {
+    validateImageIdentity(published.identity, published.sourceSha);
+    check(digestPattern.test(published.certificateArtifactDigest || ''), 'Publication certificate must bind an immutable artifact digest');
     check(
-      /^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(candidate.releaseTag || ''),
+      /^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(published.releaseTag || ''),
       'Published release must use a canonical version tag',
     );
-    published = candidate;
-  } catch (error) {
-    report.fixtureFallbackReason = publicError(error);
+  } else {
+    report.fixtureFallbackReason =
+      'No published release at or after the migration baseline shares the API epoch and persistence format; the database upgrade is not accepted';
   }
   const prepared = {
     format: 'codexia-push-app-lifecycle-prepared/v1',
@@ -837,7 +810,7 @@ async function recordFailedCandidate(image) {
   await writeLifecycleJson(reportPath, report);
 }
 
-async function recordAuthCandidate(scenario, image) {
+async function recordAuthCandidate(scenario, image, baseRole = 'head') {
   check(
     actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
     'Better Auth test image proof must remain bound to the current Actions run',
@@ -853,14 +826,13 @@ async function recordAuthCandidate(scenario, image) {
       evidence.runAttempt === attempt,
     'Better Auth image evidence belongs to another run',
   );
-  const base = imageIdentity(evidence.candidates.head.image, { expectedImage: true, disposableRegistry: true });
+  check(['head', 'prior'].includes(baseRole) && evidence.candidates[baseRole], 'Invalid Better Auth fixture base');
+  const baseReference = evidence.candidates[baseRole].image;
+  const base = imageIdentity(baseReference, { expectedImage: true, disposableRegistry: true });
   rootlessPodman(['pull', image], { timeout: 180_000 });
   const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
   assert.deepEqual(observed.identity, base.identity, 'Better Auth fixture image lost the verified Full application identity');
-  check(
-    observed.imageId !== base.imageId && image !== evidence.candidates.head.image,
-    'Better Auth fixture image must be a distinct immutable image',
-  );
+  check(observed.imageId !== base.imageId && image !== baseReference, 'Better Auth fixture image must be a distinct immutable image');
   assert.ok(Array.isArray(base.layers) && base.layers.length > 0);
   assert.deepEqual(
     observed.layers?.slice(0, base.layers.length),
@@ -874,7 +846,7 @@ async function recordAuthCandidate(scenario, image) {
     imageId: observed.imageId,
     profile: 'full',
     identity: observed.identity,
-    baseImage: evidence.candidates.head.image,
+    baseImage: baseReference,
     testOnly: true,
   };
   evidence.candidates[scenario] = candidate;
@@ -956,13 +928,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           : command === 'record-failed'
             ? () => recordFailedCandidate(process.argv[3])
             : command === 'record-auth'
-              ? () => recordAuthCandidate(process.argv[3], process.argv[4])
+              ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
               : command === 'record-schema'
                 ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
                 : null;
   if (!operation)
     throw new Error(
-      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image>|record-schema <scenario> <base-key> <immutable-image>]',
+      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
     );
   operation().catch(async error => {
     const bounded = publicError(error);

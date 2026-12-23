@@ -372,8 +372,11 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('same_digest_reapply', 'PASS', 'same immutable digest remained healthy with stable Quadlet and release record');
 
   await seedDatabaseSentinel(ctx);
+  // A release with migration steps since the published one needs the operator's approved plan for this upgrade.
+  const schemaChanged = evidence.candidates[from].identity.migrationFingerprint !== evidence.candidates[to].identity.migrationFingerprint;
+  const upgradeVars = schemaChanged ? await schemaVars(ctx, 'published', await plan(ctx, updateImage, priorImage)) : undefined;
   const admissionFailure = /Deployment transaction failed during off-VM backup admission/u;
-  await expectDeployFailure(ctx, to, { stage: 'deploy-executor-missing', message: admissionFailure });
+  await expectDeployFailure(ctx, to, { stage: 'deploy-executor-missing', message: admissionFailure, varsFile: upgradeVars });
   await ctx.observeRuntime('missing-executor', from);
   await ctx.verifyPrivateBackupSocket();
   await ctx.observeRuntime('private-backup-socket-restart', from);
@@ -394,12 +397,12 @@ export async function runApplicationLifecycle(ctx) {
     ctx.state.extractionBenchmarkMs = ctx.now() - start;
     await ctx.phase('backup_extraction_comparison', start);
   }
-  await expectDeployFailure(ctx, to, { stage: 'deploy-console-unconfigured', message: admissionFailure });
+  await expectDeployFailure(ctx, to, { stage: 'deploy-console-unconfigured', message: admissionFailure, varsFile: upgradeVars });
   await ctx.observeRuntime('console-unconfigured', from);
   await fileMissing(ctx, journalFile(ctx));
   assert.equal((await artifacts()).length, 0);
   await ctx.activateBackupDestination();
-  await ctx.runDeploy(to);
+  await ctx.runDeploy(to, { varsFile: upgradeVars });
   await ctx.observeRuntime('compatible-update', to);
   assert.equal(
     await output(ctx.rootless('readlink', ['-e', join(home, '.local/share/codexia-backup/current')])),
@@ -407,6 +410,13 @@ export async function runApplicationLifecycle(ctx) {
   );
   await ctx.systemctl(['is-active', '--quiet', executorService]);
   await ctx.setState('compatible_update', 'PASS', `${from} to ${to} activated the verified digest as the sole healthy API writer`);
+
+  // A migrated database cannot go back to the published writer, so later switches use another build of the same schema.
+  let alternate = from;
+  if (schemaChanged) {
+    await candidate(ctx, 'app-update', updateImage);
+    alternate = 'app-update';
+  }
 
   const backups = await artifacts();
   assert.equal(backups.length, 1);
@@ -440,7 +450,7 @@ export async function runApplicationLifecycle(ctx) {
     'canonical deploy transaction created and validated encrypted backup on isolated SSHFS server',
   );
   await ctx.setState('backup_host_lifecycle', 'IN_PROGRESS');
-  await ctx.verifyBackupHost(to, from);
+  await ctx.verifyBackupHost(to, alternate);
   await ctx.setState('backup_host_lifecycle', 'PASS', 'host lock, interrupted backup recovery and required off-VM failure verified');
 
   const waitStart = ctx.now();
@@ -471,7 +481,7 @@ export async function runApplicationLifecycle(ctx) {
   const faultDir = join(stateDir(ctx), 'fault-bin');
   await ctx.rootless('mkdir', ['-p', faultDir]);
   await install(ctx, 'fault-systemctl', interruptController, join(faultDir, 'systemctl'), '0755');
-  await expectDeployFailure(ctx, from, { stage: 'deploy-interrupted-controller', faultPath: faultDir });
+  await expectDeployFailure(ctx, alternate, { stage: 'deploy-interrupted-controller', faultPath: faultDir });
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'pending');
   await ctx.runDeploy(to);
   await ctx.observeRuntime('interrupted-recovery', to);
