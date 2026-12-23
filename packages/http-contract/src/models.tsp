@@ -973,6 +973,8 @@ model PersistenceDocumentMetadataRequest {
   title?: string;
   @minLength(1) @maxLength(256) @pattern(".*\\S.*")
   orderKey?: string;
+  @minValue(1)
+  position?: int32;
   ...Record<never>;
 }
 
@@ -1615,6 +1617,18 @@ model PersistenceDocumentGetResponse {
 
 model PersistenceDocumentEnvelope {
   document: PersistenceDocument;
+  ...Record<unknown>;
+}
+
+model PersistenceDocumentVersion {
+  id: PersistenceId;
+  version: int32;
+}
+
+model PersistenceDocumentMetadataResponse {
+  document: PersistenceDocument;
+  /** Other documents whose version this update advanced by renumbering siblings. */
+  renumbered?: PersistenceDocumentVersion[];
   ...Record<unknown>;
 }
 

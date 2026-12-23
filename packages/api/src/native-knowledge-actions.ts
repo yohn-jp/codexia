@@ -72,6 +72,9 @@ function positive(value: unknown, fallback: number): number {
     throw new NativeKnowledgeServiceError('invalid_input', 'Limit or projectVersion must be a positive integer');
   return value;
 }
+function nonNegative(value: unknown): number {
+  return value === undefined || value === 0 ? 0 : positive(value, 0);
+}
 function id<T extends string>(value: unknown, label: string): T {
   if (!uuid(value)) throw new NativeKnowledgeServiceError('invalid_input', `${label} must be a PostgreSQL UUID`);
   return value as T;
@@ -174,10 +177,13 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
     read('core.evidence.assertion.list', input(['assertionId', 'projectVersion', 'limit'], ['assertionId']), (v, c) =>
       listNativeEvidenceForAssertion(persistence, projectId, id(v.assertionId, 'assertionId'), version(v, c), positive(v.limit, 500)),
     ),
-    read('core.changesets.list', input(['limit']), async v => ({
-      current: true,
-      changeSets: await listNativeChangeSets(persistence, projectId, Math.min(100, positive(v.limit, 50)), canReviewPrivateChangeSets),
-    })),
+    read('core.changesets.list', input(['limit', 'offset']), async v => {
+      const limit = Math.min(100, positive(v.limit, 50));
+      const offset = nonNegative(v.offset);
+      // One extra row tells the caller whether another page exists.
+      const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset);
+      return { current: true, changeSets: rows.slice(0, limit), hasMore: rows.length > limit };
+    }),
     read('core.changeset.get', input(['changeSetId'], ['changeSetId']), async v => {
       const result = await getNativeChangeSet(
         persistence,

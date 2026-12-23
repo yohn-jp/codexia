@@ -510,8 +510,9 @@ export async function listNativeChangeSets(
   projectId: ProjectId,
   limit = 50,
   canReviewPrivateChangeSets = false,
+  offset = 0,
 ): Promise<readonly ChangeSet[]> {
-  const options = canReviewPrivateChangeSets ? undefined : { excludeSources: [PUBLISHING_CHANGESET_SOURCE] };
+  const options = { offset, ...(canReviewPrivateChangeSets ? {} : { excludeSources: [PUBLISHING_CHANGESET_SOURCE] }) };
   return persistence.read(reader => reader.listChangeSets(projectId, limit, options));
 }
 

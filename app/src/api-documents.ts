@@ -35,6 +35,7 @@ import type {
   PersistenceDocumentCreateRequest,
   PersistenceDocumentDeleteRequest,
   PersistenceDocumentMetadataRequest,
+  PersistenceDocumentMetadataResponse,
   PersistenceDocumentRestoreRequest,
   ProjectPageResponse,
   ProjectResponse,
@@ -149,20 +150,22 @@ export const documentApi = {
   updatePersistenceDocument: (
     projectId: string,
     documentId: string,
-    command: { expectedVersion: number; title?: string; parentId?: string | null; orderKey?: string },
+    command: { expectedVersion: number; title?: string; parentId?: string | null; orderKey?: string; position?: number },
   ) =>
-    persistenceDocumentMetadataPatch(
-      projectId,
-      documentId,
-      command satisfies PersistenceDocumentMetadataRequest,
-    ) as unknown as Promise<PersistenceDocumentEnvelope>,
+    persistenceDocumentMetadataPatch(projectId, documentId, command satisfies PersistenceDocumentMetadataRequest) as unknown as Promise<
+      PersistenceDocumentEnvelope & Pick<PersistenceDocumentMetadataResponse, 'renumbered'>
+    >,
 
   deletePersistenceDocument: (projectId: string, documentId: string, expectedVersion: number) =>
     persistenceDocumentDelete(projectId, documentId, {
       expectedVersion,
     } satisfies PersistenceDocumentDeleteRequest) as unknown as Promise<PersistenceDocumentEnvelope>,
 
-  createPersistenceDocument: (projectId: string, command: Omit<CreateDocumentCommand, 'projectId' | 'authorId'>, signal?: AbortSignal) => {
+  createPersistenceDocument: (
+    projectId: string,
+    command: Omit<CreateDocumentCommand, 'projectId' | 'authorId' | 'orderKey'> & { orderKey?: string },
+    signal?: AbortSignal,
+  ) => {
     const { documentId, parentId, kind, title, orderKey, appendToEnd, markdown, idempotencyKey } = command;
     const request = { documentId, parentId, kind, title, orderKey, appendToEnd, markdown } satisfies PersistenceDocumentCreateRequest;
     return persistenceDocumentsPost(projectId, request, {

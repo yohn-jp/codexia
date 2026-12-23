@@ -314,7 +314,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
 async function openWorkWithControlledReads(
   page: Page,
   authorizeAuthor: AuthorizeAuthor,
-  reads: { work: 'fail' | 'hold'; list: 'lacks-work' | 'fail' },
+  reads: { work: 'fail' | 'hold' | 'pass'; list: 'lacks-work' | 'fail'; listed?: readonly unknown[] },
 ): Promise<{ release: () => void; workSelect: Locator; title: string }> {
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Work read ${crypto.randomUUID()}`);
   let release!: () => void;
@@ -324,9 +324,11 @@ async function openWorkWithControlledReads(
   await page.route(
     url => url.pathname === `/api/v1/persistence/projects/${fixture.project.id}`,
     async route => {
+      if (reads.work === 'pass') return route.continue();
       if (reads.work === 'hold') {
         await released;
-        return route.continue();
+        // A replaced read was already aborted by the page.
+        return route.continue().catch(() => undefined);
       }
       return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
     },
@@ -337,7 +339,11 @@ async function openWorkWithControlledReads(
       if (route.request().method() !== 'GET') return route.continue();
       return reads.list === 'fail'
         ? route.fulfill({ status: 500, contentType: 'application/json', body: '{}' })
-        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ projects: [], nextCursor: null }) });
+        : route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ projects: reads.listed ?? [], nextCursor: null }),
+          });
     },
   );
   await authorizeAuthor('desktop', page, {
@@ -383,6 +389,135 @@ preparedAuthorTest('a failed work list and a failed read of the selected work ar
   await expect(workReadFailure(page)).toBeVisible();
   await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
 });
+
+preparedAuthorTest(
+  'a failed read of the selected work is retried for the same work before and after the work list loads',
+  async ({ page, authorizeAuthor }) => {
+    const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+    const other = await seedWritingProject(setup.fetch, setup.origin, 'Work retry B', 'B manuscript.');
+    const reads: Parameters<typeof openWorkWithControlledReads>[2] = { work: 'fail', list: 'lacks-work', listed: [other.project] };
+    const { release, workSelect, title } = await openWorkWithControlledReads(page, authorizeAuthor, reads);
+    const retry = page.getByRole('button', { name: '指定した作品を再取得', exact: true });
+    const selected = await workSelect.inputValue();
+
+    // Before the list was read, a retry that fails again keeps the selection and offers the retry again.
+    await expect(retry).toBeVisible();
+    const failedAgain = page.waitForResponse(response => response.url().endsWith(`/persistence/projects/${selected}`));
+    await retry.press('Enter');
+    await failedAgain;
+    await expect(workSelect).toBeFocused();
+    await expect(retry).toBeVisible();
+    await expect(workSelect).toHaveValue(selected);
+
+    // The list lacks the selected work: the retry still reads it, and a later failure can be retried again.
+    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await expect(workSelect.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+    await expect(retry).toBeVisible();
+    reads.work = 'pass';
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await expect(workSelect).toHaveValue(selected);
+    await expect(workSelect.locator('option:checked')).toHaveText(title);
+    await expect(workReadFailure(page)).toHaveCount(0);
+
+    // Leaving the work while a retry waits does not let the response change the selection.
+    reads.work = 'fail';
+    await page.reload();
+    await expect(retry).toBeVisible();
+    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await expect(workSelect.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+    reads.work = 'hold';
+    await retry.click();
+    await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
+    await workSelect.selectOption(other.project.id);
+    release();
+    await expect(retry).toHaveCount(0);
+    await expect(workSelect).toHaveValue(other.project.id);
+    await expect(workReadFailure(page)).toHaveCount(0);
+  },
+);
+
+preparedAuthorTest(
+  'a failed module read can be retried from the review panel without losing unsaved text',
+  async ({ page, authorizeAuthor }) => {
+    const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+    const other = await seedWritingProject(setup.fetch, setup.origin, 'Module retry B', 'B manuscript.');
+    const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Module retry A', 'A manuscript.');
+    let mode: 'pass' | 'fail' | 'hold' = 'fail';
+    let reads = 0;
+    let release!: () => void;
+    const released = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(
+      url => url.pathname.endsWith(`/projects/${fixture.project.id}/modules`),
+      async route => {
+        reads += 1;
+        if (mode === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        if (mode === 'hold') await released;
+        // A replaced read was already aborted by the page.
+        await route.continue().catch(() => undefined);
+      },
+    );
+    // The first read of the opened work fails.
+    await authorizeAuthor('desktop', page, {
+      path: new URL(`/desktop/projects/${fixture.project.id}/scenes/${fixture.scene.id}`, page.url()).toString(),
+    });
+    const projects = page.getByLabel('作品', { exact: true });
+    await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
+    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+    await page.route(`**/api/v1/persistence/projects/${fixture.project.id}/documents/*`, route =>
+      route.request().method() === 'GET' ? route.continue() : route.abort(),
+    );
+    const editor = manuscriptEditor(page);
+    await editor.focus();
+    await editor.press('Control+End');
+    await editor.pressSequentially('未保存の追記');
+    await expectDeviceDraft(page);
+
+    const review = page.locator('[data-workspace-panel="review"]');
+    const retry = review.getByRole('button', { name: 'モジュールを再読み込み', exact: true });
+    const showReview = async (): Promise<void> => {
+      await useLayoutControl(page, 'レビュー');
+      await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '提案レビュー', exact: true }).click();
+    };
+    await showReview();
+    await expect(retry).toBeVisible();
+
+    const failedReads = reads;
+    await retry.press('Enter');
+    await expect(review).toBeFocused();
+    await expect.poll(() => reads).toBe(failedReads + 1);
+    await expect(retry).toBeVisible();
+
+    mode = 'pass';
+    await retry.click();
+    await expect(review.getByRole('button', { name: /モジュールを再読み込み/u })).toHaveCount(0);
+    await useLayoutControl(page, '執筆');
+    await expect(projects).toHaveValue(fixture.project.id);
+    await expect(editor).toHaveText('A manuscript.未保存の追記');
+
+    // Leaving the work while a retry waits does not carry its result to the other work.
+    mode = 'fail';
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await showReview();
+    await expect(retry).toBeVisible();
+    mode = 'hold';
+    const heldReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(heldReads + 1);
+    await expect(review.getByRole('button', { name: 'モジュールを再読み込みしています…', exact: true })).toBeVisible();
+    await useLayoutControl(page, '執筆');
+    await projects.selectOption(other.project.id);
+    release();
+    await showReview();
+    await expect(review.getByRole('button', { name: /モジュールを再読み込み/u })).toHaveCount(0);
+    await useLayoutControl(page, '執筆');
+    await expect(projects).toHaveValue(other.project.id);
+    expect((await readPersistenceDrafts(page)).some(draft => draft.markdown === 'A manuscript.未保存の追記')).toBe(true);
+  },
+);
 
 preparedAuthorTest(
   'an unavailable explicit scene route stays non-editable until the author selects a document',
@@ -1048,6 +1183,70 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
     heldImport.release();
     await heldImport.remove();
   }
+});
+
+/** The open scene sits under a chapter with a one-letter key; dragging `second` onto that chapter renumbers there. */
+async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typeof createOAuthWritingFixture>[0]) {
+  const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const route = `/api/v1/persistence/projects/${project.id}/documents`;
+  const headers = { Origin: new URL(page.url()).origin };
+  const created = await author.fetch(route, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+    data: { kind: 'chapter', title: '移動先の章', orderKey: 'c', markdown: '' },
+  });
+  expect(created.status()).toBe(201);
+  const { document: chapter } = (await created.json()) as { document: { id: string } };
+  const { document: open } = (await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { version: number } };
+  const reparented = await author.fetch(`${route}/${scene.id}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { parentId: chapter.id, expectedVersion: open.version },
+  });
+  expect(reparented.ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
+
+  const row = (id: string) => page.locator(`.pg-outline-item[data-document-id="${id}"] > .pg-outline-row`);
+  const orderKey = async () =>
+    ((await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { orderKey: string } }).document.orderKey;
+  const dragSecondIntoChapter = () => row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
+  return { scene, author, route, headers, orderKey, dragSecondIntoChapter };
+}
+
+async function renameOpenDocument(page: Page, title: string) {
+  await page.getByText('選択文書の構成を変更', { exact: true }).click();
+  await page.getByLabel('新しい文書名').fill(title);
+  await page.getByRole('button', { name: '文書名を変更' }).click();
+}
+
+preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { orderKey, dragSecondIntoChapter } = await openSceneUnderChapter(page, authorizeAuthor);
+  await dragSecondIntoChapter();
+  // The open scene keeps its place but receives a fixed-width key, which advances its version.
+  await expect.poll(orderKey).toBe('0000000001');
+  await renameOpenDocument(page, '改題した場面');
+  await expect(page.getByRole('heading', { name: '改題した場面', exact: true })).toBeVisible();
+});
+
+preparedAuthorTest('a one-step change from another tab stays a conflict after a drag', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { scene, author, route, headers, dragSecondIntoChapter } = await openSceneUnderChapter(page, authorizeAuthor);
+  const { document: current } = (await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { version: number } };
+  // Another tab advances the open scene by one version onto the very key the drag would give it, so the drag leaves it.
+  const external = await author.fetch(`${route}/${scene.id}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { orderKey: '0000000001', expectedVersion: current.version },
+  });
+  expect(external.ok()).toBe(true);
+  const moved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/metadata'));
+  await dragSecondIntoChapter();
+  expect((await moved).ok()).toBe(true);
+  const renamed = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/metadata'));
+  await renameOpenDocument(page, '改題した場面');
+  expect((await renamed).status()).toBe(409);
 });
 
 preparedAuthorTest(

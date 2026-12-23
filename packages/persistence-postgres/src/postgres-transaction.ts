@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { assertProjectPath, isHierarchyKind, nextOrderKey, PRIVATE_PUBLISHING_PATHS } from '@codexia/contracts';
+import {
+  assertProjectPath,
+  isHierarchyKind,
+  nextOrderKey,
+  ORDER_KEY_MAX_LENGTH,
+  orderKeyAt,
+  PRIVATE_PUBLISHING_PATHS,
+} from '@codexia/contracts';
 import {
   type Assertion,
   type AssertionEvidence,
@@ -73,6 +80,7 @@ import {
   type SaveModuleRecordCommand,
   type TextChange,
   type UpdateDocumentCommand,
+  type UpdatedDocument,
   type UpdateProjectCommand,
 } from '@codexia/persistence-contracts';
 import type { PoolClient, QueryResult } from 'pg';
@@ -876,13 +884,14 @@ export class PostgresTransaction implements PersistenceTransaction {
   async listChangeSets(
     projectId: ProjectId,
     limit = 50,
-    { excludeSources = [] }: { excludeSources?: readonly string[] } = {},
+    { excludeSources = [], offset = 0 }: { excludeSources?: readonly string[]; offset?: number } = {},
   ): Promise<readonly ChangeSet[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('ChangeSet page size must be between 1 and 200');
+    if (!Number.isSafeInteger(offset) || offset < 0) throw validationError('ChangeSet page offset must be a non-negative integer');
     const result = await this.query(
       `SELECT * FROM change_set WHERE project_id = $1 AND COALESCE(provenance->>'source', '') <> ALL($2::text[])
-       ORDER BY created_at DESC, id LIMIT $3`,
-      [projectId, excludeSources, limit],
+       ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
+      [projectId, excludeSources, limit, offset],
     );
     return result.rows.map(mapChangeSet);
   }
@@ -939,10 +948,15 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!result.rows[0]) throw notFound('project', projectId);
   }
 
-  async updateDocument(command: UpdateDocumentCommand): Promise<Document> {
+  async updateDocument(command: UpdateDocumentCommand): Promise<UpdatedDocument> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     if (command.title !== undefined) assertNonEmpty(command.title, 'Document title');
+    if (command.position !== undefined) {
+      if (!Number.isInteger(command.position) || command.position < 1)
+        throw validationError('Document position must be a positive integer');
+      if (command.orderKey !== undefined) throw validationError('Document position and order key cannot be combined');
+    }
     if (command.parentId !== undefined && command.parentId !== null) {
       if (!(await this.getDocument(command.projectId, command.parentId))) throw notFound('parent document', command.parentId);
       const cycle = await this.query(
@@ -974,7 +988,49 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw conflict('document', command.documentId, command.expectedVersion, current.version);
     }
     this.markChanged(command.projectId);
-    return mapDocument(result.rows[0]);
+    const updated = mapDocument(result.rows[0]);
+    if (command.position === undefined) return updated;
+    const { advanced } = await this.renumberSiblings(command.projectId, updated.parentId, {
+      documentId: updated.id,
+      position: command.position,
+    });
+    return { ...((await this.getDocument(command.projectId, updated.id)) ?? updated), renumbered: advanced };
+  }
+
+  /**
+   * Give active siblings fixed-width keys in their canonical (order_key, id) order, optionally moving one to a
+   * 1-based position. Returns the last key and the documents whose version advanced. A moved document keeps the version
+   * its own update already advanced, so it is not among them.
+   */
+  private async renumberSiblings(
+    projectId: ProjectId,
+    parentId: DocumentId | null,
+    move?: { documentId: DocumentId; position: number },
+  ): Promise<{ lastKey: string; advanced: NonNullable<UpdatedDocument['renumbered']> }> {
+    const siblings = await this.query(
+      `SELECT id FROM document WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL
+       ORDER BY order_key, id`,
+      [projectId, parentId],
+    );
+    const ids = siblings.rows.map(row => asString(row.id));
+    if (move) {
+      ids.splice(ids.indexOf(move.documentId), 1);
+      ids.splice(move.position - 1, 0, move.documentId);
+    }
+    const written = await this.query(
+      `UPDATE document d SET order_key = ranked.order_key, version = d.version + (d.id IS DISTINCT FROM $4::uuid)::integer,
+       updated_at = clock_timestamp() FROM unnest($2::uuid[], $3::text[]) AS ranked(id, order_key)
+       WHERE d.project_id = $1 AND d.id = ranked.id AND d.order_key <> ranked.order_key
+       RETURNING d.id, d.version`,
+      [projectId, ids, ids.map((_, index) => orderKeyAt(index + 1)), move?.documentId ?? null],
+    );
+    this.markChanged(projectId);
+    return {
+      lastKey: orderKeyAt(ids.length),
+      advanced: written.rows
+        .map(row => ({ id: asString(row.id) as DocumentId, version: asNumber(row.version) }))
+        .filter(row => row.id !== move?.documentId),
+    };
   }
 
   async deleteDocument(command: DeleteDocumentCommand): Promise<Document> {
@@ -1275,8 +1331,13 @@ export class PostgresTransaction implements PersistenceTransaction {
          ORDER BY order_key DESC, id DESC LIMIT 1`,
         [command.projectId, parentId],
       );
-      const previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
+      let previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
       orderKey = nextOrderKey(previousKey === null ? [] : [previousKey]);
+      // An appended key must stay portable; compact the siblings without changing their order.
+      if (orderKey.length > ORDER_KEY_MAX_LENGTH) {
+        previousKey = (await this.renumberSiblings(command.projectId, parentId)).lastKey;
+        orderKey = nextOrderKey([previousKey]);
+      }
       if (previousKey !== null) {
         const comparison = await this.query('SELECT $1::text > $2::text AS advances', [orderKey, previousKey]);
         if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
@@ -2226,10 +2287,7 @@ export class PostgresTransaction implements PersistenceTransaction {
         throw new PersistenceError('conflict', 'The hierarchy path already exists', { resource: 'hierarchy_path_exists', id: path });
       }
     }
-    const orderKey = nextOrderKey(
-      documents.filter(document => document.parentId === parentId && document.kind === kind).map(document => document.orderKey),
-    );
-    return { paths, orderKey };
+    return { paths };
   }
 
   private async createHierarchyDocument(
@@ -2237,8 +2295,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     hierarchy: HierarchyDocumentCreate,
     authorId: string,
   ): Promise<DocumentWriteResult> {
-    const { paths, orderKey } = await this.checkHierarchyCreate(command, hierarchy);
-    const created = await this.createDocument({ ...command, orderKey, appendToEnd: false, authorId });
+    const { paths } = await this.checkHierarchyCreate(command, hierarchy);
+    const created = await this.createDocument({ ...command, appendToEnd: true, authorId });
     await this.saveModuleRecord({
       projectId: command.projectId,
       moduleId: CORE_DOCUMENT_PATHS,

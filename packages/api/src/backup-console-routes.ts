@@ -1,3 +1,4 @@
+/// <reference lib="esnext.temporal" />
 import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Pool } from 'pg';
@@ -93,23 +94,15 @@ export type BackupPolicy = z.infer<typeof backupPolicySchema>;
 export function allowedBackupMaintenanceWindow(policy: BackupPolicy, id: string, at = new Date()) {
   const window = policy.maintenanceWindows.find(candidate => candidate.id === id);
   if (!window) return false;
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: window.timeZone,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(at);
-  const value = (type: string) => parts.find(part => part.type === type)?.value;
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(value('weekday') ?? '');
-  const hour = Number(value('hour'));
-  const minute = Number(value('minute'));
-  const start = Number(window.start.slice(0, 2)) * 60 + Number(window.start.slice(3, 5));
-  const current = hour * 60 + minute;
-  return window.daysOfWeek.some(startDay => {
-    const offset = (weekday - startDay + 7) % 7;
-    const elapsed = offset * 1440 + current - start;
-    return elapsed >= 0 && elapsed < window.durationMinutes;
+  const now = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(window.timeZone);
+  // A window lasts at most six hours, so only one that started today or yesterday can still be open.
+  return [0, 1].some(daysAgo => {
+    const date = now.toPlainDate().subtract({ days: daysAgo });
+    if (!window.daysOfWeek.includes(date.dayOfWeek % 7)) return false;
+    // Temporal's default disambiguation takes the earlier repeated time and shifts a skipped time forward.
+    const start = date.toZonedDateTime({ timeZone: window.timeZone, plainTime: window.start });
+    const elapsed = now.epochMilliseconds - start.epochMilliseconds;
+    return elapsed >= 0 && elapsed < window.durationMinutes * 60_000;
   });
 }
 

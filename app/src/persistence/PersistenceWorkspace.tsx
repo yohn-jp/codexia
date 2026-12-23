@@ -169,7 +169,6 @@ export function PersistenceWorkspace({
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
   const [renameTitle, setRenameTitle] = useState('');
-  const [orderRank, setOrderRank] = useState(0);
   const [moveParent, setMoveParent] = useState('');
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
@@ -525,7 +524,7 @@ export function PersistenceWorkspace({
   );
   const creation = useWorkCreation(
     coordinator,
-    { project, documents, canCreateDocument, projectIdRef },
+    { project, canCreateDocument, projectIdRef },
     {
       protectTransition,
       setPageError,
@@ -819,8 +818,6 @@ export function PersistenceWorkspace({
             setRenameTitle,
             moveParent,
             setMoveParent,
-            orderRank,
-            setOrderRank,
             moveTargets,
             moveTargetAvailable,
           }}
@@ -1099,7 +1096,23 @@ export function PersistenceWorkspace({
       title: '提案レビュー',
       render: () => (
         <>
-          {Boolean(moduleFeature.error) && <p role="alert">{moduleFeature.error}</p>}
+          {Boolean(moduleFeature.error) && (
+            <div role="alert">
+              <p>{moduleFeature.error}</p>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                onClick={event => {
+                  // A successful read removes this button, so focus moves to the panel that stays.
+                  event.currentTarget.closest<HTMLElement>('[data-workspace-panel], [data-floating-panel]')?.focus();
+                  moduleFeature.retry();
+                }}
+              >
+                {moduleFeature.retrying ? 'モジュールを再読み込みしています…' : 'モジュールを再読み込み'}
+              </Button>
+            </div>
+          )}
           <NativeChangeSetReview
             key={projectId}
             projectId={projectId}

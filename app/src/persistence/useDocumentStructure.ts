@@ -27,7 +27,7 @@ export interface DocumentStructureCommands {
   readonly refreshModules: () => Promise<void>;
 }
 
-export type DocumentStructureUpdate = { title?: string; parentId?: string | null; orderKey?: string };
+export type DocumentStructureUpdate = { title?: string; parentId?: string | null; position?: number };
 
 export function useDocumentStructure(
   coordinator: WorkspaceAuthoringCoordinator,
@@ -62,10 +62,19 @@ export function useDocumentStructure(
       let committed = false;
       outline.clearError();
       try {
+        let renumbered: readonly { id: string; version: number }[] = [];
         if (remove) await api.deletePersistenceDocument(targetProjectId, target.id, target.version);
-        else await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
+        else {
+          const updated = await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
+          renumbered = updated.renumbered ?? [];
+        }
         committed = true;
         if (projectIdRef.current !== targetProjectId) return;
+        // The server names the siblings it renumbered. Only a single step from the open version is this command's own,
+        // so any other change stays unsynchronized and its conflict is still reported.
+        const open = coordinator.readSession()?.document;
+        const own = renumbered.find(item => item.id === open?.id);
+        if (open && own && own.version === open.version + 1) coordinator.refreshDocument({ ...open, version: own.version });
         const changed = await outline.read(targetProjectId, {
           failurePrefix: remove
             ? '文書は削除済みですが、目次を再取得できませんでした。'
@@ -106,10 +115,9 @@ export function useDocumentStructure(
             commitSelection({ projectId: targetProjectId, documentId: nextDocumentId }, true);
             setDocumentId(nextDocumentId);
           }
-        } else {
+        } else if (coordinator.readSession()?.document.id === target.id) {
           const document = nextDocuments.find(item => item.id === target.id);
-          const latest = coordinator.readSession();
-          if (document && latest?.document.id === target.id) coordinator.refreshDocument(document);
+          if (document) coordinator.refreshDocument(document);
         }
         if (projectIdRef.current !== targetProjectId) return;
         await refreshModules();
