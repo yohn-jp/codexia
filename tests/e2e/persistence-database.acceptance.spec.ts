@@ -1050,6 +1050,44 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
   }
 });
 
+preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const route = `/api/v1/persistence/projects/${project.id}/documents`;
+  const headers = { Origin: new URL(page.url()).origin };
+  const created = await author.fetch(route, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+    data: { kind: 'chapter', title: '移動先の章', orderKey: 'c', markdown: '' },
+  });
+  expect(created.status()).toBe(201);
+  const { document: chapter } = (await created.json()) as { document: { id: string } };
+  const { document: open } = (await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { version: number } };
+  const reparented = await author.fetch(`${route}/${scene.id}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { parentId: chapter.id, expectedVersion: open.version },
+  });
+  expect(reparented.ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
+
+  const row = (id: string) => page.locator(`.pg-outline-item[data-document-id="${id}"] > .pg-outline-row`);
+  await row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
+  // The open scene keeps its place but receives a fixed-width key, which advances its version.
+  await expect
+    .poll(async () => {
+      const response = await author.fetch(`${route}/${scene.id}`);
+      return ((await response.json()) as { document: { orderKey: string } }).document.orderKey;
+    })
+    .toBe('0000000001');
+
+  await page.getByText('選択文書の構成を変更', { exact: true }).click();
+  await page.getByLabel('新しい文書名').fill('改題した場面');
+  await page.getByRole('button', { name: '文書名を変更' }).click();
+  await expect(page.getByRole('heading', { name: '改題した場面', exact: true })).toBeVisible();
+});
+
 preparedAuthorTest('deleting the still-selected document safely selects the first remaining scene', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const a = await createOAuthWritingFixture(

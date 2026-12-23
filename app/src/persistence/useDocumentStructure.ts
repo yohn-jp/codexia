@@ -29,6 +29,22 @@ export interface DocumentStructureCommands {
 
 export type DocumentStructureUpdate = { title?: string; parentId?: string | null; position?: number };
 
+/**
+ * Whether the open document changed only because placing `moved` renumbered its siblings: one version step and no
+ * other metadata or head change. Anything else stays unsynchronized so that its conflict is still reported.
+ */
+function renumberedWith(open: PersistenceDocument, next: PersistenceDocument, moved: PersistenceDocument | undefined): boolean {
+  return (
+    moved?.parentId === next.parentId &&
+    next.projectId === open.projectId &&
+    next.version === open.version + 1 &&
+    next.parentId === open.parentId &&
+    next.title === open.title &&
+    next.kind === open.kind &&
+    next.headRevisionId === open.headRevisionId
+  );
+}
+
 export function useDocumentStructure(
   coordinator: WorkspaceAuthoringCoordinator,
   { projectId, documents, projectIdRef }: DocumentStructureScope,
@@ -107,9 +123,11 @@ export function useDocumentStructure(
             setDocumentId(nextDocumentId);
           }
         } else {
-          const document = nextDocuments.find(item => item.id === target.id);
-          const latest = coordinator.readSession();
-          if (document && latest?.document.id === target.id) coordinator.refreshDocument(document);
+          const open = coordinator.readSession()?.document;
+          const document = nextDocuments.find(item => item.id === open?.id);
+          const moved = nextDocuments.find(item => item.id === target.id);
+          if (open && document && (open.id === target.id || (update.position !== undefined && renumberedWith(open, document, moved))))
+            coordinator.refreshDocument(document);
         }
         if (projectIdRef.current !== targetProjectId) return;
         await refreshModules();
