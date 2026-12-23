@@ -70,8 +70,9 @@ function InterfaceChoice() {
         <span className={styles.brandName}>Codexia</span>
       </div>
       <h1 className={styles.headline} id={`${uniqueElementId}-title`}>
-        長編小説の執筆環境
+        章を重ねても、物語の脈絡を手放さない。
       </h1>
+      <p className={styles.lead}>長編小説のための執筆環境です。書きかけの一文は保護されます。</p>
       <div className={styles.actions}>
         <Button type="button" onClick={start}>
           執筆を始める

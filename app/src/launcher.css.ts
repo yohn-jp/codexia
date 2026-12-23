@@ -29,4 +29,6 @@ export const headline = style({
   wordBreak: 'auto-phrase',
 });
 
+export const lead = style({ margin: '0', maxInlineSize: '34rem', color: themeVars.muted, lineHeight: '1.9', textWrap: 'pretty' });
+
 export const actions = style({ display: 'grid', justifyItems: 'start', gap: '0.75rem' });
