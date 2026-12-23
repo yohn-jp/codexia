@@ -11,7 +11,7 @@ import {
   assertFullModelOutcome,
   BROWSER_SHARDS,
   CERTIFICATION_DEPENDENCIES,
-  PROFILES,
+  DISTRIBUTED_PROFILE,
   REQUIRED_VERIFICATION_JOBS,
   requiresWorkspacePreparation,
   VERIFICATION_GROUPS,
@@ -160,7 +160,7 @@ test('HTTP contract sources select the dedicated unit and typecheck tasks', () =
   assert.ok(plan.tasks.includes('test-types-packages'));
   assert.ok(plan.groups.includes('unit-core'));
   assert.ok(plan.groups.includes('types-sources'));
-  assert.ok(plan.tasks.includes('oci-core') && plan.tasks.includes('oci-full'));
+  assert.ok(plan.tasks.includes('oci-full'));
   assert.ok(matchesFullModelOciPath('packages/api/src/server.ts'));
   assert.ok(matchesFullModelOciPath('packages/http-contract/openapi/codexia.openapi.yaml'));
 });
@@ -186,10 +186,8 @@ test('generator inputs select source-to-consumer validation even when generated 
       'http-conformance',
       'requirements-trace',
       'swift-linux',
-      'browser-core-core',
       'browser-full-core',
       'audit-core',
-      'oci-core',
       'oci-full',
     ]) {
       assert.ok(plan.tasks.includes(task), `${file} selects ${task}`);
@@ -198,7 +196,7 @@ test('generator inputs select source-to-consumer validation even when generated 
 });
 
 test('every browser runtime requires only Chromium', () => {
-  for (const profile of PROFILES) {
+  for (const profile of [DISTRIBUTED_PROFILE]) {
     for (const group of Object.keys(VERIFICATION_GROUPS).filter(group => group.startsWith(`browser-${profile}-`))) {
       const requirements = browserRuntimeRequirements(group);
       assert.deepEqual(requirements.projects, new Set(['chromium']));
@@ -219,14 +217,14 @@ test('browser consumers report blocked tasks without launching a child on missin
   const planFile = path.join(directory, 'plan.json');
   const receiptFile = path.join(directory, 'profile.json');
   writeFileSync(planFile, JSON.stringify(plan));
-  writeFileSync(receiptFile, JSON.stringify({ profile: 'core', sourceSha: '0'.repeat(40) }));
+  writeFileSync(receiptFile, JSON.stringify({ profile: 'full', sourceSha: '0'.repeat(40) }));
 
   for (const [restore, failure] of [
     ['failure', /Profile build\/restore prerequisite failed/u],
     ['success', /Profile receipt source mismatch/u],
   ]) {
     const reportDirectory = path.join(directory, restore);
-    const result = spawnSync(process.execPath, ['scripts/ci/execution/group.mjs', 'browser-core-writing'], {
+    const result = spawnSync(process.execPath, ['scripts/ci/execution/group.mjs', 'browser-full-writing'], {
       cwd,
       encoding: 'utf8',
       env: {
@@ -247,7 +245,7 @@ test('browser consumers report blocked tasks without launching a child on missin
     assert.ifError(result.error);
     assert.equal(result.status, 1, result.stderr);
     const report = JSON.parse(readFileSync(path.join(reportDirectory, 'report.json'), 'utf8'));
-    assert.ok(report.results.some(task => task.task === 'browser-core-core'));
+    assert.ok(report.results.some(task => task.task === 'browser-full-core'));
     assert.deepEqual(report.producerInventory.groupInvocations, []);
     for (const task of report.results) {
       assert.equal(task.status, 'blocked', task.task);

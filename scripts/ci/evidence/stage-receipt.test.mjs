@@ -28,7 +28,7 @@ test('browser coverage must be present for every passed browser task', async t =
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = path.join(root, 'browser');
   await mkdir(source);
-  const report = { group: 'browser-core-writing', results: [{ task: 'browser-core-core', status: 'passed' }] };
+  const report = { group: 'browser-full-writing', results: [{ task: 'browser-full-core', status: 'passed' }] };
   await writeFile(path.join(source, 'report.json'), JSON.stringify(report));
   await assert.rejects(stageCertificationReceipt(source, report), /ENOENT/);
 });

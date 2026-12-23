@@ -236,7 +236,7 @@ async function resolve({ env = process.env, fetchImpl = fetch } = {}) {
       };
     }
     await writeFile(path.join(outputDir, RECORD), `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 });
-    return { promoted: true, receipt, reason: `Promoted tested Core and Full backend images from PR #${proof.prNumber}` };
+    return { promoted: true, receipt, reason: `Promoted the tested backend image from PR #${proof.prNumber}` };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

@@ -42,36 +42,33 @@ export async function createBackendDeploymentCertificates({ env = process.env, p
   const migrationFingerprint = await expectedBackendMigrationFingerprint();
   await mkdir(destination, { recursive: true, mode: 0o700 });
 
-  const certificates = [];
-  for (const profile of ['core', 'full']) {
-    const image = profile === 'core' ? env.CODEXIA_CERTIFIED_IMAGE : env.CODEXIA_CERTIFIED_FULL_IMAGE;
-    assert.ok(positive(env.GITHUB_RUN_ID), 'Backend publication run ID is invalid');
-    assertBackendImageDigest(image, context.repository);
-    const identity = await inspectBackendImageWithoutExecution(
-      image,
-      {
-        sourceSha: receipt.sourceSha,
-        version,
-        profile,
-        migrationFingerprint,
-        compatibility,
-      },
-      { tempRoot: env.RUNNER_TEMP || undefined },
-    );
-    const certificate = buildPushDeploymentCertificate({
-      verifiedMainSha: sourceSha,
-      verifiedMainTree,
-      verifyRun,
-      producerReceipt: receipt,
+  const profile = 'full';
+  const image = env.CODEXIA_CERTIFIED_FULL_IMAGE;
+  assert.ok(positive(env.GITHUB_RUN_ID), 'Backend publication run ID is invalid');
+  assertBackendImageDigest(image, context.repository);
+  const identity = await inspectBackendImageWithoutExecution(
+    image,
+    {
+      sourceSha: receipt.sourceSha,
+      version,
       profile,
-      image,
-      identity,
-      context,
-    });
-    await writeFile(path.join(destination, `${profile}.json`), `${JSON.stringify(certificate, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    certificates.push(certificate);
-  }
-  return certificates;
+      migrationFingerprint,
+      compatibility,
+    },
+    { tempRoot: env.RUNNER_TEMP || undefined },
+  );
+  const certificate = buildPushDeploymentCertificate({
+    verifiedMainSha: sourceSha,
+    verifiedMainTree,
+    verifyRun,
+    producerReceipt: receipt,
+    profile,
+    image,
+    identity,
+    context,
+  });
+  await writeFile(path.join(destination, `${profile}.json`), `${JSON.stringify(certificate, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  return [certificate];
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

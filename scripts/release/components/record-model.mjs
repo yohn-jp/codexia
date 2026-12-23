@@ -43,6 +43,11 @@ export function publicationInWorkflowWindow(release, run) {
   );
 }
 
+function assertDistinctArtifacts({ core, full }) {
+  assert.notEqual(core.id, full.id, 'Backend Core and Full artifacts must be distinct');
+  assert.notEqual(core.digest, full.digest, 'Backend Core and Full artifact digests must be distinct');
+}
+
 /** Build immutable component-release metadata while keeping tested bytes and reviewed main source distinct. */
 export function buildComponentReleaseRecord(component, sourceSha, identity, producer, mainTree, context) {
   assert.ok(['frontend', 'backend'].includes(component), 'Unknown component');
@@ -113,8 +118,9 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
   } else {
     const core = producer?.core,
       full = producer?.full;
-    assertBackendImageDigest(core, binding.repository);
-    assertBackendImageDigest(full, binding.repository);
+    // New releases publish Full only. Earlier releases also bind a Core image and must still be reproducible.
+    const profiles = core === undefined ? ['full'] : ['core', 'full'];
+    for (const image of profiles.map(profile => producer?.[profile])) assertBackendImageDigest(image, binding.repository);
     assert.notEqual(core, full);
     const compatibility = producer.compatibility;
     assert.ok(compatibility && Number.isSafeInteger(compatibility.apiEpoch) && compatibility.apiEpoch > 0);
@@ -125,7 +131,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       sourceSha,
       providedApiEpoch: compatibility.apiEpoch,
       persistenceFormat: compatibility.persistenceFormat,
-      images: { core, full },
+      images: core === undefined ? { full } : { core, full },
     };
     if (producer.event === 'pull_request') {
       const receipt = producer.receipt;
@@ -147,7 +153,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       for (const key of ['planDigest']) assert.match(receipt[key] ?? '', digest, `Backend producer ${key} is invalid`);
       for (const key of ['sourceTree', 'mergeBaseSha']) assert.match(receipt[key] ?? '', sha, `Backend producer ${key} is invalid`);
       assert.ok(receipt.artifacts && typeof receipt.artifacts === 'object', 'Backend producer artifacts are missing');
-      for (const profile of ['core', 'full']) {
+      for (const profile of profiles) {
         const artifact = receipt.artifacts[profile];
         assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} producer artifact is missing`);
         assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} producer artifact identity is invalid`);
@@ -160,16 +166,13 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
         assert.equal(identity.apiEpoch, compatibility.apiEpoch, `Backend ${profile} API epoch mismatch`);
         assert.equal(identity.persistenceFormat, compatibility.persistenceFormat, `Backend ${profile} persistence format mismatch`);
       }
-      assert.notEqual(receipt.artifacts.core.id, receipt.artifacts.full.id, 'Backend Core and Full artifacts must be distinct');
-      assert.notEqual(
-        receipt.artifacts.core.digest,
-        receipt.artifacts.full.digest,
-        'Backend Core and Full artifact digests must be distinct',
-      );
-      const coreIdentity = receipt.artifacts.core.identity,
-        fullIdentity = receipt.artifacts.full.identity;
-      for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat'])
-        assert.equal(coreIdentity[key], fullIdentity[key], `Backend Core and Full identity mismatch: ${key}`);
+      if (core !== undefined) assertDistinctArtifacts(receipt.artifacts);
+      if (core !== undefined) {
+        const coreIdentity = receipt.artifacts.core.identity,
+          fullIdentity = receipt.artifacts.full.identity;
+        for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat'])
+          assert.equal(coreIdentity[key], fullIdentity[key], `Backend Core and Full identity mismatch: ${key}`);
+      }
       version = receipt.version;
       metadata.producer = {
         event: 'pull_request',
@@ -187,7 +190,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
         sourceTree: receipt.sourceTree,
         mergeBaseSha: receipt.mergeBaseSha,
         artifacts: Object.fromEntries(
-          ['core', 'full'].map(profile => {
+          profiles.map(profile => {
             const artifact = receipt.artifacts[profile];
             return [
               profile,
@@ -217,19 +220,14 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
       assert.ok(positive(receipt.workflowRunId) && positive(receipt.workflowRunNumber), 'Backend build run identity is invalid');
       assert.match(receipt.sourceTree ?? '', sha, 'Backend build source tree is invalid');
       assert.ok(receipt.artifacts && typeof receipt.artifacts === 'object', 'Backend build artifact receipt is missing');
-      for (const profile of ['core', 'full']) {
+      for (const profile of profiles) {
         const artifact = receipt.artifacts[profile];
         assert.ok(artifact && typeof artifact === 'object', `Backend ${profile} build artifact is missing`);
         assert.ok(positive(artifact.id) && positive(artifact.producerAttempt), `Backend ${profile} build artifact identity is invalid`);
         assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, `Backend ${profile} build artifact digest is invalid`);
         assert.match(artifact.archiveSha256 ?? '', digest, `Backend ${profile} build archive digest is invalid`);
       }
-      assert.notEqual(receipt.artifacts.core.id, receipt.artifacts.full.id, 'Backend Core and Full artifacts must be distinct');
-      assert.notEqual(
-        receipt.artifacts.core.digest,
-        receipt.artifacts.full.digest,
-        'Backend Core and Full artifact digests must be distinct',
-      );
+      if (core !== undefined) assertDistinctArtifacts(receipt.artifacts);
       version = receipt.version;
       metadata.producer = {
         event: producer.event,
@@ -239,7 +237,7 @@ export function buildComponentReleaseRecord(component, sourceSha, identity, prod
         workflowRunNumber: receipt.workflowRunNumber,
         sourceTree: receipt.sourceTree,
         artifacts: Object.fromEntries(
-          ['core', 'full'].map(profile => {
+          profiles.map(profile => {
             const artifact = receipt.artifacts[profile];
             return [
               profile,

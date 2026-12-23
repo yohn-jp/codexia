@@ -415,7 +415,7 @@ test('merged PR source proof carries the verified merge time for artifact produc
 
 test('selected producer evidence must still be valid for full proof', async () => {
   const next = fixture(['package.json']);
-  next.state.reports.get('browser-core-writing').profileArtifact.artifactId = 999;
+  next.state.reports.get('browser-full-writing').profileArtifact.artifactId = 999;
   await assert.rejects(verifyReusableMainProof(next.args), /stale producer artifact/);
 });
 

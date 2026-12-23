@@ -118,10 +118,7 @@ test('a completed backend run waits for its own producer job window to become av
   assert.ok(requests.every(resource => resource.startsWith('actions/runs/123/')));
   assert.deepEqual(
     selected.map(item => [item.profile, item.artifact.id]),
-    [
-      ['core', 20],
-      ['full', 21],
-    ],
+    [['full', 21]],
   );
 });
 

@@ -12,6 +12,7 @@ const appStates = [
   'schema_change_update',
   'schema_change_failure_hold',
   'schema_change_held_resume',
+  'production_restore',
   'backup_remote_filesystem',
   'backup_host_lifecycle',
   's3_restore_lifecycle',

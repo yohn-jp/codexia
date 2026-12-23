@@ -43,12 +43,18 @@ export const test = base.extend<
   {
     authorizeAuthor: AuthorizeAuthor;
   },
-  { authFixtureHost: '127.0.0.1' | 'localhost'; preparedAuthorEntries: boolean; authorServer: AuthorBrowserFixture }
+  {
+    authFixtureHost: '127.0.0.1' | 'localhost';
+    preparedAuthorEntries: boolean;
+    optionalModules: boolean;
+    authorServer: AuthorBrowserFixture;
+  }
 >({
   authFixtureHost: ['127.0.0.1', { option: true, scope: 'worker' }],
   preparedAuthorEntries: [false, { option: true, scope: 'worker' }],
+  optionalModules: [true, { option: true, scope: 'worker' }],
   authorServer: [
-    async ({ authFixtureHost, preparedAuthorEntries }, use) => {
+    async ({ authFixtureHost, preparedAuthorEntries, optionalModules }, use) => {
       const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
       if (!databaseUrl) throw new Error('The browser acceptance shard needs a disposable PostgreSQL database');
       const server = await startAuthorBrowserFixture({
@@ -56,6 +62,7 @@ export const test = base.extend<
         profile: process.env.CODEXIA_PROFILE ?? 'core',
         apiHostname: authFixtureHost,
         preparedAuthorEntries,
+        optionalModules,
       });
       try {
         await use(server);

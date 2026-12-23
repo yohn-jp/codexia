@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -201,15 +202,18 @@ test('outline preserves database sibling order and reveals a navigated document'
     return ((await response.json()) as { documents: Array<CreatedDocument & { title: string; parentId: string | null; orderKey: string }> })
       .documents;
   };
-  const parentId = (await list()).find(document => document.id === firstScene.id)!.parentId!;
+  const parentId = (await list()).find(document => document.id === firstScene.id)?.parentId;
+  assert.ok(parentId);
   const a = await createDocument(author, project.id, { kind: 'scene', parentId, title: '同順A', orderKey: '04', markdown: '同順の原稿A' });
   const b = await createDocument(author, project.id, { kind: 'scene', parentId, title: '同順B', orderKey: '04', markdown: '同順の原稿B' });
   const siblingsBefore = (await list()).filter(document => document.parentId === parentId);
   const ties = siblingsBefore.filter(document => document.id === a.id || document.id === b.id);
   expect(ties).toHaveLength(2);
+  const [firstTie, secondTie] = ties;
+  assert.ok(firstTie && secondTie);
   const renamed = new Map([
-    [ties[0]!.id, 'ZZZ同順'],
-    [ties[1]!.id, 'AAA同順'],
+    [firstTie.id, 'ZZZ同順'],
+    [secondTie.id, 'AAA同順'],
   ]);
   for (const document of ties) {
     const response = await author.fetch(`${url}/${document.id}/metadata`, {
@@ -224,7 +228,8 @@ test('outline preserves database sibling order and reveals a navigated document'
     siblingsBefore.map(document => document.id),
   );
   const expected = siblingsBefore.map(document => renamed.get(document.id) ?? document.title);
-  const other = persisted.find(document => document.title === '一　青い目録')!;
+  const other = persisted.find(document => document.title === '一　青い目録');
+  assert.ok(other);
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(manuscriptEditor(page)).toBeVisible();
@@ -254,12 +259,9 @@ test('outline preserves database sibling order and reveals a navigated document'
 });
 
 test('Core benchmark browser worker measures the redesigned manuscript and persisted receipts', async () => {
-  // The dedicated Core CI browser lane owns its disposable benchmark smoke database.
-  // biome-ignore lint/suspicious/noSkippedTests: this benchmark is owned by the Core CI lane.
-  test.skip(
-    process.env.CODEXIA_PROFILE !== 'core' || !process.env.CODEXIA_CI_REPORT_DIR,
-    'The Core CI browser lane owns the disposable benchmark smoke database.',
-  );
+  // The benchmark builds and serves its own Core assets; the CI browser lane only lends a disposable database.
+  // biome-ignore lint/suspicious/noSkippedTests: the CI browser lane owns this benchmark.
+  test.skip(!process.env.CODEXIA_CI_REPORT_DIR, 'The CI browser lane owns the disposable benchmark smoke database.');
   test.setTimeout(240_000);
   await promisify(execFile)(process.execPath, ['scripts/performance/ci-browser-smoke.mjs'], {
     timeout: 220_000,

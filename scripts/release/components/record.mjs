@@ -62,11 +62,9 @@ export function componentReleaseRecordFromEnvironment(env = process.env) {
     const mainTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
     return buildComponentReleaseRecord(component, sha, identity, producer, mainTree, context);
   }
-  const core = env.CODEXIA_CERTIFIED_IMAGE,
-    full = env.CODEXIA_CERTIFIED_FULL_IMAGE;
+  const full = env.CODEXIA_CERTIFIED_FULL_IMAGE;
   const compatibility = readBackendCompatibility();
   const producer = {
-    core,
     full,
     compatibility,
     event: env.CODEXIA_BACKEND_PRODUCER_EVENT,
@@ -116,9 +114,11 @@ export function assertComponentReleaseBinding(release, tagRef, { component, vers
   assert.equal(metadata.component, component, `Existing release records another component than ${component}`);
   assert.equal(metadata.version, version, `Existing ${component} release records another version`);
   assert.equal(metadata.sourceSha, sourceSha, `Existing ${component} release records another source`);
-  if (component === 'backend')
-    for (const image of [metadata.images?.core, metadata.images?.full]) assertBackendImageDigest(image, context.repository);
-  else assertFrontendPublicationMetadata(metadata);
+  if (component === 'backend') {
+    assertBackendImageDigest(metadata.images?.full, context.repository);
+    // Releases published before Core distribution stopped also bind a Core image.
+    if (metadata.images.core !== undefined) assertBackendImageDigest(metadata.images.core, context.repository);
+  } else assertFrontendPublicationMetadata(metadata);
   return metadata;
 }
 

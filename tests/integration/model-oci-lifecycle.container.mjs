@@ -546,7 +546,6 @@ async function runLifecycle() {
       hostDatabase,
       runtime,
       profile: 'full',
-      staticDir: '/app/app/dist',
       betterAuth,
       closeBetterAuthOnShutdown: true,
       trustProxy: true,

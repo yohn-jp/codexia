@@ -118,7 +118,7 @@ test('certification rejects missing, failed, stale or wrong producer evidence', 
   );
 });
 
-test('each browser group requires evidence from the matching verified Core or Full producer', () => {
+test('each browser group requires evidence from the verified Full producer', () => {
   const sourceSha = 'a'.repeat(40),
     runId = '123';
   const plan = createVerificationPlan({ files: null, event: 'push', sha: sourceSha });
@@ -159,7 +159,7 @@ test('each browser group requires evidence from the matching verified Core or Fu
         },
       };
     });
-  assert.equal(reports.length, 6);
+  assert.equal(reports.length, 3);
   assert.doesNotThrow(() => assertProfileArtifactEvidence(plan, jobs, reports, artifacts, runId));
   for (const group of ['browser-full-writing', 'browser-full-reference', 'browser-full-ui-v1']) {
     assert.throws(() =>
@@ -172,7 +172,12 @@ test('each browser group requires evidence from the matching verified Core or Fu
       ),
     );
     const bad = structuredClone(reports);
-    bad.find(r => r.group === group).profileArtifact = { ...bad.find(r => r.group === 'browser-core-writing').profileArtifact };
+    Object.assign(bad.find(r => r.group === group).profileArtifact, {
+      profile: 'core',
+      producerJob: 'build-core',
+      artifactId: artifacts[0].id,
+      artifactDigest: artifacts[0].digest,
+    });
     assert.throws(() => assertProfileArtifactEvidence(plan, jobs, bad, artifacts, runId));
   }
 });

@@ -264,7 +264,7 @@ test('browser input proofs bind the Chromium image for every lane', async t => {
   const inputs = { root, sha, runtime };
   const original = captureTaskInputSource(inputs);
   const changed = captureWithChangedChromiumImage(inputs);
-  for (const profile of ['core', 'full']) {
+  for (const profile of ['full']) {
     for (const shard of ['ui-v1', 'core', 'oauth-web', 'auth-recovery', 'passkey-bootstrap']) {
       const task = `browser-${profile}-${shard}`;
       assert.notEqual(changed(task).environment, original(task).environment, `${task} runs in the changed Chromium image`);

@@ -190,10 +190,9 @@ async function readProposalStatus(author: AuthorSession, projectId: string, prop
   return (await response.json()) as ProposalStatus;
 }
 
-test('Core presents native Knowledge review without Story or Speaker contributions', async ({ page, authorizeAuthor }) => {
-  // The Core profile lane proves that optional modules are absent.
-  // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
-  test.skip(process.env.CODEXIA_PROFILE === 'full', 'This case verifies the Core-only contribution boundary.');
+const coreOnlyTest = test.extend({ optionalModules: false });
+
+coreOnlyTest('Core presents native Knowledge review without Story or Speaker contributions', async ({ page, authorizeAuthor }) => {
   const { project, author } = await createOAuthWritingFixture(
     authorizeAuthor,
     page,
