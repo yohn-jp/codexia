@@ -542,7 +542,7 @@ MID: 25444c67329a3a13331a8dca4fdaae0e
 STATEMENT: >>>
 計測には[measure.mjs](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/dashboard/measure.mjs)、[LINK: DOC-VERIFICATION-CI-DASHBOARD, CI Observatory Pages dashboard]、実際のworkflow/artifact証拠を使う。Pagesの時間は範囲を限定した観測sampleであり、認定証拠でも反実仮想critical-path短縮の実測でもない。同等のfull/affected plan、runner class、toolchain、profile、fixture、cache条件を比較する。wall-clock、critical path、queue時間とrunner秒、producerのbuild/転送/展開、fixture準備、失敗/retry率、testごとの時間を別々に記録する。可能な場合は条件を合わせた成功runを最低3件比較し、すべての値と限界を記録する。実行時間の目標を検証範囲やrelease gateを変更する理由にしない。最適化の目的は、検出と認定を維持または強化しながらcritical pathとrunner総時間を短縮することである。immutable model dataは、無関係なworkflow/test変更ではなく、正確にpinされたmanifest digestでcacheする。利用前にすべてのfile checksumを検証する。host probeがNode組み込み機能のみを使うbackend image runnerでは、image build外でworkspace依存を導入しない。
 
-**採用済み最適化の維持契約（CI Optimization Invariants、2026-12-04）:** 最適化の正本はWorkflow YAMLの行順・Job名・Matrixの個数ではなく、検証義務と独立性、source-boundな成果物、実際の性能と総消費量である。現行の採用構造を後続の変更で無自覚に退行させないため、次の条件を守る。
+**採用済み最適化の維持契約（CI Optimization Invariants）:** 最適化の正本はWorkflow YAMLの行順・Job名・Matrixの個数ではなく、検証義務と独立性、source-boundな成果物、実際の性能と総消費量である。現行の採用構造を後続の変更で無自覚に退行させないため、次の条件を守る。
 
 - **独立したDAG:** VerifyとRepository Audit Pagesは互いの完了を待たない。Pagesのaudit・architecture・specification・referenceは互いに独立し、packだけが4つの正しい成果物を待つ。VerifyではProfile Buildだけが同一ProfileのBrowser受入をブロックし、他Profileと独立ジョブは実行を続ける。単なる証跡観測を成功依存に変える変更は禁止する。
 - **実ホスト証明:** SSHFSのsource-bound fixtureは唯一のProducerを持ち、各Lifecycle実ホストの状態・資格情報・DB・Cleanupは独立させる。必須の[LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, DLV証明]を欠落させない。検証ケースの再配分は可能だが、物理Matrixの2行・シェルの関数名を仕様として固定しない。候補OCIとS3の不変・非秘密の準備は可変状態を触らず先行し、join時の失敗伝播、SHA/source/run/attempt再照合を維持する。安全上の状態遷移順序は変更しない。
@@ -667,7 +667,7 @@ STATEMENT: >>>
 
 **release/配備:** 統合候補のVerifyは `branches: [main]` かつ `event == push` を要求するrelease・配備consumerの対象外であり、queueから製品release・publish・配備・本番操作を起動しない。concurrencyは統合候補のrunを相互にcancelしない。
 
-**Queue設定（管理者がこの変更のmerge後に適用する初期案）:** merge method=merge commit、group最大size=1、build concurrency=1、既存4必須checkと strict追従を維持（check削除なし）。rollbackはRulesetのMerge Queue規則を無効化して従来の直接merge運用へ戻す。設定変更は本設計の実装証拠ではなく、実queue受入（2本以上のPRを順次処理し、手動branch更新なしで4必須checkがgroup SHAで成功、失敗候補の排除、main認定、実測時間）は設定後に別途記録する。
+**Queue設定:** merge method=merge commit、group最大size=1、build concurrency=1、4必須checkと strict追従を維持する。rollbackはRulesetのMerge Queue規則を無効化して従来の直接merge運用へ戻す。設定は適合の証拠ではない。実queue受入は、2本以上のPRの順次処理、手動branch更新なしでのgroup SHAに対する4必須checkの成功、失敗候補の排除、main認定、実測時間を観測する。
 <<<
 
 [[/SECTION]]

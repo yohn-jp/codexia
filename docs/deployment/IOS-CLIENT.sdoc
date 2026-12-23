@@ -94,7 +94,7 @@ STATEMENT: >>>
 - 実機で日本語IME（変換・再変換・取消し）、選択・undo、editor focus、safe area、hardware/software keyboard、長い原稿、VoiceOver、読書、native navigationを検証する。latency/memoryの計測と実機記録を残す。
 - 使い捨ての実API/PostgreSQLで、作成・編集、server save receipt、保存中の追加入力、応答不明、offline/force quit/local journal、revision競合、提案の承認・適用、projectをまたぐ変更の拒否を検証する。
 - upgrade後にre-sign/installし、保留中の下書き、author scope、認証lifecycle、設定が維持されることを検証する。data lossの危険や復旧方法は証拠に記録する。
-- Desktop専用の移行期間中、Mobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを製品対象から廃止する。native受入とは別に、source inventoryとDesktop/reader/consoleの回帰証拠を確認する。未実装の対象を完了済みと扱わない。
+- Mobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを製品対象から廃止する。native受入とは別に、source inventoryとDesktop/reader/consoleの回帰証拠を確認する。未実装の対象を完了済みと扱わない。
 
 参考資料：[Apple公式のdeveloper account案内](https://developer.apple.com/help/account/basics/about-your-developer-account/)、[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)、[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)、[SideStore FAQ](https://docs.sidestore.io/docs/faq)。
 <<<

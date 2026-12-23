@@ -18,7 +18,7 @@ STATEMENT: >>>
 [[SECTION]]
 MID: c2965d04c9d17c965670207075a45251
 UID: DOC-VERIFICATION-SPECIFICATION-TOOLING-ACCEPTANCE-ツールと責務対抗案
-TITLE: ツールと責務の比較案
+TITLE: ツールと責務の選定
 
 [TEXT]
 MID: 734dc4c5184226003493da4c792a05a0
@@ -33,7 +33,7 @@ STATEMENT: >>>
 | LikeC4 | Structurizr DSL | 構成要素・接続・信頼境界のモデルと静的ビュー。既存Mermaid状態図を別正本にしない |
 | Threagile | OWASP Threat Dragon | リスク/緩和策と実検証要求をコード管理し、CIでモデルを再評価する |
 | k6 | Artillery | API/DB/MCP/streamの性能budgetを仕様から定義し、閾値で合否判定 |
-| StrictDoc静的HTML + Scalar | VitePress中心 | 設計文書全体・要求・source・test・schemaをGitHub Pagesの**既存唯一の公開者**から表示する採用目標。現在の公開は既存受入状態に従う |
+| StrictDoc静的HTML + Scalar | VitePress中心 | 設計文書全体・要求・source・test・schemaをGitHub Pagesの**既存唯一の公開者**から表示する |
 | 既存Actions exact-source evidence | Allureを証拠の第二正本にする | run/job/attempt/artifact identityと結果の厳密な結合 |
 <<<
 
@@ -73,7 +73,7 @@ TITLE: 既存REQ-IDから検証義務への接続
 [TEXT]
 MID: 8c0df93bdb3921ab15dede8c94a5b95c
 STATEMENT: >>>
-本書のG0〜G7の各ゲートは、**新しい独立製品要求ではなく既存要求の検証手段**である。最初の関連付けを以下に固定する（各gateの完全な合否は後続PRでテストにより証明する）。
+本書のG0〜G7の各ゲートは、**新しい独立製品要求ではなく既存要求の検証手段**である。要求とgateの関連付けを以下に定める。各gateの合否はテストの実行証拠で判定する。
 
 | 要求 | 対象gate | 必ず確認する内容 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ STATEMENT: >>>
 | REQ-API-001 | G1、G2 | method/path、OpenAPI Schema、error/authorizationと実APIの一致 |
 | REQ-API-002 | G2、G4 | 原稿保存の冪等性・409競合・receipt・ブラウザ復旧 |
 | REQ-DATA-001〜004 | G3、G4 | PostgreSQL物理schema、schema release identity、実DB transaction |
-| REQ-AUTH-001〜005 | G1、G2、G4 | owner/MCP/setup/readerの分離と、未実装管理目標の区分 |
+| REQ-AUTH-001〜005 | G1、G2、G4 | owner/MCP/setup/readerと管理操作の分離 |
 | REQ-MCP-001〜002 | G2、G4 | SDK v2 transportとread/compute/propose・owner承認禁止 |
 | REQ-EXT-001〜002 | G2、G4、G5 | Edgeルーティング、外部OAuth/MCP接続とtrust boundary |
 | REQ-UI-001〜005 | G4 | 画面状態・保存保護・IME・アクセシビリティ |
@@ -126,7 +126,7 @@ STATEMENT: >>>
 - [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] は、構造・信頼境界と運用トポロジーをLikeC4モデルからネイティブに表示する。画面・状態遷移、配備・更新手順、ER図は領域設計書のMermaidから表示する。
 - **Threagile**は攻撃者、脅威、資産分類、リスクと対策・残留リスクを所有する。LikeC4の全構造を別の独立した真実として再記載しない。モデル間の対応は `EXT-*`/`REQ-AUTH-*` 等で参照し、データフロー/境界の相違をCI/レビューの逸脱として記録する。
 - C4図/脅威図は「この通信・リスクが設計上存在する」を示す。実環境にEdge ruleが適用されている証明や攻撃不能の証明にはならない。
-- 初期のリスク対象: OAuthとMCPのissuer/resource mismatch、BOLA、セッション混同、share-readerの拡張、偽のDB receipt、Cloudflare/Workers製品経路・専用管理SSH経路の認可境界交錯、backup鍵/復元、公開Pagesの機密漏えい。
+- リスク対象: OAuthとMCPのissuer/resource mismatch、BOLA、セッション混同、share-readerの拡張、偽のDB receipt、Cloudflare/Workers製品経路・専用管理SSH経路の認可境界交錯、backup鍵/復元、公開Pagesの機密漏えい。
 <<<
 
 [[/SECTION]]
@@ -230,7 +230,7 @@ trace taskは従来の固定補助suiteも実行する。
 - 追加検証がselectedなら、実行されたjob/attempt/artifactを同じplan digestとsource SHAに束縛する。selectedタスクがskipなら成功判定しない。
 - Node `node:test`、Playwright、Schemathesis、pgTAP、conformance、k6の出力は、**実際の情報が含まれる形式で**保持する。report形式に合わせて成功結果をでっち上げない。
 - StrictDocへの実行証拠リンクはexternal CI run/artifactを参照し、CI artifactのないソースコード参照をTEST PASSと誤認しない。
-- 初期導入PRでは、mockデータ・登録済み全要求の関係と対応、壊れたID/route/schemaの故障注入を合否の基礎にする。範囲外の本番API、private repository data、秘密値を含めない。
+- 検証器の合否は、mockデータ・登録済み全要求の関係と対応、壊れたID/route/schemaの故障注入を基礎にする。範囲外の本番API、private repository data、秘密値を含めない。
 <<<
 
 [[/SECTION]]

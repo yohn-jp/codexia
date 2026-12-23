@@ -202,9 +202,8 @@ STATEMENT: >>>
 | 再開 | 適用済みの列を再実行せず、検証と認定だけを再開する。再開失敗/電源断からの再々開と一時ファイル残存を実経路で検証 |
 | restoreと運用状態 | 独立復元で物理カタログ、実データ・Revision、所有者/ACL、認証/バックアップの一致を証明。Backup初期化中断と稼働中の物理欠損を区別 |
 | 並行性・安全境界 | host lock/DB advisory lock、API writerの停止確認、管理者role境界、未管理object、無効index、pgTAP/catalog、保護された公開gateを検証 |
-| コストと単純化 | 旧/新の管理コード・DDL・テストの行数、独自責務の有無、同一環境の初期化/no-op/版間移行/復元所要時間を分離比較。CI全体の所要時間をDDL実行速度と混同しない |
 
-**完了判定:** 必須ケースはPRの最終HEAD、実際のDBとrootless lifecycleの正規経路を実行し、CI/check・成果物と対象SHAで照合する。省略/未実施/環境要因による中断は「未検証」として残す。安全要件を緩めてgreenにすること、既存実データを用いた本番操作、Release発行、旧migration方式へのfallbackで完了扱いにすることは禁止する。Issue #1247 とPR #1244は実装作業・受入証拠の追跡先であり、本節の規範的意味を上書きしない。
+**完了判定:** 必須ケースはPRの最終HEAD、実際のDBとrootless lifecycleの正規経路を実行し、CI/check・成果物と対象SHAで照合する。省略/未実施/環境要因による中断は「未検証」として残す。安全要件を緩めてgreenにすること、既存実データを用いた本番操作、Release発行、旧migration方式へのfallbackで完了扱いにすることは禁止する。
 <<<
 
 [[/SECTION]]
@@ -289,7 +288,7 @@ Recent Activity は対象 cursor をロックし、cursor と writer の順序�
 古い再送による変更を拒否し、既存の同一 writer と同一 scene の条件を満たす遅延ページだけを、新しい cursor の時刻や位置を変えずに反映する。
 順序ヘッダーを送らないクライアントの書込みは現行 writer を解除し、過去の sequence は保持する。
 保持上限は20,000 partitionと、cursor・orderそれぞれ16 MiB。
-DB の物理サイズに依存せず、従来と同じ論理サイズの尺度で上限を検証する。
+DB の物理サイズに依存せず、論理サイズの尺度で上限を検証する。
 <<<
 
 [[/SECTION]]
@@ -396,7 +395,7 @@ STATEMENT: >>>
 
 接続取得、lock待機、statement実行、idle in transactionの採用値は、[POSTGRES_WAIT_BUDGET](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/src/postgres-store.ts) が所有し、runtime Poolの全接続へ適用する。呼出側が明示した値だけがこれを上書きでき、`read` の明示statement予算はtransaction内で優先される。保守CLIなど経路別の予算が必要になった場合は、同じ設定の所有者で明示的に上書きし、第二の設定経路を作らない。
 
-採用値はPostgreSQLの実測に基づき決定した。測定条件・集計値・測定限界は採用時の [PR #1319](https://github.com/yohn-jp/codexia/pull/1319) を参照し、本書へ実測内容を再掲しない。以後の再計測と適合証拠は対象HEADのPR/CIで確認する。性能上の絶対閾値は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] で定めていないため、承認済み予算との衝突はない。
+採用値の変更はPostgreSQLの実測に基づく。測定条件・集計値・適合証拠は対象HEADのPR/CIで確認する。性能上の予算は [LINK: DOC-PERFORMANCE-PERFORMANCE-MEASUREMENT, 性能計測] が所有する。
 
 lock_timeout（55P03）、statement_timeout（57014）、idle-in-transaction終了（25P03）、接続断・connection取得超過は `PersistenceError` の `unavailable` に写像し、既存のAPIは503 `PERSISTENCE_UNAVAILABLE` を返す。transactionがrollbackまたはサーバー側で終了した失敗と、COMMIT応答喪失のような結果不明を同じ型で返すため、利用者は同一Idempotency-Keyでのみ再送し、保存済みならreceiptの再生で確定する。ROLLBACKに失敗した接続とサーバーに切断された接続はPoolへ戻さず破棄する。
 <<<

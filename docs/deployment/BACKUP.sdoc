@@ -276,8 +276,7 @@ STATEMENT: >>>
 3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/schema bindingとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
 4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。DBの復元は [LINK: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順, 本番DBへの復元手順] に従い、承認、証拠の引き渡し、公開は [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復元済み環境の保護された引き渡し] に従う。
 
-廃止対象は初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式とする。
-現行の実体と廃止対象の証拠を調査し、必要な復旧資料を復旧担当へ安全に引き渡した後に依存を除去する。
+初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式は持たない。
 GitHub Environment の廃止は既存資料の保全と運用承認に従う。
 <<<
 

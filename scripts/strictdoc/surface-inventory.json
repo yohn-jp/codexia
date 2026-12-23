@@ -1,6 +1,5 @@
 {
   "schemaVersion": 1,
-  "coverageStatus": "PARTIAL",
   "scope": {
     "routes": [
       "packages/api/src/generated/http-contract.json"

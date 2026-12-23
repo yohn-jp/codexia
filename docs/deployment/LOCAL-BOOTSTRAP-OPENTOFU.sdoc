@@ -341,7 +341,7 @@ STATEMENT: >>>
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
-**probe Service Token（2026-12-03運用者承認済み）。** ローカル初回のIaCは `service_token_purposes=["probe"]` を指定し、公開経路の実観測に使うAccess probe資格を発行する。資格は承認済みStateのoutputだけから読み、画面・argv・環境変数・ファイルに出さずメモリ内で観測に渡す。Stateにoutputがない（State喪失後に既存Tokenだけが残る等）場合は無断で再発行せず停止し、承認付きのローテーションを案内する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
+**probe Service Token。** ローカル初回のIaCは `service_token_purposes=["probe"]` を指定し、公開経路の実観測に使うAccess probe資格を発行する。資格は承認済みStateのoutputだけから読み、画面・argv・環境変数・ファイルに出さずメモリ内で観測に渡す。Stateにoutputがない（State喪失後に既存Tokenだけが残る等）場合は無断で再発行せず停止し、承認付きのローテーションを案内する。通常更新（R8）はインフラ変更が不要ならOpenTofuを実行しない。
 
 状態は永続台帳に持たない。中断後の再実行は常に実観測から始まり、収束済みの段階はスキップされる。cfのOAuthプロファイルと一時Tokenは処理ごとの隔離領域にあり、終了時に失効・消去される。
 <<<

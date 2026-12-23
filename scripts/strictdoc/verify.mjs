@@ -1016,7 +1016,7 @@ async function runVerifier(args) {
         discoveryMethod: inventory.scope.method,
         discovered,
         discoveredCounts: Object.fromEntries(Object.entries(discovered).map(([key, values]) => [key, values.length])),
-        status: inventory.coverageStatus ?? 'PARTIAL',
+        status: 'PARTIAL',
         limitations: inventory.limitations ?? [],
       },
       traceability: {
@@ -1033,7 +1033,7 @@ async function runVerifier(args) {
           detail: 'See obligationTrace for resolved design and source references, and the remaining mapping gaps.',
         },
         TRC04: {
-          status: inventory.coverageStatus ?? 'PARTIAL',
+          status: 'PARTIAL',
           detail: 'See reverseTrace for discovered surfaces, obligation links, deviations and discovery limitations.',
         },
         TRC05: {
