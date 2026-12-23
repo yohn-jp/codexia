@@ -682,12 +682,12 @@ RELATIONS:
 [REQUIREMENT]
 MID: d88c4eafb567643571dfdac39b451bbf
 UID: REQ-MCP-001
-TITLE: stdio/HTTP共通のCore境界
+TITLE: MCP HTTPのCore境界
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [MCP優先](../architecture/MCP-FIRST.sdoc)、[モジュール](../architecture/MODULES.sdoc)、[MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc)
-IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts; modules/mcp/src/tools/project.ts; modules/mcp/src/tools/knowledge.ts
+IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/tools.ts; modules/mcp/src/tools/shared.ts; modules/mcp/src/tools/project.ts; modules/mcp/src/tools/knowledge.ts
 VERIFICATION_IDENTIFIERS: MCPV-001..008; tests/integration/mcp-acceptance.test.mjs; modules/mcp/src/tools.test.ts; packages/api/test/better-auth.integration.test.ts
-STATEMENT: stdioとHTTPのMCPは同じCore action/effect境界に到達し、独立writerを持たない
+STATEMENT: MCPはStreamable HTTPだけを提供し、Coreのaction/effect境界に到達して独立writerを持たない
 RELATIONS:
 - TYPE: File
   PATH: docs/architecture/MCP-FIRST.sdoc
@@ -705,7 +705,7 @@ MID: e32620abf2dfe0ecf7a094cafd8f3e17
 UID: OBL-REQ-MCP-001-O01
 TITLE: REQ-MCP-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [MCP優先](../architecture/MCP-FIRST.sdoc)、[モジュール](../architecture/MODULES.sdoc)
-IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/stdio.ts; modules/mcp/src/tools.ts
+IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/tools.ts
 TEST_IDS: TEST-MCPV-004-001; TEST-MCPV-004-002; TEST-MCPV-004-003
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-MCP-001, 親要求] の成立を確認する。
@@ -715,8 +715,6 @@ RELATIONS:
   VALUE: REQ-MCP-001
 - TYPE: File
   PATH: modules/mcp/src/http.ts
-- TYPE: File
-  PATH: modules/mcp/src/stdio.ts
 - TYPE: File
   PATH: modules/mcp/src/tools.ts
 - TYPE: File
@@ -743,9 +741,9 @@ MID: a421ecc15ad1918d430f31479b15accc
 UID: OBL-REQ-MCP-001-O03
 TITLE: 旧MCP通信方式との期限付き互換
 DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#プロトコルの互換期間)
-IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/protocol-version.ts: isMcpStrict; modules/mcp/src/stdio.ts: serveStdio
+IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/protocol-version.ts: isMcpStrict
 TEST_IDS: TEST-MCPV-007-001; TEST-MCPV-007-002; TEST-MCPV-007-003; TEST-MCPV-007-004
-STATEMENT: 2026世代のHTTP交換をリクエスト単位で扱い、旧世代のstateless fallbackを承認済みの期限までに制限する。旧session操作を提供せず、期限以降は新規stdio接続と各HTTPリクエストで旧世代を拒否する。
+STATEMENT: 2026世代のHTTP交換をリクエスト単位で扱い、旧世代のstateless fallbackを承認済みの期限までに制限する。旧session操作を提供せず、期限以降は各HTTPリクエストで旧世代を拒否する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -753,24 +751,20 @@ RELATIONS:
   PATH: modules/mcp/src/http.ts
 - TYPE: File
   PATH: modules/mcp/src/protocol-version.ts
-- TYPE: File
-  PATH: modules/mcp/src/stdio.ts
 
 [OBLIGATION]
 MID: f34fab5cb281e94ef96f4e5b8304e2c0
 UID: OBL-REQ-MCP-001-O04
 TITLE: MCP要求のキャンセルと停止処理
 DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#検証計画)
-IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; modules/mcp/src/stdio.ts: serveStdio; packages/api/src/server.ts: createServer; packages/api/src/server/lifecycle.ts: createRequestScopes, createRuntimeShutdown, installDrainingClose
+IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts: createMcpHttpContribution; packages/api/src/server.ts: createServer; packages/api/src/server/lifecycle.ts: createRequestScopes, createRuntimeShutdown, installDrainingClose
 TEST_IDS: TEST-MCPV-006-001; TEST-MCPV-006-002; TEST-MCPV-006-003; TEST-MCPV-006-004; TEST-MCPV-006-005; TEST-MCPV-006-006; TEST-MCPV-006-007
-STATEMENT: HTTPとstdioの要求境界でキャンセルを処理し、処理中のactionを解放する。HTTPでは不正header・過大入力をtool dispatch前に拒否し、停止時に進行中の処理を終結させる。
+STATEMENT: HTTPの要求境界でキャンセルを処理し、処理中のactionを解放する。HTTPでは不正header・過大入力をtool dispatch前に拒否し、停止時に進行中の処理を終結させる。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
 - TYPE: File
   PATH: modules/mcp/src/http.ts
-- TYPE: File
-  PATH: modules/mcp/src/stdio.ts
 - TYPE: File
   PATH: packages/api/src/server.ts
 - TYPE: File
@@ -1944,9 +1938,9 @@ RELATIONS:
 [TEST]
 MID: 9d036a15f7de684bfe7ee1f6093eb235
 UID: TEST-MCPV-004-001
-TITLE: MCP提案のレビューと両通信方式検証
+TITLE: MCP提案のレビューとHTTP検証
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: PostgreSQLに対して、選択projectのscope、proposalに限ったMCP書き込み、再送処理、作者レビュー、receipt、stdioとStreamable HTTPの両transportを検証する。MCPV-004とMCPV-005に対応する候補ケースであり、各protocol認可項目は専用caseの証拠で個別に検証する。
+STATEMENT: PostgreSQLに対して、選択projectのscope、proposalに限ったMCP書き込み、再送処理、作者レビュー、receipt、Streamable HTTPのtransportを検証する。MCPV-004とMCPV-005に対応する候補ケースであり、各protocol認可項目は専用caseの証拠で個別に検証する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001
@@ -2074,9 +2068,9 @@ RELATIONS:
 [TEST]
 MID: db1592ef098ff8209bb43b84c956a7b8
 UID: TEST-MCPV-006-007
-TITLE: stdio/HTTPの作品・トークン分離
+TITLE: HTTPの作品・トークン分離
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: 実際のCoreとPostgreSQL host上で独立したstdio processとStreamable HTTP clientを実行する。異なるprojectのstdio clientとOAuth clientを交互に動かし、projectをまたぐ読取りがなく、割り当てのないclientまたはprojectへのアクセスが`PROJECT_NOT_FOUND`を返すことを確認する。どちらのtransportもapprove/apply/reject/publish toolを公開しないこと、ChangeSet承認Actionを利用できないこと、未知のtoolが接続を継続可能なJSON-RPC `-32602` errorになること、これらの呼出しでChangeSetが作成されないことを検証する。stdioでは、失効済みtokenに次のrequestで`OAUTH_TOKEN_INACTIVE`、期限切れtokenに`OAUTH_TOKEN_INVALID`を返し、他processに影響しないことを確認する。両transportでclient request timeoutがSDKの`REQUEST_TIMEOUT` errorとなり、呼出しをキャンセルして実worker jobを残さないことも検証する。fixture OAuthを用いるケースであり、外部clientの受入証拠ではない。
+STATEMENT: 実際のCoreとPostgreSQL host上で独立した複数のStreamable HTTP clientを実行する。異なるprojectとOAuth clientの接続を交互に動かし、projectをまたぐ読取りがなく、割り当てのないclientまたはprojectへのアクセスが`PROJECT_NOT_FOUND`を返すことを確認する。approve/apply/reject/publish toolを公開しないこと、ChangeSet承認Actionを利用できないこと、未知のtoolが接続を継続可能なJSON-RPC `-32602` errorになること、これらの呼出しでChangeSetが作成されないことを検証する。失効済みtokenに次のrequestで`OAUTH_TOKEN_INACTIVE`、期限切れtokenに`OAUTH_TOKEN_INVALID`を返し、他の接続に影響しないことを確認する。client request timeoutがSDKの`REQUEST_TIMEOUT` errorとなり、呼出しをキャンセルして実worker jobを残さないことも検証する。fixture OAuthを用いるケースであり、外部clientの受入証拠ではない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-MCP-001

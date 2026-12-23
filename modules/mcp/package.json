@@ -13,8 +13,7 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./stdio": "./dist/stdio.js"
+    }
   },
   "files": [
     "dist"
@@ -40,11 +39,18 @@
     "statePaths": [],
     "locality": "local",
     "http": [
-      { "id": "streamable", "path": "streamable", "methods": ["GET", "POST", "DELETE"], "access": "owner", "effect": "propose" }
+      {
+        "id": "streamable",
+        "path": "streamable",
+        "methods": [
+          "GET",
+          "POST",
+          "DELETE"
+        ],
+        "access": "owner",
+        "effect": "propose"
+      }
     ]
-  },
-  "bin": {
-    "codexia-mcp": "./dist/stdio.js"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.6.0"

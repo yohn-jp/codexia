@@ -33,7 +33,7 @@ STATEMENT: >>>
 | 証拠 | exact SHA、run/job/attempt、artifact ID/digest、環境・profile・browser・DB、実際の結果 |
 | 状態 | UNMAPPED / MAPPED_UNVERIFIED / PARTIAL / DEVIATION / BLOCKED / VERIFIED / NOT_APPLICABLE とその理由 |
 
-多対多を許可するが、単なるファイル参照で完結としない。ブラウザー操作→admission→Core→PostgreSQL→receipt→UI復帰、HTTP/stdio MCP→OAuth→effect→提案→作者承認→DBのように**中間境界を通過する処理**も追跡する。運用要求の終点はAction、ホスト上の設定と実行証拠まで含む。
+多対多を許可するが、単なるファイル参照で完結としない。ブラウザー操作→admission→Core→PostgreSQL→receipt→UI復帰、HTTP MCP→OAuth→effect→提案→作者承認→DBのように**中間境界を通過する処理**も追跡する。運用要求の終点はAction、ホスト上の設定と実行証拠まで含む。
 
 バックアップの運用受入には、実 S3 での転送と読み戻し、および独立した復旧ホストでの復元の証拠が必要となる。
 [LINK: DOC-REQUIREMENT-REGISTER, 要件台帳] ／ [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理の受入契約]

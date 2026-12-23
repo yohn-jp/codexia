@@ -152,6 +152,16 @@ async function optionalNlpTokens(
   }
 }
 
+/** Native documents are stored under IDs, so their authored title replaces the path-derived one. */
+function withDocumentTitles<Hit extends { path: string; title: string }>(reader: SnapshotReader, hits: readonly Hit[]): Hit[] {
+  const titles = new Map<string, string>();
+  for (const document of reader.nativeStoryDocuments ?? []) {
+    titles.set(document.metadataPath, document.title);
+    if (typeof document.metadata.manuscript === 'string') titles.set(document.metadata.manuscript, document.title);
+  }
+  return hits.map(hit => ({ ...hit, title: titles.get(hit.path) || hit.title }));
+}
+
 export function createSearchActions(
   moduleContext: ModuleContext,
   indexes: SnapshotIndexCache,
@@ -213,7 +223,7 @@ export function createSearchActions(
             : [];
         else warnings.push(`semantic_unavailable:${result.error.code}`);
       }
-      const hits = [...lexical, ...termHits]
+      const hits = [...withDocumentTitles(context.reader, lexical), ...termHits]
         .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path) || left.title.localeCompare(right.title))
         .slice(0, input.limit);
       return {

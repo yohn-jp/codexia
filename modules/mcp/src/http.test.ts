@@ -151,6 +151,9 @@ function actionContext(
           return { ok: true, snapshot, data: { proposal: storedProposalStatus } };
         }
       }
+      if (actionId === 'core.changesets.list') {
+        return { ok: true, snapshot, data: { changeSets: [] } };
+      }
       if (actionId === 'core.proposals.list') {
         return { ok: true, snapshot, data: { proposals: storedProposalStatus ? [storedProposalStatus] : [] } };
       }
@@ -288,7 +291,7 @@ test('[TEST-MCPV-006-003] modern Mcp-Method and Mcp-Name mismatches are rejected
           method: 'tools/call',
           params: {
             name: 'get_status',
-            arguments: { project_id: 'project-one' },
+            arguments: {},
             _meta: {
               'io.modelcontextprotocol/protocolVersion': '2026-07-28',
               'io.modelcontextprotocol/clientInfo': { name: 'mismatch-test', version: '1.0.0' },
@@ -350,10 +353,10 @@ test('SDK Streamable HTTP transport lists and invokes tools through the host act
       'get_entity',
       'get_scene_context',
       'list_entities',
-      'search',
+      'search_lexical',
       'get_volume_tree',
       'analyze_manuscript',
-      'check_stylometric_deviations',
+      'check_dialogue_voice',
       'check_plot_semantics',
       'get_diagnostics',
       'get_thread_status',
@@ -364,10 +367,7 @@ test('SDK Streamable HTTP transport lists and invokes tools through the host act
       'check_consistency',
       'check_continuity',
       'compute_cooccurrence',
-      'check_voice_consistency',
-      'check_style_deviations',
       'get_writing_context',
-      'get_context_manifest',
       'lint_manuscript',
       'submit_change_set',
       'get_change_set',
@@ -380,12 +380,12 @@ test('SDK Streamable HTTP transport lists and invokes tools through the host act
     assert.ok(names.has('get_status'));
     assert.equal(names.has('run_local_inference'), false, 'an HTTP server without a browser binding does not expose local inference');
 
-    const result = await client.callTool({ name: 'get_status', arguments: { project_id: 'project-one' } });
+    const result = await client.callTool({ name: 'get_status', arguments: {} });
     assert.deepEqual(result.structuredContent, {
       snapshot,
       data: { status: 'ready' },
     });
-    const context = await client.callTool({ name: 'story.context.package', arguments: { scene_id: 'scene-one', scope: 'reader' } });
+    const context = await client.callTool({ name: 'get_context_package', arguments: { scene_id: 'scene-one', scope: 'reader' } });
     assert.deepEqual(context.structuredContent, {
       snapshot,
       data: { sceneId: 'scene-one', scope: 'reader', parts: [{ kind: 'reader-disclosure', value: { sceneId: 'scene-one' } }] },
@@ -447,7 +447,6 @@ test('browser local inference uses the shared Desktop prompt preview, snapshot, 
       {
         name: 'run_local_inference',
         arguments: {
-          project_id: 'project-one',
           scene_id: 'scene-one',
           scope: 'character',
           character_id: 'character-one',
@@ -506,7 +505,7 @@ test('writing context and its metadata-only manifest expose saved-scene provenan
     { versionNegotiation: { mode: { pin: '2026-07-28' } } },
   );
 
-  const sceneIdentity = { project_id: 'project-one', scene_id: 'scene-one' };
+  const sceneIdentity = { scene_id: 'scene-one' };
   const expectedParts = [
     { kind: 'scene', source: 'arcadia', source_identity: sceneIdentity, revision: 'scene-rev-1', characters: 2, bytes: 7 },
     {
@@ -526,15 +525,15 @@ test('writing context and its metadata-only manifest expose saved-scene provenan
       bytes: 7,
     },
   ];
-  const args = { project_id: 'project-one', scene_id: 'scene-one', selection };
+  const args = { scene_id: 'scene-one', selection };
 
   try {
     await client.connect(transport);
     for (const [tool, metadataOnly] of [
       ['get_writing_context', false],
-      ['get_context_manifest', true],
+      ['get_writing_context', true],
     ] as const) {
-      const result = await client.callTool({ name: tool, arguments: args });
+      const result = await client.callTool({ name: tool, arguments: { ...args, manifest_only: metadataOnly } });
       assert.equal(result.isError, undefined);
       const response = result.structuredContent as {
         snapshot: SnapshotId;
@@ -603,14 +602,13 @@ test('the canonical Story materializer is discoverable and reads the selected sn
 
   try {
     await client.connect(transport);
-    const catalog = await client.callTool({ name: 'discover_actions', arguments: { project_id: 'project-one' } });
-    const discovered = catalog.structuredContent as { data: { actions: ActionDescriptor[] } };
-    assert.ok(discovered.data.actions.some(action => action.id === 'story.snapshot.materialize' && action.effect === 'read'));
+    const catalog = await client.callTool({ name: 'discover_actions', arguments: {} });
+    const discovered = catalog.structuredContent as { data: { read: string[] } };
+    assert.ok(discovered.data.read.includes('story.snapshot.materialize'));
 
     const result = await client.callTool({
       name: 'invoke_action',
       arguments: {
-        project_id: 'project-one',
         action_id: 'story.snapshot.materialize',
         input: {},
       },
@@ -639,7 +637,7 @@ test('MCP refuses action names that could approve or publish author changes', as
     await client.connect(transport);
     const result = await client.callTool({
       name: 'invoke_action',
-      arguments: { project_id: 'project-one', action_id: 'core.checkpoint', input: {} },
+      arguments: { action_id: 'core.checkpoint', input: {} },
     });
     assert.equal(result.isError, true);
     assert.deepEqual(calls, []);
@@ -664,7 +662,7 @@ test('compute_cooccurrence maps to the Story co-occurrence action without extra 
     const cooccurrence = tools.find(tool => tool.name === 'compute_cooccurrence');
     assert.ok(cooccurrence);
     assert.equal('scope' in (cooccurrence.inputSchema.properties ?? {}), false);
-    const result = await client.callTool({ name: 'compute_cooccurrence', arguments: { project_id: 'project-one' } });
+    const result = await client.callTool({ name: 'compute_cooccurrence', arguments: {} });
     assert.deepEqual(result.structuredContent, { snapshot, data: { edges: [], gaps: [] } });
     assert.deepEqual(calls, ['story.cooccurrence']);
   } finally {
@@ -693,12 +691,12 @@ test('consistency and continuity use their exact project-level diagnostics actio
       assert.ok(tool);
       assert.equal('scope' in (tool.inputSchema.properties ?? {}), false);
     }
-    const consistency = await client.callTool({ name: 'check_consistency', arguments: { project_id: 'project-one' } });
+    const consistency = await client.callTool({ name: 'check_consistency', arguments: {} });
     assert.deepEqual(consistency.structuredContent, {
       snapshot,
       data: { ok: true, issue_count: 0, issues: [] },
     });
-    const continuity = await client.callTool({ name: 'check_continuity', arguments: { project_id: 'project-one' } });
+    const continuity = await client.callTool({ name: 'check_continuity', arguments: {} });
     assert.deepEqual(continuity.structuredContent, { snapshot, data: [] });
     assert.deepEqual(calls, ['diagnostics.checkConsistency', 'diagnostics.checkContinuity']);
   } finally {
@@ -741,7 +739,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
     await client.connect(transport);
     const result = await client.callTool({
       name: 'submit_change_set',
-      arguments: { project_id: 'project-one', change_set: changeSet },
+      arguments: { change_set: changeSet },
     });
     assert.notEqual(result.isError, true);
     assert.deepEqual(calls, ['story.changes.propose', 'core.proposals.get']);
@@ -749,17 +747,18 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
     assert.equal(record.changeSet.id, 'cs-one');
     assert.equal(record.status, 'proposed');
     assert.equal(record.fingerprint, 'f'.repeat(64));
-    const listed = await client.callTool({ name: 'list_change_sets', arguments: { project_id: 'project-one' } });
+    const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
     assert.deepEqual((listed.structuredContent as { change_sets: Array<{ change_set_id: string; status: string }> }).change_sets, [
       {
         change_set_id: 'cs-one',
         project_id: 'project-one',
+        kind: 'narrative',
         status: 'proposed',
         submitted_at: '2026-10-17T00:00:00.000Z',
         operation_ids: ['op-one'],
       },
     ]);
-    const fetched = await client.callTool({ name: 'get_change_set', arguments: { project_id: 'project-one', change_set_id: 'cs-one' } });
+    const fetched = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-one' } });
     assert.deepEqual(fetched.structuredContent, record);
     host.setProposalReview(
       ['op-one'],
@@ -773,7 +772,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
         },
       ],
     );
-    const applied = await client.callTool({ name: 'get_change_set', arguments: { project_id: 'project-one', change_set_id: 'cs-one' } });
+    const applied = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-one' } });
     const appliedRecord = applied.structuredContent as {
       status: string;
       approvedOperationIds: string[];
@@ -833,7 +832,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     await client.connect(transport);
     const submitted = await client.callTool({
       name: 'submit_change_set',
-      arguments: { project_id: 'project-one', change_set: changeSet },
+      arguments: { change_set: changeSet },
     });
     assert.notEqual(submitted.isError, true);
     host.setProposalReview(
@@ -850,7 +849,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     );
     const mixed = await client.callTool({
       name: 'get_change_set',
-      arguments: { project_id: 'project-one', change_set_id: 'cs-two-operations' },
+      arguments: { change_set_id: 'cs-two-operations' },
     });
     const mixedRecord = mixed.structuredContent as { status: string; approvedOperationIds: string[]; result?: unknown };
     assert.equal(mixedRecord.status, 'approved');
@@ -871,7 +870,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     );
     const partial = await client.callTool({
       name: 'get_change_set',
-      arguments: { project_id: 'project-one', change_set_id: 'cs-two-operations' },
+      arguments: { change_set_id: 'cs-two-operations' },
     });
     const partialRecord = partial.structuredContent as {
       status: string;
@@ -905,7 +904,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     );
     const unavailable = await client.callTool({
       name: 'get_change_set',
-      arguments: { project_id: 'project-one', change_set_id: 'cs-two-operations' },
+      arguments: { change_set_id: 'cs-two-operations' },
     });
     assert.equal(unavailable.isError, true);
     const error = unavailable.structuredContent as {
@@ -926,7 +925,7 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     });
     assert.equal(JSON.stringify(unavailable.structuredContent).includes('New name 2'), false);
 
-    const listed = await client.callTool({ name: 'list_change_sets', arguments: { project_id: 'project-one' } });
+    const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
     assert.deepEqual(listed.structuredContent, {
       change_sets: [],
       incomplete_payloads: [
@@ -984,7 +983,7 @@ test("submit_change_set maps source IDs outside Core's proposal ID alphabet and 
     await client.connect(transport);
     const result = await client.callTool({
       name: 'submit_change_set',
-      arguments: { project_id: 'project-one', change_set: changeSet },
+      arguments: { change_set: changeSet },
     });
     assert.notEqual(result.isError, true);
     assert.equal((result.structuredContent as { changeSet: { id: string } }).changeSet.id, changeSet.id);
@@ -994,7 +993,7 @@ test("submit_change_set maps source IDs outside Core's proposal ID alphabet and 
   }
 });
 
-test('per-request project scope rejects cross-project tool calls with a machine scope error', async () => {
+test('tool calls cannot name a project other than the one the connection is bound to', async () => {
   const calls: string[] = [];
   const host = actionContext(calls);
   const contribution = createMcpHttpContribution();
@@ -1011,7 +1010,6 @@ test('per-request project scope rejects cross-project tool calls with a machine 
       arguments: { project_id: 'project-two' },
     });
     assert.equal(result.isError, true);
-    assert.equal((result.structuredContent as { error: { code: string } }).error.code, 'PROJECT_SCOPE_MISMATCH');
     assert.deepEqual(calls, []);
   } finally {
     await client.close().catch(() => undefined);
@@ -1035,7 +1033,7 @@ test('[TEST-MCPV-006-002] aborting the host Web Request closes the modern SDK ex
   const seedTransport = new StreamableHTTPClientTransport(new URL('http://codexia.test/mcp/streamable'), { fetch: seedFetch });
   const seedClient = new Client({ name: 'mcp-abort-seed', version: '1.0.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
   await seedClient.connect(seedTransport);
-  await seedClient.callTool({ name: 'get_status', arguments: { project_id: 'project-one' } });
+  await seedClient.callTool({ name: 'get_status', arguments: {} });
   await seedClient.close();
   assert.ok(capturedBody && capturedHeaders);
 
@@ -1111,7 +1109,7 @@ test('submit_change_set rejects source records that are not proposed before host
     await client.connect(transport);
     const result = await client.callTool({
       name: 'submit_change_set',
-      arguments: { project_id: 'project-one', change_set: changeSet },
+      arguments: { change_set: changeSet },
     });
     assert.equal(result.isError, true);
     assert.equal((result.structuredContent as { error: { code: string } }).error.code, 'INVALID_INPUT');
@@ -1186,15 +1184,15 @@ test('hybrid search stays unavailable while full diagnostics invoke the canonica
   try {
     await client.connect(transport);
     const search = await client.callTool({
-      name: 'search',
-      arguments: { project_id: 'project-one', query: 'memory', limit: 20 },
+      name: 'search_lexical',
+      arguments: { query: 'memory', limit: 20 },
     });
     assert.equal(search.isError, true);
     assert.equal((search.structuredContent as { error: { code: string } }).error.code, 'MODULE_UNAVAILABLE');
 
     const diagnostics = await client.callTool({
       name: 'get_diagnostics',
-      arguments: { project_id: 'project-one', scene_id: 'scene-one', text: 'draft' },
+      arguments: { scene_id: 'scene-one', text: 'draft' },
     });
     assert.equal(diagnostics.isError, undefined);
     assert.equal((diagnostics.structuredContent as { data: { tier: string } }).data.tier, 'full');
