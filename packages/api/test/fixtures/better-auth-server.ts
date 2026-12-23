@@ -18,6 +18,7 @@ import { type Duplex, pipeline } from 'node:stream';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
+import type { ProjectId } from '@codexia/persistence-contracts';
 import {
   createPostgresPersistence,
   initializeFreshPostgresSchema,
@@ -104,6 +105,9 @@ export interface BetterAuthFixture {
   restartApi(): Promise<void>;
   close(): Promise<void>;
 }
+
+export const FIXTURE_MCP_CLIENT_ID = 'https://mcp-client.example.com/oauth/client.json';
+export const FIXTURE_MCP_REDIRECT_URI = 'https://mcp-client.example.com/callback';
 
 export function assertDisposableAuthFixtureDatabaseUrl(connectionString: string): void {
   let url: URL;
@@ -546,7 +550,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     bootstrapPool = undefined;
 
     const ownerClientIds: string[] = ['fixture-owner-client-pending-registration'];
-    const mcpClientIds: string[] = [];
     const runtimeConfig = {
       databaseUrl: options.databaseUrl,
       publicOrigin: apiOrigin,
@@ -559,7 +562,24 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       oauthIntrospectionClientSecret: 'fixture-introspector-secret-placeholder-32-long',
       ownerSubject: '',
       ownerClientIds,
-      mcpClientIds,
+      existingProjectIds: async (ids: readonly string[]) =>
+        required(options.domain?.persistence ?? domainPersistence, 'domainPersistence').read(async reader => {
+          const found = await required(reader.listProjectPage, 'listProjectPage').call(reader, ids.length, undefined, ids as ProjectId[]);
+          return found.map(project => project.id);
+        }),
+      fetchMetadataForTests: (async input => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url !== FIXTURE_MCP_CLIENT_ID) return new Response(null, { status: 404 });
+        return Response.json({
+          client_id: FIXTURE_MCP_CLIENT_ID,
+          client_name: 'Codexia Fixture MCP Public Client',
+          redirect_uris: [FIXTURE_MCP_REDIRECT_URI],
+          token_endpoint_auth_method: 'none',
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          scope: 'mcp:read mcp:compute mcp:propose offline_access',
+        });
+      }) satisfies typeof fetch,
       allowInsecureLoopbackForTests: true,
     };
     runtime = createBetterAuthRuntime(runtimeConfig);
@@ -602,15 +622,14 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           introspectAccessToken: required(runtime, 'runtime').introspectAccessToken,
           allowInsecureLoopbackForTests: true,
         },
-        ...(mcpClientIds.length > 0 && mcpProjectId
+        ...(options.includeMcp
           ? {
               oauthMcp: {
                 issuer,
                 audience,
                 ownerSubject,
-                allowedClientIds: mcpClientIds,
                 ownerClientIds,
-                projectIdsByClient: { [mcpClientIds[0] ?? '']: [mcpProjectId] },
+                projectIdsFor: (clientId: string) => required(runtime, 'runtime').mcpClientProjectIds(clientId),
                 introspectAccessToken: required(runtime, 'runtime').introspectAccessToken,
               },
             }
@@ -732,27 +751,17 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         skip_consent: false,
       },
     });
-    let mcpClient: { client_id: string } | undefined;
     if (options.includeMcp) {
       if (!mcpProjectId) throw new Error('MCP OAuth fixture project was not initialized');
-      mcpClient = await runtime.auth.api.adminCreateOAuthClient({
-        headers: new Headers({ cookie: productionCookie.header() }),
-        body: {
-          redirect_uris: [`${apiOrigin}/mcp-client`],
-          client_name: 'Codexia Fixture MCP Public Client',
-          resources: [audience],
-          scope: 'mcp:read mcp:compute mcp:propose offline_access',
-          token_endpoint_auth_method: 'none',
-          grant_types: ['authorization_code', 'refresh_token'],
-          response_types: ['code'],
-          application_type: 'native',
-          require_pkce: true,
-          skip_consent: false,
-        },
+      // A reused disposable database keeps earlier permissions; the fixture owns its single client.
+      await runtime.pool.query('DELETE FROM codexia_auth.mcp_client_grant; DELETE FROM codexia_auth.mcp_client_state');
+      const management = runtime.auth.api as unknown as {
+        mcpClientsSet(input: { readonly headers: Headers; readonly body: object }): Promise<unknown>;
+      };
+      await management.mcpClientsSet({
+        headers: new Headers({ cookie: productionCookie.header(), origin: apiOrigin }),
+        body: { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], revision: 0 },
       });
-      mcpClientIds.push(mcpClient.client_id);
-      await runtime.pool.end();
-      runtime = createBetterAuthRuntime(runtimeConfig);
     }
     runtimeConfig.oauthIntrospectionClientSecret = 'fixture-introspector-secret-placeholder-32-long';
     await runtime.assertRegisteredClients();
@@ -847,7 +856,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       idpIssuer,
       iosClientId: registered.iosClientId,
       upstreamOidcIssuer: idpIssuer,
-      ...(mcpClient ? { mcpClientId: mcpClient.client_id } : {}),
+      ...(options.includeMcp ? { mcpClientId: FIXTURE_MCP_CLIENT_ID } : {}),
       ...(mcpProjectId ? { mcpProjectId } : {}),
       ...(unassignedMcpProjectId ? { unassignedMcpProjectId } : {}),
       foreignClientId: foreignClient.client_id,
@@ -917,17 +926,17 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       },
       issueForeignClientAccessToken: async () => (await issueAccessToken(foreignClient.client_id, '/foreign-client')).accessToken,
       async issueMcpAccessToken() {
-        if (!mcpClient) throw new Error('MCP OAuth client was not registered in this fixture');
-        return issueAccessToken(mcpClient.client_id, '/mcp-client', 'mcp:read mcp:compute mcp:propose offline_access');
+        if (!options.includeMcp) throw new Error('MCP OAuth client was not permitted in this fixture');
+        return issueAccessToken(FIXTURE_MCP_CLIENT_ID, FIXTURE_MCP_REDIRECT_URI, 'mcp:read mcp:compute mcp:propose offline_access');
       },
       async refreshMcpAccessToken(refreshToken: string) {
-        if (!mcpClient || !refreshToken) throw new Error('MCP refresh requires a registered client and token');
+        if (!options.includeMcp || !refreshToken) throw new Error('MCP refresh requires a registered client and token');
         const response = await fetch(`${issuer}/oauth2/token`, {
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({
             grant_type: 'refresh_token',
-            client_id: mcpClient.client_id,
+            client_id: FIXTURE_MCP_CLIENT_ID,
             refresh_token: refreshToken,
             resource: audience,
           }),

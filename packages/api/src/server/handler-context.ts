@@ -32,6 +32,8 @@ export interface AdmittedRequest {
   streamAuthorization: EventStreamAuthorization | undefined;
   mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined;
   requireMcpEffect: (effect: ActionDescriptor['effect']) => void;
+  /** Re-reads the MCP client's stored permission before a later stage or result of this request. */
+  requireCurrentMcpAssignment: () => Promise<void>;
   requireAuthorSession: () => Promise<string>;
   authorizeActionProposal: () => Promise<void>;
   resolveNativeProposalActor: (() => Promise<string>) | undefined;

@@ -359,3 +359,60 @@ op completeOwnerSetup(
   @header(OWNER_SETUP_TRANSACTION_HEADER) transaction: string,
   @body body: Record<never>,
 ): OwnerSetupSuccess<OwnerSetupCompleted> | OwnerSetupInvalid | OwnerSetupDenied | OwnerSetupBodyTooLarge | OwnerSetupUnavailable;
+
+model McpClientGrant {
+  clientId: string;
+  projectIds: string[];
+}
+
+model McpClientList {
+  revision: int32;
+  clients: McpClientGrant[];
+}
+
+model McpClientSetRequest {
+  @minLength(1) @maxLength(2048) clientId: string;
+  @minItems(1) @maxItems(200) projectIds: McpProjectId[];
+  @minValue(0) revision: int32;
+  ...Record<never>;
+}
+
+@format("uuid") scalar McpProjectId extends string;
+
+model McpClientRemoveRequest {
+  @minLength(1) @maxLength(2048) clientId: string;
+  @minValue(0) revision: int32;
+  ...Record<never>;
+}
+
+alias McpClientMutationFailure =
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<400, OwnerSecurityError | ApiError>
+  | OwnerSecurityResponse<404, OwnerSecurityError>
+  | OwnerSecurityResponse<412, OwnerSecurityError>
+  | OwnerSecurityResponse<413, ApiError>
+  | OwnerSecurityResponse<415, ApiError>
+  | OwnerSecurityResponse<500, OwnerSecurityError>
+  | OwnerSecurityResponse<503, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth" })
+@route("/api/auth/codexia/owner-security/mcp-clients") @get @operationId("mcp_clients_get")
+op getMcpClients():
+  | OwnerSecurityResponse<200, McpClientList>
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<500, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/mcp-clients/set") @post @operationId("mcp_clients_set_post")
+op setMcpClient(@header("Origin") origin: string, @body body: McpClientSetRequest):
+  | OwnerSecurityResponse<200, McpClientList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/mcp-clients/remove") @post @operationId("mcp_clients_remove_post")
+op removeMcpClient(@header("Origin") origin: string, @body body: McpClientRemoveRequest):
+  | OwnerSecurityResponse<200, McpClientList>
+  | McpClientMutationFailure;

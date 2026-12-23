@@ -3,6 +3,7 @@ import edgeRedirects from '../../../edge/frontend/static/_redirects?raw';
 import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
+import { McpClientPanel } from '../settings/McpClientPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
@@ -15,7 +16,7 @@ import { checkOwnerSession, type OwnerSessionState } from './console-session';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
-  { path: '/console/identity', title: '連携ID', description: '外部IDプロバイダーとアプリのアクセスを確認します。' },
+  { path: '/console/identity', title: '連携ID', description: '外部IDプロバイダー、アプリの同意、外部AIの許可を管理します。' },
   { path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
 ] as const;
 
@@ -330,6 +331,7 @@ export function ConsoleEntry() {
             ) : route === 'identity' ? (
               <div className={`identity-management ${styles.pageBody}`}>
                 <OwnerIdentityPanel headingLevel={2} />
+                <McpClientPanel />
               </div>
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />

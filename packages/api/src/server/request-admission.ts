@@ -204,7 +204,7 @@ export function createRequestAdmission(dependencies: {
       try {
         const claims = await bearerAuthenticator.verify(bearer);
         if (standaloneMcpRoute || !authenticateOAuthOwner) {
-          admittedMcpClient = authenticateOAuthMcp?.authorize(claims);
+          admittedMcpClient = await authenticateOAuthMcp?.authorize(claims);
         } else {
           try {
             oauthPrincipal = authenticateOAuthOwner.authorize(claims);
@@ -216,7 +216,7 @@ export function createRequestAdmission(dependencies: {
             };
           } catch (error) {
             if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
-            admittedMcpClient = authenticateOAuthMcp.authorize(claims);
+            admittedMcpClient = await authenticateOAuthMcp.authorize(claims);
           }
         }
       } catch (error) {
@@ -277,6 +277,16 @@ export function createRequestAdmission(dependencies: {
           return admittedMcpClient?.userId ?? 'owner';
         }
       : undefined;
+    const requireCurrentMcpAssignment = async (): Promise<void> => {
+      if (!admittedMcpClient || !authenticateOAuthMcp) return;
+      try {
+        const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId);
+        if (resolvedProjectId) assertAssignedProject(resolvedProjectId, assigned);
+      } catch (error) {
+        if (!(error instanceof OAuthAuthenticationError)) throw error;
+        rejectOAuth(error);
+      }
+    };
     if (needsAuth && lifecycle.shuttingDown && !isRead) {
       throw httpFailure(503, 'SHUTTING_DOWN', 'The server is draining and is not accepting new mutations');
     }
@@ -297,6 +307,7 @@ export function createRequestAdmission(dependencies: {
       streamAuthorization,
       mcpAllowedEffects,
       requireMcpEffect,
+      requireCurrentMcpAssignment,
       requireAuthorSession,
       authorizeActionProposal,
       resolveNativeProposalActor,

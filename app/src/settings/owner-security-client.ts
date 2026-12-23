@@ -1,5 +1,8 @@
 import { ApiError } from '../api-error';
 import {
+  mcpClientsGet,
+  mcpClientsRemovePost,
+  mcpClientsSetPost,
   ownerOidcActivatePost,
   ownerOidcDisablePost,
   ownerOidcGet,
@@ -153,4 +156,25 @@ export function confirmAuthMutation(result: unknown, matches: (data: unknown) =>
     if ('data' in result && matches(result.data)) return;
   }
   throw new TypeError('Better Auth did not confirm the mutation');
+}
+
+export type McpClientList = Awaited<ReturnType<typeof mcpClientsGet>>;
+
+export type McpClientCommand =
+  | { readonly type: 'set'; readonly clientId: string; readonly projectIds: readonly string[] }
+  | { readonly type: 'remove'; readonly clientId: string };
+
+export async function fetchMcpClients(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<McpClientList> {
+  return mcpClientsGet(ownerSecurityOptions(fetcher, signal ?? AbortSignal.timeout(5_000)));
+}
+
+export async function runMcpClientCommand(
+  command: McpClientCommand,
+  revision: number,
+  fetcher: typeof fetch = fetch,
+): Promise<McpClientList> {
+  const options = ownerSecurityOptions(fetcher, AbortSignal.timeout(10_000));
+  return command.type === 'set'
+    ? mcpClientsSetPost({ clientId: command.clientId, projectIds: [...command.projectIds], revision }, options)
+    : mcpClientsRemovePost({ clientId: command.clientId, revision }, options);
 }
