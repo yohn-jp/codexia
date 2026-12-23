@@ -14,9 +14,11 @@ import type {
   SnapshotId,
   SnapshotReader,
 } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import YAML from 'yaml';
 import { createStoryActions } from './actions.js';
 import type { StoryVolumeTree } from './domain/graph.js';
+import { orderChapterScenesWithInsertion } from './operations.js';
 import { readStorySnapshot } from './snapshot.js';
 
 interface ZukanSuggestion {
@@ -1215,6 +1217,8 @@ test('scene creation inserts by position in one proposal and includes every chan
     [
       'manuscript/vol-main/ch-main-1/sc-new-entry.md',
       'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-new-entry.yaml',
+      // The fixture's numeric keys are not canonical, so both siblings are rewritten.
+      'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-1.yaml',
       'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml',
     ].sort(),
   );
@@ -1222,9 +1226,9 @@ test('scene creation inserts by position in one proposal and includes every chan
     requiredValue(requiredValue(operation.writes.find(write => write.path.endsWith('/sc-new-entry.yaml'))).content),
   );
   const shiftedSibling = YAML.parse(requiredValue(requiredValue(operation.writes.find(write => write.path.endsWith('sc-2.yaml'))).content));
-  assert.equal(newScene.order, 2);
+  assert.equal(newScene.order, '0000000002');
   assert.deepEqual(newScene.relations, [{ target: 'char-uma', kind: 'appears' }]);
-  assert.equal(shiftedSibling.order, 3);
+  assert.equal(shiftedSibling.order, '0000000003');
   assert.ok(
     operation.reads.some(
       item =>
@@ -1514,6 +1518,11 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
     'plot/threads/thread-main.yaml': yaml({ id: 'thread-main', name: 'A promise', type: 'thread', relations: [] }),
     [STATE_PROPOSALS_PATH]: stateProposalContent,
   });
+  // PostgreSQL projects the canonical order key as text, so unmoved siblings keep their revision.
+  for (const [index, id] of ['sc-1', 'sc-2'].entries()) {
+    const path = `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
+    files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: orderKeyAt(index + 1) }));
+  }
   const reader = makeReader(files);
   const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
   const context = makeActionContext(reader, { proposals });
@@ -3351,6 +3360,24 @@ test('entity updates through an action and a NarrativeChangeSet share the same d
   assert.equal(labeled.ok, true, labeled.ok ? undefined : labeled.error.message);
   const written = requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content ?? '';
   assert.equal(YAML.parse(written).name, 'Uma Kato');
+});
+
+test('scene insertion keeps the canonical sibling order when text keys pass nine entries', () => {
+  const scene = (id: string, order: unknown) => ({ id, type: 'scene' as const, raw: { chapter: 'ch', order }, filePath: `${id}.yaml` });
+  const existing = Array.from({ length: 9 }, (_, index) => scene(`sc-${index + 1}`, String(index + 1).padStart(10, '0')));
+  const place = (position: number) => orderChapterScenesWithInsertion(existing, 'ch', 'new', position);
+  const ids = existing.map(entity => entity.id);
+  assert.deepEqual(place(1), ['new', ...ids]);
+  assert.deepEqual(place(2), ['sc-1', 'new', ...ids.slice(1)]);
+  assert.deepEqual(place(10), [...ids, 'new']);
+  // Stored keys of mixed width order as text; the database order wins over them when it is known.
+  const mixed = [scene('long', '0000000002'), scene('short', '00000001')];
+  assert.deepEqual(orderChapterScenesWithInsertion(mixed, 'ch', 'new', 3), ['long', 'short', 'new']);
+  const canonical = new Map([
+    ['short', 0],
+    ['long', 1],
+  ]);
+  assert.deepEqual(orderChapterScenesWithInsertion(mixed, 'ch', 'new', 3, canonical), ['short', 'long', 'new']);
 });
 
 test('state proposals carry the scene narrative position when order keys are text', async () => {

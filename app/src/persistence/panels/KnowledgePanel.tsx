@@ -85,7 +85,7 @@ export function KnowledgeSection({
             id={`${idPrefix}-pg-knowledge-name`}
             value={knowledge.create.name}
             onChange={event => knowledge.create.setName(event.target.value)}
-            maxLength={512}
+            maxCodePoints={512}
             required
             disabled={knowledge.create.pending || knowledge.create.uncertain}
             placeholder="人物・場所・用語"

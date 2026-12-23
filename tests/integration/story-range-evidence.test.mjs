@@ -5,6 +5,7 @@ import { buildSceneLocationInfos, createStoryActions, readStorySnapshot } from '
 import { buildNarrativeChangeProposal } from '../../modules/story/dist/narrativeChangeSet.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/dist/index.js';
+import { postgresFixture } from '../helpers/postgres-fixture.mjs';
 
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!databaseUrl) throw new Error('CODEXIA_TEST_DATABASE_URL is required for Story range evidence acceptance');
@@ -641,5 +642,91 @@ test('Story hierarchy and reader disclosures follow PostgreSQL ordering on each 
     assert.equal(afterReader.snapshot.projectVersion, initialReader.snapshot.projectVersion + 1);
   } finally {
     await persistence.close();
+  }
+});
+
+test('a positioned scene insert keeps its place in the canonical order after approval and apply', async t => {
+  const chapterPath = 'plot/volumes/vol-main/chapters/ch-main-1';
+  // Nine siblings. The short key is last as text, although it is the smallest number.
+  const seeded = Array.from({ length: 9 }, (_, index) => ({
+    id: `sc-${index + 1}`,
+    order: index === 8 ? '00000001' : String(index + 1).padStart(10, '0'),
+  }));
+  const files = {
+    'plot/volumes/vol-main/volume.yaml': 'id: vol-main\ntype: volume\nname: Main\norder: "1"\n',
+    [`${chapterPath}/chapter.yaml`]: 'id: ch-main-1\ntype: chapter\nname: Arrival\nvolume: vol-main\norder: "1"\n',
+  };
+  for (const { id, order } of seeded) {
+    const manuscript = `manuscript/vol-main/ch-main-1/${id}.md`;
+    files[`${chapterPath}/scenes/${id}.yaml`] =
+      `id: ${id}\ntype: scene\nname: ${id}\nvolume: vol-main\nchapter: ch-main-1\norder: "${order}"\nmanuscript: ${manuscript}\n`;
+    files[manuscript] = `${id}\n`;
+  }
+  const { store, persistence, project, close } = await postgresFixture(files, 'Scene insertion order');
+  t.after(close);
+
+  const invoke = async (actionId, input) => {
+    const reader = await store.reader(project.id);
+    const proposals = [];
+    const context = {
+      projectId: project.id,
+      reader,
+      signal: new AbortController().signal,
+      async invoke() {
+        throw new Error('Unexpected Story action delegation');
+      },
+      async listActions() {
+        return [];
+      },
+      async linkedReader() {
+        throw new Error('Unexpected linked project read');
+      },
+      async propose(operations, evidence, proposalId) {
+        const proposal = { id: proposalId ?? randomUUID(), snapshot: reader.snapshot, operations, source: 'module', evidence };
+        proposals.push(proposal);
+        return proposal;
+      },
+      async runJob() {
+        throw new Error('Unexpected Story job');
+      },
+    };
+    const action = createStoryActions(context).find(candidate => candidate.id === actionId);
+    const result = await action.invoke(input, context);
+    assert.equal(result.ok, true, result.ok ? undefined : `${actionId}: ${result.error.message}`);
+    return { data: result.data, proposals };
+  };
+  const storedOrder = async () => {
+    const documents = await persistence.read(reader => reader.listDocuments(project.id));
+    const chapter = documents.find(document => document.kind === 'chapter');
+    return (await persistence.read(reader => reader.listDocuments(project.id, chapter.id))).map(document => document.title);
+  };
+
+  const expected = seeded.map(scene => scene.id);
+  assert.deepEqual(await storedOrder(), expected);
+  // Head (nine to ten siblings), middle and tail.
+  for (const [slug, position] of [
+    ['head', 1],
+    ['middle', 6],
+    ['tail', 12],
+  ]) {
+    const id = `sc-${slug}`;
+    const tree = await invoke('story.volumes.tree', {});
+    const created = await invoke('story.entities.create', {
+      type: 'scene',
+      slug,
+      name: id,
+      chapter: 'ch-main-1',
+      volume: 'vol-main',
+      position,
+      base_revision: tree.data.revision,
+      operation_id: `insert-${slug}`,
+    });
+    const [proposal] = created.proposals;
+    await store.propose(project.id, proposal);
+    const operationIds = proposal.operations.map(operation => operation.id);
+    await store.approve(project.id, { proposalId: proposal.id, operationIds, authorScope: 'story-order-owner' });
+    for (const operation of proposal.operations) await store.apply(project.id, operation);
+    expected.splice(position - 1, 0, id);
+    assert.deepEqual(await storedOrder(), expected, `${slug} insert`);
   }
 });

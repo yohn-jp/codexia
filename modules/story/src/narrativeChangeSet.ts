@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -871,9 +872,16 @@ export async function buildNarrativeChangeProposal(
       if (JSON.stringify(expected) !== JSON.stringify(siblings))
         fail('Scene insertion sibling revisions are stale', 'operation_precondition_conflict');
       for (const sibling of entities.values()) if (sibling.type === 'scene' && sibling.raw.chapter === chapterId) addEntityRead(sibling);
-      for (const [position, id] of orderChapterScenesWithInsertion(entities.values(), chapterId, sceneId, Number(op.position)).entries()) {
+      const ordered = orderChapterScenesWithInsertion(
+        entities.values(),
+        chapterId,
+        sceneId,
+        Number(op.position),
+        story.documentOrderByEntityId,
+      );
+      for (const [position, id] of ordered.entries()) {
         const entity = requireTarget(id, 'Scene');
-        entity.raw = { ...entity.raw, order: position + 1 };
+        entity.raw = { ...entity.raw, order: orderKeyAt(position + 1) };
         writeEntity(entity, serializeEntityYaml(entity.raw), files, reads, writes);
       }
       const createId = createdScenes.get(sceneId);

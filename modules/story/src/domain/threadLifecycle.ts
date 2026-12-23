@@ -1,3 +1,4 @@
+import { compareDocumentOrder } from './graph.js';
 import { buildMentionDictionary, findMentions, type MentionDictionary } from './mentionIndex.js';
 import { type StoryEntity, type StoryGraphInput, type StoryLink, type StorySnapshotResult, snapshotResult } from './types.js';
 
@@ -256,7 +257,7 @@ export function buildThreadLifecycle(
 
 export function findFinalVolumeId(input: StoryGraphInput): StorySnapshotResult<string | undefined> {
   const volumes = [...input.entities.values()].filter(entity => entity.type === 'volume');
-  volumes.sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0));
+  volumes.sort((a, b) => compareDocumentOrder(a, b, input.documentOrderByEntityId));
   return snapshotResult(input.snapshot, volumes.at(-1)?.id);
 }
 
@@ -272,10 +273,7 @@ export function detectThreadLifecycleWarnings(
   const threads = input.threads ?? [...input.entities.values()].filter(entity => entity.type === 'thread');
   const threadById = new Map(threads.map(thread => [thread.id, thread]));
   const warnings: ThreadLifecycleWarning[] = [];
-  const finalVolumeId = [...input.entities.values()]
-    .filter(entity => entity.type === 'volume')
-    .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0))
-    .at(-1)?.id;
+  const finalVolumeId = findFinalVolumeId(input).data;
   const reachedFinalVolume = finalVolumeId != null && input.scenes.some(scene => scene.volumeId === finalVolumeId);
 
   for (const snapshot of input.snapshots) {

@@ -1,12 +1,12 @@
 import {
-  snapshotResult,
   type SceneLocationInfo,
   type StoryEntity,
   type StoryEntityType,
   type StoryGraphInput,
   type StoryLink,
   type StorySnapshotResult,
-} from "./types.js";
+  snapshotResult,
+} from './types.js';
 
 export interface StorySceneContext {
   scene: StoryEntity;
@@ -62,15 +62,7 @@ export type StoryVolumeTree = Array<{
   chapters: Array<{ chapter: StoryEntity; scenes: StoryEntity[] }>;
 }>;
 
-const GRAPH_TYPES: readonly StoryEntityType[] = [
-  "character",
-  "location",
-  "item",
-  "faction",
-  "lore",
-  "thread",
-  "arc",
-];
+const GRAPH_TYPES: readonly StoryEntityType[] = ['character', 'location', 'item', 'faction', 'lore', 'thread', 'arc'];
 
 function getLinkedEntitiesData(
   entities: ReadonlyMap<string, StoryEntity>,
@@ -78,7 +70,7 @@ function getLinkedEntitiesData(
   fromId: string,
   kind?: string,
 ): StoryEntity[] {
-  const filtered = links.filter((link) => link.from === fromId && (!kind || link.kind === kind));
+  const filtered = links.filter(link => link.from === fromId && (!kind || link.kind === kind));
   const result: StoryEntity[] = [];
   for (const link of filtered) {
     const entity = entities.get(link.to);
@@ -93,29 +85,26 @@ function buildSceneContextData(
   sceneId: string,
 ): StorySceneContext | null {
   const scene = entities.get(sceneId);
-  if (scene?.type !== "scene") return null;
+  if (scene?.type !== 'scene') return null;
 
-  const povLink = links.find((link) => link.from === sceneId && link.kind === "pov");
+  const povLink = links.find(link => link.from === sceneId && link.kind === 'pov');
   const locationLink = links.find(
-    (link) =>
-      link.from === sceneId &&
-      (link.kind === "appears" || link.to.startsWith("loc-")) &&
-      entities.get(link.to)?.type === "location",
+    link => link.from === sceneId && (link.kind === 'appears' || link.to.startsWith('loc-')) && entities.get(link.to)?.type === 'location',
   );
-  const appears = getLinkedEntitiesData(entities, links, sceneId, "appears");
-  const mentions = getLinkedEntitiesData(entities, links, sceneId, "mentions");
-  const items = appears.filter((entity) => entity.type === "item");
-  const characters = appears.filter((entity) => entity.type === "character");
-  const threadsPlanted = getLinkedEntitiesData(entities, links, sceneId, "plants");
-  const threadsAdvanced = getLinkedEntitiesData(entities, links, sceneId, "advances");
+  const appears = getLinkedEntitiesData(entities, links, sceneId, 'appears');
+  const mentions = getLinkedEntitiesData(entities, links, sceneId, 'mentions');
+  const items = appears.filter(entity => entity.type === 'item');
+  const characters = appears.filter(entity => entity.type === 'character');
+  const threadsPlanted = getLinkedEntitiesData(entities, links, sceneId, 'plants');
+  const threadsAdvanced = getLinkedEntitiesData(entities, links, sceneId, 'advances');
 
   let manuscript: StoryEntity | undefined;
   let manuscriptBody: string | undefined;
-  const manuscriptLink = links.find((link) => link.from === sceneId && link.kind === "manuscript");
+  const manuscriptLink = links.find(link => link.from === sceneId && link.kind === 'manuscript');
   if (manuscriptLink) {
     manuscript = entities.get(manuscriptLink.to);
     manuscriptBody = manuscript?.body;
-  } else if (typeof scene.raw.manuscript === "string") {
+  } else if (typeof scene.raw.manuscript === 'string') {
     const manuscriptPath = scene.raw.manuscript;
     for (const entity of entities.values()) {
       if (entity.filePath === manuscriptPath) {
@@ -127,11 +116,9 @@ function buildSceneContextData(
   }
 
   const pov = povLink ? entities.get(povLink.to) : undefined;
-  const rawLocation =
-    typeof scene.raw.location === "string" ? entities.get(scene.raw.location) : undefined;
+  const rawLocation = typeof scene.raw.location === 'string' ? entities.get(scene.raw.location) : undefined;
   const location =
-    (rawLocation?.type === "location" ? rawLocation : undefined) ??
-    (locationLink ? entities.get(locationLink.to) : undefined);
+    (rawLocation?.type === 'location' ? rawLocation : undefined) ?? (locationLink ? entities.get(locationLink.to) : undefined);
 
   return {
     scene,
@@ -148,20 +135,15 @@ function buildSceneContextData(
 }
 
 function listByTypeData(entities: ReadonlyMap<string, StoryEntity>, type: string): StoryEntity[] {
-  return [...entities.values()]
-    .filter((entity) => entity.type === type)
-    .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, "ja"));
+  return [...entities.values()].filter(entity => entity.type === type).sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'));
 }
 
 function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function compareDocumentOrder(
-  left: StoryEntity,
-  right: StoryEntity,
-  documentOrderByEntityId?: ReadonlyMap<string, number>,
-): number {
+/** The one sibling order of the Story hierarchy: PostgreSQL's canonical document order, else the order key. */
+export function compareDocumentOrder(left: StoryEntity, right: StoryEntity, documentOrderByEntityId?: ReadonlyMap<string, number>): number {
   const leftOrder = documentOrderByEntityId?.get(left.id);
   const rightOrder = documentOrderByEntityId?.get(right.id);
   if (leftOrder !== undefined && rightOrder !== undefined && leftOrder !== rightOrder) {
@@ -170,9 +152,10 @@ function compareDocumentOrder(
 
   const leftKey = left.raw.order;
   const rightKey = right.raw.order;
-  const keyOrder = typeof leftKey === "number" && typeof rightKey === "number"
-    ? leftKey - rightKey
-    : compareText(String(leftKey ?? ""), String(rightKey ?? ""));
+  const keyOrder =
+    typeof leftKey === 'number' && typeof rightKey === 'number'
+      ? leftKey - rightKey
+      : compareText(String(leftKey ?? ''), String(rightKey ?? ''));
   return keyOrder || compareText(left.id, right.id);
 }
 
@@ -188,38 +171,30 @@ function getVolumeTreeData(
   entities: ReadonlyMap<string, StoryEntity>,
   documentOrderByEntityId?: ReadonlyMap<string, number>,
 ): StoryVolumeTree {
-  const volumes = listByTypeData(entities, "volume").sort((a, b) =>
-    compareDocumentOrder(a, b, documentOrderByEntityId));
-  const chapters = listByTypeData(entities, "chapter");
-  const scenes = listByTypeData(entities, "scene");
+  const volumes = listByTypeData(entities, 'volume').sort((a, b) => compareDocumentOrder(a, b, documentOrderByEntityId));
+  const chapters = listByTypeData(entities, 'chapter');
+  const scenes = listByTypeData(entities, 'scene');
 
-  return volumes.map((volume) => {
+  return volumes.map(volume => {
     const volumeId = volume.id;
     const volumeChapters = chapters
-      .filter((chapter) => chapter.raw.volume === volumeId || String(chapter.raw.volume) === volumeId)
+      .filter(chapter => chapter.raw.volume === volumeId || String(chapter.raw.volume) === volumeId)
       .sort((a, b) => compareDocumentOrder(a, b, documentOrderByEntityId));
 
     return {
       volume,
-      chapters: volumeChapters.map((chapter) => ({
+      chapters: volumeChapters.map(chapter => ({
         chapter,
         scenes: scenes
-          .filter(
-            (scene) => scene.raw.chapter === chapter.id || scene.raw.chapter === chapter.raw.id,
-          )
+          .filter(scene => scene.raw.chapter === chapter.id || scene.raw.chapter === chapter.raw.id)
           .sort((a, b) => compareDocumentOrder(a, b, documentOrderByEntityId)),
       })),
     };
   });
 }
 
-export function getLinkedEntities(
-  input: StoryGraphInput & { fromId: string; kind?: string },
-): StorySnapshotResult<StoryEntity[]> {
-  return snapshotResult(
-    input.snapshot,
-    getLinkedEntitiesData(input.entities, input.links, input.fromId, input.kind),
-  );
+export function getLinkedEntities(input: StoryGraphInput & { fromId: string; kind?: string }): StorySnapshotResult<StoryEntity[]> {
+  return snapshotResult(input.snapshot, getLinkedEntitiesData(input.entities, input.links, input.fromId, input.kind));
 }
 
 export function getBacklinks(
@@ -234,31 +209,22 @@ export function getBacklinks(
   return snapshotResult(input.snapshot, result);
 }
 
-export function buildSceneContext(
-  input: StoryGraphInput & { sceneId: string },
-): StorySnapshotResult<StorySceneContext | null> {
-  return snapshotResult(
-    input.snapshot,
-    buildSceneContextData(input.entities, input.links, input.sceneId),
-  );
+export function buildSceneContext(input: StoryGraphInput & { sceneId: string }): StorySnapshotResult<StorySceneContext | null> {
+  return snapshotResult(input.snapshot, buildSceneContextData(input.entities, input.links, input.sceneId));
 }
 
-export function listByType(
-  input: StoryGraphInput & { type: string },
-): StorySnapshotResult<StoryEntity[]> {
+export function listByType(input: StoryGraphInput & { type: string }): StorySnapshotResult<StoryEntity[]> {
   return snapshotResult(input.snapshot, listByTypeData(input.entities, input.type));
 }
 
 /** Scenes linked by appears/mentions/pov; repeated relation kinds are grouped per scene. */
-export function getEntityAppearances(
-  input: StoryGraphInput & { entityId: string },
-): StorySnapshotResult<EntityAppearance[]> {
-  const relevantKinds = new Set(["appears", "mentions", "pov"]);
+export function getEntityAppearances(input: StoryGraphInput & { entityId: string }): StorySnapshotResult<EntityAppearance[]> {
+  const relevantKinds = new Set(['appears', 'mentions', 'pov']);
   const byScene = new Map<string, EntityAppearance>();
   for (const link of input.links) {
     if (link.to !== input.entityId || !relevantKinds.has(link.kind)) continue;
     const scene = input.entities.get(link.from);
-    if (scene?.type !== "scene") continue;
+    if (scene?.type !== 'scene') continue;
 
     const existing = byScene.get(scene.id);
     if (existing) {
@@ -267,15 +233,13 @@ export function getEntityAppearances(
     }
     byScene.set(scene.id, {
       scene,
-      volumeId: typeof scene.raw.volume === "string" ? scene.raw.volume : undefined,
-      chapterId: typeof scene.raw.chapter === "string" ? scene.raw.chapter : undefined,
+      volumeId: typeof scene.raw.volume === 'string' ? scene.raw.volume : undefined,
+      chapterId: typeof scene.raw.chapter === 'string' ? scene.raw.chapter : undefined,
       kinds: [link.kind],
     });
   }
 
-  const sceneOrderById = new Map(
-    buildSceneLocationInfos(input).data.map((item) => [item.sceneId, item.order]),
-  );
+  const sceneOrderById = new Map(buildSceneLocationInfos(input).data.map(item => [item.sceneId, item.order]));
   const data = [...byScene.values()].sort((a, b) => {
     const leftOrder = sceneOrderById.get(a.scene.id);
     const rightOrder = sceneOrderById.get(b.scene.id);
@@ -287,23 +251,13 @@ export function getEntityAppearances(
   return snapshotResult(input.snapshot, data);
 }
 
-export function getThreadsOverview(
-  input: StoryGraphInput,
-): StorySnapshotResult<ThreadOverview[]> {
-  const threads = listByTypeData(input.entities, "thread");
+export function getThreadsOverview(input: StoryGraphInput): StorySnapshotResult<ThreadOverview[]> {
+  const threads = listByTypeData(input.entities, 'thread');
   const data = threads.map((thread): ThreadOverview => {
-    const plantedFromThread = input.links.filter(
-      (link) => link.from === thread.id && link.kind === "planted",
-    );
-    const payoffFromThread = input.links.filter(
-      (link) => link.from === thread.id && link.kind === "payoff",
-    );
-    const plantedFromScene = input.links.filter(
-      (link) => link.to === thread.id && link.kind === "plants",
-    );
-    const advancedFromScene = input.links.filter(
-      (link) => link.to === thread.id && link.kind === "advances",
-    );
+    const plantedFromThread = input.links.filter(link => link.from === thread.id && link.kind === 'planted');
+    const payoffFromThread = input.links.filter(link => link.from === thread.id && link.kind === 'payoff');
+    const plantedFromScene = input.links.filter(link => link.to === thread.id && link.kind === 'plants');
+    const advancedFromScene = input.links.filter(link => link.to === thread.id && link.kind === 'advances');
     const toRefs = (links: readonly StoryLink[], sceneId: (link: StoryLink) => string) =>
       links
         .map((link): ThreadSceneRef | null => {
@@ -314,28 +268,23 @@ export function getThreadsOverview(
 
     return {
       thread,
-      planted: deduplicateSceneRefs([
-        ...toRefs(plantedFromThread, (link) => link.to),
-        ...toRefs(plantedFromScene, (link) => link.from),
-      ]),
-      advanced: deduplicateSceneRefs(toRefs(advancedFromScene, (link) => link.from)),
-      payoff: deduplicateSceneRefs(toRefs(payoffFromThread, (link) => link.to)),
+      planted: deduplicateSceneRefs([...toRefs(plantedFromThread, link => link.to), ...toRefs(plantedFromScene, link => link.from)]),
+      advanced: deduplicateSceneRefs(toRefs(advancedFromScene, link => link.from)),
+      payoff: deduplicateSceneRefs(toRefs(payoffFromThread, link => link.to)),
     };
   });
   return snapshotResult(input.snapshot, data);
 }
 
-export function getGraphData(
-  input: StoryGraphInput & { types?: readonly StoryEntityType[] },
-): StorySnapshotResult<GraphData> {
+export function getGraphData(input: StoryGraphInput & { types?: readonly StoryEntityType[] }): StorySnapshotResult<GraphData> {
   const typeSet = new Set<string>(input.types ?? GRAPH_TYPES);
   const nodes = [...input.entities.values()]
-    .filter((entity) => typeSet.has(entity.type))
-    .map((entity) => ({ id: entity.id, type: entity.type, name: entity.name ?? entity.id }));
-  const nodeIds = new Set(nodes.map((node) => node.id));
+    .filter(entity => typeSet.has(entity.type))
+    .map(entity => ({ id: entity.id, type: entity.type, name: entity.name ?? entity.id }));
+  const nodeIds = new Set(nodes.map(node => node.id));
   const edges = input.links
-    .filter((link) => nodeIds.has(link.from) && nodeIds.has(link.to))
-    .map((link) => ({ from: link.from, to: link.to, kind: link.kind }));
+    .filter(link => nodeIds.has(link.from) && nodeIds.has(link.to))
+    .map(link => ({ from: link.from, to: link.to, kind: link.kind }));
   return snapshotResult(input.snapshot, { nodes, edges });
 }
 
@@ -347,17 +296,19 @@ type OrderedStoryScene = { scene: StoryEntity; volumeId?: string; chapterId?: st
 
 export function orderedStoryScenes(input: StoryGraphInput): OrderedStoryScene[] {
   const volumes = getVolumeTreeData(input.entities, input.documentOrderByEntityId);
-  const directRootScenes = listByTypeData(input.entities, "scene").filter((scene) =>
-    !(typeof scene.raw.volume === "string" && scene.raw.volume.length > 0) &&
-    !(typeof scene.raw.chapter === "string" && scene.raw.chapter.length > 0));
+  const directRootScenes = listByTypeData(input.entities, 'scene').filter(
+    scene =>
+      !(typeof scene.raw.volume === 'string' && scene.raw.volume.length > 0) &&
+      !(typeof scene.raw.chapter === 'string' && scene.raw.chapter.length > 0),
+  );
   const topLevel = [
-    ...volumes.map((tree) => ({
-      kind: "volume" as const,
+    ...volumes.map(tree => ({
+      kind: 'volume' as const,
       entity: tree.volume,
       tree,
     })),
-    ...directRootScenes.map((scene) => ({
-      kind: "scene" as const,
+    ...directRootScenes.map(scene => ({
+      kind: 'scene' as const,
       entity: scene,
       scene,
     })),
@@ -365,7 +316,7 @@ export function orderedStoryScenes(input: StoryGraphInput): OrderedStoryScene[] 
 
   const ordered: OrderedStoryScene[] = [];
   for (const entry of topLevel) {
-    if (entry.kind === "scene") {
+    if (entry.kind === 'scene') {
       ordered.push({ scene: entry.scene });
       continue;
     }
@@ -376,13 +327,10 @@ export function orderedStoryScenes(input: StoryGraphInput): OrderedStoryScene[] 
   return ordered;
 }
 
-export function buildSceneLocationInfos(
-  input: StoryGraphInput,
-): StorySnapshotResult<SceneLocationInfo[]> {
+export function buildSceneLocationInfos(input: StoryGraphInput): StorySnapshotResult<SceneLocationInfo[]> {
   const infos = orderedStoryScenes(input).map(({ scene, chapterId }, index) => {
     const context = buildSceneContextData(input.entities, input.links, scene.id);
-    const characterIds =
-      context?.appears.filter((entity) => entity.type === "character").map((entity) => entity.id) ?? [];
+    const characterIds = context?.appears.filter(entity => entity.type === 'character').map(entity => entity.id) ?? [];
     return {
       sceneId: scene.id,
       order: index + 1,

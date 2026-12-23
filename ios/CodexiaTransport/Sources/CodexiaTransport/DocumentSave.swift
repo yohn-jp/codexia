@@ -77,6 +77,9 @@ public struct DocumentSave: Sendable {
                 return .rejected(status: 404)
             case .unsupportedMediaType:
                 return .rejected(status: 415)
+            case .serviceUnavailable:
+                // The write may or may not have committed; keep the operation for reconciliation.
+                return classify(503)
             case .undocumented(let status, let response):
                 // Trust only the documented application error, not a proxy's bare HTTP status.
                 if status == 413, let body = response.body,

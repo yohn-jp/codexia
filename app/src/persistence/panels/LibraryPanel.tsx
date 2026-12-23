@@ -146,7 +146,7 @@ export function LibraryPanel({
               ref={creationInput}
               value={projectTitle}
               onChange={event => setProjectTitle(event.target.value)}
-              maxLength={256}
+              maxCodePoints={256}
               required
               placeholder="作品名"
             />

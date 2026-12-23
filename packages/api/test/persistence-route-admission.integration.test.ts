@@ -232,3 +232,32 @@ test('Knowledge merge reports missing entities and stale previews as declared cl
   const targetRelations = await persistence.read(reader => reader.listKnowledgeRelations(project.id, targetId));
   assert.equal(targetRelations.find(relation => relation.id === relationId)?.sourceId, targetId);
 });
+
+test('HTTP input bounds are those of the contract, counted in Unicode code points', async t => {
+  const { base, ownerHeaders, persistence } = await startAuthorApi(t);
+  const create = async (title: string) => {
+    const response = await fetch(`${base}/api/v1/persistence/projects`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ title }),
+    });
+    return { status: response.status, body: (await response.json()) as { error?: string } };
+  };
+  for (const title of ['字'.repeat(256), `${'字'.repeat(255)}𠮷`, '𠮷'.repeat(129), '𠮷'.repeat(256)]) {
+    assert.equal((await create(title)).status, 201);
+  }
+  const overLimit = await create('字'.repeat(257));
+  assert.equal(overLimit.status, 400);
+  assert.match(overLimit.body.error ?? '', /body\/title .*more than 256/u);
+  for (const title of ['', '  ']) {
+    const blank = await create(title);
+    assert.equal(blank.status, 400);
+    assert.doesNotMatch(blank.body.error ?? '', /more than/u);
+  }
+
+  const project = await persistence.transaction(tx => tx.createProject({ title: 'Knowledge filter bounds' }));
+  const nodes = `${base}/api/v1/persistence/projects/${project.id}/nodes`;
+  const search = async (q: string) => (await fetch(`${nodes}?q=${encodeURIComponent(q)}`, { headers: ownerHeaders })).status;
+  assert.equal(await search('𠮷'.repeat(128)), 200);
+  assert.equal(await search('x'.repeat(129)), 400);
+});
