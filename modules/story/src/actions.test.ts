@@ -3344,10 +3344,19 @@ test('state proposals carry the scene narrative position when order keys are tex
     const path = `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
     files.set(path, yaml({ ...YAML.parse(requiredValue(files.get(path))), order: String(index + 1).padStart(10, '0') }));
   }
-  const created = await invoke<{ event: { order: number } }>(
+  const event = { kind: 'location', subject: 'char-uma', object: 'loc-cafe', payload: {} };
+  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const created = await invoke<{ id: string; event: { order: number } }>(
     'story.state-proposals.create',
-    { sceneId: 'sc-2', event: { kind: 'location', subject: 'char-uma', object: 'loc-cafe', payload: {} } },
-    makeActionContext(makeReader(files), { proposals: [] }),
+    { sceneId: 'sc-2', event },
+    makeActionContext(makeReader(files), { proposals }),
   );
   assert.equal(created.data.event.order, 2);
+  files.set(STATE_PROPOSALS_PATH, requiredValue(requiredValue(requiredValue(proposals[0]).operations[0]).writes[0]?.content));
+  const updated = await invoke<{ event: { order: number } }>(
+    'story.state-proposals.update',
+    { id: created.data.id, event },
+    makeActionContext(makeReader(files), { proposals: [] }),
+  );
+  assert.equal(updated.data.event.order, 2);
 });
