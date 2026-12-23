@@ -15,22 +15,23 @@ import { performance } from 'node:perf_hooks';
 import { chromium } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
 import { manuscriptEditor } from '../../tests/e2e/postgres-fixture.ts';
-import { buildIdentity, distribution, sourceIdentity } from './common.mjs';
+import { distribution, runConditions } from './common.mjs';
 import { parseRenderProfileArgs } from './render-profile-args.mjs';
 
 const { dataset: datasetPathArg, output, runs } = parseRenderProfileArgs(process.argv.slice(2));
 const datasetPath = resolve(datasetPathArg);
 const dataset = JSON.parse(await readFile(join(datasetPath, 'dataset.json'), 'utf8'));
+const VIEWPORT = { width: 1440, height: 1000 };
 const report = {
   schemaVersion: 1,
   dataset: dataset.datasetId,
-  harness: { source: sourceIdentity(), build: await buildIdentity() },
   node: process.version,
   cpu: { models: [...new Set(os.cpus().map(cpu => cpu.model))], logical: os.cpus().length },
   totalMemoryBytes: os.totalmem(),
   runs,
   opens: [],
   exports: [],
+  failures: [],
   status: 'running',
 };
 const server = fork(new URL('./server.mjs', import.meta.url), [datasetPath], {
@@ -106,6 +107,7 @@ try {
     server.once('error', fail);
     server.once('exit', code => fail(new Error(`server exited ${code}`)));
   });
+  report.conditions = await runConditions({ dataset, browserAssets: ready.browserAssets, viewport: VIEWPORT });
   report.fixture = { persisted: ready.fixture.persisted, database: ready.fixture.database };
   browser = await chromium.launch({
     headless: true,
@@ -116,7 +118,7 @@ try {
   const { project, scenes } = ready.fixture;
 
   for (let run = 0; run < runs; run++) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const context = await browser.newContext({ viewport: VIEWPORT });
     const page = await context.newPage();
     page.setDefaultTimeout(120000);
     const settle = trackRequests(page);
@@ -143,11 +145,21 @@ try {
       path: `${row.method} ${row.path.replace(/[0-9a-f-]{36}/gu, ':id')}`,
       ms: row.ms,
       responseBytes: row.responseBytes,
+      status: row.status,
     }));
     await cdp.send('HeapProfiler.collectGarbage');
     const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+    const rejected = opened.filter(row => row.status >= 400);
+    if (rejected.length)
+      report.failures.push({
+        name: 'open',
+        run,
+        status: 'failed',
+        message: rejected.map(row => `${row.path} ${row.status}`).join(', '),
+      });
     report.opens.push({
       run,
+      status: rejected.length ? 'failed' : 'complete',
       ...open,
       settledMs,
       settledRequests: opened,
@@ -166,34 +178,49 @@ try {
       const sample = await measured(async () => {
         const response = await fetch(`${base}/${path}`, { headers: { cookie: ready.ownerSessionCookie, origin: ready.origin } });
         const body = await response.arrayBuffer();
-        return { status: response.status, bytes: body.byteLength, error: response.ok ? undefined : Buffer.from(body).toString('utf8') };
+        return response.ok
+          ? { httpStatus: response.status, bytes: body.byteLength }
+          : { httpStatus: response.status, error: Buffer.from(body).toString('utf8') };
       });
-      report.exports.push({ format, run, ...sample });
+      const status = sample.error === undefined ? 'complete' : 'failed';
+      if (status === 'failed') report.failures.push({ name: format, run, status, message: `HTTP ${sample.httpStatus}: ${sample.error}` });
+      report.exports.push({ format, run, status, ...sample });
     }
   }
-  const summarize = rows => ({
-    ms: distribution(rows.map(row => row.ms)),
-    sqlQueries: Math.max(...rows.map(row => row.sqlQueries)),
-    apiResponseBytes: Math.max(...rows.map(row => row.apiResponseBytes)),
-    sqlResultBytes: Math.max(...rows.map(row => row.sqlResultBytes)),
-    serverPeakRssBytes: Math.max(...rows.map(row => row.serverPeakRssBytes)),
-    serverPeakRssGrowthBytes: Math.max(...rows.map(row => row.serverPeakRssBytes - row.serverRssBeforeBytes)),
-  });
+  // Only successful samples are summarized; with none there is no value to report.
+  const summarize = (samples, extra) => {
+    const rows = samples.filter(row => row.status === 'complete');
+    const counts = { ms: distribution(rows.map(row => row.ms)), failed: samples.length - rows.length };
+    if (!rows.length) return counts;
+    const max = value => Math.max(...rows.map(value));
+    return {
+      ...counts,
+      sqlQueries: max(row => row.sqlQueries),
+      apiResponseBytes: max(row => row.apiResponseBytes),
+      sqlResultBytes: max(row => row.sqlResultBytes),
+      serverPeakRssBytes: max(row => row.serverPeakRssBytes),
+      serverPeakRssGrowthBytes: max(row => row.serverPeakRssBytes - row.serverRssBeforeBytes),
+      ...extra(rows, max),
+    };
+  };
   report.summaries = {
-    open: {
-      ...summarize(report.opens),
-      settledMs: distribution(report.opens.map(row => row.settledMs)),
-      settledResponseBytes: Math.max(...report.opens.map(row => row.settledRequests.reduce((sum, item) => sum + item.responseBytes, 0))),
-      browserHeapBytes: Math.max(...report.opens.map(row => row.browserHeapBytes)),
-    },
+    open: summarize(report.opens, (rows, max) => ({
+      settledMs: distribution(rows.map(row => row.settledMs)),
+      settledResponseBytes: max(row => row.settledRequests.reduce((sum, item) => sum + item.responseBytes, 0)),
+      browserHeapBytes: max(row => row.browserHeapBytes),
+    })),
     ...Object.fromEntries(
-      ['json', 'zip'].map(format => {
-        const rows = report.exports.filter(row => row.format === format);
-        return [format, { ...summarize(rows), status: rows.at(-1).status, bytes: rows.at(-1).bytes }];
-      }),
+      ['json', 'zip'].map(format => [
+        format,
+        summarize(
+          report.exports.filter(row => row.format === format),
+          (_, max) => ({ bytes: max(row => row.bytes) }),
+        ),
+      ]),
     ),
   };
-  report.status = 'complete';
+  report.status = report.failures.length ? 'failed' : 'complete';
+  if (report.failures.length) process.exitCode = 1;
 } catch (error) {
   report.status = 'failed';
   report.error = { message: error.message, stack: error.stack };

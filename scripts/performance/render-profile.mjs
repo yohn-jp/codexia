@@ -19,7 +19,7 @@ import {
   openManuscriptScene,
   selectManuscriptProject,
 } from '../../tests/e2e/postgres-fixture.ts';
-import { distribution } from './common.mjs';
+import { distribution, runConditions } from './common.mjs';
 import { assertCompleteProfile, parseRenderProfileArgs } from './render-profile-args.mjs';
 
 const { dataset: datasetPathArg, output, runs } = parseRenderProfileArgs(process.argv.slice(2));
@@ -33,6 +33,8 @@ const TYPED = 40,
   SELECTS = 40,
   COMPOSITIONS = 20,
   PROTECTED_INPUTS = 10;
+
+const VIEWPORT = { width: 1440, height: 1000 };
 
 function installRenderProbe() {
   const probe = { commits: [], renders: {}, active: false, longTasks: [], inputs: [], requests: [], draftWrites: [] };
@@ -135,6 +137,7 @@ try {
     ...(process.env.CODEXIA_E2E_CHROMIUM ? { executablePath: process.env.CODEXIA_E2E_CHROMIUM } : {}),
   });
   report.browser = browser.version();
+  report.conditions = await runConditions({ dataset, browserAssets: ready.browserAssets, viewport: VIEWPORT });
   const { signInAuthorBrowser, ownerSessionFixture } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
   const scenes = ready.fixture.scenes,
     project = ready.fixture.project;
@@ -142,7 +145,7 @@ try {
     other = scenes[(scenarioScene + 1) % 3];
 
   for (let run = 0; run < runs; run++) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const context = await browser.newContext({ viewport: VIEWPORT });
     await context.addInitScript(installRenderProbe);
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
