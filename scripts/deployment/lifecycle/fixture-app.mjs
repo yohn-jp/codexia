@@ -460,6 +460,10 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.verifyS3Restore(from, archive);
   await ctx.setState('s3_restore_lifecycle', 'PASS', 'deployment-generated ciphertext transferred and isolated database/API restored');
 
+  await ctx.setState('production_restore', 'IN_PROGRESS');
+  await ctx.verifyProductionRestore(to);
+  await ctx.setState('production_restore', 'PASS', 'restore point restored into the production database and the API became ready');
+
   await candidate(ctx, 'failed', updateImage, { failed: true });
   const releaseChecksum = () => output(ctx.rootless('sha256sum', [releaseFile(ctx)]));
   const beforeFailure = await releaseChecksum();
