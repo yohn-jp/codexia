@@ -1096,7 +1096,23 @@ export function PersistenceWorkspace({
       title: '提案レビュー',
       render: () => (
         <>
-          {Boolean(moduleFeature.error) && <p role="alert">{moduleFeature.error}</p>}
+          {Boolean(moduleFeature.error) && (
+            <div role="alert">
+              <p>{moduleFeature.error}</p>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                onClick={event => {
+                  // A successful read removes this button, so focus moves to the panel that stays.
+                  event.currentTarget.closest<HTMLElement>('[data-workspace-panel], [data-floating-panel]')?.focus();
+                  moduleFeature.retry();
+                }}
+              >
+                {moduleFeature.retrying ? 'モジュールを再読み込みしています…' : 'モジュールを再読み込み'}
+              </Button>
+            </div>
+          )}
           <NativeChangeSetReview
             key={projectId}
             projectId={projectId}
