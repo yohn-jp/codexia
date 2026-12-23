@@ -407,7 +407,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const documentId = input.params.documentId as DocumentId;
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const document = await persistence.transaction(transaction =>
+    const { renumbered, ...document } = await persistence.transaction(transaction =>
       transaction.updateDocument({
         projectId,
         documentId,
@@ -420,7 +420,7 @@ const handlers: Record<string, PersistenceHandler> = {
           : { parentId: body.parentId === null ? null : (requiredString(body.parentId, 'parentId') as DocumentId) }),
       }),
     );
-    return { status: 200, body: { document } };
+    return { status: 200, body: { document, ...(renumbered === undefined ? {} : { renumbered }) } };
   },
   persistence_document_delete: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;

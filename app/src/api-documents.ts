@@ -35,6 +35,7 @@ import type {
   PersistenceDocumentCreateRequest,
   PersistenceDocumentDeleteRequest,
   PersistenceDocumentMetadataRequest,
+  PersistenceDocumentMetadataResponse,
   PersistenceDocumentRestoreRequest,
   ProjectPageResponse,
   ProjectResponse,
@@ -151,11 +152,9 @@ export const documentApi = {
     documentId: string,
     command: { expectedVersion: number; title?: string; parentId?: string | null; orderKey?: string; position?: number },
   ) =>
-    persistenceDocumentMetadataPatch(
-      projectId,
-      documentId,
-      command satisfies PersistenceDocumentMetadataRequest,
-    ) as unknown as Promise<PersistenceDocumentEnvelope>,
+    persistenceDocumentMetadataPatch(projectId, documentId, command satisfies PersistenceDocumentMetadataRequest) as unknown as Promise<
+      PersistenceDocumentEnvelope & Pick<PersistenceDocumentMetadataResponse, 'renumbered'>
+    >,
 
   deletePersistenceDocument: (projectId: string, documentId: string, expectedVersion: number) =>
     persistenceDocumentDelete(projectId, documentId, {

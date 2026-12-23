@@ -42,8 +42,20 @@ test('a sibling position renumbers mixed-width, equal and non-numeric keys atomi
   const first = await place(d.id, d.version, 1);
   assert.equal(first.orderKey, '0000000001');
   assert.equal(first.version, d.version + 1);
+  // Only the other documents whose key, and therefore version, this update changed are reported.
+  const current = await persistence.read(reader => reader.listDocuments(project.id, null));
+  assert.deepEqual(
+    first.renumbered?.map(row => [row.id, row.version]).sort(),
+    current
+      // b already holds the key of its place, so it keeps its version and is not reported.
+      .filter(row => row.title === 'a' || row.title === 'c')
+      .map(row => [row.id, row.version])
+      .sort(),
+  );
   assert.deepEqual(await titles(), ['d', 'b', 'a', 'c']);
   const middle = await place(d.id, first.version, 3);
+  const unchanged = (await persistence.read(reader => reader.listDocuments(project.id, null))).find(row => row.title === 'c');
+  assert.ok(!middle.renumbered?.some(row => row.id === unchanged?.id));
   assert.deepEqual(await titles(), ['b', 'a', 'd', 'c']);
   await place(d.id, middle.version, 99);
   assert.deepEqual(await titles(), ['b', 'a', 'c', 'd']);

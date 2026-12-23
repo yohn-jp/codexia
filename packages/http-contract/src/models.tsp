@@ -1620,6 +1620,18 @@ model PersistenceDocumentEnvelope {
   ...Record<unknown>;
 }
 
+model PersistenceDocumentVersion {
+  id: PersistenceId;
+  version: int32;
+}
+
+model PersistenceDocumentMetadataResponse {
+  document: PersistenceDocument;
+  /** Other documents whose version this update advanced by renumbering siblings. */
+  renumbered?: PersistenceDocumentVersion[];
+  ...Record<unknown>;
+}
+
 model PersistenceEvidenceAnchor {
   id: string;
   projectId: string;

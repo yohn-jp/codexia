@@ -1050,8 +1050,8 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
   }
 });
 
-preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
-  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+/** The open scene sits under a chapter with a one-letter key; dragging `second` onto that chapter renumbers there. */
+async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typeof createOAuthWritingFixture>[0]) {
   const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
   const route = `/api/v1/persistence/projects/${project.id}/documents`;
   const headers = { Origin: new URL(page.url()).origin };
@@ -1073,19 +1073,45 @@ preparedAuthorTest('renaming the open scene succeeds after dragging another docu
   await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
 
   const row = (id: string) => page.locator(`.pg-outline-item[data-document-id="${id}"] > .pg-outline-row`);
-  await row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
-  // The open scene keeps its place but receives a fixed-width key, which advances its version.
-  await expect
-    .poll(async () => {
-      const response = await author.fetch(`${route}/${scene.id}`);
-      return ((await response.json()) as { document: { orderKey: string } }).document.orderKey;
-    })
-    .toBe('0000000001');
+  const orderKey = async () =>
+    ((await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { orderKey: string } }).document.orderKey;
+  const dragSecondIntoChapter = () => row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
+  return { scene, author, route, headers, orderKey, dragSecondIntoChapter };
+}
 
+async function renameOpenDocument(page: Page, title: string) {
   await page.getByText('選択文書の構成を変更', { exact: true }).click();
-  await page.getByLabel('新しい文書名').fill('改題した場面');
+  await page.getByLabel('新しい文書名').fill(title);
   await page.getByRole('button', { name: '文書名を変更' }).click();
+}
+
+preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { orderKey, dragSecondIntoChapter } = await openSceneUnderChapter(page, authorizeAuthor);
+  await dragSecondIntoChapter();
+  // The open scene keeps its place but receives a fixed-width key, which advances its version.
+  await expect.poll(orderKey).toBe('0000000001');
+  await renameOpenDocument(page, '改題した場面');
   await expect(page.getByRole('heading', { name: '改題した場面', exact: true })).toBeVisible();
+});
+
+preparedAuthorTest('a one-step change from another tab stays a conflict after a drag', async ({ page, authorizeAuthor }) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { scene, author, route, headers, dragSecondIntoChapter } = await openSceneUnderChapter(page, authorizeAuthor);
+  const { document: current } = (await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { version: number } };
+  // Another tab advances the open scene by one version onto the very key the drag would give it, so the drag leaves it.
+  const external = await author.fetch(`${route}/${scene.id}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { orderKey: '0000000001', expectedVersion: current.version },
+  });
+  expect(external.ok()).toBe(true);
+  const moved = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/metadata'));
+  await dragSecondIntoChapter();
+  expect((await moved).ok()).toBe(true);
+  const renamed = page.waitForResponse(response => response.request().method() === 'PATCH' && response.url().endsWith('/metadata'));
+  await renameOpenDocument(page, '改題した場面');
+  expect((await renamed).status()).toBe(409);
 });
 
 preparedAuthorTest('deleting the still-selected document safely selects the first remaining scene', async ({ page, authorizeAuthor }) => {

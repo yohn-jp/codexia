@@ -80,6 +80,7 @@ import {
   type SaveModuleRecordCommand,
   type TextChange,
   type UpdateDocumentCommand,
+  type UpdatedDocument,
   type UpdateProjectCommand,
 } from '@codexia/persistence-contracts';
 import type { PoolClient, QueryResult } from 'pg';
@@ -946,7 +947,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!result.rows[0]) throw notFound('project', projectId);
   }
 
-  async updateDocument(command: UpdateDocumentCommand): Promise<Document> {
+  async updateDocument(command: UpdateDocumentCommand): Promise<UpdatedDocument> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     if (command.title !== undefined) assertNonEmpty(command.title, 'Document title');
@@ -988,19 +989,23 @@ export class PostgresTransaction implements PersistenceTransaction {
     this.markChanged(command.projectId);
     const updated = mapDocument(result.rows[0]);
     if (command.position === undefined) return updated;
-    await this.renumberSiblings(command.projectId, updated.parentId, { documentId: updated.id, position: command.position });
-    return (await this.getDocument(command.projectId, updated.id)) ?? updated;
+    const { advanced } = await this.renumberSiblings(command.projectId, updated.parentId, {
+      documentId: updated.id,
+      position: command.position,
+    });
+    return { ...((await this.getDocument(command.projectId, updated.id)) ?? updated), renumbered: advanced };
   }
 
   /**
    * Give active siblings fixed-width keys in their canonical (order_key, id) order, optionally moving one to a
-   * 1-based position. Returns the last key. A moved document keeps the version its own update already advanced.
+   * 1-based position. Returns the last key and the documents whose version advanced. A moved document keeps the version
+   * its own update already advanced, so it is not among them.
    */
   private async renumberSiblings(
     projectId: ProjectId,
     parentId: DocumentId | null,
     move?: { documentId: DocumentId; position: number },
-  ): Promise<string> {
+  ): Promise<{ lastKey: string; advanced: NonNullable<UpdatedDocument['renumbered']> }> {
     const siblings = await this.query(
       `SELECT id FROM document WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL
        ORDER BY order_key, id`,
@@ -1011,14 +1016,20 @@ export class PostgresTransaction implements PersistenceTransaction {
       ids.splice(ids.indexOf(move.documentId), 1);
       ids.splice(move.position - 1, 0, move.documentId);
     }
-    await this.query(
+    const written = await this.query(
       `UPDATE document d SET order_key = ranked.order_key, version = d.version + (d.id IS DISTINCT FROM $4::uuid)::integer,
        updated_at = clock_timestamp() FROM unnest($2::uuid[], $3::text[]) AS ranked(id, order_key)
-       WHERE d.project_id = $1 AND d.id = ranked.id AND d.order_key <> ranked.order_key`,
+       WHERE d.project_id = $1 AND d.id = ranked.id AND d.order_key <> ranked.order_key
+       RETURNING d.id, d.version`,
       [projectId, ids, ids.map((_, index) => orderKeyAt(index + 1)), move?.documentId ?? null],
     );
     this.markChanged(projectId);
-    return orderKeyAt(ids.length);
+    return {
+      lastKey: orderKeyAt(ids.length),
+      advanced: written.rows
+        .map(row => ({ id: asString(row.id) as DocumentId, version: asNumber(row.version) }))
+        .filter(row => row.id !== move?.documentId),
+    };
   }
 
   async deleteDocument(command: DeleteDocumentCommand): Promise<Document> {
@@ -1323,7 +1334,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       orderKey = nextOrderKey(previousKey === null ? [] : [previousKey]);
       // An appended key must stay portable; compact the siblings without changing their order.
       if (orderKey.length > ORDER_KEY_MAX_LENGTH) {
-        previousKey = await this.renumberSiblings(command.projectId, parentId);
+        previousKey = (await this.renumberSiblings(command.projectId, parentId)).lastKey;
         orderKey = nextOrderKey([previousKey]);
       }
       if (previousKey !== null) {
