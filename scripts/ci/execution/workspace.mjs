@@ -241,7 +241,8 @@ async function checkTestSourceCoverage() {
     // A file named only in a workflow trigger or a comment is not execution evidence.
     const executableSource = owner.endsWith('.yml') ? (text.split(/^jobs:\s*$/mu)[1] ?? '') : text;
     const executableLines = executableSource.split(/\r?\n/u).filter(line => !/^\s*(?:#|\/\/)/u.test(line));
-    const invocations = executableLines.filter(line => /\b(?:node|execFileSync|runProcess|execPath|run:)\b/u.test(line));
+    // `…TraceTests = [` is the file list that verify.mjs hands to its Node and Playwright trace runners.
+    const invocations = executableLines.filter(line => /\b(?:node|execFileSync|runProcess|execPath|run:)\b|TraceTests = \[/u.test(line));
     if (!owner.endsWith('.yml')) {
       // Biome may wrap a Node subprocess's inline argument list across lines.
       const nodeCalls = executableLines.join('\n').match(/\b(?:execFileSync|runProcess)\(\s*process\.execPath\s*,\s*\[[^\]]*\]/gu);

@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 ENTRY = ROOT / "scripts/deployment/local/pty-fixture.mjs"
 BASE = [
-    "plan", "--release-dir", "/unused", "--public-origin",
+    "plan", "--repository", "yohn-jp/codexia", "--release-dir", "/unused", "--public-origin",
     "https://example.test", "--management-hostname", "ssh.example.test",
 ]
 
@@ -148,7 +148,9 @@ def run_smoke():
     results = []
     for cols in (40, 80, 120, 160):
         result = pty_run(BASE, cols=cols, action="select")
-        assert result["status"] == 0 and "経路: R4 基盤準備" in result["text"], f"{cols}-column plan failed"
+        # The first run also reports why the CLI stopped before any operator input (for example a missing argument).
+        assert result["status"] == 0 and "経路: R4 基盤準備" in result["text"], (
+            f"{cols}-column plan failed with exit {result['status']}:\n{result['text'][-2000:]}")
         assert result["picker_sent"] and cleanup_ok(result["text"])
         assert "[?25h" in result["text"], f"cursor was not made visible again at {cols} columns"
         assert result["termios_restored"], "terminal mode changed after selection"
