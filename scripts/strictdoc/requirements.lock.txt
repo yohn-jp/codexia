@@ -39,7 +39,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
 pyparsing==3.3.3
-pypdf==6.21.4
+pypdf==7.4.2
 PySocks==1.7.1
 python-datauri==2.2.0
 python-dateutil==4.0.0
