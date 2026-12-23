@@ -409,27 +409,28 @@ async function loadExactSourceFullCandidate() {
     await rm(folder, { recursive: true, force: true });
   }
 }
-export function selectPriorPublication(releases, identity, supportsCurrentDeployment = () => true) {
+export function selectPriorPublication(releases, identity, accepts = () => true) {
   let prior;
   for (const release of releases) {
-    if (!/^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(release?.tag_name) || release.draft || release.prerelease)
+    const version = /^backend-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(release?.tag_name ?? '')?.[1];
+    if (!version || release.draft || release.prerelease || compareComponentVersions(version, identity.version) >= 0 || !accepts(version))
       continue;
+    // The release is a candidate from here on: unreadable or incomplete evidence fails instead of reading as "no candidate".
     let metadata;
     try {
       metadata = parseRelease(release);
-    } catch {
-      continue;
+    } catch (error) {
+      throw new Error(`${release.tag_name}: unreadable release metadata`, { cause: error });
     }
+    check(
+      metadata.version === version && shaPattern.test(metadata.sourceSha || '') && metadata.producer,
+      `${release.tag_name}: incomplete release metadata`,
+    );
     if (
-      release.tag_name !== `backend-v${metadata.version}` ||
-      !shaPattern.test(metadata.sourceSha || '') ||
-      !metadata.producer ||
       metadata.sourceSha === identity.sourceSha ||
       metadata.producer.sourceSha === identity.sourceSha ||
       metadata.providedApiEpoch !== identity.apiEpoch ||
-      metadata.persistenceFormat !== identity.persistenceFormat ||
-      compareComponentVersions(metadata.version, identity.version) >= 0 ||
-      !supportsCurrentDeployment(metadata)
+      metadata.persistenceFormat !== identity.persistenceFormat
     )
       continue;
     if (!prior || compareComponentVersions(metadata.version, prior.metadata.version) > 0) prior = { release, metadata };
@@ -458,7 +459,10 @@ async function certifiedCompatibleCandidate(head) {
   const prior = selectPriorPublication(
     await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
     head.identity,
-    ({ version }) => compareComponentVersions(version, migrationBaseline) >= 0,
+    // The baseline scenario proves the oldest supported upgrade; the other the newest published one.
+    env.CODEXIA_LIFECYCLE_SCENARIO === 'app-baseline'
+      ? version => version === migrationBaseline
+      : version => compareComponentVersions(version, migrationBaseline) >= 0,
   );
   if (!prior) return;
   const { release, metadata } = prior;
@@ -810,6 +814,37 @@ async function recordFailedCandidate(image) {
   await writeLifecycleJson(reportPath, report);
 }
 
+// Same application, next API epoch: the deployment must refuse it before touching the database.
+async function recordIncompatibleCandidate(image) {
+  check(
+    actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
+    'Incompatible candidate proof must remain bound to the current Actions run',
+  );
+  assertBackendImageDigest(image, target().repository);
+  const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
+  check(
+    evidence.format === 'codexia-push-app-lifecycle-evidence/v1' &&
+      matchesEvidenceRepository(evidence) &&
+      evidence.sourceSha === sourceSha &&
+      evidence.runId === runId &&
+      evidence.runAttempt === attempt,
+    'Incompatible candidate evidence belongs to another workflow run',
+  );
+  const base = evidence.candidates[evidence.transition.to];
+  rootlessPodman(['pull', image], { timeout: 180_000 });
+  const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
+  assert.deepEqual(observed.identity, { ...base.identity, apiEpoch: base.identity.apiEpoch + 1 }, 'Unexpected incompatible identity');
+  evidence.candidates.incompatible = {
+    image,
+    digest: image.slice(image.indexOf('@') + 1),
+    imageId: observed.imageId,
+    profile: 'full',
+    identity: observed.identity,
+    testOnly: true,
+  };
+  await writeLifecycleJson(evidencePath, evidence);
+}
+
 async function recordAuthCandidate(scenario, image, baseRole = 'head') {
   check(
     actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
@@ -925,16 +960,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         ? prepareImages
         : command === 'mirror'
           ? mirrorPreparedImages
-          : command === 'record-failed'
-            ? () => recordFailedCandidate(process.argv[3])
-            : command === 'record-auth'
-              ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
-              : command === 'record-schema'
-                ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
-                : null;
+          : command === 'record-incompatible'
+            ? () => recordIncompatibleCandidate(process.argv[3])
+            : command === 'record-failed'
+              ? () => recordFailedCandidate(process.argv[3])
+              : command === 'record-auth'
+                ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
+                : command === 'record-schema'
+                  ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
+                  : null;
   if (!operation)
     throw new Error(
-      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
+      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-incompatible <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
     );
   operation().catch(async error => {
     const bounded = publicError(error);

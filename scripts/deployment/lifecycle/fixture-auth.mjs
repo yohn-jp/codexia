@@ -120,7 +120,7 @@ export async function runBetterAuthLifecycle(ctx) {
   await install('0600', at('auth-tls.key'), path.join(proxyContext, 'tls.key'));
   // The app scenario initializes the disposable database with the published release it then upgrades from.
   const { transition, candidates } = JSON.parse(await read(evidencePath));
-  const baseRole = scenario === 'app' && transition.kind === 'published-upgrade' ? 'prior' : 'head';
+  const baseRole = scenario !== 'auth' && transition.kind === 'published-upgrade' ? 'prior' : 'head';
   const baseImage = candidates[baseRole].image;
   async function build(key) {
     const tag = `${fixtureImageRepository}:${key}-${sourceSha}`;
@@ -291,7 +291,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   databaseBefore = await observeDatabase();
   assert.doesNotMatch(databaseBefore, /no auth role|no auth schema|no application schema binding/u);
   await inactive();
-  if (scenario === 'app') {
+  if (scenario !== 'auth') {
     await ctx.runApplicationLifecycle();
     await setState('better_auth_activation', 'NOT_CHECKED', 'tested by the separate auth scenario');
     return;

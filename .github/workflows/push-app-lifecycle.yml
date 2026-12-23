@@ -137,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [app, auth]
+        scenario: [app, app-baseline, auth]
     runs-on: ubuntu-26.04
     timeout-minutes: 150
     permissions:
@@ -257,6 +257,7 @@ jobs:
           CODEXIA_LIFECYCLE_EVIDENCE_FILE: ${{ runner.temp }}/codexia-push-app-lifecycle/evidence.json
         run: node scripts/deployment/lifecycle/fixture.mjs
       - name: Verify API startup profile completeness
+        if: matrix.scenario != 'app-baseline'
         run: |
           node --test scripts/performance/api-startup.test.mjs
           node scripts/performance/api-startup.mjs validate "$RUNNER_TEMP/codexia-push-app-lifecycle/outcome.json"
@@ -272,7 +273,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Upload independent API startup performance profile
-        if: always()
+        if: always() && matrix.scenario != 'app-baseline'
         uses: actions/upload-artifact@v7.0.2
         with:
           name: api-startup-profile-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ matrix.scenario }}

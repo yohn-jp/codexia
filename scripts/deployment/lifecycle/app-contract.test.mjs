@@ -473,11 +473,17 @@ test('only the newest strictly earlier release matching API and storage metadata
     release('1.0.97', { persistenceFormat: 1 }),
     release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
     { ...release('1.0.99'), draft: true },
-    { ...release('1.0.100'), body: 'missing release metadata' },
   ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
-  const older = metadata => metadata.version === '1.0.9';
+  // An eligible release whose evidence cannot be read is not the same as having none.
+  const unreadable = { ...release('1.0.100'), body: 'missing release metadata' };
+  assert.throws(() => selectPriorPublication([release('1.0.9'), unreadable], head), /unreadable release metadata/u);
+  assert.equal(
+    selectPriorPublication([unreadable], head, version => version !== '1.0.100'),
+    undefined,
+  );
+  const older = version => version === '1.0.9';
   assert.equal(selectPriorPublication([release('1.0.10'), release('1.0.9')], head, older).metadata.version, '1.0.9');
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
