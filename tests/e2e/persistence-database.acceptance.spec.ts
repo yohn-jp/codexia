@@ -893,7 +893,7 @@ preparedAuthorTest(
     const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
     expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
     const archive = await archiveResponse.json();
-    const heldImport = await holdNextWorkImport(page);
+    const heldImport = await holdNextWorkImport(page, CARRIED);
     try {
       await page
         .locator('details')
@@ -917,7 +917,8 @@ preparedAuthorTest(
       expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
       const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
       await transfer.locator('summary').click();
-      await expect(transfer.getByRole('status').filter({ hasText: '元の原稿を保持しました' })).toBeVisible();
+      const kept = transfer.getByRole('status').filter({ hasText: '元の原稿を保持しました' });
+      for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
 
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
       await editor.press('Control+A');
@@ -961,7 +962,8 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
   const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
   expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
   const archive = await archiveResponse.json();
-  const heldImport = await holdNextWorkImport(page);
+  // The exported fixture already carries omitted records, so the zero case is stated explicitly.
+  const heldImport = await holdNextWorkImport(page, { unresolvedAnchors: 0, omittedRecords: 0 });
   try {
     await page
       .locator('details')
@@ -981,11 +983,29 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
     heldImport.release();
     const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
     await transfer.locator('summary').click();
-    await expect(transfer.getByRole('status').filter({ hasText: '新しい作品としてJSONを取り込みました。' })).toBeVisible();
+    const imported = transfer.getByRole('status').filter({ hasText: '新しい作品としてJSONを取り込みました。' });
+    await expect(imported).toBeVisible();
+    // Nothing was left unresolved or omitted, so the notice does not mention either.
+    await expect(imported).not.toContainText(/旧Revisionの根拠|除外済み/u);
     expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
     expect(
       (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.scene.id && draft.markdown === expectedMarkdown),
     ).toBe(true);
+
+    await heldImport.remove();
+    const heldReimport = await holdNextWorkImport(page, CARRIED);
+    try {
+      await transfer
+        .locator('input[type="file"]')
+        .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+      await heldReimport.committed;
+      heldReimport.release();
+      const replayed = transfer.getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
+      for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
+    } finally {
+      heldReimport.release();
+      await heldReimport.remove();
+    }
   } finally {
     heldImport.release();
     await heldImport.remove();
@@ -1002,7 +1022,7 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
   const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
   expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
   const archive = await archiveResponse.json();
-  const heldImport = await holdNextWorkImport(page);
+  const heldImport = await holdNextWorkImport(page, CARRIED);
   try {
     const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
     await transfer
@@ -1018,7 +1038,8 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
     heldImport.release();
 
     await transfer.locator('summary').click();
-    await expect(transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' })).toBeVisible();
+    const kept = transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' });
+    for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
     await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
     expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
     expect(heldImport.projectId).toBeTruthy();
@@ -1733,7 +1754,17 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
   }, fail);
 }
 
-async function holdNextWorkImport(page: Page): Promise<{
+const CARRIED = { unresolvedAnchors: 3, omittedRecords: 2 };
+const CARRIED_NOTICE = [
+  '旧Revisionの根拠 3 件は記録を保持し、現在の文書には自動リンクしていません。',
+  '元データで機密設定など 2 項目は除外済みです。',
+];
+
+/** Holds the committed import response; `carried` replaces the counts of what the import could not carry over. */
+async function holdNextWorkImport(
+  page: Page,
+  carried?: { unresolvedAnchors: number; omittedRecords: number },
+): Promise<{
   committed: Promise<number>;
   projectId: string;
   release(): void;
@@ -1763,7 +1794,7 @@ async function holdNextWorkImport(page: Page): Promise<{
       projectId = body.project?.id ?? '';
       resolveCommitted(response.status());
       await gate;
-      await route.fulfill({ response });
+      await route.fulfill(carried ? { response, json: { ...body, ...carried } } : { response });
     } catch (error) {
       rejectCommitted(error);
       throw error;

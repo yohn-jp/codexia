@@ -11,6 +11,7 @@ on:
       - deploy/ansible/host-validate.yml
       - deploy/ansible/site.yml
       - deploy/ansible/requirements.txt
+      - scripts/ci/ansible/strategy_env.py
       - docs/deployment/PUSH-HOST-CI.sdoc
       - scripts/deployment/lifecycle/host.test.mjs
 permissions:
