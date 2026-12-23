@@ -158,3 +158,30 @@ test('clips voice and structured notes excerpts to source bounds', () => {
   assert.ok(result.notesExcerpt?.endsWith('…'));
   assert.deepEqual(result.blankHeadings, []);
 });
+
+test('clips excerpts between code points without leaving a lone surrogate', () => {
+  // The voice excerpt cuts after 1,199 units (4 of them the "口調: " label), the note excerpt after 800.
+  for (const character of ['𠮷', '😀', '駅']) {
+    for (const shift of [-2, -1, 0]) {
+      const tone = `${'字'.repeat(1_199 - 4 + shift)}${character}末尾の続き`;
+      const note = `${'字'.repeat(800 + shift)}${character}末尾の続き`;
+      const { voiceProfileExcerpt, notesExcerpt } = buildDialogueSketchSpeakerContext({
+        entityId: 'character-a',
+        raw: {
+          voicePatterns: { tone },
+          notes: { lead: [{ type: 'paragraph', text: note }], sections: [] },
+        },
+      });
+      for (const [excerpt, source, bound] of [
+        [voiceProfileExcerpt, `口調: ${tone}`, 1_199],
+        [notesExcerpt, note, 800],
+      ] as const) {
+        const label = `${character} shift=${shift} bound=${bound}`;
+        const kept = excerpt?.slice(0, -1) ?? '';
+        assert.ok(excerpt?.endsWith('…') && !/\p{Surrogate}/u.test(excerpt), label);
+        assert.ok(source.startsWith(kept), label);
+        assert.equal(kept.length, character.length === 2 && shift === -1 ? bound - 1 : bound, label);
+      }
+    }
+  }
+});

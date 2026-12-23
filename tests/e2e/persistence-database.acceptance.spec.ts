@@ -1114,6 +1114,115 @@ preparedAuthorTest('a one-step change from another tab stays a conflict after a 
   expect((await renamed).status()).toBe(409);
 });
 
+preparedAuthorTest(
+  'a failed outline read can be retried without losing the open text or adopting a stale list',
+  async ({ page, authorizeAuthor }) => {
+    const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+    const other = await seedWritingProject(setup.fetch, setup.origin, 'Outline retry B', 'B manuscript.');
+    const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Outline retry A', 'A manuscript.');
+    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    const projects = page.getByLabel('作品', { exact: true });
+    await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+
+    const listPath = `/api/v1/persistence/projects/${fixture.project.id}/documents`;
+    let mode: 'pass' | 'fail' | 'hold' = 'fail';
+    let reads = 0;
+    let release!: () => void;
+    let delivery!: Promise<void>;
+    const hold = (): void => {
+      mode = 'hold';
+      delivery = new Promise<void>(resolve => {
+        release = resolve;
+      });
+    };
+    await page.route(
+      url => url.pathname === listPath,
+      async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        reads += 1;
+        if (mode === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        if (mode === 'hold') await delivery;
+        // A replaced read was already aborted by the page.
+        await route.continue().catch(() => undefined);
+      },
+    );
+
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    const alert = outline.getByRole('alert');
+    const retry = alert.getByRole('button', { name: '目次を再取得', exact: true });
+    const items = (documentId: string) => outline.locator(`.pg-outline-item[data-document-id="${documentId}"]`);
+
+    // The first read of the work fails, twice in a row, and then succeeds.
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await projects.selectOption(fixture.project.id);
+    await expect(retry).toBeVisible();
+    const failedReads = reads;
+    await retry.press('Enter');
+    await expect(outline.getByRole('searchbox', { name: '構成を検索', exact: true })).toBeFocused();
+    await expect.poll(() => reads).toBe(failedReads + 1);
+    await expect(retry).toBeVisible();
+
+    // Leaving the work while the retry of its first read is waiting does not let the response reach the other outline.
+    hold();
+    const firstHeldReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(firstHeldReads + 1);
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    release();
+    await expect(items(fixture.scene.id)).toHaveCount(0);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+
+    mode = 'fail';
+    await projects.selectOption(fixture.project.id);
+    await expect(retry).toBeVisible();
+    mode = 'pass';
+    await retry.click();
+    await expect(alert).toHaveCount(0);
+    await expect(items(fixture.scene.id)).toHaveCount(1);
+
+    // A later read of the shown outline fails while the manuscript holds unsaved text.
+    await openManuscriptScene(page, fixture.scene);
+    await page.route(`**${listPath}/*`, route => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+    const editor = manuscriptEditor(page);
+    await editor.focus();
+    await editor.press('Control+End');
+    await editor.pressSequentially('未保存の追記');
+    await expectDeviceDraft(page);
+    mode = 'fail';
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(retry).toBeVisible();
+    const failedRefreshReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(failedRefreshReads + 1);
+    await expect(retry).toBeVisible();
+    await expect(editor).toHaveText('A manuscript.未保存の追記');
+    mode = 'pass';
+    await retry.click();
+    await expect(alert).toHaveCount(0);
+    await expect(items(fixture.scene.id)).toHaveCount(1);
+    await expect(editor).toHaveText('A manuscript.未保存の追記');
+
+    // Leaving the work while a retry is waiting does not let its response replace the current outline.
+    mode = 'fail';
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(retry).toBeVisible();
+    hold();
+    const heldReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(heldReads + 1);
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    release();
+    await expect(items(fixture.scene.id)).toHaveCount(0);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+    expect((await readPersistenceDrafts(page)).some(draft => draft.markdown === 'A manuscript.未保存の追記')).toBe(true);
+  },
+);
+
 preparedAuthorTest('deleting the still-selected document safely selects the first remaining scene', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const a = await createOAuthWritingFixture(

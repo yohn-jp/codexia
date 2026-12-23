@@ -32,7 +32,7 @@ STATEMENT: >>>
 | Speaker | 話者の推定、訂正、統計的な学習 |
 | Assistant | 決定的なローカルレビュー、sourceに結び付いたcontext／promptのプレビュー、レビュー用提案。provider runtimeは持たない |
 | Publishing | export、公開メタデータ、制御された読者共有 |
-| MCP | 共通actionを使うstdio／Streamable HTTP tool adapter |
+| MCP | 共通actionを使うStreamable HTTP tool adapter |
 | Search | 軽量な語彙index、用語registry、editor link |
 
 Storyエンティティの任意の `notes` は、`lead` と入れ子の `sections[].body` に型付きブロック（`paragraph`、`definitions`、`steps`）を持つ構造に限定する。作成・更新、変更提案の適用、作品アーカイブ取込では不適合なノートを拒否する。読み手は同じ形を参照し、旧テキスト形式や型なしブロックを変換しない。バックアップ・保全データの保存バイトはこの契約で書き換えない。

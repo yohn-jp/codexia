@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ActionResult, ChangeProposal, SnapshotId } from '@codexia/contracts';
+import type { ActionResult, SnapshotId } from '@codexia/contracts';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import type { McpActionClient } from './api-client.js';
 import { registerEntityTools } from './tools/entities.js';
@@ -24,9 +24,6 @@ test('update_entity rejects an oversized patch before invoking the Story action'
     async invoke(): Promise<ActionResult> {
       invoked = true;
       return { ok: true, snapshot, data: {} };
-    },
-    async propose(): Promise<ChangeProposal> {
-      throw new Error('an oversized input must be rejected before proposal');
     },
   };
   registerEntityTools(server, client);

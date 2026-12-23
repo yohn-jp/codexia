@@ -1,18 +1,15 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { guarded, invoke, scopedClient, toolOutputSchema, unavailableModuleAction } from './shared.js';
+import { guarded, invoke, unavailableModuleAction } from './shared.js';
 
-const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
-
-/** Register the lexical and legacy semantic search adapters. */
+/** Register the search adapter. */
 export function registerSearchTools(server: McpServer, baseClient: McpActionClient): void {
   server.registerTool(
     'search_lexical',
     {
       description: 'Search project content using ordinary lexical retrieval. Semantic enrichment is optional and disabled by default.',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
+      inputSchema: z.strictObject({
         query: z
           .string()
           .min(1)
@@ -28,13 +25,12 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
           .default(false)
           .describe('Enrich lexical results with semantic results when explicitly enabled'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, query, limit, mode, scope, include_semantic }) => {
-      const client = scopedClient(baseClient, project_id);
+    guarded(async ({ query, limit, mode, scope, include_semantic }) => {
+      const client = baseClient;
       const actions = await client.listActions();
       if (!actions.some(action => action.id === 'search.query')) {
-        return unavailableModuleAction(actions, 'search', 'search_lexical');
+        return unavailableModuleAction(actions, 'search', 'search_lexical', 'mcp:compute');
       }
       return invoke(client, 'search.query', {
         query,
@@ -43,27 +39,6 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
         ...(scope === undefined ? {} : { scope }),
         includeSemantic: include_semantic === true,
       });
-    }),
-  );
-
-  server.registerTool(
-    'search',
-    {
-      description: 'Legacy semantic search over project story content; use search_lexical for ordinary full-text search.',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-        query: z.string().max(8192).describe('Search query (at most 8192 characters)'),
-        limit: z.number().int().min(1).max(100).optional().describe('Maximum result count (default 20, max 100)'),
-      }),
-      outputSchema: toolOutputSchema,
-    },
-    guarded(async ({ project_id, query, limit }) => {
-      const client = scopedClient(baseClient, project_id);
-      const actions = await client.listActions();
-      if (!actions.some(action => action.id === 'semantic.search')) {
-        return unavailableModuleAction(actions, 'semantic', 'search');
-      }
-      return invoke(client, 'semantic.search', { query, ...(limit === undefined ? {} : { limit }) });
     }),
   );
 }

@@ -14,7 +14,7 @@ MID: 1056a19063159fb43e29aa0d74d6e7f5
 STATEMENT: >>>
 lockfileで固定した公式conformance CLIを使い、公式の固定manifestから得たserver要件を、現行SDK/registrarを使うloopback fixtureと、稼働中のFastify/Core/PostgreSQL製品の両方で検証する。各シナリオを個別に実行し、公式reportにrequiredまたはnon-scoredの分類をそのまま残す。`dns-rebinding-protection` を含むrequiredシナリオ一式を、固定したloopback endpointに対して実行する。保留中のシナリオと拡張シナリオはnon-scoredのままとし、公式CLIの `--force` flagで実行して、公式のpass/failure/skipped結果を確認できるようにする。別の実行では、成功する合成 `tools/list` responseからJSON-RPC `id` を除き、公式wire-schema検査がフィールドの欠落を報告することを要求する。
 
-製品側の検証はloopback proxyを経由し、実際のFastify/Core/PostgreSQL endpointへfixture tokenを一つ渡す。適合検証専用toolを追加したり、製品のtool catalogを変更したりしない。InspectorはHTTPへ直接接続し、配布するstdio entry point経由でも接続する。catalog、Core action、admissionまたはschema errorを検査する。SDK probeでwire errorを検証し、合意したstdio versionを記録する。HostとOriginのadmissionは、製品へ直接要求する経路と製品proxy経由の両方で検証する。proxyは有効なloopback authorityを変換する一方、信頼できないHost/Originは製品側で拒否されるようそのまま渡す。これらのheaderをsocket接続先の選択には使わない。
+製品側の検証はloopback proxyを経由し、実際のFastify/Core/PostgreSQL endpointへfixture tokenを一つ渡す。適合検証専用toolを追加したり、製品のtool catalogを変更したりしない。InspectorはHTTPへ直接接続する。catalog、Core action、admissionまたはschema errorを検査する。SDK probeでwire errorを検証し、合意したprotocol versionを記録する。HostとOriginのadmissionは、製品へ直接要求する経路と製品proxy経由の両方で検証する。proxyは有効なloopback authorityを変換する一方、信頼できないHost/Originは製品側で拒否されるようそのまま渡す。これらのheaderをsocket接続先の選択には使わない。
 
 MCP admission後に不正なJSONを受け取った場合、稼働中の製品はJSON-RPC parse error `-32700`（HTTP 400、null id）を返さなければならない。TypeSpec契約は既存のApiErrorと併せて、この応答形式を宣言する。API互換性gateは、同じepoch内の破壊的変更を引き続き拒否する。最初の本番release前にepochが進んだ場合は、その事実を報告し、固定されたerror一覧へ無理に照合しない。
 <<<
@@ -42,7 +42,7 @@ CODEXIA_MCP_CONFORMANCE_DATABASE_URL='postgres://test-user:test-password@127.0.0
 
 runnerは `CODEXIA_CI_REPORT_DIR` の下に新しいサブディレクトリを作成する。既定値はGit管理対象外の `test-results/conformance/mcp`。結果は `report.json` で確認し、同じサブディレクトリにある他のファイルで公式CLIのlogとcheckを確認する。公式warningを伴って成功したシナリオは、scenario summaryに `SUCCESS_WITH_WARNINGS` と記録する。認可summaryでは、既存のOAuth検査に加え、直接経路でのHost/Origin拒否とproxy経路の回帰検査も要求する。requiredの失敗や除外があれば、実行は非ゼロで終了する。
 
-公式のrequired結果と `fullRequirementSetPassed` は変更せず報告する。製品受入（`productProfile`）は別の判定である。観測したdiscoveryとtool catalogはtools-onlyでなければならず、固定したdiagnostic-tool/unsupported-featureのsignatureだけを非該当として扱える。それ以外の公式失敗、report欠落、不正なwire response、capabilityの変化があれば受入失敗とする。製品受入は汎用reference-server一式の適合を証明しない。実際のtool呼出し、不正な引数、未知のtool、HTTP/stdio、認証、Host、Originの検査は引き続き必須である。
+公式のrequired結果と `fullRequirementSetPassed` は変更せず報告する。製品受入（`productProfile`）は別の判定である。観測したdiscoveryとtool catalogはtools-onlyでなければならず、固定したdiagnostic-tool/unsupported-featureのsignatureだけを非該当として扱える。それ以外の公式失敗、report欠落、不正なwire response、capabilityの変化があれば受入失敗とする。製品受入は汎用reference-server一式の適合を証明しない。実際のtool呼出し、不正な引数、未知のtool、HTTP、認証、Host、Originの検査は引き続き必須である。
 <<<
 
 [[/SECTION]]

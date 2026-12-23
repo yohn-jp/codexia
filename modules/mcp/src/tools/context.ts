@@ -3,19 +3,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
 import { createMcpWritingContext, mcpWritingContextSelectionSchema } from '../context-manifest.js';
-import {
-  actionResult,
-  errorResult,
-  guarded,
-  invoke,
-  isRecord,
-  outputResult,
-  scopedClient,
-  ToolFailure,
-  toolOutputSchema,
-} from './shared.js';
+import { actionResult, errorResult, guarded, isRecord, outputResult, ToolFailure } from './shared.js';
 
-const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
 const sceneIdSchema = z.string().min(1).max(256);
 
 export async function sceneContext(client: McpActionClient, sceneId: string): Promise<ActionResult> {
@@ -68,6 +57,13 @@ export function extractSceneContext(value: unknown, requestedSceneId: string) {
   };
 }
 
+/** The source context repeats the manuscript text at the top level; send it once. */
+function withoutRepeatedBody(data: unknown): unknown {
+  if (!isRecord(data) || !isRecord(data.manuscript) || data.manuscriptBody !== data.manuscript.body) return data;
+  const { manuscriptBody: _repeated, ...rest } = data;
+  return rest;
+}
+
 export async function savedScene(client: McpActionClient, sceneId: string) {
   const result = await sceneContext(client, sceneId);
   if (!result.ok) throw new ToolFailure(result.error.code, result.error.message);
@@ -84,21 +80,18 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     'get_scene_context',
     {
       description: 'Get a scene with its linked story context and saved manuscript',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
+      inputSchema: z.strictObject({
         scene_id: z.string().describe('Saved scene ID'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id }) => {
-      const result = await sceneContext(scopedClient(baseClient, project_id), scene_id);
+    guarded(async ({ scene_id }) => {
+      const result = await sceneContext(baseClient, scene_id);
       if (result.ok && result.data === null) return errorResult('NOT_FOUND', `Scene not found: ${scene_id}`);
-      return actionResult(result);
+      return actionResult(result.ok ? { ...result, data: withoutRepeatedBody(result.data) } : result);
     }),
   );
 
   const writingContextArgs = {
-    project_id: projectIdSchema,
     scene_id: sceneIdSchema.describe('Saved scene ID'),
     selection: mcpWritingContextSelectionSchema.optional().describe('Optional text selection explicitly supplied by the MCP caller'),
   };
@@ -131,33 +124,42 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     'get_writing_context',
     {
       description: 'Get bounded saved scene writing context and its context manifest',
-      inputSchema: z.object(writingContextArgs),
-      outputSchema: toolOutputSchema,
+      inputSchema: z.strictObject({
+        ...writingContextArgs,
+        manifest_only: z.boolean().default(false).describe('Return only the manifest, without manuscript text'),
+      }),
     },
-    guarded(async ({ project_id, scene_id, selection }) =>
-      readWritingContext(scopedClient(baseClient, project_id), scene_id, selection, false),
-    ),
-  );
-
-  server.registerTool(
-    'get_context_manifest',
-    {
-      description: 'Get the bounded context manifest for a saved scene without returning manuscript text',
-      inputSchema: z.object(writingContextArgs),
-      outputSchema: toolOutputSchema,
-    },
-    guarded(async ({ project_id, scene_id, selection }) =>
-      readWritingContext(scopedClient(baseClient, project_id), scene_id, selection, true),
-    ),
+    guarded(async ({ scene_id, selection, manifest_only }) => readWritingContext(baseClient, scene_id, selection, manifest_only)),
   );
 
   server.registerTool(
     'get_volume_tree',
     {
-      description: 'Get the volume, chapter, and scene hierarchy',
-      inputSchema: z.object({ project_id: projectIdSchema }),
-      outputSchema: toolOutputSchema,
+      description: 'Get the volume, chapter, and scene hierarchy as IDs and names',
+      inputSchema: z.strictObject({}),
     },
-    guarded(async ({ project_id }) => invoke(scopedClient(baseClient, project_id), 'story.volumes.tree', {})),
+    guarded(async () => {
+      const result = await baseClient.invoke('story.volumes.tree', {});
+      if (!result.ok) return actionResult(result);
+      if (!isRecord(result.data) || !Array.isArray(result.data.tree))
+        return errorResult('INVALID_RESPONSE', 'Volume tree response is invalid');
+      return outputResult({ revision: result.data.revision, volumes: result.data.tree.map(volumeSummary) }, result.snapshot);
+    }),
   );
+}
+
+function summary(entity: unknown) {
+  return isRecord(entity) ? { id: entity.id, name: entity.name ?? entity.title } : {};
+}
+
+function volumeSummary(value: unknown) {
+  const tree = isRecord(value) ? value : {};
+  const chapters = Array.isArray(tree.chapters) ? tree.chapters.filter(isRecord) : [];
+  return {
+    ...summary(tree.volume),
+    chapters: chapters.map(entry => ({
+      ...summary(entry.chapter),
+      scenes: Array.isArray(entry.scenes) ? entry.scenes.map(summary) : [],
+    })),
+  };
 }

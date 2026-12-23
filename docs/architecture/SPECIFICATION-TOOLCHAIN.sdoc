@@ -201,7 +201,7 @@ STATEMENT: >>>
 | 境界 | 変更してはならない条件 |
 | --- | --- |
 | HTTP | [LINK: DOC-ARCHITECTURE-HTTP-PLATFORM-MIGRATION, HTTP基盤] に従う。TypeSpecから明示的なFastify route/JSON Schemaとクライアントを導出する。公開ワイヤと各入口のCSP/nonce、CORS/CSRF、body limit、拒否、stream/drainを維持し、動的モジュールは明示的なadapterを経由する。業務前提、トランザクション、owner判定は入口validatorへ移さない |
-| MCP | [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCPプロトコル契約] に従う。HTTPはrequestごとにowner、project、scopeを検証し、CORS、切断、ストリーム、再試行の境界を保持する。stdioとHTTPはツール登録とCoreのaction/effectを共有し、stdioは標準出力のJSON-RPC、切断、プロトコル交渉を検証する |
+| MCP | [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCPプロトコル契約] に従う。HTTPはrequestごとにowner、project、scopeを検証し、CORS、切断、ストリーム、再試行の境界を保持する。transportはStreamable HTTPだけとする |
 | DB | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB正本] に従う。物理定義は宣言的SQLで、schema・fingerprint・trigger・role・隔離復元を検証し、実DBの観測に合わせて正本を書き換えない |
 | 要求・設計 | [LINK: DOC-REQUIREMENTS-STRICTDOC-TRACEABILITY, 追跡契約] に従う。REQ/OBL/TESTのUID/MIDと関係を維持し、独立した旧編集正本を残さない |
 | 閲覧・公開 | [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas] に従う。LikeC4構成図とMermaid状態図を別責務で扱い、領域契約や専門モデルを第二正本に置換しない。Atlas、StrictDoc、Scalarを既存の単一publisherと公開経路に統合する |

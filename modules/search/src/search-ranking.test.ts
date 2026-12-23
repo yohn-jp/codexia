@@ -62,6 +62,20 @@ test('Japanese lexical search finds an unspaced prefix and uses explicit word hi
   );
 });
 
+test('Japanese prefix search keeps a match while the query is extended', () => {
+  const paths = (content: string, query: string) =>
+    searchDocuments([createSearchDocument('manuscript/a.md', 'a', content)], query, 'prefix', 10).map(hit => hit.path);
+  const found = ['manuscript/a.md'];
+
+  for (const content of ['東京都市計画', '序章。東京都市計画', 'これは東京都市計画', '第2章の東京都市計画']) {
+    for (const query of ['東', '東京', '東京都', '東京都市計画']) assert.deepEqual(paths(content, query), found, `${content} ${query}`);
+  }
+  assert.deepEqual(paths('本書のAPI設計', 'ａｐｉ設計'), found);
+  assert.deepEqual(paths('彼は𠮷田', '𠮷'), found);
+  assert.deepEqual(paths('序章。東京都市計画', '京都府'), []);
+  assert.deepEqual(paths('The harbor', 'arbor'), []);
+});
+
 test('exact and prefix terminology lookups return only available scoped targets', () => {
   const terms = [
     { id: 'term-blue', canonical: 'Blue Lantern', aliases: ['Lantern'], targetPath: 'bible/items/lantern.yaml' },

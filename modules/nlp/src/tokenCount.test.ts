@@ -9,6 +9,15 @@ test('source-approved approximation counts CJK code points and conservatively ro
   assert.equal(sourceApproxTokenCount('駅abc'), 2);
 });
 
+test('approximation counts every supported CJK range per code point, supplementary ideographs included', () => {
+  for (const cjk of ['\u3000', 'あ', 'ア', '\u3400', '駅', '\uF900', '\uFAFB', '\uFF21', '𠮷', '\u{2F800}', '\u{30000}']) {
+    assert.equal(sourceApproxTokenCount(cjk.repeat(3)), 3, `U+${cjk.codePointAt(0)?.toString(16)}`);
+  }
+  for (const other of ['a', 'é', '😀', '\u{1F200}', '\u{40000}']) {
+    assert.equal(sourceApproxTokenCount(other.repeat(3)), 1, `U+${other.codePointAt(0)?.toString(16)}`);
+  }
+});
+
 test('token counter selects only explicit and tokenizer-scoped model configurations', () => {
   const environment = { CODEXIA_TOKENIZER_MODEL: 'env/tokenizer', CODEXIA_LLM_MODEL: 'env/llm' };
   assert.equal(resolveTokenCountConfiguration(environment, { modelId: ' explicit/model ' }).modelId, 'explicit/model');

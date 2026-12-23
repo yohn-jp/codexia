@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { registerProjectTools } from './tools/project.js';
 
-test('MCP project discovery accepts an opaque continuation and identifies the last page', async t => {
+test('MCP project discovery lists assigned projects with the connection path of each', async t => {
   const server = new McpServer({ name: 'project-fixture', version: '1.0.0' });
   const client = new Client({ name: 'project-client', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -13,35 +13,28 @@ test('MCP project discovery accepts an opaque continuation and identifies the la
     await server.close();
   });
 
-  const firstProject = { id: 'project-one', title: 'One' };
-  const lastProject = { id: 'project-two', title: 'Two' };
-  const cursor = 'opaque-cursor';
   registerProjectTools(server, {
-    async listProjectPage(limit, after) {
-      if (limit !== 1) throw new Error('the project fixture supplies one row per page');
-      if (after === undefined) return { projects: [firstProject], nextCursor: cursor };
-      if (after === cursor) return { projects: [lastProject], nextCursor: null };
-      throw new Error('the caller changed the cursor');
-    },
+    projectId: 'project-one',
     async listActions() {
       return [];
     },
-    async invoke() {
-      throw new Error('unexpected action invocation');
-    },
-    async propose() {
-      throw new Error('unexpected proposal');
+    async invoke(actionId) {
+      assert.equal(actionId, 'core.projects.list');
+      return {
+        ok: true,
+        snapshot: { projectId: 'project-one', projectVersion: 1 },
+        data: { projects: [{ id: 'project two', title: 'Two', ownerId: 'not-exposed' }] },
+      };
     },
   });
   await server.connect(serverTransport);
   await client.connect(clientTransport);
 
-  const first = await client.callTool({ name: 'list_projects', arguments: { limit: 1 } });
-  assert.deepEqual(first.structuredContent, { data: { projects: [firstProject], next_cursor: cursor } });
-  const page = first.structuredContent?.data as { next_cursor: string };
-  const last = await client.callTool({
-    name: 'list_projects',
-    arguments: { limit: 1, cursor: page.next_cursor },
+  const result = await client.callTool({ name: 'list_projects', arguments: {} });
+  assert.deepEqual(result.structuredContent, {
+    data: {
+      current_project_id: 'project-one',
+      projects: [{ id: 'project two', title: 'Two', mcp_path: '/mcp?projectId=project%20two' }],
+    },
   });
-  assert.deepEqual(last.structuredContent, { data: { projects: [lastProject], next_cursor: null } });
 });

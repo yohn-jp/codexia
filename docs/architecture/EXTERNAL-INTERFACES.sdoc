@@ -32,7 +32,6 @@ STATEMENT: >>>
 | EXT-AUTH-001 | ブラウザー・iOS・MCP client → Codexia Better Auth | Desktopの同一Origin Cookie session、iOS/MCPのOAuth Code + PKCE S256・Opaque AT、ログイン/同意、AS metadata | session/CSRF、登録済み公開client、redirect URIの完全一致、issuer/resource/scope、cacheしないintrospection | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証]、packages/api/src/better-auth.ts |
 | EXT-AUTH-002 | Better Auth ↔ 任意の外部OIDC IdP | OIDC discovery、認可、callback、token/identity | 外部IdP credentialをCodexia API bearerとみなさない。設定がなくてもPasskeyを使える | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証]、packages/api/src/auth-mode.ts、better-auth.ts |
 | EXT-MCP-001 | 外部AI client → Codexia /mcp | OAuth保護リソース + MCP 2026-07-28 Streamable HTTP / JSON-RPC | 登録済みMCP clientと割当projectに限り、mcp:read/compute/proposeを許可する。承認と適用は禁止 | [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、packages/api/src/oauth-mcp.ts、modules/mcp/src/http.ts、tools/ |
-| EXT-MCP-002 | 信頼済みlocal MCP adapter → Core actions | MCP stdio | 運用実行環境の信頼済みidentityと同じCore action/effectを使い、別のwriterを設けない | [LINK: DOC-ARCHITECTURE-MODULES, モジュール群]、modules/mcp/src/stdio.ts、tools.ts |
 | EXT-DB-001 | VM API/Core → PostgreSQL | pg protocol/transaction、別schema | 永続dataはPostgreSQLを正本とし、auth schemaとroleを分離 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT, DB詳細]、packages/persistence-postgres/src/postgres-store.ts、packages/api/src/auth-schema.ts |
 | EXT-OPS-001 | GitHub Actions → Access Service Auth → 共用Cloudflare Tunnelの管理専用hostname → pinned SSH → Ansible → VM | 保護されたmanagement SSH / 宣言的deployment | 保護されたenvironment、用途別token、host keyの固定、release certificateを使う。製品用hostname・policy・公開gateとは分離 | [デプロイ概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)、deploy/ansible/、.github/workflows/backend-deployment-handoff.yml |
 | EXT-OPS-002 | GitHub Actions ↔ GHCR / frontend Workers release | registry / CI artifacts / Cloudflare API | exact-source certification、不変digest、component別releaseと権限 | [LINK: DOC-VERIFICATION-CI-CD, CI/CD]、.github/workflows/backend-release.yml、frontend-release.yml |
@@ -101,7 +100,7 @@ STATEMENT: >>>
 - client allowlistとserver側project assignmentは [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, Ownerが管理する保存済みの許可]が正本である。client自己申告projectだけで権限を決めない。
 - permitted effectは read / compute / propose。approval/apply、作者のrecent-activity、inbox、管理設定、直接PersistenceはMCPから拒否する。
 - Tool名、入力/出力Schema、権限、snapshot、エラー、timeout、replay、処理上限の物理一覧は modules/mcp/src/tools/ のregistrarとshared action descriptorから抽出し、将来のschemaツールで実装と突合する。
-- HTTP と stdio は公式 SDK v2 の共通サーバーファクトリーからツールを登録し、認可済み Core action を呼ぶ。
+- HTTP は公式 SDK v2 のサーバーファクトリーからツールを登録し、認可済み Core action を呼ぶ。
   プロトコルの採用版と互換期限は [LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP 移行設計] に従う。
   HTTP への接続後もツールごとの effect を判定する。内部 LLM 実行の拡張は凍結する。
 - 代表検証候補は tests/integration/mcp-acceptance.test.mjs と packages/api/src/oauth-mcp.test.ts。各toolのpositive/negative境界まで証明できるかは別途監査する。

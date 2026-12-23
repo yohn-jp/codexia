@@ -503,7 +503,13 @@ export function createCoreActionBuilder(deps: {
       {
         module: 'core',
         action: make('core.projects.list', emptyInput, async () => {
-          const { projects } = await access.listVisibleProjectsPage(200, undefined, allowedProjectIds);
+          // An assigned client sees every assignment; an unrestricted caller keeps the bounded first page.
+          let page = await access.listVisibleProjectsPage(200, undefined, allowedProjectIds);
+          const projects = [...page.projects];
+          while (allowedProjectIds && page.nextCursor) {
+            page = await access.listVisibleProjectsPage(200, page.nextCursor, allowedProjectIds);
+            projects.push(...page.projects);
+          }
           return { projects };
         }),
       },

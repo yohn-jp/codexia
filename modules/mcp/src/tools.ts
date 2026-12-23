@@ -10,7 +10,7 @@ import { registerLocalInferenceTool } from './tools/local-inference.js';
 import { registerProjectTools } from './tools/project.js';
 import { registerProjectStateTools } from './tools/project-state.js';
 import { registerSearchTools } from './tools/search.js';
-import { signalAwareClient } from './tools/shared.js';
+import { errorResult, signalAwareClient } from './tools/shared.js';
 import { registerStoryTools } from './tools/story.js';
 
 /** Compose every feature registrar over the same project, error and cancellation boundary. */
@@ -27,9 +27,28 @@ export function registerMcpTools(server: McpServer, baseClient: McpActionClient)
   registerKnowledgeTools(server, client);
 }
 
-/** Create the shared MCP tool server for transports that provide an authorized action client. */
+const INSTRUCTIONS = [
+  'Codexia holds one story project per connection (list_projects shows the others).',
+  'Find IDs with get_volume_tree, list_entities or search_lexical before reading details.',
+  'Every write is a proposal: nothing changes until the author approves it in Codexia. Track it with list_change_sets and get_change_set.',
+  'Send revision and project_version values from your latest read; after a stale or precondition error, read again and retry.',
+  'Use discover_actions and invoke_action only for operations that have no named tool.',
+].join(' ');
+
+/**
+ * The SDK reports rejected arguments as bare text. Give them the same typed error result as every other failure.
+ * `createToolError` is the SDK's single formatter for such failures; tools.test.ts fails if an upgrade renames it.
+ */
+function returnInputErrorsAsResults(server: McpServer): void {
+  Object.assign(server, {
+    createToolError: (message: string) => errorResult(message.includes('Invalid arguments') ? 'INVALID_INPUT' : 'INTERNAL_ERROR', message),
+  });
+}
+
+/** Create the MCP tool server for one authorized, project-bound action client. */
 export function createCodexiaMcpServer(client: McpActionClient, localInference?: LocalInference): McpServer {
-  const server = new McpServer({ name: 'codexia', version: '0.1.0' });
+  const server = new McpServer({ name: 'codexia', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  returnInputErrorsAsResults(server);
   registerMcpTools(server, client);
   if (localInference) registerLocalInferenceTool(server, signalAwareClient(client), localInference);
   return server;

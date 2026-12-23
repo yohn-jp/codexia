@@ -14,7 +14,7 @@ export const mcpManifest: ModuleManifest = {
   http: [{ id: 'streamable', path: 'streamable', methods: ['GET', 'POST', 'DELETE'], access: 'owner', effect: 'propose' }],
 };
 
-/** Register the external MCP transports without allocating models or persistent storage. */
+/** Register the external MCP transport without allocating models or persistent storage. */
 export async function createModule(_context: ModuleContext): Promise<ModuleDefinition> {
   return {
     manifest: mcpManifest,
@@ -33,7 +33,7 @@ export {
   type McpProtectedResourceOptions,
   protectedResourceMetadataUrl,
 } from '@codexia/contracts';
-export { ApiClient, actionClientFromContext, McpApiError } from './api-client.js';
+export { actionClientFromContext, type McpActionClient } from './api-client.js';
 export {
   createMcpWritingContext,
   MCP_WRITING_CONTEXT_MAX_CHARACTERS,
