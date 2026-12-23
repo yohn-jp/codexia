@@ -8,7 +8,9 @@ import { Pool } from 'pg';
 import {
   applyPostgresMigration,
   assertPostgresSchemaConverged,
+  convergeApplication,
   initializeFreshPostgresSchema,
+  planPostgresMigration,
   resolvePostgresMigration,
 } from './schema.js';
 import { packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
@@ -91,7 +93,7 @@ async function installed(t: TestContext) {
       },
       to,
     );
-  return { url: url.toString(), pool, authRole, receipt, title, migrate };
+  return { url: url.toString(), pool, owner, authRole, receipt, title, migrate };
 }
 
 const probeTable = 'CREATE TABLE migration_probe (title text NOT NULL);';
@@ -198,4 +200,43 @@ test('a missing receipt is no proof that a data migration ran', async t => {
   await assert.rejects(db.migrate(first, second), /neither the installed release nor this migration/);
   assert.equal(await db.title(), 'kept');
   assert.equal(await db.receipt(), null);
+});
+
+test('planning proves the installed release without changing it, and accepts only the same steps after an interruption', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const db = await installed(t);
+  const before = await db.receipt();
+  let authChecks = 0;
+  const plan = () =>
+    planPostgresMigration(
+      db.url,
+      {
+        installedDirectory: first,
+        ownerRole: db.owner,
+        verifyInstalled: async () => {
+          authChecks += 1;
+        },
+      },
+      second,
+    );
+  assert.deepEqual(await plan(), await resolvePostgresMigration(first, second));
+  assert.equal(authChecks, 1);
+  assert.equal(await db.receipt(), before);
+  await assert.rejects(convergeApplication(db.url, { ownerRole: db.owner }, second), /approved migration is required/);
+  // Committed but uncertified steps: the installed proof no longer applies, and the approved digest is unchanged.
+  await assert.rejects(
+    db.migrate(first, second, () => Promise.reject(new Error('interrupted'))),
+    /interrupted/,
+  );
+  assert.deepEqual(await plan(), await resolvePostgresMigration(first, second));
+  assert.equal(authChecks, 1);
+});
+
+test('planning refuses a database that drifted from the installed release', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const db = await installed(t);
+  await db.pool.query('ALTER TABLE public.project DROP COLUMN settings');
+  await assert.rejects(planPostgresMigration(db.url, { installedDirectory: first, ownerRole: db.owner }, second), /drift/i);
 });

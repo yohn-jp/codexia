@@ -740,10 +740,10 @@ export async function buildDeps(
         onProgress,
       })
       .observe({ onProgress });
-    // A compatible update whose installed release has another schema fingerprint is a physical schema change: the native
-    // plans are saved and only their digest joins the observed database evidence, hence the reviewed plan and its approval.
-    // A held schema change (writer stopped by an interrupted approved apply) is planned the same way: the residual diff from the
-    // retained prior release to the candidate, so the operator reviews and approves exactly what remains.
+    // A compatible update whose installed release has another schema fingerprint may carry migration steps: they are
+    // resolved and their digest joins the observed database evidence, hence the reviewed plan and its approval.
+    // A held schema change (writer stopped by an interrupted approved apply) is resolved the same way from the retained
+    // prior release to the candidate, so the operator reviews and approves the resumption.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = backend?.state === 'running' ? backend.writer : null;

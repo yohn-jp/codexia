@@ -430,8 +430,8 @@ async function recover({ backupOnly = false } = {}) {
   // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
   if (v.schemaChange && !(await schemaUntouched(v.schemaChange, v.prior))) {
     // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
-    // pre-change backup run stay as they are. The regular update path plans only the residual diff, asks for approval again
-    // and converges; an explicit restore remains the only other way out.
+    // pre-change backup run stay as they are. The regular update path resolves the same steps, asks for approval again
+    // and resumes; an explicit restore remains the only other way out.
     await parkPriorQuadlet(v.prior);
     console.log('HELD_SCHEMA_CHANGE');
     return;
@@ -1082,7 +1082,7 @@ async function heldJournal(cfg) {
       v.schemaChange.from === held.from &&
       v.schemaChange.target === held.target &&
       v.schemaChange.image === cfg.image &&
-      // The residual plan starts at the receipt the database carries now: still the prior release, or already the target.
+      // The approved migration starts at the prior release, or at the target once its receipt was written.
       [held.from, held.target].includes(cfg.schemaChange.from) &&
       cfg.schemaChange.target === held.target &&
       v.prior === held.prior &&
@@ -1094,8 +1094,8 @@ async function heldJournal(cfg) {
     'A held schema change requires publication closed and the API stopped',
   );
   const [atPrior, atTarget] = await Promise.all([schemaReceipt(v.prior), schemaReceipt(cfg.image)]);
-  // The receipt is removed before the first DDL, so a part-applied database carries no release binding at all; the approved
-  // residual plan's own proof (prior structure plus only declared additions) and its digest then bind the apply.
+  // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
+  // approved digest and the certification against the candidate then bind the resumption.
   requireState(
     (atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
       (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
@@ -1214,10 +1214,19 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         verifySettings(priorPath, priorDigest),
       'Prior Better Auth settings snapshot is invalid',
     );
-    requireState(
-      (await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok,
-      'Better Auth schema or registered clients failed verification before service changes',
-    );
+    // A migration may change the Better Auth catalog, so the installed release verifies it. A held migration may
+    // already have committed; its certification and the check after it cover that state.
+    if (!held) {
+      requireState(
+        (
+          await runAuth(
+            cfg.schemaChange ? { ...cfg, image: rollbackImage } : cfg,
+            '/app/node_modules/@codexia/api/dist/verify-auth-clients.js',
+          )
+        ).ok,
+        'Better Auth schema or registered clients failed verification before service changes',
+      );
+    }
   }
   // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
@@ -1326,7 +1335,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   checkpoint('quiesce');
   const fail = async error => {
     if ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage))) {
-      // The database may already carry the approved DDL: never restart the prior image on it. Close publication and
+      // The database may already carry the approved migration: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
       let closed = true;
       await gate('close').catch(() => {
@@ -1350,7 +1359,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       throw Error(
         error +
           (closed
-            ? '; publication closed, API stopped and prior Quadlet parked; the database may carry part of the approved change. Plan and approve the residual change again, or restore explicitly; journal retained'
+            ? '; publication closed, API stopped and prior Quadlet parked; the database may already carry the approved migration. Plan and approve it again to resume, or restore explicitly; journal retained'
             : '; could not verify that publication is closed and the API stopped; journal retained'),
       );
     }
@@ -1382,14 +1391,14 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('backup');
   if (cfg.schemaChange) {
-    // Approved native pgschema plan, applied as-is after the pre-change backup with the writer stopped
-    // and publication closed. There is no global transaction: a failure keeps everything closed.
+    // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
+    // The steps commit together; a failure after that commit keeps everything closed.
     requireState(hadUnit && /^sha256:[a-f0-9]{64}$/u.test(cfg.schemaChange.planDigest ?? ''), 'Invalid approved schema change');
     s.schemaApplying = true;
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
         path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-        ['apply-maintenance', lock, cfg.image, cfg.schemaChange.planDigest],
+        ['apply-maintenance', lock, cfg.image, rollbackImage, cfg.schemaChange.planDigest],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
     );

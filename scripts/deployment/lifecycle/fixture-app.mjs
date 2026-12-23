@@ -41,9 +41,7 @@ async function install(ctx, name, contents, destination, mode = '0644') {
   await ctx.run('sudo', ['install', '-o', ctx.fixtureUser, '-g', ctx.fixtureUser, '-m', mode, path, destination]);
 }
 
-const schemaMutation =
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest Node script.
-  "import { appendFileSync, chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';\nimport { packagedSchemaFingerprint } from '@codexia/persistence-postgres';\nconst [table, historyTable] = [process.argv[2], process.argv[3]];\nif (!/^[a-z_]+$/u.test(table) || (historyTable !== undefined && !/^[a-z_]+$/u.test(historyTable))) throw new Error('Invalid probe table');\nconst directory = new URL('../schema/', import.meta.resolve('@codexia/persistence-postgres'));\nappendFileSync(new URL('public.sql', directory), `\\nCREATE TABLE ${table} (id uuid PRIMARY KEY, note text NOT NULL);\\n`);\nif (historyTable) appendFileSync(new URL('codexia_job_history.sql', directory), `\\nCREATE TABLE ${historyTable} (id uuid PRIMARY KEY, note text NOT NULL);\\n`);\nconst file = '/app/update-identity.json';\nconst identity = JSON.parse(readFileSync(file, 'utf8'));\nidentity.migrationFingerprint = await packagedSchemaFingerprint();\nwriteFileSync(file, JSON.stringify(identity) + '\\n');\n// Only the disposable fixture image is changed. The native pgschema binary still executes the real first schema;\n// once it commits, SIGKILL terminates the non-PID1 pgschema launch process before the next schema can run.\nconst binary = new URL('../bin/pgschema', import.meta.resolve('@codexia/persistence-postgres'));\nconst native = new URL('pgschema.fixture-real', binary);\n// Do not inherit a previous image's one-scenario fault injection.\nif (existsSync(native)) renameSync(native, binary);\nif (process.env.CODEXIA_FIXTURE_KILL_AFTER_PUBLIC === '1') {\n  renameSync(binary, native);\n  writeFileSync(binary, [\n    '#!/bin/sh',\n    '\"$0.fixture-real\" \"$@\"',\n    'status=$?',\n    'if [ \"$status\" -eq 0 ] && [ \"$1\" = apply ]; then',\n    '  case \" $* \" in',\n    \"    *\\\" --schema public \\\"*) echo \\\"FIXTURE_SIGKILL_AFTER_NATIVE_PUBLIC_APPLY\\\" >&2; sh -c 'kill -KILL \\\"$PPID\\\"' ;;\",\n    '  esac',\n    'fi',\n    'exit \"$status\"',\n  ].join('\\n') + '\\n');\n  chmodSync(binary, 0o755);\n}\n";
+const schemaMutation = await readFile(new URL('./fixture-schema-mutation.mjs', import.meta.url), 'utf8');
 const interruptController =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest Bash fault wrapper.
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "${1:-}" == --user && "${2:-}" == stop && -f /home/codexia/.local/state/codexia-deploy/deploy-transaction.json ]] && \\\n   grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
@@ -59,7 +57,7 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
     assert.match(table, /^[a-z_]+$/u);
     if (historyTable) assert.match(historyTable, /^[a-z_]+$/u);
     await install(ctx, `${key}.mutate.mjs`, schemaMutation, join(context, 'mutate.mjs'));
-    recipe += `USER root\nCOPY mutate.mjs /app/schema-mutate.mjs\nRUN CODEXIA_FIXTURE_KILL_AFTER_PUBLIC=${key === 'schema-interrupted' ? '1' : '0'} node /app/schema-mutate.mjs ${table}${historyTable ? ` ${historyTable}` : ''} && rm /app/schema-mutate.mjs\nUSER node\n`;
+    recipe += `USER root\nCOPY mutate.mjs /app/schema-mutate.mjs\nRUN CODEXIA_FIXTURE_INTERRUPT_CERTIFICATION=${key === 'schema-interrupted' ? '1' : '0'} node /app/schema-mutate.mjs ${table}${historyTable ? ` ${historyTable}` : ''} && rm /app/schema-mutate.mjs\nUSER node\n`;
   }
   if (key === 'app-update') recipe += 'LABEL org.codexia.lifecycle-scenario="app-update"\n';
   if (failed) recipe += 'ENTRYPOINT ["/bin/false"]\n';
@@ -175,37 +173,41 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.setState(
     'schema_change_update',
     'PASS',
-    'rejected invalid approvals without changes and published only after native apply and backup',
+    'rejected invalid approvals without changes and published only after the approved migration and backup',
   );
 
   await ctx.setState('schema_change_held_resume', 'IN_PROGRESS');
   const interruptedSchema = { baseKey: 'schema-update', table: 'lifecycle_schema_probe_c', historyTable: 'lifecycle_history_probe_c' };
   const interrupted = await candidate(ctx, 'schema-interrupted', update, interruptedSchema);
   const interruptedPlan = await plan(ctx, interrupted, update);
-  assert.ok(interruptedPlan.steps >= 2);
+  assert.equal(interruptedPlan.steps, 1);
+  // The interrupted certification consumes the first value.
+  await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.certification_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan);
-  const secondAbsent = "SELECT to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NULL";
   await expectDeployFailure(ctx, 'schema-interrupted', {
-    stage: 'deploy-schema-real-sigkill',
+    stage: 'deploy-schema-interrupted-certification',
     message: /Deployment transaction failed during approved schema maintenance/u,
     varsFile: interruptedFile,
   });
   assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL"), 't');
-  assert.equal(await db(ctx, secondAbsent), 't');
-  assert.equal(await db(ctx, `${schemaBindingQuery} IS NULL`), 't');
+  const bothCommitted =
+    "SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NOT NULL";
+  assert.equal(await db(ctx, bothCommitted), 't');
+  const migratingMark = `codexia-schema-migrating:${interruptedPlan.digest}`;
+  assert.equal(await db(ctx, schemaBindingQuery), migratingMark);
   const intent = await jsonRootless(ctx, journalFile(ctx));
   assert.equal(intent.phase, 'pending');
   await assertHold(ctx);
   const residual = await plan(ctx, interrupted, update);
-  assert.ok(residual.steps > 0);
   assert.equal(residual.from, intent.schemaChange.from);
-  assert.notEqual(residual.digest, interruptedPlan.digest);
+  // The approval binds the ordered steps, so an interrupted migration is resumed under the same digest.
+  assert.equal(residual.digest, interruptedPlan.digest);
   const held = { from: intent.schemaChange.from, target: residual.target, prior: update, backupRunId: intent.backupRunId };
-  const stale = await schemaVars(ctx, 'interrupted-stale', interruptedPlan, { held });
+  const stale = await schemaVars(ctx, 'interrupted-stale', interruptedPlan, { digest: `sha256:${'0'.repeat(64)}`, held });
   await expectDeployFailure(ctx, 'schema-interrupted', { stage: 'deploy-schema-interrupted-stale', varsFile: stale });
   assert.equal(await gate(ctx), 'closed');
   await ctx.rootless('test', ['-e', journalFile(ctx)]);
-  assert.equal(await db(ctx, secondAbsent), 't');
+  assert.equal(await db(ctx, schemaBindingQuery), migratingMark);
 
   const replacement = await candidate(ctx, 'schema-resumed', update, interruptedSchema);
   assert.notEqual(replacement, interrupted);
@@ -226,16 +228,14 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.runDeploy('schema-interrupted', { stage: 'deploy-schema-interrupted-resumed', varsFile: resume });
   for (const path of [journalFile(ctx), journalTmp, releaseTmp]) await fileMissing(ctx, path);
   await assertHealthy(ctx, interrupted);
-  assert.equal(
-    await db(
-      ctx,
-      "SELECT to_regclass('public.lifecycle_schema_probe_c') IS NOT NULL AND to_regclass('codexia_job_history.lifecycle_history_probe_c') IS NOT NULL",
-    ),
-    't',
-  );
+  assert.equal(await db(ctx, bothCommitted), 't');
   assert.equal(await db(ctx, schemaBindingQuery), `codexia-schema:${residual.target}`);
   assert.equal(await db(ctx, sentinelQuery), 'preserved');
-  await ctx.setState('schema_change_held_resume', 'PASS', 'real SIGKILL, stale and different-image rejection, exact approved resume');
+  await ctx.setState(
+    'schema_change_held_resume',
+    'PASS',
+    'interrupted certification, wrong-digest and different-image rejection, exact approved resume',
+  );
 
   await ctx.setState('schema_change_failure_hold', 'IN_PROGRESS');
   const failedImage = await candidate(ctx, 'schema-failed', interrupted, {

@@ -69,7 +69,7 @@ export function deployAnsibleVariables({
     codexia_initial_install_approved: mode === 'activation' && flags.initialInstall === true,
     codexia_database_initialization_approved: mode === 'activation' && flags.databaseUse === true,
     codexia_database_adoption_approved: mode === 'adoption' && flags.databaseAdoption === true,
-    // The native pgschema plan, bound by digest to the reviewed Deployment plan (updates only). Applying DDL needs the
+    // The pending migration steps, bound by digest to the reviewed Deployment plan (updates only). Running them needs the
     // explicit database-schema-change approval; a plan without steps only updates the receipt after verification.
     codexia_database_schema_change_approved: schemaPlan !== null && schemaPlan.steps > 0 && schemaChangeApproved === true,
     ...(schemaPlan === null

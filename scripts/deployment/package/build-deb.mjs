@@ -1,7 +1,18 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -138,6 +149,12 @@ const runtimeAssets = [
   'packages/persistence-postgres/schema/codexia_job_history.sql',
   'packages/persistence-postgres/schema/codexia_speaker_state.sql',
   'packages/persistence-postgres/schema/public.sql',
+  // base-runtime.yml derives the release identity from the declarations and the migration steps.
+  'packages/persistence-postgres/schema/migrations/steps.json',
+  ...JSON.parse(readFileSync(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8'))
+    .flatMap(step => [`${step}.sql`, `${step}.auth.sql`])
+    .map(name => `packages/persistence-postgres/schema/migrations/${name}`)
+    .filter(file => existsSync(path.join(root, file))),
   'package.json',
   'edge/frontend/wrangler.jsonc',
 ];

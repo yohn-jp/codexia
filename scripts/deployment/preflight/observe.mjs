@@ -88,9 +88,9 @@ function stateDatabase(database, target, intent, installedFingerprint = null) {
 }
 
 /**
- * A different source fingerprint is a physical change only when the native plan has steps. A release whose declarations
- * differ in formatting or comments alone plans zero steps: it needs no DDL approval, only the receipt update after
- * the physical and ACL verification. Without a saved plan observation the difference is assumed physical.
+ * A different source fingerprint changes the database only when the candidate adds migration steps. A release whose
+ * declarations differ in formatting or comments alone has none: it needs no approval, only the receipt update after
+ * the physical and ACL verification. Without a plan observation the difference is assumed physical.
  */
 const physicalSchemaChange = host => !(Number.isSafeInteger(host.database?.schemaPlan?.steps) && host.database.schemaPlan.steps === 0);
 
@@ -216,7 +216,8 @@ function deriveDatabaseAndAuth(host, target, ctx) {
   if (['ready', 'pending', 'unprepared', 'recovery'].includes(state.A)) {
     if (!taggedHash.test(database.authSchemaSha256 ?? '')) {
       if (state.A !== 'recovery') state.A = 'unknown';
-    } else if (!target.authSchemas.includes(database.authSchemaSha256)) {
+    } else if (!target.authSchemas.includes(database.authSchemaSha256) && database.schemaPlan?.auth !== true) {
+      // Pending auth SQL explains the difference: planning proved the installed catalog and apply certifies the new one.
       state.A = 'incompatible';
       changeAxes.push('auth-schema');
     }

@@ -478,14 +478,15 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not cluster["appExists"]:
         return {"state": "missing", "authState": "absent", "clusterId": cluster["clusterId"]}
     db = json_sql("codexia", """SELECT json_build_object(
-        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema',
+        'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema'
+          AND COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), '') !~ '^codexia-schema-migrating:',
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
           WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
         'appRelations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname !~ '^pg_toast' AND c.relkind IN ('r','p','v','m','f','S'))) ;""")
-    # A held schema change removed the receipt before its first DDL: the journal names the release it started from, and
-    # the residual plan (prior structure plus only declared additions) is what proves the database, not this observation.
+    # A held schema change committed its steps without a receipt: the journal names the release it started from, and
+    # the certification of the same steps is what proves the database, not this observation.
     interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
     if not db["schemaBindingExists"] and not interrupted:
         require(not db["authExists"])
