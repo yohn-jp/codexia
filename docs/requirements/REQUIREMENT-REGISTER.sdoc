@@ -395,7 +395,7 @@ UID: OBL-REQ-AUTH-003-O01
 TITLE: REQ-AUTH-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [MCP OAuth契約](../architecture/MCP-OAUTH.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/oauth-mcp.ts; packages/api/src/mcp-clients.ts; modules/mcp/src/http.ts
-TEST_IDS: TEST-AUTH-003-001, TEST-AUTH-003-002
+TEST_IDS: TEST-AUTH-003-001, TEST-AUTH-003-002, TEST-AUTH-003-003
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-003, 親要求] の成立を確認する。
 <<<
@@ -2207,6 +2207,16 @@ UID: TEST-AUTH-003-002
 TITLE: MCPの権限範囲と所有者操作の認可
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: 受付済みMCP scopeを確認し、Fastify経由のowner操作が拒否されることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-003
+
+[TEST]
+MID: 4371ac60a139205aed3a09219ea32134
+UID: TEST-AUTH-003-003
+TITLE: MCPクライアントの許可管理と失効
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: Owner画面の許可操作が再起動なしで反映され、割当解除と削除で既発行の資格が失効し、認可条件を欠く操作が拒否されることを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-003

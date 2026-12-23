@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { FIXTURE_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
-test('[TEST-AUTH-003-002] owner-managed MCP permissions apply without restart and removal revokes the grant', async t => {
+test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart and removal revokes the grant', async t => {
   const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
   assert.equal(process.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
   assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
