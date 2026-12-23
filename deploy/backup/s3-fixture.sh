@@ -496,7 +496,7 @@ if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" backup-locked \
 fi
 # The guarantee covers configuration revisions and run records, but not the executor heartbeat time.
 source_fingerprint(){
-  PATH="$work/shims:$PATH" bash "$backup_script" fingerprint-restored-target --lock-file "$lock_file" --lock-fd 9 9>&9
+  PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" fingerprint-restored-target --lock-file "$lock_file" --lock-fd 9 9>&9
 }
 source_sql(){
   "${CODEXIA_FIXTURE_PODMAN:?}" exec "$source_db" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia -c "$1"
