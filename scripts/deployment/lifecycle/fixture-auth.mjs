@@ -118,7 +118,10 @@ export async function runBetterAuthLifecycle(ctx) {
     path.join(proxyContext, 'push-auth-lifecycle-oidc.mjs'),
   );
   await install('0600', at('auth-tls.key'), path.join(proxyContext, 'tls.key'));
-  const baseImage = JSON.parse(await read(evidencePath)).candidates.head.image;
+  // The app scenario initializes the disposable database with the published release it then upgrades from.
+  const { transition, candidates } = JSON.parse(await read(evidencePath));
+  const baseRole = scenario !== 'auth' && transition.kind !== 'test-only-digest' ? 'prior' : 'head';
+  const baseImage = candidates[baseRole].image;
   async function build(key) {
     const tag = `${fixtureImageRepository}:${key}-${sourceSha}`;
     const digestFile = path.join(authContext, `${key}.digest`);
@@ -154,7 +157,7 @@ export async function runBetterAuthLifecycle(ctx) {
       }
     }
     const immutable = `${imageRepository}@${(await rootless('cat', [digestFile])).stdout.trim()}`;
-    await run(process.execPath, [path.join(repoRoot, 'scripts/deployment/lifecycle/app.mjs'), 'record-auth', key, immutable]);
+    await run(process.execPath, [path.join(repoRoot, 'scripts/deployment/lifecycle/app.mjs'), 'record-auth', key, immutable, baseRole]);
     return immutable;
   }
   const primary = await build('auth-primary');
@@ -288,7 +291,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   databaseBefore = await observeDatabase();
   assert.doesNotMatch(databaseBefore, /no auth role|no auth schema|no application schema binding/u);
   await inactive();
-  if (scenario === 'app') {
+  if (scenario !== 'auth') {
     await ctx.runApplicationLifecycle();
     await setState('better_auth_activation', 'NOT_CHECKED', 'tested by the separate auth scenario');
     return;

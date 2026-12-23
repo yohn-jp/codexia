@@ -103,6 +103,22 @@
         "releaseSha": "unchanged"
       }
     },
+    "incompatible-refused": {
+      "dlvIds": [
+        "DLV-R8-03"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "unchanged",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "unchanged"
+      }
+    },
     "compatible-update": {
       "dlvIds": [
         "DLV-R8-04",

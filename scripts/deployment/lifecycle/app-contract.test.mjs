@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  baselineCoveredByApp,
   publicError,
   readBackendInventoryWithTimeoutRetry,
   readExactBackendProducerArtifacts,
@@ -473,18 +474,31 @@ test('only the newest strictly earlier release matching API and storage metadata
     release('1.0.97', { persistenceFormat: 1 }),
     release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
     { ...release('1.0.99'), draft: true },
-    { ...release('1.0.100'), body: 'missing release metadata' },
   ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
-  const older = metadata => metadata.version === '1.0.9';
+  // An eligible release whose evidence cannot be read is not the same as having none.
+  const unreadable = { ...release('1.0.100'), body: 'missing release metadata' };
+  assert.throws(() => selectPriorPublication([release('1.0.9'), unreadable], head), /unreadable release metadata/u);
+  assert.equal(
+    selectPriorPublication([unreadable], head, version => version !== '1.0.100'),
+    undefined,
+  );
+  const unstated = release('1.0.100', { providedApiEpoch: undefined });
+  assert.throws(() => selectPriorPublication([unstated], head), /incomplete release metadata/u);
+  const otherEpoch = release('1.0.96', { providedApiEpoch: 1 });
+  assert.equal(selectPriorPublication([otherEpoch], head, undefined, { incompatible: true }).metadata.version, '1.0.96');
+  assert.equal(baselineCoveredByApp([release('0.1.3983')], { ...head, version: '1.0.0' }), true);
+  assert.equal(baselineCoveredByApp([release('0.1.3983'), release('0.1.3993')], { ...head, version: '1.0.0' }), false);
+  const older = version => version === '1.0.9';
   assert.equal(selectPriorPublication([release('1.0.10'), release('1.0.9')], head, older).metadata.version, '1.0.9');
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
 
-test('published transitions require an upwards version and matching certified database and API identities', () => {
+test('published transitions require an upwards version and matching API and persistence identities', () => {
   const head = { version: '1.0.101', profile: 'full', apiEpoch: 2, persistenceFormat: 3, migrationFingerprint: `sha256:${'a'.repeat(64)}` };
-  const prior = { ...head, version: '1.0.100' };
+  // A different database fingerprint is upgraded by the migration steps.
+  const prior = { ...head, version: '1.0.100', migrationFingerprint: `sha256:${'b'.repeat(64)}` };
   assert.deepEqual(selectLifecycleTransition(head, prior), { from: 'prior', to: 'head', kind: 'published-upgrade' });
   assert.deepEqual(selectLifecycleTransition(head), { from: 'head', to: 'app-update', kind: 'test-only-digest' });
   for (const mismatch of [
@@ -493,8 +507,8 @@ test('published transitions require an upwards version and matching certified da
     { profile: 'core' },
     { apiEpoch: 3 },
     { persistenceFormat: 4 },
-    { migrationFingerprint: `sha256:${'b'.repeat(64)}` },
   ]) {
-    assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /compatible database and API/u);
+    assert.throws(() => selectLifecycleTransition(head, { ...prior, ...mismatch }), /lower Full release|compatible API and persistence/u);
   }
+  assert.equal(selectLifecycleTransition(head, { ...prior, apiEpoch: 3 }, { incompatible: true }).kind, 'published-incompatible');
 });

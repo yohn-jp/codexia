@@ -33,7 +33,7 @@ const runId = Number(required('GITHUB_RUN_ID'));
 const attempt = Number(required('GITHUB_RUN_ATTEMPT'));
 assert.ok(Number.isSafeInteger(runId) && runId > 0 && Number.isSafeInteger(attempt) && attempt > 0);
 const scenario = required('CODEXIA_LIFECYCLE_SCENARIO');
-assert.ok(scenario === 'app' || scenario === 'auth', 'Unknown lifecycle scenario');
+assert.ok(['app', 'app-baseline', 'auth'].includes(scenario), 'Unknown lifecycle scenario');
 const runnerTemp = resolve(required('RUNNER_TEMP'));
 const logsDir = join(runnerTemp, 'codexia-push-app-lifecycle');
 const reportPath = join(logsDir, 'outcome.json');

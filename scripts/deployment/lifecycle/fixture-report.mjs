@@ -17,6 +17,8 @@ const appStates = [
   'backup_host_lifecycle',
   's3_restore_lifecycle',
 ];
+// The baseline scenario only records what happens to the oldest supported release: upgraded or refused.
+const baselineStates = ['first_activation', 'published_pair'];
 const authStates = ['better_auth_activation', 'better_auth_same_digest', 'better_auth_compatible_update', 'better_auth_rollback'];
 
 function redact(value) {
@@ -77,7 +79,9 @@ export async function createFixtureReport(ctx) {
       runAttempt: Number(attempt),
       scenario,
       status: 'IN_PROGRESS',
-      states: Object.fromEntries([...appStates, ...authStates, 'fixture_cleanup'].map(key => [key, { status: 'NOT_CHECKED' }])),
+      states: Object.fromEntries(
+        [...appStates, ...baselineStates, ...authStates, 'fixture_cleanup'].map(key => [key, { status: 'NOT_CHECKED' }]),
+      ),
       images: [],
       observations: {},
       timings: {},
@@ -227,7 +231,7 @@ export async function createFixtureReport(ctx) {
       else if (exitCode === 78) value.status = 'NOT_CHECKED';
       else if (exitCode) value.status = value.status === 'NOT_CHECKED' ? 'NOT_CHECKED' : 'FAIL';
       else {
-        const required = scenario === 'app' ? appStates : scenario === 'auth' ? authStates : [];
+        const required = { app: appStates, 'app-baseline': baselineStates, auth: authStates }[scenario] ?? [];
         passed = required.length > 0 && [...required, 'fixture_cleanup'].every(key => value.states[key]?.status === 'PASS');
         value.status = passed ? 'PASS' : 'NOT_CHECKED';
       }
