@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
 import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
+import { revokeClientCredentials } from './better-auth/grants.js';
 import { httpContract } from './http-contract.js';
 import type { OwnerOidcStatus } from './owner-oidc.js';
 
@@ -32,7 +33,8 @@ interface OwnerSecurityPolicyOptions {
 }
 
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
-  readonly oauthClientIds: readonly string[];
+  /** Owner clients plus the currently permitted MCP clients. */
+  readonly oauthClientIds: (database: unknown) => Promise<readonly string[]>;
   readonly legacyOidcConfigured: boolean;
   readonly managedOidcStatus: (database: unknown) => Promise<OwnerOidcStatus>;
 }
@@ -160,13 +162,13 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
   const consentAdmission = httpContract.routes.find(route => route.operationId === 'owner_security_revoke_consent_post')?.admission;
   if (consentAdmission?.kind !== 'auth' || consentAdmission.reauth !== 'fresh')
     throw new Error('Owner consent revocation admission is missing');
-  const clientIds = new Set(options.oauthClientIds);
   return {
     ...ownerSecurityPolicy(options),
     endpoints: {
       ownerSecurityIdentity: createAuthEndpoint('/codexia/owner-security/identity', { method: 'GET', requireHeaders: true }, async ctx => {
         const { user } = await requireOwner(ctx, options);
         const adapter = ctx.context.adapter;
+        const clientIds = new Set(await options.oauthClientIds(adapter));
         const clients =
           clientIds.size === 0
             ? []
@@ -217,8 +219,8 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
         async ctx => {
           const { user } = await requireOwner(ctx, options, { write: true, fresh: consentAdmission.reauth === 'fresh' });
           const { id, clientId, scopes, revision } = ctx.body;
-          if (!clientIds.has(clientId)) reject('NOT_FOUND', 'OWNER_SECURITY_CONSENT_NOT_FOUND');
           const adapter = ctx.context.adapter;
+          if (!(await options.oauthClientIds(adapter)).includes(clientId)) reject('NOT_FOUND', 'OWNER_SECURITY_CONSENT_NOT_FOUND');
           const where = [
             { field: 'id', value: id },
             { field: 'clientId', value: clientId },
@@ -253,45 +255,7 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
             const deleted = await transaction.deleteMany({ model: 'oauthConsent', where: consentRevisionWhere });
             if (deleted !== 1) reject('CONFLICT', 'OWNER_SECURITY_CONSENT_CHANGED');
 
-            const revokedAt = new Date();
-            // Better Auth 1.7.x stores outstanding authorization codes in its
-            // verification model as typed JSON. A code already issued before
-            // withdrawal otherwise does not re-check consent at redemption.
-            // Walk the provider's active code records without the default 100-row cap.
-            let after: string | undefined;
-            while (true) {
-              const rows = await transaction.findMany<{ id: string; value: string }>({
-                model: 'verification',
-                where: [
-                  { field: 'expiresAt', operator: 'gt', value: revokedAt },
-                  { field: 'value', operator: 'starts_with', value: '{"type":"authorization_code",' },
-                  ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : []),
-                ],
-                sortBy: { field: 'id', direction: 'asc' },
-                limit: 100,
-              });
-              if (!rows.length) break;
-              const ids = rows
-                .filter(row => {
-                  const value: unknown = JSON.parse(row.value);
-                  const record = value as { type?: unknown; userId?: unknown; query?: { client_id?: unknown } } | null;
-                  return record?.type === 'authorization_code' && record.userId === user.id && record.query?.client_id === clientId;
-                })
-                .map(row => row.id);
-              if (ids.length) {
-                await transaction.deleteMany({ model: 'verification', where: [{ field: 'id', operator: 'in', value: ids }] });
-              }
-              after = rows.at(-1)?.id;
-              if (rows.length < 100) break;
-            }
-            const grantWhere = [
-              { field: 'clientId', value: clientId },
-              { field: 'userId', value: user.id },
-            ];
-            await transaction.deleteMany({ model: 'oauthAccessToken', where: grantWhere });
-            // Delete the full refresh family, including rotated rows with replay
-            // responses; a revoked timestamp alone can leave replay state usable.
-            await transaction.deleteMany({ model: 'oauthRefreshToken', where: grantWhere });
+            await revokeClientCredentials(transaction, clientId, user.id);
           });
           return ctx.json({ consentRemoved: true, grantRevoked: true });
         },

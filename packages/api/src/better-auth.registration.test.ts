@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isApprovedMcpClientRecord } from './better-auth/client-registry.js';
 import { assertBetterAuthClientRegistrations, type BetterAuthClientRegistry } from './better-auth.js';
 
 const config = {
   audience: 'https://codexia.example.test/api',
   ownerSubject: 'existing-owner-user',
   ownerClientIds: ['codexia-web', 'codexia-ios'],
-  mcpClientIds: ['codexia-mcp'],
   introspectionClientId: 'codexia-introspector',
 };
 
@@ -32,7 +32,6 @@ const introspector = (patch: Record<string, unknown> = {}) => ({
 const validClients = (): Record<string, unknown> => ({
   'codexia-web': publicClient('codexia-web', ['codexia:api']),
   'codexia-ios': publicClient('codexia-ios', ['codexia:api']),
-  'codexia-mcp': publicClient('codexia-mcp', ['mcp:read']),
   'codexia-introspector': introspector(),
 });
 
@@ -116,7 +115,7 @@ test('registration validation rejects an owner public client with unapproved ext
   await assert.rejects(assertBetterAuthClientRegistrations(config, registry), /owner client has an unsupported scope/u);
 });
 
-test('client registry validation reads each configured client once and checks MCP scopes from that read', async () => {
+test('client registry validation reads each configured client once', async () => {
   const registry = makeRegistry();
   const reads: string[] = [];
   const counted: BetterAuthClientRegistry = {
@@ -128,44 +127,27 @@ test('client registry validation reads each configured client once and checks MC
     },
   };
   await assertBetterAuthClientRegistrations(config, counted);
-  assert.deepEqual([...reads].sort(), ['codexia-introspector', 'codexia-ios', 'codexia-mcp', 'codexia-web']);
-  const withoutMcpScope = makeRegistry({
-    clients: {
-      ...Object.fromEntries(
-        await Promise.all(['codexia-web', 'codexia-ios', 'codexia-introspector'].map(async id => [id, await registry.getClient(id)])),
-      ),
-      'codexia-mcp': { ...((await registry.getClient('codexia-mcp')) as object), scopes: ['offline_access'] },
-    },
-  });
-  await assert.rejects(assertBetterAuthClientRegistrations(config, withoutMcpScope), /missing a limited MCP scope/u);
+  assert.deepEqual([...reads].sort(), ['codexia-introspector', 'codexia-ios', 'codexia-web']);
 });
 
-test('an approved CIMD client can first register during authorization without relaxing managed client validation', async () => {
-  const clientId = 'https://chatgpt.com/oauth/client.json';
-  const configured = { ...config, mcpClientIds: [clientId] };
-  await assertBetterAuthClientRegistrations(configured, makeRegistry());
-  const client = publicClient(clientId, ['mcp:read'], {
+test('an MCP client record counts only as the CIMD registration Better Auth creates', () => {
+  const client = publicClient('https://chatgpt.com/oauth/client.json', ['mcp:read'], {
     clientDiscoveryId: 'cimd',
     tokenEndpointAuthMethod: 'private_key_jwt',
     requirePKCE: null,
   });
-  await assertBetterAuthClientRegistrations(configured, makeRegistry({ clients: { ...validClients(), [clientId]: client } }));
+  assert.equal(isApprovedMcpClientRecord(client), true);
   for (const patch of [
     { clientDiscoveryId: null },
     { requirePKCE: false },
     { skipConsent: true },
     { tokenEndpointAuthMethod: 'client_secret_post' },
+    { clientSecret: 'stored' },
+    { disabled: true },
+    { scopes: ['offline_access'] },
+    { scopes: ['mcp:read', 'codexia:api'] },
+    { grantTypes: ['authorization_code'] },
   ]) {
-    await assert.rejects(
-      assertBetterAuthClientRegistrations(
-        configured,
-        makeRegistry({ clients: { ...validClients(), [clientId]: { ...client, ...patch } } }),
-      ),
-      /disabled or does not require Authorization Code with PKCE/u,
-    );
+    assert.equal(isApprovedMcpClientRecord({ ...client, ...patch }), false, JSON.stringify(patch));
   }
-  await assert.rejects(
-    assertBetterAuthClientRegistrations({ ...config, mcpClientIds: ['https://127.0.0.1/client.json'] }, makeRegistry()),
-    /Invalid approved MCP metadata document URL/u,
-  );
 });

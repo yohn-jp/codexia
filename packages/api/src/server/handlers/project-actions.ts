@@ -76,6 +76,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       admittedMcpClient,
       mcpAllowedEffects,
       requireMcpEffect,
+      requireCurrentMcpAssignment,
       authorizeActionProposal,
       resolveNativeProposalActor,
       resolvePublishingAuthor,
@@ -228,6 +229,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
             };
           }
         }
+        await requireCurrentMcpAssignment();
         json(200, result);
         return;
       }
@@ -263,6 +265,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       }
       const outcome = await settledInvocation;
       if (outcome.kind === 'error') throw outcome.error;
+      await requireCurrentMcpAssignment();
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       json(200, outcome.result);
       return;
