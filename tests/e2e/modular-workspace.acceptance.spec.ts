@@ -1484,41 +1484,39 @@ test('PostgreSQL API restart preserves canonical content and replays the exact b
   expect((await readJournal(page)).some(entry => entry.documentId === fixture.scene.document.id)).toBe(false);
 });
 
-test('[TEST-CORE-001-001] Core-only workspace keeps authoring available without search or terminology panels', async ({
-  page,
-  authorizeAuthor,
-}) => {
-  // Core and Full run as separate profile lanes; this browser proof belongs to Core.
-  // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
-  test.skip(profile !== 'core', 'Run this acceptance with CODEXIA_PROFILE=core.');
-  const fixture = await openFixtureScene(page, authorizeAuthor);
+const coreOnlyTest = test.extend({ optionalModules: false });
 
-  const contributions = await fixture.author.fetch(`/api/projects/${encodeURIComponent(fixture.project.id)}/contributions`);
-  expect(contributions.ok()).toBe(true);
-  const contributionIds = ((await contributions.json()) as Array<{ id: string }>).map(item => item.id);
-  expect(contributionIds.some(id => id.startsWith('search.'))).toBe(false);
-  expect(contributionIds).not.toContain('assistant.context');
-  await expect(page.getByRole('button', { name: 'AI連携', exact: true })).toHaveCount(0);
-  await openPanelMenu(page);
-  await expect(workspaceToolbar(page).getByRole('button', { name: '全文検索を表示', exact: true })).toHaveCount(0);
-  await expect(workspaceToolbar(page).getByRole('button', { name: '用語辞典を表示', exact: true })).toHaveCount(0);
+coreOnlyTest(
+  '[TEST-CORE-001-001] Core-only workspace keeps authoring available without search or terminology panels',
+  async ({ page, authorizeAuthor }) => {
+    const fixture = await openFixtureScene(page, authorizeAuthor);
 
-  await closePanelMenu(page);
-  const draft = 'Core authoring works with optional search disabled.';
-  // Hold remote acknowledgement so this specifically checks IndexedDB recovery,
-  // not a draft already removed after a successful PostgreSQL save.
-  await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
-    route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
-  );
-  await replaceManuscript(page, draft);
-  await expectDraft(page, fixture.scene.document.id, draft);
-});
+    const contributions = await fixture.author.fetch(`/api/projects/${encodeURIComponent(fixture.project.id)}/contributions`);
+    expect(contributions.ok()).toBe(true);
+    const contributionIds = ((await contributions.json()) as Array<{ id: string }>).map(item => item.id);
+    expect(contributionIds.some(id => id.startsWith('search.'))).toBe(false);
+    expect(contributionIds).not.toContain('assistant.context');
+    await expect(page.getByRole('button', { name: 'AI連携', exact: true })).toHaveCount(0);
+    await openPanelMenu(page);
+    await expect(workspaceToolbar(page).getByRole('button', { name: '全文検索を表示', exact: true })).toHaveCount(0);
+    await expect(workspaceToolbar(page).getByRole('button', { name: '用語辞典を表示', exact: true })).toHaveCount(0);
+
+    await closePanelMenu(page);
+    const draft = 'Core authoring works with optional search disabled.';
+    // Hold remote acknowledgement so this specifically checks IndexedDB recovery,
+    // not a draft already removed after a successful PostgreSQL save.
+    await page.route('**/api/v1/persistence/projects/*/documents/*', route =>
+      route.request().method() === 'PATCH' ? route.abort('failed') : route.continue(),
+    );
+    await replaceManuscript(page, draft);
+    await expectDraft(page, fixture.scene.document.id, draft);
+  },
+);
 
 test('full profile exposes optional lexical search and terminology without changing manuscript source', async ({
   page,
   authorizeAuthor,
 }) => {
-  // Core and Full run as separate profile lanes; this browser proof belongs to Full.
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
   const fixture = await openFixtureScene(page, authorizeAuthor, 0, true);

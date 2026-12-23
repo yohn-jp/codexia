@@ -10,8 +10,8 @@ import { createRequire } from 'node:module';
 import { connect, createServer } from 'node:net';
 import { promisify } from 'node:util';
 
-if (process.env.CI !== 'true' || !process.env.CODEXIA_CI_REPORT_DIR || process.env.CODEXIA_PROFILE !== 'core') {
-  throw new Error('Benchmark CI smoke requires the isolated Core browser lane');
+if (process.env.CI !== 'true' || !process.env.CODEXIA_CI_REPORT_DIR) {
+  throw new Error('Benchmark CI smoke requires the isolated CI browser lane');
 }
 // The container runs under a different UID than actions/checkout. Trust only
 // the exact CI workspace and verify its HEAD before starting the benchmark.

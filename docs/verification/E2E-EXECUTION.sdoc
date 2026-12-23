@@ -32,7 +32,7 @@ STATEMENT: >>>
 | Public readerと外部向けauth/consent | 実Chromium、独立したroute、authentication、authorization、reader動作、accessibility契約 | 機能・security証拠を維持する。通常CIに独立WebKit互換性義務はない |
 | Native iOS | native/device義務には、承認済みsimulatorと実iPhoneでSwift Testing/XCTest、XCUITestを行い、実APIと同じ意味を検証する | Playwright WebKitは実端末Safariでもnative SwiftUI/TextKit/Keychain/system-authの証拠でもない。macOS build hostはmacOS製品clientではない |
 | 旧Mobile React/Capacitor | 対応製品から廃止済み。Mobile Webのviewport受入目標はない | 本番route、執筆shell、package依存、実装testは削除済み。route不存在のassertion、共有Desktop、独立public/auth証明は維持する。将来native releaseを行う場合は実機受入が引き続き必要 |
-| CoreとFull | Fullはbrowser受入とOCI起動。Coreはbuildと依存監査でmodule境界を証明する | 配布・配備対象はFull profileであり、Coreのbrowser受入とOCI起動は行わない |
+| CoreとFull | Fullはbrowser受入とOCI起動。Coreはbuildと依存監査でmodule境界を証明する | 配布・配備対象はFull profileであり、Coreのbrowser受入とOCI起動は行わない。任意moduleなしの執筆継続は、Fullのbrowser受入でmoduleを停止して証明する |
 
 通常のbrowser CIは、public/authと残存legacy動作を含め、Full profileでChromiumのみを使う。重複したWebKit projectとimageを廃止し、混在操作や狭いviewportの挙動を含む既存Chromium specはすべて選択し続ける。Mobile Webの廃止とnative実機の受付はそれぞれの契約に従う。Chromium証拠欠落時にWebKitで代替しない。API、auth、永続化、accessibility、nativeの独立義務を維持し、browserを減らす目的だけで機能testを削除しない。このCI廃止でbrowser固有の本番変更を認可しない。
 <<<
