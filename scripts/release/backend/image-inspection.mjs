@@ -6,14 +6,17 @@ import path from 'node:path';
 import { validateBackendIdentity } from './update-identity.mjs';
 
 export async function expectedBackendMigrationFingerprint(sourceSha, { cwd = process.cwd() } = {}) {
-  const { schemaSourceFingerprint, schemaSourceNames, packagedSchemaFingerprint } = await import(
+  const { releaseSchemaFingerprint, packagedSchemaFingerprint } = await import(
     '../../../packages/persistence-postgres/src/schema-source.ts'
   );
   if (sourceSha === undefined) return packagedSchemaFingerprint();
   assert.match(sourceSha, /^[a-f0-9]{40}$/u, 'Invalid certified schema source');
   const directory = `${sourceSha}:packages/persistence-postgres/schema/`;
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 60_000 });
-  return schemaSourceFingerprint(schemaSourceNames.map(name => [name, git('show', directory + name)]));
+  const tracked = new Set(git('ls-tree', '-r', '--name-only', sourceSha, '--', 'packages/persistence-postgres/schema/').split('\n'));
+  return releaseSchemaFingerprint(name =>
+    tracked.has(`packages/persistence-postgres/schema/${name}`) ? git('show', directory + name) : undefined,
+  );
 }
 
 export function assertBackendImageIdentity(identityValue, observed, expected) {

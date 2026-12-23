@@ -8,7 +8,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { escapeIdentifier, Pool, type PoolClient, type PoolConfig } from 'pg';
 import { containerDatabaseEndpoint, type PgschemaContainer, runPgschemaInContainer } from './pgschema-container.js';
-import { applicationSchemas, packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
+import {
+  applicationSchemas,
+  directoryReader,
+  type MigrationStep,
+  packagedSchemaFingerprint,
+  readMigrationSteps,
+  schemaDirectory,
+} from './schema-source.js';
 
 export { packagedSchemaFingerprint } from './schema-source.js';
 
@@ -652,6 +659,146 @@ export async function planPostgresSchemaChange(
     } finally {
       await client.query(unlock).catch(() => undefined);
       client.release();
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+    await pool.end();
+  }
+}
+
+export interface PostgresMigration {
+  readonly from: string;
+  readonly target: string;
+  readonly steps: readonly string[];
+  /** What the deployment approval binds: the ordered steps that will run and the release they lead to. */
+  readonly digest: string;
+}
+
+async function pendingSteps(
+  installedDirectory: string,
+  directory: string,
+): Promise<PostgresMigration & { readonly pending: readonly MigrationStep[] }> {
+  const [installed, candidate, from, target] = await Promise.all([
+    readMigrationSteps(directoryReader(installedDirectory)),
+    readMigrationSteps(directoryReader(directory)),
+    packagedSchemaFingerprint(installedDirectory),
+    packagedSchemaFingerprint(directory),
+  ]);
+  const prefix = installed.every((step, index) => {
+    const same = candidate[index];
+    return same !== undefined && same.name === step.name && same.app === step.app && same.auth === step.auth;
+  });
+  if (!prefix) throw new Error('The installed migration steps are not the beginning of the candidate list');
+  const pending = candidate.slice(installed.length);
+  const digest = `sha256:${createHash('sha256')
+    .update(JSON.stringify([from, target, pending.map(step => [step.name, step.app ?? null, step.auth ?? null])]))
+    .digest('hex')}`;
+  return { from, target, steps: pending.map(step => step.name), digest, pending };
+}
+
+/** Which steps lead from the certified installed release to this one. Read-only and needs no database. */
+export async function resolvePostgresMigration(installedDirectory: string, directory = schemaDirectory): Promise<PostgresMigration> {
+  const { pending: _, ...migration } = await pendingSteps(installedDirectory, directory);
+  return migration;
+}
+
+export interface PostgresMigrationOptions extends SchemaRoleOptions {
+  /** The declarations and step list of the certified installed release. */
+  readonly installedDirectory: string;
+  readonly digest: string;
+  /** Required when a step carries Better Auth SQL. */
+  readonly authRole?: string;
+  /** Further certification of the migrated database (the Better Auth catalog) before the receipt is written. */
+  readonly verify?: () => Promise<void>;
+}
+
+async function runSteps(client: PoolClient, steps: readonly MigrationStep[], options: PostgresMigrationOptions): Promise<void> {
+  const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
+  const parts = steps.flatMap(step => [
+    ...(step.app === undefined ? [] : [{ sql: step.app, role: owner, schema: 'public' }]),
+    ...(step.auth === undefined ? [] : [{ sql: step.auth, role: options.authRole, schema: 'codexia_auth' }]),
+  ]);
+  if (steps.some(step => step.auth !== undefined) && options.authRole === undefined) {
+    throw new Error('The migration changes the auth schema and needs its role');
+  }
+  await client.query('BEGIN');
+  try {
+    if (owner) await client.query(`SET LOCAL ROLE ${owner}`);
+    // The receipt goes in the same transaction: the database either stays the installed release or is uncertified.
+    await client.query('COMMENT ON SCHEMA public IS NULL');
+    const transaction = (await client.query<{ id: string }>('SELECT pg_current_xact_id()::text AS id')).rows[0]?.id;
+    for (const part of parts) {
+      await client.query(part.role === undefined ? 'RESET ROLE' : `SET LOCAL ROLE ${requireRoleName(part.role)}`);
+      await client.query(`SET LOCAL search_path TO ${part.schema}`);
+      await client.query(part.sql);
+    }
+    const current = (await client.query<{ id: string }>('SELECT pg_current_xact_id()::text AS id')).rows[0]?.id;
+    if (current !== transaction) throw new Error('A migration step ended the transaction');
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Move an installed database to this release. The caller owns approval, the stopped writer and the pre-change backup.
+ *  - installed receipt: the physical state is proven equal to the installed release, then all pending steps run in one
+ *    transaction; a failure leaves the installed release as it was.
+ *  - no receipt: the steps committed and certification did not finish, so only certification runs again.
+ *  - target receipt: already certified; it is only re-proven.
+ * The receipt is written after a zero diff against the declarations, the privileges and the caller's verification.
+ */
+export async function applyPostgresMigration(
+  config: PoolConfig | string,
+  options: PostgresMigrationOptions,
+  directory = schemaDirectory,
+): Promise<{ readonly applied: readonly string[] }> {
+  const migration = await pendingSteps(options.installedDirectory, directory);
+  if (migration.digest !== options.digest) throw new Error('The migration does not match the approved digest');
+  const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
+  const pool = poolFor(config);
+  const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query(lock);
+      const binding = await readBinding(client);
+      if (binding.state === 'bound' && binding.fingerprint !== migration.from && binding.fingerprint !== migration.target) {
+        throw new Error('The database is neither the installed release nor the candidate');
+      }
+      if (owner) await requireSingleOwner(client, owner);
+      const database = await observeDatabase(client);
+      const prove = (declarations: string) =>
+        withScratchDatabase(client, database, owner, scratch =>
+          requireZeroDiff(
+            {
+              client,
+              database,
+              scratch,
+              directory: declarations,
+              ...(owner ? { owner } : {}),
+              ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
+            },
+            temporary,
+          ),
+        );
+      let applied: readonly string[] = [];
+      if (binding.state === 'bound' && binding.fingerprint === migration.from && migration.from !== migration.target) {
+        await prove(options.installedDirectory);
+        await runSteps(client, migration.pending, options);
+        applied = migration.steps;
+      }
+      // From here a failure keeps the database without a receipt (or with the one it already had).
+      await client.query('RESET ROLE');
+      await prove(directory);
+      if (options.applicationRole && owner) await applyPrivileges(client, owner, options.applicationRole);
+      await options.verify?.();
+      await setBinding(client, owner, migration.target);
+      return { applied };
+    } finally {
+      await client.query(unlock).catch(() => undefined);
+      client.release(true);
     }
   } finally {
     await rm(temporary, { recursive: true, force: true });

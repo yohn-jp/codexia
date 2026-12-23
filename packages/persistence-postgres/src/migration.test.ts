@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, type TestContext, test } from 'node:test';
+import { Pool } from 'pg';
+import {
+  applyPostgresMigration,
+  assertPostgresSchemaConverged,
+  initializeFreshPostgresSchema,
+  resolvePostgresMigration,
+} from './schema.js';
+import { packagedSchemaFingerprint, schemaDirectory } from './schema-source.js';
+
+function requiredDatabaseUrl(): string {
+  const value = process.env.CODEXIA_TEST_DATABASE_URL;
+  if (!value) throw new Error('CODEXIA_TEST_DATABASE_URL is required');
+  return value;
+}
+
+const connectionString = requiredDatabaseUrl();
+const admin = new Pool({ connectionString });
+after(async () => {
+  await admin.end();
+});
+
+async function release(t: TestContext, base = schemaDirectory): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), 'codexia-migration-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(base, directory, { recursive: true });
+  return directory;
+}
+
+/** A later release: the same declarations plus `declare`, reached by one appended step. */
+async function nextRelease(
+  t: TestContext,
+  base: string,
+  step: { name: string; app?: string; auth?: string },
+  declare?: (publicSql: string) => string,
+): Promise<string> {
+  const directory = await release(t, base);
+  const list = path.join(directory, 'migrations/steps.json');
+  await writeFile(list, JSON.stringify([...(JSON.parse(await readFile(list, 'utf8')) as string[]), step.name]));
+  if (step.app !== undefined) await writeFile(path.join(directory, `migrations/${step.name}.sql`), step.app);
+  if (step.auth !== undefined) await writeFile(path.join(directory, `migrations/${step.name}.auth.sql`), step.auth);
+  if (declare) {
+    const file = path.join(directory, 'public.sql');
+    await writeFile(file, declare(await readFile(file, 'utf8')));
+  }
+  return directory;
+}
+
+/** A database installed from the packaged release, which `release(t)` copies unchanged. */
+async function installed(t: TestContext) {
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
+  const database = `codexia_migration_${suffix}`;
+  const owner = `codexia_owner_${suffix}`;
+  const authRole = `codexia_auth_${suffix}`;
+  await admin.query(`CREATE ROLE ${owner} NOLOGIN`);
+  await admin.query(`CREATE ROLE ${authRole} NOLOGIN`);
+  await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  await initializeFreshPostgresSchema(url.toString(), { ownerRole: owner });
+  const pool = new Pool({ connectionString: url.toString() });
+  t.after(async () => {
+    await pool.end();
+    await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+    await admin.query(`DROP OWNED BY ${owner}, ${authRole}`).catch(() => undefined);
+    await admin.query(`DROP ROLE ${owner}`);
+    await admin.query(`DROP ROLE ${authRole}`);
+  });
+  await pool.query(`CREATE SCHEMA codexia_auth AUTHORIZATION ${authRole}`);
+  const projectId = randomUUID();
+  await pool.query("INSERT INTO public.project (id, title) VALUES ($1, 'kept')", [projectId]);
+  const receipt = async () =>
+    (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding as string | null;
+  const title = async () => (await pool.query('SELECT title FROM public.project WHERE id = $1', [projectId])).rows[0].title as string;
+  const migrate = async (from: string, to: string, verify?: () => Promise<void>) =>
+    applyPostgresMigration(
+      url.toString(),
+      {
+        installedDirectory: from,
+        digest: (await resolvePostgresMigration(from, to)).digest,
+        ownerRole: owner,
+        authRole,
+        ...(verify ? { verify } : {}),
+      },
+      to,
+    );
+  return { url: url.toString(), pool, authRole, receipt, title, migrate };
+}
+
+const probeTable = 'CREATE TABLE migration_probe (title text NOT NULL);';
+const addProbe = {
+  name: 'add-probe',
+  app: `${probeTable}\nINSERT INTO migration_probe SELECT title FROM project;`,
+};
+const declareProbe = (sql: string) => `${sql}\n${probeTable}\n`;
+
+test('steps of several releases run in order in one pass, keeping and converting data and running auth SQL as its role', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const third = await nextRelease(t, second, {
+    name: 'retitle',
+    app: "UPDATE migration_probe SET title = title || ' twice'; UPDATE project SET title = 'converted';",
+    auth: 'CREATE TABLE migration_auth_probe (value text);',
+  });
+  const db = await installed(t);
+  assert.deepEqual((await resolvePostgresMigration(first, third)).steps, ['add-probe', 'retitle']);
+  assert.deepEqual(await db.migrate(first, third), { applied: ['add-probe', 'retitle'] });
+  assert.equal(await db.title(), 'converted');
+  assert.deepEqual((await db.pool.query('SELECT title FROM migration_probe')).rows, [{ title: 'kept twice' }]);
+  const authOwner = await db.pool.query("SELECT tableowner FROM pg_tables WHERE schemaname = 'codexia_auth'");
+  assert.deepEqual(authOwner.rows, [{ tableowner: db.authRole }]);
+  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(third)}`);
+  await assertPostgresSchemaConverged(db.url, third);
+  // A certified release is only re-proven; its steps never run again.
+  assert.deepEqual(await db.migrate(first, third), { applied: [] });
+});
+
+test('a failing step leaves the installed release and its receipt unchanged', async t => {
+  const first = await release(t);
+  const broken = await nextRelease(t, first, { name: 'broken', app: `${addProbe.app}\nSELECT 1 / 0;` }, declareProbe);
+  const db = await installed(t);
+  await assert.rejects(db.migrate(first, broken), /division by zero/);
+  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(first)}`);
+  await assertPostgresSchemaConverged(db.url, first);
+});
+
+test('after a commit that was not certified only certification runs again', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const db = await installed(t);
+  await assert.rejects(
+    db.migrate(first, second, () => Promise.reject(new Error('auth catalog differs'))),
+    /auth catalog differs/,
+  );
+  assert.equal(await db.receipt(), null);
+  assert.deepEqual(await db.migrate(first, second), { applied: [] });
+  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM migration_probe')).rows[0].n, 1);
+  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(second)}`);
+});
+
+test('declarations returning to an earlier form still run their steps', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const third = await nextRelease(t, second, { name: 'drop-probe', app: 'DROP TABLE migration_probe;' }, sql =>
+    sql.replace(`\n${probeTable}\n`, ''),
+  );
+  assert.notEqual(await packagedSchemaFingerprint(third), await packagedSchemaFingerprint(first));
+  const db = await installed(t);
+  assert.deepEqual(await db.migrate(first, third), { applied: ['add-probe', 'drop-probe'] });
+  await assertPostgresSchemaConverged(db.url, third);
+});
+
+test('an unapproved digest, a diverged step list, physical drift and a missing step are refused without change', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const other = await nextRelease(t, first, { name: 'other', app: 'SELECT 1;' });
+  const incomplete = await nextRelease(t, first, { name: 'empty', app: 'SELECT 1;' }, declareProbe);
+  const db = await installed(t);
+  await assert.rejects(
+    applyPostgresMigration(db.url, { installedDirectory: first, digest: `sha256:${'0'.repeat(64)}` }, second),
+    /approved digest/,
+  );
+  await assert.rejects(resolvePostgresMigration(other, second), /not the beginning/);
+  // The declarations changed but the step does not produce them: nothing is certified.
+  await assert.rejects(db.migrate(first, incomplete), /Physical schema drift/);
+  assert.equal(await db.receipt(), null);
+  const drifted = await installed(t);
+  await drifted.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
+  await assert.rejects(drifted.migrate(first, second), /Physical schema drift/);
+  assert.equal(await drifted.receipt(), `codexia-schema:${await packagedSchemaFingerprint(first)}`);
+});
