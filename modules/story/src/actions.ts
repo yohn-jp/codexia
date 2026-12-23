@@ -105,6 +105,7 @@ import {
   sanitizeEntityLabels,
   sceneManuscriptPath,
   sceneManuscriptStub,
+  sceneOrderKey,
   serializeEntityYaml,
   stableJson,
   storyEntityScopes,
@@ -943,8 +944,14 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
     if (hasPosition && (!Number.isInteger(input.position) || (input.position as number) < 1))
       throw moduleActionInputError('position must be a positive integer');
     if (hasPosition) {
-      const finalIds = orderChapterScenesWithInsertion(story.entities.values(), String(data.chapter), id, input.position as number);
-      data.order = finalIds.indexOf(id) + 1;
+      const finalIds = orderChapterScenesWithInsertion(
+        story.entities.values(),
+        String(data.chapter),
+        id,
+        input.position as number,
+        story.documentOrderByEntityId,
+      );
+      data.order = sceneOrderKey(finalIds.indexOf(id) + 1);
       filesToWrite[0] = { path, revision: null, content: serializeEntityYaml(data) };
       for (const sceneId of finalIds) {
         if (sceneId === id) continue;
@@ -952,8 +959,8 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
         const revision = story.revisions.get(sibling.filePath);
         if (!revision) throw new TypeError(`Scene file is missing: ${sibling.filePath}`);
         reads.push({ path: sibling.filePath, revision });
-        const nextOrder = finalIds.indexOf(sceneId) + 1;
-        if (Number(sibling.raw.order ?? 0) !== nextOrder) {
+        const nextOrder = sceneOrderKey(finalIds.indexOf(sceneId) + 1);
+        if (sibling.raw.order !== nextOrder) {
           filesToWrite.push({
             path: sibling.filePath,
             revision,

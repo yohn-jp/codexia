@@ -13,7 +13,9 @@ import {
 import { assertStoryNotes, type StoryEntityType } from '@codexia/contracts/story-notes';
 import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
+import { compareDocumentOrder } from './domain/graph.js';
 import { parseWorldTime } from './domain/temporal.js';
+import type { StoryEntity } from './domain/types.js';
 import { SCENE_STATE_EVENT_KINDS, type SceneStateEventKind } from './domain/worldState.js';
 import { STORY_LINK_FIELDS } from './snapshot.js';
 
@@ -261,18 +263,22 @@ export const sceneManuscriptStub = (sceneId: string, title: unknown): string =>
   `---\n${YAML.stringify({ title: typeof title === 'string' ? title : sceneId, status: 'planned' })}---\n`;
 
 export function orderChapterScenesWithInsertion(
-  entities: Iterable<{ id: string; type: string; raw: ObjectValue }>,
+  entities: Iterable<StoryEntity>,
   chapterId: string,
   sceneId: string,
   position: number,
+  documentOrderByEntityId?: ReadonlyMap<string, number>,
 ): string[] {
   const ordered = [...entities]
     .filter(entity => entity.type === 'scene' && entity.raw.chapter === chapterId && entity.id !== sceneId)
-    .sort((a, b) => Number(a.raw.order ?? 0) - Number(b.raw.order ?? 0) || a.id.localeCompare(b.id))
+    .sort((a, b) => compareDocumentOrder(a, b, documentOrderByEntityId))
     .map(entity => entity.id);
   ordered.splice(Math.min(position - 1, ordered.length), 0, sceneId);
   return ordered;
 }
+
+/** A fixed-width order key, so that the canonical text order is the position order. */
+export const sceneOrderKey = (position: number): string => String(position).padStart(10, '0');
 
 export function validateStateEventSemantics(kind: unknown, object: unknown, payload: ObjectValue): SceneStateEventKind {
   if (typeof kind !== 'string' || !(SCENE_STATE_EVENT_KINDS as readonly string[]).includes(kind)) throw storyError('event.kind is invalid');
