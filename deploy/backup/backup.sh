@@ -138,13 +138,16 @@ case "$operation" in
   *) die 'Unsupported backup operation';;
 esac
 
-# Canonical v3 fingerprint: PostgreSQL is the sole authority, so every application schema and the backup journal are
+# Canonical fingerprint: PostgreSQL is the sole authority, so every application schema and the backup journal are
 # covered. The executor heartbeat time is left out because it keeps changing while the service runs.
+# manifest_format=codexia-backup/v3 reproduces the recorded range of v3 restore points, which predates the journal.
 # With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
   local row_filter="''"
-  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state'" password
   local -a query
+  [[ "${manifest_format:-}" == codexia-backup/v3 ]] || schema_filter+=",'codexia_backup'"
+  schema_filter+=')'
   if (( $# == 0 )); then
     password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
       die 'Unable to read PostgreSQL administrator Secret'
@@ -218,7 +221,7 @@ backup_artifact(){
   require_quiesced
   verified_db_hash="$(db_fingerprint)" || die 'Could not retrieve database fingerprint during backup verification'
   [[ "$verified_db_hash" == "$db_hash" ]] || die 'Database changed during backup'
-  printf 'codexia-backup/v3\n%s\n' "$db_hash" | age -r "$recipient" -o "$staging/manifest.age"
+  printf 'codexia-backup/v4\n%s\n' "$db_hash" | age -r "$recipient" -o "$staging/manifest.age"
   (cd "$staging"; sha256sum database.dump.age manifest.age > SHA256SUMS)
   artifact_hash="$(sha256sum "$staging/SHA256SUMS" | cut -d' ' -f1)"
   sync -f "$staging"
@@ -477,7 +480,7 @@ retained_fingerprint(){
 # The restored rows match the backup, or, once revocation was recorded, differ from it only by the revoked rows.
 require_restored_data(){
   if [[ -z "$revocation" ]]; then
-    [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die "$1"
+    [[ "$(manifest_format="$recorded_format" db_fingerprint codexia-db)" == "$expected" ]] || die "$1"
   else
     [[ "$(retained_fingerprint)" == "$(jq -r .retainedFingerprint <<< "$revocation")" ]] || die "$1"
   fi
@@ -496,9 +499,9 @@ restore_database(){
     die 'This is not the approved PostgreSQL cluster'
   manifest="$(age -d -i "$identity" "$dir/manifest.age")"
   mapfile -t fields <<< "$manifest"
-  [[ "${#fields[@]}" == 2 && "${fields[0]}" == codexia-backup/v3 && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] ||
+  [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] ||
     die 'Invalid decrypted backup manifest'
-  expected="${fields[1]}"
+  recorded_format="${fields[0]}"; expected="${fields[1]}"
   podman run --rm --pull=never --network none --read-only --cap-drop all --security-opt no-new-privileges \
     --entrypoint node "$release_image" --input-type=module -e '
       import { readFileSync } from "node:fs";
@@ -699,7 +702,7 @@ case "${1:-}" in
     artifact_hash="$(validate_artifact "$dir")"
     manifest="$(age -d -i "$3" "$dir/manifest.age")"
     mapfile -t fields <<< "$manifest"
-    [[ "${#fields[@]}" == 2 && "${fields[0]}" == codexia-backup/v3 && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
+    [[ "${#fields[@]}" == 2 && "${fields[0]}" =~ ^codexia-backup/v[34]$ && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] || die 'Invalid decrypted backup manifest'
     suffix="$(cat /proc/sys/kernel/random/uuid)"
     db="codexia-restore-drill-$suffix"; data="$db-data"
     api_name="$db-api"; api_created=false; api_runtime_dir=''
@@ -803,7 +806,7 @@ case "${1:-}" in
     podman exec "$db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia -c 'CREATE ROLE codexia; CREATE ROLE codexia_admin; CREATE ROLE codexia_owner NOLOGIN NOINHERIT;' >/dev/null
     age -d -i "$3" "$dir/database.dump.age" |
       podman exec -i "$db" pg_restore --exit-on-error --no-owner --no-privileges -U postgres -d codexia
-    restored_database_hash="$(db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
+    restored_database_hash="$(manifest_format="${fields[0]}" db_fingerprint "$db" postgres)" || die 'Could not retrieve restored database fingerprint'
     [[ "$restored_database_hash" == "${fields[1]}" ]] || die 'Restored database logical fingerprint mismatch'
     if [[ -n "$candidate" ]]; then
       verify_drill_candidate "$candidate" "$db" "$ledger"

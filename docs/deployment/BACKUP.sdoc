@@ -41,7 +41,7 @@ MID: 249b6aa663bb1fa12b4e8464fd78f876
 STATEMENT: >>>
 [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model — REQ-DATA-005] が復旧対象を所有する。初回運用受入前に全確定アプリケーション状態をPostgreSQLへ集約する。旧history volume・派生cacheは復旧入力としない。インフラ・復旧鍵・資格・独立証跡は分離する。
 
-現行v3は単一の論理pg_dump、age暗号化、S3互換のオフVM保管を使う。`manifest.age` の復号結果は形式識別子 `codexia-backup/v3` と論理DBのSHA-256を各1行に記録する。`SHA256SUMS` は2つの暗号文のSHA-256を記録する。既存保全物・独立鍵は無断破棄しない。未知データは停止。隔離復元・完全性・独立保管・鍵・失敗・配備Admissionの検証を要求する。
+現行v4は単一の論理pg_dump、age暗号化、S3互換のオフVM保管を使う。`manifest.age` の復号結果は形式識別子 `codexia-backup/v4` と論理DBのSHA-256を各1行に記録する。v3の復元点はファイル構成と復元手順がv4と同じで、隔離ドリルと本番復元は引き続き受け付け、[LINK: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順, v3の照合範囲]で照合する。`SHA256SUMS` は2つの暗号文のSHA-256を記録する。既存保全物・独立鍵は無断破棄しない。未知データは停止。隔離復元・完全性・独立保管・鍵・失敗・配備Admissionの検証を要求する。
 <<<
 
 [[/SECTION]]
@@ -80,7 +80,7 @@ OWNER-SESSIONで保存先とwrite-only資格情報を扱う画面の設計は[LI
 暗号化アーティファクトの生成とwriter停止の確認には`backup.sh`と共通host lockを使う。
 ローカルstagingとage受取公開鍵はVM上の保護された実行設定で管理する。本番復元、VMやIAM変更は保護されたオペレーター手順で行う。通常のS3保存先・実行資格情報はConsoleからのみ設定する。Actionsに保全設定・復号鍵を登録しない。
 
-ローカルまたは独立 mount 先で生成した v3 artifact は、S3 API 互換ストレージへ転送できる。
+ローカルまたは独立 mount 先で生成した artifact は、S3 API 互換ストレージへ転送できる。
 保護された executor と Ansible のデプロイ受入は、同じ `backup.sh` と転送アダプターを使う。
 クラウドベンダー、バケット名、リージョン、保持期間は配備先の運用方針で決める。
 <<<
@@ -93,7 +93,7 @@ TITLE: 機能・データフロー
 [TEXT]
 MID: ed159d448302397594b877357c4b2783
 STATEMENT: >>>
-1. 既存の唯一のbackup producer `deploy/backup/backup.sh` が、API writerの停止とhost lockのもとで、**現行v3の `database.dump.age`、`manifest.age`、`SHA256SUMS`**を作る。S3専用の第二dump/別の暗号化形式を作らない。
+1. 既存の唯一のbackup producer `deploy/backup/backup.sh` が、API writerの停止とhost lockのもとで、**現行v4の `database.dump.age`、`manifest.age`、`SHA256SUMS`**を作る。S3専用の第二dump/別の暗号化形式を作らない。
 2. 検証済みの暗号文一式を、保護されたS3互換bucket/prefixへ**オブジェクトとしてアップロード**する。未完了のmultipart uploadや途中オブジェクトを「利用可能な復旧点」として公開しない。全オブジェクトのサイズ・SHA-256/manifest digestとリモート取得内容を検証し、最後に**commit marker/receipt**を公開する。オブジェクト名はバックアップIDとsource identityで一意にし、既存の復旧点を上書きしない。
 3. **アップロード済みオブジェクトを再取得**し、manifestとchecksumを照合してからオフVM保管成功とする。S3のETagをSHA-256や完全性の唯一の証拠として扱わない。また、SHA-256は破損検出であり**作成者の真正性を証明しない**。復元時にはバックアップIDと暗号文digestを、S3オブジェクトとは独立した保護済みの運用receipt（実行主体・時刻・対象sourceを含む）と照合し、改ざんされたS3側manifestだけを信頼しない。
 4. 隔離restore hostはbackup ID/bucket/prefixから暗号文とmanifestを取得し、完全性を確認して共通 `backup.sh drill` の復号・PostgreSQL検証へ引き渡す。本番DBへ直接復元しない。
@@ -246,7 +246,7 @@ MID: ef380146e3d61ef77f11afd9f5a16762
 STATEMENT: >>>
 | ID | 検証内容 |
 | --- | --- |
-| BACKUP-S3-001 | AWS S3と少なくとも1種類のS3互換実装で、暗号化済みv3 artifactをアップロードし、ダウンロード後のSHA-256/manifest一致 |
+| BACKUP-S3-001 | AWS S3と少なくとも1種類のS3互換実装で、暗号化済みartifactをアップロードし、ダウンロード後のSHA-256/manifest一致 |
 | BACKUP-S3-002 | multipart中断、timeout、再試行、同一backup IDでの冪等性。未完成バックアップは列挙/復旧候補に現れない |
 | BACKUP-S3-003 | 間違ったendpoint/bucket/prefix、期限切れcredential、権限不足、TLS失敗を安全に拒否 |
 | BACKUP-S3-004 | Object Lock/retentionの有効性と未対応providerでの代替保護の区別 |
@@ -330,6 +330,8 @@ STATEMENT: >>>
 | 稼働時刻 | `state.executor_seen_at` | 保証しない。executorが稼働中に周期的に更新するため、内容の欠落と区別できない |
 
 `state` のそのほかの列は保証する。
+
+この範囲は形式 `codexia-backup/v4` の復元点に適用する。`codexia-backup/v3` の復元点は `codexia_backup` を記録していないため、取得時と同じapplication schemaの範囲で照合し、`codexia_backup` の内容は保証しない。どちらの形式でも、復元後から公開までの再照合は上の表の範囲で行う。
 
 公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3の承認後に既存の配備経路で起動する。復元点より新しい版へ更新する場合は、公開後の通常更新で移行ステップを適用する。
 <<<

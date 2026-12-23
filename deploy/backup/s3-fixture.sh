@@ -492,7 +492,7 @@ if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" backup-locked \
   "$work/artifacts" "$recipient" --approved --lock-file "$lock_file" --lock-fd 9 9>&9 \
   >"$work/backup.log" 2>&1; then
   cat "$work/backup.log" >&2
-  die 'Canonical backup.sh could not produce a v3 fixture artifact'
+  die 'Canonical backup.sh could not produce a v4 fixture artifact'
 fi
 # The guarantee covers configuration revisions and run records, but not the executor heartbeat time.
 source_fingerprint(){
@@ -675,8 +675,8 @@ fi
 rm -- "$artifact/database.dump.age" "$artifact/manifest.age" "$artifact/SHA256SUMS"
 export CODEXIA_FIXTURE_RESTORED_ROWS="$work/restored-rows"
 mapfile -t manifest_fields < <("$age_dir/age" -d -i "$identity" "$restored_artifact/manifest.age")
-[[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v3 &&
-   "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v3'
+[[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v4 &&
+   "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v4'
 restore_receipt="$work/receipts/restore-$backup_id.json"
 "$python_bin" - "$work/restore-vars.json" "$restored_artifact" "$identity" "$restore_receipt" <<'PY'
 import json, pathlib, sys
@@ -707,12 +707,12 @@ if json.loads(pathlib.Path(receipt).read_text()) != {
     "checksumManifestSha256": checksum_digest,
     "databaseLogicalSha256": logical_digest,
 }:
-    raise SystemExit("Restore receipt differs from the verified v3 manifest and logical digest")
+    raise SystemExit("Restore receipt differs from the verified v4 manifest and logical digest")
 PY
 printf '%s\n' 18 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
   die 'Loopback SQL observations differ from the expected isolated PostgreSQL 18 fixture state'
 
-printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v3, PostgreSQL 18, multipart, receipt, and isolated restore.\n'
+printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v4, PostgreSQL 18, multipart, receipt, and isolated restore.\n'
 printf 'Source identity: %s\nBackup ID: %s\nSHA256SUMS: %s\nLogical database SHA-256: %s\n' \
   "$source_identity" "$backup_id" "$artifact_hash" "${manifest_fields[1]}"
 printf '%s\n' 'AWS S3: NOT_RUN (no AWS sandbox or credentials were provisioned).'

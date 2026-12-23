@@ -692,7 +692,7 @@ test('push backup requires a quiesced API, a closed publication gate, and the ac
   }
 });
 
-test('backup publication writes only the database ciphertext set with a v3 manifest', async () => {
+test('backup publication writes only the database ciphertext set with a v4 manifest', async () => {
   for (const databaseMode of ['empty', 'nonempty']) {
     const fixture = await createFixture();
     try {
@@ -821,7 +821,9 @@ else if (verb === 'exec' && args.includes('psql') && input.includes("SET TIME ZO
   // A failed logical fingerprint must not break the independent SELECT 1 readiness check.
   if (process.env.DRILL_FIXTURE_FAIL_DATABASE_FINGERPRINT) process.exit(125);
   if (!process.env.DRILL_FIXTURE_EMPTY_DATABASE) {
-    process.stdout.write(process.env.DRILL_FIXTURE_BAD_RESTORE ? 'wrong database' : 'restored database');
+    // Only the v3 range omits the backup journal.
+    const restored = input.includes("'codexia_backup')") ? 'restored database' : 'restored v3 database';
+    process.stdout.write(process.env.DRILL_FIXTURE_BAD_RESTORE ? 'wrong database' : restored);
   }
 }
 else if (verb === 'rm' || verb === 'volume' && action === 'rm') delete state.resources[args.at(-1)];
@@ -839,11 +841,13 @@ save();
         failApiReadiness = false,
         failPrivileges = false,
         ledgerResult = ledger,
+        format = 'codexia-backup/v4',
+        recorded = 'restored database',
       } = {},
     ) => {
       await writeFile(scratch, JSON.stringify({ resources: {} }));
       await writeFile(commands, '');
-      const manifest = ['codexia-backup/v3', digest(emptyDatabase ? '' : 'restored database')].join('\n');
+      const manifest = [format, digest(emptyDatabase ? '' : recorded)].join('\n');
       const contents = [
         ['database.dump.age', 'database dump'],
         ['manifest.age', manifest],
@@ -998,6 +1002,11 @@ save();
     assert.equal(wrongDatabase.status, 1);
     assert.match(wrongDatabase.stderr, /Restored database logical fingerprint mismatch/u);
     assert.equal(wrongDatabase.calls.filter(call => call.includes(candidate)).length, 0);
+
+    const v3Restore = await run([], { format: 'codexia-backup/v3', recorded: 'restored v3 database' });
+    assert.equal(v3Restore.status, 0, v3Restore.stderr);
+    const v3AsCurrent = await run([], { recorded: 'restored v3 database' });
+    assert.match(v3AsCurrent.stderr, /Restored database logical fingerprint mismatch/u);
 
     const emptyRestore = await run([], { emptyDatabase: true });
     assert.equal(emptyRestore.status, 0, emptyRestore.stderr);
