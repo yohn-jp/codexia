@@ -421,7 +421,9 @@ export function PersistenceScratch({
   const pendingMatchesCurrent = Boolean(draft.pendingNoteRequest && draft.pendingNoteRequest.contentGeneration === draft.contentGeneration);
   return (
     <details className={`scratch-panel ${scratch.panel}`}>
-      <summary className={scratch.summary}>スクラッチ · {protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</summary>
+      <summary className={scratch.summary}>
+        スクラッチ<span className={scratch.protection}>{protectedGeneration === draft.generation ? 'Draft を保護済み' : '記録中'}</span>
+      </summary>
       <div className={scratch.body}>
         <label className={scratch.label} htmlFor={`${uniqueElementId}-pg-scratch`}>
           本文に含まれないメモ

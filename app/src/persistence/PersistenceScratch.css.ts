@@ -11,6 +11,8 @@ export const panel = style({
 
 export const summary = style({ minHeight: '2.7rem', padding: '0.7rem 0.9rem', color: themeVars.muted, cursor: 'pointer' });
 
+export const protection = style({ marginInlineStart: '1rem', fontSize: '0.8125rem' });
+
 export const body = style({ display: 'grid', gap: '0.7rem', padding: '0 0.9rem 0.9rem' });
 
 export const label = style({ display: 'grid', gap: '0.35rem', color: themeVars.muted, fontSize: '0.8125rem', fontWeight: '600' });
