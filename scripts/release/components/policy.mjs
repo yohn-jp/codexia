@@ -1,4 +1,4 @@
-import { normalizeVerificationJobs } from '../../ci/evidence/job-name.mjs';
+import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../../ci/evidence/job-name.mjs';
 import { REQUIRED_VERIFICATION_JOBS, VERIFICATION_LEAF_JOBS } from '../../ci/impact/contract.mjs';
 
 // Historical publication certificates may contain the retired supplemental lane.
@@ -70,6 +70,8 @@ function assertNamedJobs(jobs, expectedNames, optionalSkippedNames = []) {
     }
     if (seen.has(job.name)) throw new Error(`Duplicate release verification job: ${job.name}`);
     seen.add(job.name);
+    // A build-only profile call leaves its browser matrix as one skipped placeholder job.
+    if (isSkippedProfileBrowserPlaceholder(job.name) && job.conclusion === 'skipped') continue;
     if (optionalSkipped.has(job.name)) {
       if (job.status !== 'completed' || job.conclusion !== 'skipped') {
         throw new Error(`Optional release verification job must be skipped: ${job.name}`);
@@ -96,20 +98,20 @@ export function assertVerificationLeafJobs(jobs) {
 export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
   'full-model-oci',
   'biome',
-  'unit-${{ matrix.group }}',
-  'types-${{ matrix.group }}',
+  `unit-\${{ matrix.group }}`,
+  `types-\${{ matrix.group }}`,
   'profile-core',
   'profile-full',
-  'oci-${{ matrix.profile }}',
+  `oci-\${{ matrix.profile }}`,
 ]);
 export const LEGACY_REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
   'full-model-oci',
   'biome',
-  'unit-${{ matrix.group }}',
-  'types-${{ matrix.group }}',
-  'build-${{ matrix.profile }}',
-  'oci-${{ matrix.profile }}',
-  'browser-${{ matrix.group }}',
+  `unit-\${{ matrix.group }}`,
+  `types-\${{ matrix.group }}`,
+  `build-\${{ matrix.profile }}`,
+  `oci-\${{ matrix.profile }}`,
+  `browser-\${{ matrix.group }}`,
 ]);
 export const ALLOWED_SKIPPED_VERIFICATION_JOBS = Object.freeze([...REUSED_MAIN_SKIPPED_JOBS, ...LEGACY_REUSED_MAIN_SKIPPED_JOBS]);
 // Supplemental coverage is PR-only and must be skipped on a protected main push.

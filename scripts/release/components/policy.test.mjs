@@ -67,13 +67,16 @@ test('release gate requires the exact successful job set including every matrix 
 
 test('release gate normalizes reusable profile jobs but rejects cross-profile aliases', () => {
   const jobs = REQUIRED_VERIFICATION_JOBS.map(name => {
-    if (name === 'build-core' || name.startsWith('browser-core-'))
-      return { name: `profile-core / ${name}`, status: 'completed', conclusion: 'success' };
+    if (name === 'build-core') return { name: `profile-core / ${name}`, status: 'completed', conclusion: 'success' };
     if (name === 'build-full' || name.startsWith('browser-full-'))
       return { name: `profile-full / ${name}`, status: 'completed', conclusion: 'success' };
     return { name, status: 'completed', conclusion: 'success' };
   });
   assert.doesNotThrow(() => assertVerificationJobs(jobs));
+  // The build-only Core call reports its browser matrix as this literal skipped job.
+  const unexpanded = { name: `profile-core / browser-\${{ matrix.group }}`, status: 'completed', conclusion: 'skipped' };
+  assert.doesNotThrow(() => assertVerificationJobs([...jobs, unexpanded]));
+  assert.throws(() => assertVerificationJobs([...jobs, { ...unexpanded, conclusion: 'success' }]), /cross-profile/u);
   assert.throws(
     () => assertVerificationJobs([...jobs, { name: 'profile-core / build-full', status: 'completed', conclusion: 'success' }]),
     /cross-profile/u,
