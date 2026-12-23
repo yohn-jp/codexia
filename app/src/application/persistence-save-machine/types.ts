@@ -56,7 +56,7 @@ export interface PersistenceSaveOperation {
  */
 export type PersistenceOperationSession = 'open' | 'elsewhere';
 
-export type PersistenceSaveFailure = 'save-failed' | 'receipt-unreconciled' | 'session-blocked';
+export type PersistenceSaveFailure = 'save-failed' | 'receipt-unreconciled' | 'session-blocked' | 'conflict-journal-failed';
 
 export type PersistenceSaveServiceResult =
   | {
@@ -67,7 +67,7 @@ export type PersistenceSaveServiceResult =
       /** The receipt is confirmed but the head moved past it while newer local text exists. */
       conflictRevisionId?: string;
     }
-  | { kind: 'conflict'; session: PersistenceOperationSession; revisionId: string | null; failure?: 'journal' }
+  | { kind: 'conflict'; session: PersistenceOperationSession; revisionId: string | null }
   | { kind: 'rejected'; session: PersistenceOperationSession }
   | { kind: 'unknown'; session: PersistenceOperationSession; failure: PersistenceSaveFailure; conflictRevisionId?: string };
 
@@ -206,7 +206,6 @@ export type SaveOutcome =
       operation: PersistenceSaveOperation;
       session: PersistenceOperationSession;
       revisionId: string | null;
-      failure?: 'journal';
     }
   | { kind: 'rejected'; operation: PersistenceSaveOperation; session: PersistenceOperationSession }
   | {
