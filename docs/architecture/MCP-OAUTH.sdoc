@@ -64,18 +64,15 @@ MCPツールは既存のAPI境界を通じて提案を提出し、著者によ�
 クライアント登録と認可ポリシーは、APIのBetter Auth OAuth Provider設定が所有する。
 クライアントは、PKCE S256を用いるAuthorization Codeフロー、登録値と完全に一致するリダイレクトURI、明示的なCodexia APIのリソース識別子を使用し、要求スコープについて同意を得る。
 動的クライアント登録は保護対象リソースのメタデータの公開によって有効にならない。
-DCRは無効とする。通常owner runtimeは `oauthProvider()` に公式 `@better-auth/cimd` を合成し、CIMD対応をAuthorization Server Metadataへ公開する。発見を許可するのは `CODEXIA_OAUTH_MCP_CLIENT_IDS` に完全一致するHTTPSのmetadata document URLだけとする。公式Node transportのDNS・接続先拘束・redirect拒否を利用し、MCPプロファイルの文書検証と同一originのredirect URI制約を適用する。CIMDは `none` または `private_key_jwt` のみとし、Authorization Code/PKCE S256、明示的同意、登録scopeの上限 `offline_access` と3つのMCP scope、設定済みresourceを維持する。JWT bearer grantは有効にしない。
+DCRは無効とする。通常owner runtimeは `oauthProvider()` に公式 `@better-auth/cimd` を合成し、CIMD対応をAuthorization Server Metadataへ公開する。発見を許可するのは、要求の時点でOwnerが許可しているクライアントIDに完全一致するHTTPSのmetadata document URLだけとする。公式Node transportのDNS・接続先拘束・redirect拒否を利用し、MCPプロファイルの文書検証と同一originのredirect URI制約を適用する。CIMDは `none` または `private_key_jwt` のみとし、Authorization Code/PKCE S256、明示的同意、登録scopeの上限 `offline_access` と3つのMCP scope、設定済みresourceを維持する。JWT bearer grantは有効にしない。
 
 登録済みクライアントは、同意を得て `offline_access` を要求し、リフレッシュトークンを取得できる。
 トークンの更新と失効はBetter Authが処理する。
 MCPの各要求ではアクセストークンが有効であることを確認し、上記3つの操作スコープだけを認可に使う。
 
-スタンドアロンAPIは、カンマ区切りの環境変数 `CODEXIA_OAUTH_MCP_CLIENT_IDS` でMCPクライアントを個別に分類する。
-既定値は空であり、その場合はMCP OAuthクライアントを受け入れない。
-この一覧は `CODEXIA_OAUTH_OWNER_CLIENT_IDS` と重複してはならない。
-設定済みの各クライアントには、`CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` で既存のプロジェクトを明示的に割り当てる。
-この変数は、クライアントIDを空でないプロジェクトIDの配列に対応付けるJSONオブジェクトとする。
-割り当ての欠落、重複、形式不正、未設定のクライアント、存在しないプロジェクトは起動時に拒否する。承認済みCIMD URLだけは初回認可時にBetter Authが登録するため、起動時に登録行が未作成でもよい。作成済みの行はCIMD provenance、認証方式、PKCE、scopeとresourceを照合する。CIMDによる登録は作品割当やowner権限を付与しない。
+MCPクライアントの分類と作品割当は、[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理]が定める保存済みの許可だけから決める。
+許可が1件もない場合はMCP OAuthクライアントを受け入れない。
+許可の登録行がまだないCIMDクライアントは、初回認可時にBetter Authが登録する。作成済みの行はCIMD provenance、認証方式、PKCE、scopeとresourceを照合する。CIMDによる登録は作品割当やowner権限を付与しない。
 プロジェクト一覧、レビューキューの結果、プロジェクトのルート、そこからリンクされる下位のreaderは、そのクライアントに割り当てたプロジェクトの範囲に限定する。
 MCPはowner全体を対象とするプロジェクトのイベントストリームを利用できない。
 トークンは許可リスト上のクライアントと設定済みAPI audienceに一致し、Opaque OAuth Access Token専用の厳格なRFC 7662 Introspectionで検証でき、有効でなければならない。
@@ -100,9 +97,9 @@ STATEMENT: >>>
 プロトコルのメタデータと標準のBearerチャレンジは、静的UIへのAccessによる入場制限から独立して公開する。
 APIの受入判定、Introspection、プロジェクトの割り当て、提案までの操作制限は引き続き適用する。
 
-`CODEXIA_OAUTH_MCP_CLIENT_IDS` と `CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS` をMCPクライアントの認可設定の唯一の正本とする。認可設定の正本を変更するには、別途の採用判断と、原子的な切替の検証を要する。
-Better Authのクライアント登録だけを変更する設定画面で、実際に認可されるMCPプロジェクトの範囲を編集できるように表示してはならない。
-未認証DCRは無効とし、事前承認したCIMD URLまたは明示的に管理登録したclientを用いる。ChatGPTの安定client IDは `https://chatgpt.com/oauth/client.json`。RFC 9207によるissuer識別とexact redirect URIを維持する。
+MCPクライアントの認可設定の正本は、[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理]が定める保存済みの許可だけとする。
+Better Authのクライアント登録だけを変更する操作で、実際に認可されるMCPプロジェクトの範囲を編集できるように表示してはならない。
+未認証DCRは無効とし、Ownerが許可したCIMD URLを用いる。ChatGPTの安定client IDは `https://chatgpt.com/oauth/client.json`。RFC 9207によるissuer識別とexact redirect URIを維持する。
 `oauthProvider()` と `@better-auth/mcp` を同時に登録してはならない。
 
 割り当てが1プロジェクトのクライアントは `/mcp` を使う。
@@ -115,6 +112,41 @@ Fastifyは各要求でアクセストークンのissuer、クライアントID�
 SDKにはその要求に結び付いたアクションコンテキストを渡す。
 更新後のトークンにも同じ検査を適用する。
 対応するプロトコルのリビジョンと互換性の期限は、[LINK: DOC-ARCHITECTURE-MCP-V2-MIGRATION, MCP移行契約] に従う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 5d2d023612afb0834d289e89e1401a50
+UID: DOC-ARCHITECTURE-MCP-OAUTH-client-management
+TITLE: MCPクライアントと作品割当の管理
+
+[TEXT]
+MID: b6bd7aa13d7faab1273a8423a3caafed
+STATEMENT: >>>
+**正本。** どのMCPクライアントがどの作品を扱えるかは、アプリ内の認可である。Ownerが `/console/identity` で管理し、認証用のPostgreSQL `codexia_auth` schemaに保存する。この保存済みの許可を唯一の正本とする。環境変数、Ansible変数、Bootstrap入力からは許可を与えず、併読や自動取り込みもしない。インフラの配備権限、外部公開の有効化、DNS・Tunnel・Accessはこの操作に含めない。
+
+**許可の内容。** 1件の許可は、クライアントIDと1件以上の作品IDからなる。クライアントIDは、前後の空白を持たないHTTPSのCIMD metadata document URLとし、公式 `@better-auth/cimd` の検証に通るものに限る。owner clientとintrospection clientのIDは登録できない。作品IDは重複させず、書込み時点で存在する作品に限る。作品の割当てをすべて外す操作は、許可の解除とする。操作scopeの上限は3つのMCP scopeのままとし、許可ごとの追加権限を持たない。
+
+**存在しない作品。** 認可schemaから作品schemaへの参照制約は持たない。割当て後に存在しなくなった作品IDは効果を持たず、他の割当てと起動を妨げない。
+
+**管理操作。** 管理resourceは `/api/auth/codexia/owner-security/mcp-clients` とする。応答には `Cache-Control: no-store` を設定する。各operationの入力と応答はTypeSpecで宣言する。
+
+| methodと相対path | 契約 |
+| --- | --- |
+| `GET` | 許可の一覧と一覧全体のrevisionを返す。tokenや資格情報を返さない |
+| `POST /set` | 1クライアントの割当作品を指定の集合に置き換える。未登録なら追加する |
+| `POST /remove` | 1クライアントの許可を削除し、そのクライアントの同意、未使用code、AT/RTを一括失効する |
+
+変更操作にはOwner session、Originの完全一致、CSRF確認、Passkeyによる新しい再認証、期待するrevisionを要求する。古いrevisionは412で拒否する。入力の不正、存在しない作品、登録できないIDは、何も変更せずに拒否する。許可の削除と失効は一体で確定し、片方だけが成功した状態を残さない。応答を失ったクライアントは一覧を再取得し、成功を推定しない。監査には対象クライアントID、作品ID、操作、時刻を残し、資格情報を含めない。
+
+**反映。** 変更はAPIの再起動や配備を伴わず、確定後に受け付ける要求から適用する。APIは各要求で保存済みの許可を読み、cacheした判定を使わない。読めない場合は503としてfail closedにする。作品を外すか許可を削除した後は、長時間の処理やstreamも、次の結果返却または次の処理段階の前に再検査して中止する。削除したクライアントを再び許可しても、過去の同意とtokenは復活しない。
+
+**外部取得の境界。** 許可の追加は、そのURLへのmetadata取得をAPIに認める操作である。取得には公式Node transportのDNS・接続先拘束とredirect拒否を使い、非公開の宛先へ接続しない。未認証の要求から許可を増やせない。Fastifyの受付を通さないBetter Authのclient管理endpointを公開しない。
+
+**切替。** この正本を実装する版は、旧環境変数と旧Ansible変数を読まず、配備テンプレートからも除く。読取元の切替は版の切替と同時であり、二つの正本が併存する期間を持たない。切替直後の許可は空で、OwnerがコンソールでMCPクライアントを登録し直す。schemaの追加は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] の認証部分として追加する。保存済みの許可は認証schemaの保全と復元に含まれる。復元で戻った許可と資格は公開せず、[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, R3の公開承認]に基づいて公開前にownerのsessionおよびiOSの資格とともに削除・失効する。MCPを再び使うには、公開後にOwnerがコンソールで許可を登録し、同意し直す。
+
+**受入条件。** 実PostgreSQLとBetter Authで、許可の追加後に再起動せず認可できること、作品の解除と許可の削除後に旧ATと旧RTで対象作品を利用できないこと、未許可URLへのmetadata取得が発生しないことを確認する。MCP bearer、OWNER-API bearer、cross-origin、再認証切れ、古いrevision、存在しない作品、owner clientのIDを拒否することを否定試験で示す。実ブラウザーで追加、変更、削除と再読込後の状態を確認する。
 <<<
 
 [[/SECTION]]
