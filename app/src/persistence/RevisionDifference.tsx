@@ -1,6 +1,7 @@
 import { type Change, presentableDiff } from '@codemirror/merge';
-import type { DocumentRevision } from '@codexia/persistence-contracts';
+import type { DocumentRevision, DocumentRevisionSummary } from '@codexia/persistence-contracts';
 import { useEffect, useState } from 'react';
+import { api } from '../api';
 import { formatDateTime } from '../ui/date-time';
 import { diffMark } from '../ui/diff-mark.css';
 import * as conflict from './PersistenceConflict.css';
@@ -25,31 +26,46 @@ function DiffExcerpt({ text, from, to, variant }: { text: string; from: number; 
   );
 }
 
-export function RevisionDifference({ previous, current }: { previous: DocumentRevision; current: DocumentRevision }) {
+export function RevisionDifference({ previous, current }: { previous: DocumentRevisionSummary; current: DocumentRevision }) {
   const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<{ pair: string; changes: readonly Change[] | null }>();
+  const [result, setResult] = useState<{ pair: string; previousText: string; changes: readonly Change[] | null }>();
+  const [failedPair, setFailedPair] = useState('');
   const pair = `${previous.id}/${current.id}`;
-  const previousText = previous.markdown;
+  const { projectId, documentId, id: previousId } = previous;
   const currentText = current.markdown;
+  // The history list carries no bodies: the body of the previous Revision is read when its comparison is opened.
   useEffect(() => {
-    if (!open || previousText === currentText) return;
+    if (!open) return;
     setResult(undefined);
-    let cancelled = false;
-    const task = window.setTimeout(() => {
-      if (cancelled) return;
-      try {
-        setResult({ pair, changes: presentableDiff(previousText, currentText, { scanLimit: 1000, timeout: 50 }) });
-      } catch {
-        setResult({ pair, changes: null });
-      }
-    }, 0);
+    setFailedPair('');
+    const controller = new AbortController();
+    let task: number | undefined;
+    api
+      .persistenceDocument(projectId, documentId, controller.signal, previousId)
+      .then(({ revision }) => {
+        if (controller.signal.aborted) return;
+        if (revision?.id !== previousId) throw new Error('The requested Revision was not returned');
+        const previousText = revision.markdown;
+        task = window.setTimeout(() => {
+          try {
+            const changes = presentableDiff(previousText, currentText, { scanLimit: 1000, timeout: 50 });
+            setResult({ pair, previousText, changes });
+          } catch {
+            setResult({ pair, previousText, changes: null });
+          }
+        }, 0);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailedPair(pair);
+      });
     return () => {
-      cancelled = true;
+      controller.abort();
       window.clearTimeout(task);
     };
-  }, [currentText, open, pair, previousText]);
-  if (previousText === currentText) return null;
-  const comparison = result?.pair === pair ? result.changes : undefined;
+  }, [currentText, documentId, open, pair, previousId, projectId]);
+  if (previous.sha256 === current.sha256) return null;
+  const loaded = result?.pair === pair ? result : undefined;
+  const comparison = failedPair === pair ? null : loaded?.changes;
 
   return (
     <details
@@ -80,7 +96,7 @@ export function RevisionDifference({ previous, current }: { previous: DocumentRe
             <div key={`${change.fromA}/${change.fromB}`} className={`pg-revision-diff-hunk ${diffStyle.grid}`}>
               <div className={diffStyle.cell}>
                 <h4 className={diffStyle.cellHeading}>以前の本文</h4>
-                <DiffExcerpt text={previous.markdown} from={change.fromA} to={change.toA} variant="remove" />
+                <DiffExcerpt text={loaded?.previousText ?? ''} from={change.fromA} to={change.toA} variant="remove" />
               </div>
               <div className={diffStyle.cell}>
                 <h4 className={diffStyle.cellHeading}>最新版</h4>

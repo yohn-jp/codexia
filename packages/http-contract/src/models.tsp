@@ -1645,8 +1645,21 @@ model PersistenceAnchorCreatedResponse {
   ...Record<never>;
 }
 
+model PersistenceDocumentRevisionSummary {
+  id: string;
+  projectId: string;
+  documentId: string;
+  parentRevisionId: string | null;
+  preview: string;
+  @pattern("^[0-9a-f]{64}$")
+  sha256: string;
+  authorId: string;
+  createdAt: utcDateTime;
+  ...Record<unknown>;
+}
+
 model DocumentRevisionPageResponse {
-  revisions: PersistenceDocumentRevision[];
+  revisions: PersistenceDocumentRevisionSummary[];
   nextBefore: string | null;
   ...Record<unknown>;
 }

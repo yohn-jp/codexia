@@ -199,7 +199,7 @@ STATEMENT: >>>
 | `PATCH /api/v1/persistence/projects/:p/documents/:d` | baseRevision、sha256、idempotency、保存receipt |
 | `PATCH /api/v1/persistence/projects/:p/documents/:d/metadata` | expectedVersionと木の非循環性 |
 | `DELETE /api/v1/persistence/projects/:p/documents/:d` | expectedVersion、明示的な削除、履歴保全 |
-| `GET /api/v1/persistence/projects/:p/documents/:d/revisions` | immutable履歴とcursor/対象限定 |
+| `GET /api/v1/persistence/projects/:p/documents/:d/revisions` | 本文を除くimmutable履歴（冒頭のみ）とcursor/対象限定 |
 | `POST /api/v1/persistence/projects/:p/documents/:d/restore` | 過去Revisionを新Revisionとして復元、冪等化 |
 | `GET/POST /api/v1/persistence/projects/:p/documents/:d/anchors` | Revision一致、quote/rangeと登録権限 |
 | `PATCH /api/v1/persistence/projects/:p/documents/:d/anchors/:a` | Anchor ID/currentRevision/versionを再検証 |

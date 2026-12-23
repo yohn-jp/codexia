@@ -2,7 +2,7 @@ import { OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
 import type {
   CreateDocumentCommand,
   CreateProjectCommand,
-  DocumentRevisionPage,
+  DocumentRevisionSummaryPage,
   DocumentWriteResult,
   Document as PersistenceDocument,
   Project as PersistenceProject,
@@ -56,7 +56,7 @@ export type PersistenceDocumentRead = Omit<GeneratedPersistenceDocumentGetRespon
 export type PersistenceDocumentWriteResult = DocumentWriteResult;
 export type PersistenceDocumentList = Omit<GeneratedPersistenceDocumentListResponse, 'documents'> & { documents: PersistenceDocument[] };
 export type PersistenceDocumentEnvelope = Omit<GeneratedPersistenceDocumentEnvelope, 'document'> & { document: PersistenceDocument };
-export type PersistenceRevisionPage = DocumentRevisionPage;
+export type PersistenceRevisionPage = DocumentRevisionSummaryPage;
 
 const apiOptions = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 

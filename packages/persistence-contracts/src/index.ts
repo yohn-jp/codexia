@@ -197,6 +197,14 @@ export interface DocumentRevisionPage {
   nextBefore: string | null;
 }
 
+/** One history entry without its body. `preview` is at most the first 701 characters of the Markdown. */
+export type DocumentRevisionSummary = Omit<DocumentRevision, 'markdown'> & { preview: string };
+
+export interface DocumentRevisionSummaryPage {
+  revisions: readonly DocumentRevisionSummary[];
+  nextBefore: string | null;
+}
+
 export interface DocumentRevisionKey {
   documentId: DocumentId;
   revisionId: RevisionId;
@@ -662,12 +670,15 @@ export interface PersistenceReader {
   getDocumentHeadRevisions(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionLookup[]>;
   /** Resolve the hashes of exact pairs in input order without requesting revision bodies. */
   getDocumentHeadRevisionHashes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionHash[]>;
-  listRevisions(
+  /** A document's history, newest first, without the bodies. */
+  listRevisions(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage>;
+  /** Full revisions of the ancestry of one head, in the order and with the cursor of `listRevisions`. */
+  listRevisionsThroughHead(
     projectId: ProjectId,
     documentId: DocumentId,
     limit: number,
+    throughHead: RevisionId,
     before?: string,
-    throughHead?: RevisionId,
   ): Promise<DocumentRevisionPage>;
   /** Globally bounded metadata from the ancestry of the supplied immutable heads, in input-document order for timestamp ties. */
   listProjectRevisionHistory(

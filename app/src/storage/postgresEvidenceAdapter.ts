@@ -16,20 +16,14 @@ export function createPostgresEditorEvidenceAdapter() {
   const clientId = crypto.randomUUID();
   return {
     async read(
-      { projectId, documentId, revisionId, markdown }: EditorEvidenceIdentity,
+      // The caller holds the text of this immutable Revision, so only its evidence is read.
+      { projectId, documentId, revisionId, markdown }: EditorEvidenceIdentity & { markdown: string },
       signal: AbortSignal,
-    ): Promise<{ snapshot: EditorEvidenceSnapshot; savedAnchors: PersistenceAnchorView[] | null }> {
-      const read = await api.persistenceDocument(projectId, documentId, signal, revisionId);
-      if (read.revision?.id !== revisionId || read.revision.projectId !== projectId || read.revision.documentId !== documentId) {
-        throw new Error('PostgreSQL にこの原稿Revisionがありません。');
-      }
-      if (markdown !== undefined && read.revision.markdown !== markdown) {
-        return { snapshot: { revisionId, markdown: read.revision.markdown, blocks: [], anchors: [] }, savedAnchors: null };
-      }
-      const evidence = await api.persistenceDocumentAnchors(projectId, documentId, read.revision.id, signal);
+    ): Promise<{ snapshot: EditorEvidenceSnapshot; savedAnchors: PersistenceAnchorView[] }> {
+      const evidence = await api.persistenceDocumentAnchors(projectId, documentId, revisionId, signal);
       if (evidence.revisionId !== revisionId) throw new Error('PostgreSQL の根拠が原稿Revisionと一致しません。');
       const blocks = parseMarkdownBlocks(
-        read.revision.markdown,
+        markdown,
         (() => {
           let index = 0;
           return () => `pg-block-${documentId}-${++index}`;
@@ -84,7 +78,7 @@ export function createPostgresEditorEvidenceAdapter() {
           } satisfies TextAnchor,
         ];
       });
-      return { snapshot: { revisionId, markdown: read.revision.markdown, blocks, anchors }, savedAnchors: evidence.anchors };
+      return { snapshot: { revisionId, markdown: markdown, blocks, anchors }, savedAnchors: evidence.anchors };
     },
 
     async save(
