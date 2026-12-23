@@ -21,7 +21,7 @@ const fixture = t => {
       stateDirectory,
       acquireRelease: async () => {},
       approve: async () => approved,
-      runStage: async (stage, approvals) => stages.push({ stage, approvals }),
+      runStage: async (stage, approvals, variables) => stages.push({ stage, approvals, variables }),
       notice: () => {},
     });
   const activate = () => write(path.join(stateDirectory, 'deployed-release.json'), '{}');
@@ -50,6 +50,13 @@ test('enable-backup runs only the base stage with the backup runtime approval', 
   supply();
   assert.equal(await run(), 0);
   assert.deepEqual(stages, [
-    { stage: 'base', approvals: { codexia_backup_runtime_approved: true, codexia_database_initialization_approved: false } },
+    {
+      stage: 'base',
+      approvals: { codexia_backup_runtime_approved: true, codexia_database_initialization_approved: false },
+      variables: {
+        codexia_backup_expected_age_recipient: 'age1example',
+        codexia_backup_expected_policy_sha256: '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a',
+      },
+    },
   ]);
 });

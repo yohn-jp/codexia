@@ -1406,11 +1406,13 @@ test('enable-backup runs the base stage from the verified deployment set with on
     fs.writeFileSync(path.join(config, 'age-recipient.txt'), 'age1example\n');
     fs.writeFileSync(path.join(config, 'policy.json'), '{}');
     const inventories = [];
+    let expected;
     const seams = {
       ...f.seams,
       createTerminalApprover: () => async () => true,
       localInventory: options => {
         inventories.push({ stage: options.stage, approvals: options.approvals, repository: options.target.repository });
+        expected = options.variables;
         throw new Error('stop before spawning Ansible');
       },
     };
@@ -1424,6 +1426,8 @@ test('enable-backup runs the base stage from the verified deployment set with on
         repository: source[1],
       },
     ]);
+    assert.equal(expected.codexia_backup_expected_age_recipient, 'age1example');
+    assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
     f.cleanup();
   }

@@ -1098,13 +1098,14 @@ export async function buildDeps(
         acquireRelease,
         approve: ui2.approve,
         notice: ui.notice,
-        runStage: (stage, approvals) => {
+        runStage: (stage, approvals, variables) => {
           const inventory = seam.localInventory({
             scratch,
             target,
             ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
             stage,
             approvals,
+            variables,
           });
           lifecycle.assertRunning();
           return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, { target });
