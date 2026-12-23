@@ -175,7 +175,6 @@ test('every declared coverage source and manifest input invalidates only its own
     'scripts/ci/repowise-coverage/collect.mjs',
     'scripts/ci/repowise-coverage/lcov.mjs',
     'scripts/ci/repowise-coverage/v8.mjs',
-    'scripts/ci/repowise-coverage/remap.integration.mjs',
     '.github/workflows/verify.yml',
     '.github/workflows/verify-profile.yml',
   ];

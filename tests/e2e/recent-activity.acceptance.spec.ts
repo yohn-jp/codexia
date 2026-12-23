@@ -43,12 +43,19 @@ async function createNativeHeadfulContext(width: number): Promise<{
   page: Page;
   close: () => Promise<void>;
 }> {
-  const executable = process.env.CODEXIA_E2E_CHROMIUM;
-  if (!executable) throw new Error('Native visibility coverage requires CODEXIA_E2E_CHROMIUM');
+  // The full (headful) Chromium of the installed Playwright bundle, unless the operator names another one.
+  const executable = process.env.CODEXIA_E2E_CHROMIUM ?? chromium.executablePath();
   const profile = await mkdtemp(join(tmpdir(), 'codexia-native-chromium-'));
   const child = spawn(
     executable,
-    ['--no-sandbox', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--remote-allow-origins=*', 'about:blank'],
+    [
+      '--no-sandbox',
+      '--no-first-run',
+      `--user-data-dir=${profile}`,
+      '--remote-debugging-port=0',
+      '--remote-allow-origins=*',
+      'about:blank',
+    ],
     { env: process.env, stdio: 'ignore' },
   );
   let browser: Browser | null = null;
@@ -107,9 +114,10 @@ function requireNativeVisibilityCoverage(): void {
   const missing = [
     process.env.CODEXIA_E2E_NATIVE_VISIBILITY === '1' ? '' : 'CODEXIA_E2E_NATIVE_VISIBILITY=1',
     process.env.DISPLAY ? '' : 'DISPLAY',
-    process.env.CODEXIA_E2E_CHROMIUM ? '' : 'CODEXIA_E2E_CHROMIUM',
   ].filter(Boolean);
   if (missing.length === 0) return;
+  // CI provides a virtual display (verify-profile.yml); a missing prerequisite there is a broken lane, not an unchecked case.
+  if (process.env.CI === 'true') throw new Error(`Native visibility coverage is required in CI; missing ${missing.join(', ')}`);
   test.info().annotations.push({
     type: 'c39-natural-visibility',
     description: `NOT_CHECKED: native headful coverage requires ${missing.join(', ')}.`,
@@ -755,7 +763,8 @@ for (const departure of [false, true]) {
         expect(keepalive).toBe(true);
       }
       await expect.poll(() => sent.length, { timeout: 6_000 }).toBeGreaterThanOrEqual(2);
-      const latest = sent.at(-1)!;
+      const latest = sent.at(-1);
+      if (!latest) throw new Error('No position report was sent');
       expect(latest.sentenceOffset ?? 0).toBeGreaterThan(1);
       // The initial cursor may equal the newer report. Its GET alone cannot
       // establish reversed delivery; require the newer PUT's own completion.

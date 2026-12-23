@@ -88,7 +88,6 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
     'scripts/ci/repowise-coverage/collect.mjs',
     'scripts/ci/repowise-coverage/lcov.mjs',
     'scripts/ci/repowise-coverage/v8.mjs',
-    'scripts/ci/repowise-coverage/remap.integration.mjs',
     '.github/workflows/verify.yml',
     '.github/workflows/verify-profile.yml',
   ];

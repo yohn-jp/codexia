@@ -74,6 +74,14 @@ CODEXIA_PROFILE=full pnpm test:e2e
 
 検証hostは製品対応OSである必要はない。`CODEXIA_E2E_CHROMIUM` でシステムのChromium executableを指定できる。browserと画面の要件、および条件付きcaseはPlaywright設定とtest sourceが定める。skipしたcaseを成功として扱わない。端末keyboard、OSのIME、native gestureには、Linux Chromiumや合成composition eventを超えるWindows/iPhone実機での検証が必要である。
 
+Recent Activity の実タブ非表示を観測する2件は、headful Chromium と仮想または実ディスプレイを必要とする。CI の browser job は `xvfb-run` と `CODEXIA_E2E_NATIVE_VISIBILITY=1` で実行し、CI（`CI=true`）で前提が欠けた場合は失敗する。ローカルでは前提が欠けると `NOT_CHECKED` の注記付きで skip する。build 済みの環境では次で実行する。
+
+```sh
+CODEXIA_E2E_NATIVE_VISIBILITY=1 xvfb-run -a node scripts/ci/browser/run-shard.mjs --profile full --suite recent-activity --prebuilt
+```
+
+実行の証拠は、対象 SHA の browser job が出力する shard の coverage（case ごとの `passed` / `skipped`）である。job 全体の成功だけから実行済みと推定しない。
+
 browser受入では、編集、競合、復旧、shell切替、moduleの寄与、workspace layout、用語表示、job reviewを検証する。testは生成したrepositoryと隔離browser stateを使う。fixtureを使うtestを作者の作品データへ接続してはならない。
 <<<
 

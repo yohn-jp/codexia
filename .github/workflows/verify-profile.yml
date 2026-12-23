@@ -174,7 +174,9 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_PROFILE_RESTORE: ${{ steps.restore-profile.outcome }}
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
-        run: node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
+          # The virtual display lets the headful tab-visibility cases run instead of being skipped.
+          CODEXIA_E2E_NATIVE_VISIBILITY: '1'
+        run: xvfb-run -a node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
       - name: Observe browser runner after validation
         if: always() && !cancelled()
         continue-on-error: true

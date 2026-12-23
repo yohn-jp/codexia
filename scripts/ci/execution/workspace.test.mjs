@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WORKSPACES } from '../impact/contract.mjs';
+import { CI_OWNED_TESTS, WORKSPACES } from '../impact/contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const runner = path.join(root, 'scripts/ci/execution/workspace.mjs');
@@ -372,4 +372,40 @@ test('root typecheck shares completed compiler builds and runs distinct checks',
     assert.ok(typecheck.has(name), `A distinct compiler command or lifecycle hook must run for ${name}`);
   }
   for (const name of ['@codexia/api', '@codexia/app']) assert.ok(!build.has(name) && typecheck.has(name));
+});
+
+test('coverage fails when an owner no longer invokes an indirectly started test source', async t => {
+  const projectRoot = await mkdtemp(path.join(tmpdir(), 'codexia-ci-owner-fixture-'));
+  t.after(() => rm(projectRoot, { recursive: true, force: true }));
+  const tracked = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.equal(tracked.status, 0, tracked.stderr);
+  for (const file of tracked.stdout.split('\0').filter(Boolean)) {
+    if (!(await lstat(path.join(root, file)).catch(() => null))?.isFile()) continue;
+    await mkdir(path.dirname(path.join(projectRoot, file)), { recursive: true });
+    await copyFile(path.join(root, file), path.join(projectRoot, file));
+  }
+  const modules = 'scripts/ci/evidence/node_modules';
+  await symlink(path.join(root, modules), path.join(projectRoot, modules), 'junction');
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: projectRoot }).status, 0);
+  const complete = runProject(projectRoot, ['coverage']);
+  assert.equal(complete.status, 0, complete.stderr);
+
+  for (const file of [
+    'scripts/audit/specifications.browser.mjs',
+    'scripts/ci/repowise-coverage/remap.integration.mjs',
+    'scripts/strictdoc/verify.browser.mjs',
+  ]) {
+    const owner = CI_OWNED_TESTS[file];
+    const ownerPath = path.join(projectRoot, owner);
+    const original = await readFile(ownerPath, 'utf8');
+    await writeFile(ownerPath, original.replaceAll(file, 'removed'));
+    const result = runProject(projectRoot, ['coverage']);
+    assert.equal(result.status, 1, `${file} must stay invoked by ${owner}`);
+    assert.ok(result.stderr.includes(`CI owner ${owner} does not invoke ${file}`), result.stderr);
+    await writeFile(ownerPath, original);
+  }
 });
