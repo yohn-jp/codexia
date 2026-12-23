@@ -52,6 +52,7 @@ const golden = {
   'console-unconfigured': { previous: snapshot(), current: same() },
   'backup-interruption-recovery': { previous: snapshot(), current: recovered() },
   'required-off-vm-backup-failure': { previous: snapshot(), current: recovered() },
+  'incompatible-refused': { previous: snapshot(), current: same() },
   'compatible-update': { previous: snapshot(), current: updated() },
   'better-auth-compatible-update': { previous: snapshot(), current: updated() },
   'failed-candidate-rollback': { previous: snapshot(), current: recovered() },
