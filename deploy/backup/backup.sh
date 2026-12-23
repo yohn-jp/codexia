@@ -163,7 +163,7 @@ db_fingerprint(){
   if [[ "${retained_only:-}" == 1 ]]; then
     row_filter="CASE WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant') THEN 'WHERE false'
-      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{"type":"authorization_code",%'\$f\$
+      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'\$f\$
       ELSE '' END"
   fi
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
