@@ -726,7 +726,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     await http.client.callTool({ name: 'discover_actions', arguments: { action_id: 'story.entities.update' } }),
     'discover_actions for one action',
   );
-  assert.deepEqual(described.data.input_schema.required, ['id', 'patch']);
+  assert.deepEqual(described.data.input_schema.required, ['id', 'patch', 'base_revision']);
 
   // A scene proposal needs no separately fetched revision and stays reachable through the unified review tools.
   const scene = success(

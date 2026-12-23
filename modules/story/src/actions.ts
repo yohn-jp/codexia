@@ -1009,7 +1009,6 @@ async function proposeEntityMetadataUpdate(
   options: {
     idField: 'id' | 'sceneId';
     requireScene?: boolean;
-    requireBaseRevision?: boolean;
     messagePrefix: string;
   },
 ) {
@@ -1019,9 +1018,6 @@ async function proposeEntityMetadataUpdate(
   const current = story.entities.get(id);
   if (!current || (options.requireScene && current.type !== 'scene')) {
     throw moduleActionInputError(options.requireScene ? 'Scene not found' : `Entity not found: ${id}`);
-  }
-  if (options.requireBaseRevision) {
-    validateModuleActionInput(() => stringValue(input.baseRevision ?? input.base_revision, 'base_revision'));
   }
   assertSourceRevision(input, sourceEntityRevision(current));
   const update = await prepareEntityUpdate({
@@ -1080,13 +1076,13 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       declaredInput({
         id: requiredText.describe('Story entity ID'),
         patch: metadataPatch,
-        base_revision: baseRevision.describe('Required: entity revision returned by story.entities.get'),
+        base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
         operationId,
       }),
-      (input, context) =>
+      // base_revision is the only accepted name here; the camelCase alias must not override it.
+      ({ baseRevision: _alias, ...input }, context) =>
         proposeEntityMetadataUpdate(input, context, {
           idField: 'id',
-          requireBaseRevision: true,
           messagePrefix: 'Update Story entity',
         }),
     ),
