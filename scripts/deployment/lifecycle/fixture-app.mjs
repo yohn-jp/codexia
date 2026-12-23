@@ -340,6 +340,17 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true });
   await ctx.observeRuntime('first-activation', from);
+  if (evidence.transition.kind === 'published-incompatible') {
+    const installed = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
+    await expectDeployFailure(ctx, to, {
+      stage: 'deploy-incompatible-published',
+      message: /API epoch or persistence format changed/u,
+    });
+    await fileMissing(ctx, journalFile(ctx));
+    assert.equal(await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}'), installed);
+    await ctx.setState('published_pair', 'PASS', 'incompatible published baseline refused before any change (R0); not an upgrade proof');
+    return;
+  }
   assert.equal((await artifacts()).length, 0);
   await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
   assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
@@ -444,7 +455,11 @@ export async function runApplicationLifecycle(ctx) {
   assert.equal(await db(ctx, keptDataQuery), keptData, 'The upgrade changed manuscript or owner identity data');
   const proof = evidence.transition.kind === 'published-upgrade' ? 'published upgrade' : 'synthetic image, not an upgrade proof';
   await ctx.setState('compatible_update', 'PASS', `${from} to ${to} (${proof}) kept manuscript and owner identity`);
-  if (ctx.scenario === 'app-baseline') return;
+  if (ctx.scenario === 'app-baseline') {
+    assert.equal(evidence.transition.kind, 'published-upgrade', 'The published baseline is not available for this candidate');
+    await ctx.setState('published_pair', 'PASS', 'published baseline upgraded');
+    return;
+  }
 
   const incompatible = await candidate(ctx, 'incompatible', updateImage, { nextEpoch: true });
   assert.notEqual(incompatible, updateImage);

@@ -120,7 +120,7 @@ export async function runBetterAuthLifecycle(ctx) {
   await install('0600', at('auth-tls.key'), path.join(proxyContext, 'tls.key'));
   // The app scenario initializes the disposable database with the published release it then upgrades from.
   const { transition, candidates } = JSON.parse(await read(evidencePath));
-  const baseRole = scenario !== 'auth' && transition.kind === 'published-upgrade' ? 'prior' : 'head';
+  const baseRole = scenario !== 'auth' && transition.kind !== 'test-only-digest' ? 'prior' : 'head';
   const baseImage = candidates[baseRole].image;
   async function build(key) {
     const tag = `${fixtureImageRepository}:${key}-${sourceSha}`;

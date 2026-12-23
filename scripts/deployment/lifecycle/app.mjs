@@ -409,7 +409,7 @@ async function loadExactSourceFullCandidate() {
     await rm(folder, { recursive: true, force: true });
   }
 }
-export function selectPriorPublication(releases, identity, accepts = () => true) {
+export function selectPriorPublication(releases, identity, accepts = () => true, { incompatible = false } = {}) {
   let prior;
   for (const release of releases) {
     const version = /^backend-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(release?.tag_name ?? '')?.[1];
@@ -422,47 +422,71 @@ export function selectPriorPublication(releases, identity, accepts = () => true)
     } catch (error) {
       throw new Error(`${release.tag_name}: unreadable release metadata`, { cause: error });
     }
+    // Only a release that states its compatibility correctly can be excluded as incompatible.
     check(
-      metadata.version === version && shaPattern.test(metadata.sourceSha || '') && metadata.producer,
+      metadata.version === version &&
+        shaPattern.test(metadata.sourceSha || '') &&
+        shaPattern.test(metadata.producer?.sourceSha || '') &&
+        positive(metadata.providedApiEpoch) &&
+        positive(metadata.persistenceFormat),
       `${release.tag_name}: incomplete release metadata`,
     );
-    if (
-      metadata.sourceSha === identity.sourceSha ||
-      metadata.producer.sourceSha === identity.sourceSha ||
-      metadata.providedApiEpoch !== identity.apiEpoch ||
-      metadata.persistenceFormat !== identity.persistenceFormat
-    )
+    const compatible = metadata.providedApiEpoch === identity.apiEpoch && metadata.persistenceFormat === identity.persistenceFormat;
+    if (metadata.sourceSha === identity.sourceSha || metadata.producer.sourceSha === identity.sourceSha || (!compatible && !incompatible))
       continue;
     if (!prior || compareComponentVersions(metadata.version, prior.metadata.version) > 0) prior = { release, metadata };
   }
   return prior;
 }
 
-export function selectLifecycleTransition(head, prior) {
+export function selectLifecycleTransition(head, prior, { incompatible = false } = {}) {
   if (!prior) return { from: 'head', to: 'app-update', kind: 'test-only-digest' };
   check(
-    prior.profile === 'full' &&
-      compareComponentVersions(prior.version, head.version) < 0 &&
-      prior.apiEpoch === head.apiEpoch &&
-      prior.persistenceFormat === head.persistenceFormat,
-    'The earlier Full image must have compatible API and persistence identities',
+    prior.profile === 'full' && compareComponentVersions(prior.version, head.version) < 0,
+    'The earlier image must be a lower Full release',
   );
-  return { from: 'prior', to: 'head', kind: 'published-upgrade' };
+  const compatible = prior.apiEpoch === head.apiEpoch && prior.persistenceFormat === head.persistenceFormat;
+  check(compatible || incompatible, 'The earlier Full image must have compatible API and persistence identities');
+  // An incompatible published pair proves the refusal, never an upgrade.
+  return { from: 'prior', to: 'head', kind: compatible ? 'published-upgrade' : 'published-incompatible' };
+}
+
+// The baseline scenario is redundant while the newest compatible publication is the baseline itself.
+export function baselineCoveredByApp(releases, identity) {
+  const newest = selectPriorPublication(releases, identity, version => compareComponentVersions(version, migrationBaseline) >= 0);
+  return newest?.metadata.version === migrationBaseline;
 }
 
 // Databases created by an earlier release are reinitialized, never migrated (DATABASE-DETAIL-CONTRACT 版間移行).
 const migrationBaseline = '0.1.3983';
 
+const baselineScenario = () => env.CODEXIA_LIFECYCLE_SCENARIO === 'app-baseline';
+async function publishedReleases() {
+  const { owner, repo } = target();
+  return paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 });
+}
+async function reportBaselineCoverage() {
+  check(shaPattern.test(sourceSha || ''), 'Lifecycle source must be an exact commit');
+  // The head image does not exist yet; every published release is earlier than it.
+  const identity = { sourceSha, version: '999999999.0.0', ...readBackendCompatibility(root) };
+  const covered = baselineCoveredByApp(await publishedReleases(), identity);
+  if (covered) {
+    const report = JSON.parse(await readFile(reportPath, 'utf8'));
+    report.detail = `baseline ${migrationBaseline} is the newest compatible publication; proved by the app scenario`;
+    await writeLifecycleJson(reportPath, report);
+  }
+  console.log(`covered=${covered}`);
+}
+
 async function certifiedCompatibleCandidate(head) {
   const context = target();
   const { owner, repo, repository, repositoryId, ownerId } = context;
   const prior = selectPriorPublication(
-    await paginateGitHubArray(octokit(), octokit().rest.repos.listReleases, { owner, repo }, { maxItems: 1_000_000 }),
+    await publishedReleases(),
     head.identity,
-    // The baseline scenario proves the oldest supported upgrade; the other the newest published one.
-    env.CODEXIA_LIFECYCLE_SCENARIO === 'app-baseline'
-      ? version => version === migrationBaseline
-      : version => compareComponentVersions(version, migrationBaseline) >= 0,
+    // The baseline scenario proves the oldest supported release, upgraded or refused; the other the newest compatible one.
+    baselineScenario() ? version => version === migrationBaseline : version => compareComponentVersions(version, migrationBaseline) >= 0,
+    { incompatible: baselineScenario() },
   );
   if (!prior) return;
   const { release, metadata } = prior;
@@ -529,7 +553,7 @@ async function certifiedCompatibleCandidate(head) {
     );
     check(fullCertificate.image === metadata.images?.full, 'Release metadata Full digest differs from its verified certificate');
     check(fullCertificate.identity.version === metadata.version, 'Full certificate version differs from release metadata');
-    selectLifecycleTransition(head.identity, fullCertificate.identity);
+    selectLifecycleTransition(head.identity, fullCertificate.identity, { incompatible: baselineScenario() });
     const receiptPath = path.join(
       scratch,
       fullCertificate.producer.event === 'pull_request' ? 'codexia-backend-promotion.json' : 'codexia-backend-build.json',
@@ -704,7 +728,7 @@ async function mirrorPreparedImages() {
       conclusion: head.producerConclusion,
     },
     candidates: { head: headRef, ...(publishedRef ? { prior: publishedRef } : {}) },
-    transition: selectLifecycleTransition(headRef.identity, publishedRef?.identity),
+    transition: selectLifecycleTransition(headRef.identity, publishedRef?.identity, { incompatible: baselineScenario() }),
     ...(published && {
       publishedRelease: {
         role: 'prior',
@@ -958,20 +982,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       ? prefetchExactSourceFullCandidate
       : command === 'prepare'
         ? prepareImages
-        : command === 'mirror'
-          ? mirrorPreparedImages
-          : command === 'record-incompatible'
-            ? () => recordIncompatibleCandidate(process.argv[3])
-            : command === 'record-failed'
-              ? () => recordFailedCandidate(process.argv[3])
-              : command === 'record-auth'
-                ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
-                : command === 'record-schema'
-                  ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
-                  : null;
+        : command === 'baseline-covered'
+          ? reportBaselineCoverage
+          : command === 'mirror'
+            ? mirrorPreparedImages
+            : command === 'record-incompatible'
+              ? () => recordIncompatibleCandidate(process.argv[3])
+              : command === 'record-failed'
+                ? () => recordFailedCandidate(process.argv[3])
+                : command === 'record-auth'
+                  ? () => recordAuthCandidate(process.argv[3], process.argv[4], process.argv[5])
+                  : command === 'record-schema'
+                    ? () => recordSchemaCandidate(process.argv[3], process.argv[4], process.argv[5])
+                    : null;
   if (!operation)
     throw new Error(
-      'Usage: app.mjs [prefetch|prepare|mirror|record-failed <immutable-image>|record-incompatible <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
+      'Usage: app.mjs [prefetch|prepare|baseline-covered|mirror|record-failed <immutable-image>|record-incompatible <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
     );
   operation().catch(async error => {
     const bounded = publicError(error);

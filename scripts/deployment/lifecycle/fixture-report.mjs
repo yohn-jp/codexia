@@ -16,8 +16,8 @@ const appStates = [
   'backup_host_lifecycle',
   's3_restore_lifecycle',
 ];
-// The baseline scenario only proves the upgrade from the oldest supported release.
-const baselineStates = ['first_activation', 'same_digest_reapply', 'compatible_update'];
+// The baseline scenario only records what happens to the oldest supported release: upgraded or refused.
+const baselineStates = ['first_activation', 'published_pair'];
 const authStates = ['better_auth_activation', 'better_auth_same_digest', 'better_auth_compatible_update', 'better_auth_rollback'];
 
 function redact(value) {
@@ -78,7 +78,9 @@ export async function createFixtureReport(ctx) {
       runAttempt: Number(attempt),
       scenario,
       status: 'IN_PROGRESS',
-      states: Object.fromEntries([...appStates, ...authStates, 'fixture_cleanup'].map(key => [key, { status: 'NOT_CHECKED' }])),
+      states: Object.fromEntries(
+        [...appStates, ...baselineStates, ...authStates, 'fixture_cleanup'].map(key => [key, { status: 'NOT_CHECKED' }]),
+      ),
       images: [],
       observations: {},
       timings: {},
