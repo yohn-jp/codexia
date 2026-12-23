@@ -6,6 +6,7 @@ import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continu
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
+import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import * as libraryStyle from '../PersistenceLibrary.css';
@@ -205,7 +206,7 @@ export function OutlinePanelSection({
         </p>
       )}
       {!outlineError && documents.length >= 999 && <p>現在の作品構成上限に達しています。文書を追加できません。</p>}
-      <label className={`pg-outline-search ${libraryStyle.searchLabel}`} htmlFor={`${idPrefix}-pg-outline-search`}>
+      <label className={`pg-outline-search ${visuallyHidden}`} htmlFor={`${idPrefix}-pg-outline-search`}>
         構成を検索
       </label>
       <input
@@ -218,7 +219,7 @@ export function OutlinePanelSection({
         onChange={event => outline.view.setQuery(event.target.value)}
         placeholder="文書名を検索"
       />
-      {project !== null && (
+      {project !== null && Boolean(outline.view.zoomRoot) && (
         <nav className={`pg-outline-breadcrumb ${libraryStyle.breadcrumb}`} aria-label="構成の階層">
           <Button
             type="button"
@@ -226,7 +227,6 @@ export function OutlinePanelSection({
             size="control"
             className={libraryStyle.breadcrumbAction}
             onClick={() => outline.view.setZoomRoot(null)}
-            aria-current={outline.view.zoomRoot ? undefined : 'page'}
           >
             全体
           </Button>
