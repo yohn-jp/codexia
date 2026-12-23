@@ -53,6 +53,24 @@ BEGIN
     RAISE EXCEPTION 'codexia_owner must own the codexia database, never the application login';
   END IF;
 
+  -- Effective privileges: a NULL datacl still carries the built-in defaults.
+  IF EXISTS (
+    SELECT FROM pg_database d, aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) acl
+    WHERE d.datname = 'codexia' AND acl.grantee <> d.datdba
+      AND (acl.is_grantable OR acl.privilege_type = 'CREATE' OR (
+        acl.grantee <> 0 AND pg_get_userbyid(acl.grantee) NOT IN
+          ('codexia', 'codexia_auth_runtime', 'codexia_backup_api', 'codexia_backup_executor')))
+  ) THEN
+    RAISE EXCEPTION 'codexia database must grant no CREATE, grant option or unapproved role';
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM pg_namespace
+    WHERE nspname = 'public' AND pg_get_userbyid(nspowner) <> 'pg_database_owner'
+  ) THEN
+    RAISE EXCEPTION 'public schema must remain owned by pg_database_owner';
+  END IF;
+
   IF administrator.oid IN (application.oid, database_owner.oid) OR application.oid = database_owner.oid THEN
     RAISE EXCEPTION 'database administrator, owner and application roles must remain distinct';
   END IF;

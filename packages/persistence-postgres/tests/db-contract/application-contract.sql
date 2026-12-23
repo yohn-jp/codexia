@@ -226,6 +226,14 @@ SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
   'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
+-- Mirrors privileges/application-privileges.sql over every managed table; Revisions and edit receipts stay append-only.
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS privilege(p)
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p', 'v', 'm')
+    AND has_table_privilege('codexia', c.oid, privilege.p) <> (privilege.p IN ('SELECT', 'INSERT')
+      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass))$$,
+  'DBV-006 the application login holds exactly its DML on every managed table');
 SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$',
   'DBV-006 the schema has a certified release binding');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
@@ -275,12 +283,6 @@ SELECT is_empty($$SELECT n.nspname || ':' || acl.grantee || ':' || acl.privilege
   'DBV-006 schemas grant only application USAGE beyond their owner');
 SELECT is((SELECT pg_catalog.pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace WHERE nspname = 'codexia_auth'),
   'codexia_auth_runtime', 'DBV-006 the authentication runtime owns only its isolated schema');
-SELECT is_empty($$SELECT acl.grantee || ':' || acl.privilege_type FROM pg_catalog.pg_database d
-  CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) acl
-  WHERE d.datname = current_database() AND acl.grantee <> d.datdba
-    AND (acl.is_grantable OR acl.privilege_type = 'CREATE'
-      OR acl.grantee NOT IN (0, 'codexia'::regrole, 'codexia_auth_runtime'::regrole))$$,
-  'DBV-006 only the owner may create in the database and no other role is admitted');
 SELECT is_empty($$SELECT p.oid::regprocedure::text FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
     AND (pg_catalog.pg_get_userbyid(p.proowner) <> 'codexia_owner'
