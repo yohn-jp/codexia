@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { ActionResult, ModuleAction, ModuleActionContext, ValueSchema } from '@codexia/contracts';
 import { PUBLISHING_EPISODES_KEY, PUBLISHING_SHARE_GRANTS_KEY } from '@codexia/contracts';
+import { declaredInput } from '@codexia/module-runtime/module-actions';
+import { z } from 'zod/v4';
 import { readEpubBibleEntries } from './bible.js';
 import { mergeEpisodeMap, readEpisodeMap } from './episodes.js';
-import { buildEpubExport, type EpubExportOptions } from './epub.js';
+import { buildEpubExport } from './epub.js';
 import { createShareGrant, readShareGrants, type ShareGrant, safeShareGrant } from './grants.js';
-import { buildPlaintextExport, type PlaintextOptions } from './plaintext.js';
+import { buildPlaintextExport } from './plaintext.js';
 import { readPublishingProjectFromCore, resolveShareScope, type ShareScope } from './project.js';
 import { collectScenesForVerticalPrint, composeVerticalPrintText } from './verticalPrint.js';
 
 type RecordValue = Record<string, unknown>;
-type Parser<T> = (value: unknown) => T;
 type Runner<I, O> = (input: I, context: ModuleActionContext) => Promise<O> | O;
 
 function object(value: unknown, label = 'input'): RecordValue {
@@ -18,25 +19,11 @@ function object(value: unknown, label = 'input'): RecordValue {
   return value as RecordValue;
 }
 
-function string(value: unknown, label: string): string;
-function string(value: unknown, label: string, optional: boolean): string | undefined;
-function string(value: unknown, label: string, optional = false): string | undefined {
-  if (optional && value === undefined) return undefined;
-  if (typeof value !== 'string') throw new Error(`${label} must be a string`);
-  return value;
-}
-
-function boolean(value: unknown, label: string, fallback = false): boolean {
-  if (value === undefined) return fallback;
-  if (typeof value !== 'boolean') throw new Error(`${label} must be a boolean`);
-  return value;
-}
-
 function outputObject(value: unknown): RecordValue {
   return object(value, 'Action output');
 }
 
-function valueSchema<T>(parse: Parser<T>): ValueSchema<T> {
+function valueSchema<T>(parse: (value: unknown) => T): ValueSchema<T> {
   return { parse };
 }
 
@@ -53,75 +40,66 @@ function defineAction<I, O>(inputSchema: ValueSchema<I>, id: string, effect: Mod
   };
 }
 
-function parseScopeExport(value: unknown): PlaintextOptions['scope'] {
-  if (value === 'all' || value === 'volume' || value === 'chapter') return value;
-  throw new Error('scope must be all, volume, or chapter');
-}
+const optionalString = (label: string) => z.string({ error: `${label} must be a string` }).optional();
+const optionalFlag = (label: string) =>
+  z
+    .boolean({ error: `${label} must be a boolean` })
+    .optional()
+    .transform(value => value ?? false);
+const emptyInput = declaredInput(z.looseObject({}));
 
-function parseExportInput(value: unknown): PlaintextOptions {
-  const data = object(value);
-  const scope = parseScopeExport(data.scope);
-  const id = string(data.id, 'id', true);
-  if (scope !== 'all' && !id?.trim()) throw new Error('A volume or chapter ID is required');
-  return { scope, ...(id === undefined ? {} : { id }) };
-}
+const exportShape = {
+  scope: z.enum(['all', 'volume', 'chapter'], { error: 'scope must be all, volume, or chapter' }),
+  id: optionalString('id').describe('Volume or chapter ID; required unless scope is all'),
+};
+const hasScopeId = (input: { scope: string; id?: string | undefined }) => input.scope === 'all' || Boolean(input.id?.trim());
+const scopeIdRequired = 'A volume or chapter ID is required';
 
-function parsePlaintextInput(value: unknown): PlaintextOptions {
-  const data = object(value);
-  const base = parseExportInput(data);
-  const stripMarkup = boolean(data.stripMarkup, 'stripMarkup');
-  const dialect = data.dialect;
-  if (dialect !== undefined && dialect !== 'kakuyomu' && dialect !== 'narou') throw new Error('dialect must be kakuyomu or narou');
-  if (stripMarkup && dialect) throw new Error('stripMarkup and dialect are mutually exclusive');
-  return { ...base, stripMarkup, ...(dialect ? { dialect } : {}) };
-}
-
-function parseEpubInput(value: unknown): EpubExportOptions {
-  const data = object(value);
-  const base = parseExportInput(data);
-  const coverPath = string(data.coverPath, 'coverPath', true);
-  const title = string(data.title, 'title', true);
-  const subtitle = string(data.subtitle, 'subtitle', true);
-  return {
-    ...base,
-    ...(coverPath === undefined ? {} : { coverPath }),
-    ...(title === undefined ? {} : { title }),
-    ...(subtitle === undefined ? {} : { subtitle }),
-    includeBibleAppendix: boolean(data.includeBibleAppendix, 'includeBibleAppendix'),
-  };
-}
-
-function parseVerticalInput(value: unknown): { scope: PlaintextOptions['scope']; id?: string } {
-  return parseExportInput(value);
-}
-
-function parseEpisodeInput(value: unknown): { episodes: unknown[] } {
-  const data = object(value);
-  if (!Array.isArray(data.episodes)) throw new Error('episodes must be an array');
-  return { episodes: data.episodes };
-}
-
-function parseShareCreateInput(value: unknown): { scope: ShareScope; label?: string; expiresInHours?: number } {
-  const data = object(value);
-  if (data.kind !== 'volume' && data.kind !== 'chapter' && data.kind !== 'scene') throw new Error('kind must be volume, chapter, or scene');
-  const id = string(data.id, 'id');
-  if (!id.trim()) throw new Error('A share scope ID is required');
-  const label = string(data.label, 'label', true);
-  const expiresInHours = data.expiresInHours === undefined ? undefined : Number(data.expiresInHours);
-  if (expiresInHours !== undefined && !Number.isFinite(expiresInHours)) throw new Error('expiresInHours must be a number');
-  return {
-    scope: { kind: data.kind, id },
-    ...(label === undefined ? {} : { label }),
-    ...(expiresInHours === undefined ? {} : { expiresInHours }),
-  };
-}
-
-function parseShareRevokeInput(value: unknown): { id: string } {
-  const data = object(value);
-  const id = string(data.id, 'id');
-  if (!id.trim()) throw new Error('A share grant ID is required');
-  return { id };
-}
+const verticalInput = declaredInput(z.object(exportShape).refine(hasScopeId, scopeIdRequired));
+const plaintextInput = declaredInput(
+  z
+    .object({
+      ...exportShape,
+      stripMarkup: optionalFlag('stripMarkup'),
+      dialect: z.enum(['kakuyomu', 'narou'], { error: 'dialect must be kakuyomu or narou' }).optional(),
+    })
+    .refine(hasScopeId, scopeIdRequired)
+    .refine(input => !(input.stripMarkup && input.dialect), 'stripMarkup and dialect are mutually exclusive'),
+);
+const epubInput = declaredInput(
+  z
+    .object({
+      ...exportShape,
+      coverPath: optionalString('coverPath'),
+      title: optionalString('title'),
+      subtitle: optionalString('subtitle'),
+      includeBibleAppendix: optionalFlag('includeBibleAppendix'),
+    })
+    .refine(hasScopeId, scopeIdRequired),
+);
+const episodesInput = declaredInput(
+  z.object({
+    episodes: z
+      .array(z.unknown(), { error: 'episodes must be an array' })
+      .describe('Each: {id, number, title, scope: volume|chapter, scopeId, publishedAt?, sceneIds?}; null clears the last two'),
+  }),
+);
+const requiredId = (message: string) => z.string({ error: 'id must be a string' }).refine(id => id.trim() !== '', message);
+const shareCreateInput = declaredInput(
+  z
+    .object({
+      kind: z.enum(['volume', 'chapter', 'scene'], { error: 'kind must be volume, chapter, or scene' }),
+      id: requiredId('A share scope ID is required'),
+      label: optionalString('label'),
+      expiresInHours: z.coerce.number({ error: 'expiresInHours must be a number' }).optional(),
+    })
+    .transform(({ kind, id, label, expiresInHours }) => ({
+      scope: { kind, id } satisfies ShareScope,
+      ...(label === undefined ? {} : { label }),
+      ...(expiresInHours === undefined ? {} : { expiresInHours }),
+    })),
+);
+const shareRevokeInput = declaredInput(z.object({ id: requiredId('A share grant ID is required') }));
 
 async function proposeShareGrants(context: ModuleActionContext, grants: ShareGrant[], expectedVersion: number | null) {
   if (!context.proposeOwnModuleRecord) throw new Error('Publishing share proposals are unavailable');
@@ -137,7 +115,7 @@ export function createPublishingActions(): ModuleAction[] {
   const actions: ModuleAction[] = [];
 
   actions.push(
-    defineAction(valueSchema(parsePlaintextInput), 'publishing.export.plaintext', 'compute', async (input, context) => {
+    defineAction(plaintextInput, 'publishing.export.plaintext', 'compute', async (input, context) => {
       const project = await readPublishingProjectFromCore(context, input);
       const exported = buildPlaintextExport(project, input);
       return {
@@ -149,7 +127,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(valueSchema(parseEpubInput), 'publishing.export.epub', 'compute', async (input, context) => {
+    defineAction(epubInput, 'publishing.export.epub', 'compute', async (input, context) => {
       const project = await readPublishingProjectFromCore(context, input);
       const bibleEntries = input.includeBibleAppendix ? await readEpubBibleEntries(context.reader) : [];
       const exported = await buildEpubExport(project, input, context.reader, bibleEntries);
@@ -158,7 +136,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(valueSchema(parseVerticalInput), 'publishing.export.vertical-print', 'compute', async (input, context) => {
+    defineAction(verticalInput, 'publishing.export.vertical-print', 'compute', async (input, context) => {
       const project = await readPublishingProjectFromCore(context, input);
       const scenes = collectScenesForVerticalPrint(project, input.scope, input.id);
       const text = composeVerticalPrintText(scenes.map(scene => ({ id: scene.id, title: scene.title, body: scene.body })));
@@ -167,44 +145,34 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(
-      valueSchema(value => object(value)),
-      'publishing.project.tree',
-      'read',
-      async (_input, context) => {
-        const project = await readPublishingProjectFromCore(context, { includeManuscripts: false });
-        return {
-          title: project.title,
-          rootSceneCount: project.rootScenes?.length ?? 0,
-          rootScenes: (project.rootScenes ?? []).map(scene => ({ id: scene.id, title: scene.title })),
-          volumes: project.volumes.map(volume => ({
-            id: volume.id,
-            title: volume.title,
-            chapters: volume.chapters.map(chapter => ({
-              id: chapter.id,
-              title: chapter.title,
-              scenes: chapter.scenes.map(scene => ({ id: scene.id, title: scene.title })),
-            })),
+    defineAction(emptyInput, 'publishing.project.tree', 'read', async (_input, context) => {
+      const project = await readPublishingProjectFromCore(context, { includeManuscripts: false });
+      return {
+        title: project.title,
+        rootSceneCount: project.rootScenes?.length ?? 0,
+        rootScenes: (project.rootScenes ?? []).map(scene => ({ id: scene.id, title: scene.title })),
+        volumes: project.volumes.map(volume => ({
+          id: volume.id,
+          title: volume.title,
+          chapters: volume.chapters.map(chapter => ({
+            id: chapter.id,
+            title: chapter.title,
+            scenes: chapter.scenes.map(scene => ({ id: scene.id, title: scene.title })),
           })),
-        };
-      },
-    ),
+        })),
+      };
+    }),
   );
 
   actions.push(
-    defineAction(
-      valueSchema(value => object(value)),
-      'publishing.episodes.read',
-      'read',
-      async (_input, context) => {
-        const { document } = await readEpisodeMap(context);
-        return { episodes: document.episodes };
-      },
-    ),
+    defineAction(emptyInput, 'publishing.episodes.read', 'read', async (_input, context) => {
+      const { document } = await readEpisodeMap(context);
+      return { episodes: document.episodes };
+    }),
   );
 
   actions.push(
-    defineAction(valueSchema(parseEpisodeInput), 'publishing.episodes.propose', 'propose', async (input, context) => {
+    defineAction(episodesInput, 'publishing.episodes.propose', 'propose', async (input, context) => {
       if (!context.proposeOwnModuleRecord) throw new Error('Publishing episode proposals are unavailable');
       const existing = await readEpisodeMap(context);
       const document = mergeEpisodeMap(existing.document, input.episodes);
@@ -224,22 +192,17 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(
-      valueSchema(value => object(value)),
-      'publishing.shares.list',
-      'read',
-      async (_input, context) => {
-        const { grants } = await readShareGrants(context);
-        const now = Date.now();
-        return {
-          shares: grants.map(grant => ({ ...safeShareGrant(grant), active: !grant.revokedAt && Date.parse(grant.expiresAt) > now })),
-        };
-      },
-    ),
+    defineAction(emptyInput, 'publishing.shares.list', 'read', async (_input, context) => {
+      const { grants } = await readShareGrants(context);
+      const now = Date.now();
+      return {
+        shares: grants.map(grant => ({ ...safeShareGrant(grant), active: !grant.revokedAt && Date.parse(grant.expiresAt) > now })),
+      };
+    }),
   );
 
   actions.push(
-    defineAction(valueSchema(parseShareCreateInput), 'publishing.shares.create', 'propose', async (input, context) => {
+    defineAction(shareCreateInput, 'publishing.shares.create', 'propose', async (input, context) => {
       const project = await readPublishingProjectFromCore(context, { includeManuscripts: false });
       resolveShareScope(project, input.scope);
       const { grants, version } = await readShareGrants(context);
@@ -256,7 +219,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(valueSchema(parseShareRevokeInput), 'publishing.shares.revoke', 'propose', async (input, context) => {
+    defineAction(shareRevokeInput, 'publishing.shares.revoke', 'propose', async (input, context) => {
       const existing = await readShareGrants(context);
       const index = existing.grants.findIndex(grant => grant.id === input.id);
       const prior = existing.grants[index];

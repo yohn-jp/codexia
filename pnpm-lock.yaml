@@ -464,6 +464,9 @@ importers:
       '@codexia/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@codexia/module-runtime':
+        specifier: workspace:*
+        version: link:../../packages/module-runtime
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
@@ -476,6 +479,9 @@ importers:
       yaml:
         specifier: catalog:production
         version: 2.9.1
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/search:
     dependencies:
