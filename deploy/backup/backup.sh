@@ -138,11 +138,12 @@ case "$operation" in
   *) die 'Unsupported backup operation';;
 esac
 
-# Canonical v3 fingerprint: PostgreSQL is the sole authority, so every application schema is covered.
+# Canonical v3 fingerprint: PostgreSQL is the sole authority, so every application schema and the backup journal are
+# covered. The executor heartbeat time is left out because it keeps changing while the service runs.
 # With retained_only=1 the rows a restore revokes are left out; every other row stays covered.
 db_fingerprint(){
   local row_filter="''"
-  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state')" password
+  local schema_filter="n.nspname IN ('public','codexia_auth','codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')" password
   local -a query
   if (( $# == 0 )); then
     password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
@@ -166,11 +167,14 @@ db_fingerprint(){
       WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'\$f\$
       ELSE '' END"
   fi
+  local row_json="CASE WHEN (n.nspname, c.relname) = ('codexia_backup', 'state')
+    THEN '(to_jsonb(t) - ''executor_seen_at'')' ELSE 'to_jsonb(t)' END"
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
 SELECT obj_description('public'::regnamespace, 'pg_namespace');
-SELECT format('SELECT %L; SELECT to_jsonb(t)::text FROM %I.%I t %s ORDER BY to_jsonb(t)::text COLLATE "C";', n.nspname || '.' || c.relname, n.nspname, c.relname, $row_filter)
+SELECT format('SELECT %1\$L; SELECT %5\$s::text FROM %2\$I.%3\$I t %4\$s ORDER BY %5\$s::text COLLATE "C";',
+  n.nspname || '.' || c.relname, n.nspname, c.relname, $row_filter, $row_json)
 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE $schema_filter AND c.relkind IN ('r','p')
 ORDER BY n.nspname, c.relname

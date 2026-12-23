@@ -321,6 +321,16 @@ STATEMENT: >>>
 3. 論理fingerprintがartifactの`manifest`と一致することを確認する。一致しない場合は停止し、復元したDBを公開しない。
 4. 復元操作ID、backup ID、artifactと受領記録のdigest、対象のcluster IDとDB OID、fingerprintを非秘密の証拠として記録する。
 
+**照合の保証範囲。** 論理fingerprintは、隔離ドリルと本番復元で同じ範囲の行を照合する。application schemaに加えて、バックアップの運用schema `codexia_backup` を対象とする。
+
+| 区分 | 対象 | 照合 |
+| --- | --- | --- |
+| 設定リビジョン | `revisions`、`credentials`、`state` の下書き・適用中revisionと適用時刻 | 保証する |
+| 実行記録 | `runs`、`operations`、`restore_drills` | 保証する |
+| 稼働時刻 | `state.executor_seen_at` | 保証しない。executorが稼働中に周期的に更新するため、内容の欠落と区別できない |
+
+`state` のそのほかの列は保証する。
+
 公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3の承認後に既存の配備経路で起動する。復元点より新しい版へ更新する場合は、公開後の通常更新で移行ステップを適用する。
 <<<
 
