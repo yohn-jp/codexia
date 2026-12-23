@@ -17,10 +17,6 @@ import {
   ToolFailure,
 } from './shared.js';
 
-/** Caps of core.proposals.list and core.changesets.list, which have no paging of their own. */
-const CORE_PROPOSAL_LIMIT = 1000;
-const KNOWLEDGE_CHANGE_SET_LIMIT = 100;
-
 function coreProposalIdForChangeSet(sourceId: string): string {
   if (/^[A-Za-z0-9_-]{1,128}$/u.test(sourceId)) return sourceId;
   return `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
@@ -364,33 +360,39 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'list_change_sets',
     {
-      description: `List proposals awaiting or past author review: entity and scene proposals, NarrativeChangeSets and Knowledge ChangeSets. Covers at most ${CORE_PROPOSAL_LIMIT} non-Knowledge proposals and the newest ${KNOWLEDGE_CHANGE_SET_LIMIT} Knowledge ChangeSets; get_change_set reads any other by ID`,
+      description:
+        'List every proposal awaiting or past author review: entity and scene proposals, NarrativeChangeSets, then Knowledge ChangeSets',
       inputSchema: z.strictObject({
         offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
         limit: z.number().int().min(1).max(100).default(50).describe('Maximum proposals in this page'),
       }),
     },
     guarded(async ({ offset, limit }) => {
-      const result = await baseClient.invoke('core.proposals.list', {});
+      // One offset runs over both sources: the other proposals first, then the Knowledge ChangeSets.
+      const result = await baseClient.invoke('core.proposals.list', { offset, limit });
       if (!result.ok) return actionResult(result);
       const data = isRecord(result.data) ? result.data : {};
-      if (!Array.isArray(data.proposals)) return errorResult('INVALID_RESPONSE', 'Core proposal list is invalid');
-      const native = await baseClient.invoke('core.changesets.list', { limit: KNOWLEDGE_CHANGE_SET_LIMIT });
+      if (!Array.isArray(data.proposals) || typeof data.total !== 'number')
+        return errorResult('INVALID_RESPONSE', 'Core proposal list is invalid');
+      const room = limit - data.proposals.length;
+      // A full page of other proposals still asks for one row, to learn whether any Knowledge ChangeSet follows.
+      const native = await baseClient.invoke('core.changesets.list', {
+        limit: Math.max(1, room),
+        offset: Math.max(0, offset - data.total),
+      });
       if (!native.ok) return actionResult(native);
       const nativeData = isRecord(native.data) ? native.data : {};
       if (!Array.isArray(nativeData.changeSets)) return errorResult('INVALID_RESPONSE', 'Knowledge ChangeSet list is invalid');
-      const all = [...data.proposals.map(proposalSummary), ...nativeData.changeSets.map(knowledgeSummary)].filter(
+      const knowledge = nativeData.changeSets.slice(0, room);
+      const changeSets = [...data.proposals.map(proposalSummary), ...knowledge.map(knowledgeSummary)].filter(
         summary => summary !== undefined,
       );
       const incomplete = data.proposals.flatMap(status => unavailableChangeSetPayload(status) ?? []);
-      const page = all.slice(offset, offset + limit);
-      const next = offset + page.length;
-      // A source that returned its cap may hold more, so the pages below must not read as complete.
-      const truncated = data.proposals.length >= CORE_PROPOSAL_LIMIT || nativeData.changeSets.length >= KNOWLEDGE_CHANGE_SET_LIMIT;
+      const next = offset + data.proposals.length + knowledge.length;
+      const more = next < data.total || nativeData.hasMore === true || nativeData.changeSets.length > knowledge.length;
       return structuredRecord({
-        change_sets: page,
-        ...(truncated ? { truncated } : {}),
-        ...(next < all.length ? { next_offset: next } : {}),
+        change_sets: changeSets,
+        ...(more ? { next_offset: next } : {}),
         ...(incomplete.length ? { incomplete_payloads: incomplete } : {}),
       });
     }),

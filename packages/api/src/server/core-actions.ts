@@ -29,6 +29,8 @@ const manuscriptSnapshotInput = declaredInput(
 );
 const queryMessage = 'query must contain 1 to 512 characters';
 const limitMessage = 'limit must be an integer from 1 to 100';
+const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
+const proposalPageInput: ValueSchema = { parse: value => proposalPage.parse(value ?? {}), toJSONSchema: proposalPage.toJSONSchema };
 const searchInput = declaredInput(
   z.object({
     query: z
@@ -178,18 +180,20 @@ const restoreInput = declaredInput(
 );
 
 const documentMessage = 'Either a document path or a document identifier is required';
+// A union, so the published schema states that exactly one of the two identifiers is accepted.
 const documentResolveInput = declaredInput(
-  z
-    .object({
-      path: z.string({ error: documentMessage }).optional(),
-      documentId: revisionId('A canonical document identifier is required').optional(),
-    })
-    .refine(input => (input.path === undefined) !== (input.documentId === undefined), documentMessage)
-    .transform(({ path, documentId }) => {
-      if (path === undefined) return { documentId: documentId as string };
-      assertProjectPath(path);
-      return { path: path as string };
-    }),
+  z.union(
+    [
+      z.object({ path: z.string({ error: documentMessage }), documentId: z.never().optional() }).transform(({ path }) => {
+        assertProjectPath(path);
+        return { path: path as string };
+      }),
+      z
+        .object({ documentId: revisionId('A canonical document identifier is required'), path: z.never().optional() })
+        .transform(({ documentId }) => ({ documentId })),
+    ],
+    { error: documentMessage },
+  ),
 );
 
 export type CoreActionBuilder = (
@@ -421,11 +425,12 @@ export function createCoreActionBuilder(deps: {
       },
       {
         module: 'core',
-        action: make('core.proposals.list', emptyInput, async () => {
+        action: make('core.proposals.list', proposalPageInput, async (_context, input) => {
           if (!store.listProposals)
             throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
-          const proposals = await store.listProposals(projectId);
-          return { proposals: proposals.filter(status => isVisibleProposal(status, canReviewPrivateChangeSets)).slice(0, 1000) };
+          const { offset, limit } = input as { offset: number; limit: number };
+          const visible = (await store.listProposals(projectId)).filter(status => isVisibleProposal(status, canReviewPrivateChangeSets));
+          return { proposals: visible.slice(offset, offset + limit), total: visible.length };
         }),
       },
       {

@@ -1418,7 +1418,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       declaredInput(
         z.looseObject({
           id: z.string().describe('Saved scenario ID'),
-          alternativeIndex: z.unknown().describe('0 or 1'),
+          alternativeIndex: z
+            .literal([0, 1], { error: 'alternativeIndex must be 0 or 1' })
+            .describe('Which of the two saved alternatives to adopt'),
           sourceFingerprint: z.string().describe('Returned by story.scenario.compare'),
           ...retryFields,
         }),

@@ -65,7 +65,7 @@ const documentEvidenceInput = fields({
 });
 const assertionGetInput = fields({ assertionId: uuid('assertionId'), projectVersion, evidenceLimit: limit });
 const assertionListInput = fields({ assertionId: uuid('assertionId'), projectVersion, limit });
-const changeSetsListInput = fields({ limit });
+const changeSetsListInput = fields({ limit, offset: z.int().min(0).optional() });
 const changeSetGetInput = fields({ changeSetId: uuid('changeSetId') });
 const knowledgeProposeInput = fields({
   projectVersion: observedVersion,
@@ -185,10 +185,13 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
     read('core.evidence.assertion.list', assertionListInput, (v, c) =>
       listNativeEvidenceForAssertion(persistence, projectId, v.assertionId as AssertionId, version(v, c), count(v.limit, 500)),
     ),
-    read('core.changesets.list', changeSetsListInput, async v => ({
-      current: true,
-      changeSets: await listNativeChangeSets(persistence, projectId, Math.min(100, count(v.limit, 50)), canReviewPrivateChangeSets),
-    })),
+    read('core.changesets.list', changeSetsListInput, async v => {
+      const limit = Math.min(100, count(v.limit, 50));
+      const offset = count(v.offset, 0);
+      // One extra row tells the caller whether another page exists.
+      const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset);
+      return { current: true, changeSets: rows.slice(0, limit), hasMore: rows.length > limit };
+    }),
     read('core.changeset.get', changeSetGetInput, async v => {
       const result = await getNativeChangeSet(persistence, projectId, v.changeSetId as ChangeSetId, canReviewPrivateChangeSets);
       return result ? { current: true, ...result } : undefined;

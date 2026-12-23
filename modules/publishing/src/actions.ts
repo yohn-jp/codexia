@@ -48,34 +48,39 @@ const optionalFlag = (label: string) =>
     .transform(value => value ?? false);
 const emptyInput = declaredInput(z.looseObject({}));
 
-const exportShape = {
-  scope: z.enum(['all', 'volume', 'chapter'], { error: 'scope must be all, volume, or chapter' }),
-  id: optionalString('id').describe('Volume or chapter ID; required unless scope is all'),
-};
-const hasScopeId = (input: { scope: string; id?: string | undefined }) => input.scope === 'all' || Boolean(input.id?.trim());
 const scopeIdRequired = 'A volume or chapter ID is required';
+const scopeError = { error: 'scope must be all, volume, or chapter' };
+const scopeId = 'Volume or chapter ID; required unless scope is all';
+// Unions rather than refinements, so the published schema states the same conditions that validation enforces.
+const exportScope = <T extends z.ZodRawShape>(extra: T) =>
+  z.discriminatedUnion(
+    'scope',
+    [
+      z.object({ ...extra, scope: z.literal('all', scopeError), id: optionalString('id').describe(scopeId) }),
+      z.object({
+        ...extra,
+        scope: z.enum(['volume', 'chapter'], scopeError),
+        id: z.string({ error: scopeIdRequired }).regex(/\S/u, scopeIdRequired).describe(scopeId),
+      }),
+    ],
+    scopeError,
+  );
 
-const verticalInput = declaredInput(z.object(exportShape).refine(hasScopeId, scopeIdRequired));
-const plaintextInput = declaredInput(
-  z
-    .object({
-      ...exportShape,
-      stripMarkup: optionalFlag('stripMarkup'),
-      dialect: z.enum(['kakuyomu', 'narou'], { error: 'dialect must be kakuyomu or narou' }).optional(),
-    })
-    .refine(hasScopeId, scopeIdRequired)
-    .refine(input => !(input.stripMarkup && input.dialect), 'stripMarkup and dialect are mutually exclusive'),
-);
+const dialect = z.enum(['kakuyomu', 'narou'], { error: 'dialect must be kakuyomu or narou' }).optional();
+/** Either markup is left in place, or no platform dialect is requested. */
+const markupChoice = z.union([z.object({ stripMarkup: z.literal(false).optional() }), z.object({ dialect: z.never().optional() })], {
+  error: 'stripMarkup and dialect are mutually exclusive',
+});
+
+const verticalInput = declaredInput(exportScope({}));
+const plaintextInput = declaredInput(z.intersection(exportScope({ stripMarkup: optionalFlag('stripMarkup'), dialect }), markupChoice));
 const epubInput = declaredInput(
-  z
-    .object({
-      ...exportShape,
-      coverPath: optionalString('coverPath'),
-      title: optionalString('title'),
-      subtitle: optionalString('subtitle'),
-      includeBibleAppendix: optionalFlag('includeBibleAppendix'),
-    })
-    .refine(hasScopeId, scopeIdRequired),
+  exportScope({
+    coverPath: optionalString('coverPath'),
+    title: optionalString('title'),
+    subtitle: optionalString('subtitle'),
+    includeBibleAppendix: optionalFlag('includeBibleAppendix'),
+  }),
 );
 const episodesInput = declaredInput(
   z.object({

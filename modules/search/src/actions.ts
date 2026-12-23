@@ -83,7 +83,15 @@ function isProjectPath(value: string): boolean {
 }
 
 const textMessage = `text must be at most ${MAX_VISIBLE_TEXT} UTF-16 code units`;
-const resolveInput = declaredInput(z.object({ text: z.string({ error: textMessage }).max(MAX_VISIBLE_TEXT, textMessage) }));
+const resolveInput = declaredInput(
+  z.object({
+    text: z
+      .string({ error: textMessage })
+      .max(MAX_VISIBLE_TEXT, textMessage)
+      // JSON Schema maxLength counts code points, so the enforced unit has to be stated in words.
+      .describe(`At most ${MAX_VISIBLE_TEXT} UTF-16 code units; a character outside the BMP counts as two`),
+  }),
+);
 const emptyInput = declaredInput(z.looseObject({}));
 
 const termId = z.string({ error: 'id is invalid' }).regex(/^[A-Za-z0-9_-]{1,96}$/u, 'id is invalid');

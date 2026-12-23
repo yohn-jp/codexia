@@ -22,6 +22,8 @@ import { startPublicHostForwarder } from '../helpers/public-host-forwarder.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const moduleRequire = createRequire(resolve(root, 'modules/mcp/package.json'));
 const { Client, StreamableHTTPClientTransport } = await import(moduleRequire.resolve('@modelcontextprotocol/client'));
+const apiRequire = createRequire(resolve(root, 'packages/api/package.json'));
+const { default: Ajv2020 } = await import(apiRequire.resolve('ajv/dist/2020.js'));
 
 const NATIVE_TOOL_NAMES = [
   'list_knowledge_nodes',
@@ -37,7 +39,7 @@ const NATIVE_TOOL_NAMES = [
   'preview_knowledge_merge',
   'propose_knowledge_merge',
 ];
-const READY_MODULES = (process.env.CODEXIA_MCP_ACCEPTANCE_MODULES ?? 'story,nlp,diagnostics,semantic,speaker,publishing,mcp')
+const READY_MODULES = (process.env.CODEXIA_MCP_ACCEPTANCE_MODULES ?? 'story,search,nlp,diagnostics,semantic,speaker,publishing,mcp')
   .split(',')
   .map(id => id.trim())
   .filter(Boolean);
@@ -727,6 +729,41 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     'discover_actions for one action',
   );
   assert.deepEqual(described.data.input_schema.required, ['id', 'patch', 'base_revision']);
+
+  // Every public action publishes a derivable schema, except the change set whose own named tool describes it.
+  const catalog = success(await http.client.callTool({ name: 'discover_actions', arguments: {} }), 'action catalog');
+  const schemas = new Map();
+  for (const actionId of Object.values(catalog.data).flat()) {
+    const detail = success(
+      await http.client.callTool({ name: 'discover_actions', arguments: { action_id: actionId } }),
+      `discover_actions for ${actionId}`,
+    );
+    schemas.set(actionId, detail.data.input_schema);
+  }
+  assert.deepEqual(
+    [...schemas].filter(([, schema]) => !schema).map(([actionId]) => actionId),
+    ['story.changes.propose'],
+  );
+  // The published schema must reject what validation rejects for conditional and exclusive fields.
+  const ajv = new Ajv2020({ strict: false });
+  for (const [actionId, accepted, rejected] of [
+    ['core.document.resolve', [{ path: 'a.md' }], [{}, { path: 'a.md', documentId: hierarchy.sceneId }]],
+    [
+      'publishing.export.plaintext',
+      [{ scope: 'all' }, { scope: 'volume', id: 'v', stripMarkup: true }],
+      [{ scope: 'volume' }, { scope: 'all', stripMarkup: true, dialect: 'narou' }],
+    ],
+    [
+      'story.scenario.adopt',
+      [{ id: 's', alternativeIndex: 1, sourceFingerprint: 'f' }],
+      [{ id: 's', alternativeIndex: 2, sourceFingerprint: 'f' }],
+    ],
+  ]) {
+    if (!schemas.has(actionId)) continue; // A reduced module set does not list this action.
+    const validate = ajv.compile(schemas.get(actionId));
+    for (const input of accepted) assert.equal(validate(input), true, `${actionId} ${JSON.stringify(input)}`);
+    for (const input of rejected) assert.equal(validate(input), false, `${actionId} ${JSON.stringify(input)}`);
+  }
 
   // A scene proposal needs no separately fetched revision and stays reachable through the unified review tools.
   const scene = success(
