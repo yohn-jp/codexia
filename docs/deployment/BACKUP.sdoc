@@ -28,7 +28,7 @@ STATEMENT: >>>
 
 復旧ホストでは、承認済みの保護された運用者手順と、独立して提供されたrecipient/recovery identityを使う。外部バックアップ暗号化の秘密鍵を持つ人だけがrestore drillを実行できる。本番復旧鍵、バックアップ資格情報、復旧資材はGitHub Actionsに渡さない。
 
-配備前バックアップは、アプリケーションDBの更新前復旧点となる。PostgreSQL roleとPodman secretは別途復旧する。現在のpush配備入場検査はmigration fingerprint、API epoch、永続化形式の変更を拒否する。これらの変更には、独立した審査と承認、変更前の暗号化バックアップ、migration検証、試験済みの復元手順を備えた別操作が必要となる。
+配備前バックアップは、アプリケーションDBの更新前復旧点となる。PostgreSQL roleとPodman secretは別途復旧する。schema fingerprintの変更は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epochと永続化形式の変更は通常更新で拒否し、独立した審査と承認を備えた別操作を必要とする。
 <<<
 
 [[SECTION]]

@@ -87,7 +87,7 @@ TITLE: V-DB-01 — 純粋schema検証
 [TEXT]
 MID: 42d7a97d4c216ccbb4de68de52cf9c29
 STATEMENT: >>>
-毎回新規の合成PostgreSQL 18 DBを作成し、宣言的DDL正本を空DBへ適用し、続けて再planの差分ゼロと認定済み前版からの加算更新を検証する。
+毎回新規の合成PostgreSQL 18 DBを作成し、宣言的DDL正本を空DBへ適用し、続けて再planの差分ゼロと、基準版・直近の公開版から移行ステップを適用した結果の一致を検証する。
 
 - `pg_catalog` からrelation/column type/default/nullability、PK/UK/FK/CHECK、index definition、trigger/function、schema/role/grantを抽出して、設計上の期待値と照合する。
 - **pgTAP** は実際に適用したDBのオブジェクト構造を試験する。pgTAP extensionを**使い捨て検証DBにだけ**導入可能な環境で起動し、宣言的DDL正本へ `CREATE EXTENSION pgtap` を混入させない。
@@ -115,7 +115,7 @@ STATEMENT: >>>
 | DBV-005 | schema release | 欠落/改変/新しいschema、未管理object、物理drift、未収束の初期化、認証schema mismatchで停止 |
 | DBV-006 | roles/grants | 認証ロールとアプリロールが異なり、権限昇格・意図しないschema accessが拒否 |
 | DBV-007 | backup/restore | encrypted backupをisolated targetへ復元し、schema fingerprint、原稿/Revision/ownerの同一性と可用性を確認 |
-| DBV-008 | schema update | 正規の明示メンテナンスだけが加算的な差分DDLを許す。OCI起動や互換イメージ更新が暗黙にschemaを変更しない |
+| DBV-008 | schema update | 正規の明示メンテナンスだけが移行ステップを適用し、到達状態が宣言的DDL・認証catalogに一致して既存データを保持する。OCI起動や互換イメージ更新が暗黙にschemaを変更しない |
 
 各TEST-IDを [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, 追跡性登録簿] に関連付け、アプリ単体/実DB/デプロイのどの層が証明するかを明確にする。
 <<<
