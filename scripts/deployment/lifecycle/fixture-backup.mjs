@@ -391,3 +391,73 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
     physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
   });
 }
+
+// backup.sh holds the host lock itself for the restore; a backup is taken under the caller's lock, as in deployment.
+const backupUnderHostLock = `set -euo pipefail
+lock="$HOME/.local/state/codexia-deploy/host.lock"
+exec 9>"$lock"
+flock --nonblock 9
+"$HOME/.local/bin/codexia-backup" backup-locked "$1" "$2" --approved --lock-file "$lock" --lock-fd 9`;
+
+export async function verifyProductionRestore(ctx, key) {
+  const home = ctx.fixtureHome;
+  const state = join(home, '.local/state/codexia-deploy');
+  const work = join(home, '.local/state/codexia-production-restore');
+  const services = ['codexia-backup-executor.service', 'codexia-api.service'];
+  const {
+    image,
+    identity: { migrationFingerprint: ledger },
+  } = await candidate(ctx, key);
+  const sql = query => output(db(ctx, ['-c', query]));
+  const oid = () => sql("SELECT oid FROM pg_database WHERE datname = 'codexia'");
+
+  await gate(ctx, 'close');
+  await ctx.systemctl(['stop', ...services]);
+  const committed = await output(
+    ctx.rootless('bash', ['-s', '--', join(home, '.local/state/codexia-backup-mount'), ctx.state.backupRecipient], {
+      input: backupUnderHostLock,
+    }),
+  );
+  const archive = committed.match(/^Encrypted backup committed: (.+)$/mu)?.[1];
+  const artifactHash = committed.match(/^Published checksum manifest sha256: ([a-f0-9]{64})$/mu)?.[1];
+  assert.ok(archive && artifactHash, 'Restore point backup was not published');
+  await sql('CREATE TABLE codexia_lifecycle.after_restore_point (id integer)');
+  const replaced = await oid();
+  await ctx.rootless('install', ['-d', '-m', '0700', work]);
+  await install(ctx, '0600', join(ctx.tmp, 'age-identity'), join(work, 'identity'));
+  const operationId = 'fixture-restore';
+  const restored = await ctx.rootless(
+    'env',
+    [
+      `CODEXIA_IMAGE_REPOSITORY=${ctx.imageRepository}`,
+      join(home, '.local/bin/codexia-backup'),
+      'restore',
+      archive,
+      join(work, 'identity'),
+      '--approved',
+      ...['--operation-id', operationId, '--artifact-sha256', artifactHash],
+      ...['--cluster-id', await sql('SELECT system_identifier FROM pg_control_system()')],
+      ...['--quarantine-database-oid', replaced, '--writer-stopped-evidence-sha256', sha256(operationId)],
+      '--discard-later-writes',
+      ...['--release-image', image, '--release-ledger', ledger],
+    ],
+    { allowFailure: true },
+  );
+  const log = join(ctx.tmp, 'production-restore.log');
+  await writeFile(log, `${restored.stdout}\n${restored.stderr}`);
+  await ctx.redactLog(log, join(ctx.logsDir, 'production-restore-bounded.log'));
+  ctx.must(restored, 'Production database restore');
+
+  assert.notEqual(await oid(), replaced);
+  assert.equal(await sql("SELECT to_regclass('codexia_lifecycle.after_restore_point') IS NULL"), 't');
+  assert.equal(await sql(`SELECT datallowconn FROM pg_database WHERE oid = ${Number(replaced)}`), 'f');
+  await ctx.rootless('test', ['!', '-e', join(state, 'deploy-transaction.json')]);
+  const evidence = JSON.parse(await output(ctx.rootless('cat', [join(state, `restore-${operationId}.json`)])));
+  assert.equal(evidence.artifactSha256, artifactHash);
+  assert.equal(evidence.quarantinedOid, replaced);
+  assert.equal(await output(gate(ctx, 'status')), 'closed');
+  // Notify=healthy: the start returns only once the API is ready on the restored database.
+  await ctx.systemctl(['start', ...services.toReversed()]);
+  await gate(ctx, 'open');
+  await ctx.appendObservation('production_restore', { artifactSha256: artifactHash, databaseFingerprint: evidence.databaseFingerprint });
+}
