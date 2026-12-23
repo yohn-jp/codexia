@@ -238,7 +238,13 @@ function defineStoryAction(
   );
 }
 
-function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash: string): StateProposal {
+/** `order` is the scene's narrative position, the same one rule events carry; a scene outside the hierarchy has none. */
+/** 対象シーンの物語順。全作品を走査するため、操作ごとに一度だけ算出する。 */
+function narrativeOrderOf(story: LoadedStorySnapshot, sceneId: string): number {
+  return buildSceneLocationInfos(story).data.find(info => info.sceneId === sceneId)?.order ?? 0;
+}
+
+function createStateEvent(input: ObjectValue, scene: StoryEntity, order: number, manuscriptHash: string): StateProposal {
   const raw = parseRecord(input.event, 'event', 'invalid_input');
   const subject = stringValue(raw.subject, 'event.subject');
   const object = raw.object === null ? null : stringValue(raw.object, 'event.object');
@@ -247,7 +253,7 @@ function createStateEvent(input: ObjectValue, scene: StoryEntity, manuscriptHash
   const now = new Date().toISOString();
   const event = {
     sceneId: scene.id,
-    order: typeof scene.raw.order === 'number' ? scene.raw.order : 0,
+    order,
     kind,
     subject,
     object,
@@ -479,6 +485,7 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
   if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2)
     throw moduleActionInputError('Provide exactly two alternatives');
   const baseline = temporalScene(story, sceneId);
+  const order = narrativeOrderOf(story, sceneId);
   const canonicalEvents = listRuleStateEvents(story).data;
   const canonicalIds = new Set(canonicalEvents.map(event => event.eventId).filter((id): id is string => typeof id === 'string'));
   const alternatives = input.alternatives.map((alternative, index) => {
@@ -496,7 +503,7 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
       usedIds.add(id);
     }
     const events = parsed.map((event, eventIndex) => {
-      const candidate = createStateEvent({ event }, scene, 'hypothetical').event;
+      const candidate = createStateEvent({ event }, scene, order, 'hypothetical').event;
       validateStateEventReferences(candidate, story.entities);
       if (candidate.replacesEventId !== undefined) {
         const replaced = canonicalEvents.filter(item => item.eventId === candidate.replacesEventId);
@@ -646,7 +653,9 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
   const scene = requireStoryEntity(story, saved.sceneId);
   const manuscriptPath = typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : undefined;
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, fnv1aHash(manuscript)));
+  const order = narrativeOrderOf(story, scene.id);
+  const manuscriptHash = fnv1aHash(manuscript);
+  const proposals = (alternative.events as unknown[]).map(event => createStateEvent({ event }, scene, order, manuscriptHash));
   for (const proposal of proposals) validateStateEventReferences(proposal.event, story.entities);
   const pending = await readStateProposals(context.reader);
   const occupied = new Set<unknown>(listRuleStateEvents(story).data.map(event => event.eventId));
@@ -726,7 +735,7 @@ const createStateProposalAction: StoryActionHandler = async (input, context) => 
   const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
   if (scene?.type !== 'scene') throw moduleActionInputError(`Scene not found: ${String(input.sceneId)}`);
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const proposal = createStateEvent(input, scene, fnv1aHash(manuscript));
+  const proposal = createStateEvent(input, scene, narrativeOrderOf(story, scene.id), fnv1aHash(manuscript));
   validateStateEventReferences(proposal.event, story.entities);
   const { rows, revision } = await readStateProposals(context.reader);
   if (rows.some(row => row.id === proposal.id))
@@ -752,7 +761,7 @@ const updateStateProposalAction: StoryActionHandler = async (input, context) => 
   const scene = story.entities.get(String(prior.event.sceneId));
   if (scene?.type !== 'scene') throw moduleActionInputError('State proposal scene not found');
   const manuscript = findSceneManuscript(story.entities.values(), scene)?.body ?? '';
-  const updated = createStateEvent({ id: prior.id, event: input.event }, scene, fnv1aHash(manuscript));
+  const updated = createStateEvent({ id: prior.id, event: input.event }, scene, narrativeOrderOf(story, scene.id), fnv1aHash(manuscript));
   validateStateEventReferences(updated.event, story.entities);
   updated.createdAt = prior.createdAt;
   updated.history = [...prior.history, { action: 'edited', at: updated.updatedAt, event: updated.event }];
