@@ -166,6 +166,11 @@ export function useWorkTransfer(
       const raw: unknown = JSON.parse(await file.text());
       const imported = await api.importWorkArchive(raw);
       upsertProject(imported.project);
+      // Every outcome below follows a committed import, so each one reports what the import could not carry over.
+      const carriedNotice =
+        (imported.unresolvedAnchors
+          ? ` 旧Revisionの根拠 ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
+          : '') + (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : '');
       // The import is already committed. Only protect a transition that still owns the user's selection intent.
       const protectedSelection = isSelectionCurrent() && (await protectTransition(isSelectionCurrent, selectionIntent));
       const latestSelection = coordinator.selection() ?? { projectId, documentId };
@@ -178,11 +183,13 @@ export function useWorkTransfer(
           : latestEditor?.document.projectId === importEditorIdentity.projectId &&
             latestEditor.document.id === importEditorIdentity.documentId;
       if (!isSelectionCurrent() || !sameSelection || !sameEditor) {
-        setWorkTransferStatus('作品JSONは取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。');
+        setWorkTransferStatus(
+          `作品JSONは取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
+        );
         return;
       }
       if (!protectedSelection || !coordinator.confirmTransition()) {
-        setWorkTransferStatus('作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。');
+        setWorkTransferStatus(`作品JSONは取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
         return;
       }
       const protectedInterveningInput = Boolean(
@@ -197,10 +204,7 @@ export function useWorkTransfer(
       setWorkTransferStatus(
         (imported.replayed ? 'このJSONは既に取り込み済みです。' : '新しい作品としてJSONを取り込みました。') +
           (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
-          (imported.unresolvedAnchors
-            ? ` 旧Revisionの根拠 ${imported.unresolvedAnchors} 件は記録を保持し、現在の文書には自動リンクしていません。`
-            : '') +
-          (imported.omittedRecords ? ` 元データで機密設定など ${imported.omittedRecords} 項目は除外済みです。` : ''),
+          carriedNotice,
       );
     } catch (error) {
       setPageError(error instanceof Error ? error.message : '作品JSONを取り込めませんでした。');
