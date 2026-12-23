@@ -706,7 +706,6 @@ async function main() {
       CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET: secret(),
       CODEXIA_OAUTH_OWNER_SUBJECT: 'codexia-655-synthetic-owner',
       CODEXIA_OAUTH_OWNER_CLIENT_IDS: 'contract-owner-client',
-      CODEXIA_OAUTH_MCP_CLIENT_IDS: '',
     };
     stage = 'official Better Auth migrations';
     const previousEnvironment = new Map(Object.keys(syntheticEnvironment).map(key => [key, process.env[key]]));
