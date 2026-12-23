@@ -58,9 +58,9 @@ const job = (id, name, created, started, ended, extra = {}) => ({
 });
 const jobs = [
   job(1, 'plan', 0, 1, 4),
-  job(2, 'build-core', 4, 8, 28),
-  job(3, 'build-full', 4, 6, 20),
-  job(4, 'browser-core-ui-v1', 28, 31, 57),
+  job(2, 'build-full', 4, 8, 28),
+  job(3, 'build-core', 4, 6, 20),
+  job(4, 'browser-full-ui-v1', 28, 31, 57),
   job(5, 'certification', 57, 59, 62),
 ];
 
@@ -171,20 +171,20 @@ test('workflow revision is taken from a same-commit local reusable reference, ne
 test('observed dependency chain chooses latest completed prerequisite', () => {
   const chain = blockingChain(run(), jobs, graph);
   assert.equal(chain.verified, true);
-  assert.deepEqual(chain.names, ['plan', 'build-core', 'browser-core-ui-v1', 'certification']);
+  assert.deepEqual(chain.names, ['plan', 'build-full', 'browser-full-ui-v1', 'certification']);
   assert.equal(chain.certificationSeconds, 62);
   const report = observeRun(run(), jobs, graph);
   assert.equal(report.timing.runnerSeconds, 3 + 20 + 14 + 26 + 3);
-  assert.equal(report.jobs.find(x => x.name === 'build-core').critical, true);
-  assert.equal(report.jobs.find(x => x.name === 'build-full').critical, false);
-  assert.equal(report.jobs.find(x => x.name === 'build-core').steps[0].phase, 'Validation');
+  assert.equal(report.jobs.find(x => x.name === 'build-full').critical, true);
+  assert.equal(report.jobs.find(x => x.name === 'build-core').critical, false);
+  assert.equal(report.jobs.find(x => x.name === 'build-full').steps[0].phase, 'Validation');
 });
 
 test('bottleneck attribution separates validation and reveals near-finishing siblings', () => {
   const sameFinishGroup = [...jobs, job(7, 'browser-full-writing', 28, 32, 54)];
   const report = observeRun(run(), sameFinishGroup, graph);
   assert.equal(report.bottleneck.available, true);
-  assert.equal(report.bottleneck.leafName, 'browser-core-ui-v1');
+  assert.equal(report.bottleneck.leafName, 'browser-full-ui-v1');
   assert.equal(report.bottleneck.leafSeconds, 26);
   assert.equal(report.bottleneck.leafQueueSeconds, 3);
   assert.equal(report.bottleneck.beforeValidationSeconds, 0);
@@ -194,14 +194,14 @@ test('bottleneck attribution separates validation and reveals near-finishing sib
   assert.equal(report.bottleneck.runnerUpGapSeconds, 3);
   assert.deepEqual(
     report.bottleneck.nearFinish.map(item => item.name),
-    ['browser-core-ui-v1', 'browser-full-writing'],
+    ['browser-full-ui-v1', 'browser-full-writing'],
   );
 });
 
 test('bottleneck remains unavailable for failed certification, reruns and missing steps', () => {
   assert.equal(observeRun(run({ conclusion: 'failure' }), jobs, graph).bottleneck.available, false);
   assert.equal(observeRun(run({ run_attempt: 2 }), jobs, graph).bottleneck.available, false);
-  const noSteps = jobs.map(item => (item.name === 'browser-core-ui-v1' ? { ...item, steps: [] } : item));
+  const noSteps = jobs.map(item => (item.name === 'browser-full-ui-v1' ? { ...item, steps: [] } : item));
   const observation = observeRun(run(), noSteps, graph).bottleneck;
   assert.equal(observation.available, true);
   assert.equal(observation.validationSeconds, null);
@@ -631,12 +631,12 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   assert.equal(await copyButton.isDisabled(), true);
   releaseInventory();
   const timeline = page.getByRole('region', { name: 'ジョブのタイムライン' });
-  await timeline.getByText('browser-core-ui-v1', { exact: false }).first().waitFor();
+  await timeline.getByText('browser-full-ui-v1', { exact: false }).first().waitFor();
   assert.equal(await page.locator('#selection-result').textContent(), '成功');
   assert.match(await page.locator('#pr-cost-summary').textContent(), /1 HEAD \/ 1 ワークフロー/u);
   assert.match(await page.locator('#pr-cost-runner').textContent(), /ランナー時間の下限/u);
   assert.match(await page.locator('#performance-comparison').textContent(), /比較条件を確認できません|過去の観測が不足/u);
-  assert.match(await page.locator('#selection-bottleneck').textContent(), /browser-core-ui-v1/u);
+  assert.match(await page.locator('#selection-bottleneck').textContent(), /browser-full-ui-v1/u);
   assert.equal(await page.getByRole('link', { name: '最新Verifyを開く' }).count(), 1);
   const stepsRegion = page.locator('.table-scroll');
   assert.equal(await stepsRegion.getAttribute('tabindex'), '0');
@@ -665,7 +665,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
   const copied = JSON.parse(copies[0]);
   assert.equal(copied.origin.pr, 42);
   assert.equal(copied.origin.executedSha, 'a'.repeat(40));
-  assert.equal(copied.selectedVerify.observedLastLeaf.leafName, 'browser-core-ui-v1');
+  assert.equal(copied.selectedVerify.observedLastLeaf.leafName, 'browser-full-ui-v1');
   assert.equal(copied.selectedVerify.observedLastLeaf.leafSeconds, 26);
   t.diagnostic('initial revision telemetry and diagnostic copy passed');
 
@@ -737,7 +737,7 @@ test('bundled dashboard renders measured telemetry and copies source-bound diagn
     .filter({ hasText: /取得可能なジョブ数の上限を超えました/u })
     .waitFor();
   assert.equal(await copyButton.isDisabled(), true);
-  assert.equal(await timeline.getByText('browser-core-ui-v1', { exact: false }).count(), 0);
+  assert.equal(await timeline.getByText('browser-full-ui-v1', { exact: false }).count(), 0);
   t.diagnostic('empty and incomplete API cases passed');
 
   mode = 'measured';
