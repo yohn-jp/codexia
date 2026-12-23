@@ -283,7 +283,7 @@ export function ConsoleEntry() {
   return (
     <main className={styles.root} aria-labelledby={`${uniqueElementId}-console-title`}>
       <div className={styles.wrap}>
-        <ConsoleMasthead ownerConfirmed />
+        <ConsoleMasthead />
         <div className={styles.layout}>
           <aside className={styles.sidebar} aria-label="管理メニュー">
             <nav className={styles.sidebarNav} aria-label="管理コンソール">
@@ -301,7 +301,6 @@ export function ConsoleEntry() {
                 </a>
               ))}
             </nav>
-            <p className={styles.sidebarNote}>本人の認証と設定を行います。VMや本番環境の操作は提供しません。</p>
           </aside>
           <section className={styles.content} aria-labelledby={`${uniqueElementId}-console-title`}>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
@@ -313,20 +312,14 @@ export function ConsoleEntry() {
               </StatusMessage>
             )}
             {route === 'home' ? (
-              <>
-                <p className={styles.lead}>本人の認証・連携先・バックアップの設定を管理します。</p>
-                <nav className={styles.cards} aria-label="設定項目">
-                  {SECTIONS.map(section => (
-                    <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
-                      <span className={styles.cardTitle}>{section.title}</span>
-                      <span>{section.description}</span>
-                      <span className={styles.cardAction} aria-hidden="true">
-                        開く →
-                      </span>
-                    </a>
-                  ))}
-                </nav>
-              </>
+              <nav className={styles.cards} aria-label="設定項目">
+                {SECTIONS.map(section => (
+                  <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
+                    <span className={styles.cardTitle}>{section.title}</span>
+                    <span>{section.description}</span>
+                  </a>
+                ))}
+              </nav>
             ) : route === 'security' ? (
               <div className={styles.pageBody}>
                 <IdentityManagementPanel placement="console" />
@@ -360,7 +353,7 @@ function consoleReturnTarget(action: 'preview' | 'consume'): string {
   }
 }
 
-function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean }) {
+function ConsoleMasthead() {
   const [returnError, setReturnError] = useState(false);
 
   function returnToAuthoring(): void {
@@ -394,11 +387,6 @@ function ConsoleMasthead({ ownerConfirmed = false }: { ownerConfirmed?: boolean 
           </span>
         </a>
         <div className={styles.mastheadActions}>
-          {Boolean(ownerConfirmed) && (
-            <span className={styles.session} role="status">
-              所有者セッションを確認済み
-            </span>
-          )}
           <Button tone="quiet" type="button" className={styles.returnButton} onClick={returnToAuthoring}>
             執筆画面へ戻る
           </Button>

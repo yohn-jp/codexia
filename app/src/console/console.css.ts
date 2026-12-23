@@ -60,13 +60,6 @@ export const brandMark = style({ color: themeVars.accent });
 /** Placement only; color, border and size come from Button. */
 export const returnButton = style({ minWidth: '0', whiteSpace: 'normal' });
 
-export const session = style({
-  color: themeVars.success,
-  fontSize: '0.875rem',
-  overflowWrap: 'anywhere',
-  '@media': { '(max-width: 35rem)': { flex: '1 1 100%' } },
-});
-
 export const layout = style({
   display: 'grid',
   gridTemplateColumns: 'minmax(12rem, 15rem) minmax(0, 1fr)',
@@ -111,17 +104,6 @@ export const sidebarLink = style({
       fontWeight: '700',
     },
   },
-});
-
-export const sidebarNote = style({
-  margin: '1rem 0 0',
-  paddingBlockStart: '0.75rem',
-  borderTop: panelBorder,
-  color: themeVars.muted,
-  fontSize: '0.85rem',
-  lineHeight: '1.55',
-  overflowWrap: 'anywhere',
-  '@media': { '(max-width: 52rem)': { marginBlockStart: '0.75rem' } },
 });
 
 export const content = style({ minWidth: '0', padding: '0.35rem 0 2rem' });
@@ -174,8 +156,6 @@ export const card = style({
 });
 
 export const cardTitle = style({ color: themeVars.accentStrong, fontSize: '1.1rem', fontWeight: '700' });
-export const cardAction = style({ alignSelf: 'end', color: themeVars.muted, fontSize: '0.9rem' });
-
 export const panel = style({
   minWidth: '0',
   marginBlockStart: '1.25rem',
