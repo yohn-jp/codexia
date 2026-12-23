@@ -15,6 +15,15 @@ const scenarios = {
     historyRevisions: 5,
     knowledge: { nodes: 100, aliasesPerNode: 2, evidencePerNode: 4, assertionsPerNode: 1 },
   },
+  // 上限付近の文書数・長文・知識と根拠を同一条件で測る（先頭3シーンは1 KiB／100 KiB／1 MiB）。
+  'large-work': {
+    documentCount: 999,
+    volumes: 2,
+    chapters: 40,
+    defaultBodyBytes: 4096,
+    historyRevisions: 10,
+    knowledge: { nodes: 500, aliasesPerNode: 2, evidencePerNode: 4, assertionsPerNode: 1 },
+  },
   'limit-999': { documentCount: 999, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1000': { documentCount: 1000, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1001': { documentCount: 1001, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
