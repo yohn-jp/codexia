@@ -29,7 +29,7 @@
     "oauth4webapi": "3.8.9",
     "react": "catalog:production",
     "react-dom": "catalog:production",
-    "react-resizable-panels": "4.27.5",
+    "react-resizable-panels": "4.27.6",
     "xstate": "5.33.5",
     "zod": "catalog:production"
   },
