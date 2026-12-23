@@ -43,8 +43,8 @@ async function createNativeHeadfulContext(width: number): Promise<{
   page: Page;
   close: () => Promise<void>;
 }> {
-  // The full (headful) Chromium of the installed Playwright bundle, unless the operator names another one.
-  const executable = process.env.CODEXIA_E2E_CHROMIUM ?? chromium.executablePath();
+  // A headful case needs the full Chromium; the headless shell cannot hide a tab.
+  const executable = process.env.CODEXIA_E2E_NATIVE_CHROMIUM ?? process.env.CODEXIA_E2E_CHROMIUM ?? chromium.executablePath();
   const profile = await mkdtemp(join(tmpdir(), 'codexia-native-chromium-'));
   const child = spawn(
     executable,
