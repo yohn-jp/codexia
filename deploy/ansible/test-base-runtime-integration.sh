@@ -534,7 +534,16 @@ schema_fingerprint="$(python3 - "$schema_directory" <<'PY'
 import hashlib, json, pathlib, sys
 directory = pathlib.Path(sys.argv[1])
 names = ['codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'public.sql']
-pairs = [[name, hashlib.sha256((directory / name).read_bytes()).hexdigest()] for name in names]
+contents = {name: (directory / name).read_bytes() for name in names}
+steps = json.loads((directory / 'migrations/steps.json').read_text())
+for step in steps:
+    for suffix in ('.sql', '.auth.sql'):
+        source = directory / f'migrations/{step}{suffix}'
+        if source.exists():
+            contents[f'migrations/{step}{suffix}'] = source.read_bytes()
+if steps:
+    contents['migrations/steps.json'] = json.dumps(steps, separators=(',', ':')).encode()
+pairs = [[name, hashlib.sha256(contents[name]).hexdigest()] for name in sorted(contents)]
 print('sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':')).encode()).hexdigest())
 PY
 )"

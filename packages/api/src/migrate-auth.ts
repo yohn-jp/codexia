@@ -62,10 +62,6 @@ export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRu
     oauthIntrospectionClientSecret: requiredSetting('OAUTH_INTROSPECTION_CLIENT_SECRET'),
     ...(configuredOwner ? { ownerSubject: configuredOwner } : {}),
     ownerClientIds: csvSetting('OAUTH_OWNER_CLIENT_IDS'),
-    mcpClientIds: (readCodexiaEnvironment('OAUTH_MCP_CLIENT_IDS') ?? '')
-      .split(',')
-      .map(value => value.trim())
-      .filter(Boolean),
     ...(apiAudience ? { apiAudience } : {}),
     oidcAllowedOrigins: (readCodexiaEnvironment('OIDC_ALLOWED_ORIGINS') ?? '')
       .split(',')
