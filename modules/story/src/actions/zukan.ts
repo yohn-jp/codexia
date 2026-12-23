@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { FileRevision, ModuleActionContext, ProposalStatus, ValueSchema } from '@codexia/contracts';
+import type { FileRevision, ModuleActionContext, ProposalStatus } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
 import { assertStoryNotes } from '@codexia/contracts/story-notes';
-import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
+import { declaredInput, moduleActionInputError } from '@codexia/module-runtime/module-actions';
+import { z } from 'zod/v4';
 import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
@@ -310,39 +311,28 @@ function zukanSuggestionFile(rows: readonly StoredZukanSuggestion[]): string {
   return rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : '');
 }
 
-export function zukanCreateSchema(): ValueSchema<ObjectValue> {
-  return {
-    parse(value) {
-      const input = parseRecord(value);
-      for (const key of ['entityId', 'proposedText', 'source']) {
-        if (typeof input[key] !== 'string' || !String(input[key]).trim()) throw new TypeError(`${key} must be a non-empty string`);
-      }
-      if (!Array.isArray(input.evidence)) throw new TypeError('evidence must be an array');
-      if (input.blockPath !== undefined && typeof input.blockPath !== 'string') throw new TypeError('blockPath must be a string');
-      if (input.source !== 'manuscript' && input.source !== 'sandbox') throw new TypeError('source must be manuscript or sandbox');
-      if (input.kind !== undefined && input.kind !== null && !['fact', 'dynamic', 'habit'].includes(String(input.kind)))
-        throw new TypeError('kind must be fact, dynamic, habit, or null');
-      for (const key of ['sourceSessionId', 'operationId', 'operation_id']) {
-        if (input[key] !== undefined && input[key] !== null && typeof input[key] !== 'string')
-          throw new TypeError(`${key} must be a string`);
-      }
-      if (input.confidence !== undefined && input.confidence !== null && !['high', 'low', 'none'].includes(String(input.confidence)))
-        throw new TypeError('confidence must be high, low, none, or null');
-      if (
-        input.sourceTurnRange !== undefined &&
-        input.sourceTurnRange !== null &&
-        (!isRecord(input.sourceTurnRange) ||
-          !Number.isSafeInteger(input.sourceTurnRange.start) ||
-          !Number.isSafeInteger(input.sourceTurnRange.end) ||
-          Number(input.sourceTurnRange.start) < 0 ||
-          Number(input.sourceTurnRange.end) < Number(input.sourceTurnRange.start))
-      ) {
-        throw new TypeError('sourceTurnRange must contain a non-negative inclusive start/end range');
-      }
-      return input;
-    },
-  };
-}
+const nonEmpty = (label: string) =>
+  z.string({ error: `${label} must be a non-empty string` }).refine(value => value.trim() !== '', `${label} must be a non-empty string`);
+const optionalText = (label: string) => z.string({ error: `${label} must be a string` }).nullish();
+const turnRangeMessage = 'sourceTurnRange must contain a non-negative inclusive start/end range';
+export const zukanCreateInput = declaredInput(
+  z.looseObject({
+    entityId: nonEmpty('entityId').describe('Story entity ID'),
+    proposedText: nonEmpty('proposedText'),
+    source: z.enum(['manuscript', 'sandbox'], { error: 'source must be manuscript or sandbox' }),
+    evidence: z.array(z.unknown(), { error: 'evidence must be an array' }).describe('Array of {quote, sceneId?}'),
+    blockPath: z.string({ error: 'blockPath must be a string' }).optional(),
+    kind: z.enum(['fact', 'dynamic', 'habit'], { error: 'kind must be fact, dynamic, habit, or null' }).nullish(),
+    confidence: z.enum(['high', 'low', 'none'], { error: 'confidence must be high, low, none, or null' }).nullish(),
+    sourceTurnRange: z
+      .looseObject({ start: z.int().min(0), end: z.int().min(0) }, { error: turnRangeMessage })
+      .refine(range => range.end >= range.start, turnRangeMessage)
+      .nullish(),
+    sourceSessionId: optionalText('sourceSessionId'),
+    operationId: optionalText('operationId'),
+    operation_id: optionalText('operation_id'),
+  }),
+);
 
 function defaultZukanBlockPath(notesValue: unknown): string {
   const notes = readStoryNotes(notesValue);
