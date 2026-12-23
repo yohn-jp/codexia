@@ -1,3 +1,4 @@
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import type { SnapshotId } from '@codexia/contracts';
 import type { CandidateTerm } from '@codexia/module-nlp';
 import type { SemanticEmbeddingCapability } from './contracts.js';
@@ -10,6 +11,8 @@ export interface TermCluster {
 }
 
 export const EMBEDDING_SIMILARITY_THRESHOLD = 0.976;
+/** ペア走査をこの件数ごとに区切り、イベントループと中止要求を処理する。 */
+const PAIRS_PER_TURN = 4096;
 
 export interface ClusterSimilarTermsOptions {
   useEmbedding?: boolean;
@@ -33,17 +36,28 @@ class UnionFind {
   }
 }
 
-function levenshteinDistance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+/** 編集距離が max 以下かを、対角線から max 以内の帯だけを計算して判定する。 */
+function withinEditDistance(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  const over = max + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => Math.min(j, over));
+  let current = new Array<number>(b.length + 1).fill(over);
   for (let i = 1; i <= a.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const diagonal = previous[j - 1] ?? 0;
-      current.push(a[i - 1] === b[j - 1] ? diagonal : 1 + Math.min(previous[j] ?? 0, current[j - 1] ?? 0, diagonal));
+    const from = Math.max(1, i - max);
+    const to = Math.min(b.length, i + max);
+    current[from - 1] = from === 1 ? Math.min(i, over) : over;
+    let best = current[from - 1] ?? over;
+    for (let j = from; j <= to; j++) {
+      const diagonal = previous[j - 1] ?? over;
+      const distance = a[i - 1] === b[j - 1] ? diagonal : 1 + Math.min(previous[j] ?? over, current[j - 1] ?? over, diagonal);
+      current[j] = distance;
+      best = Math.min(best, distance);
     }
-    previous = current;
+    if (best > max) return false;
+    if (to < b.length) current[to + 1] = over;
+    [previous, current] = [current, previous];
   }
-  return previous[b.length] ?? 0;
+  return (previous[b.length] ?? over) <= max;
 }
 
 /** Source substring, edit-distance, and reading rules, unchanged. */
@@ -52,12 +66,31 @@ export function shouldClusterByString(termA: string, termB: string): boolean {
     if (Math.abs(termA.length - termB.length) <= 3) return true;
   }
   const threshold = Math.min(Math.floor(Math.min(termA.length, termB.length) * 0.3), 2);
-  return levenshteinDistance(termA, termB) <= threshold;
+  return withinEditDistance(termA, termB, threshold);
 }
 
 function shouldCluster(a: CandidateTerm, b: CandidateTerm): boolean {
   if (a.reading !== null && b.reading !== null && a.reading === b.reading) return true;
   return shouldClusterByString(a.term, b.term);
+}
+
+function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Term clustering was cancelled'), { code: 'job_cancelled' });
+}
+
+/** 全ペアを保持せずに走査する。区切りごとに制御を返し、中止されていれば完了させない。 */
+async function forEachPair(length: number, signal: AbortSignal | undefined, visit: (i: number, j: number) => void): Promise<void> {
+  let visited = 0;
+  throwIfCancelled(signal);
+  for (let i = 0; i < length; i++) {
+    for (let j = i + 1; j < length; j++) {
+      visit(i, j);
+      if (++visited % PAIRS_PER_TURN === 0) {
+        await yieldToEventLoop();
+        throwIfCancelled(signal);
+      }
+    }
+  }
 }
 
 async function buildEmbeddingCache(
@@ -68,8 +101,7 @@ async function buildEmbeddingCache(
   const vectors = new Map<number, Float32Array>();
   try {
     for (let offset = 0; offset < candidates.length; offset += 32) {
-      if (options.signal.aborted)
-        throw options.signal.reason ?? Object.assign(new Error('Term clustering was cancelled'), { code: 'job_cancelled' });
+      throwIfCancelled(options.signal);
       const batch = candidates.slice(offset, offset + 32);
       const result = await options.embedding.embed(
         batch.map(candidate => candidate.term),
@@ -91,27 +123,28 @@ async function buildEmbeddingCache(
 export async function clusterSimilarTerms(candidates: CandidateTerm[], options: ClusterSimilarTermsOptions = {}): Promise<TermCluster[]> {
   if (candidates.length === 0) return [];
   const union = new UnionFind();
-  const unstringedPairs: Array<[number, number]> = [];
-  const semanticEdges = new Set<string>();
-  for (const [i, left] of candidates.entries())
-    for (let j = i + 1; j < candidates.length; j++) {
-      const right = candidates[j];
-      if (!right) continue;
-      if (shouldCluster(left, right)) union.union(i, j);
-      else unstringedPairs.push([i, j]);
-    }
+  const semanticEdges = new Set<number>();
+  const clusterable = (i: number, j: number) => {
+    const left = candidates[i];
+    const right = candidates[j];
+    return left !== undefined && right !== undefined && shouldCluster(left, right);
+  };
+  await forEachPair(candidates.length, options.signal, (i, j) => {
+    if (clusterable(i, j)) union.union(i, j);
+  });
   if (options.useEmbedding) {
     const cache = await buildEmbeddingCache(candidates, options);
     if (cache)
-      for (const [i, j] of unstringedPairs) {
+      await forEachPair(candidates.length, options.signal, (i, j) => {
         const left = cache.get(i);
         const right = cache.get(j);
-        if (left && right && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD) {
+        if (left && right && cosineSimilarityDense(left, right) >= EMBEDDING_SIMILARITY_THRESHOLD && !clusterable(i, j)) {
           union.union(i, j);
-          semanticEdges.add(`${i}-${j}`);
+          semanticEdges.add(i);
         }
-      }
+      });
   }
+  throwIfCancelled(options.signal);
   const clusters = new Map<number, number[]>();
   for (let index = 0; index < candidates.length; index++) {
     const root = union.find(index);
@@ -120,7 +153,7 @@ export async function clusterSimilarTerms(candidates: CandidateTerm[], options: 
     clusters.set(root, indices);
   }
   const semanticRoots = new Set<number>();
-  for (const edge of semanticEdges) semanticRoots.add(union.find(Number(edge.split('-')[0])));
+  for (const index of semanticEdges) semanticRoots.add(union.find(index));
   const result: TermCluster[] = [];
   for (const [root, indices] of clusters) {
     if (indices.length < 2) continue;
