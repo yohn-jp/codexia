@@ -10,6 +10,7 @@ on:
       - deploy/ansible/host-contract.py
       - deploy/ansible/test-host-integration.sh
       - deploy/ansible/requirements.txt
+      - scripts/ci/ansible/strategy_env.py
       - .github/workflows/ansible-host.yml
   push:
     branches: [main]
@@ -21,6 +22,7 @@ on:
       - deploy/ansible/host-contract.py
       - deploy/ansible/test-host-integration.sh
       - deploy/ansible/requirements.txt
+      - scripts/ci/ansible/strategy_env.py
       - .github/workflows/ansible-host.yml
 permissions:
   contents: read

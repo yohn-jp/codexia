@@ -323,6 +323,18 @@ test('changes to trace inputs select the existing trace task without dropping do
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
 });
 
+test('a Mitogen strategy-only change starts both dedicated host workflows', () => {
+  const filters = ['push-host', 'ansible-host'].flatMap(name => {
+    const { on } = parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
+    return [on.pull_request, ...(on.push ? [on.push] : [])].map(event => event.paths);
+  });
+  assert.equal(filters.length, 3);
+  for (const paths of filters) {
+    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), true);
+    assert.equal(matchesWorkflowPaths(paths, ['docs/design/unrelated-note.md']), false);
+  }
+});
+
 test('Full-model OCI selection follows the standalone workflow and the Verify caller', async () => {
   const { FULL_MODEL_OCI_PATHS, matchesFullModelOciPath } = await import('./plan.mjs');
   const standalone = parse(readFileSync(new URL('../../../.github/workflows/full-model-oci-acceptance.yml', import.meta.url), 'utf8'));
