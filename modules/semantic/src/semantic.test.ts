@@ -429,7 +429,7 @@ test('semantic index commit retains the committed and newest other snapshot and 
         modelId: EMBEDDING_MODEL_ID,
         modelVersion: EMBEDDING_MODEL_VERSION,
         dimensions: EMBEDDING_DIMENSIONS,
-        embedding: Array.from({ length: EMBEDDING_DIMENSIONS }, () => 0),
+        embedding: Buffer.from(new Float32Array(EMBEDDING_DIMENSIONS).buffer).toString('base64'),
       };
     }
     // A fresh worker reads the seeded file; the next commits reuse its vectors without loading a model.

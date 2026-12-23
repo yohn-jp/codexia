@@ -18,7 +18,7 @@ import {
 import { cosineSimilarityDense } from './cosine.js';
 
 // A derived index must be rebuilt when its stored passage projection changes.
-const INDEX_FORMAT = 3;
+const INDEX_FORMAT = 4;
 const EMBEDDING_BATCH_SIZE = 32;
 const RERANK_BATCH_SIZE = 8;
 const MAX_PASSAGE_LENGTH = 1_000_000;
@@ -33,7 +33,8 @@ interface CachedPassage {
   modelId: string;
   modelVersion: string;
   dimensions: number;
-  embedding: number[];
+  // Base64 of the model's float32 components, decoded only while scoring.
+  embedding: string;
 }
 
 interface SnapshotPassageReference {
@@ -124,6 +125,21 @@ function cacheFileFor(cacheDirectory: string, projectId: string): string {
   return path.join(path.resolve(cacheDirectory), 'semantic', 'indexes', `${repositoryPart}-${modelPart}.json`);
 }
 
+function encodeVector(vector: readonly number[]): string {
+  return Buffer.from(Float32Array.from(vector).buffer).toString('base64');
+}
+
+function decodeVector(encoded: string): Float32Array {
+  // Copy out of the pooled Buffer so the float view is aligned.
+  return new Float32Array(new Uint8Array(Buffer.from(encoded, 'base64')).buffer);
+}
+
+function validEncodedVector(value: unknown): boolean {
+  if (typeof value !== 'string' || Buffer.byteLength(value, 'base64') !== EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT)
+    return false;
+  return decodeVector(value).every(Number.isFinite);
+}
+
 function emptyStore(): IndexStore {
   return {
     format: INDEX_FORMAT,
@@ -187,9 +203,7 @@ function validCachedPassage(value: unknown, key: string): value is CachedPassage
     value.modelId !== EMBEDDING_MODEL_ID ||
     value.modelVersion !== EMBEDDING_MODEL_VERSION ||
     value.dimensions !== EMBEDDING_DIMENSIONS ||
-    !Array.isArray(value.embedding) ||
-    value.embedding.length !== EMBEDDING_DIMENSIONS ||
-    value.embedding.some(component => typeof component !== 'number' || !Number.isFinite(component))
+    !validEncodedVector(value.embedding)
   ) {
     return false;
   }
@@ -418,8 +432,7 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
       cached.textHash === textHash &&
       cached.modelId === EMBEDDING_MODEL_ID &&
       cached.modelVersion === EMBEDDING_MODEL_VERSION &&
-      cached.dimensions === EMBEDDING_DIMENSIONS &&
-      cached.embedding.length === EMBEDDING_DIMENSIONS
+      cached.dimensions === EMBEDDING_DIMENSIONS
     ) {
       build.vectors.set(key, {
         entityId: passage.entityId,
@@ -453,7 +466,7 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
         modelId: EMBEDDING_MODEL_ID,
         modelVersion: EMBEDDING_MODEL_VERSION,
         dimensions: EMBEDDING_DIMENSIONS,
-        embedding,
+        embedding: encodeVector(embedding),
       });
     }
     build.embedded += batch.length;
@@ -552,7 +565,7 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
       sceneId: passage.sceneId,
       sentenceIndex: passage.sentenceIndex,
       text: passage.text,
-      score: cosineSimilarityDense(query, item.embedding),
+      score: cosineSimilarityDense(query, decodeVector(item.embedding)),
       ...(passage.reference.type ? { type: passage.reference.type } : {}),
       ...(passage.reference.name ? { name: passage.reference.name } : {}),
       ...(passage.reference.filePath ? { filePath: passage.reference.filePath } : {}),
@@ -607,7 +620,7 @@ async function contradictionPairs(
         continue;
       unique.set(`${anchor.sceneId}:${anchor.sentenceIndex}`, { sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex as number });
     }
-    const items: Array<{ sceneId: string; sentenceIndex: number; text: string; embedding: number[] }> = [];
+    const items: Array<{ sceneId: string; sentenceIndex: number; text: string; embedding: Float32Array }> = [];
     for (const anchor of unique.values()) {
       const passage = memberByLocation.get(stableKey(anchor.sceneId, anchor.sentenceIndex));
       if (!passage) continue;
@@ -621,7 +634,12 @@ async function contradictionPairs(
       ) {
         throw errorWithCode('semantic_index_stale', 'Semantic index has missing or mismatched passage vectors; rebuild the index');
       }
-      items.push({ sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex, text: passage.text, embedding: vector.embedding });
+      items.push({
+        sceneId: anchor.sceneId,
+        sentenceIndex: anchor.sentenceIndex,
+        text: passage.text,
+        embedding: decodeVector(vector.embedding),
+      });
     }
     for (const [left, a] of items.entries())
       for (const b of items.slice(left + 1)) {
