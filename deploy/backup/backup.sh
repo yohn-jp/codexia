@@ -368,22 +368,32 @@ admin_psql(){
 database_oid(){
   admin_psql postgres -v name="$1" <<< "SELECT oid FROM pg_database WHERE datname = :'name';"
 }
+# The state the base runtime leaves: owned by codexia_owner, the default public schema, and no object of any kind.
+# Every object in a namespace depends on it, which also covers operators, collations and text search objects.
 database_is_empty(){
   [[ "$(admin_psql codexia <<'SQL'
-SELECT NOT EXISTS (
-  SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
-  UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
-  UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-  UNION ALL SELECT 1 FROM pg_type WHERE typnamespace = 'public'::regnamespace
-);
+SELECT (SELECT datdba = 'codexia_owner'::regrole FROM pg_database WHERE datname = current_database())
+  AND (SELECT nspowner = 'pg_database_owner'::regrole FROM pg_namespace WHERE nspname = 'public')
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+    UNION ALL SELECT 1 FROM pg_depend WHERE refclassid = 'pg_namespace'::regclass AND refobjid = 'public'::regnamespace
+    UNION ALL SELECT 1 FROM pg_event_trigger
+    UNION ALL SELECT 1 FROM pg_publication
+    UNION ALL SELECT 1 FROM pg_foreign_server
+    UNION ALL SELECT 1 FROM pg_foreign_data_wrapper
+    UNION ALL SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
+    UNION ALL SELECT 1 FROM pg_largeobject_metadata
+  );
 SQL
 )" == t ]]
 }
 write_journal(){
   local temporary="$journal.tmp"
   jq -cn --arg operationId "$operation_id" --arg artifactSha256 "$artifact_hash" --arg clusterId "$cluster_id" \
-    --arg sourceOid "$source_oid" --arg targetOid "$target_oid" \
-    '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid}' > "$temporary"
+    --arg sourceOid "$source_oid" --arg targetOid "$target_oid" --arg releaseImage "$release_image" \
+    --arg releaseLedger "$release_ledger" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
+    '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid,
+      $releaseImage, $releaseLedger, $writerStoppedEvidenceSha256}' > "$temporary"
   sync -f "$temporary"
   mv -T -- "$temporary" "$journal"
   sync -f "$STATE_DIR"
@@ -441,11 +451,13 @@ restore_database(){
     ' "$release_ledger" || die 'Load the reviewed image of the release that acquired the backup'
 
   if [[ -e "$journal" || -L "$journal" ]]; then
-    # Resume only this operation; any other pending transaction belongs to its own procedure.
+    # Resume only this operation with the inputs it was approved with; anything else stays untouched.
     [[ -f "$journal" && ! -L "$journal" ]] && jq -e --arg id "$operation_id" --arg artifact "$artifact_hash" \
-      --arg cluster "$cluster_id" --arg source "$source_oid" \
+      --arg cluster "$cluster_id" --arg source "$source_oid" --arg target "$target_oid" --arg image "$release_image" \
+      --arg ledger "$release_ledger" --arg writer "$writer_evidence" \
       '.format == "codexia-restore-transaction/v1" and .operationId == $id and .artifactSha256 == $artifact and
-       .clusterId == $cluster and .sourceOid == $source' "$journal" >/dev/null ||
+       .clusterId == $cluster and .sourceOid == $source and ($source != "" or .targetOid == $target) and
+       .releaseImage == $image and .releaseLedger == $ledger and .writerStoppedEvidenceSha256 == $writer' "$journal" >/dev/null ||
       die 'Another deployment or restore transaction is pending; it is left unchanged'
     target_oid="$(jq -r .targetOid "$journal")"
   else
@@ -512,8 +524,9 @@ SQL
   jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
+    --arg releaseImage "$release_image" --arg releaseLedger "$release_ledger" \
     '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256}' > "$evidence.tmp"
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger}' > "$evidence.tmp"
   sync -f "$evidence.tmp"
   mv -T -- "$evidence.tmp" "$evidence"
   rm -- "$journal"

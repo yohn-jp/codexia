@@ -1093,5 +1093,27 @@ esac
   await writeFile(journal, pending);
   assert.match(restore(digest(sums)).stderr, /transaction is pending; it is left unchanged/u);
   assert.equal(await readFile(journal, 'utf8'), pending);
+  // The same operation resumes only with every input it was approved with.
+  const approved = {
+    format: 'codexia-restore-transaction/v1',
+    operationId: 'restore-1',
+    artifactSha256: digest(sums),
+    clusterId: '1',
+    sourceOid: '16384',
+    targetOid: '',
+    releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'b'.repeat(64)}`,
+    releaseLedger: `sha256:${'c'.repeat(64)}`,
+    writerStoppedEvidenceSha256: 'a'.repeat(64),
+  };
+  for (const change of [
+    { releaseImage: `ghcr.io/owner/codexia-backend@sha256:${'e'.repeat(64)}` },
+    { releaseLedger: `sha256:${'e'.repeat(64)}` },
+    { writerStoppedEvidenceSha256: 'e'.repeat(64) },
+  ]) {
+    const started = JSON.stringify({ ...approved, ...change });
+    await writeFile(journal, started);
+    assert.match(restore(digest(sums)).stderr, /transaction is pending; it is left unchanged/u);
+    assert.equal(await readFile(journal, 'utf8'), started);
+  }
   assert.doesNotMatch(await readFile(statements, 'utf8'), /ALTER|CREATE|DROP|GRANT/u);
 });
