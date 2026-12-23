@@ -52,6 +52,7 @@ const SETTINGS_PATH = `${STATE_ROOT}/settings.json`;
 const DISMISSALS_PATH = `${STATE_ROOT}/contradiction-dismissals.jsonl`;
 const MAX_QUERY_LENGTH = 8192;
 const MAX_CANDIDATES = 2000;
+const MAX_TERM_LENGTH = 256;
 const DEFAULT_RERANKER_ENABLED = process.env.CODEXIA_RERANK === '1';
 
 type ObjectValue = Record<string, unknown>;
@@ -127,7 +128,7 @@ function parseClusters(value: unknown): { candidates?: CandidateTerm[]; useEmbed
       if (
         typeof candidate.term !== 'string' ||
         !candidate.term.trim() ||
-        candidate.term.length > 256 ||
+        candidate.term.length > MAX_TERM_LENGTH ||
         !(candidate.reading === null || typeof candidate.reading === 'string') ||
         !Array.isArray(candidate.sourceEntityIds) ||
         candidate.sourceEntityIds.some(id => typeof id !== 'string') ||
@@ -149,6 +150,22 @@ function parseClusters(value: unknown): { candidates?: CandidateTerm[]; useEmbed
     useEmbedding: input.useEmbedding === true,
     ...(input.taskId === undefined ? {} : { taskId: safeTaskId(input.taskId) }),
   };
+}
+/**
+ * 自動抽出した候補を明示指定と同じ上限へ収める。件数超過時は出現回数と出現元が多い順に残し、
+ * 残した候補の並びは抽出順のままにする。
+ */
+function limitDiscoveredCandidates(discovered: CandidateTerm[]): { candidates: CandidateTerm[]; omittedCandidates: number } {
+  let candidates = discovered.filter(candidate => candidate.term.length <= MAX_TERM_LENGTH);
+  if (candidates.length > MAX_CANDIDATES) {
+    const kept = new Set(
+      [...candidates]
+        .sort((a, b) => b.occurrenceCount - a.occurrenceCount || b.sourceEntityIds.length - a.sourceEntityIds.length)
+        .slice(0, MAX_CANDIDATES),
+    );
+    candidates = candidates.filter(candidate => kept.has(candidate));
+  }
+  return { candidates, omittedCandidates: discovered.length - candidates.length };
 }
 function parseDismissal(value: unknown): { candidateId: string } {
   const input = parseRecord(value);
@@ -609,13 +626,15 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const input = raw as ReturnType<typeof parseClusters>;
       const task = input.taskId ? tasks.begin(context, input.taskId, 'discovering_candidates') : undefined;
       try {
+        const signal = task?.signal ?? context.signal;
         let candidates = input.candidates;
+        let omittedCandidates = 0;
         if (!candidates) {
-          const result = await context.invoke('nlp.discoverCandidates', {}, task?.signal ?? context.signal);
+          const result = await context.invoke('nlp.discoverCandidates', {}, signal);
           if (!result.ok) throw codeError(result.error.code, result.error.message);
           const data = parseRecord(result.data, 'nlp.discoverCandidates result');
           if (!Array.isArray(data.candidates)) throw new TypeError('NLP candidate action returned an invalid candidate list');
-          candidates = data.candidates as CandidateTerm[];
+          ({ candidates, omittedCandidates } = limitDiscoveredCandidates(data.candidates as CandidateTerm[]));
         }
         const clusterInput = candidates;
         const clusters = input.useEmbedding
@@ -623,16 +642,17 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
               clusterSimilarTerms(clusterInput, {
                 useEmbedding: true,
                 snapshot: context.reader.snapshot,
-                signal: task?.signal ?? context.signal,
+                signal,
                 embedding,
               }),
             )
-          : await clusterSimilarTerms(candidates);
+          : await clusterSimilarTerms(candidates, { signal });
         return {
           ok: true,
           snapshot: context.reader.snapshot,
           data: {
             candidates: candidates.length,
+            omittedCandidates,
             clusters,
             model: input.useEmbedding ? EMBEDDING_MODEL_ID : null,
             modelVersion: input.useEmbedding ? EMBEDDING_MODEL_VERSION : null,
