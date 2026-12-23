@@ -34,6 +34,8 @@ export interface Library {
   readonly error: string;
   /** Why the selected work's own read failed; empty while it is loading or once the work is held. Independent of the list. */
   readonly workError: string;
+  /** Reads the selected work again after its own read failed. The selection is not changed. */
+  retryWork(): void;
   /** Reads the next page, or the first one when none has arrived. */
   loadMore(): void;
   /** Shows a work that a command created or imported, or replaces the one the library already holds. */
@@ -58,6 +60,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
   const [error, setError] = useState('');
   // The failure of the selected work's own read. A list read that succeeds does not clear it.
   const [failedWork, setFailedWork] = useState<{ projectId: string; message: string } | null>(null);
+  const [workAttempt, setWorkAttempt] = useState(0);
   const pageControllerRef = useRef<AbortController | null>(null);
   // Which read of a work's record may still be adopted. A page read, a newer reload, a change of the selected work,
   // a lost session or an unmount ends the older ones.
@@ -162,7 +165,8 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
           });
       });
     return () => controller.abort();
-  }, [coordinator, projectId, known, sessionBlocked]);
+  }, [coordinator, projectId, known, sessionBlocked, workAttempt]);
+  const retryWork = useCallback(() => setWorkAttempt(attempt => attempt + 1), []);
 
   const loadMore = useCallback(() => {
     if (pageLoading || (pageReady && !nextCursor)) return;
@@ -224,6 +228,7 @@ export function useProjectLibrary(coordinator: WorkspaceAuthoringCoordinator, sc
     nextCursor,
     error: [error, workError].filter(Boolean).join(' '),
     workError,
+    retryWork,
     loadMore,
     upsert,
     reload,

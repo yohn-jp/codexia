@@ -31,6 +31,10 @@ export interface ModuleFeature {
   readonly snapshot: SnapshotId | null;
   readonly proposals: JournalProposal[];
   readonly error: string;
+  /** A retry of the failed read is waiting; `error` stays until it settles. */
+  readonly retrying: boolean;
+  /** Reads everything again after a failed read. */
+  retry(): void;
   /** Reads everything again, including the module catalog. A read that is still waiting is replaced. */
   refresh(): Promise<void>;
   /** The page returned or the open document was revalidated: reads again and withholds the older snapshot until then. */
@@ -67,7 +71,7 @@ export function useModules(
   // earlier one is not offered until the read that follows. It names a read; it is not a request to read.
   const [freshness, setFreshness] = useState(0);
   const [loaded, setLoaded] = useState<ModuleRead | null>(null);
-  const [errorState, setErrorState] = useState<{ projectId: string; message: string } | null>(null);
+  const [errorState, setErrorState] = useState<{ projectId: string; message: string; retrying?: boolean } | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   // Statuses and contributions do not follow the open document. They are kept for the project, author and
   // freshness they were read for, so that opening or saving a document reads only what depends on it.
@@ -137,6 +141,10 @@ export function useModules(
     [coordinator, projectId, authorScope],
   );
   const refresh = useCallback((): Promise<void> => readFor(liveRef.current.freshness, false), [readFor]);
+  const retry = useCallback((): void => {
+    setErrorState(current => current && { ...current, retrying: true });
+    void refresh();
+  }, [refresh]);
   /** The page returned or the open document was revalidated: what was read before is replaced by a new read. */
   const revalidate = useCallback((): void => {
     const next = liveRef.current.freshness + 1;
@@ -202,6 +210,8 @@ export function useModules(
     snapshot,
     proposals: current?.proposals ?? NO_PROPOSALS,
     error: !sessionBlocked && errorState?.projectId === projectId ? errorState.message : '',
+    retrying: errorState?.projectId === projectId && errorState.retrying === true,
+    retry,
     refresh,
     revalidate,
     resolveTerms,
