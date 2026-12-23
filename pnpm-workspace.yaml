@@ -24,11 +24,12 @@ catalogs:
 allowBuilds:
   esbuild: true
   onnxruntime-node: false
-  protobufjs: false
   sharp: false
 # Transformers uses sharp transitively; keep the native dependency on a patched release.
 overrides:
   "@huggingface/transformers>sharp": 0.35.6
+  # The Node build inlines the web runtime and imports only onnxruntime-node.
+  "@huggingface/transformers>onnxruntime-web": "-"
 minimumReleaseAgeExclude:
   - ws@8.23.4
 # Temporary: SSO ID token nonce binding (better-auth#12083). Remove once a release includes it.

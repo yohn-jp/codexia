@@ -274,11 +274,54 @@ STATEMENT: >>>
 1. ACTIVE後、インフラ管理者は実バケット・prefix・IAM/retentionを準備する。復旧担当は独立秘密管理に復号鍵、復旧reader資格情報、復旧に不可欠なVM秘密（Podman secrets、DB role資格、Better Auth/内省、backup executorの封印解除鍵等の現行利用対象）を保全する。外部Tunnel/OIDC等は元の管理面から再取得または再発行できることを確認する。保全・取得は既存の保護されたoperator手順で行い、手製復旧bundle、独自の資格情報エスクロー、新規Workflowを要求しない。鍵/秘密を紛失したらDR未受入とする。
 2. 所有者は `/console/backups` で保存先・資格・保護方針を設定し、probe・有効化・通常backupを実行する。共通producerのPostgreSQL単独artifactを転送・readbackする。GitHubへの保管先・age鍵・S3資格の転記は不要。手動・定期・通常Backend更新前で同じ実行経路を使用する。
 3. 復旧担当は独立ホストでreceipt・backupを取得、照合、復号し、隔離DBに復元してowner/Auth/role/schema bindingとAPI readinessを確認する。VM・Console・GitHub喪失時の独立復旧を確認して運用受入する。
-4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。
+4. 本番復元はR2として明示承認する。元writerの停止、公開gate閉鎖、復元先隔離、必要なVM基盤収束を確認する。選択したDB・role・runtime秘密を復元し、同一owner/Passkey/client/DBと認定候補を照合する。新規ownerを作らない。復元点以後の書込みを明示判断し、readiness・公開経路・backup運用を再確認する。不明・失敗は停止。DBの復元は [LINK: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順, 本番DBへの復元手順] に従い、承認、証拠の引き渡し、公開は [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復元済み環境の保護された引き渡し] に従う。
 
 廃止対象は初回専用の credential escrow、initial-preservation/credential-recovery workflow と対応する gate、設定、receipt 形式とする。
 現行の実体と廃止対象の証拠を調査し、必要な復旧資料を復旧担当へ安全に引き渡した後に依存を除去する。
 GitHub Environment の廃止は既存資料の保全と運用承認に従う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 7a6bcc5144aac7d2d1b7f867e733bc9d
+UID: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順
+TITLE: 本番DBへの復元手順
+
+[TEXT]
+MID: 29fd593280496a01de537e45281a7c5f
+STATEMENT: >>>
+本番DBへの復元は、隔離ドリルと同じ`backup.sh`の復元操作として実装する。VMの保護された管理経路から復旧担当者が実行し、Console、public API、Actionsからは起動しない。隔離ドリルと本番復元は、artifactの検証、復号、所有者と権限の収束を共有する。
+
+**入場条件。** 次をすべて満たす場合だけ開始する。1つでも欠ける場合は無変更で停止する。
+
+- 復元操作ID、対象のhost・cluster、現在のDBがある場合はその実測OID、backup ID、復元点以後の書込みの扱いを指定した明示承認がある。
+- host lockを保持し、復元先のAPIとbackup executorが停止し、製品公開ゲートが閉じている。
+- 元のwriterとexecutorが停止しているか、再開できないことを示す証拠がある。元のVMが復元先と別の場合も必要である。
+- artifactの暗号文digestが、独立して保管した受領記録と一致する。
+- 復元先の基盤とDB roleは、既存の基盤収束で構成済みである。
+
+**復元先の準備。** 同じVMで、更新や移行の確定後に復元点へ戻す場合は、現在のlogical DBを退避する。新しい接続を禁止し、既存の接続を終了して接続が残っていないことを確認してから、復元操作IDを含む名前へ変更し、空のlogical DBを作る。既存DBの削除と上書きはしない。退避DBは接続を禁止したまま保持し、削除は別の操作として承認する。復元の直前には、対象DBにapplication schemaと不明なobjectがなく、所有者が既定どおりであることを確認する。
+
+**中断と再開。** 名前を変更する前に、既存の配備journalへ復元操作ID、退避元DBのOID、退避名を記録し、空のDBを作った後に復元先のOIDを追記する。別の台帳は作らない。再開時は、DB名とOIDをjournalと照合して段階を判定する。
+
+| 観測した状態 | 続きの操作 |
+| --- | --- |
+| 元の名前のDBが退避元OID | 接続の遮断から退避をやり直す |
+| 退避名のDBが退避元OIDで、元の名前のDBがない | 空のDBを作る |
+| 退避名のDBが退避元OIDで、元の名前のDBが空 | OIDを記録または照合して復元する |
+| 元の名前のDBが記録した復元先OIDで、fingerprintが一致する | 権限の収束と証拠の記録を続ける |
+
+どれにも該当しない場合、OIDが差し替わっている場合、データがあるがfingerprintを照合できない場合は、停止して担当者が確認する。復元先が別のVMで退避元がない場合は、空のDBから復元する。
+
+**復元と確定。**
+
+1. 暗号文を復号し、1つのトランザクションで空のDBへ復元する。失敗した場合はDBを空のまま残し、公開ゲートを閉じたまま停止する。
+2. バックアップを取得したreleaseの認定imageで、schema所有者と権限を収束する。版が異なる候補imageは使わない。
+3. 論理fingerprintがartifactの`manifest`と一致することを確認する。一致しない場合は停止し、復元したDBを公開しない。
+4. 復元操作ID、backup ID、artifactと受領記録のdigest、対象のcluster IDとDB OID、fingerprintを非秘密の証拠として記録する。
+
+公開は、この手順では行わない。証拠を [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY-復元点と公開承認の照合, 復元点と公開承認の照合] に渡し、R3の承認後に既存の配備経路で起動する。復元点より新しい版へ更新する場合は、公開後の通常更新で移行ステップを適用する。
 <<<
 
 [[/SECTION]]

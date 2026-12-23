@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { createBuildCommands, validateProfilePackage } from './profile-package.mjs';
+import { createBuildCommands, pruneForeignOnnxBinaries, validateProfilePackage } from './profile-package.mjs';
 
 test('Core package depends on the API and builds no optional module package', () => {
   const profile = { profile: 'core', modules: [] };
@@ -125,4 +128,16 @@ test('profile packaging requests one topological workspace build before generati
     assert.ok(commands[1].args.some(arg => arg.endsWith('profile-build.mjs')));
     assert.equal(commands[2].env.CODEXIA_PROFILE, profileName);
   }
+});
+
+test('keeps only the target platform binaries of onnxruntime-node', async t => {
+  const output = await mkdtemp(path.join(tmpdir(), 'codexia-onnx-prune-'));
+  t.after(() => rm(output, { recursive: true, force: true }));
+  const napi = path.join(output, 'node_modules/.pnpm/onnxruntime-node@1.0.0/node_modules/onnxruntime-node/bin/napi-v6');
+  for (const target of ['linux/x64', 'linux/arm64', 'darwin/arm64', 'win32/x64']) await mkdir(path.join(napi, target), { recursive: true });
+
+  await pruneForeignOnnxBinaries(output, { platform: 'linux', arch: 'x64' });
+
+  assert.deepEqual(await readdir(napi), ['linux']);
+  assert.deepEqual(await readdir(path.join(napi, 'linux')), ['x64']);
 });
