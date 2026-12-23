@@ -100,6 +100,7 @@ STATEMENT: >>>
 | `POST /api/auth/oauth2/consent-context`、同意決定 | OWNER-SESSION、same-origin、signed request、CSRF | cross-origin、scope逸脱、黙ったauto-consent |
 | `/api/auth/*` Passkey/session/consent管理 | OWNER-SESSION。追加削除・ポリシー変更はfresh再認証 | MCP/OWNER-API bearer/SETUPキーを管理セッション化 |
 | `GET /api/auth/codexia/owner-security/oidc`、同じリソースの `POST /{stage,link,activate,disable,remove}` | OWNER-SESSION。更新は exact Origin、CSRF、fresh再認証。各操作で対象 revision と許可済み issuer を検証する。[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, ownerのOIDC契約] | 管理用 bearer、operator 許可範囲外の登録、無検証の有効化、Better Auth の provider 管理 API への公開アクセス |
+| `GET /api/auth/codexia/owner-security/mcp-clients`、同じリソースの `POST /{set,remove}` | OWNER-SESSION。更新は exact Origin、CSRF、fresh再認証、対象revision一致。[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理] | 管理用 bearer、MCP-CLIENTからの参照と変更、owner/introspection clientの登録、Better Auth の client 管理 API への公開アクセス |
 | `POST /api/auth/sign-in/sso`、`GET /api/auth/sso/callback/codexia-owner-oidc` | 通常ログインは同一 origin と固定 provider key。callback は Better Auth が検証した state と、候補の紐付け時には開始した owner session を照合する | ブラウザー指定の任意 provider、任意の戻り先、未検証の state での紐付け |
 | `GET /api/auth/codexia/setup/status` | ANONへ機密のない登録可否状態のみ | ownerの存在詳細、grant値の漏えい・cache |
 | `POST /api/auth/codexia/setup/authorize` | owner不在＋NEW_APPROVED、期限内grant、CSRF/Origin、rate limit。短命setup transactionのみ生成 | 普通のAPI bearerやowner session発行、キーreplay、復旧DBでの新規owner |
@@ -121,7 +122,7 @@ STATEMENT: >>>
 | `POST /api/console/backups/runs` | OWNER-SESSION＋fresh・writer停止の影響確認。202はdurable request受付のみ | MCP/外部OAuth bearerからのbackup要求、実行未確認の成功、任意コマンドや本番restore |
 | `OPTIONS /api/*` | 明示したCORS origin/method/headerのみ | preflight 204を認証成功と解釈。cross-origin Cookie |
 
-`POST /api/auth/codexia/setup/profile` は正当な短命setup transactionをプロフィールに拘束する。`POST /api/auth/codexia/setup/complete` は確定したownerと一致する登録transactionだけで、事前承認済みOAuth clientの確認を再試行する。いずれも通常のBetter Auth認可には使わない。MCPのallowlistとproject assignmentは現状の保護されたサーバー設定が正本であり、認証clientの表示・登録だけを更新しても有効権限を変更したことにしてはならない。
+`POST /api/auth/codexia/setup/profile` は正当な短命setup transactionをプロフィールに拘束する。`POST /api/auth/codexia/setup/complete` は確定したownerと一致する登録transactionだけで、事前承認済みOAuth clientの確認を再試行する。いずれも通常のBetter Auth認可には使わない。MCPのallowlistとproject assignmentはOwnerが管理する保存済みの許可が正本であり（[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, 管理契約]）、認証clientの表示・登録だけを更新しても有効権限を変更したことにしてはならない。
 <<<
 
 [[/SECTION]]

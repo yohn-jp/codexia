@@ -98,7 +98,7 @@ TITLE: EXT-MCP-001とEXT-MCP-002
 MID: 121cfe45b6caf18f9cfa79a697a72832
 STATEMENT: >>>
 - OAuth resource/audienceは設定されたAPI resourceであって任意のproject URLではない。single-assigned projectは /mcp、複数assigned projectは /mcp?projectId=:assigned-id で一つを選ぶ。
-- client allowlistとserver側project assignmentは packages/api/src/oauth-mcp.tsおよび環境設定が認可を所有する。client自己申告projectだけで権限を決めない。
+- client allowlistとserver側project assignmentは [LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, Ownerが管理する保存済みの許可]が正本である。client自己申告projectだけで権限を決めない。
 - permitted effectは read / compute / propose。approval/apply、作者のrecent-activity、inbox、管理設定、直接PersistenceはMCPから拒否する。
 - Tool名、入力/出力Schema、権限、snapshot、エラー、timeout、replay、処理上限の物理一覧は modules/mcp/src/tools/ のregistrarとshared action descriptorから抽出し、将来のschemaツールで実装と突合する。
 - HTTP と stdio は公式 SDK v2 の共通サーバーファクトリーからツールを登録し、認可済み Core action を呼ぶ。
