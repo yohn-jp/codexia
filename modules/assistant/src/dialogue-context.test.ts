@@ -178,7 +178,7 @@ test('clips excerpts between code points without leaving a lone surrogate', () =
       ] as const) {
         const label = `${character} shift=${shift} bound=${bound}`;
         const kept = excerpt?.slice(0, -1) ?? '';
-        assert.ok(excerpt?.isWellFormed() && excerpt.endsWith('…'), label);
+        assert.ok(excerpt?.endsWith('…') && !/\p{Surrogate}/u.test(excerpt), label);
         assert.ok(source.startsWith(kept), label);
         assert.equal(kept.length, character.length === 2 && shift === -1 ? bound - 1 : bound, label);
       }
