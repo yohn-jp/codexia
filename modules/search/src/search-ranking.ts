@@ -24,12 +24,17 @@ export function normalizeSearchText(value: string): string {
   return value.normalize('NFKC').toLowerCase();
 }
 
+// Kana and ideographs. Japanese is written without spaces, so these have no word boundary to anchor on.
+const JAPANESE = '\\u3040-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff';
+const JAPANESE_RUN = new RegExp(`^[${JAPANESE}]+$`, 'u');
+const HAS_JAPANESE = new RegExp(`[${JAPANESE}]`, 'u');
+
 export function lexicalTokens(value: string): string[] {
   const normalized = normalizeSearchText(value);
   const output = new Set<string>();
   for (const match of normalized.matchAll(/[\p{L}\p{N}_]+/gu)) {
     const token = match[0];
-    if (/^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+$/u.test(token)) {
+    if (JAPANESE_RUN.test(token)) {
       const chars = Array.from(token);
       if (chars.length === 1) output.add(token);
       for (let index = 0; index < chars.length - 1; index += 1) output.add(chars.slice(index, index + 2).join(''));
@@ -84,6 +89,7 @@ function documentScore(document: SearchDocument, query: string, tokens: readonly
   if (mode === 'prefix') {
     if (document.normalizedPath.startsWith(query)) return 80;
     if (document.normalizedContent.startsWith(query)) return 35;
+    if (HAS_JAPANESE.test(query)) return document.normalizedPath.includes(query) || document.normalizedContent.includes(query) ? 25 : 0;
     if ([...document.tokens].some(token => token.startsWith(query))) return 25;
     return 0;
   }
