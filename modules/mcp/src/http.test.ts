@@ -927,7 +927,6 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
 
     const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
     assert.deepEqual(listed.structuredContent, {
-      total: 0,
       change_sets: [],
       incomplete_payloads: [
         {

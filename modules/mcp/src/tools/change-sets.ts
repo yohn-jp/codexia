@@ -17,6 +17,10 @@ import {
   ToolFailure,
 } from './shared.js';
 
+/** Caps of core.proposals.list and core.changesets.list, which have no paging of their own. */
+const CORE_PROPOSAL_LIMIT = 1000;
+const KNOWLEDGE_CHANGE_SET_LIMIT = 100;
+
 function coreProposalIdForChangeSet(sourceId: string): string {
   if (/^[A-Za-z0-9_-]{1,128}$/u.test(sourceId)) return sourceId;
   return `story-cs-${createHash('sha256').update(sourceId, 'utf8').digest('hex')}`;
@@ -360,8 +364,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'list_change_sets',
     {
-      description:
-        'List every proposal awaiting or past author review: entity and scene proposals, NarrativeChangeSets and Knowledge ChangeSets',
+      description: `List proposals awaiting or past author review: entity and scene proposals, NarrativeChangeSets and Knowledge ChangeSets. Covers at most ${CORE_PROPOSAL_LIMIT} non-Knowledge proposals and the newest ${KNOWLEDGE_CHANGE_SET_LIMIT} Knowledge ChangeSets; get_change_set reads any other by ID`,
       inputSchema: z.strictObject({
         offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
         limit: z.number().int().min(1).max(100).default(50).describe('Maximum proposals in this page'),
@@ -372,7 +375,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       if (!result.ok) return actionResult(result);
       const data = isRecord(result.data) ? result.data : {};
       if (!Array.isArray(data.proposals)) return errorResult('INVALID_RESPONSE', 'Core proposal list is invalid');
-      const native = await baseClient.invoke('core.changesets.list', { limit: 100 });
+      const native = await baseClient.invoke('core.changesets.list', { limit: KNOWLEDGE_CHANGE_SET_LIMIT });
       if (!native.ok) return actionResult(native);
       const nativeData = isRecord(native.data) ? native.data : {};
       if (!Array.isArray(nativeData.changeSets)) return errorResult('INVALID_RESPONSE', 'Knowledge ChangeSet list is invalid');
@@ -382,9 +385,11 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       const incomplete = data.proposals.flatMap(status => unavailableChangeSetPayload(status) ?? []);
       const page = all.slice(offset, offset + limit);
       const next = offset + page.length;
+      // A source that returned its cap may hold more, so the pages below must not read as complete.
+      const truncated = data.proposals.length >= CORE_PROPOSAL_LIMIT || nativeData.changeSets.length >= KNOWLEDGE_CHANGE_SET_LIMIT;
       return structuredRecord({
-        total: all.length,
         change_sets: page,
+        ...(truncated ? { truncated } : {}),
         ...(next < all.length ? { next_offset: next } : {}),
         ...(incomplete.length ? { incomplete_payloads: incomplete } : {}),
       });
