@@ -1,0 +1,282 @@
+import { useEffect, useId, useState } from 'react';
+import { api } from '../api';
+import { Button } from '../ui/Button';
+import { CheckInput, TextInput } from '../ui/Field';
+import { StatusMessage } from '../ui/StatusMessage';
+import * as styles from './identity-management.css';
+import { requireFreshOwnerPasskey } from './owner-reauthentication';
+import {
+  fetchMcpClients,
+  type McpClientCommand,
+  type McpClientList,
+  OwnerSecurityRequestError,
+  outcomeWasUnconfirmed,
+  runMcpClientCommand,
+} from './owner-security-client';
+
+interface Work {
+  readonly id: string;
+  readonly title: string;
+}
+
+/** The client being added or changed; `confirming` shows exactly what will be saved. */
+interface Draft {
+  readonly existing: boolean;
+  readonly clientId: string;
+  readonly projectIds: readonly string[];
+  readonly confirming: boolean;
+}
+
+async function allWorks(): Promise<Work[]> {
+  const works: Work[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await api.persistenceProjectPage(200, cursor, AbortSignal.timeout(10_000));
+    works.push(...page.projects.map(({ id, title }) => ({ id, title })));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return works;
+}
+
+function hostName(clientId: string): string {
+  return URL.parse(clientId)?.hostname ?? clientId;
+}
+
+function failureText(error: unknown): string {
+  if (outcomeWasUnconfirmed(error)) return '操作結果を確認できませんでした。再取得した一覧を確認してください。';
+  if (!(error instanceof OwnerSecurityRequestError)) return 'パスキー認証を完了できませんでした。変更していません。';
+  if (error.code === 'MCP_CLIENTS_REVISION_CHANGED') return '一覧が更新されていたため、変更していません。確認してやり直してください。';
+  if (error.code === 'MCP_CLIENT_ID_INVALID') return 'このクライアントURLは登録できません。HTTPSのメタデータ文書URLを指定してください。';
+  if (error.code === 'MCP_CLIENT_PROJECTS_INVALID') return '選択した作品を確認できませんでした。作品を選び直してください。';
+  return `操作できませんでした（${error.code ?? error.status}）。`;
+}
+
+export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
+  const id = useId();
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
+  const [loaded, setLoaded] = useState<{ list: McpClientList; works: Work[] } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const reload = async () => {
+    try {
+      const [list, works] = await Promise.all([fetchMcpClients(), allWorks()]);
+      setLoaded({ list, works });
+      return true;
+    } catch {
+      setLoaded(null);
+      setMessage('外部AIの許可を読み込めませんでした。');
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  async function run(command: McpClientCommand, done: string) {
+    if (!loaded || busy) return;
+    setBusy(true);
+    setMessage('');
+    let result = done;
+    try {
+      await requireFreshOwnerPasskey();
+      await runMcpClientCommand(command, loaded.list.revision);
+      setDraft(null);
+      setRemoving(null);
+    } catch (error) {
+      result = failureText(error);
+    }
+    if (await reload()) setMessage(result);
+    setBusy(false);
+  }
+
+  const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
+
+  return (
+    <section className={styles.section} aria-labelledby={`${id}-title`}>
+      <Heading className={styles.heading({ level: Heading })} id={`${id}-title`}>
+        外部AI（MCP）
+      </Heading>
+      <p className={styles.intro}>
+        許可したクライアントだけが、割り当てた作品を読み取りと提案の範囲で利用できます。許可の追加だけでは外部公開は有効になりません。
+      </p>
+      {loaded === null && !message && (
+        <p className={styles.hint} role="status">
+          外部AIの許可を確認しています。
+        </p>
+      )}
+      {loaded === null && message && (
+        <>
+          <StatusMessage tone="error" className={styles.errorBox} role="alert">
+            {message}
+          </StatusMessage>
+          <Button
+            tone="quiet"
+            type="button"
+            onClick={() => {
+              setMessage('');
+              void reload();
+            }}
+          >
+            外部AIの許可を再読み込み
+          </Button>
+        </>
+      )}
+      {loaded && loaded.list.clients.length === 0 && <p className={styles.empty}>許可したクライアントはありません。</p>}
+      {loaded && loaded.list.clients.length > 0 && (
+        <ul className={styles.list} aria-label="許可した外部AI">
+          {loaded.list.clients.map(client => (
+            <li className={styles.listItem} key={client.clientId}>
+              <div className={styles.itemMain}>
+                <h4 className={styles.heading({ level: 'h4' })}>{hostName(client.clientId)}</h4>
+                <p className={styles.meta}>{client.clientId}</p>
+                <p className={styles.meta}>作品: {client.projectIds.map(titleOf).join('、')}</p>
+              </div>
+              {removing === client.clientId ? (
+                <div>
+                  <p className={styles.hint}>
+                    パスキーで再認証した後、{hostName(client.clientId)} の許可を削除します。接続と同意は失効します。
+                  </p>
+                  <Button
+                    tone="dangerOutline"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void run({ type: 'remove', clientId: client.clientId }, '許可を削除し、接続と同意を失効しました。')}
+                  >
+                    パスキーで認証して削除
+                  </Button>
+                  <Button tone="quiet" type="button" disabled={busy} onClick={() => setRemoving(null)}>
+                    戻る
+                  </Button>
+                </div>
+              ) : (
+                <div className={styles.providerActions}>
+                  <Button
+                    tone="quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setMessage('');
+                      setRemoving(null);
+                      const projectIds = client.projectIds.filter(projectId => loaded.works.some(work => work.id === projectId));
+                      setDraft({ existing: true, clientId: client.clientId, projectIds, confirming: false });
+                    }}
+                  >
+                    作品を変更
+                  </Button>
+                  <Button
+                    tone="quiet"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setMessage('');
+                      setDraft(null);
+                      setRemoving(client.clientId);
+                    }}
+                  >
+                    許可を削除
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {loaded !== null && draft === null && (
+        <Button
+          tone="outline"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setMessage('');
+            setRemoving(null);
+            setDraft({ existing: false, clientId: '', projectIds: [], confirming: false });
+          }}
+        >
+          クライアントを追加
+        </Button>
+      )}
+      {loaded !== null && draft !== null && !draft.confirming && (
+        <form
+          className={styles.providerForm}
+          onSubmit={event => {
+            event.preventDefault();
+            if (draft.projectIds.length === 0) setMessage('作品を1件以上選んでください。');
+            else {
+              setMessage('');
+              setDraft({ ...draft, clientId: draft.clientId.trim(), confirming: true });
+            }
+          }}
+        >
+          <label htmlFor={`${id}-client`}>クライアントURL</label>
+          <TextInput
+            id={`${id}-client`}
+            type="url"
+            required
+            readOnly={draft.existing}
+            value={draft.clientId}
+            placeholder="https://example.com/oauth/client.json"
+            onChange={event => setDraft({ ...draft, clientId: event.target.value })}
+          />
+          <fieldset>
+            <legend>利用できる作品</legend>
+            {loaded.works.length === 0 && <p className={styles.empty}>作品がありません。</p>}
+            {loaded.works.map(work => (
+              <label className={styles.meta} key={work.id}>
+                <CheckInput
+                  type="checkbox"
+                  checked={draft.projectIds.includes(work.id)}
+                  onChange={event =>
+                    setDraft({
+                      ...draft,
+                      projectIds: event.target.checked
+                        ? [...draft.projectIds, work.id]
+                        : draft.projectIds.filter(projectId => projectId !== work.id),
+                    })
+                  }
+                />{' '}
+                {work.title}
+              </label>
+            ))}
+          </fieldset>
+          <div className={styles.providerActions}>
+            <Button type="submit" disabled={busy}>
+              内容を確認
+            </Button>
+            <Button tone="quiet" type="button" disabled={busy} onClick={() => setDraft(null)}>
+              キャンセル
+            </Button>
+          </div>
+        </form>
+      )}
+      {loaded !== null && draft?.confirming === true && (
+        <div className={styles.providerForm}>
+          <p className={styles.confirmText}>
+            {hostName(draft.clientId)} に次の作品を許可します: {draft.projectIds.map(titleOf).join('、')}
+          </p>
+          <p className={styles.meta}>{draft.clientId}</p>
+          <div className={styles.providerActions}>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void run({ type: 'set', clientId: draft.clientId, projectIds: draft.projectIds }, '許可を保存しました。')}
+            >
+              {busy ? '再認証・保存中…' : 'パスキーで認証して保存'}
+            </Button>
+            <Button tone="quiet" type="button" disabled={busy} onClick={() => setDraft({ ...draft, confirming: false })}>
+              戻る
+            </Button>
+          </div>
+        </div>
+      )}
+      {loaded && Boolean(message) && (
+        <p className={styles.intro} role="status">
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}

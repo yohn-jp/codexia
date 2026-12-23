@@ -15,6 +15,8 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/oauth2/token',
   '/oauth2/revoke',
   '/codexia/owner-security/revoke-consent',
+  '/codexia/owner-security/mcp-clients/set',
+  '/codexia/owner-security/mcp-clients/remove',
   '/sign-out',
   '/revoke-session',
   '/revoke-sessions',

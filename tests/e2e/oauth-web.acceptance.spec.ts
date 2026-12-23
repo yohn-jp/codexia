@@ -184,6 +184,79 @@ ownerConsoleTest(
   },
 );
 
+ownerConsoleTest('Owner Console permits, changes and removes an external AI client', async ({ page, authorServer }) => {
+  await authorServer.issueIosOAuthTokens();
+  await authorServer.restartApi();
+  const origin = authorServer.apiOrigin;
+  await signInAuthorBrowser(page, authorServer, 'desktop');
+  const authenticator = await page.context().newCDPSession(page);
+  await authenticator.send('WebAuthn.enable');
+  await authenticator.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  try {
+    await page.goto(`${origin}/console/security`);
+    await page.getByLabel('名前（任意）').fill('MCP key');
+    await page.getByRole('button', { name: 'パスキーを追加', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'MCP key', exact: true })).toBeVisible();
+    const titles = await page.evaluate(async () => {
+      const created: string[] = [];
+      for (const title of ['外部AIに渡す作品', '外部AIに追加する作品']) {
+        const unique = `${title} ${crypto.randomUUID().slice(0, 8)}`;
+        const response = await fetch('/api/v1/persistence/projects', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+          body: JSON.stringify({ title: unique }),
+        });
+        if (!response.ok) throw new Error(`Project creation failed (${response.status})`);
+        created.push(unique);
+      }
+      return created;
+    });
+    const [first = '', second = ''] = titles;
+    const clientId = `https://${crypto.randomUUID()}.example.com/oauth/client.json`;
+    const host = new URL(clientId).hostname;
+    const permitted = page.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
+
+    await page.goto(`${origin}/console/identity`);
+    await page.getByRole('button', { name: 'クライアントを追加', exact: true }).click();
+    await page.getByLabel('クライアントURL').fill(clientId);
+    await page.getByLabel(first).check();
+    await page.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await expect(page.getByText(`${host} に次の作品を許可します: ${first}`)).toBeVisible();
+    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
+    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(permitted).toContainText(`作品: ${first}`);
+    await permitted.getByRole('button', { name: '作品を変更', exact: true }).click();
+    await page.getByLabel(second).check();
+    await page.getByLabel(first).uncheck();
+    await page.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
+    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(permitted).toContainText(`作品: ${second}`);
+    await expect(permitted).not.toContainText(first);
+
+    await permitted.getByRole('button', { name: '許可を削除', exact: true }).click();
+    await page.getByRole('button', { name: 'パスキーで認証して削除', exact: true }).click();
+    await expect(page.getByText('許可を削除し、接続と同意を失効しました。', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '外部AI（MCP）', exact: true })).toBeVisible();
+    await expect(permitted).toHaveCount(0);
+  } finally {
+    await authenticator.send('WebAuthn.disable');
+  }
+});
+
 ownerConsoleTest(
   'Owner Console manages Passkeys and sessions and revokes an OAuth grant after Passkey authentication',
   async ({ page, authorServer }) => {

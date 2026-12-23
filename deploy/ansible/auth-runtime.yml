@@ -77,7 +77,6 @@
       - codexia_auth_passkey_bootstrap_owner_id is not defined
       - codexia_oauth_owner_subject is not defined
       - codexia_oidc_issuer is not defined
-      - codexia_oauth_mcp_client_ids is not defined
       - codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_auth_bootstrap_image is match(codexia_image_pattern)
     fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Grant issuance requires the separate interactive Bootstrap step.
@@ -95,35 +94,6 @@
     that:
       - not owner_setup_promoted.stat.exists
     fail_msg: The owner is enrolled and first deployment has already been prepared.
-
-- name: Require a complete optional MCP client and project configuration
-  ansible.builtin.assert:
-    that:
-      - (codexia_oauth_mcp_client_ids is defined) == (codexia_oauth_mcp_project_assignments is defined)
-    fail_msg: Configure registered MCP clients and explicit project assignments together after owner enrollment.
-
-- name: Restrict MCP clients to their own registrations and explicit project assignments
-  ansible.builtin.assert:
-    that:
-      - codexia_oauth_mcp_client_ids is string and codexia_oauth_mcp_client_ids is match('^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$')
-      - codexia_auth_mcp_client_ids | unique(case_sensitive=true) | list | length == codexia_auth_mcp_client_ids | length
-      - codexia_auth_mcp_client_ids | intersect(codexia_oauth_owner_client_ids.split(',') + [codexia_oauth_introspection_client_id]) | length == 0
-      - codexia_oauth_mcp_project_assignments is mapping
-      - codexia_auth_mcp_client_ids | symmetric_difference(codexia_oauth_mcp_project_assignments.keys() | list) | length == 0
-    fail_msg: MCP project assignments must match the unique registered MCP client IDs, separate from owner and introspection clients.
-  vars:
-    codexia_auth_mcp_client_ids: "{{ codexia_oauth_mcp_client_ids.split(',') }}"
-  when: codexia_oauth_mcp_client_ids is defined
-
-- name: Require each configured MCP client to have unique assigned project UUIDs
-  ansible.builtin.assert:
-    that:
-      - item.value is sequence and item.value is not string and item.value is not mapping and item.value | length > 0
-      - item.value | unique(case_sensitive=true) | list | length == item.value | length
-      - >-
-        item.value | select('match', '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') | list | length == item.value | length
-    fail_msg: Each configured MCP client requires at least one unique PostgreSQL project UUID.
-  loop: "{{ codexia_oauth_mcp_project_assignments | default({}) | dict2items }}"
 
 - name: Verify the declared rootless Codexia service identity
   ansible.builtin.command:

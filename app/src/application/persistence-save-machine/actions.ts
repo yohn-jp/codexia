@@ -185,12 +185,7 @@ export function settleConflict({ context, event }: ActionArgs): ContextUpdate {
       ? {
           settledOperation: { operationId: output.operation.operationId, generation: output.operation.generation },
           conflict: { revisionId: output.revisionId },
-          error:
-            output.failure === 'journal'
-              ? ('conflict-journal-failed' as const)
-              : output.revisionId === null
-                ? ('conflict-head-unconfirmed' as const)
-                : ('conflict' as const),
+          error: output.revisionId === null ? ('conflict-head-unconfirmed' as const) : ('conflict' as const),
         }
       : {}),
   };

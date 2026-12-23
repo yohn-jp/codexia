@@ -26,7 +26,7 @@ import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
-import { type OAuthMcpOptions, parseOAuthMcpProjectAssignments } from './oauth-mcp.js';
+import type { OAuthMcpOptions } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
 import { createActionHostFactory } from './server/action-host.js';
@@ -428,6 +428,9 @@ function createApiServer(
     'owner_oidc_activate_post',
     'owner_oidc_disable_post',
     'owner_oidc_remove_post',
+    'mcp_clients_get',
+    'mcp_clients_set_post',
+    'mcp_clients_remove_post',
   ]);
   const requiredHandler = (operationId: string) => {
     const found = handlers[operationId];
@@ -655,8 +658,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     introspectionClientSecret: readCodexiaEnvironment('OAUTH_INTROSPECTION_CLIENT_SECRET'),
     ownerSubject: readCodexiaEnvironment('OAUTH_OWNER_SUBJECT'),
     ownerClientIds: readCodexiaEnvironment('OAUTH_OWNER_CLIENT_IDS'),
-    mcpClientIds: readCodexiaEnvironment('OAUTH_MCP_CLIENT_IDS'),
-    mcpProjectAssignments: readCodexiaEnvironment('OAUTH_MCP_PROJECT_ASSIGNMENTS'),
     apiAudience: readCodexiaEnvironment('API_AUDIENCE'),
     oidcAllowedOrigins: readCodexiaEnvironment('OIDC_ALLOWED_ORIGINS'),
   };
@@ -679,11 +680,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       'Standalone Better Auth requires AUTH_DATABASE_URL, PUBLIC_ORIGIN, AUTH_SECRET, OAUTH_INTROSPECTION_CLIENT_ID, OAUTH_INTROSPECTION_CLIENT_SECRET, OAUTH_OWNER_SUBJECT, and OAUTH_OWNER_CLIENT_IDS',
     );
   }
-  const mcpClientIds = (betterAuthValues.mcpClientIds ?? '')
-    .split(',')
-    .map(value => value.trim())
-    .filter(Boolean);
-  const mcpProjectAssignments = parseOAuthMcpProjectAssignments(betterAuthValues.mcpProjectAssignments, mcpClientIds);
   const ownerClientIds = betterAuthValues.ownerClientIds
     .split(',')
     .map(value => value.trim())
@@ -705,7 +701,13 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     ownerSubject: ownerSubject,
     ...(betterAuthValues.apiAudience ? { apiAudience: betterAuthValues.apiAudience } : {}),
     ownerClientIds,
-    mcpClientIds,
+    existingProjectIds: async ids => {
+      if (!persistenceOptions) throw new Error('PostgreSQL persistence is not ready');
+      return persistenceOptions.persistence.read(async reader => {
+        if (!reader.listProjectPage) throw new Error('PostgreSQL persistence reader must support listProjectPage');
+        return (await reader.listProjectPage(ids.length, undefined, ids as ProjectId[])).map(project => project.id);
+      });
+    },
   });
   startupMark('auth_runtime_created');
   let persistenceOptions: Awaited<ReturnType<typeof postgresPersistenceOptions>> | undefined;
@@ -733,18 +735,14 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       allowedClientIds: ownerClientIds,
       introspectAccessToken: betterAuth.introspectAccessToken,
     };
-    const oauthMcp: OAuthMcpOptions | undefined =
-      betterAuth.mcpClientIds.length > 0
-        ? {
-            issuer: betterAuth.issuer,
-            audience: betterAuth.audience,
-            introspectAccessToken: betterAuth.introspectAccessToken,
-            allowedClientIds: betterAuth.mcpClientIds,
-            projectIdsByClient: mcpProjectAssignments,
-            ownerClientIds,
-            ownerSubject: ownerSubject,
-          }
-        : undefined;
+    const oauthMcp: OAuthMcpOptions = {
+      issuer: betterAuth.issuer,
+      audience: betterAuth.audience,
+      introspectAccessToken: betterAuth.introspectAccessToken,
+      projectIdsFor: betterAuth.mcpClientProjectIds,
+      ownerClientIds,
+      ownerSubject: ownerSubject,
+    };
     const corsAllowedOrigins: string[] | undefined =
       corsOriginsValue === undefined
         ? undefined
@@ -759,20 +757,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     const runtimeOptions = await loadProfileRuntimeOptions(profile);
     startupMark('profile_loaded');
     persistenceOptions = await postgresPersistenceOptions();
-    const assignedProjectIds = [...new Set(Object.values(mcpProjectAssignments).flat())] as ProjectId[];
-    if (assignedProjectIds.length > 0) {
-      const hasMissing = await persistenceOptions.persistence.read(async reader => {
-        if (!reader.listProjectPage) throw new Error('PostgreSQL persistence reader must support listProjectPage');
-        const existing = new Set<string>();
-        for (let offset = 0; offset < assignedProjectIds.length; offset += 200) {
-          const batch = assignedProjectIds.slice(offset, offset + 200);
-          for (const project of await reader.listProjectPage(batch.length, undefined, batch)) existing.add(project.id);
-        }
-        return assignedProjectIds.some(id => !existing.has(id));
-      });
-      if (hasMissing) throw new Error('CODEXIA_OAUTH_MCP_PROJECT_ASSIGNMENTS contains a project that does not exist');
-    }
-    startupMark('assignments_verified');
     await assertSnapshotProjectionReady(persistenceOptions.persistence, SNAPSHOT_PROJECTION_EPOCH);
     startupMark('projections_verified');
     const store = new CoreStore({ persistence: persistenceOptions.persistence });
@@ -783,7 +767,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         store,
         ...persistenceOptions,
         oauthOwner,
-        ...(oauthMcp ? { oauthMcp } : {}),
+        oauthMcp,
         betterAuth,
         closeBetterAuthOnShutdown: true,
         ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),

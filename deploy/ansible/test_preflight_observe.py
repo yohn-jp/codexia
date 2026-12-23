@@ -115,6 +115,44 @@ class ProtectedRecoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observer.read_recovery_handoff(directory)
 
+    def test_publication_needs_completed_revocation_of_the_same_restore(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            record = recovery_record()
+            ledger = "sha256:" + "d" * 64
+            record["target"]["ledgerSha256"] = observer.digest(ledger)
+            none = dict.fromkeys(("sessions", "consents", "authorizationCodes", "accessTokens",
+                                  "refreshTokens", "mcpPermissions"), 0)
+            evidence = {
+                "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
+                "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
+                "databaseFingerprint": record["backup"]["databaseFingerprint"],
+                "clusterId": record["target"]["clusterId"], "databaseOid": record["target"]["databaseOid"],
+                "releaseImage": record["release"]["image"], "releaseLedger": ledger, "quarantinedOid": "",
+                "writerStoppedEvidenceSha256": "e" * 64, "revoked": dict(none, sessions=2),
+                "retainedFingerprint": "f" * 64,
+            }
+            path = directory / f"restore-{record['operationId']}.json"
+
+            def check(value, remaining=none):
+                path.write_text(json.dumps(value))
+                path.chmod(0o600)
+                with patch.object(observer, "json_sql", return_value=remaining):
+                    return observer.require_revocation_complete(directory, record)
+
+            with self.assertRaises(ValueError):
+                observer.require_revocation_complete(directory, record)
+            self.assertEqual(check(evidence), "f" * 64)
+            for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
+                            {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
+                            {"releaseLedger": "sha256:" + "0" * 64}):
+                with self.assertRaises(ValueError):
+                    check(dict(evidence, **changed))
+            with self.assertRaises(ValueError):
+                check({key: value for key, value in evidence.items() if key != "retainedFingerprint"})
+            with self.assertRaises(ValueError):
+                check(evidence, dict(none, mcpPermissions=1))
+
     def test_worker_requires_inactive_state_and_no_enabled_restart(self):
         with patch.object(observer, "command") as command:
             for state in (
