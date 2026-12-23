@@ -139,7 +139,7 @@ test('after a commit that was not certified only certification runs again', asyn
     db.migrate(first, second, () => Promise.reject(new Error('auth catalog differs'))),
     /auth catalog differs/,
   );
-  assert.equal(await db.receipt(), null);
+  assert.equal(await db.receipt(), `codexia-schema-migrating:${(await resolvePostgresMigration(first, second)).digest}`);
   assert.deepEqual(await db.migrate(first, second), { applied: [] });
   assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM migration_probe')).rows[0].n, 1);
   assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(second)}`);
@@ -170,9 +170,32 @@ test('an unapproved digest, a diverged step list, physical drift and a missing s
   await assert.rejects(resolvePostgresMigration(other, second), /not the beginning/);
   // The declarations changed but the step does not produce them: nothing is certified.
   await assert.rejects(db.migrate(first, incomplete), /Physical schema drift/);
-  assert.equal(await db.receipt(), null);
+  assert.match((await db.receipt()) ?? '', /^codexia-schema-migrating:/);
+  await assert.rejects(db.migrate(first, second), /neither the installed release nor this migration/);
   const drifted = await installed(t);
   await drifted.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
   await assert.rejects(drifted.migrate(first, second), /Physical schema drift/);
   assert.equal(await drifted.receipt(), `codexia-schema:${await packagedSchemaFingerprint(first)}`);
+});
+
+test('a step cannot end the transaction it runs in', async t => {
+  const first = await release(t);
+  const db = await installed(t);
+  const before = await db.receipt();
+  for (const control of ['COMMIT; SELECT 1 / 0;', 'ROLLBACK;', 'DO $$ BEGIN COMMIT; END $$;']) {
+    const second = await nextRelease(t, first, { name: 'split', app: `UPDATE project SET title = 'lost'; ${control}` });
+    await assert.rejects(db.migrate(first, second), /transaction/);
+    assert.equal(await db.title(), 'kept');
+    assert.equal(await db.receipt(), before);
+  }
+});
+
+test('a missing receipt is no proof that a data migration ran', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, { name: 'retitle', app: "UPDATE project SET title = 'converted';" });
+  const db = await installed(t);
+  await db.pool.query('COMMENT ON SCHEMA public IS NULL');
+  await assert.rejects(db.migrate(first, second), /neither the installed release nor this migration/);
+  assert.equal(await db.title(), 'kept');
+  assert.equal(await db.receipt(), null);
 });
