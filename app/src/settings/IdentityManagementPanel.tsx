@@ -362,7 +362,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
         <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-passkeys`}>
           パスキー
         </SectionHeading>
-        <p className={styles.intro}>登録した認証器を管理します。追加・改名・削除には最近のサインインが必要です。</p>
+        <p className={styles.intro}>追加・改名・削除には最近のサインインが必要です。</p>
         {placement === 'console' && passkeySupported && passkeys.length > 0 && (
           <Button
             tone="quiet"
@@ -397,7 +397,6 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   disabled={reauthenticating || addingPasskey || busyPasskeyId !== null}
                   value={newPasskeyName}
                   onChange={event => setNewPasskeyName(event.target.value)}
-                  aria-describedby={`${panelId}-passkey-name-help`}
                 />
                 <Button
                   tone="primary"
@@ -408,9 +407,6 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   {addingPasskey ? '認証器を確認中…' : 'パスキーを追加'}
                 </Button>
               </div>
-              <p className={styles.hint} id={`${panelId}-passkey-name-help`}>
-                例：MacBook Pro、セキュリティキー
-              </p>
             </form>
           ) : null}
           {capabilityLoading ? (
@@ -456,10 +452,9 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
       </section>
 
       <section className={styles.section} aria-labelledby={`${panelId}-sessions`}>
-        <SectionHeading className={styles.heading({ level: headingLevel })} id={`${panelId}-sessions`}>
+        <SectionHeading className={`${styles.heading({ level: headingLevel })} ${styles.sessionsHeading}`} id={`${panelId}-sessions`}>
           セッション
         </SectionHeading>
-        <p className={styles.intro}>サインイン中のブラウザーや端末を確認して、不要なセッションを終了できます。</p>
         {sessionError ? (
           <StatusMessage tone="error" className={styles.errorBox} role="alert">
             {sessionError}
