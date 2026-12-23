@@ -1645,12 +1645,6 @@ model PersistenceAnchorCreatedResponse {
   ...Record<never>;
 }
 
-model DocumentRevisionPageResponse {
-  revisions: PersistenceDocumentRevision[];
-  nextBefore: string | null;
-  ...Record<unknown>;
-}
-
 model PersistenceDocumentRevisionSummary {
   id: string;
   projectId: string;
@@ -1664,7 +1658,7 @@ model PersistenceDocumentRevisionSummary {
   ...Record<unknown>;
 }
 
-model DocumentRevisionSummaryPageResponse {
+model DocumentRevisionPageResponse {
   revisions: PersistenceDocumentRevisionSummary[];
   nextBefore: string | null;
   ...Record<unknown>;

@@ -17,7 +17,7 @@ import {
   persistenceDocumentMetadataPatch,
   persistenceDocumentPatch,
   persistenceDocumentRestorePost,
-  persistenceDocumentRevisionSummariesGet,
+  persistenceDocumentRevisionsGet,
   persistenceDocumentsGet,
   persistenceDocumentsPost,
   persistenceImportPost,
@@ -56,7 +56,7 @@ export type PersistenceDocumentRead = Omit<GeneratedPersistenceDocumentGetRespon
 export type PersistenceDocumentWriteResult = DocumentWriteResult;
 export type PersistenceDocumentList = Omit<GeneratedPersistenceDocumentListResponse, 'documents'> & { documents: PersistenceDocument[] };
 export type PersistenceDocumentEnvelope = Omit<GeneratedPersistenceDocumentEnvelope, 'document'> & { document: PersistenceDocument };
-export type PersistenceRevisionSummaryPage = DocumentRevisionSummaryPage;
+export type PersistenceRevisionPage = DocumentRevisionSummaryPage;
 
 const apiOptions = (signal?: AbortSignal): RequestInit => (signal ? { signal } : {});
 
@@ -190,13 +190,13 @@ export const documentApi = {
     }) as unknown as Promise<PersistenceDocumentWriteResult>;
   },
 
-  persistenceRevisionSummaries: (projectId: string, documentId: string, limit = 50, before?: string, signal?: AbortSignal) =>
-    persistenceDocumentRevisionSummariesGet(
+  persistenceRevisions: (projectId: string, documentId: string, limit = 50, before?: string, signal?: AbortSignal) =>
+    persistenceDocumentRevisionsGet(
       projectId,
       documentId,
       { limit, ...(before ? { before } : {}) },
       apiOptions(signal),
-    ) as unknown as Promise<PersistenceRevisionSummaryPage>,
+    ) as unknown as Promise<PersistenceRevisionPage>,
 
   restorePersistenceDocument: (
     projectId: string,

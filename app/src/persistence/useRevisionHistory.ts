@@ -96,7 +96,7 @@ export function useRevisionHistory(
       setLoading(true);
       setError('');
       try {
-        const page = await api.persistenceRevisionSummaries(projectId, requestedDocumentId, 50, before, controller.signal);
+        const page = await api.persistenceRevisions(projectId, requestedDocumentId, 50, before, controller.signal);
         if (!isCurrent()) return;
         setRevisions(current => {
           if (replace) return [...page.revisions];

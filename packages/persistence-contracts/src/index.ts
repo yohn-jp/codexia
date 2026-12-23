@@ -670,15 +670,16 @@ export interface PersistenceReader {
   getDocumentHeadRevisions(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionLookup[]>;
   /** Resolve the hashes of exact pairs in input order without requesting revision bodies. */
   getDocumentHeadRevisionHashes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionHash[]>;
-  listRevisions(
+  /** A document's history, newest first, without the bodies. */
+  listRevisions(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage>;
+  /** Full revisions of the ancestry of one head, in the order and with the cursor of `listRevisions`. */
+  listRevisionsThroughHead(
     projectId: ProjectId,
     documentId: DocumentId,
     limit: number,
+    throughHead: RevisionId,
     before?: string,
-    throughHead?: RevisionId,
   ): Promise<DocumentRevisionPage>;
-  /** The page of `listRevisions` without `throughHead`, for a history list that does not need the bodies. */
-  listRevisionSummaries(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage>;
   /** Globally bounded metadata from the ancestry of the supplied immutable heads, in input-document order for timestamp ties. */
   listProjectRevisionHistory(
     projectId: ProjectId,

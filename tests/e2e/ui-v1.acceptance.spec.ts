@@ -135,7 +135,7 @@ test('revision history responses and errors stay bound to the scene that request
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expectMarkdown(page, aCurrent);
 
-  const historyUrl = (url: URL) => url.pathname === `${sceneApi}/${scene.id}/revision-summaries`;
+  const historyUrl = (url: URL) => url.pathname === `${sceneApi}/${scene.id}/revisions`;
   let releaseHistory!: () => void;
   let markHistoryStarted!: () => void;
   const historyGate = new Promise<void>(resolve => {
@@ -288,7 +288,7 @@ preparedAuthorTest(
     });
     let pageBlocked = false;
     await page.route(
-      url => url.pathname === `${documentPath}/revision-summaries`,
+      url => url.pathname === `${documentPath}/revisions`,
       async route => {
         const url = new URL(route.request().url());
         if (url.searchParams.has('before') && !pageBlocked) {
@@ -325,7 +325,7 @@ preparedAuthorTest(
     preparedAuthorTest.setTimeout(62_000);
     const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
     const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
-    const historyUrl = (url: URL) => url.pathname === `${documentPath}/revision-summaries`;
+    const historyUrl = (url: URL) => url.pathname === `${documentPath}/revisions`;
     const documentResponse = await author.fetch(documentPath);
     expect(documentResponse.ok()).toBe(true);
     let revision = ((await documentResponse.json()) as { revision: { id: string; markdown: string } }).revision;

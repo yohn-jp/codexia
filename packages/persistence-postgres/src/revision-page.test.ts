@@ -53,7 +53,7 @@ test('a pinned head bounds listed revisions and cursors to its own ancestry', as
   }
 
   const page = (before?: string, project = projectId) =>
-    persistence.read(reader => reader.listRevisions(project, documentId, 1, before, head));
+    persistence.read(reader => reader.listRevisionsThroughHead(project, documentId, 1, head, before));
   const first = await page();
   assert.deepEqual(
     first.revisions.map(revision => revision.id),
@@ -100,8 +100,8 @@ test('history summaries page like the full list and carry only the head of each 
     client.release();
   }
 
-  const read = (before?: string) => persistence.read(reader => reader.listRevisionSummaries(projectId, documentId, 1, before));
-  const full = await persistence.read(reader => reader.listRevisions(projectId, documentId, 1));
+  const read = (before?: string) => persistence.read(reader => reader.listRevisions(projectId, documentId, 1, before));
+  const full = await persistence.read(reader => reader.listRevisionsThroughHead(projectId, documentId, 1, head));
   const first = await read();
   assert.equal(first.nextBefore, full.nextBefore);
   assert.deepEqual(first.revisions, [{ ...full.revisions[0], markdown: undefined, preview: '𠮟'.repeat(701) }].map(stripBody));

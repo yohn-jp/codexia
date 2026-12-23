@@ -69,7 +69,6 @@
     "GET /api/v1/persistence/projects/{projectId}/documents/{documentId}",
     "GET /api/v1/persistence/projects/{projectId}/documents/{documentId}/anchors",
     "GET /api/v1/persistence/projects/{projectId}/documents/{documentId}/revisions",
-    "GET /api/v1/persistence/projects/{projectId}/documents/{documentId}/revision-summaries",
     "GET /api/v1/persistence/projects/{projectId}/nodes",
     "GET /api/v1/persistence/projects/{projectId}/nodes/{nodeId}",
     "GET /api/v1/persistence/projects/{projectId}/nodes/{nodeId}/evidence",

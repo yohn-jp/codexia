@@ -135,6 +135,19 @@ function encodeCursor(value: unknown): string {
   return asString(value);
 }
 
+function assertRevisionPageSize(limit: number): void {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Revision page size must be between 1 and 200');
+}
+
+/** Turns the `limit + 1` rows of a revision query into a page and the cursor after it. */
+function revisionPage<T>(rows: DbRow[], limit: number, map: (row: DbRow) => T): { revisions: T[]; nextBefore: string | null } {
+  const page = rows.slice(0, limit);
+  return {
+    revisions: page.map(map),
+    nextBefore: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]?.id) : null,
+  };
+}
+
 export class PostgresTransaction implements PersistenceTransaction {
   private readonly pendingProjectVersions = new Set<ProjectId>();
   private readonly finalizedProjectVersions = new Set<ProjectId>();
@@ -369,58 +382,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     }));
   }
 
-  async listRevisions(
-    projectId: ProjectId,
-    documentId: DocumentId,
-    limit: number,
-    before?: string,
-    throughHead?: RevisionId,
-  ): Promise<DocumentRevisionPage> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Revision page size must be between 1 and 200');
-    const result =
-      throughHead === undefined
-        ? await this.query(
-            `SELECT revision.* FROM document_revision AS revision
-       WHERE revision.project_id = $1 AND revision.document_id = $2
-         AND ($3::uuid IS NULL OR (revision.created_at, revision.id) < (
-           SELECT cursor.created_at, cursor.id FROM document_revision AS cursor
-           WHERE cursor.project_id = $1 AND cursor.document_id = $2 AND cursor.id = $3
-         ))
-       ORDER BY revision.created_at DESC, revision.id DESC LIMIT $4`,
-            [projectId, documentId, before ?? null, limit + 1],
-          )
-        : // Page over the walk's own keys so that only the returned revisions are joined back to their rows.
-          await this.query(
-            `WITH RECURSIVE ancestry(id,parent_revision_id,created_at) AS (
-         SELECT id,parent_revision_id,created_at FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$5
-         UNION ALL
-         SELECT r.id,r.parent_revision_id,r.created_at FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
-         WHERE r.project_id=$1 AND r.document_id=$2
-       ), page AS (
-         SELECT id FROM ancestry
-         WHERE $3::uuid IS NULL OR (created_at, id) < (SELECT cursor.created_at, cursor.id FROM ancestry AS cursor WHERE cursor.id = $3)
-         ORDER BY created_at DESC, id DESC LIMIT $4
-       )
-       SELECT revision.* FROM page JOIN document_revision AS revision
-         ON revision.project_id = $1 AND revision.document_id = $2 AND revision.id = page.id
-       ORDER BY revision.created_at DESC, revision.id DESC`,
-            [projectId, documentId, before ?? null, limit + 1, throughHead],
-          );
-    const hasMore = result.rows.length > limit;
-    const rows = result.rows.slice(0, limit);
-    return {
-      revisions: rows.map(mapRevision),
-      nextBefore: hasMore && rows.length > 0 ? encodeCursor(rows[rows.length - 1]?.id) : null,
-    };
-  }
-
-  async listRevisionSummaries(
-    projectId: ProjectId,
-    documentId: DocumentId,
-    limit: number,
-    before?: string,
-  ): Promise<DocumentRevisionSummaryPage> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Revision page size must be between 1 and 200');
+  async listRevisions(projectId: ProjectId, documentId: DocumentId, limit: number, before?: string): Promise<DocumentRevisionSummaryPage> {
+    assertRevisionPageSize(limit);
     const result = await this.query(
       `SELECT revision.id, revision.project_id, revision.document_id, revision.parent_revision_id, revision.sha256,
          revision.author_id, revision.created_at, left(revision.markdown, 701) AS markdown
@@ -433,15 +396,38 @@ export class PostgresTransaction implements PersistenceTransaction {
        ORDER BY revision.created_at DESC, revision.id DESC LIMIT $4`,
       [projectId, documentId, before ?? null, limit + 1],
     );
-    const hasMore = result.rows.length > limit;
-    const rows = result.rows.slice(0, limit);
-    return {
-      revisions: rows.map(row => {
-        const { markdown, ...revision } = mapRevision(row);
-        return { ...revision, preview: markdown };
-      }),
-      nextBefore: hasMore && rows.length > 0 ? encodeCursor(rows[rows.length - 1]?.id) : null,
-    };
+    return revisionPage(result.rows, limit, row => {
+      const { markdown, ...revision } = mapRevision(row);
+      return { ...revision, preview: markdown };
+    });
+  }
+
+  async listRevisionsThroughHead(
+    projectId: ProjectId,
+    documentId: DocumentId,
+    limit: number,
+    throughHead: RevisionId,
+    before?: string,
+  ): Promise<DocumentRevisionPage> {
+    assertRevisionPageSize(limit);
+    // Page over the walk's own keys so that only the returned revisions are joined back to their rows.
+    const result = await this.query(
+      `WITH RECURSIVE ancestry(id,parent_revision_id,created_at) AS (
+         SELECT id,parent_revision_id,created_at FROM document_revision WHERE project_id=$1 AND document_id=$2 AND id=$5
+         UNION ALL
+         SELECT r.id,r.parent_revision_id,r.created_at FROM document_revision r JOIN ancestry a ON r.id=a.parent_revision_id
+         WHERE r.project_id=$1 AND r.document_id=$2
+       ), page AS (
+         SELECT id FROM ancestry
+         WHERE $3::uuid IS NULL OR (created_at, id) < (SELECT cursor.created_at, cursor.id FROM ancestry AS cursor WHERE cursor.id = $3)
+         ORDER BY created_at DESC, id DESC LIMIT $4
+       )
+       SELECT revision.* FROM page JOIN document_revision AS revision
+         ON revision.project_id = $1 AND revision.document_id = $2 AND revision.id = page.id
+       ORDER BY revision.created_at DESC, revision.id DESC`,
+      [projectId, documentId, before ?? null, limit + 1, throughHead],
+    );
+    return revisionPage(result.rows, limit, mapRevision);
   }
 
   async listProjectRevisionHistory(
