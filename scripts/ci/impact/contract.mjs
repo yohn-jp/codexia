@@ -1,5 +1,5 @@
 // Canonical verification inventory: workflow matrices, coverage and release eligibility share these names.
-export const testFilePattern = /(?:\.(?:test|spec|acceptance)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
+export const testFilePattern = /(?:\.(?:test|spec|acceptance|integration|browser)|-acceptance)\.(?:mjs|cjs|js|mts|cts|ts|tsx|jsx)$/u;
 
 // These tracked inputs replace the generated YAML, Fastify map and client sources in impact decisions.
 const httpToolchainInputs = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'packages/http-contract/package.json']);
@@ -80,6 +80,9 @@ export const ROOT_INTEGRATION_WORKSPACES = ['api', 'story', 'nlp', 'diagnostics'
 /** A named CI task or workflow other than a unit target executes the file; the owner must contain the file path or its basename. */
 export const CI_OWNED_TESTS = Object.freeze({
   'edge/product-site/publish-contract.test.mjs': '.github/workflows/product-site.yml',
+  'scripts/audit/specifications.browser.mjs': '.github/workflows/repository-audit.yml',
+  'scripts/ci/repowise-coverage/remap.integration.mjs': '.github/workflows/verify.yml',
+  'scripts/strictdoc/verify.browser.mjs': 'scripts/strictdoc/verify.mjs',
   'tests/conformance/http/semantic-preconditions.test.mjs': 'tests/conformance/http/run.mjs',
   'tests/conformance/mcp/product-profile.test.mjs': 'tests/conformance/mcp/run.mjs',
   'packages/api/scripts/run-passkey-acceptance.mjs': 'tests/e2e/passkey-bootstrap.acceptance.spec.ts',

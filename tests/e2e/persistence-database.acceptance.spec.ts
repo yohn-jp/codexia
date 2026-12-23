@@ -893,7 +893,7 @@ preparedAuthorTest(
     const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
     expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
     const archive = await archiveResponse.json();
-    const heldImport = await holdNextWorkImport(page);
+    const heldImport = await holdNextWorkImport(page, CARRIED);
     try {
       await page
         .locator('details')
@@ -917,7 +917,8 @@ preparedAuthorTest(
       expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
       const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
       await transfer.locator('summary').click();
-      await expect(transfer.getByRole('status').filter({ hasText: '元の原稿を保持しました' })).toBeVisible();
+      const kept = transfer.getByRole('status').filter({ hasText: '元の原稿を保持しました' });
+      for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
 
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
       await editor.press('Control+A');
@@ -961,7 +962,8 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
   const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
   expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
   const archive = await archiveResponse.json();
-  const heldImport = await holdNextWorkImport(page);
+  // The exported fixture already carries omitted records, so the zero case is stated explicitly.
+  const heldImport = await holdNextWorkImport(page, { unresolvedAnchors: 0, omittedRecords: 0 });
   try {
     await page
       .locator('details')
@@ -981,11 +983,29 @@ preparedAuthorTest('a delayed import protects intervening input before the norma
     heldImport.release();
     const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
     await transfer.locator('summary').click();
-    await expect(transfer.getByRole('status').filter({ hasText: '新しい作品としてJSONを取り込みました。' })).toBeVisible();
+    const imported = transfer.getByRole('status').filter({ hasText: '新しい作品としてJSONを取り込みました。' });
+    await expect(imported).toBeVisible();
+    // Nothing was left unresolved or omitted, so the notice does not mention either.
+    await expect(imported).not.toContainText(/旧Revisionの根拠|除外済み/u);
     expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
     expect(
       (await readPersistenceDrafts(page)).some(draft => draft.documentId === fixture.scene.id && draft.markdown === expectedMarkdown),
     ).toBe(true);
+
+    await heldImport.remove();
+    const heldReimport = await holdNextWorkImport(page, CARRIED);
+    try {
+      await transfer
+        .locator('input[type="file"]')
+        .setInputFiles({ name: 'portable-work.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+      await heldReimport.committed;
+      heldReimport.release();
+      const replayed = transfer.getByRole('status').filter({ hasText: 'このJSONは既に取り込み済みです。' });
+      for (const notice of CARRIED_NOTICE) await expect(replayed).toContainText(notice);
+    } finally {
+      heldReimport.release();
+      await heldReimport.remove();
+    }
   } finally {
     heldImport.release();
     await heldImport.remove();
@@ -1002,7 +1022,7 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
   const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
   expect(archiveResponse.ok(), await archiveResponse.text()).toBe(true);
   const archive = await archiveResponse.json();
-  const heldImport = await holdNextWorkImport(page);
+  const heldImport = await holdNextWorkImport(page, CARRIED);
   try {
     const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
     await transfer
@@ -1018,7 +1038,8 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
     heldImport.release();
 
     await transfer.locator('summary').click();
-    await expect(transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' })).toBeVisible();
+    const kept = transfer.getByRole('status').filter({ hasText: '現在の選択を保持しました' });
+    for (const notice of CARRIED_NOTICE) await expect(kept).toContainText(notice);
     await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
     expect(new URL(page.url()).pathname).toContain(`/projects/${fixture.project.id}/scenes/${fixture.scene.id}`);
     expect(heldImport.projectId).toBeTruthy();
@@ -1028,6 +1049,115 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
     await heldImport.remove();
   }
 });
+
+preparedAuthorTest(
+  'a failed outline read can be retried without losing the open text or adopting a stale list',
+  async ({ page, authorizeAuthor }) => {
+    const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+    const other = await seedWritingProject(setup.fetch, setup.origin, 'Outline retry B', 'B manuscript.');
+    const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Outline retry A', 'A manuscript.');
+    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    const projects = page.getByLabel('作品', { exact: true });
+    await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
+
+    const listPath = `/api/v1/persistence/projects/${fixture.project.id}/documents`;
+    let mode: 'pass' | 'fail' | 'hold' = 'fail';
+    let reads = 0;
+    let release!: () => void;
+    let delivery!: Promise<void>;
+    const hold = (): void => {
+      mode = 'hold';
+      delivery = new Promise<void>(resolve => {
+        release = resolve;
+      });
+    };
+    await page.route(
+      url => url.pathname === listPath,
+      async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        reads += 1;
+        if (mode === 'fail') return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+        if (mode === 'hold') await delivery;
+        // A replaced read was already aborted by the page.
+        await route.continue().catch(() => undefined);
+      },
+    );
+
+    const outline = page.locator('[data-workspace-panel="outline"]');
+    const alert = outline.getByRole('alert');
+    const retry = alert.getByRole('button', { name: '目次を再取得', exact: true });
+    const items = (documentId: string) => outline.locator(`.pg-outline-item[data-document-id="${documentId}"]`);
+
+    // The first read of the work fails, twice in a row, and then succeeds.
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await projects.selectOption(fixture.project.id);
+    await expect(retry).toBeVisible();
+    const failedReads = reads;
+    await retry.press('Enter');
+    await expect(outline.getByRole('searchbox', { name: '構成を検索', exact: true })).toBeFocused();
+    await expect.poll(() => reads).toBe(failedReads + 1);
+    await expect(retry).toBeVisible();
+
+    // Leaving the work while the retry of its first read is waiting does not let the response reach the other outline.
+    hold();
+    const firstHeldReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(firstHeldReads + 1);
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    release();
+    await expect(items(fixture.scene.id)).toHaveCount(0);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+
+    mode = 'fail';
+    await projects.selectOption(fixture.project.id);
+    await expect(retry).toBeVisible();
+    mode = 'pass';
+    await retry.click();
+    await expect(alert).toHaveCount(0);
+    await expect(items(fixture.scene.id)).toHaveCount(1);
+
+    // A later read of the shown outline fails while the manuscript holds unsaved text.
+    await openManuscriptScene(page, fixture.scene);
+    await page.route(`**${listPath}/*`, route => (route.request().method() === 'GET' ? route.continue() : route.abort()));
+    const editor = manuscriptEditor(page);
+    await editor.focus();
+    await editor.press('Control+End');
+    await editor.pressSequentially('未保存の追記');
+    await expectDeviceDraft(page);
+    mode = 'fail';
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(retry).toBeVisible();
+    const failedRefreshReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(failedRefreshReads + 1);
+    await expect(retry).toBeVisible();
+    await expect(editor).toHaveText('A manuscript.未保存の追記');
+    mode = 'pass';
+    await retry.click();
+    await expect(alert).toHaveCount(0);
+    await expect(items(fixture.scene.id)).toHaveCount(1);
+    await expect(editor).toHaveText('A manuscript.未保存の追記');
+
+    // Leaving the work while a retry is waiting does not let its response replace the current outline.
+    mode = 'fail';
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(retry).toBeVisible();
+    hold();
+    const heldReads = reads;
+    await retry.click();
+    await expect.poll(() => reads).toBe(heldReads + 1);
+    await projects.selectOption(other.project.id);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    release();
+    await expect(items(fixture.scene.id)).toHaveCount(0);
+    await expect(items(other.scene.id)).toHaveCount(1);
+    await expect(alert).toHaveCount(0);
+    expect((await readPersistenceDrafts(page)).some(draft => draft.markdown === 'A manuscript.未保存の追記')).toBe(true);
+  },
+);
 
 preparedAuthorTest('deleting the still-selected document safely selects the first remaining scene', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
@@ -1733,7 +1863,17 @@ async function setPersistenceDraftWritesFailing(page: Page, fail: boolean): Prom
   }, fail);
 }
 
-async function holdNextWorkImport(page: Page): Promise<{
+const CARRIED = { unresolvedAnchors: 3, omittedRecords: 2 };
+const CARRIED_NOTICE = [
+  '旧Revisionの根拠 3 件は記録を保持し、現在の文書には自動リンクしていません。',
+  '元データで機密設定など 2 項目は除外済みです。',
+];
+
+/** Holds the committed import response; `carried` replaces the counts of what the import could not carry over. */
+async function holdNextWorkImport(
+  page: Page,
+  carried?: { unresolvedAnchors: number; omittedRecords: number },
+): Promise<{
   committed: Promise<number>;
   projectId: string;
   release(): void;
@@ -1763,7 +1903,7 @@ async function holdNextWorkImport(page: Page): Promise<{
       projectId = body.project?.id ?? '';
       resolveCommitted(response.status());
       await gate;
-      await route.fulfill({ response });
+      await route.fulfill(carried ? { response, json: { ...body, ...carried } } : { response });
     } catch (error) {
       rejectCommitted(error);
       throw error;

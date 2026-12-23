@@ -857,3 +857,40 @@ test('semantic lexical snippets map lowercase expansion to original text', () =>
   assert.equal(hits[0]?.id, 'sc-unicode');
   assert.match(hits[0]?.snippet ?? '', /検索対象/u);
 });
+
+test('automatic term candidates are capped with an explicit omission count', async () => {
+  const candidate = (term: string, occurrenceCount: number): CandidateTerm => ({
+    term,
+    reading: null,
+    sourceEntityIds: ['a'],
+    occurrenceCount,
+  });
+  const discovered = [
+    candidate('長'.repeat(257), 9),
+    // 互いにまとまらない2,000件の後ろに、出現回数の多い1件を置く。
+    ...Array.from({ length: 2000 }, (_, index) => candidate(String.fromCharCode(0x4e00 + index).repeat(8), 1)),
+    candidate('頻出語', 5),
+  ];
+  const context = {
+    reader: { snapshot },
+    signal: new AbortController().signal,
+    async invoke() {
+      return { ok: true, snapshot, data: { candidates: discovered } };
+    },
+  } as unknown as ModuleActionContext;
+  const result = await requiredAction({} as ModuleContext, 'semantic.terms.clusters').invoke({}, context);
+  assert.ok(result.ok);
+  assert.deepEqual(result.data, { candidates: 2000, omittedCandidates: 2, clusters: [], model: null, modelVersion: null });
+});
+
+test('term clustering does not complete when cancelled before or during the pair scan', async () => {
+  const candidates = Array.from(
+    { length: 200 },
+    (_, index): CandidateTerm => ({ term: `語${index}`, reading: null, sourceEntityIds: ['a'], occurrenceCount: 1 }),
+  );
+  await assert.rejects(clusterSimilarTerms(candidates, { signal: AbortSignal.abort() }));
+  const controller = new AbortController();
+  const running = clusterSimilarTerms(candidates, { signal: controller.signal });
+  setImmediate(() => controller.abort());
+  await assert.rejects(running);
+});

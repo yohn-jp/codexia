@@ -165,6 +165,18 @@ jobs:
         if: always() && !cancelled()
         continue-on-error: true
         run: node scripts/ci/dashboard/runner-observation.mjs before "${{ runner.temp }}/browser-runner-observation"
+      # The mounted bundle holds only the headless shell. Tab visibility needs the full Chromium of the same Playwright
+      # release; CODEXIA_E2E_NATIVE_CHROMIUM keeps every other case on the bundle.
+      - name: Install full Chromium for the native visibility cases
+        if: matrix.group == 'full-reference'
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/chromium-headful
+        run: |
+          set -euo pipefail
+          pnpm exec playwright install --no-shell chromium
+          path="$(node -p "require('@playwright/test').chromium.executablePath()")"
+          test -x "$path"
+          echo "CODEXIA_E2E_NATIVE_CHROMIUM=$path" >> "$GITHUB_ENV"
       # Do not invoke any browser validation after an untrusted or absent Chromium image.
       # Other prerequisite failures are still handled as blocked tasks by group.mjs.
       - name: Run selected validations
@@ -174,7 +186,9 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_PROFILE_RESTORE: ${{ steps.restore-profile.outcome }}
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
-        run: node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
+          # The virtual display lets the headful tab-visibility cases run instead of being skipped.
+          CODEXIA_E2E_NATIVE_VISIBILITY: '1'
+        run: xvfb-run -a node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
       - name: Observe browser runner after validation
         if: always() && !cancelled()
         continue-on-error: true

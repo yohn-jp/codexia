@@ -155,7 +155,7 @@ test('official conformance fixtures select their own task and share the DB lane'
     assert.ok(tasks.includes('http-conformance') && tasks.includes('mcp-conformance'), file);
   }
   assert.ok((await plan(['packages/http-contract/openapi/codexia.openapi.yaml'])).tasks.includes('http-conformance'));
-  assert.ok((await plan(['modules/mcp/src/stdio.ts'])).tasks.includes('mcp-conformance'));
+  assert.ok((await plan(['modules/mcp/src/http.ts'])).tasks.includes('mcp-conformance'));
 });
 
 test('MCP v2 migration edits select exact-source Verify trace proof', async () => {
@@ -321,6 +321,18 @@ test('changes to trace inputs select the existing trace task without dropping do
   }
   const unrelated = await plan(['docs/design/unrelated-note.md']);
   assert.ok(!unrelated.tasks.includes('requirements-trace'));
+});
+
+test('a Mitogen strategy-only change starts both dedicated host workflows', () => {
+  const filters = ['push-host', 'ansible-host'].flatMap(name => {
+    const { on } = parse(readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
+    return [on.pull_request, ...(on.push ? [on.push] : [])].map(event => event.paths);
+  });
+  assert.equal(filters.length, 3);
+  for (const paths of filters) {
+    assert.equal(matchesWorkflowPaths(paths, ['scripts/ci/ansible/strategy_env.py']), true);
+    assert.equal(matchesWorkflowPaths(paths, ['docs/design/unrelated-note.md']), false);
+  }
 });
 
 test('Full-model OCI selection follows the standalone workflow and the Verify caller', async () => {

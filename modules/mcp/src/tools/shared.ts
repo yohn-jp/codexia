@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { type ActionDescriptor, type ActionResult, type ChangeProposal, snapshotKey } from '@codexia/contracts';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
-import { type McpActionClient, McpApiError } from '../api-client.js';
+import type { McpActionClient } from '../api-client.js';
 import { McpWritingContextInputError } from '../context-manifest.js';
 
 const MAX_TOOL_RESULT_BYTES = 8 * 1024 * 1024;
@@ -15,24 +15,9 @@ const snapshotIdSchema = z
     projectVersion: z.number().int(),
   })
   .passthrough();
-const changeProposalSchema = z
-  .object({
-    id: z.string(),
-    snapshot: snapshotIdSchema,
-    operations: z.array(z.unknown()),
-    source: z.enum(['author', 'module', 'mcp']),
-    evidence: z.array(z.unknown()).optional(),
-  })
-  .passthrough();
 
-/** Successful output contract for delegated Action results; Action data stays producer-owned. */
-export const toolOutputSchema = z
-  .object({
-    data: z.unknown(),
-    snapshot: snapshotIdSchema.optional(),
-    proposals: z.array(changeProposalSchema).optional(),
-  })
-  .passthrough();
+/** OAuth scope that gates an action effect, named in errors so a client can request it. */
+export type McpScope = 'mcp:read' | 'mcp:compute' | 'mcp:propose';
 type ToolResponse = {
   isError?: boolean;
   structuredContent?: Record<string, unknown>;
@@ -55,17 +40,19 @@ export function isRecord(value: unknown): value is JsonRecord {
 }
 
 export function errorResult(code: string, message: string, details?: unknown) {
-  const error = { code, message: message.slice(0, 512), ...(details === undefined ? {} : { details }) };
+  // Module, host and MCP codes share one spelling at the MCP boundary.
+  const error = { code: code.toUpperCase(), message: message.slice(0, 512), ...(details === undefined ? {} : { details }) };
   return { isError: true, structuredContent: { error }, content: [{ type: 'text' as const, text: JSON.stringify(error) }] };
 }
 
-export function unavailableModuleAction(actions: readonly ActionDescriptor[], moduleId: string, toolName: string) {
+/** A scope-limited catalog looks the same as a disabled module, so both messages name the scope. */
+export function unavailableModuleAction(actions: readonly ActionDescriptor[], moduleId: string, toolName: string, scope: McpScope) {
   const installed = actions.some(action => action.module === moduleId);
   return errorResult(
     installed ? 'ACTION_UNAVAILABLE' : 'MODULE_UNAVAILABLE',
     installed
-      ? `The ${moduleId} module does not currently expose the source capability for ${toolName}`
-      : `Enable the ${moduleId} module to use ${toolName}`,
+      ? `${toolName} is unavailable: this connection needs the ${scope} scope, or the ${moduleId} module does not expose it`
+      : `Enable the ${moduleId} module to use ${toolName}, and check that this connection has the ${scope} scope`,
   );
 }
 
@@ -91,7 +78,6 @@ export function requireSameSnapshot(left: unknown, right: unknown): void {
 }
 
 function apiError(error: unknown) {
-  if (error instanceof McpApiError) return errorResult(error.code, error.message);
   if (error instanceof ToolFailure) return errorResult(error.code, error.message);
   if (error instanceof McpWritingContextInputError) return errorResult('INVALID_INPUT', error.message);
   return errorResult('INTERNAL_ERROR', 'MCP tool failed');
@@ -111,34 +97,12 @@ export function guarded<TArgs>(handler: (args: TArgs, ctx: ServerContext) => Pro
 
 export function signalAwareClient(client: McpActionClient): McpActionClient {
   const signal = () => toolCancellation.getStore();
-  const wrapped: McpActionClient = {
-    get projectId() {
-      return client.projectId;
-    },
+  return {
+    projectId: client.projectId,
     listActions: () => client.listActions(signal()),
+    describeActionInput: async actionId => client.describeActionInput?.(actionId),
     invoke: (actionId, input) => client.invoke(actionId, input, signal()),
-    propose: (operations, evidence, proposalId) => client.propose(operations, evidence, proposalId, signal()),
-    forProject(projectId) {
-      if (!client.forProject) {
-        if (client.projectId && client.projectId !== projectId)
-          throw new ToolFailure('PROJECT_SCOPE_MISMATCH', 'The requested project does not match the selected MCP project');
-        return wrapped;
-      }
-      return signalAwareClient(client.forProject(projectId));
-    },
   };
-  const listProjectPage = client.listProjectPage;
-  if (listProjectPage) wrapped.listProjectPage = (limit, cursor) => listProjectPage.call(client, limit, cursor, signal());
-  return wrapped;
-}
-
-export function scopedClient(client: McpActionClient, requestedProjectId?: string): McpActionClient {
-  const projectId = requestedProjectId || client.projectId;
-  if (!projectId) throw new ToolFailure('INVALID_PROJECT', 'Pass project_id or set CODEXIA_PROJECT_ID');
-  if (client.forProject) return client.forProject(projectId);
-  if (client.projectId && client.projectId !== projectId)
-    throw new ToolFailure('PROJECT_SCOPE_MISMATCH', 'The requested project does not match the selected MCP project');
-  return client;
 }
 
 export function byteLength(value: unknown): number {
@@ -150,7 +114,7 @@ export async function invoke(client: McpActionClient, actionId: string, input: u
 }
 
 export function structuredRecord(record: Record<string, unknown>, proposalIds?: readonly string[]): ToolResponse {
-  const serialized = JSON.stringify(record, null, 2);
+  const serialized = JSON.stringify(record);
   if (Buffer.byteLength(serialized, 'utf8') > MAX_TOOL_RESULT_BYTES) {
     const retainedIds = proposalIds?.slice(0, 50).filter(id => id.length <= 128);
     const message = 'MCP tool result exceeds the 8 MiB JSON limit';

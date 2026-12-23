@@ -25,13 +25,19 @@ export function isSafeHuggingFaceModelId(value: unknown): value is string {
   );
 }
 
+/**
+ * Characters counted as one token each: CJK punctuation and kana, Han ideographs
+ * (Extension A, unified, compatibility, and supplementary planes 2 and 3), and
+ * half/full-width forms. Everything else, emoji included, counts three per token.
+ */
+const CJK_PATTERN = /[\u3000-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
+
 export function sourceApproxTokenCount(text: string): number {
   if (!text) return 0;
   let cjk = 0;
   let other = 0;
-  const cjkPattern = /[\u3000-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/u;
   for (const character of text) {
-    if (cjkPattern.test(character)) cjk++;
+    if (CJK_PATTERN.test(character)) cjk++;
     else other++;
   }
   return cjk + Math.ceil(other / 3);

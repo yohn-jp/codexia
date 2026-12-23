@@ -2,9 +2,8 @@ import type { LocalInference } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { actionResult, errorResult, guarded, outputResult, requireSameSnapshot, scopedClient, toolOutputSchema } from './shared.js';
+import { actionResult, errorResult, guarded, outputResult, requireSameSnapshot } from './shared.js';
 
-const projectIdSchema = z.string().min(1).max(256).optional();
 const sceneIdSchema = z
   .string()
   .min(1)
@@ -20,7 +19,6 @@ const purposeSchema = z.enum(['setting-qa', 'continuation-options', 'first-read-
 
 const localInferenceInputSchema = z
   .strictObject({
-    project_id: projectIdSchema.describe('Registered project ID'),
     scene_id: sceneIdSchema.describe('Saved scene ID'),
     scope: scopeSchema.describe('Narrative scope for the source-bound prompt'),
     character_id: characterIdSchema.optional().describe('Required when scope is character'),
@@ -54,10 +52,9 @@ export function registerLocalInferenceTool(server: McpServer, baseClient: McpAct
     {
       description: 'Generate a response with the connected browser local model using Codexia’s snapshot-bound Assistant context prompt',
       inputSchema: localInferenceInputSchema,
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id, scope, character_id, purpose, question }, ctx) => {
-      const client = scopedClient(baseClient, project_id);
+    guarded(async ({ scene_id, scope, character_id, purpose, question }, ctx) => {
+      const client = baseClient;
       const previewResult = await client.invoke('assistant.context.prompt.preview', {
         sceneId: scene_id,
         scope,

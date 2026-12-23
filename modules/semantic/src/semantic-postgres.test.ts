@@ -28,16 +28,17 @@ if (connectionString && persistence) {
 test('PostgreSQL semantic search and index passages include native scenes but exclude notes', {
   skip: !connectionString,
 }, async () => {
-  const project = await core!.createProject({ title: `Semantic Snapshot ${randomUUID()}` });
+  assert.ok(core && persistence);
+  const project = await core.createProject({ title: `Semantic Snapshot ${randomUUID()}` });
 
   const createHierarchy = async (input: Parameters<CoreStore['proposeHierarchyCreate']>[1]) => {
-    const { snapshot } = await core!.observe(project.id);
-    const { changeSet } = await core!.proposeHierarchyCreate(project.id, input, {
+    const { snapshot } = await core.observe(project.id);
+    const { changeSet } = await core.proposeHierarchyCreate(project.id, input, {
       projectVersion: snapshot.projectVersion,
       actorId: 'owner',
       idempotencyKey: randomUUID(),
     });
-    const approved = await persistence!.transaction(tx =>
+    const approved = await persistence.transaction(tx =>
       tx.approveChangeSet({
         projectId: project.id,
         changeSetId: changeSet.id,
@@ -45,7 +46,7 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
         approvedBy: 'owner',
       }),
     );
-    await persistence!.transaction(tx =>
+    await persistence.transaction(tx =>
       tx.applyChangeSet({
         projectId: project.id,
         changeSetId: changeSet.id,
@@ -66,11 +67,12 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
     manuscriptBody: legacySceneMarkdown,
   });
 
-  const chapter = (await persistence!.read(reader => reader.listDocuments(project.id))).find(document => document.kind === 'chapter')!;
+  const chapter = (await persistence.read(reader => reader.listDocuments(project.id))).find(document => document.kind === 'chapter');
+  assert.ok(chapter);
   const nativeDocumentId = randomUUID() as DocumentId;
   const noteDocumentId = randomUUID() as DocumentId;
   const nativeSceneMarkdown = '---\nInterlude\n---\nQuartz native passage is searchable too.';
-  await persistence!.transaction(async transaction => {
+  await persistence.transaction(async transaction => {
     await transaction.createDocument({
       projectId: project.id,
       documentId: nativeDocumentId,
@@ -95,7 +97,7 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
     });
   });
 
-  const reader = await core!.reader(project.id);
+  const reader = await core.reader(project.id);
   const nativeStoryDocuments = reader.nativeStoryDocuments;
   assert.ok(nativeStoryDocuments);
   assert.equal(nativeStoryDocuments.length, 4, 'only the volume, chapter and two scenes have typed hierarchy rows');
@@ -169,27 +171,26 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
     signal: new AbortController().signal,
   } as unknown as ModuleActionContext;
   const actions = createSemanticActions(moduleContext);
-  const search = await actions
-    .find(action => action.id === 'semantic.search')!
-    .invoke(
-      {
-        query: 'quartz',
-        mode: 'scene',
-        limit: 10,
-        rerank: false,
-      },
-      actionContext,
-    );
+  const searchAction = actions.find(action => action.id === 'semantic.search');
+  const rebuildAction = actions.find(action => action.id === 'semantic.index.rebuild');
+  assert.ok(searchAction && rebuildAction);
+  const search = await searchAction.invoke(
+    {
+      query: 'quartz',
+      mode: 'scene',
+      limit: 10,
+      rerank: false,
+    },
+    actionContext,
+  );
   assert.equal(search.ok, true, 'semantic.search should use the PostgreSQL snapshot');
 
-  const index = await actions
-    .find(action => action.id === 'semantic.index.rebuild')!
-    .invoke(
-      {
-        taskId: 'issue-373-postgres',
-      },
-      actionContext,
-    );
+  const index = await rebuildAction.invoke(
+    {
+      taskId: 'issue-373-postgres',
+    },
+    actionContext,
+  );
   assert.equal(index.ok, true, 'semantic.index.rebuild should accept the same PostgreSQL snapshot');
 
   const searchData = search.data as {
@@ -223,7 +224,9 @@ test('PostgreSQL semantic search and index passages include native scenes but ex
 test('Story edits only current characters and NLP excludes preserved characters', {
   skip: !connectionString,
 }, async () => {
-  const project = await core!.createProject({ title: `Story archive isolation ${randomUUID()}` });
+  assert.ok(core && persistence);
+  const store = core; // narrowed type for the hoisted helper below
+  const project = await store.createProject({ title: `Story archive isolation ${randomUUID()}` });
   const currentPath = 'bible/characters/char-collision/profile.yaml';
   const separatePath = 'bible/characters/char-separate/profile.yaml';
   const archiveRoot = 'meta/scriptorium/modules/story/legacy/files/bible/characters/';
@@ -236,7 +239,7 @@ test('Story edits only current characters and NLP excludes preserved characters'
     [archiveOnlyPath, 'id: char-archive-only\ntype: character\nname: Preserved only character\n'],
   ]);
   const moduleId = 'core.artifacts';
-  await persistence!.transaction(async transaction => {
+  await persistence.transaction(async transaction => {
     for (const [key, content] of files) {
       await transaction.saveModuleRecord({
         projectId: project.id,
@@ -260,7 +263,7 @@ test('Story edits only current characters and NLP excludes preserved characters'
     },
   });
   async function invoke(actionId: string, input: unknown) {
-    const reader = await core!.reader(project.id);
+    const reader = await store.reader(project.id);
     const context: ModuleActionContext = {
       projectId: project.id,
       reader,
@@ -278,12 +281,14 @@ test('Story edits only current characters and NLP excludes preserved characters'
         throw new Error('Unexpected job');
       },
       async propose(operations) {
-        return core!.propose(project.id, { id: randomUUID(), snapshot: reader.snapshot, source: 'module', operations });
+        return store.propose(project.id, { id: randomUUID(), snapshot: reader.snapshot, source: 'module', operations });
       },
     };
-    return actions.find(action => action.id === actionId)!.invoke(input, context);
+    const action = actions.find(candidate => candidate.id === actionId);
+    assert.ok(action);
+    return action.invoke(input, context);
   }
-  const artifact = (path: string) => persistence!.read(reader => reader.getModuleRecord(project.id, moduleId, path));
+  const artifact = (path: string) => persistence.read(reader => reader.getModuleRecord(project.id, moduleId, path));
   const archivedCollision = await artifact(archivedCollisionPath);
   const archiveOnly = await artifact(archiveOnlyPath);
   assert.ok(archivedCollision && archiveOnly);
@@ -297,10 +302,11 @@ test('Story edits only current characters and NLP excludes preserved characters'
     const { revision } = prior.data as { revision: string };
     const proposed = await invoke('story.entities.update', { id, patch: { name }, base_revision: revision });
     assert.ok(proposed.ok && proposed.proposals?.length === 1);
-    const proposal = proposed.proposals[0]!;
-    const operation = proposal.operations[0]!;
-    await core!.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
-    await core!.apply(project.id, operation);
+    const [proposal] = proposed.proposals;
+    const [operation] = proposal?.operations ?? [];
+    assert.ok(proposal && operation);
+    await store.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
+    await store.apply(project.id, operation);
     assert.deepEqual(
       operation.writes.map(write => write.path),
       [path],
@@ -314,13 +320,17 @@ test('Story edits only current characters and NLP excludes preserved characters'
   const missing = await invoke('story.entities.get', { id: 'char-archive-only' });
   assert.ok(missing.ok);
   assert.equal(missing.data, null);
-  const blocked = await invoke('story.entities.update', { id: 'char-archive-only', patch: { name: 'Must not be written' } });
+  const blocked = await invoke('story.entities.update', {
+    id: 'char-archive-only',
+    patch: { name: 'Must not be written' },
+    base_revision: 'preserved',
+  });
   assert.ok(!blocked.ok);
   assert.match(blocked.error.message, /Entity not found/);
   assert.deepEqual(await artifact(archivedCollisionPath), archivedCollision);
   assert.deepEqual(await artifact(archiveOnlyPath), archiveOnly);
 
-  const entities = await readCanonicalSnapshotEntities(await core!.reader(project.id), signal);
+  const entities = await readCanonicalSnapshotEntities(await store.reader(project.id), signal);
   assert.deepEqual(
     entities.filter(entity => entity.type === 'character').map(({ id, name, filePath }) => ({ id, name, filePath })),
     [

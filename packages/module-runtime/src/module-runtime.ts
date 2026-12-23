@@ -584,6 +584,17 @@ export class ModuleRuntime {
     return filtered;
   }
 
+  /** JSON Schema of one action visible to this host, or undefined when its validation is not declared. */
+  async describeActionInput(actionId: string, host: ActionHostContext): Promise<object | undefined> {
+    const descriptor = (await this.listActions(host)).find(action => action.id === actionId);
+    if (!descriptor) return undefined;
+    const actions =
+      descriptor.module === 'core'
+        ? (host.actions ?? []).map(entry => entry.action)
+        : (this.sessions.get(descriptor.module)?.definition?.actions ?? []);
+    return actions.find(action => actionIdFor(descriptor.module, action) === actionId)?.inputSchema.toJSONSchema?.();
+  }
+
   async invokeAction(id: string, actionId: string, input: unknown, host: ActionHostContext): Promise<ActionResult> {
     return this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
   }
@@ -751,15 +762,12 @@ export class ModuleRuntime {
       const action = definition.actions.find(
         candidate => candidate.id === requestedActionId || actionIdFor(manifest.id, candidate) === requestedActionId,
       );
-      if (!action) throw new ModuleRuntimeError('action_not_found', `Action ${manifest.id}.${requestedActionId} is unavailable`);
+      if (!action) throw new ModuleRuntimeError('action_not_found', `Action ${requestedActionId} is unavailable`);
       if (action.authorOnly && host.caller === 'external-agent') {
-        throw new ModuleRuntimeError('action_author_only', `Action ${manifest.id}.${requestedActionId} is reserved for the author`);
+        throw new ModuleRuntimeError('action_author_only', `Action ${requestedActionId} is reserved for the author`);
       }
       if (host.allowedEffects && !host.allowedEffects.includes(action.effect)) {
-        throw new ModuleRuntimeError(
-          'action_effect_denied',
-          `Action ${manifest.id}.${requestedActionId} exceeds the host's allowed effect scope`,
-        );
+        throw new ModuleRuntimeError('action_effect_denied', `Action ${requestedActionId} exceeds the host's allowed effect scope`);
       }
       const policy = preview ? 'compute' : (inheritedEffect ?? action.effect);
       if (!this.effectAllowed(policy, action.effect))
@@ -1037,6 +1045,7 @@ export class ModuleRuntime {
         return result;
       },
       listActions: () => (host.access === 'public' ? Promise.resolve([]) : this.listActions(host)),
+      describeActionInput: actionId => (host.access === 'public' ? Promise.resolve(undefined) : this.describeActionInput(actionId, host)),
       linkedReader: async projectId => {
         if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
         if (host.access === 'public') throw new ModuleRuntimeError('public_access_restricted', 'Public routes cannot read linked projects');
