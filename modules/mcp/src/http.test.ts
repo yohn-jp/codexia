@@ -155,7 +155,11 @@ function actionContext(
         return { ok: true, snapshot, data: { changeSets: [] } };
       }
       if (actionId === 'core.proposals.list') {
-        return { ok: true, snapshot, data: { proposals: storedProposalStatus ? [storedProposalStatus] : [] } };
+        return {
+          ok: true,
+          snapshot,
+          data: { proposals: storedProposalStatus ? [storedProposalStatus] : [], total: storedProposalStatus ? 1 : 0 },
+        };
       }
       if (actionId === 'story.cooccurrence') {
         return { ok: true, snapshot, data: { edges: [], gaps: [] } };

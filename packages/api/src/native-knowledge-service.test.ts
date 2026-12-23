@@ -124,18 +124,32 @@ test('only author review reads include private Publishing ChangeSets and receipt
     propose: unusedAccess,
     runJob: unusedAccess,
   };
-  const relevant = actions.find(action => action.id === 'core.changesets.list')!;
+  const relevant = actions.find(action => action.id === 'core.changesets.list');
+  assert.ok(relevant);
   const externalActionList = await relevant.invoke({ limit: 1 }, context);
   assert.ok(externalActionList.ok);
   assert.deepEqual(
     (externalActionList.data as { changeSets: Array<{ id: string }> }).changeSets.map(set => set.id),
     [ordinary.changeSet.id],
   );
-  const get = actions.find(action => action.id === 'core.changeset.get')!;
+  assert.equal((externalActionList.data as { hasMore: boolean }).hasMore, false);
+  const nextPage = await relevant.invoke({ limit: 1, offset: 1 }, context);
+  assert.ok(nextPage.ok);
+  assert.deepEqual(nextPage.data, { current: true, changeSets: [], hasMore: false });
+  const ownerActionList = createNativeKnowledgeActions({ ...port, origin: 'author' }).find(action => action.id === 'core.changesets.list');
+  assert.ok(ownerActionList);
+  const firstPage = await ownerActionList.invoke({ limit: 1 }, context);
+  const secondPage = await ownerActionList.invoke({ limit: 1, offset: 1 }, context);
+  assert.ok(firstPage.ok && secondPage.ok);
+  assert.equal((firstPage.data as { hasMore: boolean }).hasMore, true);
+  assert.notDeepEqual((firstPage.data as { changeSets: unknown }).changeSets, (secondPage.data as { changeSets: unknown }).changeSets);
+  const get = actions.find(action => action.id === 'core.changeset.get');
+  assert.ok(get);
   const externalActionDetail = await get.invoke({ changeSetId: approved.id }, context);
   assert.ok(externalActionDetail.ok);
   assert.equal(externalActionDetail.data, null);
-  const authorGet = createNativeKnowledgeActions({ ...port, origin: 'author' }).find(action => action.id === 'core.changeset.get')!;
+  const authorGet = createNativeKnowledgeActions({ ...port, origin: 'author' }).find(action => action.id === 'core.changeset.get');
+  assert.ok(authorGet);
   const authorActionDetail = await authorGet.invoke({ changeSetId: approved.id }, context);
   assert.ok(authorActionDetail.ok);
   assert.match(JSON.stringify((authorActionDetail.data as { receipt: unknown }).receipt), /Private proofreading/);
@@ -211,7 +225,8 @@ test('native proposal action replays the original PostgreSQL record under a newe
     origin: 'external-agent',
     authorizeProposal: async () => {},
   });
-  const action = actions.find(action => action.id === 'core.knowledge.propose')!;
+  const action = actions.find(action => action.id === 'core.knowledge.propose');
+  assert.ok(action);
   const operation = nodeOperation(p.id, 'Original proposal');
   const request = { projectVersion: context.reader.snapshot.projectVersion, idempotencyKey: 'action-replay', operations: [operation] };
   const original = await action.invoke(request, context);
@@ -522,10 +537,12 @@ test('author review feed joins both durable proposal authorities and keeps their
   assert.deepEqual(authCalls, ['author'], 'the unified feed is restricted to authenticated authors');
   const items = (response.body as { items: Array<Record<string, unknown>> }).items;
   assert.deepEqual(items.map(item => item.kind).sort(), ['core-proposal', 'native-change-set']);
-  const legacy = items.find(item => item.kind === 'core-proposal')!;
+  const legacy = items.find(item => item.kind === 'core-proposal');
+  assert.ok(legacy);
   assert.equal(legacy.state, 'partially_approved');
   assert.equal((legacy.receipts as unknown[]).length, 1);
-  const native = items.find(item => item.kind === 'native-change-set')!;
+  const native = items.find(item => item.kind === 'native-change-set');
+  assert.ok(native);
   assert.equal(native.state, 'proposed');
   assert.equal(native.approvalModel, 'whole-change-set');
   assert.equal(native.applicationModel, 'transaction');
