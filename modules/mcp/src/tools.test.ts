@@ -347,10 +347,11 @@ test('list_change_sets and get_change_set cover entity proposals and Knowledge C
     state: 'proposed',
   };
   const knowledgeId = '55555555-5555-4555-8555-555555555555';
+  const knowledge = { id: knowledgeId, status: 'proposed', operations: [{}] };
+  let changeSets = [knowledge];
   const { tools } = setup([], (id): ActionResult => {
     if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: [entity] } };
-    if (id === 'core.changesets.list')
-      return { ok: true, snapshot, data: { changeSets: [{ id: knowledgeId, status: 'proposed', operations: [{}] }] } };
+    if (id === 'core.changesets.list') return { ok: true, snapshot, data: { changeSets } };
     if (id === 'core.proposals.get')
       return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
     return { ok: true, snapshot, data: { changeSet: { id: knowledgeId } } };
@@ -358,12 +359,15 @@ test('list_change_sets and get_change_set cover entity proposals and Knowledge C
 
   const listed = await registered(tools, 'list_change_sets').handler({ offset: 0, limit: 50 }, sdkContext());
   assert.deepEqual((listed as { structuredContent: unknown }).structuredContent, {
-    total: 2,
     change_sets: [
       { change_set_id: 'entity-proposal', kind: 'story', status: 'proposed', paths: ['story/a.yaml'] },
       { change_set_id: knowledgeId, kind: 'knowledge', status: 'proposed', submitted_at: undefined, operation_count: 1 },
     ],
   });
+  // A source at its cap may hold more than it returned.
+  changeSets = Array.from({ length: 100 }, () => knowledge);
+  const capped = await registered(tools, 'list_change_sets').handler({ offset: 100, limit: 50 }, sdkContext());
+  assert.equal((capped as { structuredContent: { truncated?: boolean } }).structuredContent.truncated, true);
   const found = await registered(tools, 'get_change_set').handler({ change_set_id: knowledgeId }, sdkContext());
   assert.deepEqual((found as { structuredContent: { data: unknown } }).structuredContent.data, { changeSet: { id: knowledgeId } });
 });

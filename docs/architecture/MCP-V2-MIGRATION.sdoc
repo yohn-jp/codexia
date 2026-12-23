@@ -15,7 +15,7 @@ STATEMENT: >>>
 **種別: 採用済みSDK移行契約。** MCP OAuthの `resource`/audience、client identity、`mcp:read/compute/propose`、assigned project、author-only承認は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]、[LINK: DOC-ARCHITECTURE-CORE, Core] が正本。MCPをHTTP API/独自driverで再実装せず、[LINK: DOC-ARCHITECTURE-SPECIFICATION-TOOLCHAIN, 仕様ツールチェーン] の公式MCP TypeScript SDK v2を使用する。
 
 HTTP は `modules/mcp/src/http.ts` の `createMcpHandler` で受ける。stdio の入口は提供しない（[LINK: DOC-ARCHITECTURE-MCP-FIRST, MCP-first]）。
-両transportは `modules/mcp/src/tools.ts` の `createCodexiaMcpServer` から同じツールを登録する。
+Streamable HTTPは `modules/mcp/src/tools.ts` の `createCodexiaMcpServer` から同じツールを登録する。
 `packages/api/src/oauth-mcp.ts` は OAuth の owner と MCP の権限を分ける。
 <<<
 
