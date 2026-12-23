@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import type { ActionDescriptor } from '@codexia/contracts';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
-import { registerMcpTools } from './tools.js';
+import { createCodexiaMcpServer, registerMcpTools } from './tools.js';
 
 const identity = { name: 'codexia-tool-contract-test', version: '1.0.0' };
 
@@ -123,4 +123,29 @@ test('MCP generic dispatch forwards proposal actions to server-side admission', 
   const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: proposalAction } });
   assert.equal(result.isError, undefined);
   assert.deepEqual(calls, [{ actionId: proposalAction, input: {} }]);
+});
+
+test('MCP argument errors and module failures use the same typed result with upper-case codes', async t => {
+  const client = new Client(identity);
+  const server = createCodexiaMcpServer({
+    projectId: 'tool-contract-project',
+    listActions: async () => [],
+    invoke: async () => {
+      throw new Error('Rejected calls must not reach an action');
+    },
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => {
+    await client.close();
+    await server.close();
+  });
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const code = async (args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: 'invoke_action', arguments: args });
+    assert.equal(result.isError, true);
+    return (result.structuredContent as { error: { code: string } }).error.code;
+  };
+  assert.equal(await code({}), 'INVALID_INPUT');
+  assert.equal(await code({ action_id: 'story.missing' }), 'ACTION_UNAVAILABLE');
 });

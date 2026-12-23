@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 
-const identitySchema = z.string().min(1).max(256);
+// Each `meta({ id })` shape is published once under `$defs` and referenced by every operation kind.
+const identitySchema = z.string().min(1).max(256).meta({ id: 'Id' });
 const textSchema = z.string().min(1).max(10_000);
 const revisionSchema = identitySchema;
 
@@ -46,16 +47,24 @@ function isJsonValue(input: unknown): input is JsonValue {
 const jsonRecordSchema = z.custom<Record<string, JsonValue>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value) && isJsonValue(value),
 );
-const existingPreconditionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('revision'), value: revisionSchema }).strict(),
-  z.object({ kind: z.literal('content-hash'), value: revisionSchema }).strict(),
-]);
-const absentPreconditionSchema = z.object({ kind: z.literal('absent') }).strict();
+const existingPreconditionSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('revision'), value: revisionSchema }).strict(),
+    z.object({ kind: z.literal('content-hash'), value: revisionSchema }).strict(),
+  ])
+  .meta({ id: 'ExistingPrecondition' });
+const absentPreconditionSchema = z
+  .object({ kind: z.literal('absent') })
+  .strict()
+  .meta({ id: 'AbsentPrecondition' });
 const rangeSchema = z
   .object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
   .strict()
   .refine(({ start, end }) => end >= start, { message: 'invalid_range' });
-const assessmentSchema = z.object({ confidence: z.number().finite().min(0).max(1), risk: z.enum(['low', 'medium', 'high']) }).strict();
+const assessmentSchema = z
+  .object({ confidence: z.number().finite().min(0).max(1), risk: z.enum(['low', 'medium', 'high']) })
+  .strict()
+  .meta({ id: 'Assessment' });
 const evidenceSchema = z
   .object({
     id: identitySchema,
@@ -66,7 +75,11 @@ const evidenceSchema = z
   })
   .strict();
 const diagnosticSnapshotSchema = z.object({ id: identitySchema, revision: revisionSchema }).strict();
-const operationBase = { id: identitySchema, evidenceIds: z.array(identitySchema).max(64), assessment: assessmentSchema };
+const operationBase = {
+  id: identitySchema,
+  evidenceIds: z.array(identitySchema).max(64).meta({ id: 'EvidenceIds' }),
+  assessment: assessmentSchema,
+};
 
 const sourceStateEvidenceSchema = z.object({
   sceneId: identitySchema,

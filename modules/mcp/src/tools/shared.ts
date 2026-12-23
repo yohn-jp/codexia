@@ -40,7 +40,8 @@ export function isRecord(value: unknown): value is JsonRecord {
 }
 
 export function errorResult(code: string, message: string, details?: unknown) {
-  const error = { code, message: message.slice(0, 512), ...(details === undefined ? {} : { details }) };
+  // Module, host and MCP codes share one spelling at the MCP boundary.
+  const error = { code: code.toUpperCase(), message: message.slice(0, 512), ...(details === undefined ? {} : { details }) };
   return { isError: true, structuredContent: { error }, content: [{ type: 'text' as const, text: JSON.stringify(error) }] };
 }
 

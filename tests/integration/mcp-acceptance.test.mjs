@@ -775,7 +775,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   assert.equal(sequentialReplay.proposals?.[0]?.id, sequentialProposalId, 'sequential replay must return the same Core proposal ID');
 
   const changedReplay = await invokeScenarioSave('mcp-scenario-sequential', 'Changed payload');
-  assert.equal(errorCode(changedReplay, 'changed Scenario payload under the same operation ID'), 'proposal_identity_conflict');
+  assert.equal(errorCode(changedReplay, 'changed Scenario payload under the same operation ID'), 'PROPOSAL_IDENTITY_CONFLICT');
 
   const independent = success(await invokeScenarioSave('mcp-scenario-independent'), 'independent Scenario operation through MCP');
   const independentProposalId = independent.proposals?.[0]?.id;
@@ -1145,7 +1145,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       idempotency_key: 'native-mcp-merge-stale',
     },
   });
-  assert.equal(errorCode(staleProposal, 'stale native merge proposal'), 'conflict');
+  assert.equal(errorCode(staleProposal, 'stale native merge proposal'), 'CONFLICT');
   assert.equal(providerProbe.callCount(), 0, 'native Knowledge Actions must not invoke a configured model provider');
 });
 

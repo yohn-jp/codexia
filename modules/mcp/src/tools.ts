@@ -10,7 +10,7 @@ import { registerLocalInferenceTool } from './tools/local-inference.js';
 import { registerProjectTools } from './tools/project.js';
 import { registerProjectStateTools } from './tools/project-state.js';
 import { registerSearchTools } from './tools/search.js';
-import { signalAwareClient } from './tools/shared.js';
+import { errorResult, signalAwareClient } from './tools/shared.js';
 import { registerStoryTools } from './tools/story.js';
 
 /** Compose every feature registrar over the same project, error and cancellation boundary. */
@@ -35,9 +35,20 @@ const INSTRUCTIONS = [
   'Use discover_actions and invoke_action only for operations that have no named tool.',
 ].join(' ');
 
+/**
+ * The SDK reports rejected arguments as bare text. Give them the same typed error result as every other failure.
+ * `createToolError` is the SDK's single formatter for such failures; tools.test.ts fails if an upgrade renames it.
+ */
+function returnInputErrorsAsResults(server: McpServer): void {
+  Object.assign(server, {
+    createToolError: (message: string) => errorResult(message.includes('Invalid arguments') ? 'INVALID_INPUT' : 'INTERNAL_ERROR', message),
+  });
+}
+
 /** Create the MCP tool server for one authorized, project-bound action client. */
 export function createCodexiaMcpServer(client: McpActionClient, localInference?: LocalInference): McpServer {
   const server = new McpServer({ name: 'codexia', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  returnInputErrorsAsResults(server);
   registerMcpTools(server, client);
   if (localInference) registerLocalInferenceTool(server, signalAwareClient(client), localInference);
   return server;

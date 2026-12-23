@@ -3,14 +3,15 @@ import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
 import { byteLength, errorResult, guarded, invoke } from './shared.js';
 
-const uuid = z.string().uuid();
+// `meta({ id })` publishes a shape once under `$defs`; a UUID pattern alone is a few hundred bytes per use.
+const uuid = z.string().uuid().meta({ id: 'Uuid' });
 const version = z.number().int().positive().safe().optional().describe('Pin a project version; omit for the latest');
 const limit = (max: number, fallback: number) =>
   z.number().int().min(1).max(max).optional().describe(`Maximum result count (default ${fallback})`);
 const object = z
   .record(z.string(), z.unknown())
   .refine(value => Object.keys(value).length <= 128 && byteLength(value) <= 64_000, 'JSON object exceeds the native MCP input bound');
-const nullableVersion = z.number().int().positive().safe().nullable();
+const nullableVersion = z.number().int().positive().safe().nullable().meta({ id: 'ExpectedVersion' });
 const scope = { projectId: uuid };
 const ordinaryOperations = z.discriminatedUnion('type', [
   z
