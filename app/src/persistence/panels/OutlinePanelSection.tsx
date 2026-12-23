@@ -226,7 +226,10 @@ export function OutlinePanelSection({
             tone="outline"
             size="control"
             className={libraryStyle.breadcrumbAction}
-            onClick={() => outline.view.setZoomRoot(null)}
+            onClick={() => {
+              outline.view.setZoomRoot(null);
+              searchInput.current?.focus();
+            }}
           >
             全体
           </Button>

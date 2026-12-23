@@ -1545,6 +1545,7 @@ preparedAuthorTest(
     await search.fill(volume.title);
     await expect(outline.getByRole('status').filter({ hasText: 'この範囲にはありません。' })).toBeVisible();
     await outline.getByRole('button', { name: '全体', exact: true }).click();
+    await expect(search).toBeFocused();
     await expect(search).toHaveValue(volume.title);
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(volume.title);
