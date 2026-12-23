@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
@@ -14,10 +14,12 @@ import type { LightMyRequestResponse } from 'fastify';
 import { Pool } from 'pg';
 import { verifyAuthSchema } from '../src/auth-schema.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from '../src/better-auth.js';
+import { JobHistoryStore } from '../src/job-history-store.js';
 import { migrateBetterAuth } from '../src/migrate-auth.js';
 import { createOwnerSetupApp } from '../src/owner-setup.js';
 import { installedSetupOwner, issueOwnerSetupGrant } from '../src/owner-setup-store.js';
 import { type ApiServerOptions, createServer as createApiServer } from '../src/server.js';
+import { createPostgresSpeakerState } from '../src/speaker-state-store.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
 
 const grantIdentifier = 'codexia:first-owner-passkey:v1';
@@ -39,6 +41,17 @@ interface RegistrationAttempt {
 }
 
 const virtualAuthenticators = new WeakMap<Page, { readonly session: CDPSession; readonly authenticatorId: string }>();
+
+/** `pg_dump`/`pg_restore` of the server's own version: a CI runner's client is older than the PostgreSQL service container. */
+function postgresTool(tool: 'pg_dump' | 'pg_restore', url: URL, input?: Buffer): Buffer {
+  const container = process.env.CODEXIA_TEST_POSTGRES_CONTAINER;
+  const args = tool === 'pg_dump' ? ['-Fc'] : ['--single-transaction', '--exit-on-error'];
+  args.push('-h', container ? '127.0.0.1' : url.hostname, '-p', url.port || '5432', '-U', url.username, '-d', url.pathname.slice(1));
+  const env = { ...process.env, PGPASSWORD: url.password };
+  return container
+    ? execFileSync('docker', ['exec', '-i', '-e', 'PGPASSWORD', container, tool, ...args], { env, input, maxBuffer: 2 ** 26 })
+    : execFileSync(tool, args, { env, input, maxBuffer: 2 ** 26 });
+}
 
 function listen(server: HttpServer, port = 0): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -944,7 +957,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 
 if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
   test('[TEST-AUTH-004-001] same-origin setup-only Fastify commits one verified owner and closes setup before OAuth activation', {
-    timeout: 25_000,
+    timeout: 60_000,
   }, async t => {
     const startedAt = performance.now();
     const phase = (name: string) => t.diagnostic(`setup-owner: ${name} (+${Math.round(performance.now() - startedAt)}ms)`);
@@ -1400,23 +1413,29 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
     await active.fixture.close();
     const manuscriptPersistence = createPostgresPersistence(databaseUrl);
     const manuscriptDatabase = new Pool({ connectionString: databaseUrl });
-    const manuscriptApi = createApiServer({
-      profile: 'core',
-      store: new CoreStore({ persistence: manuscriptPersistence }),
-      persistence: manuscriptPersistence,
-      staticDir: process.cwd(),
-      hostDatabase: manuscriptDatabase,
-      betterAuth: active.runtime,
-      oauthOwner: {
-        issuer: active.runtime.issuer,
-        audience: active.runtime.audience,
-        ownerSubject: enrolledId,
-        requiredScopes: [CODEXIA_OWNER_SCOPE],
-        allowedClientIds: [...config.ownerClientIds],
-        introspectAccessToken: active.runtime.introspectAccessToken,
-        allowInsecureLoopbackForTests: true,
-      },
-    });
+    const createRecoveryApi = (
+      persistence: ReturnType<typeof createPostgresPersistence>,
+      hostDatabase: Pool,
+      betterAuth: ReturnType<typeof createBetterAuthRuntime>,
+    ) =>
+      createApiServer({
+        profile: 'core',
+        store: new CoreStore({ persistence }),
+        persistence,
+        staticDir: process.cwd(),
+        hostDatabase,
+        betterAuth,
+        oauthOwner: {
+          issuer: betterAuth.issuer,
+          audience: betterAuth.audience,
+          ownerSubject: enrolledId,
+          requiredScopes: [CODEXIA_OWNER_SCOPE],
+          allowedClientIds: [...config.ownerClientIds],
+          introspectAccessToken: betterAuth.introspectAccessToken,
+          allowInsecureLoopbackForTests: true,
+        },
+      });
+    const manuscriptApi = createRecoveryApi(manuscriptPersistence, manuscriptDatabase, active.runtime);
     try {
       assert.equal(await listen(manuscriptApi, port), port);
       const manuscriptOrigin = config.publicOrigin;
@@ -1468,6 +1487,83 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
         { id: created.revision.id, parent: null, markdown: initial, head: false },
         { id: savedRevision, parent: created.revision.id, markdown: saved, head: true },
       ]);
+
+      // DATA-01: record the rest of the confirmed state through its production writers, then recover it from one PostgreSQL
+      // dump into an empty database and compare what the normal API returns.
+      phase('record recent activity, job, notification and Speaker state');
+      const api = `${manuscriptOrigin}/api`;
+      const writer = randomUUID();
+      for (const [sequence, sentenceOffset] of [
+        [1, 0],
+        [2, 3],
+      ]) {
+        const activity = await fetch(`${api}/projects/${project.id}/recent-activity`, {
+          method: 'PUT',
+          headers: { ...ownerHeaders, 'X-Codexia-Activity-Order': `${writer}:${sequence}` },
+          body: JSON.stringify({ deviceType: 'desktop', sceneId: created.document.id, sentenceOffset }),
+        });
+        assert.equal(activity.status, 200, await activity.clone().text());
+      }
+      const snapshot = { projectId: project.id, projectVersion: 1 };
+      const jobs = new JobHistoryStore(manuscriptDatabase);
+      await jobs.beginDomainJob({ id: 'recovery-job', type: 'recovery-check', projectId: project.id });
+      await jobs.finishDomainJob('recovery-job', { ok: true, snapshot, data: { checked: true } });
+      const unread = (await (await fetch(`${api}/inbox`, { headers: ownerHeaders })).json()) as { items: { id: string }[] };
+      // No request body, so no JSON content type.
+      const read = await fetch(`${api}/inbox/${required(unread.items[0]).id}/read`, {
+        method: 'POST',
+        headers: { cookie: ownerCookie, origin: manuscriptOrigin },
+      });
+      assert.equal(read.status, 200, await read.clone().text());
+      const speakerArguments = ['evaluation', snapshot, 'a'.repeat(64)] as const;
+      await createPostgresSpeakerState(manuscriptDatabase).put(...speakerArguments, { model: 'fixture' }, { lines: 1 });
+      const speaker = required(await createPostgresSpeakerState(manuscriptDatabase).get(...speakerArguments));
+      const paths = [
+        '/auth/get-session',
+        '/v1/persistence/projects',
+        `/v1/persistence/projects/${project.id}/documents/${created.document.id}`,
+        `/projects/${project.id}/recent-activity`,
+        '/jobs',
+        '/inbox',
+      ];
+      const readAll = () =>
+        Promise.all(
+          paths.map(async path => {
+            const response = await fetch(`${api}${path}`, { headers: ownerHeaders });
+            assert.equal(response.status, 200, `${path}: ${await response.clone().text()}`);
+            return response.json() as Promise<unknown>;
+          }),
+        );
+      const before = await readAll();
+      await close(manuscriptApi);
+
+      phase('restore the PostgreSQL dump into an empty database');
+      const restoredName = `${databaseName}_restored`;
+      await fixtureAdmin.query(`CREATE DATABASE ${restoredName}`);
+      const restoredUrl = new URL(databaseUrl);
+      restoredUrl.pathname = `/${restoredName}`;
+      const restoredRuntimeUrl = new URL(config.databaseUrl);
+      restoredRuntimeUrl.pathname = `/${restoredName}`;
+      const restoredDatabase = new Pool({ connectionString: restoredUrl.href });
+      const restoredPersistence = createPostgresPersistence(restoredUrl.href);
+      let restoredRuntime: ReturnType<typeof createBetterAuthRuntime> | undefined;
+      let restoredApi: HttpServer | undefined;
+      try {
+        postgresTool('pg_restore', restoredUrl, postgresTool('pg_dump', new URL(databaseUrl)));
+        assert.deepEqual(await inspectPostgresSchema(restoredUrl.href), applicationCheckpoint);
+        restoredRuntime = createBetterAuthRuntime({ ...config, databaseUrl: restoredRuntimeUrl.href, ownerSubject: enrolledId });
+        restoredApi = createRecoveryApi(restoredPersistence, restoredDatabase, restoredRuntime);
+        assert.equal(await listen(restoredApi, port), port);
+        assert.equal((await fetch(`${api.slice(0, -4)}/health/ready`)).status, 200);
+        assert.deepEqual(await readAll(), before, 'the restored database serves the same state to the same owner session');
+        assert.deepEqual(await createPostgresSpeakerState(restoredDatabase).get(...speakerArguments), speaker);
+      } finally {
+        if (restoredApi) await close(restoredApi).catch(() => undefined);
+        await restoredRuntime?.pool.end().catch(() => undefined);
+        await restoredDatabase.end().catch(() => undefined);
+        await restoredPersistence.close().catch(() => undefined);
+        await fixtureAdmin.query(`DROP DATABASE ${restoredName}`);
+      }
     } finally {
       await close(manuscriptApi).catch(() => undefined);
       await manuscriptDatabase.end().catch(() => undefined);
