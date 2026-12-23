@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline encrypted backup and isolated restore verification. Never restores live data.
+# Offline encrypted backup, isolated restore verification, and the separately approved restore into the production
+# database. Only `restore` writes to the codexia database.
 set -euo pipefail
 umask 077
 # The reviewed database Quadlet is the only PostgreSQL image pin. It is resolved only where an isolated restore starts
@@ -129,7 +130,7 @@ case "$operation" in
       die 'Push backup requires explicit approval and the canonical host lock'
     verify_lock_descriptor "$6" "$8"
     ;;
-  drill)
+  drill|restore)
     mkdir -p "$STATE_DIR"
     exec 9>"$lock_file"
     flock --exclusive --nonblock 9 || die 'Backup or deployment already running'
@@ -148,6 +149,8 @@ db_fingerprint(){
     local -x PGPASSWORD="$password"
     query=(psql -X -qAtw -v ON_ERROR_STOP=1 \
       -h "$HOME/.local/share/codexia-backup-postgres/socket" -U codexia_admin -d codexia)
+  elif [[ $# == 1 && "$1" == codexia-db ]]; then
+    query=(admin_psql codexia)
   else
     # The restore drill operates an isolated scratch PostgreSQL container with
     # NetworkMode=none. It cannot access the primary DB host socket.
@@ -290,7 +293,7 @@ verify_drill_candidate_api(){
   printf '%s' "$app_password" > "$api_runtime_dir/app-password"
   chmod 0444 "$api_runtime_dir/app-password"
   if ! podman exec -i "$database" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia \
-    -v auth_password="$auth_password" -v app_password="$app_password" <<'SQL' >/dev/null
+    -v auth_password="$auth_password" -v app_password="$app_password" < <(cat <<'SQL'
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'codexia_auth') THEN
     RAISE EXCEPTION 'restored Better Auth schema is missing';
@@ -302,18 +305,8 @@ END $$;
 CREATE ROLE codexia_auth_runtime LOGIN PASSWORD :'auth_password';
 ALTER ROLE codexia LOGIN PASSWORD :'app_password';
 GRANT CONNECT ON DATABASE codexia TO codexia, codexia_auth_runtime;
--- pg_restore --no-owner makes postgres the owner of the restored catalog.
--- Rebind only this scratch auth schema and its objects to the normal runtime role.
-ALTER SCHEMA codexia_auth OWNER TO codexia_auth_runtime;
-SELECT format('ALTER %s %I.%I OWNER TO codexia_auth_runtime',
-              CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW'
-                WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
-              n.nspname, c.relname)
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'codexia_auth' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-ORDER BY (c.relkind = 'S'), c.relname
-\gexec
 SQL
+    auth_ownership_sql) >/dev/null
   then
     die 'Could not provision isolated candidate API database roles'
   fi
@@ -351,6 +344,181 @@ SQL
   [[ "$ready" == true ]] || die 'Isolated candidate API readiness failed on the restored database'
   podman exec "$api_name" node /app/node_modules/@codexia/api/dist/verify-auth-clients.js >/dev/null 2>&1 ||
     die 'Restored Better Auth schema or configured client catalog failed candidate verification'
+}
+
+# The restored catalog is owned by the restoring superuser. Both the drill and the production restore rebind it.
+auth_ownership_sql(){
+  cat <<'SQL'
+ALTER SCHEMA codexia_auth OWNER TO codexia_auth_runtime;
+SELECT format('ALTER %s %I.%I OWNER TO codexia_auth_runtime',
+              CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW'
+                WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END,
+              n.nspname, c.relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'codexia_auth' AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+ORDER BY (c.relkind = 'S'), c.relname
+\gexec
+SQL
+}
+# psql and pg_restore as the administrator inside the running database container.
+admin_psql(){
+  podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"; db="$1"; shift
+    exec psql -X -qAt -v ON_ERROR_STOP=1 -U codexia_admin -d "$db" "$@"' sh "$@"
+}
+database_oid(){
+  admin_psql postgres -v name="$1" <<< "SELECT oid FROM pg_database WHERE datname = :'name';"
+}
+database_is_empty(){
+  [[ "$(admin_psql codexia <<'SQL'
+SELECT NOT EXISTS (
+  SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+  UNION ALL SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
+  UNION ALL SELECT 1 FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+  UNION ALL SELECT 1 FROM pg_type WHERE typnamespace = 'public'::regnamespace
+);
+SQL
+)" == t ]]
+}
+write_journal(){
+  local temporary="$journal.tmp"
+  jq -cn --arg operationId "$operation_id" --arg artifactSha256 "$artifact_hash" --arg clusterId "$cluster_id" \
+    --arg sourceOid "$source_oid" --arg targetOid "$target_oid" \
+    '{format: "codexia-restore-transaction/v1", $operationId, $artifactSha256, $clusterId, $sourceOid, $targetOid}' > "$temporary"
+  sync -f "$temporary"
+  mv -T -- "$temporary" "$journal"
+  sync -f "$STATE_DIR"
+}
+require_restore_quiesced(){
+  require_quiesced
+  local status=0
+  systemctl --user is-active --quiet codexia-backup-executor.service || status=$?
+  [[ "$status" == 3 || "$status" == 4 ]] || die 'Restore requires the backup executor to be stopped'
+}
+# The release that produced the backup converges ownership and privileges; a different candidate is never used.
+converge_restored_database(){
+  local password has_backup actual
+  admin_psql codexia <<< "$(printf '%s\n' 'GRANT CONNECT ON DATABASE codexia TO codexia, codexia_auth_runtime;' \
+    'ALTER ROLE codexia_auth_runtime IN DATABASE codexia SET search_path TO codexia_auth;'; auth_ownership_sql)" >/dev/null
+  has_backup="$(admin_psql codexia <<< "SELECT to_regnamespace('codexia_backup') IS NOT NULL;")"
+  [[ "$has_backup" != t ]] ||
+    admin_psql codexia <<< 'GRANT CONNECT ON DATABASE codexia TO codexia_backup_api, codexia_backup_executor;' >/dev/null
+  password="$(podman secret inspect --showsecret --format '{{.SecretData}}' codexia-postgres-admin-password)" ||
+    die 'Unable to read PostgreSQL administrator Secret'
+  [[ "$password" =~ ^[a-fA-F0-9]{64}$ ]] || die 'Invalid PostgreSQL administrator Secret'
+  local -x CODEXIA_DATABASE_URL="postgres://codexia_admin:$password@127.0.0.1:5432/codexia"
+  actual="$(podman run --rm --pull=never --read-only --cap-drop all --security-opt no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --network container:codexia-db --env CODEXIA_DATABASE_URL \
+    --entrypoint node "$release_image" --input-type=module -e '
+      import * as persistence from "@codexia/persistence-postgres";
+      const url = process.env.CODEXIA_DATABASE_URL;
+      await persistence.reconcilePostgresPrivileges(url, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+      if (process.argv[1] === "t") await persistence.convergeBackupSchema(url);
+      console.log(await persistence.verifyPostgresSchema(url));
+    ' "$has_backup")" || die 'The acquiring release could not converge the restored database'
+  [[ "$actual" == "$release_ledger" ]] || die 'Restored schema binding differs from the acquiring release'
+}
+restore_database(){
+  local dir="$1" identity="$2" current quarantine quarantined='' expected manifest
+  local -a fields
+  require_commands jq
+  journal="$STATE_DIR/deploy-transaction.json"
+  quarantine="codexia_before_${operation_id//-/_}"
+  require_restore_quiesced
+  artifact_hash="$(validate_artifact "$dir")"
+  [[ "$artifact_hash" == "$approved_hash" ]] || die 'Backup artifact differs from the independent receipt'
+  [[ "$(admin_psql postgres <<< 'SELECT system_identifier FROM pg_control_system();')" == "$cluster_id" ]] ||
+    die 'This is not the approved PostgreSQL cluster'
+  manifest="$(age -d -i "$identity" "$dir/manifest.age")"
+  mapfile -t fields <<< "$manifest"
+  [[ "${#fields[@]}" == 2 && "${fields[0]}" == codexia-backup/v3 && "${fields[1]}" =~ ^[0-9a-f]{64}$ ]] ||
+    die 'Invalid decrypted backup manifest'
+  expected="${fields[1]}"
+  podman run --rm --pull=never --network none --read-only --cap-drop all --security-opt no-new-privileges \
+    --entrypoint node "$release_image" --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
+      if (identity.migrationFingerprint !== process.argv[1]) process.exit(1);
+    ' "$release_ledger" || die 'Load the reviewed image of the release that acquired the backup'
+
+  if [[ -e "$journal" || -L "$journal" ]]; then
+    # Resume only this operation; any other pending transaction belongs to its own procedure.
+    [[ -f "$journal" && ! -L "$journal" ]] && jq -e --arg id "$operation_id" --arg artifact "$artifact_hash" \
+      --arg cluster "$cluster_id" --arg source "$source_oid" \
+      '.format == "codexia-restore-transaction/v1" and .operationId == $id and .artifactSha256 == $artifact and
+       .clusterId == $cluster and .sourceOid == $source' "$journal" >/dev/null ||
+      die 'Another deployment or restore transaction is pending; it is left unchanged'
+    target_oid="$(jq -r .targetOid "$journal")"
+  else
+    current="$(database_oid codexia)"
+    if [[ -n "$source_oid" ]]; then
+      [[ "$current" == "$source_oid" && -z "$(database_oid "$quarantine")" ]] ||
+        die 'The current database is not the one the approval names'
+    else
+      [[ -n "$target_oid" && "$current" == "$target_oid" ]] && database_is_empty ||
+        die 'The approved empty database is absent or not empty'
+    fi
+    write_journal
+  fi
+
+  current="$(database_oid codexia)"
+  if [[ -n "$source_oid" ]]; then
+    quarantined="$(database_oid "$quarantine")"
+    if [[ "$current" == "$source_oid" && -z "$quarantined" ]]; then
+      admin_psql postgres -v name="$quarantine" <<'SQL' >/dev/null
+ALTER DATABASE codexia ALLOW_CONNECTIONS false;
+SELECT pg_terminate_backend(pid, 30000) FROM pg_stat_activity WHERE datname = 'codexia';
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = 'codexia') THEN RAISE EXCEPTION 'connections remain'; END IF;
+END $$;
+ALTER DATABASE codexia RENAME TO :"name";
+SQL
+      current=''; quarantined="$source_oid"
+    fi
+    [[ "$quarantined" == "$source_oid" ]] || die 'The quarantined database does not match the journal'
+    if [[ -z "$current" ]]; then
+      admin_psql postgres <<< 'CREATE DATABASE codexia OWNER codexia_owner TEMPLATE template0;' >/dev/null
+      current="$(database_oid codexia)"
+    fi
+  fi
+  if [[ -z "$target_oid" ]]; then
+    database_is_empty || die 'An unrecorded database holds objects; stopped for operator review'
+    target_oid="$current"
+    write_journal
+  fi
+  [[ "$current" == "$target_oid" ]] || die 'The restore target database was replaced'
+
+  if database_is_empty; then
+    age -d -i "$identity" "$dir/database.dump.age" |
+      podman exec -i codexia-db sh -ec 'export PGPASSWORD="$(cat /run/secrets/admin-password)"
+        exec pg_restore --single-transaction --exit-on-error --no-owner -U codexia_admin -d codexia' ||
+      die 'Restore failed; the database stays empty and publication stays closed'
+  fi
+  [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die 'Restored database logical fingerprint mismatch'
+  if [[ -n "$source_oid" ]]; then
+    # Database-level grants belong to the database, not to the dump.
+    admin_psql postgres -v name="$quarantine" <<'SQL' >/dev/null
+SELECT 'REVOKE ALL ON DATABASE codexia FROM PUBLIC' FROM pg_database WHERE datname = :'name' AND datacl IS NOT NULL
+\gexec
+SELECT format('GRANT %s ON DATABASE codexia TO %s', a.privilege_type,
+              CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END)
+FROM pg_database d, aclexplode(d.datacl) a WHERE d.datname = :'name'
+\gexec
+SQL
+  fi
+  converge_restored_database
+  [[ "$(db_fingerprint codexia-db)" == "$expected" ]] || die 'Convergence changed the restored data'
+  require_restore_quiesced
+  local evidence="$STATE_DIR/restore-$operation_id.json"
+  jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
+    --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
+    --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
+    '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256}' > "$evidence.tmp"
+  sync -f "$evidence.tmp"
+  mv -T -- "$evidence.tmp" "$evidence"
+  rm -- "$journal"
+  sync -f "$STATE_DIR"
+  printf 'Production database restored and left unpublished; evidence: %s\n' "$evidence"
 }
 
 case "${1:-}" in
@@ -570,5 +738,26 @@ case "${1:-}" in
     if [[ -n "$ledger" ]]; then printf 'Isolated candidate ledger verified: %s\n' "$ledger"; fi
     if [[ "$candidate_api_ready" == true ]]; then printf 'Isolated candidate API readiness verified\n'; fi
     ;;
-  *) die 'Use backup-locked or the explicitly approved drill';;
+  restore)
+    [[ $# == 19 && "$2" == /* && -d "$2" && ! -L "$2" && "$3" == /* && -f "$3" && ! -L "$3" && -r "$3" &&
+       "$4" == --approved && "$5" == --operation-id && "$6" =~ ^[a-z0-9][a-z0-9-]{0,39}$ &&
+       "$7" == --artifact-sha256 && "$8" =~ ^[a-f0-9]{64}$ && "$9" == --cluster-id && "${10}" =~ ^[1-9][0-9]{0,19}$ &&
+       ( "${11}" == --quarantine-database-oid || "${11}" == --empty-database-oid ) && "${12}" =~ ^[1-9][0-9]{0,9}$ &&
+       "${13}" == --writer-stopped-evidence-sha256 && "${14}" =~ ^[a-f0-9]{64}$ &&
+       "${15}" == --discard-later-writes && "${16}" == --release-image && "${18}" == --release-ledger ]] ||
+      die 'Usage: restore /absolute/backup /absolute/identity --approved --operation-id ID --artifact-sha256 HEX --cluster-id ID (--quarantine-database-oid|--empty-database-oid) OID --writer-stopped-evidence-sha256 HEX --discard-later-writes --release-image IMAGE@sha256:DIGEST --release-ledger sha256:DIGEST'
+    operation_id="$6"; approved_hash="$8"; cluster_id="${10}"; writer_evidence="${14}"
+    source_oid=''; target_oid=''
+    if [[ "${11}" == --quarantine-database-oid ]]; then source_oid="${12}"; else target_oid="${12}"; fi
+    release_image="${17}"; release_ledger="${19}"
+    [[ "${CODEXIA_IMAGE_REPOSITORY:-}" =~ ^ghcr\.io/[a-z0-9][a-z0-9-]*/codexia-backend$ &&
+       "${release_image%@*}" == "$CODEXIA_IMAGE_REPOSITORY" && "${release_image##*@}" =~ ^sha256:[a-f0-9]{64}$ &&
+       "$release_ledger" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Use the digest-pinned acquiring release and its schema binding'
+    identity_mode="$(stat -Lc '%a' -- "$3")"
+    [[ ( "$identity_mode" == 400 || "$identity_mode" == 600 ) && "$(stat -Lc '%u' -- "$3")" == "$(id -u)" ]] ||
+      die 'Recovery identity must be private and owned by the recovery user'
+    backup_directory "$2" read
+    restore_database "$(realpath -- "$2")" "$3"
+    ;;
+  *) die 'Use backup-locked, the explicitly approved drill, or the approved restore';;
 esac
