@@ -305,7 +305,7 @@ export function OutlinePanelSection({
             ref={creationInput}
             value={documentTitle}
             onChange={event => setDocumentTitle(event.target.value)}
-            maxLength={256}
+            maxCodePoints={256}
             required
             placeholder="章・シーン名"
           />
@@ -363,7 +363,7 @@ export function OutlinePanelSection({
               value={renameTitle}
               onChange={event => setRenameTitle(event.target.value)}
               required
-              maxLength={256}
+              maxCodePoints={256}
             />
             <Button tone="outline" size="control" type="submit">
               文書名を変更

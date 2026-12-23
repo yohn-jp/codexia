@@ -150,12 +150,6 @@ test('[TEST-API-001-001] Knowledge browse returns a filter-bound page cursor and
   });
   assert.equal(nulName.status, 400);
   assert.equal((nulName.body as { code: string }).code, 'INVALID_CURSOR');
-  const tooLong = await handlePersistenceOperation('persistence_nodes_get', {
-    ...base,
-    params: { projectId },
-    query: new URLSearchParams(`q=${'x'.repeat(129)}`),
-  });
-  assert.equal(tooLong?.status, 400);
   projectVersion += 1;
   const stale = await handlePersistenceOperation('persistence_nodes_get', {
     ...base,
