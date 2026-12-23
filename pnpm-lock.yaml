@@ -485,6 +485,9 @@ importers:
       '@codexia/module-runtime':
         specifier: workspace:*
         version: link:../../packages/module-runtime
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/semantic:
     dependencies:
@@ -701,6 +704,9 @@ importers:
       '@codexia/contracts':
         specifier: workspace:*
         version: link:../contracts
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   packages/persistence-contracts: {}
 

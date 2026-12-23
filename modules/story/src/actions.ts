@@ -14,6 +14,7 @@ import {
 import { collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
+  declaredInput,
   defineModuleAction,
   moduleActionInputError,
   parseRecord,
@@ -176,21 +177,9 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
     },
   };
 }
-/** One declaration drives both runtime validation and the JSON Schema that MCP returns. Unknown keys pass through. */
-function declaredInput(shape: z.ZodRawShape): ValueSchema<ObjectValue> {
-  const schema = z.looseObject(shape);
-  return {
-    parse(value) {
-      const result = schema.safeParse(parseRecord(value));
-      if (!result.success) throw new TypeError(result.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
-      return result.data;
-    },
-    toJSONSchema: () => schema.toJSONSchema(),
-  };
-}
 const requiredText = z.string().regex(/\S/u, 'must be a non-empty string');
-const entityIdInput = declaredInput({ id: requiredText.describe('Story entity ID from list_entities') });
-const sceneFilterInput = declaredInput({ sceneId: z.string().optional().describe('Limit the result to this scene ID') });
+const entityIdInput = declaredInput(z.looseObject({ id: requiredText.describe('Story entity ID from list_entities') }));
+const sceneFilterInput = declaredInput(z.looseObject({ sceneId: z.string().optional().describe('Limit the result to this scene ID') }));
 const metadataPatch = z.record(z.string(), z.unknown()).describe('Entity fields to set; null removes a field');
 const baseRevision = z.string().optional();
 const operationId = z.string().optional().describe('Caller-chosen ID that makes a retry idempotent');
@@ -1082,12 +1071,14 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.entities.update',
       propose,
-      declaredInput({
-        id: requiredText.describe('Story entity ID'),
-        patch: metadataPatch,
-        base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
-        operationId,
-      }),
+      declaredInput(
+        z.looseObject({
+          id: requiredText.describe('Story entity ID'),
+          patch: metadataPatch,
+          base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
+          operationId,
+        }),
+      ),
       // base_revision is the only accepted name here; the camelCase alias must not override it.
       ({ baseRevision: _alias, ...input }, context) =>
         proposeEntityMetadataUpdate(input, context, {
@@ -1098,12 +1089,14 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.scene.metadata.update',
       propose,
-      declaredInput({
-        sceneId: requiredText.describe('Scene ID'),
-        patch: metadataPatch,
-        base_revision: baseRevision.describe('Scene entity revision to reject a stale update'),
-        operationId,
-      }),
+      declaredInput(
+        z.looseObject({
+          sceneId: requiredText.describe('Scene ID'),
+          patch: metadataPatch,
+          base_revision: baseRevision.describe('Scene entity revision to reject a stale update'),
+          operationId,
+        }),
+      ),
       (input, context) =>
         proposeEntityMetadataUpdate(input, context, {
           idField: 'sceneId',
@@ -1219,10 +1212,12 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.threads.status',
       read,
-      declaredInput({
-        at: z.string().optional().describe('Scene ID at which to evaluate thread status'),
-        threadId: z.string().optional().describe('Limit the result to this thread ID'),
-      }),
+      declaredInput(
+        z.looseObject({
+          at: z.string().optional().describe('Scene ID at which to evaluate thread status'),
+          threadId: z.string().optional().describe('Limit the result to this thread ID'),
+        }),
+      ),
       async (input, context) =>
         (
           await getThreadStatus({
@@ -1235,7 +1230,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.threads.lifecycle',
       read,
-      declaredInput({ threadId: z.string().optional().describe('Limit the result to this thread ID') }),
+      declaredInput(z.looseObject({ threadId: z.string().optional().describe('Limit the result to this thread ID') })),
       async (input, context) => {
         const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
         const scenes = collectSceneTextInputs(story).data;
@@ -1287,7 +1282,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.world-state.temporal',
       read,
-      declaredInput({ sceneId: requiredText.describe('Scene ID') }),
+      declaredInput(z.looseObject({ sceneId: requiredText.describe('Scene ID') })),
       async (input, context) => temporalScene(await readStorySnapshot(context.reader), stringValue(input.sceneId, 'sceneId')),
     ),
     defineStoryAction('story.knowledge.links', read, sceneFilterInput, async (input, context) => {
