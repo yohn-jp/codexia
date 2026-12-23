@@ -14,16 +14,6 @@ command -v curl >/dev/null 2>&1 || {
   exit 2
 }
 
-# OCI verification runs on fresh runners without a workspace install.
-# Bootstrap only the locked root parser dependency when it is not already present.
-if ! node --input-type=module -e "await import('parse5')" >/dev/null 2>&1; then
-  command -v pnpm >/dev/null 2>&1 || {
-    echo 'pnpm is needed to install the pinned verification parser; run pnpm install --frozen-lockfile.' >&2
-    exit 2
-  }
-  pnpm install --filter . --frozen-lockfile --ignore-scripts
-fi
-
 image="${CODEXIA_OCI_IMAGE:-codexia:verification}"
 port="${CODEXIA_OCI_PORT:-3040}"
 profile="${CODEXIA_PROFILE:-core}"
@@ -51,7 +41,8 @@ trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINE
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-oci-secrets.XXXXXX")"
 umask 077
 
-codexia_podman_build_amd64 --pull --build-arg "PROFILE=$profile" --tag "$image" .
+codexia_podman_build_amd64 --pull --file Dockerfile.backend \
+  --build-arg "PROFILE=$profile" --build-arg "CODEXIA_PRODUCER_REVISION=$(git rev-parse HEAD)" --tag "$image" .
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 40 0.5
 setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
 initialize_oci_schema "$engine" "$image" "$verification_network" "$database_container"

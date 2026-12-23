@@ -568,7 +568,6 @@
         ".github/workflows/full-model-oci-acceptance.yml",
         ".github/workflows/production-bootstrap.yml",
         ".github/workflows/production-preflight.yml",
-        ".github/workflows/publish-oci.yml",
         ".github/workflows/push-app-lifecycle.yml",
         ".github/workflows/push-backup.yml",
         ".github/workflows/push-host.yml"

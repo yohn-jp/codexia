@@ -81,7 +81,6 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | CI構成、成果物の信頼性、認定、配信条件 | [CI/CD設計](verification/CI-CD.sdoc) — 規範的目標 |
 | 復旧、MCP、モデルの受入 | [統合検証](verification/INTEGRATION.sdoc) |
 | 性能計測 | [性能計測](performance/PERFORMANCE-MEASUREMENT.sdoc) · [Repowise Runtime計測](performance/REPOWISE-RUNTIME-MEASUREMENT.sdoc) |
-| リリース判定条件 | [OCIリリース](verification/OCI-RELEASE.sdoc) |
 
 上記の領域別文書を正本として参照し、競合する仕様を追加せず、正本を直接更新してください。提案文書は設計正本として参照しません。
 

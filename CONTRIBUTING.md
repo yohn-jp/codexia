@@ -11,7 +11,7 @@
 - 作業リポジトリ、原稿、資格情報、キャッシュ、embedding、モデル成果物をGitに含めない。
 - エージェント利用時は該当する組織の規律に従う。
 
-必要時は `pnpm install --frozen-lockfile` を実行する。ローカル検証は影響する契約に応じて選ぶ。単体検証には既存の `pnpm test:unit:changed` を使い、該当する型、ビルド、監査、ブラウザー、統合、配備検証を行う。[エージェント検証規律](AGENTS.md#validation)、[CI/CD](docs/verification/CI-CD.sdoc)、[検証手順](docs/verification/VERIFICATION-REFERENCE.sdoc) に従う。ローカル選択検証は必須のexact-head CIを代替しない。検証は公開・配備を伴わない。公開は [承認制Release Workflow](docs/verification/OCI-RELEASE.sdoc) が担う。
+必要時は `pnpm install --frozen-lockfile` を実行する。ローカル検証は影響する契約に応じて選ぶ。単体検証には既存の `pnpm test:unit:changed` を使い、該当する型、ビルド、監査、ブラウザー、統合、配備検証を行う。[エージェント検証規律](AGENTS.md#validation)、[CI/CD](docs/verification/CI-CD.sdoc)、[検証手順](docs/verification/VERIFICATION-REFERENCE.sdoc) に従う。ローカル選択検証は必須のexact-head CIを代替しない。検証は公開・配備を伴わない。公開の条件は [CI/CD](docs/verification/CI-CD.sdoc) が定める。
 
 ## 共通クラウド開発環境
 

@@ -12,22 +12,19 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 0d1016c6c35c30d6c14202898b5f2ddb
 STATEMENT: >>>
-ルートの `Dockerfile` は、1つのアプリケーションコンテナーについてCoreとFullのprofileをビルドする。runtime packageには、コンパイル済みAPI、ブラウザーasset、CA証明書、必要なruntime依存関係を含める。イメージは非rootユーザーで実行する。UIDと待受portは `Dockerfile` を正本とする。Coreには任意の分析機能とモデル依存関係を含めず、Fullには選択済みの信頼されたmodule packageを含める。
+製品のOCI imageは `Dockerfile.backend` だけでbuildする。runtime packageには、コンパイル済みAPI、CA証明書、必要なruntime依存関係を含め、ブラウザーassetは含めない（Webは静的配信が所有する）。イメージは非rootユーザーで実行する。UIDと待受portは `Dockerfile.backend` を正本とする。Fullには選択済みの信頼されたmodule packageを含める。
 
-APIは起動時に必ずPostgreSQLを必要とする。OCI検証scriptは隔離networkとPostgreSQL sidecarを作り、宣言的schemaを初期化し、Better AuthのownerとOAuth clientを登録する。その上で、health、asset、profile metadata、非root実行、書き込み可能な一時領域、正常なshutdownと併せて認可を検査する。終了時にはfixtureのcontainerとnetworkを削除する。
+APIは起動時に必ずPostgreSQLを必要とする。OCI検証scriptは隔離networkとPostgreSQL sidecarを作り、宣言的schemaを初期化し、Better AuthのownerとOAuth clientを登録する。その上で、health、profile metadata、非root実行、書き込み可能な一時領域、正常なshutdownと併せて認可を検査する。終了時にはfixtureのcontainerとnetworkを削除する。
 
 ```sh
-CODEXIA_PROFILE=core bash scripts/verification/runtime/oci.sh
 CODEXIA_PROFILE=full bash scripts/verification/runtime/oci.sh
 ```
 
-単独で導入する場合は、非公開のPostgreSQLにアプリケーションschemaを初期化し、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME, Better Authランタイムの設定] と [LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT-first-application-activation, 保護された有効化] に従う。`/data` には再構築可能なmodule cacheを置き、job history、recent activity、Speaker stateはPostgreSQLのrowとして保持する。各containerに専用の書き込み可能volumeを割り当て、localhost以外から接続する場合は信頼できるHTTPS reverse proxyを使う。
+`/data` には再構築可能なmodule cacheを置き、job history、recent activity、Speaker stateはPostgreSQLのrowとして保持する。
 
 製品OCIのビルドと起動検証には、本番環境と同じrootless Podmanだけを使う。ローカルのimage tagとportは `CODEXIA_OCI_IMAGE` と `CODEXIA_OCI_PORT` で指定する。`OCI_ENGINE` を指定する既存の検証呼出しで許可するengineは `podman` のみとし、Dockerへfallbackしない。GitHub Actionsが管理するJob/Service containerは、製品OCIの実行基盤とは区別する。PodmanのDocker v2 image media形式を用い、Dockerfileの `HEALTHCHECK` metadataを保持する。このimage形式とarchive形式はDocker Engineの利用を意味しない。engineの信頼設定はホストの通常の管理手順で行う。この検証手順ではホストの信頼設定を変更しない。
 
 production依存関係の監査では、runtime closureにbuild/test toolが含まれると失敗する。Coreの監査では、packageまたはcompile済みimportに任意のNLP、model provider、tokenizer、embedding、reranker、speakerの依存関係が含まれることも拒否する。ローカルの `pnpm audit:core` はソース開発用に導入された開発toolを許容するため、イメージに対するproduction監査の代わりにはならない。
-
-imageを変更不能な形で公開する場合は、[LINK: DOC-VERIFICATION-OCI-RELEASE, OCIリリース] に従う。
 
 ローカルengineの標準操作は `scripts/shared/podman.sh` が所有する。workflowの認証とrunnerの読取専用admissionには `.github/actions/product-podman/action.yml` を使う。呼び出し側は対象sourceの選択、独立した検証、公開権限を所有する。workflow内にengine policyやGHCR loginを複製せず、setupだけを行うjobも追加しない。共有build helperはhealthcheckを含むimage形式とamd64の製品platformを維持する。製品imageのbuildとruntime smoke jobは、本番および実モデルを使うrootless Podman環境に合わせてUbuntu 26.04を使い、task input identityでrunner区分を固定する。標準とbackendのsmoke checkは `scripts/verification/runtime/better-auth-fixture.sh` でPostgreSQL初期化、readiness、正常なshutdownを共有するが、アプリケーションとbackendのidentity/maintenanceの証明は独立して行う。
 

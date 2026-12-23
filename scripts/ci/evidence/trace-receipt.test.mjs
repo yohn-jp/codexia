@@ -147,7 +147,7 @@ test('admits only passing browser observations matching the exact source registr
   const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
   const testId = 'TEST-UI-001-001';
   const name = '[TEST-UI-001-001] opens Desktop';
-  const browserTask = 'browser-core-ui-v1';
+  const browserTask = 'browser-full-ui-v1';
   const browserGroup = {
     group: browserTask,
     sha: sourceSha,
@@ -169,7 +169,7 @@ test('admits only passing browser observations matching the exact source registr
       sourceSha,
       outcome: 'PASS',
       runStatus: 'passed',
-      profile: 'core',
+      profile: 'full',
       shard: 'ui-v1',
       project: 'chromium',
       file: 'ui-v1.acceptance.spec.ts',
@@ -213,7 +213,7 @@ test('admits only passing browser observations matching the exact source registr
 
 test('a failed or unavailable trace producer does not suppress an independently observed browser artifact', async () => {
   const failedRun = { ...run, run_attempt: 1, conclusion: 'failure' };
-  const name = 'browser-core-ui-v1';
+  const name = 'browser-full-ui-v1';
   const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
   const testId = 'TEST-UI-001-001';
   const title = '[TEST-UI-001-001] opens Desktop';
@@ -233,7 +233,7 @@ test('a failed or unavailable trace producer does not suppress an independently 
       sourceSha,
       outcome: 'PASS',
       runStatus: 'passed',
-      profile: 'core',
+      profile: 'full',
       shard: 'ui-v1',
       project: 'chromium',
       file: 'ui-v1.acceptance.spec.ts',
@@ -338,7 +338,7 @@ test('browser observations never become evidence when missing, foreign, stale, s
   const file = 'tests/e2e/ui-v1.acceptance.spec.ts';
   const testId = 'TEST-UI-001-001';
   const name = '[TEST-UI-001-001] opens Desktop';
-  const task = 'browser-core-ui-v1';
+  const task = 'browser-full-ui-v1';
   const group = {
     group: task,
     sha: sourceSha,
@@ -359,7 +359,7 @@ test('browser observations never become evidence when missing, foreign, stale, s
     sourceSha,
     outcome: 'PASS',
     runStatus: 'passed',
-    profile: 'core',
+    profile: 'full',
     shard: 'ui-v1',
     project: 'chromium',
     file: 'ui-v1.acceptance.spec.ts',
@@ -382,7 +382,7 @@ test('browser observations never become evidence when missing, foreign, stale, s
   reject({ selected: { ...selected, id: -1 } }, /artifact ID/iu);
   reject({ producer: { ...base.producer, conclusion: 'failure' } }, /did not complete/iu);
   reject({ group: { ...group, workflowJob: 'types' } }, /workflow job/iu);
-  reject({ group: { ...group, group: 'browser-core-other' } }, /group mismatch/iu);
+  reject({ group: { ...group, group: 'browser-full-other' } }, /group mismatch/iu);
   reject({ group: { ...group, workflowRunId: run.id + 1 } }, /run mismatch/iu);
   reject({ group: { ...group, sha: 'b'.repeat(40) } }, /source mismatch/iu);
   reject({ group: { ...group, results: [{ task, status: 'skipped' }] } }, /executed browser task/iu);

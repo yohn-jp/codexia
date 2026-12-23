@@ -22,6 +22,7 @@ import {
   BROWSER_SHARDS,
   CONFORMANCE_TASKS,
   changedPaths,
+  DISTRIBUTED_PROFILE,
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
   PROFILES,
@@ -39,7 +40,6 @@ export const FULL_MODEL_OCI_PATHS = Object.freeze([
   'deploy/quadlet/codexia-db.container',
   '.dockerignore',
   '.github/workflows/full-model-oci-acceptance.yml',
-  'Dockerfile',
   'Dockerfile.backend',
   'app/**',
   'modules/**',
@@ -429,10 +429,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
   const add = (...tasks) => {
     for (const task of tasks) selected.add(task);
   };
-  const browser = profiles => {
-    for (const profile of profiles) {
-      for (const { id } of BROWSER_SHARDS) add(`browser-${profile}-${id}`);
-    }
+  const browser = () => {
+    for (const { id } of BROWSER_SHARDS) add(`browser-${DISTRIBUTED_PROFILE}-${id}`);
   };
   const typecheckInputs = new Set();
   const runtimeInputs = new Set();
@@ -470,7 +468,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
     if (file === 'deploy/backup/backup.sh') add('db-contract');
     if (file === 'deploy/quadlet/codexia-db.container') {
-      add('oci-core', 'oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
+      add('oci-full', ...VERIFICATION_TASKS.filter(taskUsesPostgresFixture));
     }
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');
@@ -507,11 +505,11 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       // The emitted Fastify routes are packaged in both images. Web builds consume
       // Orval's operations through the app and root deployment route assertions.
       if (isFastifyGenerationInput(file)) {
-        add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-core', 'oci-full');
+        add('unit-api', 'typecheck-core-api', 'http-conformance', 'build-core', 'build-full', 'audit-core', 'oci-full');
       }
       if (isOpenApiGenerationInput(file) || file.startsWith('packages/http-contract/openapi/')) {
-        add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety');
-        browser(PROFILES);
+        add('unit-app', 'unit-root', 'typecheck-app', 'test-types-app-e2e', 'safety', 'build-core', 'audit-core');
+        browser();
       }
       continue;
     }
@@ -519,7 +517,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     // The canonical deployment route assertion reads the API transport and Orval manifest.
     if (file === 'app/src/api-transport.ts' || file === 'app/src/generated/http/client.operations.ts') add('unit-root');
     if (file === 'packages/api/test/passkey-bootstrap.acceptance.test.ts' || file === 'packages/api/scripts/run-passkey-acceptance.mjs') {
-      add('unit-api', 'typecheck-core-api', 'test-types-packages', 'build-core', 'browser-core-passkey-bootstrap');
+      add('unit-api', 'typecheck-core-api', 'test-types-packages', 'build-full', 'browser-full-passkey-bootstrap');
       continue;
     }
     if (event === 'pull_request' && isNativeIosOwnedInput(file)) {
@@ -531,7 +529,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (isNonExecutableDocumentation(file)) continue;
     if (AUTHOR_BROWSER_FIXTURE_INPUTS.has(file)) {
       add('unit-root', 'test-types-app-e2e');
-      browser(PROFILES);
+      browser();
       continue;
     }
     // These packages' build configs exclude the top-level unit tests run by their owning package.
@@ -550,9 +548,7 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       const spec = BROWSER_SHARDS.find(item => file === `tests/e2e/${item.file}`);
       if (spec) {
         add('test-types-app-e2e');
-        for (const profile of PROFILES) {
-          add(`build-${profile}`, `browser-${profile}-${spec.id}`);
-        }
+        add(`browser-${DISTRIBUTED_PROFILE}-${spec.id}`);
         continue;
       }
       // The declared workspace root test/ and tests/ directories are outside
@@ -574,10 +570,10 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     runtimeInputs.add(owner.id);
     if (owner.id === 'app') {
       add('build-core', 'audit-core', 'build-full', 'safety');
-      browser(PROFILES);
+      browser();
     } else if (/\/browser(?:\/|\.|$)/u.test(file)) {
       add('build-full');
-      browser(['full']);
+      browser();
     } else {
       // Server modules can participate in runtime composition and other module capabilities.
       full = true;
@@ -867,8 +863,7 @@ export function verificationPlanOutputs(plan) {
     types: JSON.stringify(plan.groups.filter(group => group.startsWith('types-')).map(group => group.slice(6))),
     build: JSON.stringify(PROFILES.filter(id => plan.groups.includes(`build-${id}`))),
     oci: JSON.stringify(PROFILES.filter(id => plan.groups.includes(`oci-${id}`))),
-    browser_core: browserMatrix('core'),
-    browser_full: browserMatrix('full'),
+    browser_full: browserMatrix(DISTRIBUTED_PROFILE),
     full_model_oci: String(plan.full_model_oci),
   };
 }
