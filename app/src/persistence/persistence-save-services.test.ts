@@ -421,18 +421,75 @@ test('a rejected save keeps a correction typed in flight and sends it under a ne
   env.actor.stop();
 });
 
-test('a 412 whose journal clear fails is a journal conflict that still keeps the draft', async () => {
+for (const status of [409, 412]) {
+  test(`a ${status} whose journal clear keeps failing is re-checked under the same ID until the journal recovers`, async () => {
+    const env = environment();
+    env.open(docA);
+    env.type('mine');
+    await env.flush();
+    env.clock.increment(AUTOSAVE_MS);
+    await env.flush();
+    const operation = env.apiCalls[0]?.operation;
+    env.serverHeads.set(documentKey(docA), { id: 'rev-remote', markdown: 'theirs' });
+    env.journal.failClear = true;
+    env.apiCalls[0]?.result.resolve({ status });
+    await env.flush();
+    assert.equal(env.projection().error, 'conflict-journal-failed');
+    assert.equal(env.projection().operationPending, true);
+    assert.equal(env.draftOf(docA)?.markdown, 'mine');
+    // A head read meanwhile must not offer a choice while the journal still binds the operation.
+    env.actor.send({ type: 'REMOTE.HEAD.OBSERVED', identity: docA, revisionId: 'rev-remote' });
+    assert.equal(env.projection().conflictRevisionId, undefined);
+
+    // Still failing: the same operation is sent again and stays retryable.
+    env.actor.send({ type: 'SAVE.RETRY', identity: docA });
+    await env.flush();
+    env.apiCalls[1]?.result.resolve({ status });
+    await env.flush();
+    assert.equal(env.projection().error, 'conflict-journal-failed');
+
+    // Text typed after the failure is protected, and its automatic save re-checks the bound operation first.
+    env.type('mine and more');
+    await env.flush();
+    env.journal.failClear = false;
+    env.clock.increment(AUTOSAVE_MS);
+    await env.flush();
+    env.apiCalls[2]?.result.resolve({ status });
+    await env.flush();
+    assert.deepEqual(
+      env.apiCalls.map(call => call.operation.idempotencyKey),
+      Array(3).fill(operation?.idempotencyKey),
+    );
+    assert.equal(env.projection().conflictRevisionId, 'rev-remote');
+    assert.equal(env.sessionState.active?.remoteHead?.id, 'rev-remote');
+    assert.equal(env.draftOf(docA)?.markdown, 'mine and more');
+    assert.equal(env.draftOf(docA)?.pendingSave, undefined);
+    assert.equal(env.pendingSaves.has(documentKey(docA)), false);
+
+    env.actor.send({ type: 'SAVE.MANUAL', identity: docA });
+    env.clock.increment(AUTOSAVE_MS * 5);
+    await env.flush();
+    assert.equal(env.apiCalls.length, 3, 'a confirmed conflict waits for the explicit choice');
+    env.actor.stop();
+  });
+}
+
+test('a journal conflict left behind by a document switch stays bound in the journal and leaves the other document alone', async () => {
   const env = environment();
   env.open(docA);
-  env.type('mine');
+  env.type('A text');
   await env.flush();
   env.clock.increment(AUTOSAVE_MS);
   await env.flush();
+  const operation = env.apiCalls[0]?.operation;
+  env.open(docB);
   env.journal.failClear = true;
   env.apiCalls[0]?.result.resolve({ status: 412 });
   await env.flush();
-  assert.equal(env.projection().error, 'conflict-journal-failed');
-  assert.equal(env.draftOf(docA)?.markdown, 'mine');
+  assert.equal(env.projection().error, null);
+  assert.equal(env.projection().operationPending, false);
+  assert.equal(env.draftOf(docA)?.markdown, 'A text');
+  assert.equal(env.draftOf(docA)?.pendingSave?.idempotencyKey, operation?.idempotencyKey);
   env.actor.stop();
 });
 

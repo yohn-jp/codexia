@@ -118,6 +118,19 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 既にパッケージだけを更新していた場合は、実際に配備した旧版を既存の署名済みAPT配布元から版指定で取得し、再インストールせず `dpkg-deb --extract` で展開します。展開先の `usr/lib/codexia-bootstrap/deploy/default-release` をサービスアカウントが読み取れる非公開の場所に置き、`--prior-release-dir` に指定します。パッケージ公開の `bootstrap-v*` タグを `--prior-release-tag` に指定しても製品配備セットは取得できません。別発行の署名済み製品配備Releaseがある場合にだけ、そのタグを使えます。旧セットを確認できない場合は別の版を推測して渡さず、更新を止めます。
 
+## バックアップ実行主体を配備する（R6の後）
+
+初回配備はバックアップ先と復旧用recipientを要求しません。R6の後、保存先を準備し、次の2ファイルを `codexia` 所有で `~/.config/codexia-backup/` に置きます。
+
+- `age-recipient.txt`：復旧担当者の**公開** age recipient（`age1...` の1行）
+- `policy.json`：承認した保存先と保守時間帯（書式は[バックアップの構成](../../../docs/deployment/BACKUP-CONSOLE-OPERATIONS.sdoc)）
+
+```bash
+sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup
+```
+
+承認すると実行主体を配備し、APIを再起動します。定期実行は有効化しません。保存先の資格はConsoleで登録します。同じコマンドは再実行できます。本番復元後に停止している実行主体は停止のまま維持します。
+
 ## 中断、拒否、再開
 
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。
