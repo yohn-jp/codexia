@@ -573,11 +573,10 @@ export function NativeChangeSetReview({
           <h2 className={styles.mastheadTitle} id={`${uniqueElementId}-native-review-title`}>
             変更提案
           </h2>
-          <p className={styles.intro}>提案内容と対象を確認します。承認しても正本には反映されず、適用は別の操作です。</p>
+          <p className={styles.intro}>承認しても本文には反映されません。適用は別の操作です。</p>
         </div>
       </header>
       <div className={`native-review-toolbar ${styles.toolbar}`}>
-        <span className={styles.toolbarLabel}>この作品の変更記録</span>
         <Button
           tone="outline"
           size="control"
@@ -697,13 +696,13 @@ export function NativeChangeSetReview({
                       disabled={busy}
                     >
                       <span className={styles.rowMeta}>
-                        <span className={styles.metaLabel}>保存済み提案</span>
                         <span className={styles.reviewState({ status: item.status })}>{statusLabel(item.status)}</span>
                       </span>
                       <strong className={styles.selectHeadline}>{headline}</strong>
                       <span className={styles.rowTarget}>{target}</span>
                       <small className={styles.selectSmall}>
-                        {sourceLabel(item.provenance.source)} · {item.operations.length}件の変更
+                        <span>{sourceLabel(item.provenance.source)}</span>
+                        <span>{item.operations.length}件の変更</span>
                       </small>
                       <span className={styles.idToken} aria-hidden="true">
                         {item.id}
@@ -733,7 +732,6 @@ export function NativeChangeSetReview({
                       <span className={styles.reviewState({ status: current.status, context: 'detail' })}>
                         {statusLabel(current.status)}
                       </span>
-                      <span className={styles.metaLabel}>提案の詳細</span>
                     </div>
                     <h3 className={styles.detailTitle}>{firstOperation ? operationLabel(firstOperation) : '提案内容を確認できません'}</h3>
                     {firstOperation != null && <p className={styles.target}>{operationTarget(firstOperation)}</p>}
@@ -749,14 +747,6 @@ export function NativeChangeSetReview({
                   <p className={styles.factItem}>
                     <span className={styles.factLabel}>提案元</span>
                     <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
-                  </p>
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>適用先</span>
-                    <strong className={styles.factValue}>この作品のPostgreSQL正本</strong>
-                  </p>
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>変更件数</span>
-                    <strong className={styles.factValue}>{current.operations.length}件</strong>
                   </p>
                 </div>
                 <section className={styles.changes} aria-labelledby={`${uniqueElementId}-native-review-changes-title`}>
