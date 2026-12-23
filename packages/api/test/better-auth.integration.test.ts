@@ -237,12 +237,11 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const tools = await mcpClient.listTools();
     assert.ok(tools.tools.some(tool => tool.name === 'discover_actions'));
     assert.ok(tools.tools.some(tool => tool.name === 'invoke_action'));
-    const discovered = await mcpClient.callTool({ name: 'discover_actions', arguments: { project_id: fixture.mcpProjectId } });
+    const discovered = await mcpClient.callTool({ name: 'discover_actions', arguments: {} });
     assert.notEqual(discovered.isError, true, JSON.stringify(discovered.structuredContent));
     const actionResult = await mcpClient.callTool({
       name: 'invoke_action',
       arguments: {
-        project_id: fixture.mcpProjectId,
         action_id: 'core.status',
         input: {},
       },
@@ -250,19 +249,23 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.notEqual(actionResult.isError, true, JSON.stringify(actionResult.structuredContent));
     const payload = actionResult.structuredContent?.data as { projectId?: string } | undefined;
     assert.equal(payload?.projectId, fixture.mcpProjectId, 'the 2026 MCP tool call must execute against the selected PostgreSQL project');
-    const unassignedProjectResult = await mcpClient.callTool({
-      name: 'invoke_action',
-      arguments: {
-        project_id: fixture.unassignedMcpProjectId,
-        action_id: 'core.status',
-        input: {},
-      },
-    });
-    assert.equal(
-      unassignedProjectResult.isError,
-      true,
-      'the registered OAuth client must not use its assigned token on a different PostgreSQL project',
+    const unassignedTransport = new mcpClientSdk.StreamableHTTPClientTransport(
+      new URL(`/mcp?projectId=${encodeURIComponent(fixture.unassignedMcpProjectId)}`, origin),
+      { authProvider: { token: async () => refreshedMcpCredential.accessToken } },
     );
+    const unassignedClient = new mcpClientSdk.Client(
+      { name: 'codexia-better-auth-integration', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+    );
+    try {
+      await assert.rejects(
+        unassignedClient.connect(unassignedTransport),
+        'the registered OAuth client must not use its assigned token on a different PostgreSQL project',
+      );
+    } finally {
+      await unassignedClient.close();
+      await unassignedTransport.close();
+    }
   } finally {
     await mcpClient.close();
     await mcpTransport.close();
