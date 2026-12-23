@@ -588,9 +588,9 @@ SQL
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --arg releaseImage "$release_image" --arg releaseLedger "$release_ledger" \
-    --argjson revoked "$(jq -c .revoked <<< "$revocation")" \
+    --argjson revocation "$revocation" \
     '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger, $revoked}' > "$evidence.tmp"
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger} + $revocation' > "$evidence.tmp"
   sync -f "$evidence.tmp"
   mv -T -- "$evidence.tmp" "$evidence"
   rm -- "$journal"
@@ -601,6 +601,8 @@ SQL
 case "${1:-}" in
   fingerprint-restored-target)
     require_quiesced
+    # Publication compares what a restore keeps; the revoked rows are verified absent by the preflight observer.
+    retained_only=1
     database_hash="$(db_fingerprint)" || die 'Could not fingerprint restored database'
     require_quiesced
     printf '{"databaseFingerprint":"%s"}\n' "$database_hash"

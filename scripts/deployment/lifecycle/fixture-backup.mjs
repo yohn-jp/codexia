@@ -461,6 +461,7 @@ export async function verifyProductionRestore(ctx, key) {
   assert.equal(evidence.artifactSha256, artifactHash);
   assert.equal(evidence.quarantinedOid, replaced);
   assert.ok(evidence.revoked.authorizationCodes >= 1);
+  assert.match(evidence.retainedFingerprint, /^[a-f0-9]{64}$/u);
   assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-code'"), '0');
   assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
