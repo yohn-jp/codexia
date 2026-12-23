@@ -113,6 +113,26 @@ function parsePackageArgs(args) {
   return { profileName, serverOnly, outputDirectory: path.resolve(out) };
 }
 
+// onnxruntime-node publishes every platform in one package. The runtime is built
+// on its target, so the other platforms' binaries are dead weight in the image.
+export async function pruneForeignOnnxBinaries(outputDirectory, { platform, arch } = process) {
+  const store = path.join(outputDirectory, 'node_modules/.pnpm');
+  for (const entry of await readdir(store)) {
+    if (!entry.startsWith('onnxruntime-node@')) continue;
+    const bin = path.join(store, entry, 'node_modules/onnxruntime-node/bin');
+    for (const napi of await readdir(bin)) {
+      const platforms = path.join(bin, napi);
+      await access(path.join(platforms, platform, arch));
+      for (const name of await readdir(platforms)) {
+        if (name !== platform) await rm(path.join(platforms, name), { recursive: true });
+      }
+      for (const name of await readdir(path.join(platforms, platform))) {
+        if (name !== arch) await rm(path.join(platforms, platform, name), { recursive: true });
+      }
+    }
+  }
+}
+
 async function readJson(filename) {
   return JSON.parse(await readFile(filename, 'utf8'));
 }
@@ -170,6 +190,7 @@ async function main() {
       ...storeArgs,
       outputDirectory,
     ]);
+    await pruneForeignOnnxBinaries(outputDirectory);
     await cp(path.join(root, 'profiles/launch.mjs'), path.join(outputDirectory, 'launch.mjs'));
     if (!serverOnly) await cp(path.join(root, 'app/dist'), path.join(outputDirectory, 'app/dist'), { recursive: true });
     run(process.execPath, [
