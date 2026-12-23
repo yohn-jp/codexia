@@ -394,6 +394,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   type="text"
                   autoComplete="off"
                   maxLength={80}
+                  placeholder="例：MacBook Pro、セキュリティキー"
                   disabled={reauthenticating || addingPasskey || busyPasskeyId !== null}
                   value={newPasskeyName}
                   onChange={event => setNewPasskeyName(event.target.value)}
