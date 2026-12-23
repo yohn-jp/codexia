@@ -8,8 +8,7 @@ export {
 export type {
   PostgresMigration,
   PostgresMigrationOptions,
-  SchemaConvergenceOptions,
-  SchemaPlanOptions,
+  PostgresMigrationPlanOptions,
   SchemaRoleOptions,
 } from './schema.js';
 export {
@@ -20,10 +19,9 @@ export {
   initializeFreshPostgresSchema,
   inspectPostgresSchema,
   packagedSchemaFingerprint,
-  planPostgresSchemaChange,
+  planPostgresMigration,
   reconcilePostgresPrivileges,
   resolvePostgresMigration,
-  savedPlanDigest,
   verifyPostgresSchema,
 } from './schema.js';
 

@@ -1,7 +1,7 @@
 ---
-# Read-only planning of the approved physical schema change for a compatible update. The native pgschema plans are
-# computed in a disposable database, saved under the service state directory and bound to the Deployment plan by digest.
-- name: Plan the physical schema change between the installed and the candidate release
+# Read-only planning of the approved database migration for a compatible update. The steps the candidate adds to the
+# installed release are resolved, the database is proven to be where they start, and their digest joins the Deployment plan.
+- name: Plan the database migration from the installed to the candidate release
   hosts: codexia
   gather_facts: false
   any_errors_fatal: true
@@ -23,7 +23,7 @@
         gather_subset: ['!all', '!min', 'user']
       become: true
       become_user: codexia
-    - name: Save the native plans and print their digest
+    - name: Resolve the migration steps and print their digest
       ansible.builtin.command:
         argv:
           - "{{ ansible_facts.user_dir }}/.local/bin/codexia-auth-runtime-bootstrap"

@@ -37,8 +37,8 @@ case "$operation" in
     reviewed_image "$image" && [[ $# == 4 ]] && reviewed_image "$4" ||
       die 'Maintenance planning requires the reviewed candidate and prior Full images' ;;
   apply-maintenance)
-    reviewed_image "$image" && [[ $# == 4 && "$4" =~ ^sha256:[a-f0-9]{64}$ ]] ||
-      die 'Maintenance requires a reviewed immutable Full image and the approved plan digest' ;;
+    reviewed_image "$image" && [[ $# == 5 ]] && reviewed_image "$4" && [[ "$5" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+      die 'Maintenance requires the reviewed candidate and prior Full images and the approved migration digest' ;;
   schema-receipt)
     reviewed_image "$image" && [[ $# == 3 ]] || die 'Reading the schema receipt requires a reviewed immutable Full image' ;;
   verify-bootstrap-resume|converge)
@@ -115,14 +115,48 @@ admin_psql(){
   PGPASSWORD="$admin_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_admin -d codexia
 }
 
-schema_mounts=()
+# The certified installed release is read only from its own image: declarations, migration steps and whether the
+# database still carries the Better Auth catalog that release requires.
+installed_release(){
+  podman run --rm --pull=missing --network codexia-data \
+    --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
+    --entrypoint=node "$1" --input-type=module -e '
+      import { readdirSync, readFileSync, realpathSync } from "node:fs";
+      import { createRequire } from "node:module";
+      const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
+      const { verifyAuthSchema } = await import(auth);
+      // pg is a dependency of the API package only, so it resolves from the package real path, not from its link.
+      const { Pool } = createRequire(realpathSync(auth))("pg");
+      const password = readFileSync("/run/secrets/admin-password", "utf8").trim();
+      if (!/^[a-fA-F0-9]{64}$/.test(password)) throw new Error("Database administrator secret is invalid");
+      const pool = new Pool({ connectionString: `postgres://codexia_admin:${password}@codexia-db:5432/codexia`, options: "-c search_path=codexia_auth" });
+      let authCatalog;
+      try {
+        authCatalog = await verifyAuthSchema(pool).then(() => true, () => false);
+      } finally {
+        await pool.end();
+      }
+      const directory = new URL("../schema/", new URL(import.meta.resolve("@codexia/persistence-postgres")));
+      const files = {};
+      for (const name of readdirSync(directory, { recursive: true })) {
+        if (/^([a-z_]+\.sql|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
+          files[name] = readFileSync(new URL(name, directory)).toString("base64");
+        }
+      }
+      console.log(JSON.stringify({ files, authCatalog }));
+    '
+}
+
 application_schema(){
-  podman run --rm -i --pull=missing --network codexia-data "${schema_mounts[@]}" \
+  podman run --rm -i --pull=missing --network codexia-data \
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
-      import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-      import { assertPostgresSchemaConverged, convergeApplication, initializeFreshPostgresSchema, inspectPostgresSchema, planPostgresSchemaChange, reconcilePostgresPrivileges } from "@codexia/persistence-postgres";
+      import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+      import { createRequire } from "node:module";
+      // The same script runs in the installed release too (receipt and first initialization), which may predate the
+      // migration functions: a namespace import binds them only where they are called.
+      import * as schema from "@codexia/persistence-postgres";
       const identity = JSON.parse(readFileSync("/app/update-identity.json", "utf8"));
       if (identity.format !== "codexia-backend-identity/v1" || identity.profile !== "full") {
         throw new Error("Application initialization requires a packaged Full image");
@@ -136,36 +170,62 @@ application_schema(){
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
         return `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
       };
-      if (operation === "plan") {
-        // Read-only for the database: the native plans are computed in a disposable database and saved for approval.
-        // The prior image supplies its own certified declarations on stdin, so lost structure is not planned as a change.
-        const files = JSON.parse(readFileSync(0, "utf8"));
-        const prior = mkdtempSync("/tmp/codexia-prior-");
+      // The installed release arrives on stdin exactly as its own image carries it.
+      const installedRelease = () => {
+        const { files, authCatalog } = JSON.parse(readFileSync(0, "utf8"));
+        const directory = mkdtempSync("/tmp/codexia-installed-");
+        mkdirSync(`${directory}/migrations`);
         for (const [name, content] of Object.entries(files)) {
-          if (!/^([a-z_]+\.sql|pgschema\.toml)$/.test(name)) throw new Error("Unexpected prior declaration file");
-          writeFileSync(`${prior}/${name}`, Buffer.from(content, "base64"));
+          if (!/^([a-z_]+\.sql|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
+            throw new Error("Unexpected installed release file");
+          }
+          writeFileSync(`${directory}/${name}`, Buffer.from(content, "base64"));
         }
-        const saved = await planPostgresSchemaChange(adminConnection(), {
-          ownerRole: "codexia_owner", outputDirectory: "/plan/plans", priorDirectory: prior,
+        return { directory, authCatalog };
+      };
+      if (operation === "plan") {
+        // Read-only for the database: resolve the steps the candidate adds and prove the database is where they start.
+        const installed = installedRelease();
+        const migration = await schema.planPostgresMigration(adminConnection(), {
+          ownerRole: "codexia_owner",
+          installedDirectory: installed.directory,
+          verifyInstalled: async () => {
+            if (!installed.authCatalog) throw new Error("The Better Auth catalog differs from the installed release");
+          },
         });
-        if (saved.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
-        console.log(JSON.stringify({ digest: saved.digest, from: saved.from, target: saved.target,
-          steps: saved.changes.reduce((total, change) => total + change.steps, 0) }));
+        if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
+        console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
+          steps: migration.steps.length, auth: migration.auth }));
       } else if (operation === "maintain") {
-        // The saved native plans are applied exactly as saved, bound by the approved digest.
+        // The approved steps run in one transaction; the receipt follows the schema and Better Auth certification.
+        const installed = installedRelease();
         const administrator = adminConnection();
-        const applied = await convergeApplication(administrator, {
-          ownerRole: "codexia_owner", applicationRole: "codexia", planDirectory: "/plan/plans", planDigest: fingerprint,
+        const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
+        const { verifyAuthSchema } = await import(auth);
+        const { Pool } = createRequire(realpathSync(auth))("pg");
+        const { applied } = await schema.applyPostgresMigration(administrator, {
+          installedDirectory: installed.directory,
+          digest: fingerprint,
+          ownerRole: "codexia_owner",
+          applicationRole: "codexia",
+          authRole: "codexia_auth_runtime",
+          verify: async () => {
+            const pool = new Pool({ connectionString: administrator, options: "-c search_path=codexia_auth" });
+            try {
+              await verifyAuthSchema(pool);
+            } finally {
+              await pool.end();
+            }
+          },
         });
-        await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "MAINTAINED_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else if (operation === "receipt") {
         // Read-only: whether the database still carries exactly the release of this image. The release receipt is written
         // last, so only a zero native diff against the image declarations proves that no approved DDL has been applied.
-        const observed = await inspectPostgresSchema(connection);
+        const observed = await schema.inspectPostgresSchema(connection);
         let detail;
         const physical = observed.state === "converged"
-          ? await assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
+          ? await schema.assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
         console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, ...(detail ? { detail } : {}) }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
@@ -173,11 +233,11 @@ application_schema(){
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
         const administrator = `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
-        const applied = await initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
-        await reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+        const applied = await schema.initializeFreshPostgresSchema(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
+        await schema.reconcilePostgresPrivileges(administrator, { ownerRole: "codexia_owner", applicationRole: "codexia" });
         console.log(applied.length ? "INITIALIZED_FRESH_SCHEMA" : "VERIFIED_EXACT_SCHEMA");
       } else {
-        const observed = await inspectPostgresSchema(connection);
+        const observed = await schema.inspectPostgresSchema(connection);
         const expected = fingerprint === "candidate" ? identity.migrationFingerprint : fingerprint;
         if (operation === "require-pristine" && observed.state !== "pristine") {
           throw new Error("Fresh owner setup refuses an existing application schema");
@@ -427,32 +487,18 @@ SQL
     application_schema apply
     ;;
   plan-maintenance)
-    # Planning is read-only for the database. It saves the native plans where the approved apply step reads them.
-    plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
-    # The approved files are kept while the planned change is unchanged; the library replaces them only on a change.
-    install -d -m 700 -- "$plan_dir"
-    prior_files="$(podman run --rm --pull=missing --entrypoint=node "$4" --input-type=module -e '
-      import { readdirSync, readFileSync } from "node:fs";
-      const entry = new URL(import.meta.resolve("@codexia/persistence-postgres"));
-      const directory = new URL("../schema/", entry);
-      const files = {};
-      for (const name of readdirSync(directory)) if (/^([a-z_]+\.sql|pgschema\.toml)$/.test(name)) files[name] = readFileSync(new URL(name, directory)).toString("base64");
-      console.log(JSON.stringify(files));
-    ')" || die 'Cannot read the certified prior declarations'
-    schema_mounts=(--userns=keep-id:uid=1000,gid=1000 --volume "$plan_dir:/plan:Z")
-    printf '%s' "$prior_files" | application_schema plan
+    installed="$(installed_release "$4")" || die 'Cannot read the certified installed release'
+    printf '%s' "$installed" | application_schema plan
     ;;
   apply-maintenance)
     # The Deployment Engine owns approval, host lock, writer stop, the closed publication gate and the pre-change
-    # backup. This operation applies exactly the approved saved plans and refuses to run while an API writer is up.
+    # backup. This operation applies exactly the approved steps and refuses to run while an API writer is up.
     # The initial-installation guard is not used: an installed deployment's release records must stay intact.
     if [[ "$(podman container inspect --format '{{.State.Running}}' codexia-api 2>/dev/null || true)" == true ]]; then
       die 'Schema maintenance requires the API writer to be stopped'
     fi
-    plan_dir="$HOME/.local/state/codexia-deploy/schema-plan"
-    [[ -d "$plan_dir/plans" && ! -L "$plan_dir" && -O "$plan_dir" ]] || die 'The approved schema plan is missing'
-    schema_mounts=(--userns=keep-id:uid=1000,gid=1000 --volume "$plan_dir:/plan:ro,Z")
-    application_schema maintain "$4"
+    installed="$(installed_release "$4")" || die 'Cannot read the certified installed release'
+    printf '%s' "$installed" | application_schema maintain "$5"
     ;;
   schema-receipt)
     application_schema receipt

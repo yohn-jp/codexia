@@ -1,7 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,17 +19,14 @@ import {
 export { packagedSchemaFingerprint } from './schema-source.js';
 
 /*
- * Declarative schema convergence. pgschema owns diffing, ordering, per-schema transactions and the plan/state
- * fingerprint, and its native JSON plan is the only plan format. This module only decides whether a saved plan may
- * run, binds it to a digest for the deployment approval, and proves convergence:
+ * Declarative schema convergence. pgschema owns diffing, ordering, initialization and the proof of convergence; an
+ * installed database moves only through the release's ordered migration steps. This module integrates both:
  *
  *  - The physical database is the authority. A release binding (schema comment) is a receipt written last, after
  *    a zero-diff re-plan and the privilege settlement, so a lightweight reader (API startup, preflight) can
  *    recognise a converged database. It is removed before any change and never proves physical equality.
- *  - Partial application is allowed. An unconverged database is never published; it is re-observed, re-planned
- *    and converged under a new approval, or restored.
- *  - A plan runs only when every step is a conservative create. A maintenance plan is generated against a
- *    physical state proven equal to the certified prior release, so lost structure is never mistaken for a change.
+ *  - Initialization may apply partially. An unconverged database is never published.
+ *  - Migration steps run in one transaction and are certified against the declarations before the receipt.
  */
 
 const privilegeScript = fileURLToPath(new URL('../privileges/application-privileges.sql', import.meta.url));
@@ -416,62 +412,17 @@ async function createManagedSchemas(client: PoolClient, owner: string | undefine
   }
 }
 
-export interface SchemaConvergenceOptions extends SchemaRoleOptions {
-  /**
-   * Directory of saved native pgschema plans (`<schema>.json`) that a deployment approval bound to `planDigest`.
-   * They are applied as they are. Without them only an initialization of the packaged release may run.
-   */
-  readonly planDirectory?: string;
-  readonly planDigest?: string;
-}
-
 /**
- * The digest the deployment approval binds: the saved native plan files in schema order. pgschema stamps every plan
- * with a creation time, which says nothing about the change; it is the only field left out, so re-observing an unchanged
- * database yields the same digest while any step, fingerprint or target change yields another.
- */
-function canonicalPlan(text: string): string {
-  const plan = JSON.parse(text) as Record<string, unknown>;
-  delete plan.created_at;
-  return JSON.stringify(plan);
-}
-
-export async function savedPlanDigest(directory: string): Promise<string> {
-  const entries: [string, string][] = [];
-  for (const schema of [...applicationSchemas].sort()) {
-    const file = path.join(directory, `${schema}.json`);
-    entries.push([
-      schema,
-      createHash('sha256')
-        .update(canonicalPlan(await readFile(file, 'utf8')))
-        .digest('hex'),
-    ]);
-  }
-  return `sha256:${createHash('sha256').update(JSON.stringify(entries), 'utf8').digest('hex')}`;
-}
-
-async function readSavedPlans(directory: string, digest: string | undefined): Promise<SchemaStepPlan[]> {
-  if (!digest || !fingerprintPattern.test(digest) || (await savedPlanDigest(directory)) !== digest) {
-    throw new Error('The saved schema plan does not match the approved digest');
-  }
-  const plans: SchemaStepPlan[] = [];
-  for (const schema of applicationSchemas) plans.push(await readPlan(path.join(directory, `${schema}.json`), schema));
-  requireApprovableSteps(stepsOf(plans));
-  return plans;
-}
-
-/**
- * Converge the four application schemas to the packaged release.
+ * Initialize or re-prove the four application schemas of the packaged release.
  *  - converged (receipt for this release): proved by a zero-diff re-plan; physical drift is refused, never repaired.
- *  - saved plan: the approved native plans are applied exactly as saved. pgschema refuses a plan whose database
- *    state fingerprint changed, so a partially applied or otherwise changed database needs a new plan and approval.
- *  - unconverged without a saved plan: an initialization or its interrupted rerun. Only the create plan of this
- *    release may run, and only while no application data exists and no foreign object is present.
- * The receipt is removed before the first change and written only after a zero-diff re-plan and the privileges.
+ *  - another receipt: refused; an installed database moves only through applyPostgresMigration.
+ *  - unconverged: an initialization or its interrupted rerun. Only the create plan of this release may run, and only
+ *    while no application data exists and no foreign object is present.
+ * The receipt is written only after a zero-diff re-plan and the privileges.
  */
 export async function convergeApplication(
   config: PoolConfig | string,
-  options: SchemaConvergenceOptions = {},
+  options: SchemaRoleOptions = {},
   directory = schemaDirectory,
 ): Promise<readonly string[]> {
   const target = await packagedSchemaFingerprint(directory);
@@ -484,14 +435,12 @@ export async function convergeApplication(
       await client.query(lock);
       const binding = await readBinding(client);
       const converged = binding.state === 'bound' && binding.fingerprint === target;
-      const saved = options.planDirectory === undefined ? undefined : await readSavedPlans(options.planDirectory, options.planDigest);
       if (binding.state === 'migrating') throw new Error('A migration is waiting for certification; resume it');
-      if (binding.state === 'bound' && !converged && !saved) {
-        throw new Error('Installed schema differs from certified target; an approved schema plan is required');
+      if (binding.state === 'bound' && !converged) {
+        throw new Error('Installed schema differs from certified target; an approved migration is required');
       }
       if (owner) await requireSingleOwner(client, owner);
-      const initialization = binding.state === 'unbound' && !saved;
-      if (initialization) {
+      if (!converged) {
         await requireNoForeignObjects(client);
         await requireNoApplicationData(client);
       }
@@ -509,31 +458,26 @@ export async function convergeApplication(
           await requireZeroDiff(planner, temporary);
           return [];
         }
-        if (initialization) {
-          // Unmanaged content of any existing managed schema is refused before a missing namespace is created, so a
-          // refusal changes nothing.
-          const present = new Set(
-            (
-              await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])
-            ).rows.map(row => row.nspname),
-          );
-          requireApprovableSteps(
-            stepsOf(
-              await planAll(
-                planner,
-                applicationSchemas.filter(schema => present.has(schema)),
-                temporary,
-              ),
+        // Unmanaged content of any existing managed schema is refused before a missing namespace is created, so a
+        // refusal changes nothing.
+        const present = new Set(
+          (
+            await client.query<{ nspname: string }>('SELECT nspname FROM pg_namespace WHERE nspname = ANY($1)', [applicationSchemas])
+          ).rows.map(row => row.nspname),
+        );
+        requireApprovableSteps(
+          stepsOf(
+            await planAll(
+              planner,
+              applicationSchemas.filter(schema => present.has(schema)),
+              temporary,
             ),
-          );
-          await createManagedSchemas(client, owner);
-        }
-        const plans = saved ?? (await planAll(planner, applicationSchemas, temporary));
+          ),
+        );
+        await createManagedSchemas(client, owner);
+        const plans = await planAll(planner, applicationSchemas, temporary);
         requireApprovableSteps(stepsOf(plans));
         const changing = plans.filter(plan => plan.steps.length > 0);
-        // Unconverged from the first change on: nothing may trust the previous release binding.
-        if (changing.length > 0 && binding.state === 'bound') await setBinding(client, owner, null);
-        // Native apply refuses a plan whose database fingerprint changed after planning.
         for (const plan of changing) await pgschemaCommand(planner, 'apply', plan.schema, plan.file);
         await requireZeroDiff(planner, temporary);
         // The receipt is the last write: it is only issued once the effective privileges are settled as well.
@@ -555,127 +499,12 @@ export function initializeFreshPostgresSchema(config: PoolConfig | string, optio
   return convergeApplication(config, options);
 }
 
-export interface SchemaPlanOptions extends SchemaRoleOptions {
-  /** Where the native plan files are saved for the deployment approval. Must not already hold plan files. */
-  readonly outputDirectory: string;
-  /** The certified prior release declarations. Required when a release receipt exists. */
-  readonly priorDirectory?: string;
-}
-
-/**
- * Read-only for the target: plan the packaged release natively and save the plans for approval. When a certified
- * prior release exists its declarations must show a zero diff on every schema the change touches, so a lost table
- * is reported as lost structure and never planned as an approved addition.
- */
-export async function planPostgresSchemaChange(
-  config: PoolConfig | string,
-  options: SchemaPlanOptions,
-  directory = schemaDirectory,
-): Promise<{
-  digest: string;
-  directory: string;
-  from: string | null;
-  target: string;
-  changes: readonly { schema: string; steps: number }[];
-}> {
-  const target = await packagedSchemaFingerprint(directory);
-  const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
-  const pool = poolFor(config);
-  const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
-  try {
-    const client = await pool.connect();
-    try {
-      await client.query(lock);
-      const binding = await readBinding(client);
-      if (binding.state === 'bound' && binding.fingerprint !== target) {
-        if (!options.priorDirectory || (await packagedSchemaFingerprint(options.priorDirectory)) !== binding.fingerprint) {
-          throw new Error('Planning an installed database requires the certified prior release declarations');
-        }
-      }
-      if (owner) await requireSingleOwner(client, owner);
-      const database = await observeDatabase(client);
-      // The receipt is removed before the first DDL, so a part-applied change has no binding. With the certified prior
-      // declarations it is the residual of that change, whose origin is the prior release.
-      const interrupted = binding.state !== 'bound' && options.priorDirectory !== undefined;
-      return await withScratchDatabase(client, database, owner, async scratch => {
-        const planner: Planner = {
-          client,
-          database,
-          scratch,
-          directory,
-          ...(owner ? { owner } : {}),
-          ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
-        };
-        const plans = await planAll(planner, applicationSchemas, temporary);
-        requireApprovableSteps(stepsOf(plans));
-        if (options.priorDirectory) {
-          const prior = await mkdtemp(path.join(tmpdir(), 'codexia-schema-prior-'));
-          try {
-            const priorPlanner: Planner = { ...planner, directory: options.priorDirectory };
-            for (const plan of plans.filter(plan => plan.steps.length > 0)) {
-              // Against the prior declarations an interrupted change may only carry extra objects, all of them declared by
-              // the target (the target plan above creates and never drops); a lost or altered prior object is never adopted.
-              const residual = (await planSchema(priorPlanner, plan.schema, prior)).steps.filter(
-                step => !(interrupted && step.operation === 'drop'),
-              );
-              if (residual.length > 0) {
-                const shown = residual
-                  .slice(0, 5)
-                  .map(step => [step.operation, step.type, step.path].filter(Boolean).join(' '))
-                  .join('; ');
-                throw new Error(
-                  'Existing structure of ' +
-                    plan.schema +
-                    ' differs from the certified prior release (' +
-                    shown +
-                    '); stopped without change',
-                );
-              }
-            }
-          } finally {
-            await rm(prior, { recursive: true, force: true });
-          }
-        }
-        await mkdir(options.outputDirectory, { recursive: true });
-        // An approved file stays as it is while the plan it describes is unchanged: re-observation compares, it never
-        // replaces. Only a changed plan replaces the saved files, which needs a new approval.
-        const fresh = await savedPlanDigest(temporary);
-        const kept = await savedPlanDigest(options.outputDirectory).then(
-          digest => digest,
-          () => undefined,
-        );
-        if (kept !== fresh) {
-          for (const plan of plans) await rm(path.join(options.outputDirectory, `${plan.schema}.json`), { force: true });
-          for (const plan of plans)
-            await copyFile(plan.file, path.join(options.outputDirectory, `${plan.schema}.json`), constants.COPYFILE_EXCL);
-        }
-        return {
-          digest: fresh,
-          directory: options.outputDirectory,
-          from:
-            binding.state === 'bound'
-              ? (binding.fingerprint ?? null)
-              : interrupted
-                ? await packagedSchemaFingerprint(options.priorDirectory)
-                : null,
-          target,
-          changes: plans.map(plan => ({ schema: plan.schema, steps: plan.steps.length })),
-        };
-      });
-    } finally {
-      await client.query(unlock).catch(() => undefined);
-      client.release();
-    }
-  } finally {
-    await rm(temporary, { recursive: true, force: true });
-    await pool.end();
-  }
-}
-
 export interface PostgresMigration {
   readonly from: string;
   readonly target: string;
   readonly steps: readonly string[];
+  /** Whether a pending step changes the Better Auth schema. */
+  readonly auth: boolean;
   /** What the deployment approval binds: the ordered steps that will run and the release they lead to. */
   readonly digest: string;
 }
@@ -699,13 +528,87 @@ async function pendingSteps(
   const digest = `sha256:${createHash('sha256')
     .update(JSON.stringify([from, target, pending.map(step => [step.name, step.app ?? null, step.auth ?? null])]))
     .digest('hex')}`;
-  return { from, target, steps: pending.map(step => step.name), digest, pending };
+  return { from, target, steps: pending.map(step => step.name), auth: pending.some(step => step.auth !== undefined), digest, pending };
 }
 
 /** Which steps lead from the certified installed release to this one. Read-only and needs no database. */
 export async function resolvePostgresMigration(installedDirectory: string, directory = schemaDirectory): Promise<PostgresMigration> {
   const { pending: _, ...migration } = await pendingSteps(installedDirectory, directory);
   return migration;
+}
+
+async function provePhysical(
+  client: PoolClient,
+  database: string,
+  owner: string | undefined,
+  declarations: string,
+  container: PgschemaContainer | undefined,
+  temporary: string,
+): Promise<void> {
+  await withScratchDatabase(client, database, owner, scratch =>
+    requireZeroDiff(
+      {
+        client,
+        database,
+        scratch,
+        directory: declarations,
+        ...(owner ? { owner } : {}),
+        ...(container ? { container } : {}),
+      },
+      temporary,
+    ),
+  );
+}
+
+/** The installed release, this migration's committed steps, or its certified target. Nothing else proves a position. */
+function requireMigrationPosition(binding: Binding, migration: PostgresMigration): void {
+  const resumable = binding.state === 'migrating' && binding.digest === migration.digest;
+  if (!resumable && !(binding.state === 'bound' && [migration.from, migration.target].includes(binding.fingerprint ?? ''))) {
+    throw new Error('The database is neither the installed release nor this migration');
+  }
+}
+
+export interface PostgresMigrationPlanOptions extends SchemaRoleOptions {
+  /** The declarations and step list of the certified installed release. */
+  readonly installedDirectory: string;
+  /** Proof that the Better Auth catalog is the installed release's; asked only while no step has run. */
+  readonly verifyInstalled?: () => Promise<void>;
+}
+
+/**
+ * Read-only for the target: resolve the pending steps and prove that the database is where they start. A database with
+ * this migration's mark, or already at the target, is an interrupted migration that only the same steps can finish.
+ */
+export async function planPostgresMigration(
+  config: PoolConfig | string,
+  options: PostgresMigrationPlanOptions,
+  directory = schemaDirectory,
+): Promise<PostgresMigration> {
+  const { pending: _, ...migration } = await pendingSteps(options.installedDirectory, directory);
+  const owner = options.ownerRole === undefined ? undefined : requireRoleName(options.ownerRole);
+  const pool = poolFor(config);
+  const temporary = await mkdtemp(path.join(tmpdir(), 'codexia-schema-'));
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query(lock);
+      const binding = await readBinding(client);
+      requireMigrationPosition(binding, migration);
+      if (binding.state === 'bound' && binding.fingerprint === migration.from && migration.from !== migration.target) {
+        if (owner) await requireSingleOwner(client, owner);
+        const database = await observeDatabase(client);
+        await provePhysical(client, database, owner, options.installedDirectory, options.pgschemaContainer, temporary);
+        await options.verifyInstalled?.();
+      }
+      return migration;
+    } finally {
+      await client.query(unlock).catch(() => undefined);
+      client.release();
+    }
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+    await pool.end();
+  }
 }
 
 export interface PostgresMigrationOptions extends SchemaRoleOptions {
@@ -772,26 +675,10 @@ export async function applyPostgresMigration(
     try {
       await client.query(lock);
       const binding = await readBinding(client);
-      const resumable = binding.state === 'migrating' && binding.digest === migration.digest;
-      if (!resumable && !(binding.state === 'bound' && [migration.from, migration.target].includes(binding.fingerprint ?? ''))) {
-        throw new Error('The database is neither the installed release nor this migration');
-      }
+      requireMigrationPosition(binding, migration);
       if (owner) await requireSingleOwner(client, owner);
       const database = await observeDatabase(client);
-      const prove = (declarations: string) =>
-        withScratchDatabase(client, database, owner, scratch =>
-          requireZeroDiff(
-            {
-              client,
-              database,
-              scratch,
-              directory: declarations,
-              ...(owner ? { owner } : {}),
-              ...(options.pgschemaContainer ? { container: options.pgschemaContainer } : {}),
-            },
-            temporary,
-          ),
-        );
+      const prove = (declarations: string) => provePhysical(client, database, owner, declarations, options.pgschemaContainer, temporary);
       let applied: readonly string[] = [];
       if (binding.state === 'bound' && binding.fingerprint === migration.from && migration.from !== migration.target) {
         await prove(options.installedDirectory);
@@ -1029,12 +916,9 @@ async function runCli(): Promise<void> {
     console.log(await packagedSchemaFingerprint());
     return;
   }
-  const flags = ['--verify-fingerprint', '--assert-converged', '--reconcile-privileges', '--plan', '--converge-approved'];
-  const arity: Record<string, number> = { '--plan': 2, '--converge-approved': 3 };
-  if (args.length >= 1 && (!flags.includes(args[0]) || args.length !== (arity[args[0]] ?? 1))) {
-    throw new Error(
-      'Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges | --plan <output-dir> [prior-dir] | --converge-approved <plan-dir> <digest>]',
-    );
+  const flags = ['--verify-fingerprint', '--assert-converged', '--reconcile-privileges'];
+  if (args.length >= 1 && (!flags.includes(args[0]) || args.length !== 1)) {
+    throw new Error('Usage: schema [--fingerprint | --verify-fingerprint | --assert-converged | --reconcile-privileges]');
   }
   const connectionString = process.env.CODEXIA_DATABASE_URL;
   if (!connectionString) throw new Error('CODEXIA_DATABASE_URL is required');
@@ -1048,29 +932,6 @@ async function runCli(): Promise<void> {
   }
   const ownerRole = process.env.CODEXIA_DATABASE_OWNER_ROLE;
   const applicationRole = process.env.CODEXIA_DATABASE_APPLICATION_ROLE;
-  const prior = process.env.CODEXIA_SCHEMA_PRIOR_DIRECTORY;
-  if (args[0] === '--plan') {
-    const roles = { ...(ownerRole ? { ownerRole } : {}) };
-    console.log(
-      JSON.stringify(
-        await planPostgresSchemaChange(connectionString, {
-          ...roles,
-          outputDirectory: args[1] ?? '',
-          ...(prior ? { priorDirectory: prior } : {}),
-        }),
-        null,
-        2,
-      ),
-    );
-    return;
-  }
-  if (args[0] === '--converge-approved') {
-    const roles = { ...(ownerRole ? { ownerRole } : {}), ...(applicationRole ? { applicationRole } : {}) };
-    console.log(
-      JSON.stringify(await convergeApplication(connectionString, { ...roles, planDirectory: args[1] ?? '', planDigest: args[2] ?? '' })),
-    );
-    return;
-  }
   if (args[0] === '--reconcile-privileges') {
     if (!ownerRole || !applicationRole) throw new Error('Database roles are required');
     await reconcilePostgresPrivileges(connectionString, { ownerRole, applicationRole });

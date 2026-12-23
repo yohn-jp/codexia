@@ -301,7 +301,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
   assert.equal(plan.requiresPreservation, false, 'the update transaction makes and verifies the pre-change backup itself');
   assert.ok(!plan.blockers.includes('missing-preservation-evidence'));
   assert.deepEqual(plan.blockers, ['approval-required']);
-  // A source difference whose native plan has no step (formatting or comments only) needs no DDL approval.
+  // A source difference without a migration step (formatting or comments only) needs no DDL approval.
   const withoutSteps = structuredClone(f);
   withoutSteps.host.database.schemaPlan = {
     digest: `sha256:${h('7')}`,
@@ -412,6 +412,10 @@ test('noncompatible epoch, persistence and auth changes are observed but never a
   changed.host.database.authSchemaSha256 = `sha256:${h('6')}`;
   assert.equal(planFromObservations(changed).plan.candidateRoute, 'R0');
   assert.ok(planFromObservations(changed).plan.observation.changeAxes.includes('auth-schema'));
+  // Pending migration steps with auth SQL explain the difference; planning them proved the installed catalog.
+  const migrating = structuredClone(changed);
+  migrating.host.database.schemaPlan = { auth: true };
+  assert.ok(!planFromObservations(migrating).plan.observation.changeAxes.includes('auth-schema'));
   // The observer also reports the catalog while the owner needs recovery: an uncertified one is not recoverable (R3).
   changed.host.database.authState = 'recovery';
   const recovering = planFromObservations(changed).plan;
