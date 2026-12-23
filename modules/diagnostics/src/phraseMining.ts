@@ -1,13 +1,5 @@
-import type { Token } from "@codexia/module-nlp";
-import { tokenBase } from "@codexia/module-nlp";
-import {
-  isAdverb,
-  isAuxiliaryVerb,
-  isNoun,
-  isParticle,
-  isSymbol,
-  isVerb,
-} from "@codexia/module-nlp";
+import type { Token } from '@codexia/module-nlp';
+import { isAdverb, isAuxiliaryVerb, isNoun, isParticle, isSymbol, isVerb, tokenBase } from '@codexia/module-nlp';
 
 /** 検知した頻出フレーズ1件分。 */
 export interface FrequentPhrase {
@@ -32,7 +24,7 @@ const MAX_N = 6;
 /** 自立語とみなす品詞か。 */
 function isContentToken(t: Token): boolean {
   // TODO: isAdjective also matches 形容動詞; keep 形容詞-only for behavior parity
-  return isNoun(t) || isVerb(t) || t.pos === "形容詞" || isAdverb(t);
+  return isNoun(t) || isVerb(t) || t.pos === '形容詞' || isAdverb(t);
 }
 
 /** n-gram の先頭・末尾に許可しない品詞か（助詞・助動詞・記号）。 */
@@ -49,8 +41,15 @@ function isEligibleNgram(tokens: Token[]): boolean {
   return true;
 }
 
+/** n-gram の出現位置（文の添字、先頭トークン位置、トークン数）。 */
+interface PhraseOccurrence {
+  sentence: number;
+  start: number;
+  length: number;
+}
+
 interface PhraseAccumulator {
-  count: number;
+  occurrences: PhraseOccurrence[];
   sentenceIndices: number[];
   surfaceCounts: Map<string, number>;
 }
@@ -59,9 +58,7 @@ interface PhraseAccumulator {
  * 文単位の事前トークン列から繰り返しフレーズ（形態素 n-gram）を検出する。
  * 再 tokenize は行わない（SentenceSpan.tokens 等のスライスをそのまま使う）。
  */
-export function mineFrequentPhrases(
-  sentences: ReadonlyArray<{ tokens: Token[] }>,
-): FrequentPhrase[] {
+export function mineFrequentPhrases(sentences: ReadonlyArray<{ tokens: Token[] }>): FrequentPhrase[] {
   const accumulators = new Map<string, PhraseAccumulator>();
 
   for (let i = 0; i < sentences.length; i++) {
@@ -73,15 +70,15 @@ export function mineFrequentPhrases(
         const ngram = tokens.slice(start, start + n);
         if (!isEligibleNgram(ngram)) continue;
 
-        const key = ngram.map(tokenBase).join("");
-        const surface = ngram.map((t) => t.surface).join("");
+        const key = phraseKey(ngram);
+        const surface = ngram.map(t => t.surface).join('');
 
         let acc = accumulators.get(key);
         if (!acc) {
-          acc = { count: 0, sentenceIndices: [], surfaceCounts: new Map() };
+          acc = { occurrences: [], sentenceIndices: [], surfaceCounts: new Map() };
           accumulators.set(key, acc);
         }
-        acc.count++;
+        acc.occurrences.push({ sentence: i, start, length: n });
         if (acc.sentenceIndices[acc.sentenceIndices.length - 1] !== sentenceIndex) {
           acc.sentenceIndices.push(sentenceIndex);
         }
@@ -91,9 +88,9 @@ export function mineFrequentPhrases(
   }
 
   const candidates = [...accumulators.entries()]
-    .filter(([, acc]) => acc.count >= MIN_PHRASE_OCCURRENCE)
+    .filter(([, acc]) => acc.occurrences.length >= MIN_PHRASE_OCCURRENCE)
     .map(([key, acc]) => {
-      let bestSurface = "";
+      let bestSurface = '';
       let bestSurfaceCount = -1;
       for (const [surface, surfaceCount] of acc.surfaceCounts) {
         if (surfaceCount > bestSurfaceCount) {
@@ -104,15 +101,16 @@ export function mineFrequentPhrases(
       return {
         key,
         phrase: bestSurface,
-        count: acc.count,
+        count: acc.occurrences.length,
+        occurrences: acc.occurrences,
         sentenceIndices: acc.sentenceIndices,
       };
     });
 
-  const kept = removeSubsumed(candidates);
+  const kept = removeSubsumed(candidates, sentences);
 
   return kept
-    .sort((a, b) => b.count - a.count || a.phrase.localeCompare(b.phrase, "ja"))
+    .sort((a, b) => b.count - a.count || a.phrase.localeCompare(b.phrase, 'ja'))
     .slice(0, MAX_FREQUENT_PHRASES)
     .map(({ phrase, count, sentenceIndices }) => ({ phrase, count, sentenceIndices }));
 }
@@ -121,30 +119,40 @@ interface PhraseCandidate {
   key: string;
   phrase: string;
   count: number;
+  occurrences: PhraseOccurrence[];
   sentenceIndices: number[];
 }
 
-/**
- * 包摂除去: n-gram A が n-gram B の部分列（キー文字列が包含関係）で count が同じ場合、
- * 短い方 A を落とし長い方 B のみ残す。
- */
-function removeSubsumed(candidates: PhraseCandidate[]): PhraseCandidate[] {
-  const dropped = new Set<number>();
+/** 形態素の境界を保持した集計キー。区切りが異なる語列を同一視しない。 */
+function phraseKey(tokens: Token[]): string {
+  return tokens.map(tokenBase).join('\u0000');
+}
 
-  for (let i = 0; i < candidates.length; i++) {
-    if (dropped.has(i)) continue;
-    for (let j = 0; j < candidates.length; j++) {
-      if (i === j || dropped.has(j)) continue;
-      const a = candidates[i];
-      const b = candidates[j];
-      if (a.count !== b.count) continue;
-      if (a.key.length >= b.key.length) continue;
-      if (b.key.includes(a.key)) {
-        dropped.add(i);
-        break;
+/**
+ * 包摂除去: n-gram A のすべての出現が、同じ count を持つより長い n-gram B の
+ * 出現範囲に含まれる場合、A を落とし B のみ残す。別の箇所の出現は対象にしない。
+ */
+function removeSubsumed(candidates: PhraseCandidate[], sentences: ReadonlyArray<{ tokens: Token[] }>): PhraseCandidate[] {
+  const byKey = new Map(candidates.map(c => [c.key, c]));
+  const dropped = new Set<PhraseCandidate>();
+
+  for (const longer of candidates) {
+    const contained = new Map<PhraseCandidate, Set<string>>();
+    for (const { sentence, start, length } of longer.occurrences) {
+      for (let n = MIN_N; n < length; n++) {
+        for (let at = start; at + n <= start + length; at++) {
+          const shorter = byKey.get(phraseKey(sentences[sentence].tokens.slice(at, at + n)));
+          if (!shorter || shorter.count !== longer.count) continue;
+          const positions = contained.get(shorter) ?? new Set<string>();
+          contained.set(shorter, positions);
+          positions.add(`${sentence}:${at}`);
+        }
       }
+    }
+    for (const [shorter, positions] of contained) {
+      if (positions.size === shorter.count) dropped.add(shorter);
     }
   }
 
-  return candidates.filter((_, idx) => !dropped.has(idx));
+  return candidates.filter(c => !dropped.has(c));
 }
