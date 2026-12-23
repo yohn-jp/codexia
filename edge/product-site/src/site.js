@@ -46,7 +46,7 @@
     focusMode: false,
     lastProseSignature: '',
     justApprovedChapterId: null,
-    statusMessage: '表示中：03「硝子窓の降灰」（第2稿）— 本文の朱線語句と設定資料が連動しています',
+    statusMessage: '表示中：03「硝子窓の降灰」（第2稿）— 本文の朱線語句と知識が連動しています',
 
     chapters: {
       ch01: {
@@ -115,20 +115,20 @@
           },
         },
         proposal: {
-          status: 'pending', // 'pending' | 'approved' | 'rejected'
+          status: 'pending', // 'pending' | 'approved' | 'applied' | 'rejected'
           title: '登場人物の控えとの整合（火傷の位置）',
           knowledgeId: 'saeki',
           citeLabel: '根拠：登場人物「佐伯 律」（第一章より）を確認',
           rationale:
-            '第一章および「佐伯 律」の設定資料では「左手の薬指に残る浅い火傷」と記されています。第三段落の記述を左手に揃える修正案です。',
+            '第一章および「佐伯 律」の知識では「左手の薬指に残る浅い火傷」と記されています。第三段落の記述を左手に揃える修正案です。',
           paragraphIndex: 2,
           beforeText: '右手の薬指に残る浅い火傷',
           afterText: '左手の薬指に残る浅い火傷',
           approvedRev: {
             slot: 'rev-3',
             code: 'r03',
-            label: '第3稿（提案反映）',
-            note: 'MCP提案を承認：佐伯 律の火傷の位置を左手へ統一',
+            label: '第3稿（提案適用）',
+            note: '承認した提案を適用：佐伯 律の火傷の位置を左手へ統一',
             paragraphs: [
               '灰の書庫で律があてがわれた机は、二階の目録室の奥にあった。先月退いた主任司書の引き出しには、ひび割れた封蝋と未整理の索引カードが束のまま残されている。',
               '年度末の貸出簿を揃えていた佐伯 律は、裏表紙の見返しに硬い厚みがあることに気づいた。指先で引き抜くと、番号刻印が半分削れた第四書架の鍵が現れた。',
@@ -170,20 +170,20 @@
           },
         },
         proposal: {
-          status: 'pending', // 'pending' | 'approved' | 'rejected'
+          status: 'pending', // 'pending' | 'approved' | 'applied' | 'rejected'
           title: '舞台設定との照合（二重窓の構造）',
           knowledgeId: 'ash-archive',
           citeLabel: '根拠：舞台「灰の書庫」（第一章より）を確認',
           rationale:
-            '第一章および「灰の書庫」の設定資料では、すべての窓が「木製の二重窓」に改修されています。第二段落の窓辺の動作を構造に沿わせる推敲案です。',
+            '第一章および「灰の書庫」の知識では、すべての窓が「木製の二重窓」に改修されています。第二段落の窓辺の動作を構造に沿わせる推敲案です。',
           paragraphIndex: 1,
           beforeText: '冷え切った北窓に額を寄せて',
           afterText: '木製の二重窓の内枠に指先を添えて',
           approvedRev: {
             slot: 'rev-3',
             code: 'r03',
-            label: '第3稿（提案反映）',
-            note: 'MCP提案を承認：二重窓の舞台設定に沿う表現へ改稿',
+            label: '第3稿（提案適用）',
+            note: '承認した提案を適用：二重窓の舞台設定に沿う表現へ改稿',
             paragraphs: [
               '塔の鐘が最後に鳴ったのは、港の霧が白い灰に変わった夕暮れだった。灰の書庫を取り巻く石畳から、足音と車輪の響きがひとつずつ遠のいていく。',
               '巡回の灯りを提げた佐伯 律は三階の廊下で立ち止まり、木製の二重窓の内枠に指先を添えて運河の向こうを窺った。硝子の桟には、十二年前の降灰記録に記されたものと同じ細い灰が積もり始めていた。',
@@ -283,6 +283,7 @@
     proposalAfter: document.getElementById('proposal-after-text'),
     proposalPendingActions: document.getElementById('proposal-pending-actions'),
     btnPropApprove: document.getElementById('btn-prop-approve'),
+    btnPropApply: document.getElementById('btn-prop-apply'),
     btnPropReject: document.getElementById('btn-prop-reject'),
     btnPropDiff: document.getElementById('btn-prop-diff'),
     btnPropReset: document.getElementById('btn-prop-reset'),
@@ -436,7 +437,7 @@
          ======================================================================== */
   function getChapterData(chId = state.activeChapterId) {
     const ch = state.chapters[chId];
-    const hasRev3 = Boolean(ch.proposal && ch.proposal.status === 'approved');
+    const hasRev3 = Boolean(ch.proposal && ch.proposal.status === 'applied');
     const orderedSlots = hasRev3 ? ['rev-1', 'rev-2', 'rev-3'] : ['rev-1', 'rev-2'];
 
     if (!orderedSlots.includes(ch.activeRevSlot)) {
@@ -637,7 +638,8 @@
     });
 
     // Context banner text & style
-    const showPendingTarget = state.mode === 'proposal' && ch.proposal && ch.proposal.status === 'pending' && ch.activeRevSlot === 'rev-2';
+    const showPendingTarget =
+      state.mode === 'proposal' && ['pending', 'approved'].includes(ch.proposal?.status) && ch.activeRevSlot === 'rev-2';
 
     dom.contextNote.classList.toggle('is-vermilion', showPendingTarget);
 
@@ -646,9 +648,9 @@
         ? `${prevRev.label}から${activeRev.label}への改稿箇所を表示中（取消線：削除 ／ 朱線：加筆・修正）。`
         : `${activeRev.label}は初稿のため比較対象がありません。第2稿以降を選ぶと差分を表示します。`;
     } else if (showPendingTarget) {
-      dom.contextNote.textContent = 'MCP提案の対象語句を破線で示しています。右ペインで「承認して反映」を押すまで本文は書き換わりません。';
+      dom.contextNote.textContent = '提案の対象語句を破線で示しています。右ペインで承認し、適用するまで本文は書き換わりません。';
     } else {
-      dom.contextNote.textContent = '本文の朱線語句を選択またはホバーすると、右側の設定資料と朱線で結ばれます。';
+      dom.contextNote.textContent = '本文の朱線語句を選択またはホバーすると、右側の知識と朱線で結ばれます。';
     }
 
     // Only rebuild paragraph HTML when structural content changes, never when merely selecting a Knowledge term!
@@ -743,7 +745,7 @@
       dom.proposalPaneCount.textContent = '0件';
       dom.proposalCard.hidden = true;
       dom.proposalEmptyBox.hidden = false;
-      dom.proposalEmptyText.textContent = `${ch.kicker}「${ch.title}」に届いている提案はありません。提案がある章へ移動して承認・却下を試せます。`;
+      dom.proposalEmptyText.textContent = `${ch.kicker}「${ch.title}」に届いている提案はありません。提案がある章へ移動して承認・適用・却下を試せます。`;
 
       // Sync jump buttons to chapters that have proposals
       const propChapters = CHAPTER_IDS.filter(id => Boolean(state.chapters[id].proposal));
@@ -760,7 +762,7 @@
       Array.from(dom.proposalPendingJumps.children).forEach(chip => {
         const targetCh = state.chapters[chip.dataset.jumpChapter];
         const st = targetCh.proposal.status;
-        const suffix = st === 'pending' ? '（未判断）' : st === 'approved' ? '（承認済）' : '（却下済）';
+        const suffix = { pending: '（未判断）', approved: '（承認済・未適用）', applied: '（適用済）', rejected: '（却下済）' }[st];
         chip.textContent = `${targetCh.shortJump}${suffix}`;
       });
     } else {
@@ -769,15 +771,17 @@
       dom.proposalCard.hidden = false;
 
       dom.proposalCard.classList.toggle('is-pending', prop.status === 'pending');
-      dom.proposalCard.classList.toggle('is-approved', prop.status === 'approved');
+      dom.proposalCard.classList.toggle('is-approved', prop.status === 'applied');
 
       dom.proposalStateText.classList.toggle('is-pending', prop.status === 'pending');
-      dom.proposalStateText.classList.toggle('is-approved', prop.status === 'approved');
+      dom.proposalStateText.classList.toggle('is-approved', prop.status === 'applied');
 
       if (prop.status === 'pending') {
         dom.proposalStateText.textContent = '未判断の提案';
       } else if (prop.status === 'approved') {
-        dom.proposalStateText.textContent = '承認済み（第3稿として反映）';
+        dom.proposalStateText.textContent = '承認済み（未適用・原稿は第2稿のまま）';
+      } else if (prop.status === 'applied') {
+        dom.proposalStateText.textContent = '適用済み（第3稿）';
       } else {
         dom.proposalStateText.textContent = '却下済み（第2稿を維持）';
       }
@@ -790,7 +794,8 @@
       dom.proposalAfter.textContent = prop.afterText;
 
       dom.proposalPendingActions.hidden = prop.status !== 'pending';
-      dom.btnPropDiff.hidden = prop.status !== 'approved';
+      dom.btnPropApply.hidden = prop.status !== 'approved';
+      dom.btnPropDiff.hidden = prop.status !== 'applied';
       dom.btnPropReset.hidden = prop.status === 'pending';
     }
   }
@@ -818,9 +823,9 @@
     }
     const { ch, activeRev } = getChapterData();
     const labels = {
-      knowledge: '執筆と根拠',
+      knowledge: '知識と根拠',
       diff: '改稿履歴',
-      proposal: 'MCP提案ゲート',
+      proposal: '提案レビュー',
     };
     state.statusMessage = `モード切替：${ch.code}「${ch.title}」（${activeRev.label}）— ${labels[nextMode]}`;
     renderAll();
@@ -873,7 +878,7 @@
     const { ch, activeRev } = getChapterData();
     state.statusMessage = state.focusMode
       ? `集中表示：左右ペインを退避し、${ch.code}「${ch.title}」（${activeRev.label}）の紙面を表示しています`
-      : `3ペイン表示：章一覧・原稿用紙・右ペインを表示しています`;
+      : `3ペイン表示：作品と構成・原稿用紙・右ペインを表示しています`;
     renderAll();
   }
 
@@ -922,7 +927,7 @@
     }
     const entry = KNOWLEDGE_ITEMS.find(item => item.id === kId);
     if (entry) {
-      state.statusMessage = `根拠参照：本文の「${entry.term}」と設定資料（${entry.origin}）を朱線で結びました`;
+      state.statusMessage = `根拠参照：本文の「${entry.term}」と知識（${entry.origin}）を朱線で結びました`;
     }
     renderAll();
     if (!termBtn.isConnected) dom.prose.querySelector(`[data-inline-knowledge="${kId}"]`)?.focus({ preventScroll: true });
@@ -961,8 +966,8 @@
       const hasInCurrentProse = Boolean(dom.prose.querySelector(`[data-inline-knowledge="${kId}"]`));
       if (entry) {
         state.statusMessage = hasInCurrentProse
-          ? `設定資料：「${entry.term}」を選択し、本文中の該当語句と結びました`
-          : `設定資料：「${entry.term}」を選択しました（この章の抜粋には未登場・下の章ボタンから移動できます）`;
+          ? `知識：「${entry.term}」を選択し、本文中の該当語句と結びました`
+          : `知識：「${entry.term}」を選択しました（この章の抜粋には未登場・下の章ボタンから移動できます）`;
       }
       renderAll();
       return;
@@ -1008,9 +1013,18 @@
     const ch = state.chapters[state.activeChapterId];
     if (!ch.proposal) return;
     ch.proposal.status = 'approved';
+    state.statusMessage = `プレビュー更新：提案を承認しました。原稿はまだ変わりません。適用は別の操作です。`;
+    renderAll();
+    dom.btnPropApply.focus({ preventScroll: true });
+  });
+
+  dom.btnPropApply.addEventListener('click', () => {
+    const ch = state.chapters[state.activeChapterId];
+    if (ch.proposal?.status !== 'approved') return;
+    ch.proposal.status = 'applied';
     ch.activeRevSlot = 'rev-3';
     state.justApprovedChapterId = ch.id;
-    state.statusMessage = `プレビュー更新：提案を承認し、「${ch.proposal.approvedRev.label}」を反映しました（章を移動しても保持されます）`;
+    state.statusMessage = `プレビュー更新：承認済みの提案を適用し、「${ch.proposal.approvedRev.label}」にしました（章を移動しても保持されます）`;
     renderAll();
     dom.btnPropReset.focus({ preventScroll: true });
   });

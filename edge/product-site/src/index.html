@@ -68,7 +68,7 @@
             </div>
             <div>
               <dt>AIの提案</dt>
-              <dd>原稿への反映は作者の承認のみ</dd>
+              <dd>作者が承認し、適用するまで原稿は変わらない</dd>
             </div>
             <div>
               <dt>持ち出し</dt>
@@ -116,7 +116,7 @@
             <text class="art-muted" x="368" y="588" font-size="13">→</text>
             <text class="art-ins" x="388" y="588" font-size="13">左手の薬指</text>
             <rect class="art-btn-solid" x="520" y="552" width="116" height="30" />
-            <text class="art-btn-solid-text" x="536" y="572" font-size="13">承認して反映</text>
+            <text class="art-btn-solid-text" x="536" y="572" font-size="13">承認する</text>
           </g>
         </svg>
           <figcaption class="desk-caption">概念図。設定資料と食い違う描写を、AIが提案として指摘する場面です。実際の操作は下のデモで試せます。</figcaption>
@@ -133,7 +133,7 @@
           <ol class="try-steps">
             <li><strong>朱線の語句</strong>を選ぶと、設定資料と線で結ばれます。</li>
             <li><strong>改稿履歴</strong>で、第1稿と第2稿を行き来できます。</li>
-            <li><strong>MCP提案ゲート</strong>で、AIの提案を承認・却下してみてください。</li>
+            <li><strong>提案レビュー</strong>で、AIの提案を承認し、適用してみてください。承認だけでは原稿は変わりません。</li>
           </ol>
         </div>
 
@@ -147,7 +147,7 @@
         <!-- Top Workspace Bar -->
         <div class="workspace-topbar">
           <div class="topbar-doc-id">
-            <span class="topbar-mark" aria-hidden="true">C</span>
+            <span class="topbar-brand" aria-hidden="true">codexia.</span>
             <span class="topbar-work-name">灰の書庫</span>
             <span class="topbar-divider" aria-hidden="true">/</span>
             <span id="topbar-chapter-meta" class="topbar-chapter-meta">03 硝子窓の降灰 — 第2稿</span>
@@ -166,7 +166,7 @@
                 aria-selected="true"
                 aria-controls="inspector-panel"
                 tabindex="0"
-              >執筆と根拠</button>
+              >知識と根拠</button>
               <button
                 type="button"
                 role="tab"
@@ -187,7 +187,7 @@
                 aria-controls="inspector-panel"
                 tabindex="-1"
               >
-                <span>MCP提案ゲート</span>
+                <span>提案レビュー</span>
                 <span id="segment-pending-count" class="segment-count">(2)</span>
               </button>
             </div>
@@ -217,9 +217,10 @@
               <div class="pane-outline-inner">
                 <div>
                   <div class="pane-header-line">
-                    <span>章一覧</span>
+                    <span>作品と構成</span>
                     <span>全4章</span>
                   </div>
+                  <p class="outline-volume">第一巻　灰の書庫</p>
 
                   <div id="chapter-list-wrap" class="chapter-list-wrap">
                     <!-- Interaction #1: Sliding Bookmark Bar -->
@@ -283,7 +284,7 @@
                       <div id="revision-strip" class="revision-strip" role="group" aria-label="原稿の世代切替">
                         <button type="button" class="rev-btn" data-rev-slot="rev-1" aria-pressed="false">第1稿</button>
                         <button type="button" class="rev-btn" data-rev-slot="rev-2" aria-pressed="true">第2稿</button>
-                        <button type="button" class="rev-btn" data-rev-slot="rev-3" aria-pressed="false" hidden>第3稿（提案反映）</button>
+                        <button type="button" class="rev-btn" data-rev-slot="rev-3" aria-pressed="false" hidden>第3稿（提案適用）</button>
                       </div>
                     </div>
                     <h2 id="manuscript-title" class="manuscript-title">硝子窓の降灰</h2>
@@ -312,7 +313,7 @@
             <aside
               id="pane-inspector"
               class="pane-inspector"
-              aria-label="設定資料・改稿履歴・提案の確認"
+              aria-label="知識と根拠・改稿履歴・提案レビュー"
               aria-hidden="false"
             >
               <div id="inspector-panel" class="pane-inspector-inner" role="tabpanel" aria-labelledby="tab-knowledge">
@@ -320,7 +321,7 @@
                 <!-- Subpanel A: Knowledge Cards -->
                 <div id="subpanel-knowledge" class="inspector-subpanel">
                   <div class="pane-header-line">
-                    <span>設定資料（Knowledge）</span>
+                    <span>作品内の知識</span>
                     <span>4件</span>
                   </div>
 
@@ -381,7 +382,7 @@
                   <div class="rev-card-list">
                     <button type="button" class="rev-history-btn" data-rev-card="rev-3" aria-pressed="false" hidden>
                       <div class="rev-history-top">
-                        <span class="rev-history-label" data-rev-label>第3稿（提案反映）</span>
+                        <span class="rev-history-label" data-rev-label>第3稿（提案適用）</span>
                         <span class="rev-history-code">r03</span>
                       </div>
                       <p class="rev-history-desc" data-rev-note></p>
@@ -410,9 +411,11 @@
                 <!-- Subpanel C: MCP Proposal Gate (Persistent controls for focus preservation) -->
                 <div id="subpanel-proposal" class="inspector-subpanel" hidden>
                   <div class="pane-header-line">
-                    <span>MCP提案ゲート</span>
+                    <span>変更提案</span>
                     <span id="proposal-pane-count">1件</span>
                   </div>
+
+                  <p class="inspector-quiet-note">承認しても本文には反映されません。適用は別の操作です。</p>
 
                   <!-- Empty state when chapter has no proposal -->
                   <div id="proposal-empty-box" class="inspector-quiet-note" hidden>
@@ -445,9 +448,10 @@
 
                     <div class="proposal-actions-group">
                       <div id="proposal-pending-actions" class="proposal-row-duo">
-                        <button type="button" id="btn-prop-approve" class="btn-gate-approve">承認して反映</button>
+                        <button type="button" id="btn-prop-approve" class="btn-gate-approve">承認する</button>
                         <button type="button" id="btn-prop-reject" class="btn-gate-secondary">却下する</button>
                       </div>
+                      <button type="button" id="btn-prop-apply" class="btn-gate-approve" hidden>承認済み提案を適用</button>
                       <button type="button" id="btn-prop-diff" class="btn-gate-secondary" hidden>改稿履歴で差分を確認</button>
                       <button type="button" id="btn-prop-reset" class="btn-gate-secondary" hidden>未判断に戻す</button>
                     </div>
@@ -499,7 +503,7 @@
           </div>
           <div class="frag frag-rev" aria-hidden="true">
             <ul class="frag-revs">
-              <li><span>第3稿（提案反映）</span><code>r03</code></li>
+              <li><span>第3稿（提案適用）</span><code>r03</code></li>
               <li class="is-current"><span>第2稿</span><code>r02</code></li>
               <li><span>第1稿</span><code>r01</code></li>
             </ul>
@@ -514,14 +518,14 @@
           <div class="scene-text">
             <h3 class="scene-title">AIの提案は、承認で止まる</h3>
             <p class="scene-desc">
-              MCPクライアントは割り当てられた範囲で読み取り・計算・提案を行います。たとえば設定資料と食い違う描写を指摘できますが、原稿に反映できるのは作者の承認だけです。
+              MCPクライアントは割り当てられた範囲で読み取り・計算・提案を行います。たとえば設定資料と食い違う描写を指摘できますが、原稿に反映されるのは作者が承認し、適用したときだけです。
             </p>
           </div>
           <div class="frag frag-gate" aria-hidden="true">
             <p class="frag-gate-meta"><span class="frag-state">未判断の提案</span><span>MCP経由</span></p>
             <p class="frag-gate-title">登場人物の控えとの整合（火傷の位置）</p>
             <p class="frag-gate-diff"><del>右手の薬指に残る浅い火傷</del><ins>左手の薬指に残る浅い火傷</ins></p>
-            <p class="frag-gate-actions"><span class="frag-btn is-solid">承認して反映</span><span class="frag-btn">却下する</span></p>
+            <p class="frag-gate-actions"><span class="frag-btn is-solid">承認する</span><span class="frag-btn">却下する</span></p>
           </div>
         </article>
 
@@ -577,7 +581,7 @@
               </div>
               <div class="arch-node is-gate">
                 <strong>承認ゲート</strong>
-                <span>MCPの変更案は、作者が承認するまで原稿に反映されない</span>
+                <span>MCPの変更案は、作者が承認して適用するまで原稿に反映されない</span>
               </div>
             </div>
 
@@ -611,7 +615,7 @@
           <div>
             <dt>外部AIとの権限分離</dt>
             <dd>
-              生成AIの実行は外部クライアントの責務で、Codexiaは実行を前提にしません。接続したクライアントは、割り当てられた作品とスコープの範囲で参照・計算・提案ができ、原稿の正本を更新できるのは作者の承認操作だけです。
+              生成AIの実行は外部クライアントの責務で、Codexiaは実行を前提にしません。接続したクライアントは、割り当てられた作品とスコープの範囲で参照・計算・提案ができ、原稿の正本を更新できるのは作者による承認済み提案の適用操作だけです。
             </dd>
           </div>
           <div>
