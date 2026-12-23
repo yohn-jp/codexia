@@ -371,7 +371,7 @@ STATEMENT: >>>
 - 欠落、期限切れ、未知・失効済みToken、誤ったissuer/resource/subject/client/scope、RT・Session・上流ID TokenのAT流用、JWT fallbackを拒否する。Introspection/DB障害は503とする。旧構成との同一条件比較でAT発行・認証p95/p99、CPU/RSS、DB接続・行数を実測する。机上調査を実機PASSにしない。
 - objectを扱う各API群、入れ子object ID、bulk read、他projectへのwrite、proposal、承認、job、module、SSEについてBOLA／BFLAのnegative caseを実行する。有効なtokenであっても**object access検査を迂回できない**こと。
 - browser CSRF／CORSとiOS bearer経路を別々に検証する。cookie／bearer同時利用時の曖昧さ、logout／再認証、stale author scopeからの復旧、grant期限を超えて継続する長時間streamも含める。
-- read scopeだけを持つclientを含め、登録済みMCP clientをstdioとStreamable HTTPの両方で検証する。実行command、結果、環境上の阻害要因をPRまたはCI証拠に記録する。
+- read scopeだけを持つclientを含め、登録済みMCP clientをStreamable HTTPで検証する。実行command、結果、環境上の阻害要因をPRまたはCI証拠に記録する。
 
 References: [OWASP API1:2023 BOLA](https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization/), [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009), [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707), [RFC 8252 (native OAuth apps)](https://www.rfc-editor.org/rfc/rfc8252), [RFC 7636 (PKCE)](https://www.rfc-editor.org/rfc/rfc7636), [Fastify Auth](https://github.com/fastify/fastify-auth).
 <<<

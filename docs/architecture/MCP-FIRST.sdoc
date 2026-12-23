@@ -47,7 +47,7 @@ TITLE: 論理アーキテクチャ
 MID: 62c7f2f7b4c725b80df06249dd1c012f
 STATEMENT: >>>
 ```text
-外部AI      -> MCP adapter (stdio / Streamable HTTP) --+
+外部AI      -> MCP adapter (Streamable HTTP) ----------+
 Web UI      -> 認証済みHTTP API ----------------------+
                                                        v
                          Shared Action / application services
@@ -58,7 +58,7 @@ Web UI      -> 認証済みHTTP API ----------------------+
                          PostgreSQL (sole canonical authority)
 ```
 
-信頼済みモジュールの実行環境と、プロファイル、機能、ライフサイクルに関する契約を維持する。機能の分割は内部の責務所有に関する判断であり、独立配備、追加データベース、マイクロサービス、信頼されないプラグインの隔離を要求するものではない。各ドメイン操作の所有者は一つにする。HTTPとMCPは、該当する場合は既存のAction dispatchを用い、同じアプリケーションサービスへ委譲する。この構成に必要な共有ロジックだけを抽出し、transport、認可、取消、エラー直列化、snapshot fenceは一元管理する。所有関係が明確になる場合はMCP toolの登録を機能ごとに整理する。既存の互換性のあるtool IDと契約を維持する。
+信頼済みモジュールの実行環境と、プロファイル、機能、ライフサイクルに関する契約を維持する。機能の分割は内部の責務所有に関する判断であり、独立配備、追加データベース、マイクロサービス、信頼されないプラグインの隔離を要求するものではない。各ドメイン操作の所有者は一つにする。HTTPとMCPは、該当する場合は既存のAction dispatchを用い、同じアプリケーションサービスへ委譲する。この構成に必要な共有ロジックだけを抽出し、transport、認可、取消、エラー直列化、snapshot fenceは一元管理する。所有関係が明確になる場合はMCP toolの登録を機能ごとに整理する。tool名は小文字英数字とアンダースコアに限り、旧名の互換aliasは設けない。
 <<<
 
 [[/SECTION]]
@@ -71,15 +71,15 @@ TITLE: Actionと認可の境界
 [TEXT]
 MID: a7d2bd1bab7f335de4e66f4cee6661ad
 STATEMENT: >>>
-既存のdiscovery・invocation interfaceと型付きドメイン契約を使う。機能別toolには、上限があり文書化された入出力schemaを公開する。generic dispatchでも同じ公開ポリシーを適用する。read、compute、proposeのいずれかの効果を持つだけでは、providerの実行や作者専用操作を認可する根拠にならない。MCPの提供面から、generic dispatch、名前付きtool、streaming routeを介する場合も含め、内部の生成LLMを直接・間接に呼び出してはならない。toolを隠すだけでなく、サーバー側の共通入場・dispatch経路で強制する。Actionは定義内で作者専用権限を宣言し、共通dispatchが外部エージェントに公開せず拒否する。各adapterに独自の一覧を持たせない。廃止済み生成機能とそのHTTP endpointは、間接dispatchや古いUI contributionを含め、導入済み実行環境に存在させない。
+既存のdiscovery・invocation interfaceと型付きドメイン契約を使う。機能別toolには、上限があり説明を付けた入力schemaを公開する。結果は上限付きの構造化JSONとし、内容を制約しない出力schemaは公開しない。一覧は要約を返し、詳細は明示的な指定または個別の取得で返す。generic dispatchでも同じ公開ポリシーを適用する。read、compute、proposeのいずれかの効果を持つだけでは、providerの実行や作者専用操作を認可する根拠にならない。MCPの提供面から、generic dispatch、名前付きtool、streaming routeを介する場合も含め、内部の生成LLMを直接・間接に呼び出してはならない。toolを隠すだけでなく、サーバー側の共通入場・dispatch経路で強制する。Actionは定義内で作者専用権限を宣言し、共通dispatchが外部エージェントに公開せず拒否する。各adapterに独自の一覧を持たせない。廃止済み生成機能とそのHTTP endpointは、間接dispatchや古いUI contributionを含め、導入済み実行環境に存在させない。
 
 要求を認証済みactor、認可済みproject、選択されたsnapshotに結び付ける。actorとprovenanceはサーバー側で導出する。有効なcapability、read・proposal scope、取消、結果上限、stale時の前提条件を強制する。MCPで返すcontextには、明示的に認証されたprojectへのアクセス権とscopeを適用する。作者・登場人物・読者の各視点を混同しない。MCPのデータを別のmodel providerへ転送しない。MCP toolの結果はUTF-8 JSONで8 MiBまでとする。上限を超えた結果には`RESULT_TOO_LARGE`を返す。採用済みproposalの送信結果が応答上限を超えた場合、既存のreview flowで確認できる既知のproposal IDを最大50件エラーに含める。
 
 MCPは読み取り、計算、proposalの送信を行える。正本への変更の認可・適用、公開、作者の復旧処理、作者としての直接的な永続化変更は行わない。認証済み作者による通常の編集は、現行の保存protocolを維持する。proposalの作成、作者による明示的な承認、transaction内での適用は別々の操作とし、proposalの状態とreceiptを照会できるようにする。クライアントが送る承認flagを作者権限として扱わない。
 
-Streamable HTTPはAPIのOAuth保護対象である`/mcp` endpointを使う。Better Authは登録済みMCP clientにaccess tokenを発行する。APIはclientに割り当てられたprojectと、要求された`mcp:read`、`mcp:compute`、`mcp:propose` scopeを強制する。どちらのtransportにもこの認可境界を適用する。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]を参照。
+Streamable HTTPはAPIのOAuth保護対象である`/mcp` endpointを使う。Better Authは登録済みMCP clientにaccess tokenを発行する。APIはclientに割り当てられたprojectと、要求された`mcp:read`、`mcp:compute`、`mcp:propose` scopeを強制する。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]を参照。
 
-ローカルのstdio接続では、登録済みMCP clientに発行済みのOAuth access tokenを`CODEXIA_MCP_ACCESS_TOKEN`で`codexia-mcp`に渡す。設定済みAPI originには`CODEXIA_API_URL`を使い、必要に応じて割り当て済みprojectを`CODEXIA_PROJECT_ID`で指定する。CLIはtokenをbearer credentialとして転送し、プロセスのメモリ内に保持する。APIが期限切れを報告した場合は、登録済みOAuth clientを通じて新しいaccess tokenを取得する。
+MCPのtransportはStreamable HTTPだけとする。ローカル実行でも同じendpointへOAuthで接続し、access tokenの期限切れはclientがrefresh tokenで更新する。stdioの入口と、発行済みtokenを環境変数で受け取る経路は提供しない。一つの接続は`projectId`で選んだ一作品に拘束され、toolは作品を指定する引数を持たない。割り当てられた別の作品は`list_projects`が返す接続先で接続し直す。
 <<<
 
 [[/SECTION]]
@@ -130,8 +130,8 @@ TITLE: 受入条件
 [TEXT]
 MID: bfad37a878eb85ece6e1a3526430891d
 STATEMENT: >>>
-- Assistantがない、無効、またはローカル限定の場合も、主要なMCP workflowを利用できる。直接HTTP、module action、generic dispatch、どちらのMCP transportからも内部生成providerを実行できないことを検証する。
-- stdioとStreamable HTTPで一貫した認可済み操作を公開する。無効なcapability、他projectへのアクセス、作者専用操作はfail closedとする。
+- Assistantがない、無効、またはローカル限定の場合も、主要なMCP workflowを利用できる。直接HTTP、module action、generic dispatch、MCP transportからも内部生成providerを実行できないことを検証する。
+- Streamable HTTPで認可済み操作を公開する。無効なcapability、他projectへのアクセス、作者専用操作はfail closedとする。
 - Native Knowledge/Evidence proposalはID、source revision、link、履歴を維持する。未承認の変更は正本を変更できず、承認・適用はtransaction内で行う。staleと再送のケースを実PostgreSQLで検証する。
 - 通常の字句検索はSemanticなしで動作する。曖昧な別名を自動linkしない。ContextとStoryの結果は一つのsnapshotに結び付き、視点を尊重する。
 - Scenarioの代替案は作者が採用を承認するまで仮説のままとする。外部編集は既存執筆UIでレビューでき、revisionを照合する。

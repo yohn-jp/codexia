@@ -189,7 +189,7 @@ STATEMENT: >>>
 | Native Knowledge/Evidence | Alias曖昧性、UUID解決、UTF-16、取得上限、旧投影、機密設定除外 | 実DB上の関連付け、削除済み根拠、archive round trip、Snapshot固定 |
 | Story/Scenario/Context | 時間・視点・置換・ID衝突・省略、独立した仮説 | 保存→採用提案→作者承認→正本状態、実データからContext、読者/人物非開示 |
 | ChangeSet/Proposal | 遷移可能性、入力契約、digest、stale/replayの分岐 | 実DBで同一操作の競合、原子的適用、承認境界、receipt永続化・再起動 |
-| MCP | named/generic schema、scope決定、結果型 | stdioとStreamable HTTPの実接続、PostgreSQL、認可・provider非実行 |
+| MCP | named/generic schema、scope決定、結果型 | Streamable HTTPの実接続、PostgreSQL、認可・provider非実行 |
 | エディタ | Draft状態、revision acknowledgement、ナビゲーション世代、純粋なreducer | 実IMEイベント、保存中入力、遅延応答、reload/別タブ、実IndexedDB quotaと復旧 |
 | ワークスペース | 表示状態、アクション利用可否、画面内操作 | Desktop Webの執筆・参照・復帰、モジュール有無。SwiftUIはnative実機で別の受入 |
 | 配備 | 解析・構成選択・artifact identity | Core/Full実イメージ、起動・停止 |

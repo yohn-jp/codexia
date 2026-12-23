@@ -97,7 +97,7 @@ Codexia は、**PostgreSQL を確定データの唯一の正本**とし、UI・A
 > [!IMPORTANT]
 > MCP が提出した変更案は、作者の承認を経て適用します。生成 AI の実行自体は外部クライアントの責務であり、Codexia 内でのモデル実行を Core の前提にしません。
 
-任意の MCP モジュールは Streamable HTTP の `/mcp` とローカル stdio を提供します。HTTP クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
+任意の MCP モジュールは Streamable HTTP の `/mcp` を提供します。クライアントは登録済み OAuth クライアントとして接続し、割り当てられた作品と `mcp:read`、`mcp:compute`、`mcp:propose` のスコープに制限されます。複数作品を割り当てられた場合は `/mcp?projectId=<assigned-id>` で対象を選択します。
 
 Full プレビューでは、作品の「AI連携」画面を確認できます。公開 MCP の接続先や外部クライアントによる OAuth 接続は、プレビューでは確認できません。外部の MCP クライアントには、公開 HTTPS エンドポイントと登録済み OAuth クライアントが必要です。
 
