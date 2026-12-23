@@ -93,6 +93,21 @@ export function LibraryPanel({
             ))}
           </Select>
           {projectId && projects.length === 0 && <p>指定された作品ID: {projectId}</p>}
+          {Boolean(library.workError) && (
+            <Button
+              type="button"
+              tone="outline"
+              size="control"
+              className={libraryStyle.loadMore}
+              onClick={() => {
+                // The read clears the failure and this button with it, so focus moves to a control that stays.
+                projectSelect.current?.focus();
+                library.retryWork();
+              }}
+            >
+              指定した作品を再取得
+            </Button>
+          )}
         </section>
       )}
       {children}
