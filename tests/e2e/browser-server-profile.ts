@@ -11,6 +11,7 @@ export function hasRestoredBrowserProfile(profile: string): boolean {
 export async function browserServerProfile(
   profile: string,
   cacheDirectory: string,
+  optionalModules = true,
 ): Promise<{
   profile: string;
   runtimeOptions?: ModuleRuntimeOptions;
@@ -29,7 +30,7 @@ export async function browserServerProfile(
     profile,
     runtimeOptions: {
       manifests: composition.moduleManifests,
-      enabled: composition.moduleManifests.map(manifest => manifest.id),
+      enabled: optionalModules ? composition.moduleManifests.map(manifest => manifest.id) : [],
       loaders: composition.moduleLoaders,
       moduleDirectories: composition.moduleDirectories,
       workerEntries: composition.moduleWorkerEntries,

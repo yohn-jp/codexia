@@ -50,7 +50,7 @@ export function generateManualActions(site) {
   const items = manualWorkflows();
   const categories = [
     ['ブートストラップ・配布', /bootstrap|apt-publish|production-preflight|production-bootstrap|deployment-config/u],
-    ['バックエンド・配備', /backend|push-|ansible-|publish-oci/u],
+    ['バックエンド・配備', /backend|push-|ansible-/u],
     ['フロントエンド・公開', /frontend|product-site|cloud-development/u],
     ['検証 / 保守', /./u],
   ];

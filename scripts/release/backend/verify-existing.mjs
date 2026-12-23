@@ -69,14 +69,17 @@ export function successfulPublicationJobs(jobs, promoted, hasPromotion = promote
   const buildPrefix = 'Build and test backend OCI image';
   const buildJobs = jobs.filter(job => typeof job?.name === 'string' && job.name.startsWith(buildPrefix));
   const aggregateName = `${buildPrefix} (\${{ matrix.profile }})`;
-  const perProfileNames = [`${buildPrefix} (core)`, `${buildPrefix} (full)`];
+  // Publications before Core distribution stopped ran one job per profile for both profiles.
+  const perProfileNames = (buildJobs.some(job => job.name === `${buildPrefix} (core)`) ? ['core', 'full'] : ['full']).map(
+    profile => `${buildPrefix} (${profile})`,
+  );
   const buildPathIsValid = promoted
     ? (buildJobs.length === 1 &&
         buildJobs[0].name === aggregateName &&
         buildJobs[0].status === 'completed' &&
         buildJobs[0].conclusion === 'skipped') ||
-      (buildJobs.length === 2 && perProfileNames.every(name => exactJob(name, 'skipped')))
-    : buildJobs.length === 2 && perProfileNames.every(name => exactJob(name, 'success'));
+      (buildJobs.length === perProfileNames.length && perProfileNames.every(name => exactJob(name, 'skipped')))
+    : buildJobs.length === perProfileNames.length && perProfileNames.every(name => exactJob(name, 'success'));
   if (!buildPathIsValid || !exactJob('Publish immutable GHCR image', 'success')) return false;
   return !hasPromotion || exactJob('Resolve verified backend promotion', 'success');
 }

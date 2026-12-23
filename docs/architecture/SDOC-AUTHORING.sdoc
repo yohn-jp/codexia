@@ -171,7 +171,7 @@ MID: c5d0c1a0b8e34f71a2d3e4f50000000d
 STATEMENT: >>>
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD基本設計] は、CI/CDの目的、保証境界、Workflow間DAG、責務と依存の分類を所有する。実行設計（Job/Task DAG、影響選択、準備・並列・排他）、認定（証跡、入力閉包、完全性、失敗、再利用、公開認可）、資源方針（Runner、ツールチェーン、キャッシュ、予算、キャンセル、性能改善の採否）は責務単位で記述し、互いを複製しない。
 
-検証義務・テスト配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]、ブラウザー固有の実行・受入は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計]、実測の収集・可視化は [LINK: DOC-VERIFICATION-CI-DASHBOARD, CIダッシュボード] が所有する。設計図の閲覧は [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas]、イメージ公開・配備は [LINK: DOC-VERIFICATION-OCI-RELEASE, OCIリリース] と配備領域の正本に従う。
+検証義務・テスト配置は [LINK: DOC-VERIFICATION-TEST-ARCHITECTURE-OPTIMIZATION, テスト設計]、ブラウザー固有の実行・受入は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計]、実測の収集・可視化は [LINK: DOC-VERIFICATION-CI-DASHBOARD, CIダッシュボード] が所有する。設計図の閲覧は [LINK: DOC-VERIFICATION-ARCHITECTURE-ATLAS, Architecture Atlas]、イメージ公開・配備は配備領域の正本に従う。
 
 依存関係を要求する理由は、先行処理の成功、成果物消費、認定・認可、資源排他、非阻害の観測に分類する。観測は必須実行依存に変えない。CIの各検証は対応する要件・リスク・保証対象を持ち、検証の廃止・統合は保証の維持を示す。計算の重複は避けるが、独立信頼境界での再検証を省かない。性能は開発者への結果返却、マージ判断、失敗検出、累積Runner時間、公開・配備を別々に評価する。詳細の変更・採否は既存CI/CD契約を変更する承認に従い、文書分割だけで実行条件を緩和しない。
 <<<

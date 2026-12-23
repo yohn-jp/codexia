@@ -429,10 +429,10 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
       passedCaseIds: ['TEST-TRC-01-001'],
       productBrowser: [
         {
-          job: 'browser-core-ui-v1',
-          task: 'browser-core-ui-v1',
+          job: 'browser-full-ui-v1',
+          task: 'browser-full-ui-v1',
           attempt: 1,
-          profile: 'core',
+          profile: 'full',
           project: 'chromium',
           artifactId: 654,
           artifactDigest: `sha256:${'e'.repeat(64)}`,
@@ -465,7 +465,7 @@ test('[TEST-TRC-08-001] projects obligations, reverse surfaces, and evidence lin
     assert.equal(browserTrace.caseExecutions[2].result, 'SKIPPED');
     assert.ok(!browserTrace.gaps.obligations.some(gap => gap.includes('no exact-source run evidence for TEST-TRC-02-001')));
     const browserHtml = readFileSync(join(browserSite, 'requirements/traceability/index.html'), 'utf8');
-    assert.match(browserHtml, /core\/chromium · 実行 43 \/ 試行 1 · 成果物 654/u);
+    assert.match(browserHtml, /full\/chromium · 実行 43 \/ 試行 1 · 成果物 654/u);
     browserReceipt.productBrowser[0].passedCaseIds = ['TEST-TRC-03-001'];
     assert.throws(() => packSpecifications(join(root, 'foreign-browser-case'), output, sha, browserReceipt), /foreign case/u);
     writeFileSync(join(output, 'trace-report.json'), JSON.stringify(report));

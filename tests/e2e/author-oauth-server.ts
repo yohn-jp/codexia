@@ -128,9 +128,12 @@ export async function startAuthorBrowserFixture({
   apiHostname,
   preparedAuthorEntries = false,
   pgschemaContainer,
+  optionalModules = true,
 }: {
   databaseUrl: string;
   profile: string;
+  /** Installed but stopped when false, as for an author who runs without optional modules. */
+  optionalModules?: boolean;
   apiPort?: number;
   apiHostname?: 'localhost' | '127.0.0.1';
   preparedAuthorEntries?: boolean;
@@ -187,7 +190,7 @@ export async function startAuthorBrowserFixture({
       consoleEntryPaths,
       ...(desktopConnectSrc ? { desktopConnectSrc, enableLocalInferenceUpgrade: true } : {}),
       ...(pgschemaContainer ? { pgschemaContainer } : {}),
-      appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache')),
+      appProfile: await browserServerProfile(profile, join(stateDirectory, 'module-cache'), optionalModules),
     });
     observePhase('api-db-auth-bootstrap', started, profile);
     if (!useProducerAssets) buildAuthorBrowserAssets(profile, assets);

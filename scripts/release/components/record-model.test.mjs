@@ -205,6 +205,59 @@ test('main-built backend release binds the target and version', () => {
   });
 });
 
+test('a Full-only promotion records one image and one producer artifact', () => {
+  const sourceSha = 'a'.repeat(40),
+    producerSha = 'b'.repeat(40),
+    tree = 'c'.repeat(40),
+    compatibility = { apiEpoch: 1, persistenceFormat: 1 };
+  const image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'c'.repeat(64)}`;
+  const artifact = { id: 702, digest: `sha256:${'9'.repeat(64)}`, producerAttempt: 2, archiveSha256: 'a'.repeat(64) };
+  const version = readComponentVersion('backend', '450');
+  const receipt = {
+    ...context,
+    format: 'codexia-backend-promotion/v1',
+    event: 'pull_request',
+    sourceSha: producerSha,
+    version,
+    workflowRunId: 600,
+    workflowRunNumber: 450,
+    workflowAttempt: 2,
+    workflowId: 72,
+    prNumber: 23,
+    verifyRunId: 610,
+    proofRunId: 611,
+    verifyAttempt: 1,
+    planDigest: '6'.repeat(64),
+    sourceTree: tree,
+    mergeBaseSha: 'd'.repeat(40),
+    mainSha: sourceSha,
+    artifacts: {
+      full: {
+        ...artifact,
+        identity: {
+          format: 'codexia-backend-identity/v1',
+          version,
+          sourceSha: producerSha,
+          profile: 'full',
+          platform: 'linux/amd64',
+          migrationFingerprint: `sha256:${'e'.repeat(64)}`,
+          persistenceFormat: 1,
+          apiEpoch: 1,
+        },
+      },
+    },
+  };
+  const release = buildRecord('backend', sourceSha, null, {
+    full: image,
+    compatibility,
+    event: 'pull_request',
+    receipt,
+    mainTree: tree,
+  });
+  assert.deepEqual(release.metadata.images, { full: image });
+  assert.deepEqual(release.metadata.producer.artifacts, { full: artifact });
+});
+
 test('main fallback release records the exact build artifacts separately from main authority', () => {
   const sourceSha = 'b'.repeat(40),
     tree = 'c'.repeat(40),

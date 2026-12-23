@@ -10,7 +10,7 @@ import * as handoff from './verify-push.mjs';
 import {
   createHandoffDeploymentOutputs as createOutputs,
   selectPushDeploymentCertificateArtifact,
-  validatePushDeploymentCertificatePair as validatePair,
+  validatePushDeploymentCertificates as validateCertificates,
   verifyBackendPushHandoff,
   assertTrustedBackendPublicationRun as verifyTrustedRun,
 } from './verify-push.mjs';
@@ -19,7 +19,7 @@ const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexi
 
 const assertTrustedBackendPublicationRun = (run, expected) => verifyTrustedRun(run, expected, context);
 const createHandoffDeploymentOutputs = result => createOutputs(result, context);
-const validatePushDeploymentCertificatePair = (values, sha) => validatePair(values, sha, context);
+const validatePushDeploymentCertificates = (values, sha) => validateCertificates(values, sha, context);
 
 const sha = char => char.repeat(40);
 const digest = char => `sha256:${char.repeat(64)}`;
@@ -105,7 +105,7 @@ const publicationSteps = conclusion => [
   ...[
     'Publish commit-addressed image',
     'Record independent backend release',
-    'Create certified Core and Full push handoff',
+    'Create certified push handoff',
     'Run actions/upload-artifact@v7.0.2',
   ].map(name => ({ name, status: 'completed', conclusion })),
 ];
@@ -200,20 +200,21 @@ test('binds promotion artifact name to its source SHA and workflow association t
   );
 });
 
-test('requires both independently certified profiles from the same verified producer and compatible release', () => {
-  const [core, full] = validatePushDeploymentCertificatePair([cert('core'), cert('full')], mainSha);
+test('accepts a Full-only publication and still binds the Core certificate of earlier publications', () => {
+  assert.equal(validatePushDeploymentCertificates([cert('full')], mainSha)[0].identity.profile, 'full');
+  const [full, core] = validatePushDeploymentCertificates([cert('core'), cert('full')], mainSha);
   assert.equal(core.identity.profile, 'core');
   assert.equal(full.identity.profile, 'full');
-  assert.throws(() => validatePushDeploymentCertificatePair([cert('core')], mainSha), /Core and Full/);
-  assert.throws(() => validatePushDeploymentCertificatePair([cert('core'), cert('core')], mainSha), /one certificate/);
-  assert.throws(() => validatePushDeploymentCertificatePair([cert('core'), { ...cert('full'), verifiedMainSha: sha('9') }], mainSha));
+  assert.throws(() => validatePushDeploymentCertificates([cert('core')], mainSha), /Full deployment certificate/);
+  assert.throws(() => validatePushDeploymentCertificates([cert('core'), cert('core')], mainSha), /one certificate/);
+  assert.throws(() => validatePushDeploymentCertificates([cert('core'), { ...cert('full'), verifiedMainSha: sha('9') }], mainSha));
   assert.throws(() =>
-    validatePushDeploymentCertificatePair([cert('core'), { ...cert('full'), producer: { ...cert('full').producer, attempt: 2 } }], mainSha),
+    validatePushDeploymentCertificates([cert('core'), { ...cert('full'), producer: { ...cert('full').producer, attempt: 2 } }], mainSha),
   );
 });
 
 test('exposes only a validated Full digest and certificate as bounded job outputs', () => {
-  const [, full] = validatePushDeploymentCertificatePair([cert('core'), cert('full')], mainSha);
+  const [full] = validatePushDeploymentCertificates([cert('full')], mainSha);
   const outputs = createHandoffDeploymentOutputs({
     fullImage: full.image,
     producerSha: full.producer.sourceSha,
@@ -233,120 +234,120 @@ test('exposes only a validated Full digest and certificate as bounded job output
   );
 });
 
-test('handoff validates the certified ancestor and its own Verify run in a historical publication', async t => {
-  const root = await mkdtemp(path.join(tmpdir(), 'codexia-handoff-history-'));
-  const caller = process.cwd();
-  t.after(async () => {
-    process.chdir(caller);
-    await rm(root, { recursive: true, force: true });
-  });
-  const repository = path.join(root, 'repo');
-  const assets = path.join(root, 'certificates');
-  await mkdir(repository);
-  await mkdir(assets);
-  const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
-  git('init', '-q');
-  git('config', 'user.name', 'Handoff Test');
-  git('config', 'user.email', 'handoff@example.invalid');
-  const commit = async (file, content) => {
-    await mkdir(path.dirname(path.join(repository, file)), { recursive: true });
-    await writeFile(path.join(repository, file), content);
-    git('add', '--', file);
-    git('commit', '-qm', file);
-    return git('rev-parse', 'HEAD');
-  };
-  const certifiedSha = await commit('README.md', 'certified revision');
-  const certifiedTree = git('rev-parse', 'HEAD^{tree}');
-  const workflowSha = await commit('docs/notes.md', 'unrelated documentation change');
-  for (const profile of ['core', 'full']) {
-    const value = cert(profile);
-    value.verifiedMainSha = certifiedSha;
-    value.verifiedMainTree = certifiedTree;
-    value.verifyRun.headSha = certifiedSha;
-    value.producer.sourceTree = certifiedTree;
-    value.producer.receipt.sourceTree = certifiedTree;
-    await writeFile(path.join(assets, `${profile}.json`), JSON.stringify(value));
-  }
-  execFileSync('zip', ['-q', 'certificates.zip', 'core.json', 'full.json'], { cwd: assets });
-  const bytes = await readFile(path.join(assets, 'certificates.zip'));
-  const publisher = {
-    name: 'Publish immutable GHCR image',
-    status: 'completed',
-    conclusion: 'success',
-    steps: publicationSteps('success'),
-  };
-  const jobs = [
-    { name: 'Resolve verified backend promotion', status: 'completed', conclusion: 'success' },
-    { name: 'Build and test backend OCI image (core)', status: 'completed', conclusion: 'success' },
-    { name: 'Build and test backend OCI image (full)', status: 'completed', conclusion: 'success' },
-    publisher,
-  ];
-  const verify = { ...buildRun(), id: 90, run_attempt: 1, path: '.github/workflows/verify.yml', event: 'push', head_sha: certifiedSha };
-  const env = {
-    GITHUB_REPOSITORY: context.repository,
-    GITHUB_REPOSITORY_ID: String(context.repositoryId),
-    GITHUB_REPOSITORY_OWNER_ID: String(context.ownerId),
-    GITHUB_EVENT_NAME: 'workflow_run',
-    GITHUB_REF: 'refs/heads/main',
-    CODEXIA_PUBLISHER_RUN_ID: '100',
-    GH_TOKEN: 'fixture-read',
-    RUNNER_TEMP: root,
-  };
-  const run = async (head, verifySha, verifyJobs = []) => {
-    const publicationRun = { ...buildRun(), head_sha: head };
-    const artifactMetadata = {
-      ...artifact(publicationRun),
-      name: `codexia-backend-deployment-certificate-${certifiedSha}-run-100-attempt-2`,
-      digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
-      size_in_bytes: bytes.length,
+for (const profiles of [['full'], ['core', 'full']])
+  test(`handoff validates the certified ancestor and its own Verify run in a ${profiles.join('+')} publication`, async t => {
+    const root = await mkdtemp(path.join(tmpdir(), 'codexia-handoff-history-'));
+    const caller = process.cwd();
+    t.after(async () => {
+      process.chdir(caller);
+      await rm(root, { recursive: true, force: true });
+    });
+    const repository = path.join(root, 'repo');
+    const assets = path.join(root, 'certificates');
+    await mkdir(repository);
+    await mkdir(assets);
+    const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('config', 'user.name', 'Handoff Test');
+    git('config', 'user.email', 'handoff@example.invalid');
+    const commit = async (file, content) => {
+      await mkdir(path.dirname(path.join(repository, file)), { recursive: true });
+      await writeFile(path.join(repository, file), content);
+      git('add', '--', file);
+      git('commit', '-qm', file);
+      return git('rev-parse', 'HEAD');
     };
-    const fetchImpl = async input => {
-      const url = new URL(input);
-      if (url.hostname === 'artifact.example.invalid') return new Response(bytes);
-      switch (url.pathname) {
-        case '/repos/yohn-jp/codexia/actions/runs/100':
-          return Response.json(publicationRun);
-        case '/repos/yohn-jp/codexia/actions/runs/100/jobs':
-          return Response.json({ total_count: jobs.length, jobs });
-        case '/repos/yohn-jp/codexia/actions/runs/100/artifacts':
-          return Response.json({ total_count: 1, artifacts: [artifactMetadata] });
-        case '/repos/yohn-jp/codexia/actions/artifacts/303/zip':
-          return new Response(null, { status: 302, headers: { location: 'https://artifact.example.invalid/certificates.zip' } });
-        case '/repos/yohn-jp/codexia/actions/runs/90':
-          return Response.json({ ...verify, head_sha: verifySha });
-        case '/repos/yohn-jp/codexia/actions/runs/90/jobs':
-          return Response.json({ total_count: verifyJobs.length, jobs: verifyJobs });
-        default:
-          assert.fail(`Unexpected external I/O: ${url.pathname}`);
-      }
-    };
-    return verifyBackendPushHandoff({ env, payload: { workflow_run: publicationRun }, fetchImpl });
-  };
-
-  process.chdir(repository);
-  await assert.rejects(run(workflowSha, workflowSha), /Certificate Verify source SHA mismatch/u);
-  await assert.rejects(run(workflowSha, certifiedSha), /Verify certification attempt mismatch/u);
-  const completedJobs = REQUIRED_VERIFICATION_JOBS.map(name => ({
-    name,
-    status: 'completed',
-    conclusion: 'success',
-    run_id: verify.id,
-    head_sha: verify.head_sha,
-    run_attempt: verify.run_attempt,
-  }));
-  const tag = `backend-v${cert('full').identity.version}`;
-  t.mock.method(globalThis, 'fetch', async input => {
-    const path = decodeURIComponent(new URL(input).pathname);
-    if (path === `/repos/yohn-jp/codexia/releases/tags/${tag}`) {
-      return Response.json({ message: 'Not Found' }, { status: 404 });
+    const certifiedSha = await commit('README.md', 'certified revision');
+    const certifiedTree = git('rev-parse', 'HEAD^{tree}');
+    const workflowSha = await commit('docs/notes.md', 'unrelated documentation change');
+    for (const profile of profiles) {
+      const value = cert(profile);
+      value.verifiedMainSha = certifiedSha;
+      value.verifiedMainTree = certifiedTree;
+      value.verifyRun.headSha = certifiedSha;
+      value.producer.sourceTree = certifiedTree;
+      value.producer.receipt.sourceTree = certifiedTree;
+      await writeFile(path.join(assets, `${profile}.json`), JSON.stringify(value));
     }
-    assert.equal(path, `/repos/yohn-jp/codexia/git/ref/tags/${tag}`);
-    return Response.json({ ref: `refs/tags/${tag}`, object: { type: 'commit', sha: certifiedSha } });
+    execFileSync('zip', ['-q', 'certificates.zip', ...profiles.map(profile => `${profile}.json`)], { cwd: assets });
+    const bytes = await readFile(path.join(assets, 'certificates.zip'));
+    const publisher = {
+      name: 'Publish immutable GHCR image',
+      status: 'completed',
+      conclusion: 'success',
+      steps: publicationSteps('success'),
+    };
+    const jobs = [
+      { name: 'Resolve verified backend promotion', status: 'completed', conclusion: 'success' },
+      ...profiles.map(profile => ({ name: `Build and test backend OCI image (${profile})`, status: 'completed', conclusion: 'success' })),
+      publisher,
+    ];
+    const verify = { ...buildRun(), id: 90, run_attempt: 1, path: '.github/workflows/verify.yml', event: 'push', head_sha: certifiedSha };
+    const env = {
+      GITHUB_REPOSITORY: context.repository,
+      GITHUB_REPOSITORY_ID: String(context.repositoryId),
+      GITHUB_REPOSITORY_OWNER_ID: String(context.ownerId),
+      GITHUB_EVENT_NAME: 'workflow_run',
+      GITHUB_REF: 'refs/heads/main',
+      CODEXIA_PUBLISHER_RUN_ID: '100',
+      GH_TOKEN: 'fixture-read',
+      RUNNER_TEMP: root,
+    };
+    const run = async (head, verifySha, verifyJobs = []) => {
+      const publicationRun = { ...buildRun(), head_sha: head };
+      const artifactMetadata = {
+        ...artifact(publicationRun),
+        name: `codexia-backend-deployment-certificate-${certifiedSha}-run-100-attempt-2`,
+        digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+        size_in_bytes: bytes.length,
+      };
+      const fetchImpl = async input => {
+        const url = new URL(input);
+        if (url.hostname === 'artifact.example.invalid') return new Response(bytes);
+        switch (url.pathname) {
+          case '/repos/yohn-jp/codexia/actions/runs/100':
+            return Response.json(publicationRun);
+          case '/repos/yohn-jp/codexia/actions/runs/100/jobs':
+            return Response.json({ total_count: jobs.length, jobs });
+          case '/repos/yohn-jp/codexia/actions/runs/100/artifacts':
+            return Response.json({ total_count: 1, artifacts: [artifactMetadata] });
+          case '/repos/yohn-jp/codexia/actions/artifacts/303/zip':
+            return new Response(null, { status: 302, headers: { location: 'https://artifact.example.invalid/certificates.zip' } });
+          case '/repos/yohn-jp/codexia/actions/runs/90':
+            return Response.json({ ...verify, head_sha: verifySha });
+          case '/repos/yohn-jp/codexia/actions/runs/90/jobs':
+            return Response.json({ total_count: verifyJobs.length, jobs: verifyJobs });
+          default:
+            assert.fail(`Unexpected external I/O: ${url.pathname}`);
+        }
+      };
+      return verifyBackendPushHandoff({ env, payload: { workflow_run: publicationRun }, fetchImpl });
+    };
+
+    process.chdir(repository);
+    await assert.rejects(run(workflowSha, workflowSha), /Certificate Verify source SHA mismatch/u);
+    await assert.rejects(run(workflowSha, certifiedSha), /Verify certification attempt mismatch/u);
+    const completedJobs = REQUIRED_VERIFICATION_JOBS.map(name => ({
+      name,
+      status: 'completed',
+      conclusion: 'success',
+      run_id: verify.id,
+      head_sha: verify.head_sha,
+      run_attempt: verify.run_attempt,
+    }));
+    const tag = `backend-v${cert('full').identity.version}`;
+    t.mock.method(globalThis, 'fetch', async input => {
+      const path = decodeURIComponent(new URL(input).pathname);
+      if (path === `/repos/yohn-jp/codexia/releases/tags/${tag}`) {
+        return Response.json({ message: 'Not Found' }, { status: 404 });
+      }
+      assert.equal(path, `/repos/yohn-jp/codexia/git/ref/tags/${tag}`);
+      return Response.json({ ref: `refs/tags/${tag}`, object: { type: 'commit', sha: certifiedSha } });
+    });
+    await assert.rejects(run(workflowSha, certifiedSha, completedJobs), { status: 404 });
+    const changed = await commit('packages/api/src/server.ts', 'newer backend change');
+    await assert.rejects(run(changed, certifiedSha), /newer backend change superseded/u);
   });
-  await assert.rejects(run(workflowSha, certifiedSha, completedJobs), { status: 404 });
-  const changed = await commit('packages/api/src/server.ts', 'newer backend change');
-  await assert.rejects(run(changed, certifiedSha), /newer backend change superseded/u);
-});
 
 test('a successful freshness gate that skipped every publication step emits no deployment handoff', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'codexia-no-backend-release-'));

@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **規範的なライフサイクル:** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] はコンポーネント間の経路選択、初回Backend起動、非互換候補の拒否、共通排他と中断復旧を所有する。[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回導入] と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 認定済み互換更新・切戻し] が状態遷移を定める。本書はその操作を説明するもので、別の設計正本ではない。
 
-CIはCore/Full画像を不変OCI digestとして発行し、repository/owner ID、exact-main検証、producer artifactとimage identityを認定する。実配備は認定済みFull imageに限定する。VM内の共通入口は認定と配備先identity、Cloudflare ingress、実Frontend epoch、Access境界、host lockを検証し、rootless `codexia` として同じAnsible transactionを実行する。R4〜R6と先行R8はローカルのみで成立させる。後続Actionsは保護Environment、専用SSH Service Tokenとpin固定SSHにより同一入口を起動する。製品公開ゲートはライフサイクル正本に従う。
+CIはFull画像を不変OCI digestとして発行し、repository/owner ID、exact-main検証、producer artifactとimage identityを認定する。実配備は認定済みFull imageに限定する。Core imageを含む過去の公開は、読み取り側が両形式を受け付ける。VM内の共通入口は認定と配備先identity、Cloudflare ingress、実Frontend epoch、Access境界、host lockを検証し、rootless `codexia` として同じAnsible transactionを実行する。R4〜R6と先行R8はローカルのみで成立させる。後続Actionsは保護Environment、専用SSH Service Tokenとpin固定SSHにより同一入口を起動する。製品公開ゲートはライフサイクル正本に従う。
 
 将来ActionsのR8更新を有効にする場合に限り、`codexia-production` Environmentの `CODEXIA_PUSH_DEPLOYMENT_ENABLED` を正確な `true` にする。サービスidentity、データ、秘密、該当するactivation/更新条件を確認し明示承認するまでは未設定または `false` とする。純新規R6にはバックアップ設定を要求しないが、R8には通常バックアップと独立復旧の受入を要求する。協調保守中は通常更新を停止する。発行イベントからの通知と手動Backend handoffはいずれも共通Ansible transactionを用いる。
 <<<

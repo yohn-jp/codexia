@@ -221,7 +221,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [core, full]
+        profile: [full]
     permissions:
       contents: read
     steps:
@@ -275,7 +275,6 @@ jobs:
     name: Publish immutable GHCR image
     needs: [source, build-test, promotion]
     outputs:
-      certified-image: ${{ steps.push-image.outputs.image }}
       certified-full-image: ${{ steps.push-image.outputs.full-image }}
       producer-sha: ${{ steps.push-image.outputs.producer-sha }}
       producer-version: ${{ steps.push-image.outputs.producer-version }}
@@ -306,7 +305,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/components/source-gate.mjs backend
-      - name: Verify exact tested Core and Full image artifacts
+      - name: Verify exact tested image artifact
         if: ${{ steps.freshness.outputs.affected == 'true' && (needs.promotion.result != 'success' || needs.promotion.outputs.promoted != 'true') }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -364,44 +363,36 @@ jobs:
             echo "producer-event=$PRODUCER_EVENT"
           } >> "$GITHUB_OUTPUT"
           export CODEXIA_RELEASE_VERSION="$PRODUCER_VERSION"
-          for profile in core full; do
-            if [[ "$PROMOTED" == true ]]; then
-              codexia_podman_load "$RUNNER_TEMP/backend-promotion/$profile-codexia-backend-image.tar.gz"
-            else
-              codexia_podman_load "$RUNNER_TEMP/backend-images/$profile/codexia-backend-image.tar.gz"
-            fi
-            tag="sha-$MAIN_SHA"
-            if [[ "$profile" == full ]]; then tag="$tag-full"; fi
-            tested_id="$(podman image inspect --format '{{.Id}}' codexia-backend-ci)"
+          if [[ "$PROMOTED" == true ]]; then
+            codexia_podman_load "$RUNNER_TEMP/backend-promotion/full-codexia-backend-image.tar.gz"
+          else
+            codexia_podman_load "$RUNNER_TEMP/backend-images/full/codexia-backend-image.tar.gz"
+          fi
+          tag="sha-$MAIN_SHA-full"
+          tested_id="$(podman image inspect --format '{{.Id}}' codexia-backend-ci)"
+          digest="$(node scripts/release/backend/registry-tag.mjs "$tag")"
+          if [[ "$digest" == absent ]]; then
+            codexia_podman_push_tag codexia-backend-ci "$IMAGE:$tag" "$RUNNER_TEMP/published-digest"
             digest="$(node scripts/release/backend/registry-tag.mjs "$tag")"
-            if [[ "$digest" == absent ]]; then
-              codexia_podman_push_tag codexia-backend-ci "$IMAGE:$tag" "$RUNNER_TEMP/published-digest"
-              digest="$(node scripts/release/backend/registry-tag.mjs "$tag")"
-              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-              test "$(cat "$RUNNER_TEMP/published-digest")" = "$digest"
-              test "$(codexia_podman_pull_digest_id "$IMAGE@$digest")" = "$tested_id"
-            else
-              # Retry or partial publication: never replace an existing SHA tag.
-              [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-              observed_id="$(codexia_podman_pull_digest_id "$IMAGE@$digest")"
-              if [[ "$observed_id" != "$tested_id" ]]; then
-                node scripts/release/backend/verify-existing.mjs "$IMAGE@$digest" "$MAIN_SHA" "$PRODUCER_SHA" "$PRODUCER_VERSION" "$profile" "$PRODUCER_EVENT"
-              fi
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            test "$(cat "$RUNNER_TEMP/published-digest")" = "$digest"
+            test "$(codexia_podman_pull_digest_id "$IMAGE@$digest")" = "$tested_id"
+          else
+            # Retry or partial publication: never replace an existing SHA tag.
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            observed_id="$(codexia_podman_pull_digest_id "$IMAGE@$digest")"
+            if [[ "$observed_id" != "$tested_id" ]]; then
+              node scripts/release/backend/verify-existing.mjs "$IMAGE@$digest" "$MAIN_SHA" "$PRODUCER_SHA" "$PRODUCER_VERSION" full "$PRODUCER_EVENT"
             fi
-            if [[ "$profile" == core ]]; then
-              echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
-            else
-              echo "full-image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
-            fi
-            podman image inspect --format '{{.Digest}} {{.Os}}/{{.Architecture}}' "$IMAGE@$digest"
-            echo "Published $IMAGE:$tag ($profile, $digest), producer $PRODUCER_SHA, main authority $MAIN_SHA" >> "$GITHUB_STEP_SUMMARY"
-          done
+          fi
+          echo "full-image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+          podman image inspect --format '{{.Digest}} {{.Os}}/{{.Architecture}}' "$IMAGE@$digest"
+          echo "Published $IMAGE:$tag ($digest), producer $PRODUCER_SHA, main authority $MAIN_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record independent backend release
         if: steps.freshness.outputs.affected == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          CODEXIA_CERTIFIED_IMAGE: ${{ steps.push-image.outputs.image }}
           CODEXIA_CERTIFIED_FULL_IMAGE: ${{ steps.push-image.outputs.full-image }}
           CODEXIA_BACKEND_PRODUCER_EVENT: ${{ steps.push-image.outputs.producer-event }}
           CODEXIA_BACKEND_PRODUCER_SHA: ${{ steps.push-image.outputs.producer-sha }}
@@ -410,10 +401,9 @@ jobs:
           CODEXIA_BACKEND_ARTIFACT_MANIFEST: ${{ runner.temp }}/backend-images/codexia-backend-build.json
         run: node scripts/release/components/record.mjs backend
 
-      - name: Create certified Core and Full push handoff
+      - name: Create certified push handoff
         if: steps.freshness.outputs.affected == 'true'
         env:
-          CODEXIA_CERTIFIED_IMAGE: ${{ steps.push-image.outputs.image }}
           CODEXIA_CERTIFIED_FULL_IMAGE: ${{ steps.push-image.outputs.full-image }}
           CODEXIA_BACKEND_PRODUCER_EVENT: ${{ steps.push-image.outputs.producer-event }}
           CODEXIA_BACKEND_PRODUCER_SHA: ${{ steps.push-image.outputs.producer-sha }}

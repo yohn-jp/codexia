@@ -69,7 +69,7 @@ test('commit publication CLI requires exact main source and the complete success
     for (const changes of [
       { API_ERROR: '1' },
       { FAIL_JOB: 'certification' },
-      { FAIL_JOB: 'browser-core-ui-v1' },
+      { FAIL_JOB: 'browser-full-ui-v1' },
       { GITHUB_SHA: 'a'.repeat(40) },
       { GITHUB_REF: 'refs/heads/other' },
     ]) {
