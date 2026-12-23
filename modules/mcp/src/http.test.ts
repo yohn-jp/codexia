@@ -172,6 +172,9 @@ function actionContext(
       return reader;
     },
     signal: new AbortController().signal,
+    async propose() {
+      throw new Error('Read-only test action unexpectedly proposed');
+    },
     async runJob() {
       throw new Error('MCP must not start a model job');
     },

@@ -347,11 +347,12 @@ test('list_change_sets and get_change_set cover entity proposals and Knowledge C
     state: 'proposed',
   };
   const knowledgeId = '55555555-5555-4555-8555-555555555555';
-  const { tools } = setup([], id => {
+  const { tools } = setup([], (id): ActionResult => {
     if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: [entity] } };
     if (id === 'core.changesets.list')
       return { ok: true, snapshot, data: { changeSets: [{ id: knowledgeId, status: 'proposed', operations: [{}] }] } };
-    if (id === 'core.proposals.get') return { ok: false, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found' } };
+    if (id === 'core.proposals.get')
+      return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
     return { ok: true, snapshot, data: { changeSet: { id: knowledgeId } } };
   });
 
