@@ -23,6 +23,7 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
+import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import {
@@ -86,11 +87,12 @@ const optionSpec = {
   help: { type: 'boolean', short: 'h' },
 };
 
-export const usage = `使い方: codexia-bootstrap <doctor|plan|run> [オプション]
+export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backup> [オプション]
   doctor  環境確認のみ（読取り）。不足条件と次の操作を表示
   plan    認定Release検証・実観測・Plan提示まで（配備資源は変更しない。観測用の一時Account API Tokenを
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
+  enable-backup  稼働後（R6完了後）の backup 実行主体を承認して配備（sudo -u codexia -H で実行。定期実行は有効化しない）
 新規VMでの初回入口: sudo codexia-bootstrap run（doctor/plan は起動前提の準備後に実行可）
 インストール済みパッケージ: plan/run は同梱の署名済み製品配備セットを検証して使用
 開発用checkout: --repository <owner>/codexia と --release-tag <tag> または --release-dir <dir> が必要
@@ -146,7 +148,10 @@ export function parseCli(argv, env = {}) {
   const { values, positionals } = parseArgs({ args: argv, options: optionSpec, allowPositionals: true, strict: true });
   const command = positionals[0];
   if (values.help) return { command, values, env };
-  assert.ok(['doctor', 'plan', 'run'].includes(command) && positionals.length === 1, '先頭に doctor|plan|run のいずれかを指定する');
+  assert.ok(
+    ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
+    '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
+  );
   return { command, values, env };
 }
 
@@ -1086,6 +1091,26 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
+    enableBackup: () =>
+      enableBackup({
+        serviceHome,
+        stateDirectory,
+        acquireRelease,
+        approve: ui2.approve,
+        notice: ui.notice,
+        runStage: (stage, approvals, variables) => {
+          const inventory = seam.localInventory({
+            scratch,
+            target,
+            ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
+            stage,
+            approvals,
+            variables,
+          });
+          lifecycle.assertRunning();
+          return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, { target });
+        },
+      }),
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true } = {}) => {
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
@@ -1419,7 +1444,7 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
         process.on(name, handler);
         signalHandlers.push([name, handler]);
       }
-      const run = runLocalBootstrap({ command: cli.command, deps });
+      const run = cli.command === 'enable-backup' ? deps.enableBackup() : runLocalBootstrap({ command: cli.command, deps });
       run.catch(() => {});
       const outcome = await Promise.race([run, forced]);
       if (outcome === 'FORCED') return EXIT.INTERRUPTED;

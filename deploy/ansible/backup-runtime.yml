@@ -23,6 +23,14 @@
       - not ansible_check_mode
     fail_msg: Supply the protected operator policy and the recovery operator's public age recipient after activation.
 
+# enable-backup は承認した値を渡す。承認後に入力が変わった場合は、何も変更せずに停止する。
+- name: Require the inputs to be the ones the operator approved
+  ansible.builtin.assert:
+    that:
+      - codexia_backup_expected_age_recipient is not defined or backup_vm_recipient.stdout == codexia_backup_expected_age_recipient
+      - codexia_backup_expected_policy_sha256 is not defined or backup_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
+    fail_msg: The backup inputs changed after approval. Review them and approve again.
+
 - name: Verify the public recipient before changing the host
   ansible.builtin.shell:
     cmd: age -r "$PUBLIC_RECIPIENT" </dev/null >/dev/null
@@ -289,6 +297,21 @@
   no_log: true
   changed_when: false
   register: backup_start_time
+
+# API の再起動は policy を読み直すため、直前にもう一度照合する。
+- name: Observe the policy the API is about to load
+  ansible.builtin.stat:
+    path: "{{ backup_config }}/policy.json"
+    checksum_algorithm: sha256
+    follow: false
+  register: backup_attached_policy_file
+  when: codexia_backup_expected_policy_sha256 is defined
+
+- name: Require the API to load the approved policy
+  ansible.builtin.assert:
+    that: backup_attached_policy_file.stat.checksum == codexia_backup_expected_policy_sha256
+    fail_msg: The backup policy changed after approval. Review it and approve again.
+  when: codexia_backup_expected_policy_sha256 is defined
 
 - name: Attach the Console using the common locked deployment transaction
   ansible.builtin.script:
