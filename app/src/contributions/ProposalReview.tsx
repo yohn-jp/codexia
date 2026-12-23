@@ -404,7 +404,7 @@ export function ProposalReview({
                     <div className={styles.definitionRow}>
                       <dt className={styles.definitionTerm}>Author scope</dt>
                       <dd className={styles.definitionValue}>
-                        <code className={styles.code}>{record.authorScope ?? '未割り当て'}</code>
+                        <code className={styles.code}>{record.authorScope}</code>
                       </dd>
                     </div>
                     <div className={styles.definitionRow}>

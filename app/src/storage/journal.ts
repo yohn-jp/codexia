@@ -23,8 +23,7 @@ export interface JournalEntry {
   key: string;
   projectKey: string;
   documentKey: string;
-  /** null marks a legacy record whose author identity was never recorded. */
-  authorScope: string | null;
+  authorScope: string;
   projectId: string;
   documentPath: string;
   sceneId: string;
@@ -42,8 +41,7 @@ export interface JournalEntry {
 export interface JournalProposal {
   key: string;
   projectKey: string;
-  /** null marks a legacy proposal whose author identity was never recorded. */
-  authorScope: string | null;
+  authorScope: string;
   projectId: string;
   proposal: ChangeProposal;
   /** Latest Core review status for a remotely submitted proposal. */
@@ -167,7 +165,7 @@ interface ScratchPayloadRecord extends ScratchPayloadWrite {
 }
 
 export interface ScratchSnapshot {
-  /** Compact JSON metadata; legacy v1 snapshots may still include inline image data. */
+  /** Compact JSON metadata; image and pending note bytes live in `payloads`. */
   text: string;
   /** Opaque CAS token. Legacy records use their exact serialized value. */
   revision: string;
@@ -190,8 +188,8 @@ export function documentKey(projectId: string, path: string): string {
   return JSON.stringify([projectKey(projectId), path]);
 }
 
-export function journalEntryKey(entry: Pick<JournalEntry, 'documentKey' | 'operation'> & { authorScope?: string | null }): string {
-  return JSON.stringify([entry.documentKey, entry.authorScope ?? null, entry.operation.id, entry.operation.generation]);
+export function journalEntryKey(entry: Pick<JournalEntry, 'documentKey' | 'operation' | 'authorScope'>): string {
+  return JSON.stringify([entry.documentKey, entry.authorScope, entry.operation.id, entry.operation.generation]);
 }
 
 export function stableJson(value: unknown): string {
@@ -379,8 +377,6 @@ export class BrowserJournal {
       };
       request.onupgradeneeded = () => {
         const database = request.result;
-        // Retired before the first release; live recovery stores are not rebuilt.
-        if (database.objectStoreNames.contains('pgApplications')) database.deleteObjectStore('pgApplications');
         if (!database.objectStoreNames.contains(ENTRY_STORE)) {
           const entries = database.createObjectStore(ENTRY_STORE, { keyPath: 'key' });
           entries.createIndex('documentKey', 'documentKey', { unique: false });
