@@ -424,6 +424,9 @@ importers:
       yaml:
         specifier: catalog:production
         version: 2.9.1
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/mcp:
     dependencies:
