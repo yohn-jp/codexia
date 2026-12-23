@@ -9,57 +9,48 @@ const identity = { name: 'codexia-tool-contract-test', version: '1.0.0' };
 
 // Public names captured before the SDK migration, independent of the registrar.
 const publicToolNames = [
+  'adopt_scenario',
   'analyze_manuscript',
-  'changeset.get',
-  'changesets.list',
   'check_consistency',
   'check_continuity',
+  'check_dialogue_voice',
   'check_plot_semantics',
-  'check_style_deviations',
-  'check_stylometric_deviations',
-  'check_voice_consistency',
+  'compare_scenarios',
   'compute_cooccurrence',
   'create_scene',
   'discover_actions',
-  'evidence.anchor.get',
-  'evidence.assertion.get',
-  'evidence.assertion.list',
-  'evidence.document.list',
-  'evidence.node.list',
   'format_manuscript',
+  'get_assertion',
   'get_change_set',
-  'get_context_manifest',
+  'get_context_package',
   'get_diagnostics',
   'get_dialogue',
   'get_entity',
+  'get_evidence',
   'get_history',
-  'get_observation',
+  'get_knowledge_node',
   'get_scene_context',
   'get_status',
   'get_thread_status',
   'get_volume_tree',
+  'get_world_state',
   'get_writing_context',
   'invoke_action',
-  'knowledge.aliases.list',
-  'knowledge.merge.preview',
-  'knowledge.merge.propose',
-  'knowledge.node.get',
-  'knowledge.nodes.list',
-  'knowledge.propose',
-  'knowledge.relations.list',
   'lint_manuscript',
+  'list_assertion_evidence',
   'list_change_sets',
+  'list_document_evidence',
   'list_entities',
+  'list_knowledge_nodes',
+  'list_node_evidence',
   'list_projects',
-  'search',
+  'list_scenarios',
+  'preview_knowledge_merge',
+  'propose_knowledge',
+  'propose_knowledge_merge',
+  'review_narrative',
+  'save_scenario',
   'search_lexical',
-  'story.context.package',
-  'story.narrative.review',
-  'story.scenario.adopt',
-  'story.scenario.compare',
-  'story.scenario.list',
-  'story.scenario.save',
-  'story.world-state.temporal',
   'submit_change_set',
   'update_entity',
 ];
@@ -79,9 +70,6 @@ async function connectToolClient(t: TestContext, actions: ActionDescriptor[] = [
       calls.push({ actionId, input });
       return { ok: true, snapshot, data: { actionId } };
     },
-    async propose() {
-      throw new Error('Unexpected direct proposal');
-    },
   });
 
   t.after(async () => {
@@ -93,7 +81,7 @@ async function connectToolClient(t: TestContext, actions: ActionDescriptor[] = [
   return { client, calls };
 }
 
-test('[TEST-MCPV-001-002] MCP tools/list publishes the compatible tool names and object input schemas', async t => {
+test('[TEST-MCPV-001-002] MCP tools/list publishes the public tool names and object input schemas', async t => {
   const { client } = await connectToolClient(t);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), publicToolNames);
@@ -113,13 +101,9 @@ test('[TEST-MCPV-001-002] MCP tools/list publishes the compatible tool names and
     assert.ok(found, name);
     return found;
   };
-  const listProjects = requireTool('list_projects');
-  const listProjectProperties = listProjects.inputSchema.properties;
-  assert.ok(listProjectProperties, 'list_projects exposes generated properties');
-  assert.equal((listProjectProperties.limit as { default?: number }).default, 200);
   const invokeAction = requireTool('invoke_action');
   assert.ok(invokeAction.inputSchema.required?.includes('action_id'));
-  const propose = requireTool('knowledge.propose');
+  const propose = requireTool('propose_knowledge');
   for (const field of ['project_version', 'idempotency_key', 'operations']) {
     assert.ok(propose.inputSchema.required?.includes(field), field);
   }

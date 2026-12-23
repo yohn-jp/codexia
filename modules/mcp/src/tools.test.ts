@@ -4,7 +4,6 @@ import type { ActionDescriptor, ActionResult, SnapshotId } from '@codexia/contra
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import type { z } from 'zod/v4';
 import type { McpActionClient } from './api-client.js';
-import { toolOutputSchema } from './tools/shared.js';
 import { registerMcpTools } from './tools.js';
 
 function sdkContext(signal = new AbortController().signal): ServerContext {
@@ -16,6 +15,12 @@ type RegisteredTool = {
   schema: z.ZodObject<Record<string, z.ZodType>>;
   handler(args: Record<string, unknown>, ctx: ServerContext): Promise<unknown>;
 };
+
+function registered(tools: ReadonlyMap<string, RegisteredTool>, name: string): RegisteredTool {
+  const tool = tools.get(name);
+  assert.ok(tool, `missing MCP tool ${name}`);
+  return tool;
+}
 
 function setup(actions: ActionDescriptor[], respond: (id: string, input: unknown) => ActionResult) {
   const tools = new Map<string, RegisteredTool>();
@@ -39,9 +44,6 @@ function setup(actions: ActionDescriptor[], respond: (id: string, input: unknown
       signals.push(signal);
       return respond(id, input);
     },
-    async propose() {
-      throw new Error('unexpected proposal transport');
-    },
   };
   registerMcpTools(server, client);
   return { tools, calls, signals, catalogReads: () => catalogReads };
@@ -51,14 +53,6 @@ const descriptor = (id: string, module: ActionDescriptor['module'], effect: Acti
   id,
   module,
   effect,
-});
-
-test('shared Action output schema keeps data opaque and validates snapshot and proposal envelopes', () => {
-  const proposal = { id: 'proposal-1', snapshot, operations: [{ type: 'producer.operation' }], source: 'mcp' };
-  assert.equal(toolOutputSchema.safeParse({ data: { producerExtension: { version: 2 } }, snapshot, proposals: [proposal] }).success, true);
-  assert.equal(toolOutputSchema.safeParse({ data: { anything: [1, null, 'x'] } }).success, true);
-  assert.equal(toolOutputSchema.safeParse({ data: {}, snapshot: { projectId: 'project-one', projectVersion: '7' } }).success, false);
-  assert.equal(toolOutputSchema.safeParse({ data: {}, proposals: [{ ...proposal, source: 'unknown' }] }).success, false);
 });
 
 test('guarded tool callback propagates the SDK request signal through the shared action client', async () => {
@@ -77,9 +71,9 @@ test('MCP read results honor the UTF-8 JSON limit for generic and named tools', 
     () => ({ ok: true, snapshot, data }),
   );
   const extra = sdkContext();
-  const generic = await tools.get('invoke_action')!.handler({ action_id: 'search.query', input: { query: '街' } }, extra);
-  const named = await tools.get('search_lexical')!.handler({ query: '街' }, extra);
-  const story = await tools.get('story.context.package')!.handler({ scene_id: 'scene-1', scope: 'reader' }, extra);
+  const generic = await registered(tools, 'invoke_action').handler({ action_id: 'search.query', input: { query: '街' } }, extra);
+  const named = await registered(tools, 'search_lexical').handler({ query: '街' }, extra);
+  const story = await registered(tools, 'get_context_package').handler({ scene_id: 'scene-1', scope: 'reader' }, extra);
   const error = { code: 'RESULT_TOO_LARGE', message: 'MCP tool result exceeds the 8 MiB JSON limit' };
   const expected = { isError: true, structuredContent: { error }, content: [{ type: 'text', text: JSON.stringify(error) }] };
   assert.deepEqual(generic, expected);
@@ -97,7 +91,7 @@ test('oversized MCP proposal results retain durable proposal identities', async 
     data: { preview: '街'.repeat(3 * 1024 * 1024) },
     proposals: [{ id: proposalId, snapshot, operations: [], source: 'mcp' }],
   }));
-  const result = await tools.get('invoke_action')!.handler({ action_id: actionId, input: {} }, sdkContext());
+  const result = await registered(tools, 'invoke_action').handler({ action_id: actionId, input: {} }, sdkContext());
   const error = {
     code: 'RESULT_TOO_LARGE',
     message: 'MCP tool result exceeds the 8 MiB JSON limit. The listed proposals remain available for review',
@@ -113,9 +107,8 @@ test('search_lexical works without Semantic and delegates bounded non-semantic s
     snapshot,
     data: { results: [], semanticResults: [], warnings: [] },
   }));
-  assert(tools.has('search'));
   assert(tools.has('search_lexical'));
-  const result = await tools.get('search_lexical')!.handler({ query: 'river', mode: 'prefix', limit: 4 }, sdkContext());
+  const result = await registered(tools, 'search_lexical').handler({ query: 'river', mode: 'prefix', limit: 4 }, sdkContext());
   assert.deepEqual(calls, [{ id: 'search.query', input: { query: 'river', limit: 4, mode: 'prefix', includeSemantic: false } }]);
   assert.deepEqual((result as { structuredContent: { data: unknown } }).structuredContent.data, {
     results: [],
@@ -130,7 +123,7 @@ test('search_lexical requests semantic enrichment only when opted in and preserv
     snapshot,
     data: { results: [{ path: 'story/a.md' }], semanticResults: [], warnings: ['semantic_unavailable:MODULE_UNAVAILABLE'] },
   }));
-  const result = await enabled.tools.get('search_lexical')!.handler({ query: 'river', include_semantic: true }, sdkContext());
+  const result = await registered(enabled.tools, 'search_lexical').handler({ query: 'river', include_semantic: true }, sdkContext());
   assert.deepEqual(enabled.calls[0], { id: 'search.query', input: { query: 'river', includeSemantic: true } });
   assert.deepEqual((result as { structuredContent: { data: { warnings: string[] } } }).structuredContent.data.warnings, [
     'semantic_unavailable:MODULE_UNAVAILABLE',
@@ -139,36 +132,20 @@ test('search_lexical requests semantic enrichment only when opted in and preserv
   const disabled = setup([], () => {
     throw new Error('unavailable Search must not be invoked');
   });
-  const failure = await disabled.tools.get('search_lexical')!.handler({ query: 'river' }, sdkContext());
+  const failure = await registered(disabled.tools, 'search_lexical').handler({ query: 'river' }, sdkContext());
   assert.equal((failure as { isError: boolean }).isError, true);
   assert.equal((failure as { structuredContent: { error: { code: string } } }).structuredContent.error.code, 'MODULE_UNAVAILABLE');
   assert.deepEqual(disabled.calls, []);
   assert.equal(disabled.catalogReads(), 1);
 });
 
-test('legacy search retains semantic action ID and Story Context preserves producer output', async () => {
+test('Story Context preserves producer output and bounds its budget', async () => {
   const payload = { parts: [{ kind: 'excerpt', value: 'text' }], omitted: 3, budgetUnit: 'characters', producerExtension: { revision: 2 } };
-  const { tools, calls } = setup(
-    [descriptor('search.query', 'search'), descriptor('semantic.search', 'semantic'), descriptor('story.context.package', 'story', 'read')],
-    id => ({ ok: true, snapshot, data: id === 'story.context.package' ? payload : { results: [] } }),
-  );
-  const legacySchema = tools.get('search')!.schema;
-  assert.equal(legacySchema.safeParse({ query: 'river', limit: 3 }).success, true);
-  assert.equal(legacySchema.safeParse({ query: 'x'.repeat(8192), limit: 100 }).success, true);
-  for (const input of [
-    { query: 'x'.repeat(8193) },
-    { query: 'river', limit: 0 },
-    { query: 'river', limit: 101 },
-    { query: 'river', limit: 1.5 },
-  ]) {
-    assert.equal(legacySchema.safeParse(input).success, false, 'MCP search rejects arguments the source action cannot accept');
-  }
-  await tools.get('search')!.handler({ query: 'river', limit: 3 }, sdkContext());
-  const contextSchema = tools.get('story.context.package')!.schema;
+  const { tools, calls } = setup([descriptor('story.context.package', 'story', 'read')], () => ({ ok: true, snapshot, data: payload }));
+  const contextSchema = registered(tools, 'get_context_package').schema;
   assert.equal(contextSchema.safeParse({ scene_id: 'scene-1', scope: 'reader', budget: 127 }).success, false);
-  const context = await tools.get('story.context.package')!.handler({ scene_id: 'scene-1', scope: 'reader' }, sdkContext());
-  assert.equal(calls[0]!.id, 'semantic.search');
-  assert.deepEqual(calls[1], { id: 'story.context.package', input: { sceneId: 'scene-1', scope: 'reader' } });
+  const context = await registered(tools, 'get_context_package').handler({ scene_id: 'scene-1', scope: 'reader' }, sdkContext());
+  assert.deepEqual(calls[0], { id: 'story.context.package', input: { sceneId: 'scene-1', scope: 'reader' } });
   assert.deepEqual((context as { structuredContent: { data: unknown } }).structuredContent.data, payload);
 });
 
@@ -186,7 +163,7 @@ test('Scenario adapters map source fingerprints and keep saves and adoption as p
     { label: 'A', events: [{ kind: 'location', subject: 'char-1', object: 'loc-1' }] },
     { label: 'B', events: [] },
   ];
-  const schema = tools.get('story.scenario.compare')!.schema;
+  const schema = registered(tools, 'compare_scenarios').schema;
   assert.equal(schema.safeParse({ scene_id: 'scene-1', alternatives: [alternatives[0], alternatives[1], alternatives[0]] }).success, false);
   assert.equal(
     schema.safeParse({
@@ -208,15 +185,17 @@ test('Scenario adapters map source fingerprints and keep saves and adoption as p
     }).success,
     false,
   );
-  const saveSchema = tools.get('story.scenario.save')!.schema;
+  const saveSchema = registered(tools, 'save_scenario').schema;
   assert.equal(saveSchema.safeParse({ scene_id: 'scene-1', label: 'Fork', source_fingerprint: 'stale', alternatives }).success, false);
   assert.equal(calls.length, 0, 'invalid input schema must be rejected before the action handler runs');
-  await tools
-    .get('story.scenario.save')!
-    .handler({ scene_id: 'scene-1', label: 'Fork', source_fingerprint: fingerprint, alternatives, operation_id: 'op-1' }, sdkContext());
-  await tools
-    .get('story.scenario.adopt')!
-    .handler({ id: 'scenario-1', alternative_index: 1, source_fingerprint: fingerprint }, sdkContext());
+  await registered(tools, 'save_scenario').handler(
+    { scene_id: 'scene-1', label: 'Fork', source_fingerprint: fingerprint, alternatives, operation_id: 'op-1' },
+    sdkContext(),
+  );
+  await registered(tools, 'adopt_scenario').handler(
+    { id: 'scenario-1', alternative_index: 1, source_fingerprint: fingerprint },
+    sdkContext(),
+  );
   assert.deepEqual(calls, [
     {
       id: 'story.scenario.save',
@@ -230,16 +209,12 @@ test('native Knowledge and Evidence tools expose typed names and delegate exact 
   const ids = [
     'core.knowledge.nodes.list',
     'core.knowledge.node.get',
-    'core.knowledge.aliases.list',
-    'core.knowledge.relations.list',
     'core.evidence.anchor.get',
     'core.evidence.document.list',
     'core.evidence.node.list',
     'core.evidence.assertion.get',
     'core.evidence.assertion.list',
     'core.knowledge.propose',
-    'core.changesets.list',
-    'core.changeset.get',
     'core.knowledge.merge.preview',
     'core.knowledge.merge.propose',
   ];
@@ -247,39 +222,44 @@ test('native Knowledge and Evidence tools expose typed names and delegate exact 
     ids.map(id => descriptor(id, 'core', id.endsWith('.propose') ? 'propose' : 'read')),
     (id, input) => ({ ok: true, snapshot, data: { id, input } }),
   );
-  const names = ids.map(id => id.replace(/^core\./u, ''));
-  for (const name of names) assert(tools.has(name), `missing MCP tool ${name}`);
+  for (const name of [
+    'list_knowledge_nodes',
+    'get_knowledge_node',
+    'get_evidence',
+    'list_document_evidence',
+    'list_node_evidence',
+    'get_assertion',
+    'list_assertion_evidence',
+    'propose_knowledge',
+    'preview_knowledge_merge',
+    'propose_knowledge_merge',
+  ])
+    assert(tools.has(name), `missing MCP tool ${name}`);
 
-  await tools
-    .get('knowledge.node.get')!
-    .handler(
-      { project_id: 'project-one', node_id: '22222222-2222-4222-8222-222222222222', project_version: 7, related_limit: 12 },
-      sdkContext(),
-    );
-  await tools
-    .get('evidence.document.list')!
-    .handler(
-      { document_id: '33333333-3333-4333-8333-333333333333', revision_id: '44444444-4444-4444-8444-444444444444', limit: 8 },
-      sdkContext(),
-    );
-  await tools.get('changeset.get')!.handler({ change_set_id: '55555555-5555-4555-8555-555555555555' }, sdkContext());
+  await registered(tools, 'get_knowledge_node').handler(
+    { project_id: 'project-one', node_id: '22222222-2222-4222-8222-222222222222', project_version: 7, related_limit: 12 },
+    sdkContext(),
+  );
+  await registered(tools, 'list_document_evidence').handler(
+    { document_id: '33333333-3333-4333-8333-333333333333', revision_id: '44444444-4444-4444-8444-444444444444', limit: 8 },
+    sdkContext(),
+  );
   assert.deepEqual(calls, [
     { id: 'core.knowledge.node.get', input: { nodeId: '22222222-2222-4222-8222-222222222222', projectVersion: 7, relatedLimit: 12 } },
     {
       id: 'core.evidence.document.list',
       input: { documentId: '33333333-3333-4333-8333-333333333333', revisionId: '44444444-4444-4444-8444-444444444444', limit: 8 },
     },
-    { id: 'core.changeset.get', input: { changeSetId: '55555555-5555-4555-8555-555555555555' } },
   ]);
 });
 
 test('[TEST-MCPV-001-001] native MCP schemas bound UUID reads and accept only the seven ordinary native ChangeSet operations', async () => {
   const { tools, calls } = setup([descriptor('core.knowledge.propose', 'core', 'propose')], () => ({ ok: true, snapshot, data: {} }));
   const node = '22222222-2222-4222-8222-222222222222';
-  const readSchema = tools.get('knowledge.node.get')!.schema;
+  const readSchema = registered(tools, 'get_knowledge_node').schema;
   assert.equal(readSchema.safeParse({ node_id: 'not-a-uuid' }).success, false);
   assert.equal(readSchema.safeParse({ node_id: node, related_limit: 1001 }).success, false);
-  const proposalSchema = tools.get('knowledge.propose')!.schema;
+  const proposalSchema = registered(tools, 'propose_knowledge').schema;
   const ordinary = {
     type: 'knowledge.node.save',
     command: {
@@ -325,9 +305,10 @@ test('[TEST-MCPV-001-001] native MCP schemas bound UUID reads and accept only th
     },
   };
   assert.equal(proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: [anchor] }).success, false);
-  const accepted = await tools
-    .get('knowledge.propose')!
-    .handler({ project_version: 7, idempotency_key: 'once', operations: [ordinary] }, sdkContext());
+  const accepted = await registered(tools, 'propose_knowledge').handler(
+    { project_version: 7, idempotency_key: 'once', operations: [ordinary] },
+    sdkContext(),
+  );
   assert.deepEqual(calls, [{ id: 'core.knowledge.propose', input: { projectVersion: 7, idempotencyKey: 'once', operations: [ordinary] } }]);
   assert.equal((accepted as { isError?: boolean }).isError, undefined);
 });
@@ -339,17 +320,18 @@ test('native merge tools require an observed digest and delegate read and propos
   );
   const source = '22222222-2222-4222-8222-222222222222';
   const target = '33333333-3333-4333-8333-333333333333';
-  await tools.get('knowledge.merge.preview')!.handler({ source_id: source, target_id: target, project_version: 7 }, sdkContext());
-  const proposalSchema = tools.get('knowledge.merge.propose')!.schema;
+  await registered(tools, 'preview_knowledge_merge').handler({ source_id: source, target_id: target, project_version: 7 }, sdkContext());
+  const proposalSchema = registered(tools, 'propose_knowledge_merge').schema;
   assert.equal(
     proposalSchema.safeParse({ source_id: source, target_id: target, project_version: 7, idempotency_key: 'merge', preview_digest: 'bad' })
       .success,
     false,
   );
   const digest = 'a'.repeat(64);
-  await tools
-    .get('knowledge.merge.propose')!
-    .handler({ source_id: source, target_id: target, project_version: 7, idempotency_key: 'merge', preview_digest: digest }, sdkContext());
+  await registered(tools, 'propose_knowledge_merge').handler(
+    { source_id: source, target_id: target, project_version: 7, idempotency_key: 'merge', preview_digest: digest },
+    sdkContext(),
+  );
   assert.deepEqual(calls, [
     { id: 'core.knowledge.merge.preview', input: { sourceId: source, targetId: target, projectVersion: 7 } },
     {
@@ -357,4 +339,53 @@ test('native merge tools require an observed digest and delegate read and propos
       input: { sourceId: source, targetId: target, projectVersion: 7, idempotencyKey: 'merge', previewDigest: digest },
     },
   ]);
+});
+
+test('list_change_sets and get_change_set cover entity proposals and Knowledge ChangeSets together', async () => {
+  const entity = {
+    proposal: { id: 'entity-proposal', operations: [{ id: 'op', writes: [{ path: 'story/a.yaml', content: 'body' }] }], evidence: [] },
+    state: 'proposed',
+  };
+  const knowledgeId = '55555555-5555-4555-8555-555555555555';
+  const { tools } = setup([], id => {
+    if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: [entity] } };
+    if (id === 'core.changesets.list')
+      return { ok: true, snapshot, data: { changeSets: [{ id: knowledgeId, status: 'proposed', operations: [{}] }] } };
+    if (id === 'core.proposals.get') return { ok: false, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found' } };
+    return { ok: true, snapshot, data: { changeSet: { id: knowledgeId } } };
+  });
+
+  const listed = await registered(tools, 'list_change_sets').handler({ offset: 0, limit: 50 }, sdkContext());
+  assert.deepEqual((listed as { structuredContent: unknown }).structuredContent, {
+    total: 2,
+    change_sets: [
+      { change_set_id: 'entity-proposal', kind: 'story', status: 'proposed', paths: ['story/a.yaml'] },
+      { change_set_id: knowledgeId, kind: 'knowledge', status: 'proposed', submitted_at: undefined, operation_count: 1 },
+    ],
+  });
+  const found = await registered(tools, 'get_change_set').handler({ change_set_id: knowledgeId }, sdkContext());
+  assert.deepEqual((found as { structuredContent: { data: unknown } }).structuredContent.data, { changeSet: { id: knowledgeId } });
+});
+
+test('create_scene resolves the Story collection revision when the caller omits it', async () => {
+  const { tools, calls } = setup([], id => {
+    if (id === 'story.entities.get') return { ok: true, snapshot, data: { type: 'chapter', raw: { volume: 'vol-1' } } };
+    if (id === 'story.entities.collection-revision') return { ok: true, snapshot, data: { revision: 'collection-1' } };
+    return { ok: true, snapshot, data: {} };
+  });
+  await registered(tools, 'create_scene').handler({ chapter_id: 'ch-1', operation_id: 'op-1', slug: 'dawn', title: 'Dawn' }, sdkContext());
+  assert.equal((calls.at(-1)?.input as { base_revision?: string } | undefined)?.base_revision, 'collection-1');
+});
+
+test('diagnostics omit chart series and timings unless detail is requested', async () => {
+  const data = { analysis: { charCount: 3, sentimentArc: { mean: 0.5, points: [1] } }, clusterTrails: [1], meta: { timingMs: {} } };
+  const { tools } = setup([descriptor('diagnostics.scene', 'diagnostics')], () => ({ ok: true, snapshot, data }));
+  const run = async (detail: boolean) =>
+    (
+      (await registered(tools, 'get_diagnostics').handler({ scene_id: 'sc-1', detail }, sdkContext())) as {
+        structuredContent: { data: unknown };
+      }
+    ).structuredContent.data;
+  assert.deepEqual(await run(false), { analysis: { charCount: 3, sentimentArc: { mean: 0.5 } } });
+  assert.deepEqual(await run(true), data);
 });

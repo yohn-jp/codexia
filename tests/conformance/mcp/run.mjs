@@ -35,7 +35,6 @@ const evidence = {
   inspectorTool: await installedToolIdentity('@modelcontextprotocol/inspector'),
   officialConformance: { status: 'NOT_RUN' },
   fullRequiredSuiteAgainstProduct: { status: 'NOT_RUN' },
-  stdioProtocolProbe: { status: 'NOT_RUN' },
   inspector: { status: 'NOT_RUN' },
   authorization: { status: 'NOT_RUN' },
   transportErrors: { malformedJson: 'NOT_RUN', unsupportedMethods: 'NOT_RUN' },
@@ -438,7 +437,7 @@ try {
 
   if (!databaseUrl)
     throw new Error(
-      'BLOCKED: CODEXIA_MCP_CONFORMANCE_DATABASE_URL is required; official protocol, authorization and stdio gates need isolated PostgreSQL',
+      'BLOCKED: CODEXIA_MCP_CONFORMANCE_DATABASE_URL is required; official protocol and authorization gates need isolated PostgreSQL',
     );
   if (!disposableOptIn)
     throw new Error('BLOCKED: CODEXIA_AUTH_TEST_DISPOSABLE=1 is required before the runner may migrate or write its database');
@@ -577,36 +576,6 @@ try {
     assert.ok(invoke?.inputSchema?.required?.includes('action_id'), 'invoke_action publishes required action_id');
     evidence.inspector.http = 'PASS: official Inspector connected to live Fastify/Core/PostgreSQL MCP endpoint';
   });
-  await guarded('official Inspector stdio', async () => {
-    const stdioTarget = [
-      '--transport',
-      'stdio',
-      '--cwd',
-      root,
-      '-e',
-      `CODEXIA_API_URL=${liveHost.baseUrl}`,
-      '-e',
-      `CODEXIA_MCP_ACCESS_TOKEN=${liveHost.tokens.full}`,
-      '-e',
-      `CODEXIA_PROJECT_ID=${liveHost.projectId}`,
-      process.execPath,
-      resolve(root, 'modules/mcp/dist/stdio.js'),
-    ];
-    const result = await runInspector('inspector-stdio-tools-list', stdioTarget, ['--method', 'tools/list'], true);
-    assert.ok(
-      JSON.parse(result.stdout).result.tools.some(tool => tool.name === 'invoke_action'),
-      'stdio tool list includes invoke_action',
-    );
-    const actionResult = await runInspector(
-      'inspector-stdio-invoke-action',
-      stdioTarget,
-      ['--method', 'tools/call', '--tool-name', 'invoke_action', '--tool-arg', 'action_id=core.status'],
-      true,
-    );
-    assertLiveProjectStatus(actionResult, liveHost.projectId);
-    evidence.inspector.stdio = 'PASS: official Inspector connected through production serveStdio entry to live API';
-  });
-
   for (const [key, label, status, code] of [
     ['owner', 'owner client token', 403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED'],
     ['wrongScope', 'wrong scope token', 403, 'OAUTH_MCP_SCOPE_INVALID'],
@@ -670,10 +639,7 @@ try {
 
   await guarded('wire-level unknown tool negative', async () => {
     const moduleRequire = (await import('node:module')).createRequire(resolve(root, 'modules/mcp/package.json'));
-    const { Client, ProtocolErrorCode, StreamableHTTPClientTransport } = await import(
-      moduleRequire.resolve('@modelcontextprotocol/client')
-    );
-    const { StdioClientTransport } = await import(moduleRequire.resolve('@modelcontextprotocol/client/stdio'));
+    const { Client, StreamableHTTPClientTransport } = await import(moduleRequire.resolve('@modelcontextprotocol/client'));
     const transport = new StreamableHTTPClientTransport(
       new URL(`/mcp?projectId=${encodeURIComponent(liveHost.projectId)}`, liveHost.baseUrl),
       {
@@ -704,50 +670,6 @@ try {
       await client.close().catch(() => undefined);
       await transport.close().catch(() => undefined);
     }
-
-    const stdioEnv = {
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
-      CODEXIA_API_URL: liveHost.baseUrl,
-      CODEXIA_MCP_ACCESS_TOKEN: liveHost.tokens.full,
-      CODEXIA_PROJECT_ID: liveHost.projectId,
-    };
-    for (const era of ['legacy', 'modern']) {
-      const stdioTransport = new StdioClientTransport({
-        command: process.execPath,
-        args: [resolve(root, 'modules/mcp/dist/stdio.js')],
-        env: stdioEnv,
-        cwd: root,
-        stderr: 'inherit',
-      });
-      const stdioClient = new Client(
-        { name: `codexia-mcp-${era}`, version: '1.0.0' },
-        {
-          versionNegotiation: { mode: era === 'legacy' ? 'legacy' : { pin: '2026-07-28' } },
-        },
-      );
-      try {
-        if (era === 'legacy' && Date.now() >= Date.UTC(2027, 0, 28)) {
-          await assert.rejects(stdioClient.connect(stdioTransport), { code: ProtocolErrorCode.UnsupportedProtocolVersion });
-          evidence.stdioProtocolProbe.legacy = { admission: 'REJECTED_AFTER_CUTOFF' };
-          continue;
-        }
-        await stdioClient.connect(stdioTransport);
-        assert.equal(stdioClient.getProtocolEra(), era);
-        const version = stdioClient.getNegotiatedProtocolVersion();
-        assert.match(version, era === 'legacy' ? /^2025-/u : /^2026-07-28$/u);
-        const catalog = await stdioClient.listTools();
-        assert.ok(
-          catalog.tools.some(tool => tool.name === 'invoke_action'),
-          `stdio ${era} lists Codexia tools`,
-        );
-        const status = await stdioClient.callTool({ name: 'invoke_action', arguments: { action_id: 'core.status' } });
-        assert.equal(status.structuredContent?.snapshot?.projectId, liveHost.projectId);
-        evidence.stdioProtocolProbe[era] = { admission: 'ACCEPTED', version };
-      } finally {
-        await stdioClient.close().catch(() => undefined);
-        await stdioTransport.close().catch(() => undefined);
-      }
-    }
   });
 } catch (error) {
   failures.push(error instanceof Error ? error.message : String(error));
@@ -758,7 +680,7 @@ try {
   await liveHost?.close().catch(error => failures.push(`host cleanup: ${String(error)}`));
   if (rawReports) await guarded('publish native reports', () => publishOfficialEvidence(rawReports));
   if (tempRoot) await guarded('remove fixture directory', () => rm(tempRoot, { recursive: true, force: true }));
-  evidence.inspector.status = evidence.inspector.http && evidence.inspector.stdio ? 'PASSED' : 'INCOMPLETE';
+  evidence.inspector.status = evidence.inspector.http ? 'PASSED' : 'INCOMPLETE';
   evidence.authorization.status = [
     'owner',
     'wrongScope',
@@ -772,7 +694,6 @@ try {
     : 'INCOMPLETE';
   evidence.authorization.excluded = excludedScenarios;
   evidence.contract.status = evidence.contract.wire ? 'PASSED' : 'INCOMPLETE';
-  evidence.stdioProtocolProbe.status = evidence.stdioProtocolProbe.legacy && evidence.stdioProtocolProbe.modern ? 'PASSED' : 'INCOMPLETE';
   evidence.mutation.status = evidence.mutation.detectedByOfficialTool ? 'DETECTED' : 'NOT_DETECTED';
   evidence.status = failures.length ? 'FAILED_OR_BLOCKED' : 'PASSED';
   evidence.failures = failures;

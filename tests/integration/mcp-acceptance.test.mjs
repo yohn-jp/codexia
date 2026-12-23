@@ -21,26 +21,21 @@ import { startPublicHostForwarder } from '../helpers/public-host-forwarder.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const moduleRequire = createRequire(resolve(root, 'modules/mcp/package.json'));
-const [{ Client, StreamableHTTPClientTransport }, { StdioClientTransport }] = await Promise.all([
-  import(moduleRequire.resolve('@modelcontextprotocol/client')),
-  import(moduleRequire.resolve('@modelcontextprotocol/client/stdio')),
-]);
+const { Client, StreamableHTTPClientTransport } = await import(moduleRequire.resolve('@modelcontextprotocol/client'));
 
 const NATIVE_TOOL_NAMES = [
-  'knowledge.nodes.list',
-  'knowledge.node.get',
-  'knowledge.aliases.list',
-  'knowledge.relations.list',
-  'evidence.anchor.get',
-  'evidence.document.list',
-  'evidence.node.list',
-  'evidence.assertion.get',
-  'evidence.assertion.list',
-  'knowledge.propose',
-  'changesets.list',
-  'changeset.get',
-  'knowledge.merge.preview',
-  'knowledge.merge.propose',
+  'list_knowledge_nodes',
+  'get_knowledge_node',
+  'get_evidence',
+  'list_document_evidence',
+  'list_node_evidence',
+  'get_assertion',
+  'list_assertion_evidence',
+  'propose_knowledge',
+  'list_change_sets',
+  'get_change_set',
+  'preview_knowledge_merge',
+  'propose_knowledge_merge',
 ];
 const READY_MODULES = (process.env.CODEXIA_MCP_ACCEPTANCE_MODULES ?? 'story,nlp,diagnostics,semantic,speaker,publishing,mcp')
   .split(',')
@@ -256,31 +251,6 @@ function errorCode(result, name) {
   return content.error.code;
 }
 
-async function startStdioClient(host, projectId, token = host.credentials.mcp) {
-  const environment = {
-    PATH: process.env.PATH ?? '/usr/bin:/bin',
-    CODEXIA_API_URL: host.base,
-    // The fixture signs the access token locally while the API verifies its claims and assignment.
-    CODEXIA_MCP_ACCESS_TOKEN: token,
-    CODEXIA_PROJECT_ID: projectId,
-  };
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [resolve(root, 'modules/mcp/dist/stdio.js')],
-    env: environment,
-    cwd: root,
-    stderr: 'inherit',
-  });
-  const client = new Client(
-    { name: 'codexia-mcp-acceptance-stdio', version: '1.0.0' },
-    {
-      versionNegotiation: { mode: { pin: '2026-07-28' } },
-    },
-  );
-  await client.connect(transport);
-  return { client, transport };
-}
-
 async function startHttpClient(host, projectId, token = host.credentials.mcp) {
   const path = `/mcp?projectId=${encodeURIComponent(projectId)}`;
   const transport = new StreamableHTTPClientTransport(new URL(path, host.base), {
@@ -338,11 +308,9 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
   const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-story-root-scene-pg-'));
   const persistence = createPostgresPersistence(DATABASE_URL);
   let host;
-  let stdio;
   let http;
   t.after(async () => {
     await closeMcpClient(http);
-    await closeMcpClient(stdio);
     await host?.close().catch(() => undefined);
     await persistence.close();
     await rm(rootDir, { recursive: true, force: true });
@@ -548,22 +516,18 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
       assert.doesNotMatch(JSON.stringify(actionCharacter.data), /belief-other/);
     }
 
-    stdio = await startStdioClient(host, fixture.projectId);
     http = await startHttpClient(host, fixture.projectId);
     try {
-      for (const [name, connection] of [
-        ['stdio', stdio],
-        ['Streamable HTTP', http],
-      ]) {
-        const scoped = { project_id: fixture.projectId, scene_id: fixture.targetSceneId };
+      for (const [name, connection] of [['Streamable HTTP', http]]) {
+        const scoped = { scene_id: fixture.targetSceneId };
         const temporal = success(
-          await connection.client.callTool({ name: 'story.world-state.temporal', arguments: scoped }),
+          await connection.client.callTool({ name: 'get_world_state', arguments: scoped }),
           `${name} Story temporal`,
         );
         assert.deepEqual(temporal, { snapshot: actionTemporal.snapshot, data: actionTemporal.data });
         const author = success(
           await connection.client.callTool({
-            name: 'story.context.package',
+            name: 'get_context_package',
             arguments: { ...scoped, scope: 'author', budget: 200_000 },
           }),
           `${name} Story author context`,
@@ -571,7 +535,7 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
         assert.deepEqual(author, { snapshot: actionAuthor.snapshot, data: actionAuthor.data });
         const reader = success(
           await connection.client.callTool({
-            name: 'story.context.package',
+            name: 'get_context_package',
             arguments: { ...scoped, scope: 'reader', budget: 200_000 },
           }),
           `${name} Story reader context`,
@@ -582,7 +546,7 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
         );
         const character = success(
           await connection.client.callTool({
-            name: 'story.context.package',
+            name: 'get_context_package',
             arguments: { ...scoped, scope: 'character', character_id: 'char-uma', budget: 200_000 },
           }),
           `${name} Story character context`,
@@ -592,14 +556,12 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
       }
     } finally {
       await closeMcpClient(http);
-      await closeMcpClient(stdio);
       http = undefined;
-      stdio = undefined;
     }
   }
 });
 
-test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, proposal, replay, review and receipt over both transports', {
+test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, proposal, replay, review and receipt over Streamable HTTP', {
   timeout: process.env.CODEXIA_MCP_EXTERNAL_CLIENT_TIMEOUT_MS ? Number(process.env.CODEXIA_MCP_EXTERNAL_CLIENT_TIMEOUT_MS) : 120_000,
 }, async t => {
   const databaseUrl = DATABASE_URL;
@@ -614,12 +576,10 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   process.env.ARCADIA_LLM_BASE_URL = providerProbe.baseUrl;
   process.env.ARCADIA_LLM_API_KEY = 'integration-placeholder';
   let host;
-  let stdio;
   let http;
   const persistence = createPostgresPersistence(databaseUrl);
   t.after(async () => {
     await closeMcpClient(http);
-    await closeMcpClient(stdio);
     await host?.close().catch(() => undefined);
     await persistence.close();
     await providerProbe.close();
@@ -690,7 +650,6 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     });
   });
   let projectVersion = (await persistence.read(reader => reader.getProject(projectId))).version;
-  stdio = await startStdioClient(host, projectId);
   http = await startHttpClient(host, projectId);
 
   const hierarchy = {
@@ -749,20 +708,36 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   const actionSceneList = success(
     await http.client.callTool({
       name: 'invoke_action',
-      arguments: { project_id: projectId, action_id: 'story.entities.list', input: { type: 'scene' } },
+      arguments: { action_id: 'story.entities.list', input: { type: 'scene' } },
     }),
     'Story scene list action through MCP',
   );
   assert.deepEqual(new Set(actionSceneList.data.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   const legacySceneList = success(
-    await stdio.client.callTool({
+    await http.client.callTool({
       name: 'list_entities',
-      arguments: { project_id: projectId, type: 'scene' },
+      arguments: { type: 'scene' },
     }),
     'legacy list_entities scene filter through MCP',
   );
-  assert.deepEqual(new Set(legacySceneList.data.map(entity => entity.id)), new Set([hierarchy.sceneId]));
+  assert.deepEqual(new Set(legacySceneList.data.entities.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   assert.equal(legacySceneList.snapshot.projectVersion, actionSceneList.snapshot.projectVersion);
+
+  // A scene proposal needs no separately fetched revision and stays reachable through the unified review tools.
+  const scene = success(
+    await http.client.callTool({
+      name: 'create_scene',
+      arguments: { chapter_id: hierarchy.chapterId, operation_id: 'mcp-create-scene', slug: 'mcp-scene', title: 'MCP scene' },
+    }),
+    'create_scene without base_revision',
+  );
+  const sceneProposalId = scene.proposals?.[0]?.id;
+  assert.ok(sceneProposalId, 'create_scene must return its proposal ID');
+  const listedProposals = await http.client.callTool({ name: 'list_change_sets', arguments: {} });
+  assert.ok(listedProposals.structuredContent.change_sets.some(item => item.change_set_id === sceneProposalId));
+  const sceneProposal = await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: sceneProposalId } });
+  assert.equal(sceneProposal.structuredContent.id, sceneProposalId);
+  assert.equal(sceneProposal.structuredContent.status, 'proposed');
 
   const scenarioAlternatives = [
     { label: 'A', events: [] },
@@ -772,7 +747,6 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     await http.client.callTool({
       name: 'invoke_action',
       arguments: {
-        project_id: projectId,
         action_id: 'story.scenario.compare',
         input: { sceneId: hierarchy.sceneId, alternatives: scenarioAlternatives },
       },
@@ -783,7 +757,6 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     http.client.callTool({
       name: 'invoke_action',
       arguments: {
-        project_id: projectId,
         action_id: 'story.scenario.save',
         input: {
           id: 'mcp-scenario-replay',
@@ -833,25 +806,12 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
 
   // Exercise project discovery through the real PostgreSQL-backed MCP client
   // beyond the former single-page boundary.
-  const projectPage1 = success(
-    await stdio.client.callTool({ name: 'list_projects', arguments: { limit: 200 } }),
-    'native MCP project page 1',
-  ).data;
-  assert.equal(projectPage1.projects.length, 200);
-  assert.equal(typeof projectPage1.next_cursor, 'string');
-  const projectPage2 = success(
-    await stdio.client.callTool({ name: 'list_projects', arguments: { limit: 200, cursor: projectPage1.next_cursor } }),
-    'native MCP project page 2',
-  ).data;
-  assert.ok(projectPage2.projects.length > 0);
-  const discoveredIds = [...projectPage1.projects, ...projectPage2.projects].map(item => item.id);
-  assert.equal(new Set(discoveredIds).size, discoveredIds.length, 'MCP keyset pages must not repeat projects');
+  const discovered = success(await http.client.callTool({ name: 'list_projects', arguments: {} }), 'MCP assigned projects').data;
+  const discoveredIds = discovered.projects.map(item => item.id);
+  assert.equal(new Set(discoveredIds).size, discoveredIds.length, 'assigned projects must not repeat');
   assert.deepEqual(new Set(discoveredIds), new Set([projectId, ...paginationRows.map(row => row.id)]));
 
-  for (const [name, connection] of [
-    ['stdio', stdio],
-    ['Streamable HTTP', http],
-  ]) {
+  for (const [name, connection] of [['Streamable HTTP', http]]) {
     const catalog = await connection.client.listTools();
     const toolNames = catalog.tools.map(tool => tool.name);
     for (const toolName of NATIVE_TOOL_NAMES) assert.ok(toolNames.includes(toolName), `${name} missing ${toolName}`);
@@ -861,7 +821,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       `${name} exposed author approval or apply`,
     );
     const nodes = success(
-      await connection.client.callTool({ name: 'knowledge.nodes.list', arguments: { project_version: projectVersion, limit: 20 } }),
+      await connection.client.callTool({ name: 'list_knowledge_nodes', arguments: { project_version: projectVersion, limit: 20 } }),
       `${name} native nodes list`,
     );
     assert.equal(nodes.snapshot.projectVersion, projectVersion);
@@ -919,17 +879,13 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     assert.equal(result.isError, true, `${label} unexpectedly succeeded: ${JSON.stringify(result.structuredContent ?? result.content)}`);
     return result;
   };
-  const connections = [
-    ['stdio', startStdioClient, false],
-    ['Streamable HTTP', startHttpClient, true],
-  ];
-  for (const [label, connect, _isHttp] of connections) {
+  for (const [label, connect] of [['Streamable HTTP', startHttpClient]]) {
     const writer = await connect(host, projectId);
     let reader;
     try {
       const validPreview = success(
         await writer.client.callTool({
-          name: 'knowledge.merge.preview',
+          name: 'preview_knowledge_merge',
           arguments: { source_id: sourceId, target_id: targetId, project_version: projectVersion },
         }),
         `${label} writer preview`,
@@ -937,10 +893,10 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       assert.equal(validPreview.snapshot.projectId, projectId);
       assert.equal(validPreview.snapshot.projectVersion, projectVersion);
       for (const [tool, args] of [
-        ['knowledge.nodes.list', { project_id: otherProjectId, project_version: otherVersion }],
+        ['list_knowledge_nodes', { project_id: otherProjectId, project_version: otherVersion }],
         ['invoke_action', { project_id: otherProjectId, action_id: 'core.knowledge.nodes.list', input: { projectVersion: otherVersion } }],
         [
-          'knowledge.propose',
+          'propose_knowledge',
           { project_id: otherProjectId, project_version: otherVersion, idempotency_key: 'other-project', operations: [otherOperation] },
         ],
         [
@@ -951,7 +907,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
             input: { projectVersion: otherVersion, idempotencyKey: 'other-project-generic', operations: [otherOperation] },
           },
         ],
-        ['knowledge.propose', { project_version: projectVersion, idempotency_key: 'foreign-command', operations: [otherOperation] }],
+        ['propose_knowledge', { project_version: projectVersion, idempotency_key: 'foreign-command', operations: [otherOperation] }],
         [
           'invoke_action',
           {
@@ -959,10 +915,10 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
             input: { projectVersion, idempotencyKey: 'foreign-command-generic', operations: [otherOperation] },
           },
         ],
-        ['knowledge.nodes.list', { limit: 501 }],
+        ['list_knowledge_nodes', { limit: 501 }],
         ['invoke_action', { action_id: 'core.knowledge.nodes.list', input: { limit: 501 } }],
         [
-          'knowledge.propose',
+          'propose_knowledge',
           { project_version: projectVersion, idempotency_key: 'wrong-operation', operations: [{ type: 'knowledge.merge', command: {} }] },
         ],
         [
@@ -977,7 +933,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
 
       reader = await connect(host, projectId, host.credentials.reader);
       const read = success(
-        await reader.client.callTool({ name: 'knowledge.nodes.list', arguments: { project_version: projectVersion } }),
+        await reader.client.callTool({ name: 'list_knowledge_nodes', arguments: { project_version: projectVersion } }),
         `${label} read-only grant`,
       );
       assert.equal(read.snapshot.projectId, projectId);
@@ -985,7 +941,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       const digest = validPreview.data.previewDigest;
       await rejected(
         reader,
-        'knowledge.merge.propose',
+        'propose_knowledge_merge',
         {
           source_id: sourceId,
           target_id: targetId,
@@ -1022,11 +978,11 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   assert.equal((await persistence.read(reader => reader.getProject(otherProjectId))).version, otherVersion);
 
   const preview = success(
-    await stdio.client.callTool({
-      name: 'knowledge.merge.preview',
+    await http.client.callTool({
+      name: 'preview_knowledge_merge',
       arguments: { source_id: sourceId, target_id: targetId, project_version: projectVersion },
     }),
-    'stdio native merge preview',
+    'native merge preview',
   );
   assert.equal(preview.snapshot.projectVersion, projectVersion);
   assert.equal(preview.data.projectVersion, projectVersion);
@@ -1039,8 +995,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     idempotency_key: 'native-mcp-merge-once',
   };
   const proposed = success(
-    await stdio.client.callTool({ name: 'knowledge.merge.propose', arguments: proposalArgs }),
-    'stdio native merge proposal',
+    await http.client.callTool({ name: 'propose_knowledge_merge', arguments: proposalArgs }),
+    'native merge proposal',
   );
   const changeSet = proposed.data.changeSet;
   assert.equal(changeSet.status, 'proposed');
@@ -1054,15 +1010,15 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
 
   const replay = success(
-    await http.client.callTool({ name: 'knowledge.merge.propose', arguments: proposalArgs }),
+    await http.client.callTool({ name: 'propose_knowledge_merge', arguments: proposalArgs }),
     'HTTP idempotent merge replay',
   );
   assert.equal(replay.data.replayed, true);
   assert.equal(replay.data.changeSet.id, changeSet.id);
-  const list = success(await http.client.callTool({ name: 'changesets.list', arguments: { limit: 20 } }), 'HTTP native ChangeSet list');
-  assert.ok(list.data.changeSets.some(item => item.id === changeSet.id));
+  const list = await http.client.callTool({ name: 'list_change_sets', arguments: {} });
+  assert.ok(list.structuredContent.change_sets.some(item => item.change_set_id === changeSet.id && item.kind === 'knowledge'));
   const detail = success(
-    await http.client.callTool({ name: 'changeset.get', arguments: { change_set_id: changeSet.id } }),
+    await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSet.id } }),
     'HTTP native ChangeSet detail',
   );
   assert.equal(detail.data.changeSet.id, changeSet.id);
@@ -1097,7 +1053,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   assert.equal(applied.changeSet.status, 'applied');
   assert.ok(applied.results[0].auditId);
   const finalDetail = success(
-    await http.client.callTool({ name: 'changeset.get', arguments: { change_set_id: changeSet.id } }),
+    await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSet.id } }),
     'HTTP applied ChangeSet receipt',
   );
   assert.equal(finalDetail.data.receipt.changeSet.id, changeSet.id);
@@ -1126,16 +1082,13 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       },
     ],
   };
-  const ordinary = success(
-    await stdio.client.callTool({ name: 'knowledge.propose', arguments: ordinaryArgs }),
-    'stdio ordinary native proposal',
-  );
+  const ordinary = success(await http.client.callTool({ name: 'propose_knowledge', arguments: ordinaryArgs }), 'ordinary native proposal');
   assert.equal(ordinary.snapshot.projectVersion, ordinaryVersion);
   assert.equal(ordinary.data.changeSet.provenance.details.projectVersion, ordinaryVersion);
   assert.equal(ordinary.data.changeSet.operations[0].command.id, proposedNodeId);
   assert.equal(await persistence.read(reader => reader.getKnowledgeNode(projectId, proposedNodeId)), undefined);
   const ordinaryReplay = success(
-    await http.client.callTool({ name: 'knowledge.propose', arguments: ordinaryArgs }),
+    await http.client.callTool({ name: 'propose_knowledge', arguments: ordinaryArgs }),
     'HTTP ordinary proposal replay',
   );
   assert.equal(ordinaryReplay.data.replayed, true);
@@ -1165,11 +1118,11 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   });
   const staleVersion = (await persistence.read(reader => reader.getProject(projectId))).version;
   const stalePreview = success(
-    await stdio.client.callTool({
-      name: 'knowledge.merge.preview',
+    await http.client.callTool({
+      name: 'preview_knowledge_merge',
       arguments: { source_id: anotherSource, target_id: anotherTarget, project_version: staleVersion },
     }),
-    'stdio stale merge preview',
+    'stale merge preview',
   );
   await persistence.transaction(tx =>
     tx.saveKnowledgeNode({
@@ -1182,8 +1135,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       expectedVersion: 1,
     }),
   );
-  const staleProposal = await stdio.client.callTool({
-    name: 'knowledge.merge.propose',
+  const staleProposal = await http.client.callTool({
+    name: 'propose_knowledge_merge',
     arguments: {
       source_id: anotherSource,
       target_id: anotherTarget,
@@ -1240,13 +1193,13 @@ async function startProviderProbe() {
   };
 }
 
-async function verifyCancellation(connection, host, projectId, label) {
+async function verifyCancellation(connection, host, label) {
   const controller = new AbortController();
   const inputText = 'あ'.repeat(300_000);
   const request = connection.client.callTool(
     {
       name: 'invoke_action',
-      arguments: { project_id: projectId, action_id: 'nlp.analyze', input: { text: inputText } },
+      arguments: { action_id: 'nlp.analyze', input: { text: inputText } },
     },
     { signal: controller.signal },
   );
@@ -1264,10 +1217,10 @@ async function verifyCancellation(connection, host, projectId, label) {
   await waitUntil(() => host.runtime.status('nlp').activeJobs === 0, 15_000, `${label} cancellation did not stop the real worker job`);
 }
 
-async function verifyHttpDrain(connection, host, projectId) {
+async function verifyHttpDrain(connection, host) {
   const request = connection.client.callTool({
     name: 'invoke_action',
-    arguments: { project_id: projectId, action_id: 'nlp.analyze', input: { text: 'あ'.repeat(300_000) } },
+    arguments: { action_id: 'nlp.analyze', input: { text: 'あ'.repeat(300_000) } },
   });
   const requestOutcome = request.then(
     result => ({ result }),
@@ -1280,18 +1233,16 @@ async function verifyHttpDrain(connection, host, projectId) {
   assert.equal(host.runtime.status('nlp').activeJobs, 0, 'shutdown must leave no real worker jobs active');
 }
 
-test('[TEST-MCPV-006-001] MCP cancellation stops real NLP worker jobs through stdio and Streamable HTTP', {
+test('[TEST-MCPV-006-001] MCP cancellation stops real NLP worker jobs through Streamable HTTP', {
   skip: !READY_MODULES.includes('nlp'),
   timeout: 120_000,
 }, async t => {
   const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-mcp-cancellation-'));
   const usageDirectory = resolve(rootDir, 'host-history');
   let host;
-  let stdio;
   let http;
   t.after(async () => {
     await closeMcpClient(http);
-    await closeMcpClient(stdio);
     await host?.close().catch(() => undefined);
     await rm(rootDir, { recursive: true, force: true });
   });
@@ -1302,15 +1253,13 @@ test('[TEST-MCPV-006-001] MCP cancellation stops real NLP worker jobs through st
     usageDirectory,
     assignedProjects: [{ id: projectId, title: 'MCP cancellation acceptance' }],
   });
-  stdio = await startStdioClient(host, projectId);
   http = await startHttpClient(host, projectId);
 
-  await verifyCancellation(stdio, host, projectId, 'stdio');
-  await verifyCancellation(http, host, projectId, 'Streamable HTTP');
-  await verifyHttpDrain(http, host, projectId);
+  await verifyCancellation(http, host, 'Streamable HTTP');
+  await verifyHttpDrain(http, host);
 });
 
-test('[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assistant admission with a configured provider', {
+test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admission with a configured provider', {
   skip: !READY_MODULES.includes('assistant'),
   timeout: 120_000,
 }, async t => {
@@ -1324,11 +1273,9 @@ test('[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
   process.env.ARCADIA_LLM_BASE_URL = providerProbe.baseUrl;
   process.env.ARCADIA_LLM_API_KEY = 'integration-placeholder';
   let host;
-  let stdio;
   let http;
   t.after(async () => {
     await closeMcpClient(http);
-    await closeMcpClient(stdio);
     await host?.close().catch(() => undefined);
     await providerProbe.close();
     await rm(rootDir, { recursive: true, force: true });
@@ -1344,30 +1291,28 @@ test('[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
     usageDirectory,
     assignedProjects: [{ id: projectId, title: 'MCP admission acceptance' }],
   });
-  stdio = await startStdioClient(host, projectId);
   http = await startHttpClient(host, projectId);
 
-  for (const [name, connection] of [
-    ['stdio', stdio],
-    ['Streamable HTTP', http],
-  ]) {
+  for (const [name, connection] of [['Streamable HTTP', http]]) {
     const actions = success(
       await connection.client.callTool({
         name: 'discover_actions',
-        arguments: { project_id: projectId },
+        arguments: {},
       }),
       `${name} action discovery`,
     );
-    assert.ok(actions.data.actions.some(action => action.id === 'core.status'));
+    assert.ok(actions.data.read.includes('core.status'));
     assert.equal(
-      actions.data.actions.some(action => action.id.startsWith('assistant.')),
+      Object.values(actions.data)
+        .flat()
+        .some(id => id.startsWith('assistant.')),
       false,
       `${name} action catalog exposed Assistant`,
     );
     const status = success(
       await connection.client.callTool({
         name: 'invoke_action',
-        arguments: { project_id: projectId, action_id: 'core.status', input: {} },
+        arguments: { action_id: 'core.status', input: {} },
       }),
       `${name} Core status`,
     );
@@ -1375,7 +1320,7 @@ test('[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
 
     const unknownAssistant = await connection.client.callTool({
       name: 'invoke_action',
-      arguments: { project_id: projectId, action_id: 'assistant.future-generation', input: {} },
+      arguments: { action_id: 'assistant.future-generation', input: {} },
     });
     assert.equal(errorCode(unknownAssistant, `${name} unknown Assistant action`), 'ACTION_UNAVAILABLE');
     const catalog = await connection.client.listTools();
@@ -1402,10 +1347,9 @@ test('[TEST-MCP-CORE-001-001] stdio and Streamable HTTP enforce external Assista
   assert.equal(bearerHttp.status, 404);
 
   const proposal = success(
-    await stdio.client.callTool({
+    await http.client.callTool({
       name: 'invoke_action',
       arguments: {
-        project_id: projectId,
         action_id: 'core.hierarchy.create',
         input: {
           kind: 'volume',
@@ -1519,7 +1463,7 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   const interleaved = await Promise.all(
     Array.from({ length: 36 }, (_, index) => {
       const [connection, projectId] = targets[index % targets.length];
-      return connection.client.callTool({ name: 'knowledge.nodes.list', arguments: { limit: 20 } }).then(result => ({ projectId, result }));
+      return connection.client.callTool({ name: 'list_knowledge_nodes', arguments: { limit: 20 } }).then(result => ({ projectId, result }));
     }),
   );
   for (const { projectId, result } of interleaved) {
@@ -1561,7 +1505,7 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
     id: 2,
     method: 'tools/call',
     params: {
-      name: 'knowledge.propose',
+      name: 'propose_knowledge',
       arguments: {
         project_version: 1,
         idempotency_key: 'must-not-run',
@@ -1612,9 +1556,9 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   // Scope narrowing after a refresh-like replacement and independent revocation.
   const narrowed = host.issueToken(MCP_CLIENT, 'mcp:read');
   const narrowedClient = await connect(projectA, narrowed);
-  success(await narrowedClient.client.callTool({ name: 'knowledge.nodes.list', arguments: { limit: 20 } }), 'narrowed read grant');
+  success(await narrowedClient.client.callTool({ name: 'list_knowledge_nodes', arguments: { limit: 20 } }), 'narrowed read grant');
   const readOnlyProposal = await narrowedClient.client.callTool({
-    name: 'knowledge.propose',
+    name: 'propose_knowledge',
     arguments: JSON.parse(callBody).params.arguments,
   });
   assert.equal(readOnlyProposal.isError, true, 'a read-only grant must not propose');
@@ -1631,18 +1575,18 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
     'revocation applies to every request of that token',
   );
   success(
-    await clientC.client.callTool({ name: 'knowledge.nodes.list', arguments: { limit: 20 } }),
+    await clientC.client.callTool({ name: 'list_knowledge_nodes', arguments: { limit: 20 } }),
     'other client after revoking one token',
   );
   success(
-    await narrowedClient.client.callTool({ name: 'knowledge.nodes.list', arguments: { limit: 20 } }),
+    await narrowedClient.client.callTool({ name: 'list_knowledge_nodes', arguments: { limit: 20 } }),
     'narrowed token after revoking its predecessor',
   );
 
   // Effects stay with the project and client that made the proposal.
   const proposal = success(
     await clientC.client.callTool({
-      name: 'knowledge.propose',
+      name: 'propose_knowledge',
       arguments: {
         project_version: (await persistence.read(reader => reader.getProject(projectC))).version,
         idempotency_key: 'isolated-effect',
@@ -1681,11 +1625,11 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   }
 });
 
-test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire tokens, refuse unknown tools and expose no author approval', {
+test('[TEST-MCPV-006-007] HTTP clients isolate clients, revoke and expire tokens, refuse unknown tools and expose no author approval', {
   skip: !READY_MODULES.includes('nlp'),
   timeout: 120_000,
 }, async t => {
-  const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-mcp-stdio-isolation-'));
+  const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-mcp-isolation-'));
   const projectA = randomUUID();
   const projectB = randomUUID();
   const projectC = randomUUID();
@@ -1695,10 +1639,10 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     cacheDirectory: resolve(rootDir, 'module-cache'),
     usageDirectory: resolve(rootDir, 'host-history'),
     assignedProjects: [
-      { id: projectA, title: 'Stdio A' },
-      { id: projectB, title: 'Stdio B' },
+      { id: projectA, title: 'Isolation A' },
+      { id: projectB, title: 'Isolation B' },
     ],
-    otherClientProjects: [{ id: projectC, title: 'Stdio C' }],
+    otherClientProjects: [{ id: projectC, title: 'Isolation C' }],
   });
   t.after(async () => {
     for (const connection of connections) await closeMcpClient(connection);
@@ -1718,7 +1662,7 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
         projectId,
         id,
         type: 'person',
-        name: `Stdio ${id}`,
+        name: `Isolation ${id}`,
         attributes: {},
         status: 'confirmed',
         expectedVersion: null,
@@ -1730,16 +1674,16 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     for (const projectId of [projectA, projectB, projectC])
       assert.equal(await changeSetCount(projectId), 0, `${label} created a ChangeSet in ${projectId}`);
   };
-  const list = connection => connection.client.callTool({ name: 'knowledge.nodes.list', arguments: { limit: 20 } });
+  const list = connection => connection.client.callTool({ name: 'list_knowledge_nodes', arguments: { limit: 20 } });
 
-  // Independent stdio processes on different projects and OAuth clients, interleaved.
-  const stdioA = await open(startStdioClient, projectA, host.credentials.mcp);
-  const stdioB = await open(startStdioClient, projectB, host.credentials.mcp);
-  const stdioC = await open(startStdioClient, projectC, host.credentials.other);
+  // Independent clients on different projects and OAuth clients, interleaved.
+  const httpA = await open(startHttpClient, projectA, host.credentials.mcp);
+  const httpB = await open(startHttpClient, projectB, host.credentials.mcp);
+  const httpC = await open(startHttpClient, projectC, host.credentials.other);
   const targets = [
-    [stdioA, projectA],
-    [stdioB, projectB],
-    [stdioC, projectC],
+    [httpA, projectA],
+    [httpB, projectB],
+    [httpC, projectC],
   ];
   const interleaved = await Promise.all(
     Array.from({ length: 30 }, (_, index) => {
@@ -1748,27 +1692,27 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     }),
   );
   for (const { projectId, result } of interleaved) {
-    const listed = success(result, 'interleaved stdio nodes list');
-    assert.equal(listed.snapshot.projectId, projectId, 'a stdio request must keep its own project snapshot');
+    const listed = success(result, 'interleaved HTTP nodes list');
+    assert.equal(listed.snapshot.projectId, projectId, 'an HTTP request must keep its own project snapshot');
     assert.deepEqual(
       listed.data.map(node => node.id),
       [nodeIds[projectId]],
-      "a stdio request must not see another project's nodes",
+      "an HTTP request must not see another project's nodes",
     );
   }
 
-  // A client that does not hold the assignment is refused by the API, not by the stdio process.
-  const crossClient = await open(startStdioClient, projectA, host.credentials.other);
-  assert.equal(errorCode(await list(crossClient), 'other client over stdio'), 'PROJECT_NOT_FOUND');
-  const crossAssignment = await open(startStdioClient, projectC, host.credentials.mcp);
-  assert.equal(errorCode(await list(crossAssignment), "MCP client on another client's assignment over stdio"), 'PROJECT_NOT_FOUND');
+  // A client that does not hold the assignment is refused by the API before any tool is reachable.
+  for (const [projectId, token] of [
+    [projectA, host.credentials.other],
+    [projectC, host.credentials.mcp],
+  ]) {
+    const refused = await apiRequest(host, `/mcp?projectId=${projectId}`, { accessToken: token });
+    assert.equal(refused.status, 404, "a client must not reach another client's assignment");
+  }
 
   // The author-visible tool surface has no approval or application of a ChangeSet on either transport.
-  const http = await open(startHttpClient, projectA, host.credentials.mcp);
-  for (const [label, connection] of [
-    ['stdio', stdioA],
-    ['Streamable HTTP', http],
-  ]) {
+  const http = httpA;
+  for (const [label, connection] of [['Streamable HTTP', http]]) {
     const names = (await connection.client.listTools(undefined, { cacheMode: 'bypass' })).tools.map(tool => tool.name);
     assert.deepEqual(
       names.filter(name => /approve|apply|reject|publish/iu.test(name)),
@@ -1780,7 +1724,7 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
         errorCode(
           await connection.client.callTool({
             name: 'invoke_action',
-            arguments: { project_id: projectA, action_id: actionId, input: {} },
+            arguments: { action_id: actionId, input: {} },
           }),
           `${label} ${actionId}`,
         ),
@@ -1797,7 +1741,7 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
       errorCode(
         await connection.client.callTool({
           name: 'invoke_action',
-          arguments: { project_id: projectA, action_id: 'no.such.action', input: {} },
+          arguments: { action_id: 'no.such.action', input: {} },
         }),
         `${label} unknown action`,
       ),
@@ -1807,42 +1751,38 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
   }
   await assertNoEffects('unknown or author-only tool calls');
 
-  // Revocation and expiry apply per request over stdio, without touching other processes.
+  // Revocation and expiry apply per request over HTTP, without touching other connections.
+  const refusalCode = async token => {
+    const refused = await apiRequest(host, `/mcp?projectId=${projectA}`, { accessToken: token });
+    assert.equal(refused.status, 401);
+    return (await responseJson(refused, 'refused MCP request')).code;
+  };
   const revocable = host.issueToken(MCP_CLIENT, 'mcp:read');
-  const revocableStdio = await open(startStdioClient, projectA, revocable);
-  success(await list(revocableStdio), 'stdio before revoke');
+  const revocableClient = await open(startHttpClient, projectA, revocable);
+  success(await list(revocableClient), 'HTTP before revoke');
   host.revokeToken(revocable);
-  assert.equal(
-    errorCode(await list(revocableStdio), 'revoked token over stdio'),
-    'OAUTH_TOKEN_INACTIVE',
-    'a revoked token is refused by introspection on the next stdio request',
-  );
-  success(await list(stdioA), 'unrelated stdio process after another token was revoked');
+  await assert.rejects(list(revocableClient), 'a revoked token is refused on the next request');
+  assert.equal(await refusalCode(revocable), 'OAUTH_TOKEN_INACTIVE');
+  success(await list(httpA), 'unrelated connection after another token was revoked');
   const expiring = host.issueToken(MCP_CLIENT, 'mcp:read', { ttlSeconds: 30 });
-  const expiringStdio = await open(startStdioClient, projectA, expiring);
-  success(await list(expiringStdio), 'stdio before expiry');
+  const expiringClient = await open(startHttpClient, projectA, expiring);
+  success(await list(expiringClient), 'HTTP before expiry');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31_000 });
   try {
-    assert.equal(
-      errorCode(await list(expiringStdio), 'expired token over stdio'),
-      'OAUTH_TOKEN_INVALID',
-      'an expired token is refused on the next stdio request',
-    );
-    success(await list(stdioA), 'unrelated stdio process after another token expired');
+    await assert.rejects(list(expiringClient), 'an expired token is refused on the next request');
+    assert.equal(await refusalCode(expiring), 'OAUTH_TOKEN_INVALID');
+    success(await list(httpA), 'unrelated connection after another token expired');
   } finally {
     t.mock.timers.reset();
   }
 
   // A client-side request timeout cancels the call and stops the real worker on both transports.
-  for (const [label, connection] of [
-    ['stdio', stdioA],
-    ['Streamable HTTP', http],
-  ]) {
+  for (const [label, connection] of [['Streamable HTTP', http]]) {
     const timedOut = connection.client
       .callTool(
         {
           name: 'invoke_action',
-          arguments: { project_id: projectA, action_id: 'nlp.analyze', input: { text: 'あ'.repeat(300_000) } },
+          arguments: { action_id: 'nlp.analyze', input: { text: 'あ'.repeat(300_000) } },
         },
         { timeout: 1_500 },
       )
@@ -1862,5 +1802,5 @@ test('[TEST-MCPV-006-007] stdio and HTTP isolate clients, revoke and expire toke
     await waitUntil(() => host.runtime.status('nlp').activeJobs === 0, 15_000, `${label} timeout left a real worker job active`);
     success(await list(connection), `${label} after request timeout`);
   }
-  await assertNoEffects('stdio isolation, timeout and revocation');
+  await assertNoEffects('isolation, timeout and revocation');
 });

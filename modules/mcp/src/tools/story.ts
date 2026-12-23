@@ -8,14 +8,12 @@ import {
   guarded,
   invoke,
   MAX_TOOL_INPUT_BYTES,
+  type McpScope,
   operationIdSchema,
   outputResult,
-  scopedClient,
-  toolOutputSchema,
   unavailableModuleAction,
 } from './shared.js';
 
-const projectIdSchema = z.string().min(1).max(256).optional().describe('Registered project ID');
 const sceneIdSchema = z
   .string()
   .min(1)
@@ -46,52 +44,45 @@ const alternativesSchema = z
 
 /** Register bounded named adapters for the existing Story action catalog. */
 export function registerStoryTools(server: McpServer, baseClient: McpActionClient): void {
-  const project = (project_id?: string) => scopedClient(baseClient, project_id);
-  const available = async (client: McpActionClient, actionId: string, toolName: string) => {
+  const available = async (client: McpActionClient, actionId: string, toolName: string, scope: McpScope = 'mcp:read') => {
     const actions = await client.listActions();
     if (actions.some(action => action.id === actionId)) return undefined;
-    return unavailableModuleAction(actions, 'story', toolName);
+    return unavailableModuleAction(actions, 'story', toolName, scope);
   };
 
   server.registerTool(
-    'story.world-state.temporal',
+    'get_world_state',
     {
       description: 'Get deterministic world state at a scene from the selected project snapshot',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
+      inputSchema: z.strictObject({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.world-state.temporal', 'story.world-state.temporal');
+    guarded(async ({ scene_id }) => {
+      const unavailable = await available(baseClient, 'story.world-state.temporal', 'get_world_state');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.world-state.temporal', { sceneId: scene_id });
+      return invoke(baseClient, 'story.world-state.temporal', { sceneId: scene_id });
     }),
   );
 
   server.registerTool(
-    'story.context.package',
+    'get_context_package',
     {
       description: 'Get the snapshot-bound Story context package for an explicit perspective',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
+      inputSchema: z.strictObject({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
-        scope: z.enum(['author', 'character', 'reader']),
-        character_id: z.string().min(1).max(256).optional(),
+        scope: z.enum(['author', 'character', 'reader']).describe('Whose knowledge bounds the context'),
+        character_id: z.string().min(1).max(256).optional().describe('Required only when scope is character'),
         budget: z.number().int().min(128).max(200_000).optional().describe('Context budget in UTF-8 bytes (default 12000)'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id, scope, character_id, budget }) => {
+    guarded(async ({ scene_id, scope, character_id, budget }) => {
       if (scope === 'character' && !character_id) return errorResult('INVALID_INPUT', 'character_id is required for character scope');
       if (scope !== 'character' && character_id !== undefined)
         return errorResult('INVALID_INPUT', 'character_id is only valid for character scope');
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.context.package', 'story.context.package');
+      const unavailable = await available(baseClient, 'story.context.package', 'get_context_package');
       if (unavailable) return unavailable;
-      const result = await client.invoke('story.context.package', {
+      const result = await baseClient.invoke('story.context.package', {
         sceneId: scene_id,
         scope,
         ...(character_id ? { characterId: character_id } : {}),
@@ -104,82 +95,70 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
   );
 
   server.registerTool(
-    'story.narrative.review',
+    'review_narrative',
     {
       description: 'Review narrative findings for the selected scene or project snapshot',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-        scene_id: sceneIdSchema.optional(),
+      inputSchema: z.strictObject({
+        scene_id: sceneIdSchema.optional().describe('Omit to review the whole project'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.narrative.review', 'story.narrative.review');
+    guarded(async ({ scene_id }) => {
+      const unavailable = await available(baseClient, 'story.narrative.review', 'review_narrative');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.narrative.review', scene_id ? { sceneId: scene_id } : {});
+      return invoke(baseClient, 'story.narrative.review', scene_id ? { sceneId: scene_id } : {});
     }),
   );
 
   server.registerTool(
-    'story.scenario.compare',
+    'compare_scenarios',
     {
       description: 'Compare exactly two hypothetical alternatives against the selected snapshot',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-        scene_id: sceneIdSchema,
-        alternatives: alternativesSchema,
+      inputSchema: z.strictObject({
+        scene_id: sceneIdSchema.describe('Saved scene ID'),
+        alternatives: alternativesSchema.describe('Exactly two alternatives, each a list of hypothetical events'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id, alternatives }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.scenario.compare', 'story.scenario.compare');
+    guarded(async ({ scene_id, alternatives }) => {
+      const unavailable = await available(baseClient, 'story.scenario.compare', 'compare_scenarios');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.scenario.compare', { sceneId: scene_id, alternatives });
+      return invoke(baseClient, 'story.scenario.compare', { sceneId: scene_id, alternatives });
     }),
   );
 
   server.registerTool(
-    'story.scenario.list',
+    'list_scenarios',
     {
       description: 'List saved hypothetical scenarios and their snapshot staleness',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-      }),
-      outputSchema: toolOutputSchema,
+      inputSchema: z.strictObject({}),
     },
-    guarded(async ({ project_id }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.scenario.list', 'story.scenario.list');
+    guarded(async () => {
+      const unavailable = await available(baseClient, 'story.scenario.list', 'list_scenarios');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.scenario.list', {});
+      return invoke(baseClient, 'story.scenario.list', {});
     }),
   );
 
   server.registerTool(
-    'story.scenario.save',
+    'save_scenario',
     {
       description: 'Submit a hypothetical scenario for author review; this does not apply canon changes',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-        scene_id: sceneIdSchema,
-        label: z.string().min(1).max(256),
-        source_fingerprint: fingerprintSchema,
-        alternatives: alternativesSchema,
+      inputSchema: z.strictObject({
+        scene_id: sceneIdSchema.describe('Saved scene ID'),
+        label: z.string().min(1).max(256).describe('Scenario name shown to the author'),
+        source_fingerprint: fingerprintSchema.describe('sourceFingerprint returned by compare_scenarios or list_scenarios'),
+        alternatives: alternativesSchema.describe('Exactly two alternatives, each a list of hypothetical events'),
         id: z
           .string()
           .regex(/^[A-Za-z0-9_-]{1,128}$/u)
-          .optional(),
-        operation_id: operationIdSchema.optional(),
+          .optional()
+          .describe('Saved scenario ID to overwrite; omit to create one'),
+        operation_id: operationIdSchema.optional().describe('Stable idempotency key; reuse it when retrying'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, scene_id, label, source_fingerprint, alternatives, id, operation_id }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.scenario.save', 'story.scenario.save');
+    guarded(async ({ scene_id, label, source_fingerprint, alternatives, id, operation_id }) => {
+      const unavailable = await available(baseClient, 'story.scenario.save', 'save_scenario', 'mcp:propose');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.scenario.save', {
+      return invoke(baseClient, 'story.scenario.save', {
         sceneId: scene_id,
         label,
         sourceFingerprint: source_fingerprint,
@@ -191,23 +170,23 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
   );
 
   server.registerTool(
-    'story.scenario.adopt',
+    'adopt_scenario',
     {
       description: 'Propose adoption of one saved hypothetical alternative for author review',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
-        id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u),
-        alternative_index: z.number().int().min(0).max(1),
-        source_fingerprint: fingerprintSchema,
-        operation_id: operationIdSchema.optional(),
+      inputSchema: z.strictObject({
+        id: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{1,128}$/u)
+          .describe('Saved scenario ID from list_scenarios'),
+        alternative_index: z.number().int().min(0).max(1).describe('0 or 1'),
+        source_fingerprint: fingerprintSchema.describe('sourceFingerprint returned by compare_scenarios or list_scenarios'),
+        operation_id: operationIdSchema.optional().describe('Stable idempotency key; reuse it when retrying'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, id, alternative_index, source_fingerprint, operation_id }) => {
-      const client = project(project_id);
-      const unavailable = await available(client, 'story.scenario.adopt', 'story.scenario.adopt');
+    guarded(async ({ id, alternative_index, source_fingerprint, operation_id }) => {
+      const unavailable = await available(baseClient, 'story.scenario.adopt', 'adopt_scenario', 'mcp:propose');
       if (unavailable) return unavailable;
-      return invoke(client, 'story.scenario.adopt', {
+      return invoke(baseClient, 'story.scenario.adopt', {
         id,
         alternativeIndex: alternative_index,
         sourceFingerprint: source_fingerprint,
@@ -219,17 +198,15 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
   server.registerTool(
     'get_thread_status',
     {
-      description: 'Query foreshadowing thread status at a scene or for one thread',
-      inputSchema: z.object({
-        project_id: projectIdSchema,
+      description: 'Query foreshadowing thread status; pass at (scene) or thread_id, or both',
+      inputSchema: z.strictObject({
         at: z.string().optional().describe('Scene ID for story-point status'),
         thread_id: z.string().optional().describe('Thread ID for its full lifecycle'),
       }),
-      outputSchema: toolOutputSchema,
     },
-    guarded(async ({ project_id, at, thread_id }) => {
+    guarded(async ({ at, thread_id }) => {
       if (!at && !thread_id) return errorResult('INVALID_INPUT', 'Provide at and/or thread_id');
-      return invoke(scopedClient(baseClient, project_id), 'story.threads.status', {
+      return invoke(baseClient, 'story.threads.status', {
         at,
         threadId: thread_id,
       });
@@ -240,16 +217,14 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'compute_cooccurrence',
     {
       description: 'Compute scene-level character co-occurrence',
-      inputSchema: z.object({ project_id: projectIdSchema }),
-      outputSchema: toolOutputSchema,
+      inputSchema: z.strictObject({}),
     },
-    guarded(async ({ project_id }) => {
-      const client = scopedClient(baseClient, project_id);
-      const actions = await client.listActions();
+    guarded(async () => {
+      const actions = await baseClient.listActions();
       if (!actions.some(action => action.id === 'story.cooccurrence')) {
-        return unavailableModuleAction(actions, 'story', 'compute_cooccurrence');
+        return unavailableModuleAction(actions, 'story', 'compute_cooccurrence', 'mcp:read');
       }
-      return invoke(client, 'story.cooccurrence', {});
+      return invoke(baseClient, 'story.cooccurrence', {});
     }),
   );
 }

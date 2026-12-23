@@ -155,7 +155,7 @@ test('official conformance fixtures select their own task and share the DB lane'
     assert.ok(tasks.includes('http-conformance') && tasks.includes('mcp-conformance'), file);
   }
   assert.ok((await plan(['packages/http-contract/openapi/codexia.openapi.yaml'])).tasks.includes('http-conformance'));
-  assert.ok((await plan(['modules/mcp/src/stdio.ts'])).tasks.includes('mcp-conformance'));
+  assert.ok((await plan(['modules/mcp/src/http.ts'])).tasks.includes('mcp-conformance'));
 });
 
 test('MCP v2 migration edits select exact-source Verify trace proof', async () => {
