@@ -82,7 +82,7 @@ owner登録後、別途承認・登録したMCP clientについて、`codexia_oa
 }
 ```
 
-`run` は差分の承認（`auth-settings-stage`）の後、host lockの下でステージ済み `runtime.env` を更新し、続けて `r8-auth-settings` を個別承認する。保留中の配備transactionがある場合は変更しない。`codexia-bootstrap plan --auth-settings` は差分を表示するだけで書き込まない。Backendのイメージが同じでも、通常のR8受入・バックアップ・切戻し条件を維持して設定スナップショットを切り替える。実行前に承認した設定または稼働中のQuadletが変わった場合は停止して再観測する。設定の適用だけで外部プロトコルを公開しない。
+初回有効化の完了は配備記録で判定し、完了前は変更しない。`run` は追加と解除を示す承認（`auth-settings-stage`）の後、host lockの下でステージ済み `runtime.env` を更新し、続けて `r8-auth-settings` を個別承認する。保留中の配備transactionがある場合は変更しない。`codexia-bootstrap plan --auth-settings` は差分を表示するだけで書き込まない。Backendのイメージが同じでも、通常のR8受入・バックアップ・切戻し条件を維持して設定スナップショットを切り替える。実行前に承認した設定または稼働中のQuadletが変わった場合は停止して再観測する。設定の適用だけで外部プロトコルを公開しない。
 
 公開プロトコルの承認と公開後の観測は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrap] に従う。外部AIには、作品のURLに含まれるUUIDを用いて `https://<公開ホスト>/mcp?projectId=<作品UUID>` を登録する。単一の作品を割り当てた場合は `/mcp` だけでも接続できる。承認済みクライアントでOAuth同意後、`mcp:read` で `knowledge.nodes.list` に `{"limit":1}` を渡して実行する。空の結果も正常とする。匿名の401応答やメタデータの公開は、認可された読み取りの成功とは区別する。
 <<<

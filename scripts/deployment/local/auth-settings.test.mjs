@@ -23,11 +23,20 @@ test('認証設定は承認後に指定項目だけをステージし、plan・�
   const staged = path.join(home, '.config/codexia-auth/runtime.env');
   fs.writeFileSync(staged, active, { mode: 0o600 });
   const inputFile = path.join(home, 'auth.json');
+  let shown = [];
   const run = (input, { apply = true, approved = true } = {}) => {
     fs.writeFileSync(inputFile, JSON.stringify(input));
-    return stageAuthSettings({ inputFile, serviceHome: home, stateDirectory, apply, approve: async () => approved, notice: () => {} });
+    const approve = async ({ details }) => {
+      shown = details;
+      return approved;
+    };
+    return stageAuthSettings({ inputFile, serviceHome: home, stateDirectory, apply, approve, notice: () => {} });
   };
   const input = { mcpProjectAssignments: { 'mcp-client': [project] }, oidcAllowedOrigins: ['https://idp.example.com'] };
+
+  // Owner が確定していても、R6 の配備記録がなければ変更しない。
+  await assert.rejects(run(input), /R6/u);
+  fs.writeFileSync(path.join(stateDirectory, 'deployed-release.json'), '{}');
 
   assert.equal(await run(input, { apply: false }), 'pending');
   assert.equal(await run(input, { approved: false }), 'declined');
@@ -42,5 +51,6 @@ test('認証設定は承認後に指定項目だけをステージし、plan・�
   assert.equal(await run(input), 'unchanged');
   // 書かない項目は保ち、空の指定は解除する。
   assert.equal(await run({ mcpProjectAssignments: {} }), 'staged');
+  assert.deepEqual(shown, [`解除: MCP割当 mcp-client → 作品 ${project}`]);
   assert.equal(fs.readFileSync(staged, 'utf8'), `${active}CODEXIA_OIDC_ALLOWED_ORIGINS=https://idp.example.com\n`);
 });

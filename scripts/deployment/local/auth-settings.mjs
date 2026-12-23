@@ -65,8 +65,28 @@ export function applyAuthSettings(settings, { oidcAllowedOrigins, mcpProjectAssi
   return `${lines.join('\n')}\n`;
 }
 
+// 承認画面には、置換後の値ではなく追加と解除を1件ずつ示す。
+const grants = settings => {
+  const lines = settings.split('\n');
+  const assignments = JSON.parse(settingValue(lines, ASSIGNMENTS) ?? '{}');
+  return [
+    ...(settingValue(lines, ORIGINS)?.split(',') ?? []).map(origin => `許可origin ${origin}`),
+    ...Object.entries(assignments).flatMap(([client, projects]) => projects.map(project => `MCP割当 ${client} → 作品 ${project}`)),
+  ];
+};
+
+export function describeAuthChanges(before, after) {
+  const [current, next] = [grants(before), grants(after)];
+  return [
+    ...current.filter(grant => !next.includes(grant)).map(grant => `解除: ${grant}`),
+    ...next.filter(grant => !current.includes(grant)).map(grant => `追加: ${grant}`),
+  ];
+}
+
 // 検査と読取りは同じ descriptor に対して行う。
-const readStaged = file => {
+const readStaged = (file, stateDirectory) => {
+  // runtime.env の Owner は R6 より前の有効化準備で確定する。R6 の完了は配備記録で判定する。
+  assert.ok(fs.existsSync(path.join(stateDirectory, 'deployed-release.json')), '初回有効化（R6）の完了後に指定する');
   const protectedFile = 'ステージ済み認証設定がない、または保護されていない。初回有効化（R6）の完了後に指定する';
   let descriptor;
   let text;
@@ -93,14 +113,13 @@ export async function stageAuthSettings({ inputFile, serviceHome, stateDirectory
   assert.ok(path.isAbsolute(inputFile), '--auth-settings は絶対パスで指定する');
   const input = parseAuthSettingsInput(fs.readFileSync(inputFile, 'utf8'));
   const file = path.join(serviceHome, '.config/codexia-auth/runtime.env');
-  const before = readStaged(file);
+  const before = readStaged(file, stateDirectory);
   const after = applyAuthSettings(before, input);
-  const managed = text => text.split('\n').filter(line => [ORIGINS, CLIENTS, ASSIGNMENTS].some(key => line.startsWith(`${key}=`)));
-  if (managed(before).sort().join('\n') === managed(after).sort().join('\n')) {
+  const details = describeAuthChanges(before, after);
+  if (details.length === 0) {
     notice('認証設定: ステージ済みの内容と同じ（変更なし）');
     return 'unchanged';
   }
-  const details = [...managed(after), ...(managed(after).length ? [] : ['MCP割当と許可originを解除する'])];
   if (!apply) {
     notice('認証設定の差分（plan は書き込まない）');
     for (const line of details) notice(`  ${line}`);
@@ -116,7 +135,7 @@ export async function stageAuthSettings({ inputFile, serviceHome, stateDirectory
   if (!approved) return 'declined';
   await withHostLock(stateDirectory, async () => {
     assert.ok(!fs.existsSync(path.join(stateDirectory, 'deploy-transaction.json')), '保留中の配備を完了してから認証設定を変更する');
-    assert.equal(readStaged(file), before, '承認後にステージ済み認証設定が変わった。再実行する');
+    assert.equal(readStaged(file, stateDirectory), before, '承認後にステージ済み認証設定が変わった。再実行する');
     const temporary = `${file}.${randomUUID()}`;
     fs.writeFileSync(temporary, after, { flag: 'wx', mode: 0o600 });
     fs.renameSync(temporary, file);
