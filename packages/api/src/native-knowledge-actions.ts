@@ -1,19 +1,19 @@
 import type { ActionResult, ModuleAction, ModuleActionContext, ValueSchema } from '@codexia/contracts';
+import { declaredInput } from '@codexia/module-runtime/module-actions';
 import type {
   ActorId,
+  AssertionId,
   ChangeSetId,
   ChangeSetOperation,
+  DocumentId,
   EvidenceId,
   KnowledgeNodeId,
   Persistence,
   ProjectId,
   RevisionId,
 } from '@codexia/persistence-contracts';
-import {
-  NativeKnowledgeMergeServiceError,
-  previewNativeKnowledgeMerge,
-  proposeNativeKnowledgeMerge,
-} from './native-knowledge-merge-service.js';
+import { z } from 'zod/v4';
+import { previewNativeKnowledgeMerge, proposeNativeKnowledgeMerge } from './native-knowledge-merge-service.js';
 import {
   getNativeAssertion,
   getNativeChangeSet,
@@ -39,20 +39,50 @@ export interface NativeKnowledgeActionHost {
   authorizeProposal: () => Promise<void>;
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-const uuid = (value: unknown): value is string =>
-  typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value);
-function input(allowed: readonly string[], required: readonly string[] = []): ValueSchema {
-  return {
-    parse(value: unknown) {
-      if (!record(value) || Object.keys(value).some(key => !allowed.includes(key)) || required.some(key => !(key in value)))
-        throw new Error('Action input contains missing or unauthorized fields');
-      return value;
-    },
-  };
-}
+const uuid = (label: string) =>
+  z
+    .string({ error: `${label} must be a PostgreSQL UUID` })
+    .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu, `${label} must be a PostgreSQL UUID`);
+const positiveMessage = 'Limit or projectVersion must be a positive integer';
+const positive = z.int({ error: positiveMessage }).min(1, positiveMessage);
+const observedMessage = 'projectVersion must be an explicitly observed positive integer';
+const observedVersion = z.int({ error: observedMessage }).min(1, observedMessage).describe('projectVersion observed before proposing');
+const projectVersion = positive.optional();
+const limit = positive.optional();
+/** Native actions reject fields they do not declare, so a caller cannot smuggle in authority. */
+const fields = <T extends z.ZodRawShape>(shape: T) =>
+  declaredInput(z.strictObject(shape, { error: 'Action input contains missing or unauthorized fields' }));
+
+const nodesListInput = fields({ projectVersion, limit });
+const nodeGetInput = fields({ nodeId: uuid('nodeId'), projectVersion, relatedLimit: limit });
+const nodeListInput = fields({ nodeId: uuid('nodeId'), projectVersion, limit });
+const anchorInput = fields({ evidenceId: uuid('evidenceId'), projectVersion, historyLimit: limit });
+const documentEvidenceInput = fields({
+  documentId: uuid('documentId'),
+  revisionId: uuid('revisionId').optional(),
+  projectVersion,
+  limit,
+});
+const assertionGetInput = fields({ assertionId: uuid('assertionId'), projectVersion, evidenceLimit: limit });
+const assertionListInput = fields({ assertionId: uuid('assertionId'), projectVersion, limit });
+const changeSetsListInput = fields({ limit });
+const changeSetGetInput = fields({ changeSetId: uuid('changeSetId') });
+const knowledgeProposeInput = fields({
+  projectVersion: observedVersion,
+  idempotencyKey: z.string({ error: 'idempotencyKey and operations are required' }),
+  operations: z
+    .array(z.unknown(), { error: 'idempotencyKey and operations are required' })
+    .describe('ChangeSet operations, validated against the observed Knowledge state'),
+});
+const mergePreviewInput = fields({ sourceId: uuid('sourceId'), targetId: uuid('targetId'), projectVersion });
+const malformedMerge = 'Native Knowledge merge proposal is malformed';
+const mergeProposeInput = fields({
+  sourceId: uuid('sourceId'),
+  targetId: uuid('targetId'),
+  projectVersion: observedVersion,
+  previewDigest: z.string({ error: malformedMerge }).regex(/^[0-9a-f]{64}$/u, malformedMerge),
+  idempotencyKey: z.string({ error: malformedMerge }),
+});
 const output: ValueSchema = {
   parse(value: unknown) {
     let encoded: string | undefined;
@@ -66,16 +96,8 @@ const output: ValueSchema = {
     return value;
   },
 };
-function positive(value: unknown, fallback: number): number {
-  if (value === undefined) return fallback;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new NativeKnowledgeServiceError('invalid_input', 'Limit or projectVersion must be a positive integer');
-  return value;
-}
-function id<T extends string>(value: unknown, label: string): T {
-  if (!uuid(value)) throw new NativeKnowledgeServiceError('invalid_input', `${label} must be a PostgreSQL UUID`);
-  return value as T;
-}
+/** Absent optional counts take the action's own default. */
+const count = (value: unknown, fallback: number): number => (value as number | undefined) ?? fallback;
 function selectedVersion(value: unknown, context: ModuleActionContext, projectId: string): number {
   assertProjectScope(context, projectId);
   const selected = context.reader.snapshot.projectVersion;
@@ -86,11 +108,6 @@ function selectedVersion(value: unknown, context: ModuleActionContext, projectId
 function assertProjectScope(context: ModuleActionContext, projectId: string): void {
   if (context.projectId !== context.reader.snapshot.projectId || context.projectId !== projectId)
     throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Action project does not match its selected reader');
-}
-function proposalVersion(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
-    throw new NativeKnowledgeServiceError('invalid_input', 'projectVersion must be an explicitly observed positive integer');
-  return value;
 }
 function failure(context: ModuleActionContext, error: unknown): ActionResult {
   const candidate = error as { code?: unknown; message?: unknown };
@@ -134,63 +151,52 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
   const version = (value: Record<string, unknown>, context: ModuleActionContext) =>
     selectedVersion(value.projectVersion, context, projectId);
   const actions: ModuleAction[] = [
-    read('core.knowledge.nodes.list', input(['projectVersion', 'limit']), (v, c) =>
-      listNativeKnowledgeNodes(persistence, projectId, positive(v.limit, 100), version(v, c)),
+    read('core.knowledge.nodes.list', nodesListInput, (v, c) =>
+      listNativeKnowledgeNodes(persistence, projectId, count(v.limit, 100), version(v, c)),
     ),
-    read('core.knowledge.node.get', input(['nodeId', 'projectVersion', 'relatedLimit'], ['nodeId']), (v, c) =>
-      getNativeKnowledgeNode(persistence, projectId, id<KnowledgeNodeId>(v.nodeId, 'nodeId'), version(v, c), positive(v.relatedLimit, 500)),
+    read('core.knowledge.node.get', nodeGetInput, (v, c) =>
+      getNativeKnowledgeNode(persistence, projectId, v.nodeId as KnowledgeNodeId, version(v, c), count(v.relatedLimit, 500)),
     ),
-    read('core.knowledge.aliases.list', input(['nodeId', 'projectVersion', 'limit'], ['nodeId']), (v, c) =>
-      listNativeKnowledgeAliases(persistence, projectId, id<KnowledgeNodeId>(v.nodeId, 'nodeId'), positive(v.limit, 500), version(v, c)),
+    read('core.knowledge.aliases.list', nodeListInput, (v, c) =>
+      listNativeKnowledgeAliases(persistence, projectId, v.nodeId as KnowledgeNodeId, count(v.limit, 500), version(v, c)),
     ),
-    read('core.knowledge.relations.list', input(['nodeId', 'projectVersion', 'limit'], ['nodeId']), (v, c) =>
-      listNativeKnowledgeRelations(persistence, projectId, id<KnowledgeNodeId>(v.nodeId, 'nodeId'), positive(v.limit, 500), version(v, c)),
+    read('core.knowledge.relations.list', nodeListInput, (v, c) =>
+      listNativeKnowledgeRelations(persistence, projectId, v.nodeId as KnowledgeNodeId, count(v.limit, 500), version(v, c)),
     ),
-    read('core.evidence.anchor.get', input(['evidenceId', 'projectVersion', 'historyLimit'], ['evidenceId']), (v, c) =>
-      getNativeEvidenceAnchor(
-        persistence,
-        projectId,
-        id<EvidenceId>(v.evidenceId, 'evidenceId'),
-        version(v, c),
-        positive(v.historyLimit, 500),
-      ),
+    read('core.evidence.anchor.get', anchorInput, (v, c) =>
+      getNativeEvidenceAnchor(persistence, projectId, v.evidenceId as EvidenceId, version(v, c), count(v.historyLimit, 500)),
     ),
-    read('core.evidence.document.list', input(['documentId', 'revisionId', 'projectVersion', 'limit'], ['documentId']), (v, c) =>
+    read('core.evidence.document.list', documentEvidenceInput, (v, c) =>
       listNativeEvidenceForDocument(
         persistence,
         projectId,
-        id(v.documentId, 'documentId'),
-        v.revisionId === undefined ? undefined : id<RevisionId>(v.revisionId, 'revisionId'),
-        positive(v.limit, 200),
+        v.documentId as DocumentId,
+        v.revisionId === undefined ? undefined : (v.revisionId as RevisionId),
+        count(v.limit, 200),
         version(v, c),
       ),
     ),
-    read('core.evidence.node.list', input(['nodeId', 'projectVersion', 'limit'], ['nodeId']), (v, c) =>
-      listNativeEvidenceForNode(persistence, projectId, id<KnowledgeNodeId>(v.nodeId, 'nodeId'), positive(v.limit, 200), version(v, c)),
+    read('core.evidence.node.list', nodeListInput, (v, c) =>
+      listNativeEvidenceForNode(persistence, projectId, v.nodeId as KnowledgeNodeId, count(v.limit, 200), version(v, c)),
     ),
-    read('core.evidence.assertion.get', input(['assertionId', 'projectVersion', 'evidenceLimit'], ['assertionId']), (v, c) =>
-      getNativeAssertion(persistence, projectId, id(v.assertionId, 'assertionId'), version(v, c), positive(v.evidenceLimit, 500)),
+    read('core.evidence.assertion.get', assertionGetInput, (v, c) =>
+      getNativeAssertion(persistence, projectId, v.assertionId as AssertionId, version(v, c), count(v.evidenceLimit, 500)),
     ),
-    read('core.evidence.assertion.list', input(['assertionId', 'projectVersion', 'limit'], ['assertionId']), (v, c) =>
-      listNativeEvidenceForAssertion(persistence, projectId, id(v.assertionId, 'assertionId'), version(v, c), positive(v.limit, 500)),
+    read('core.evidence.assertion.list', assertionListInput, (v, c) =>
+      listNativeEvidenceForAssertion(persistence, projectId, v.assertionId as AssertionId, version(v, c), count(v.limit, 500)),
     ),
-    read('core.changesets.list', input(['limit']), async v => ({
+    read('core.changesets.list', changeSetsListInput, async v => ({
       current: true,
-      changeSets: await listNativeChangeSets(persistence, projectId, Math.min(100, positive(v.limit, 50)), canReviewPrivateChangeSets),
+      changeSets: await listNativeChangeSets(persistence, projectId, Math.min(100, count(v.limit, 50)), canReviewPrivateChangeSets),
     })),
-    read('core.changeset.get', input(['changeSetId'], ['changeSetId']), async v => {
-      const result = await getNativeChangeSet(
-        persistence,
-        projectId,
-        id<ChangeSetId>(v.changeSetId, 'changeSetId'),
-        canReviewPrivateChangeSets,
-      );
+    read('core.changeset.get', changeSetGetInput, async v => {
+      const result = await getNativeChangeSet(persistence, projectId, v.changeSetId as ChangeSetId, canReviewPrivateChangeSets);
       return result ? { current: true, ...result } : undefined;
     }),
     {
       id: 'core.knowledge.propose',
       effect: 'propose',
-      inputSchema: input(['projectVersion', 'idempotencyKey', 'operations'], ['projectVersion', 'idempotencyKey', 'operations']),
+      inputSchema: knowledgeProposeInput,
       outputSchema: output,
       async invoke(raw, context) {
         try {
@@ -199,17 +205,15 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
           await host.authorizeProposal();
           if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
           const value = raw as Record<string, unknown>;
-          const selected = proposalVersion(value.projectVersion);
+          const selected = value.projectVersion as number;
           if (selected > context.reader.snapshot.projectVersion)
             throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Proposal source is newer than the selected Action reader');
-          if (typeof value.idempotencyKey !== 'string' || !Array.isArray(value.operations))
-            throw new NativeKnowledgeServiceError('invalid_input', 'idempotencyKey and operations are required');
           const result = await proposeNativeKnowledgeChange({
             persistence,
             projectId,
             actorId: host.actorId,
             projectVersion: selected,
-            idempotencyKey: value.idempotencyKey,
+            idempotencyKey: value.idempotencyKey as string,
             operations: value.operations as ChangeSetOperation[],
             origin: host.origin,
           });
@@ -220,22 +224,13 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
         }
       },
     },
-    read('core.knowledge.merge.preview', input(['sourceId', 'targetId', 'projectVersion'], ['sourceId', 'targetId']), async (v, c) =>
-      previewNativeKnowledgeMerge(
-        persistence,
-        projectId,
-        id<KnowledgeNodeId>(v.sourceId, 'sourceId'),
-        id<KnowledgeNodeId>(v.targetId, 'targetId'),
-        version(v, c),
-      ),
+    read('core.knowledge.merge.preview', mergePreviewInput, async (v, c) =>
+      previewNativeKnowledgeMerge(persistence, projectId, v.sourceId as KnowledgeNodeId, v.targetId as KnowledgeNodeId, version(v, c)),
     ),
     {
       id: 'core.knowledge.merge.propose',
       effect: 'propose',
-      inputSchema: input(
-        ['sourceId', 'targetId', 'projectVersion', 'previewDigest', 'idempotencyKey'],
-        ['sourceId', 'targetId', 'projectVersion', 'previewDigest', 'idempotencyKey'],
-      ),
+      inputSchema: mergeProposeInput,
       outputSchema: output,
       async invoke(raw, context) {
         try {
@@ -244,28 +239,21 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
           await host.authorizeProposal();
           if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
           const value = raw as Record<string, unknown>;
-          const sourceId = id<KnowledgeNodeId>(value.sourceId, 'sourceId');
-          const targetId = id<KnowledgeNodeId>(value.targetId, 'targetId');
-          const selected = proposalVersion(value.projectVersion);
+          const sourceId = value.sourceId as KnowledgeNodeId;
+          const targetId = value.targetId as KnowledgeNodeId;
+          const selected = value.projectVersion as number;
           if (selected > context.reader.snapshot.projectVersion)
             throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Proposal source is newer than the selected Action reader');
-          if (
-            typeof value.previewDigest !== 'string' ||
-            !/^[0-9a-f]{64}$/u.test(value.previewDigest) ||
-            typeof value.idempotencyKey !== 'string'
-          ) {
-            throw new NativeKnowledgeMergeServiceError('invalid_input', 'Native Knowledge merge proposal is malformed');
-          }
           const result = await proposeNativeKnowledgeMerge({
             persistence,
             projectId,
             sourceId,
             targetId,
             projectVersion: selected,
-            previewDigest: value.previewDigest,
+            previewDigest: value.previewDigest as string,
             actorId: host.actorId,
             origin: host.origin,
-            idempotencyKey: value.idempotencyKey,
+            idempotencyKey: value.idempotencyKey as string,
           });
           if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
           return { ok: true, snapshot: context.reader.snapshot, data: result };
