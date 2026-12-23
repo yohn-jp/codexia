@@ -647,6 +647,18 @@ export async function runLocalBootstrap({ command, deps }) {
         return environmentExit(checks);
       }
 
+      // Staging comes before every observation: the ordinary `auth-settings` change axis then drives the separately approved R8.
+      if (deps.stageAuthSettings) {
+        running(deps);
+        const staged = await deps.stageAuthSettings({ apply: command === 'run', approve: request => ui.approve(request) });
+        if (staged === 'declined')
+          throw new NeedsAction(
+            'NOT_APPROVED',
+            '認証設定は承認されませんでした。変更していません',
+            '再開するには、最後に表示するコマンドを実行',
+          );
+      }
+
       running(deps);
       ui.step?.('認定 Release を照合');
       release = await deps.acquireRelease();

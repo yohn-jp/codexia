@@ -73,7 +73,16 @@ MID: 670f2498a80963ea1cb04bd1df6ad2c6
 STATEMENT: >>>
 owner登録後、別途承認・登録したMCP clientについて、`codexia_oauth_mcp_client_ids` と `codexia_oauth_mcp_project_assignments` を必ず同時に設定する。IDはカンマ区切りで指定する。割当てでは、各clientに既存PostgreSQL project UUIDを1件以上対応付ける。owner clientとintrospection clientには異なるIDを使う。このstageは両方の設定を非公開のruntime snapshotに書き込む。APIは起動時に、clientの登録状態と割り当て先projectの存在を確認する。CIMDの場合は承認済みHTTPS metadata document URL（例: `https://chatgpt.com/oauth/client.json`）を同じ設定で指定し、初回認可時に公式Providerが登録する。事前のDB登録・Client Secret配布は不要。MCP OAuth clientを無効のままにする場合は、両設定を省略する。
 
-このstageは稼働中のAPIを切り替えない。作品割当の追加・変更・解除は、`codexia-bootstrap plan` で稼働中とステージ済みの設定が異なることを確認し、`codexia-bootstrap run` で `r8-auth-settings` を個別承認する。Backendのイメージが同じでも、通常のR8受入・バックアップ・切戻し条件を維持して設定スナップショットを切り替える。実行前に承認した設定または稼働中のQuadletが変わった場合は停止して再観測する。設定の適用だけで外部プロトコルを公開しない。
+このstageは稼働中のAPIを切り替えない。初回有効化（R6）後の作品割当の追加・変更・解除と、管理SSOの許可origin（`CODEXIA_OIDC_ALLOWED_ORIGINS`）の指定は、`codexia-bootstrap run --auth-settings <JSONの絶対パス>` で行う。JSONは `mcpProjectAssignments`（client IDごとの作品UUID配列。client IDの一覧はこのキーから導く）と `oidcAllowedOrigins`（HTTPS originの配列）を持つ。書いた項目だけを置き換え、空のオブジェクトまたは配列はその設定を解除する。ファイルはサービスアカウント `codexia` が読める場所に置き、秘密値を書かない。
+
+```json
+{
+  "mcpProjectAssignments": {"https://chatgpt.com/oauth/client.json": ["00000000-0000-4000-8000-000000000001"]},
+  "oidcAllowedOrigins": ["https://idp.example.com"]
+}
+```
+
+`run` は差分の承認（`auth-settings-stage`）の後、host lockの下でステージ済み `runtime.env` を更新し、続けて `r8-auth-settings` を個別承認する。保留中の配備transactionがある場合は変更しない。`codexia-bootstrap plan --auth-settings` は差分を表示するだけで書き込まない。Backendのイメージが同じでも、通常のR8受入・バックアップ・切戻し条件を維持して設定スナップショットを切り替える。実行前に承認した設定または稼働中のQuadletが変わった場合は停止して再観測する。設定の適用だけで外部プロトコルを公開しない。
 
 公開プロトコルの承認と公開後の観測は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, Bootstrap] に従う。外部AIには、作品のURLに含まれるUUIDを用いて `https://<公開ホスト>/mcp?projectId=<作品UUID>` を登録する。単一の作品を割り当てた場合は `/mcp` だけでも接続できる。承認済みクライアントでOAuth同意後、`mcp:read` で `knowledge.nodes.list` に `{"limit":1}` を渡して実行する。空の結果も正常とする。匿名の401応答やメタデータの公開は、認可された読み取りの成功とは区別する。
 <<<
