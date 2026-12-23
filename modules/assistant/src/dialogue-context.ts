@@ -141,9 +141,15 @@ function formatProfileLines(profiles: VoiceProfile[]): string[] {
   return lines.length ? ['状況別プロファイル:', ...lines] : [];
 }
 
+/** At most `maxLength` UTF-16 units of `text`, one fewer when the cut would split a surrogate pair. */
+function clipAtCodePoint(text: string, maxLength: number): string {
+  const splitsPair = (text.codePointAt(maxLength - 1) ?? 0) > 0xffff;
+  return text.slice(0, splitsPair ? maxLength - 1 : maxLength);
+}
+
 function clipVoiceExcerpt(value: string): string {
   const text = value.replace(/\s+\n/gu, '\n').trim();
-  return text.length <= MAX_VOICE_EXCERPT_CHARS ? text : `${text.slice(0, MAX_VOICE_EXCERPT_CHARS - 1)}…`;
+  return text.length <= MAX_VOICE_EXCERPT_CHARS ? text : `${clipAtCodePoint(text, MAX_VOICE_EXCERPT_CHARS - 1)}…`;
 }
 
 function buildVoiceProfileExcerpt(raw: Record<string, unknown>): string | null {
@@ -201,7 +207,7 @@ function notesPlainExcerpt(notes: StructuredNotes | null): string {
     addParagraphs(section.body);
   }
   const joined = parts.join('\n').trim();
-  return joined.length <= MAX_NOTE_CHARS ? joined : `${joined.slice(0, MAX_NOTE_CHARS)}…`;
+  return joined.length <= MAX_NOTE_CHARS ? joined : `${clipAtCodePoint(joined, MAX_NOTE_CHARS)}…`;
 }
 
 function blockHasContent(block: NotesBlock): boolean {

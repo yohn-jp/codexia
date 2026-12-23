@@ -7,18 +7,19 @@
  * character approximation and the manifest labels that count as approximate.
  */
 
-export const CONTINUATION_FEATURE_ID = "continuation-options";
+import { sourceApproxTokenCount } from '@codexia/module-nlp';
+
+export const CONTINUATION_FEATURE_ID = 'continuation-options';
 export const DEFAULT_CONTINUATION_K = 8;
 export const MAX_CONTINUATION_K = 40;
 export const DEFAULT_CONTINUATION_TOKEN_BUDGET = 12_000;
 export const MAX_CONTINUATION_TOKEN_BUDGET = 200_000;
 export const CONTINUATION_RETRIEVAL_TOP_K = 5;
 
-const SECTION_SEPARATOR = "\n\n";
-const CJK_RE = /[\u3000-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFA\uFF00-\uFFEF]/u;
+const SECTION_SEPARATOR = '\n\n';
 
 export interface ContinuationContextPart {
-  kind: "recent-sentences" | "chapter-summary" | "retrieval-hit";
+  kind: 'recent-sentences' | 'chapter-summary' | 'retrieval-hit';
   chars: number;
   /** Token estimate/counter output for this part, when the cap is applied. */
   tokens?: number;
@@ -34,7 +35,7 @@ export interface ContinuationContextManifest {
   totalTokens: number;
   tokenBudget: number;
   /** `provided` does not certify that a caller-supplied counter is model-exact. */
-  tokenCountMode: "provided" | "approximate";
+  tokenCountMode: 'provided' | 'approximate';
 }
 
 export interface ContinuationSearchResult {
@@ -68,7 +69,7 @@ export interface BuiltContinuationContext {
 
 /** R35 searches using the last three recent sentences, newest-last input. */
 export function buildContinuationRetrievalQuery(recentSentences: readonly string[]): string {
-  return recentSentences.slice(-3).join(" ").trim();
+  return recentSentences.slice(-3).join(' ').trim();
 }
 
 /**
@@ -77,27 +78,14 @@ export function buildContinuationRetrievalQuery(recentSentences: readonly string
  * defensively and applies the source's entityId/sceneId and snippet/text
  * fallbacks.
  */
-export function normalizeContinuationRetrievalHits(
-  results: readonly ContinuationSearchResult[],
-): ContinuationRetrievalHit[] {
-  return results.slice(0, CONTINUATION_RETRIEVAL_TOP_K)
-    .map((hit) => ({
+export function normalizeContinuationRetrievalHits(results: readonly ContinuationSearchResult[]): ContinuationRetrievalHit[] {
+  return results
+    .slice(0, CONTINUATION_RETRIEVAL_TOP_K)
+    .map(hit => ({
       entityId: hit.entityId ?? hit.sceneId,
-      text: (hit.snippet ?? hit.text ?? "").trim(),
+      text: (hit.snippet ?? hit.text ?? '').trim(),
     }))
-    .filter((hit) => hit.text.length > 0);
-}
-
-/** Port of the pinned source's explicitly approximate fallback token count. */
-export function approximateContinuationTokenCount(text: string): number {
-  if (!text) return 0;
-  let cjk = 0;
-  let other = 0;
-  for (const character of text) {
-    if (CJK_RE.test(character)) cjk++;
-    else other++;
-  }
-  return cjk + Math.ceil(other / 3);
+    .filter(hit => hit.text.length > 0);
 }
 
 function boundedK(k: number | undefined): number {
@@ -121,18 +109,18 @@ function boundedTokenBudget(tokenBudget: number | undefined): number {
 export function buildContinuationContext(input: BuildContinuationContextInput): BuiltContinuationContext {
   const budget = boundedTokenBudget(input.tokenBudget);
   const k = boundedK(input.k);
-  const countTokens = input.countTokens ?? approximateContinuationTokenCount;
+  const countTokens = input.countTokens ?? sourceApproxTokenCount;
   const count = (text: string): number => {
     const result = countTokens(text);
     if (!Number.isSafeInteger(result) || result < 0) {
-      throw new TypeError("countTokens must return a non-negative integer");
+      throw new TypeError('countTokens must return a non-negative integer');
     }
     return result;
   };
   const separatorTokens = count(SECTION_SEPARATOR);
 
   let taken = k === 0 ? [] : input.recentSentences.slice(Math.max(0, input.recentSentences.length - k));
-  while (taken.length > 0 && count(taken.join("\n")) > budget) {
+  while (taken.length > 0 && count(taken.join('\n')) > budget) {
     taken = taken.slice(1);
   }
 
@@ -150,20 +138,20 @@ export function buildContinuationContext(input: BuildContinuationContextInput): 
   };
 
   if (taken.length > 0) {
-    const text = taken.join("\n");
-    tryPush(text, { kind: "recent-sentences", count: taken.length, chars: text.length });
+    const text = taken.join('\n');
+    tryPush(text, { kind: 'recent-sentences', count: taken.length, chars: text.length });
   }
 
   const summary = input.chapterSummary;
   if (summary?.text.trim()) {
     const text = summary.text.trim();
-    tryPush(text, { kind: "chapter-summary", chapterId: summary.chapterId, chars: text.length });
+    tryPush(text, { kind: 'chapter-summary', chapterId: summary.chapterId, chars: text.length });
   }
 
   for (const hit of (input.retrievalHits ?? []).slice(0, CONTINUATION_RETRIEVAL_TOP_K)) {
     const text = hit.text.trim();
     if (!text) continue;
-    tryPush(text, { kind: "retrieval-hit", entityId: hit.entityId, chars: text.length });
+    tryPush(text, { kind: 'retrieval-hit', entityId: hit.entityId, chars: text.length });
   }
 
   const text = sections.join(SECTION_SEPARATOR);
@@ -175,7 +163,7 @@ export function buildContinuationContext(input: BuildContinuationContextInput): 
       totalChars: text.length,
       totalTokens: usedTokens,
       tokenBudget: budget,
-      tokenCountMode: input.countTokens ? "provided" : "approximate",
+      tokenCountMode: input.countTokens ? 'provided' : 'approximate',
     },
   };
 }
