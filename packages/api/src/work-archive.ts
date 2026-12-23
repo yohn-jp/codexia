@@ -3,6 +3,8 @@ import {
   isPrivatePublishingPath,
   NLP_FEATURE_SETTINGS_KEY,
   NLP_LEGACY_FEATURE_SETTINGS_PATH,
+  ORDER_KEY_MAX_LENGTH,
+  orderKeyAt,
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
   parseNlpFeatureSettings,
@@ -13,6 +15,7 @@ import {
   ASSERTION_STATUSES,
   type AssertionId,
   CORE_DOCUMENT_PATHS,
+  type Document,
   type DocumentId,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
@@ -69,7 +72,7 @@ const documentSchema = z
     parentId: id.nullable(),
     kind: nonEmpty,
     title: nonEmpty,
-    orderKey: z.string().max(512),
+    orderKey: z.string().max(ORDER_KEY_MAX_LENGTH),
     markdown: z.string(),
     revisionId: id,
   })
@@ -507,6 +510,18 @@ async function* archiveAnchorBatches(reader: PersistenceReader, projectId: Proje
 }
 const emptyUnresolved = (): WorkArchive['evidence']['unresolved'] => ({ anchors: [], mentions: [], assertionEvidence: [] });
 
+/** Stored keys can exceed the archive bound; rank such sibling groups, keeping the listed (canonical) order. */
+function portableOrderKeys(documents: readonly Document[]): ReadonlyMap<string, string> {
+  const groups = new Map<DocumentId | null, Document[]>();
+  for (const document of documents) groups.set(document.parentId, [...(groups.get(document.parentId) ?? []), document]);
+  const ranked = new Map<string, string>();
+  for (const siblings of groups.values()) {
+    if (siblings.every(document => document.orderKey.length <= ORDER_KEY_MAX_LENGTH)) continue;
+    for (const [index, document] of siblings.entries()) ranked.set(document.id, orderKeyAt(index + 1));
+  }
+  return ranked;
+}
+
 export async function exportWorkArchive(persistence: Persistence, projectId: ProjectId): Promise<WorkArchive> {
   return persistence.read(async reader => {
     const project = await reader.getProject(projectId);
@@ -516,6 +531,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const documentReadLimit = archiveLimit('documents') + 1;
     const documentRows = await reader.listDocuments(projectId, undefined, documentReadLimit);
     checkSnapshotCount(documentRows.length, documentReadLimit, 'Documents');
+    const orderKeys = portableOrderKeys(documentRows);
     const documents: WorkArchive['documents'] = [];
     // Bound each fetch of full manuscript bodies without reopening the snapshot.
     const headBatchSize = 100;
@@ -535,7 +551,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           parentId: document.parentId,
           kind: document.kind,
           title: document.title,
-          orderKey: document.orderKey,
+          orderKey: orderKeys.get(document.id) ?? document.orderKey,
           markdown: head.revision.markdown,
           revisionId: head.revision.id,
         };

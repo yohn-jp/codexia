@@ -81,7 +81,7 @@ op deletePersistenceDocument(@path projectId: PersistenceId, @path documentId: P
 
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" }) @extension("x-codexia-postgres-nul-free-input", true)
 @route("/api/v1/persistence/projects/{projectId}/documents/{documentId}/metadata") @patch @operationId("persistence_document_metadata_patch")
-op updatePersistenceDocumentMetadata(@path projectId: PersistenceId, @path documentId: PersistenceId, @body body: PersistenceDocumentMetadataRequest): PersistenceDocumentEnvelope | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnauthorized;
+op updatePersistenceDocumentMetadata(@path projectId: PersistenceId, @path documentId: PersistenceId, @body body: PersistenceDocumentMetadataRequest): PersistenceDocumentMetadataResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnauthorized;
 
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
 @route("/api/v1/persistence/projects/{projectId}/documents/{documentId}/revisions") @get @operationId("persistence_document_revisions_get")

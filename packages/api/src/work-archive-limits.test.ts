@@ -384,3 +384,33 @@ test('archive export stops reading evidence once retained anchors alone exceed 8
   assert.ok(reads.documents < evidenceDocuments.length);
   assert.equal(reads.assertions, 0);
 });
+
+test('archive export ranks a sibling group whose stored order key exceeds the archive bound', async () => {
+  const ids = [documentId, randomUUID()];
+  const revisions = [revisionId, randomUUID()];
+  const archive = await exportWorkArchive(
+    persistence({
+      listDocuments: async () =>
+        ids.map((id, index) => ({
+          id,
+          parentId: null,
+          kind: 'scene',
+          title: 'Scene',
+          orderKey: 'Z'.repeat(512 + index),
+          headRevisionId: revisions[index],
+        })),
+      getDocumentHeadRevisions: async () =>
+        ids.map((id, index) => ({
+          documentId: id,
+          revisionId: revisions[index],
+          revision: { id: revisions[index], markdown: 'x' },
+        })),
+    }),
+    projectId,
+  );
+  const keys = new Map(archive.documents.map(document => [document.id as string, document.orderKey]));
+  assert.deepEqual(
+    ids.map(id => keys.get(id)),
+    ['0000000001', '0000000002'],
+  );
+});

@@ -56,7 +56,12 @@ export interface UpdateDocumentCommand {
   parentId?: DocumentId | null;
   title?: string;
   orderKey?: string;
+  /** 1-based place among the active siblings; renumbers them atomically. Excludes `orderKey`. */
+  position?: number;
 }
+
+/** A metadata update result. `renumbered` lists the other documents whose version this update advanced by placing siblings. */
+export type UpdatedDocument = Document & { renumbered?: { id: DocumentId; version: number }[] };
 
 export interface DeleteDocumentCommand {
   projectId: ProjectId;
@@ -755,7 +760,7 @@ export interface PersistenceTransaction extends PersistenceReader {
   /** Write pending content versions inside the transaction before creating a durable receipt. */
   finalizeProjectVersions(projectId?: ProjectId): Promise<void>;
   updateProject(command: UpdateProjectCommand): Promise<Project>;
-  updateDocument(command: UpdateDocumentCommand): Promise<Document>;
+  updateDocument(command: UpdateDocumentCommand): Promise<UpdatedDocument>;
   deleteDocument(command: DeleteDocumentCommand): Promise<Document>;
   saveModuleRecord(command: SaveModuleRecordCommand): Promise<ModuleRecord>;
   createProject(command: CreateProjectCommand): Promise<Project>;

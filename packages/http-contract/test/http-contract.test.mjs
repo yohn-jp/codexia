@@ -125,7 +125,7 @@ test('document read and write responses use the PostgreSQL persistence DTOs', ()
     openapi.paths[route][method].responses[status].content['application/json'].schema;
   const expected = [
     ['get', '/api/v1/persistence/projects/{projectId}/documents', 'PersistenceDocumentListResponse'],
-    ['patch', '/api/v1/persistence/projects/{projectId}/documents/{documentId}/metadata', 'PersistenceDocumentEnvelope'],
+    ['patch', '/api/v1/persistence/projects/{projectId}/documents/{documentId}/metadata', 'PersistenceDocumentMetadataResponse'],
     ['delete', '/api/v1/persistence/projects/{projectId}/documents/{documentId}', 'PersistenceDocumentEnvelope'],
     ['get', '/api/v1/persistence/projects/{projectId}/documents/{documentId}', 'PersistenceDocumentGetResponse'],
     ['post', '/api/v1/persistence/projects/{projectId}/documents', 'SaveDocumentResponse', '201'],
