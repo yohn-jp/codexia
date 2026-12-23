@@ -751,15 +751,12 @@ export class ModuleRuntime {
       const action = definition.actions.find(
         candidate => candidate.id === requestedActionId || actionIdFor(manifest.id, candidate) === requestedActionId,
       );
-      if (!action) throw new ModuleRuntimeError('action_not_found', `Action ${manifest.id}.${requestedActionId} is unavailable`);
+      if (!action) throw new ModuleRuntimeError('action_not_found', `Action ${requestedActionId} is unavailable`);
       if (action.authorOnly && host.caller === 'external-agent') {
-        throw new ModuleRuntimeError('action_author_only', `Action ${manifest.id}.${requestedActionId} is reserved for the author`);
+        throw new ModuleRuntimeError('action_author_only', `Action ${requestedActionId} is reserved for the author`);
       }
       if (host.allowedEffects && !host.allowedEffects.includes(action.effect)) {
-        throw new ModuleRuntimeError(
-          'action_effect_denied',
-          `Action ${manifest.id}.${requestedActionId} exceeds the host's allowed effect scope`,
-        );
+        throw new ModuleRuntimeError('action_effect_denied', `Action ${requestedActionId} exceeds the host's allowed effect scope`);
       }
       const policy = preview ? 'compute' : (inheritedEffect ?? action.effect);
       if (!this.effectAllowed(policy, action.effect))

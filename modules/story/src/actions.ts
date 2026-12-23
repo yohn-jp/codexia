@@ -861,7 +861,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
   const treeRevision = contentRevision(getVolumeTree(story).data);
   const baseRevision = input.baseRevision ?? input.base_revision;
   if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === 'scene' && baseRevision === treeRevision)) {
-    throw Object.assign(new Error('Stale base_revision: Story entities changed after the selected snapshot'), {
+    throw Object.assign(new Error(`Stale base_revision: Story entities changed; current revision is ${collectionRevision}`), {
       code: 'operation_precondition_conflict',
     });
   }
