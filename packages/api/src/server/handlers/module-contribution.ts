@@ -38,6 +38,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       admittedMcpClient,
       isBearer,
       requireMcpEffect,
+      requireCurrentMcpAssignment,
       mcpAllowedEffects,
       authorizeActionProposal,
       resolveNativeProposalActor,
@@ -109,7 +110,13 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       );
       const canUseLocalInference =
         mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
-      const localInference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;
+      const inference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;
+      const localInference: LocalInference | undefined =
+        inference &&
+        (async (...args) => {
+          await requireCurrentMcpAssignment();
+          return inference(...args);
+        });
       const result = await runtime.invokeHttp(
         moduleId,
         contributionId,
@@ -117,6 +124,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         host,
         localInference,
       );
+      await requireCurrentMcpAssignment();
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       reply.hijack();
       await serveModuleResponse(result, response, signal);

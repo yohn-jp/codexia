@@ -24,6 +24,7 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
+import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readMcpClientProjects } from './mcp-clients.js';
 import {
   activeOwnerOidcRecord,
   createOwnerSsoPlugin,
@@ -49,8 +50,7 @@ export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';
 
 /** Composition root: validates the configuration, selects the runtime mode once, and wires the maintained plugins. */
 export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstrap?: BetterAuthBootstrapRegistration) {
-  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpClientIds, clientSecretStorageKey } =
-    resolveRuntimeConfiguration(config);
+  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, clientSecretStorageKey } = resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
   const credentialRevocationListeners = new Set<(revocation: CredentialRevocation) => void>();
@@ -70,6 +70,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
   const allowedOrigins = parseOidcAllowedOrigins(config.oidcAllowedOrigins ?? [], config.allowInsecureLoopbackForTests);
   const redirectURI = new URL(`/api/auth/sso/callback/${OWNER_OIDC_PROVIDER_KEY}`, publicOrigin).toString();
   let authReference: unknown;
+  const reservedClientIds = [...config.ownerClientIds, config.oauthIntrospectionClientId];
   const ownerOidc: OwnerOidcOptions = {
     publicOrigin: publicOrigin.origin,
     redirectURI,
@@ -130,6 +131,14 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         activeOwnerOidcRecord(database, allowedOrigins),
       ),
       ownerOidcManagement(ownerOidc),
+      mcpClientManagement({
+        publicOrigin: publicOrigin.origin,
+        issuer,
+        ownerId: normalOwnerId,
+        reservedClientIds,
+        ...(config.existingProjectIds ? { existingProjectIds: config.existingProjectIds } : {}),
+        onRevoked: grantId => publishCredentialRevocation({ kind: 'oauth-grant', oauthGrantId: grantId }),
+      }),
       createOwnerSsoPlugin(ownerOidc),
       setupProvisioningSessionPlugin(() => bootstrap?.setupProvisioningOwner?.()),
       ...(normalOwnerId
@@ -137,7 +146,10 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             ownerSecurity({
               origin: publicOrigin.origin,
               ownerId: normalOwnerId,
-              oauthClientIds: [...config.ownerClientIds, ...mcpClientIds],
+              oauthClientIds: async database => [
+                ...config.ownerClientIds,
+                ...(await listMcpClientGrants(database)).map(grant => grant.clientId),
+              ],
               legacyOidcConfigured: Boolean(oidcIssuer),
               managedOidcStatus: async database => (await readOwnerOidc(database, allowedOrigins)).status,
             }),
@@ -154,9 +166,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       ...(normalOwnerId
         ? [
             cimd({
-              fetchClientMetadataResource,
+              fetchClientMetadataResource:
+                (config.allowInsecureLoopbackForTests && config.fetchMetadataForTests) || fetchClientMetadataResource,
               metadataProfile: 'mcp-2026-07-28',
-              isMetadataDocumentUrlAllowed: clientId => mcpClientIds.includes(clientId),
+              isMetadataDocumentUrlAllowed: async (clientId, context): Promise<boolean> =>
+                context !== undefined && isMcpClientPermitted(context.context.adapter, clientId),
               originBoundFields: ['redirect_uris', 'post_logout_redirect_uris'],
             }),
           ]
@@ -169,7 +183,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     origin: publicOrigin.origin,
     authSecret: config.authSecret,
     audience,
-    mcpClientIds,
+    isMcpClientPermitted,
   });
   return {
     auth,
@@ -193,7 +207,6 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
           audience,
           ownerSubject,
           ownerClientIds: config.ownerClientIds,
-          mcpClientIds,
           introspectionClientId: config.oauthIntrospectionClientId,
           expectedRedirectUris,
         },
@@ -248,9 +261,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     isOwnerClient(clientId: string): boolean {
       return config.ownerClientIds.includes(clientId);
     },
-    mcpClientIds,
-    isMcpClient(clientId: string): boolean {
-      return mcpClientIds.includes(clientId);
+    /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
+    async mcpClientProjectIds(clientId: string): Promise<readonly string[] | undefined> {
+      return readMcpClientProjects((await auth.$context).adapter, clientId, audience);
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({

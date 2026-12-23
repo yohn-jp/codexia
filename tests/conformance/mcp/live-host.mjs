@@ -82,9 +82,8 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [iosClientId] },
       oauthMcp: {
         ...verifier,
-        allowedClientIds: [mcpClientId],
         ownerClientIds: [iosClientId],
-        projectIdsByClient: { [mcpClientId]: [project.id] },
+        projectIdsFor: async clientId => (clientId === mcpClientId ? [project.id] : undefined),
       },
     };
     server = createServer(options);

@@ -23,7 +23,10 @@ export interface BetterAuthRuntimeConfig {
   readonly ownerSubject?: string;
   readonly apiAudience?: string;
   readonly ownerClientIds: readonly string[];
-  readonly mcpClientIds?: readonly string[];
+  /** Replaces the official CIMD transport in the loopback fixtures; ignored without allowInsecureLoopbackForTests. */
+  readonly fetchMetadataForTests?: typeof fetch;
+  /** Which of the given application project IDs exist; used only when the owner assigns MCP projects. */
+  readonly existingProjectIds?: (ids: readonly string[]) => Promise<readonly string[]>;
   /** Present only in the isolated, operator-authorized first-owner bootstrap runtime. */
   readonly passkeyBootstrap?: {
     readonly ownerId: string;
@@ -72,7 +75,6 @@ export interface ResolvedRuntimeConfiguration {
     | { readonly issuer: string; readonly configuredIssuer: string; readonly clientId: string; readonly clientSecret: string }
     | undefined;
   readonly audience: string;
-  readonly mcpClientIds: readonly string[];
   readonly clientSecretStorageKey: string;
 }
 
@@ -130,10 +132,6 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
   ) {
     throw new Error('Passkey owner bootstrap requires a stable owner ID, valid email, and display name');
   }
-  const mcpClientIds = [...new Set((config.mcpClientIds ?? []).map(id => id.trim()).filter(Boolean))];
-  if (mcpClientIds.some(id => config.ownerClientIds.includes(id))) {
-    throw new Error('Owner and limited MCP OAuth client allowlists must be disjoint');
-  }
   const clientSecretStorageKey = createHmac('sha256', config.clientSecretStorageRoot ?? config.authSecret)
     .update(CLIENT_SECRET_STORAGE_PURPOSE)
     .digest('hex');
@@ -141,5 +139,5 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
     config.oidcIssuer && oidcIssuer && config.oidcClientId && config.oidcClientSecret
       ? { issuer: oidcIssuer, configuredIssuer: config.oidcIssuer, clientId: config.oidcClientId, clientSecret: config.oidcClientSecret }
       : undefined;
-  return { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpClientIds, clientSecretStorageKey };
+  return { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, clientSecretStorageKey };
 }
