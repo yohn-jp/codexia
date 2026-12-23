@@ -65,13 +65,22 @@ export function applyAuthSettings(settings, { oidcAllowedOrigins, mcpProjectAssi
   return `${lines.join('\n')}\n`;
 }
 
+// 検査と読取りは同じ descriptor に対して行う。
 const readStaged = file => {
-  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
-  assert.ok(
-    stat?.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600,
-    'ステージ済み認証設定がない、または保護されていない。初回有効化（R6）の完了後に指定する',
-  );
-  const text = fs.readFileSync(file, 'utf8');
+  const protectedFile = 'ステージ済み認証設定がない、または保護されていない。初回有効化（R6）の完了後に指定する';
+  let descriptor;
+  let text;
+  try {
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const stat = fs.fstatSync(descriptor);
+    assert.ok(stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o600, protectedFile);
+    text = fs.readFileSync(descriptor, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.code !== 'ELOOP') throw error;
+    assert.fail(protectedFile);
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+  }
   assert.ok(/^CODEXIA_OAUTH_OWNER_SUBJECT=./mu.test(text), 'Owner が確定していない。初回有効化（R6）の完了後に指定する');
   return text;
 };
