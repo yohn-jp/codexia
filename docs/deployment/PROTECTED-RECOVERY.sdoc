@@ -60,6 +60,7 @@ STATEMENT: >>>
 復元元でバックアップを実行できる主体と、復元先で起動する executor も別に確認する。
 隔離ドリルでは本番の書込資格情報を渡さず、復元先の executor を停止した状態で選択した receipt と復元内容を照合する。
 worker の再開は、元の executor を停止するか書込みを遮断し、既存の host lock 下で復元した run、operation、schedule slot を独立保全証拠と照合した後に行う。
+復元した journal は公開時のfingerprint再照合の対象となるため、この照合による journal の更新は公開の後に行う。
 復元された `QUEUED`、`RUNNING`、結果不明の処理は自動実行から外し、判断と証拠の参照を既存 journal に残す。
 保存先、許可設定、資格情報を再利用できるか判断できない場合は停止させ、通常 Console の承認済み再設定と検証を経て有効化する。
 

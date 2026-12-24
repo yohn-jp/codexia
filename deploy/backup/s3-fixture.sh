@@ -272,7 +272,19 @@ CREATE TABLE codexia_activity.s3_fixture_cursor (device text PRIMARY KEY, positi
 INSERT INTO codexia_activity.s3_fixture_cursor VALUES ('fixture-device', 17);
 CREATE TABLE codexia_speaker_state.s3_fixture_evaluation (id text PRIMARY KEY, score integer NOT NULL);
 INSERT INTO codexia_speaker_state.s3_fixture_evaluation VALUES ('fixture-evaluation', 42);
+CREATE ROLE codexia_backup_api NOLOGIN;
+CREATE ROLE codexia_backup_executor NOLOGIN;
 SQL
+{
+  printf '%s\n' 'CREATE SCHEMA codexia_backup;' 'SET search_path TO codexia_backup;'
+  cat -- "$repo_root/packages/persistence-postgres/schema/backup/codexia_backup.sql"
+  cat <<'SQL'
+INSERT INTO revisions (revision, destination) VALUES (1, '{}');
+INSERT INTO state (draft_revision, active_revision, executor_seen_at) VALUES (1, 1, clock_timestamp());
+INSERT INTO runs (id, request_id, kind, revision, maintenance_window_id)
+VALUES ('00000000-0000-4000-8000-000000000001', 'fixture-run', 'manual', 1, 'fixture');
+SQL
+} | "${CODEXIA_FIXTURE_PODMAN:?}" exec -i "$source_db" psql -X -v ON_ERROR_STOP=1 -U postgres -d codexia >/dev/null
 fi
 
 if [[ -n "$prepared" ]]; then
@@ -480,8 +492,26 @@ if ! PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" backup-locked \
   "$work/artifacts" "$recipient" --approved --lock-file "$lock_file" --lock-fd 9 9>&9 \
   >"$work/backup.log" 2>&1; then
   cat "$work/backup.log" >&2
-  die 'Canonical backup.sh could not produce a v3 fixture artifact'
+  die 'Canonical backup.sh could not produce a v4 fixture artifact'
 fi
+# The guarantee covers configuration revisions and run records, but not the executor heartbeat time.
+source_fingerprint(){
+  PATH="$work/shims:$age_dir:$PATH" bash "$backup_script" fingerprint-restored-target --lock-file "$lock_file" --lock-fd 9 9>&9
+}
+source_sql(){
+  "${CODEXIA_FIXTURE_PODMAN:?}" exec "$source_db" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d codexia -c "$1"
+}
+recorded="$(source_fingerprint)"
+source_sql "UPDATE codexia_backup.state SET executor_seen_at = executor_seen_at + interval '1 minute'"
+[[ "$(source_fingerprint)" == "$recorded" ]] || die 'The executor heartbeat time changed the database fingerprint'
+for lost in 'UPDATE codexia_backup.state SET active_revision = NULL' \
+  'DELETE FROM codexia_backup.runs' \
+  'TRUNCATE codexia_backup.state, codexia_backup.operations, codexia_backup.runs, codexia_backup.restore_drills, codexia_backup.revisions'; do
+  source_sql "$lost"
+  current="$(source_fingerprint)"
+  [[ "$current" != "$recorded" ]] || die "The database fingerprint missed a backup journal loss: $lost"
+  recorded="$current"
+done
 flock --unlock 9
 exec 9>&-
 artifact="$(find "$work/artifacts" -mindepth 1 -maxdepth 1 -type d -name 'codexia-*' -print -quit)"
@@ -645,8 +675,8 @@ fi
 rm -- "$artifact/database.dump.age" "$artifact/manifest.age" "$artifact/SHA256SUMS"
 export CODEXIA_FIXTURE_RESTORED_ROWS="$work/restored-rows"
 mapfile -t manifest_fields < <("$age_dir/age" -d -i "$identity" "$restored_artifact/manifest.age")
-[[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v3 &&
-   "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v3'
+[[ "${#manifest_fields[@]}" == 2 && "${manifest_fields[0]}" == codexia-backup/v4 &&
+   "${manifest_fields[1]}" =~ ^[a-f0-9]{64}$ ]] || die 'Downloaded manifest is not canonical v4'
 restore_receipt="$work/receipts/restore-$backup_id.json"
 "$python_bin" - "$work/restore-vars.json" "$restored_artifact" "$identity" "$restore_receipt" <<'PY'
 import json, pathlib, sys
@@ -677,12 +707,12 @@ if json.loads(pathlib.Path(receipt).read_text()) != {
     "checksumManifestSha256": checksum_digest,
     "databaseLogicalSha256": logical_digest,
 }:
-    raise SystemExit("Restore receipt differs from the verified v3 manifest and logical digest")
+    raise SystemExit("Restore receipt differs from the verified v4 manifest and logical digest")
 PY
 printf '%s\n' 18 4096 synthetic-owner done 17 42 | cmp - "$CODEXIA_FIXTURE_RESTORED_ROWS" ||
   die 'Loopback SQL observations differ from the expected isolated PostgreSQL 18 fixture state'
 
-printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v3, PostgreSQL 18, multipart, receipt, and isolated restore.\n'
+printf 'S3 fixture verified: Silo transfer, pinned Boto3, age-encrypted v4, PostgreSQL 18, multipart, receipt, and isolated restore.\n'
 printf 'Source identity: %s\nBackup ID: %s\nSHA256SUMS: %s\nLogical database SHA-256: %s\n' \
   "$source_identity" "$backup_id" "$artifact_hash" "${manifest_fields[1]}"
 printf '%s\n' 'AWS S3: NOT_RUN (no AWS sandbox or credentials were provisioned).'
