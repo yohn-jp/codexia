@@ -42,7 +42,7 @@ R4はVM内で承認・観測した配備先identityとexact-source製品契約�
 
 発行・引渡し・再発行は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Ansibleは秘密を含まない操作結果だけを受け取り、setup状態とgrant IDを観測する。
 
-再発行の実行入力は、認定Full image、配備先、対象grantを承認内容に拘束する。
+再発行の実行入力は、認定Full image、配備先、対象grantを承認内容に拘束する。登録キーの期限切れは、Bootstrapが他の不明状態と区別して停止し、識別情報を含む確認・再発行コマンドを案内する。通常の再実行では再発行しない。
 
 ownerがPasskeyを登録した後、VM内の共通Bootstrapで `--prepare-activation` を実行し、既存ownerと承認済みclientを照合して公開ゲートを閉じ、setup-only APIを停止し、PostgreSQLから通常runtimeのowner subjectを確定する。再実行時はDB上の同じowner/clientを再照合してからclean slotを準備済みとする。R6では互換性、新規構築intentと独立承認を確認する。既存データの復旧は事前に独立保全を要求する。配備済み通常Frontendと正規routeを維持し、準備後は一時的な登録承認を解除する。
 

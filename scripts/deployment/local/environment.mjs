@@ -316,9 +316,14 @@ export async function checkEnvironment({
         : `State 資格が未準備、または所有者・modeが不正です（host→secrets→base 未収束の可能性）。`,
       unknown ? 'サービスホームの権限を確認してください。' : 'Ansible の host → secrets → base を承認のもとで順に収束させてください。',
     );
-    // Only a positively absent credential directory marks the initial run; an unreadable one (ENOTDIR, EACCES) is not evidence of it.
+    // Only positively absent files mark the initial run; an unreadable or unsafe one is not evidence of it. Ansible writes the
+    // passphrase before the PGPASSFILE, so a PGPASSFILE alone is a lost passphrase and is never completed with a new one.
     try {
-      if (!unknown && !files.lstat(path.join(serviceHome, '.config/codexia-opentofu'))) checks.at(-1).absent = true;
+      const directory = path.join(serviceHome, '.config/codexia-opentofu');
+      if (!unknown && (!files.lstat(directory) || assertStateCredentials(serviceHome, { allowMissingFiles: true }) === null)) {
+        checks.at(-1).incomplete = true;
+        if (!files.lstat(path.join(directory, 'state.pgpass'))) checks.at(-1).absent = true;
+      }
     } catch {
       /* absence not proven: the check stays MISSING */
     }
@@ -450,9 +455,11 @@ export async function checkEnvironment({
     }
   }
   // A running PostgreSQL with no State is a suspected loss of State, never a fresh install: say so and do not offer to create it anew.
-  if (socket?.status === 'OK' && credentials?.absent && credentials.status === 'MISSING') {
-    const note =
-      'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
+  const lostPassphrase = credentials?.incomplete && !credentials.absent;
+  if (credentials?.status === 'MISSING' && (lostPassphrase || (socket?.status === 'OK' && credentials.incomplete))) {
+    const note = lostPassphrase
+      ? 'PGPASSFILE だけがあり State passphrase がありません。作成途中とは判断せず停止します（State 喪失の疑い）。'
+      : 'PostgreSQL は稼働していますが State（資格・host.lock の証拠）がありません。新規配備とは判断せず停止します（State 喪失の疑い）。';
     const remedy =
       '既存 State の消失・移動・権限変更を調査し、バックアップからの復旧手順で復旧してください。host → secrets → base を新規に収束させて State を作り直さないでください（既存 DB の資格を失います）。';
     for (const check of [credentials, ...(directory?.status === 'MISSING' ? [directory] : [])]) {
@@ -462,6 +469,7 @@ export async function checkEnvironment({
   }
   for (const check of checks) {
     delete check.absent;
+    delete check.incomplete;
     delete check.initial;
     delete check.hasLock;
   }

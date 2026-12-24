@@ -316,3 +316,131 @@ sys.exit(0)
   );
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('an interrupted service account creation completes only from its own record, and unknown resources stay untouched', () => {
+  const file = fileURLToPath(new URL('./privilege-supervisor.py', import.meta.url));
+  const result = spawnSync(
+    'python3',
+    [
+      '-I',
+      '-c',
+      `
+import grp, json, os, pathlib, pwd, runpy, sys, tempfile
+from types import SimpleNamespace
+m = runpy.run_path(sys.argv[1])
+ensure = m["ensure_service_account"]
+UID, GID = os.getuid(), os.getgid()
+
+def scenario(stop_at=None, *, group=None, account=None, record=True):
+    root = pathlib.Path(tempfile.mkdtemp())
+    home = root / "home"
+    contract = root / "product-contract.json"
+    contract.write_text(json.dumps({"serviceUid": UID, "serviceGid": GID}))
+    marker = root / "state" / "service-account.pending"
+    world = {"group": group, "account": account, "locked": False, "calls": []}
+    def lookup(name):
+        if world["account"] is None:
+            raise KeyError(name)
+        return world["account"]
+    def missing(*_):
+        raise KeyError()
+    def named(_):
+        if world["group"] is None:
+            raise KeyError()
+        return world["group"]
+    pwd.getpwuid, pwd.getpwall = missing, lambda: []
+    grp.getgrgid, grp.getgrnam = named, named
+    def run(command, **_):
+        name = os.path.basename(command[0])
+        if command[1] == "--status":
+            return SimpleNamespace(stdout="codexia " + ("L" if world["locked"] else "P"))
+        if name == stop_at:
+            raise InterruptedError(name)
+        world["calls"].append(name)
+        if name == "groupadd":
+            world["group"] = SimpleNamespace(gr_gid=GID, gr_mem=[])
+        if name == "useradd":
+            world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(home))
+            home.mkdir(mode=0o750)
+        if name == "passwd":
+            world["locked"] = True
+    def call(run=run):
+        ensure(contract, ask=lambda *_: True, run=run, lookup=lookup, marker=marker, marker_owner=UID, service_home=str(home))
+    return SimpleNamespace(world=world, home=home, marker=marker, call=call, run=run)
+
+# Interrupted after the group, after the user, and after the lock: the same entry completes it without creating twice.
+for stop_at, created in (("useradd", ["groupadd", "useradd", "passwd"]), ("passwd", ["groupadd", "useradd", "passwd"])):
+    s = scenario(stop_at)
+    try:
+        s.call()
+        raise AssertionError("not interrupted")
+    except InterruptedError:
+        pass
+    assert s.marker.exists()
+    stop_at = None
+    def resume(command, **options):
+        name = os.path.basename(command[0])
+        if command[1] == "--status":
+            return s.run(command, **options)
+        s.world["calls"].append(name)
+        if name == "useradd":
+            s.world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(s.home))
+            s.home.mkdir(mode=0o750)
+        if name == "passwd":
+            s.world["locked"] = True
+    s.call(resume)
+    assert s.world["calls"] == created, s.world["calls"]
+    assert not s.marker.exists() and s.home.stat().st_mode & 0o777 == 0o700
+
+real_chmod = os.chmod
+s = scenario()
+def fail(*_):
+    raise InterruptedError()
+os.chmod = fail
+try:
+    s.call()
+except InterruptedError:
+    pass
+os.chmod = real_chmod
+assert s.world["locked"] and s.marker.exists()
+s.call()
+assert s.world["calls"].count("useradd") == 1 and not s.marker.exists()
+s.world["calls"].clear()
+s.call()
+assert s.world["calls"] == [], "a completed account is not touched again"
+
+# A record in a directory others can write, or an unfinished account with another home, changes nothing.
+for spoil in ("directory", "home"):
+    s = scenario()
+    s.marker.parent.mkdir()
+    s.marker.write_text(json.dumps({"uid": UID, "gid": GID}))
+    s.marker.chmod(0o600)
+    s.world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(s.home))
+    if spoil == "directory":
+        s.marker.parent.chmod(0o777)
+    else:
+        s.world["account"].pw_dir = str(s.home.parent)
+    try:
+        s.call()
+        raise AssertionError(spoil + " was accepted")
+    except RuntimeError:
+        pass
+    assert s.world["calls"] == [] and not s.home.exists()
+
+# Without the record, a leftover group or an unfinished account is somebody else's: nothing runs.
+for existing in ({"group": SimpleNamespace(gr_gid=GID, gr_mem=[])},
+                 {"account": SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir="/nonexistent-codexia")}):
+    leftover = scenario(**existing)
+    try:
+        leftover.call()
+        raise AssertionError("unknown resource was adopted")
+    except RuntimeError:
+        pass
+    assert leftover.world["calls"] == [] and not leftover.marker.exists()
+`,
+      file,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});

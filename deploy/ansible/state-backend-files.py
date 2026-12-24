@@ -47,17 +47,30 @@ def read_file(dir_fd, name):
         os.close(fd)
 
 
-def create_file(dir_fd, name, content):
+def exists(dir_fd, name):
     try:
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
-    except FileExistsError:
+        os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
         return False
+    return True
+
+
+def create_file(dir_fd, name, content):
+    """Publish complete contents only, so an interruption never leaves a partial credential under its final name."""
+    if exists(dir_fd, name):
+        return False
+    staged = f".{name}.new"
+    if exists(dir_fd, staged):
+        os.unlink(staged, dir_fd=dir_fd)
+    fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dir_fd)
     try:
         os.fchmod(fd, 0o600)
         os.write(fd, content.encode("ascii"))
         os.fsync(fd)
     finally:
         os.close(fd)
+    os.rename(staged, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    os.fsync(dir_fd)
     return True
 
 
@@ -76,6 +89,8 @@ def ensure(directory):
     os.makedirs(path, mode=0o700, exist_ok=True)
     dir_fd = checked_directory(path)
     try:
+        # The passphrase is written first: without it, an existing PGPASSFILE means the State key was lost, not an unfinished run.
+        require(exists(dir_fd, PASSPHRASE_FILE) or not exists(dir_fd, PGPASS_FILE), "State passphrase is lost")
         created = []
         if create_file(dir_fd, PASSPHRASE_FILE, base64.urlsafe_b64encode(secrets.token_bytes(48)).decode().rstrip("=")):
             created.append(PASSPHRASE_FILE)

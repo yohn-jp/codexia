@@ -577,6 +577,70 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
   }
 });
 
+test('an expired enrollment grant stops with the separately approved reissue and never issues a key by itself', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const expired = s.readWorld();
+    expired.host.database = { ...expired.host.database, authState: 'recovery', ownerGrant: 'expired' };
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(expired));
+    const calls = s.calls().length;
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    const output = s.notices.join('\n');
+    assert.match(output, /OWNER_GRANT_EXPIRED/u);
+    assert.match(output, /--inspect ghcr\.io\/\S+@sha256:[a-f0-9]{64}/u);
+    assert.match(output, /--replace-explicitly-approved/u);
+    assert.equal(s.calls().length, calls);
+    assert.deepEqual(s.deps.revealed, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('an unrecoverable probe secret names the exact token and grant; a usable or unidentified one does not', async () => {
+  const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  for (const [secret, identified] of [
+    [undefined, true],
+    ['probe-secret', true],
+    [undefined, false],
+  ]) {
+    const s = scenario('r4');
+    try {
+      r4Infrastructure(s, {
+        outputs: { ...outputsOf, service_token_credentials: { probe: { client_id: 'probe-id', client_secret: secret } } },
+      });
+      const { observer } = s.deps.infrastructure;
+      s.deps.infrastructure.observer = token => ({
+        ...observer(token),
+        observe: async target => {
+          const observation = await observer(token).observe(target);
+          if (identified) observation.existing[address] = 'token-1';
+          return observation;
+        },
+      });
+      s.deps.probeTokenAddress = address;
+      s.deps.resumeCommand = () => 'sudo /usr/bin/codexia-bootstrap run';
+      s.deps.ui.approve = async () => true;
+      s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
+      const observe = s.deps.observeWorld;
+      s.deps.observeWorld = async () => {
+        const observed = await observe();
+        if (observed.host.H === 'ready') observed.edge.routesReady = false;
+        return observed;
+      };
+      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      const output = s.notices.join('\n');
+      const unrecoverable = !secret && identified;
+      assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
+      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
+      assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 // ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
 // Real: session, engine (Admission, Preflight, host lock, settle), Cloudflare observer, OpenTofu import/plan/output
 // transactions and the connector installation. Substituted at the process boundary: `ansible-playbook`, `tofu` (a stateful
