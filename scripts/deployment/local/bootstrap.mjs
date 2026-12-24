@@ -891,7 +891,9 @@ export async function buildDeps(
     if (inspectAdoption && retired.length && !rebuilding && credentialDirectory) {
       // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
       if (readable) await readProbe();
-      return { ...host, retired };
+      // The approval names the real resources, not just their addresses.
+      const retiredIds = Object.fromEntries(retired.map(address => [address, observation.existing[address]]));
+      return { ...host, retired, retiredIds };
     }
     if (receipt) assertSameResources(receipt.existing, observation.existing);
     if (rebuilding) {

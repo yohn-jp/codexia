@@ -606,20 +606,22 @@ function requirePublicProtocolAdmission(plan) {
  * It runs before any world observation (the edge topology is only readable without these resources) and lists every
  * resource it deletes. What an interrupted deletion left behind is removed the same way.
  */
-export async function migratePublicProtocol({ deps, target, command, retired }) {
+export async function migratePublicProtocol({ deps, target, command, retired, retiredIds = {} }) {
   if (command !== 'run' || !deps.enablePublicProtocol)
     throw new NeedsAction(
       'PUBLIC_PATH_MIGRATION',
       'パス別の公開プロトコル用Access資源が残っている。製品Applicationの公開パス上書きへの移行が必要',
       'run --enable-public-protocol を付けて再実行し、削除対象を確認して承認',
     );
+  // The approval names the real resources, not just their addresses.
+  const resources = [...retired].sort().map(address => ({ address, id: retiredIds[address] ?? null }));
   const approved = await deps.ui.approve({
     id: 'public-protocol',
     title: 'パス別の公開プロトコル用Access資源を削除（OpenTofu）',
-    binding: { target, transition: 'retire-path-applications', delete: [...retired].sort() },
+    binding: { target, transition: 'retire-path-applications', delete: resources },
     details: [
       `Account ${target.accountId} / Zone ${target.zoneId}`,
-      ...[...retired].sort().map(address => `削除: ${address}`),
+      ...resources.map(({ address, id }) => `削除: ${address}${id ? ` (${id})` : ''}`),
       '削除後、公開pathは利用できない。続けて通常の公開条件を確認し、別の承認で製品Applicationの公開パス上書きを追加する',
       '公開条件を満たさない場合（未適用のreleaseがある等）は、満たして再実行するまで無効のまま',
     ],
@@ -774,7 +776,7 @@ export async function runLocalBootstrap({ command, deps }) {
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
         if (observed.retired) {
-          await migratePublicProtocol({ deps, target, command, retired: observed.retired });
+          await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
           observed = await deps.observeWorld();
         }
         if (observed.adoption) {

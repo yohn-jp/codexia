@@ -15,6 +15,8 @@ export interface NativeReviewOutcome {
   changeSets?: ChangeSet[];
   detail?: NativeReviewDetail;
   message: string;
+  /** The mutation may have reached the server, so an apply retry must reuse its version. */
+  unresolved?: boolean;
 }
 
 export interface NativeReviewServices {
@@ -63,6 +65,11 @@ function errorStatus(error: unknown): number | null {
   return error && typeof error === 'object' && 'status' in error && typeof (error as { status?: unknown }).status === 'number'
     ? (error as { status: number }).status
     : null;
+}
+
+function isRejection(error: unknown): boolean {
+  const status = errorStatus(error);
+  return status === 401 || status === 403 || isVersionConflict(error);
 }
 
 function messageFor(error: unknown, action: NativeReviewAction): string {
@@ -214,16 +221,19 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
                       : '却下を確認しました。最新の一覧は再取得してください。',
               };
             }
+            // A lost response must not hide that the follow-up read was refused.
+            const cause = !isRejection(actionError) && isRejection(refreshError) ? refreshError : (actionError ?? refreshError);
             return {
               kind:
-                errorStatus(actionError ?? refreshError) === 401
+                errorStatus(cause) === 401
                   ? 'unauthorized'
-                  : errorStatus(actionError ?? refreshError) === 403
+                  : errorStatus(cause) === 403
                     ? 'forbidden'
-                    : isVersionConflict(actionError)
+                    : isVersionConflict(cause)
                       ? 'conflict'
                       : 'unknown',
-              message: `${messageFor(actionError ?? refreshError, action)} 最新状態の再確認を押してください。`,
+              message: `${messageFor(cause, action)} 最新状態の再確認を押してください。`,
+              unresolved: !isRejection(actionError),
             };
           }
         },
@@ -330,7 +340,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
             actions: assign(({ context, event }) => {
               const outcome = event.output as NativeReviewOutcome;
               const applyVersions = new Map(context.applyVersions);
-              if (context.action === 'apply' && outcome.kind !== 'unknown') applyVersions.delete(context.selectedId);
+              if (context.action === 'apply' && outcome.kind !== 'unknown' && !outcome.unresolved) applyVersions.delete(context.selectedId);
               return {
                 outcome,
                 outcomeSequence: context.outcomeSequence + 1,
