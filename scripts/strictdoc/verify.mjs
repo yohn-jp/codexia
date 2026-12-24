@@ -27,6 +27,8 @@ const CONFIG_PATH = 'scripts/strictdoc/strictdoc_config.py';
 const TRACE_NODE_TYPES = new Set(['REQUIREMENT', 'OBLIGATION', 'TEST']);
 const DECISION_STATES = new Set(['ACCEPTED']);
 const EXECUTION_SCOPES = new Set(['TRACE_NODE', 'TRACE_BROWSER', 'PRODUCT']);
+// The source inventory is bounded by construction, so the report never claims complete surface coverage.
+const SURFACE_COVERAGE_STATUS = 'PARTIAL';
 
 export function deterministicMid(uid) {
   return createHash('sha256').update(uid, 'utf8').digest('hex').slice(0, 32);
@@ -1016,7 +1018,7 @@ async function runVerifier(args) {
         discoveryMethod: inventory.scope.method,
         discovered,
         discoveredCounts: Object.fromEntries(Object.entries(discovered).map(([key, values]) => [key, values.length])),
-        status: 'PARTIAL',
+        status: SURFACE_COVERAGE_STATUS,
         limitations: inventory.limitations ?? [],
       },
       traceability: {
@@ -1033,7 +1035,7 @@ async function runVerifier(args) {
           detail: 'See obligationTrace for resolved design and source references, and the remaining mapping gaps.',
         },
         TRC04: {
-          status: 'PARTIAL',
+          status: SURFACE_COVERAGE_STATUS,
           detail: 'See reverseTrace for discovered surfaces, obligation links, deviations and discovery limitations.',
         },
         TRC05: {
