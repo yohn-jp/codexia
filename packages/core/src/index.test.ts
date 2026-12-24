@@ -1815,6 +1815,20 @@ test('literal search maps lowercase expansions to original UTF-16 ranges', async
     assert.equal(result.length, length);
   }
 });
+test('literal search snippets never split a surrogate pair at either edge', async () => {
+  const p = await hierarchy(),
+    path = 'manuscript/v1/c1/s1.md';
+  const around = (edge: string) => `${edge}${'あ'.repeat(47)}探${'い'.repeat(47)}${edge}`;
+  for (const edge of ['𠮷', '😀', '駅']) {
+    const current = await core.reader(p.id);
+    await accept(p.id, operation(current.snapshot, path, around(edge), present(await current.read(path)).revision));
+    const result = (await core.searchSnapshot(p.id, '探')).results.find(item => item.field === 'body');
+    assert.ok(result);
+    assert.equal(result.snippet, around(edge));
+    assert.equal(result.offset, edge.length + 47);
+    assert.equal(result.length, 1);
+  }
+});
 test('proposal detail, list and review queue agree after a content revision', async () => {
   const p = await project(),
     snapshot = (await core.observe(p.id)).snapshot;

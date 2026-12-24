@@ -624,6 +624,8 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         'grant', COALESCE(grant_id IS NOT NULL AND grant_digest IS NOT NULL
           AND expires_at > now() AND consumed_at IS NULL AND owner_id IS NULL, false),
         'hasGrant', grant_id IS NOT NULL,
+        'expired', COALESCE(grant_id IS NOT NULL AND grant_digest ~ '^[a-f0-9]{64}$'
+          AND expires_at <= now() AND consumed_at IS NULL AND owner_id IS NULL, false),
         'grantBinding', CASE WHEN grant_id IS NOT NULL
           THEN encode(sha256(convert_to(json_build_array(grant_id, extract(epoch FROM expires_at))::text,'UTF8')),'hex') END,
         'consumed', consumed_at IS NOT NULL,
@@ -676,6 +678,9 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
                 result["bootstrapIntent"] = intent
     else:
         result["authState"] = "recovery"
+        # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
+        if has_marker and not promoted and owner["expired"] and owner["ownerCount"] == 0:
+            result["ownerGrant"] = "expired"
     return result
 
 

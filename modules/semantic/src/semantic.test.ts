@@ -469,7 +469,7 @@ test('semantic index commit retains the committed and newest other snapshot and 
   }
 });
 
-test('term expansion uses NLP rules and preserves the source short-token LIKE behavior', () => {
+test('term expansion uses NLP rules and keeps the typed term matching at any length', () => {
   const lexical = searchSnapshotLexically(
     [{ id: 'station', type: 'location', filePath: 'bible/locations/station.yaml', name: 'stations', aliases: [], raw: {} }],
     'station',
@@ -478,13 +478,17 @@ test('term expansion uses NLP rules and preserves the source short-token LIKE be
   );
   assert.equal(lexical[0]?.id, 'station');
 
-  const short = searchSnapshotLexically(
-    [{ id: 'nearby', type: 'location', filePath: 'bible/locations/nearby.yaml', name: '駅前', aliases: [], raw: {}, body: '駅前に着く' }],
-    '駅前',
-    10,
-    ['駅前夜'],
-  );
-  assert.deepEqual(short, []);
+  const entities = [
+    { id: 'nearby', type: 'location', filePath: 'bible/locations/nearby.yaml', raw: {}, body: '駅前に着いた' },
+    { id: 'harbor', type: 'location', filePath: 'bible/locations/harbor.yaml', raw: {}, body: 'moonlit harbor' },
+  ];
+  const ids = (query: string, known: string[] = []) => searchSnapshotLexically(entities, query, 10, known).map(hit => hit.id);
+  assert.deepEqual(ids('駅前'), ['nearby']);
+  assert.deepEqual(ids('駅前', ['駅前夜']), ['nearby']);
+  // A short token mixed with a long one, and several tokens, still require every token.
+  assert.deepEqual(ids('駅前 着いた', ['駅前夜']), ['nearby']);
+  assert.deepEqual(ids('駅前 harbor', ['駅前夜']), []);
+  assert.deepEqual(ids('空港', ['駅前夜']), []);
 });
 
 test('snapshot lexical notes follow source normalization and do not index malformed legacy strings', () => {
@@ -872,6 +876,14 @@ test('semantic lexical snippets map lowercase expansion to original text', () =>
   const hits = searchSnapshotLexically([{ id: 'sc-unicode', type: 'scene', filePath: 'plot/scene.yaml', raw: {}, body }], '検索対象', 10);
   assert.equal(hits[0]?.id, 'sc-unicode');
   assert.match(hits[0]?.snippet ?? '', /検索対象/u);
+});
+
+test('semantic lexical snippets never split a surrogate pair at either edge', () => {
+  for (const edge of ['𠮷', '😀', '駅']) {
+    const body = `${edge}${'あ'.repeat(39)}検索${'い'.repeat(79)}${edge}`;
+    const [hit] = searchSnapshotLexically([{ id: 'sc', type: 'scene', filePath: 'plot/scene.yaml', raw: {}, body }], '検索', 10);
+    assert.equal(hit?.snippet, body);
+  }
 });
 
 test('automatic term candidates are capped with an explicit omission count', async () => {

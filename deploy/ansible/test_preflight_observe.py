@@ -383,7 +383,7 @@ class ObserveDatabaseTests(unittest.TestCase):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         schemaFingerprint = "sha256:" + "a" * 64
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
-        no_grant = {"grant": False, "hasGrant": False, "grantBinding": None, "consumed": False,
+        no_grant = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
                     "ownerCount": 0, "ownerBinding": None, "pristine": True}
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -420,7 +420,7 @@ class ObserveDatabaseTests(unittest.TestCase):
         schemaFingerprint = "sha256:" + "a" * 64
         db = {"schemaBindingExists": True, "authExists": True, "appRelations": 5}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
-        no_grant = {"grant": False, "hasGrant": False, "grantBinding": None, "consumed": False,
+        no_grant = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
                     "ownerCount": 0, "ownerBinding": None, "pristine": True}
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -448,6 +448,13 @@ class ObserveDatabaseTests(unittest.TestCase):
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
+            self.assertNotIn("ownerGrant", after_grant)
+            expired = observe_owner({**issued, "grant": False, "expired": True})
+            self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))
+            # A row that is merely not live (no digest, owner fixed, ...) is damaged, not expired.
+            for unexplained in ({**issued, "grant": False},
+                                {**issued, "grant": False, "expired": True, "ownerCount": 1}):
+                self.assertNotIn("ownerGrant", observe_owner(unexplained))
             self.assertEqual(after_grant["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": True, "grantBindingSha256": "b" * 64,
             })

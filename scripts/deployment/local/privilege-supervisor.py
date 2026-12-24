@@ -20,6 +20,8 @@ PACKAGE = "/usr/lib/codexia-bootstrap"
 TTL_SECONDS = 600
 POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
+ACCOUNT_INTENT = Path("/var/lib/codexia-bootstrap/service-account.pending")
+SERVICE_HOME = "/home/codexia"
 STAGES = {b"B": "bootstrap", b"C": "connector"}
 RULE = "codexia ALL=(root) NOTAFTER={} NOPASSWD: ALL\n"
 STAMP = "%Y%m%d%H%M%SZ"
@@ -111,34 +113,110 @@ def ensure_original_sudo(*, ask=ask, run=subprocess.run, is_rs=sudo_is_rs):
         raise RuntimeError("sudo.ws への切替を確認できない")
 
 
-def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, lookup=pwd.getpwnam):
+def require_intent_directory(directory, owner):
+    """The record proves provenance only while nobody else can place or replace it."""
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:
+        raise RuntimeError(f"サービスアカウント作成の記録先 {directory} の所有・権限が不正。変更しない")
+
+
+def account_intent(marker, identity, owner):
+    """True only for the root-owned record that this procedure wrote for the same identity before creating anything."""
+    if not os.path.lexists(marker.parent):
+        return False
+    require_intent_directory(marker.parent, owner)
+    try:
+        info = marker.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner or stat.S_IMODE(info.st_mode) != 0o600
+            or json.loads(marker.read_text()) != identity):
+        raise RuntimeError(f"サービスアカウント作成の記録 {marker} が不正。変更しない")
+    return True
+
+
+def locked_private_home(account, run):
+    try:
+        info = os.lstat(account.pw_dir)
+    except FileNotFoundError:
+        return False
+    status = run(["/usr/bin/passwd", "--status", "codexia"], capture_output=True, text=True, check=True).stdout.split()
+    return (stat.S_ISDIR(info.st_mode) and info.st_uid == account.pw_uid and stat.S_IMODE(info.st_mode) == 0o700
+            and status[1:2] == ["L"])
+
+
+def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, lookup=pwd.getpwnam,
+                           marker=ACCOUNT_INTENT, marker_owner=0, service_home=SERVICE_HOME):
     """The service account is created only after approval, only for the contract's uid/gid and name, and never adopted or modified when
-    anything else occupies them."""
+    anything else occupies them. An interrupted creation is completed only from this procedure's own root-owned record."""
     contract = json.loads((Path(contract_file) if contract_file else Path(__file__).resolve().parents[3] / "deploy/product-contract.json").read_text())
     uid, gid = contract.get("serviceUid"), contract.get("serviceGid")
     if not isinstance(uid, int) or not isinstance(gid, int):
         raise RuntimeError("product-contract.json のサービスアカウント契約が不正")
-    try:
-        account = lookup("codexia")
-    except KeyError:
-        account = None
+    identity = {"uid": uid, "gid": gid}
+    resumable = account_intent(marker, identity, marker_owner)
+
+    def find(query, key):
+        try:
+            return query(key)
+        except KeyError:
+            return None
+
+    import grp
+    account = find(lookup, "codexia")
     if account is not None:
         if (account.pw_uid, account.pw_gid) != (uid, gid) or not account.pw_dir.startswith("/"):
             raise RuntimeError("既存の codexia が product-contract.json と一致しない。変更しない")
-        return
-    import grp
-    for occupied, label in ((lambda: pwd.getpwuid(uid), "uid"), (lambda: grp.getgrgid(gid), "gid"), (lambda: grp.getgrnam("codexia"), "グループ名")):
-        try:
-            occupied()
-        except KeyError:
-            continue
-        raise RuntimeError(f"契約の{label}が他の主体に使われている。変更しない")
+        if not resumable:
+            if not locked_private_home(account, run):
+                raise RuntimeError("既存の codexia はパスワードロックとホーム 0700 を確認できず、この手順の作成途中という記録もない。"
+                                   "変更しない。由来を確認して整えた後、同じ入口を再実行する")
+            return
+        if account.pw_dir != service_home:
+            raise RuntimeError(f"作成途中の codexia のホームが {service_home} ではない。変更しない")
+    else:
+        group = find(grp.getgrnam, "codexia")
+        # Only an interrupted creation may have left the contract's group behind, and only while nothing else uses it.
+        ours = (resumable and group is not None and group.gr_gid == gid and not group.gr_mem
+                and all(entry.pw_gid != gid for entry in pwd.getpwall()))
+        occupied = [("uid", find(pwd.getpwuid, uid))]
+        if not ours:
+            occupied += [("gid", find(grp.getgrgid, gid)), ("グループ名", group)]
+        for label, holder in occupied:
+            if holder is not None:
+                raise RuntimeError(f"契約の{label}が他の主体に使われている。変更しない")
     if not ask(f"Codexia 専用アカウント codexia（uid/gid {uid}/{gid}、パスワードロック）を作成する。", "codexia"):
         raise RuntimeError("承認されなかった。アカウントは作成していない。同じ入口を再実行すると再開できる")
-    run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
-    run(["/usr/sbin/useradd", "--uid", str(uid), "--gid", str(gid), "--create-home", "--shell", "/bin/bash", "codexia"], check=True)
+    if not resumable:
+        marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        require_intent_directory(marker.parent, marker_owner)
+        staged = marker.with_name(marker.name + ".new")
+        staged.unlink(missing_ok=True)
+        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+            json.dump(identity, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(staged, marker)
+    if account is None:
+        if find(grp.getgrnam, "codexia") is None:
+            run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
+        run(["/usr/sbin/useradd", "--uid", str(uid), "--gid", str(gid), "--create-home", "--home-dir", service_home, "--shell", "/bin/bash", "codexia"],
+            check=True)
+        account = lookup("codexia")
     run(["/usr/bin/passwd", "--lock", "codexia"], check=True, stdout=subprocess.DEVNULL)
-    os.chmod(pwd.getpwnam("codexia").pw_dir, 0o700)
+    if account.pw_dir != service_home:
+        raise RuntimeError(f"codexia のホームが {service_home} ではない。変更しない")
+    home = Path(service_home)
+    if not os.path.lexists(home):
+        home.mkdir(mode=0o700)
+    info = home.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (marker_owner, uid):
+        raise RuntimeError("codexia のホームが想定外の所有または種類。変更しない")
+    os.chown(home, uid, gid)
+    os.chmod(home, 0o700)
+    if not locked_private_home(account, run):
+        raise RuntimeError("codexia のパスワードロックとホーム 0700 を確認できない")
+    marker.unlink()
 
 
 def ensure_linger(*, run=subprocess.run, identity=service_identity):
