@@ -817,6 +817,13 @@ export async function buildDeps(
 
   const adoptionReceipt = path.join(stateDirectory, 'state-adoption.json');
   const preparingReceipt = path.join(stateDirectory, 'state-adoption-preparing.json');
+  const creationsReceipt = path.join(stateDirectory, 'state-adoption-creates.json');
+  // Replace a record whole: an interrupted write must not leave a record that cannot be read back.
+  const writeAdoption = (file, value) => {
+    const temporary = `${file}.${randomUUID()}`;
+    fs.writeFileSync(temporary, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temporary, file);
+  };
   const readAdoption = file => {
     let fd;
     try {
@@ -853,12 +860,21 @@ export async function buildDeps(
     const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
     return { socket, credentialDirectory, credentials, readable: Boolean(socket?.isSocket() && credentials) };
   };
-  /** Every recorded resource is still the same one; only the retired ones may have been deleted by the rebuild. */
-  const assertSameResources = (recorded, observed) => {
+  /**
+   * Every recorded resource is still the same one; only the retired ones may have been deleted by the rebuild, and only
+   * what an approved plan set out to create may have appeared.
+   */
+  const assertSameResources = (recorded, observed, created) => {
     const retired = new Set(retiredProtocolResources({ existing: recorded }));
     for (const [address, id] of Object.entries(recorded))
       if (!(retired.has(address) && observed[address] === undefined))
         assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');
+    for (const [address, id] of Object.entries(observed))
+      if (!Object.hasOwn(recorded, address))
+        assert.ok(
+          Object.hasOwn(created, address) && (created[address] === null || created[address] === id),
+          '承認した適用計画が作成した記録のない資源があります',
+        );
   };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
@@ -896,7 +912,7 @@ export async function buildDeps(
       const retiredIds = Object.fromEntries(retired.map(address => [address, observation.existing[address]]));
       return { ...host, retired, retiredIds };
     }
-    if (receipt) assertSameResources(receipt.existing, observation.existing);
+    if (receipt) assertSameResources(receipt.existing, observation.existing, readAdoption(creationsReceipt) ?? {});
     if (rebuilding) {
       state.rebuilding = true;
       const binding = {
@@ -1201,12 +1217,9 @@ export async function buildDeps(
         assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
         const recorded = prepared ?? readAdoption(preparingReceipt);
-        if (!isDeepStrictEqual(recorded, binding)) {
-          // Replace the record whole: an interrupted write must not leave a record that cannot be read back.
-          const temporary = `${recordFile}.${randomUUID()}`;
-          fs.writeFileSync(temporary, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
-          fs.renameSync(temporary, recordFile);
-        }
+        // A new adoption starts with no creations of its own.
+        if (!recorded) fs.rmSync(creationsReceipt, { force: true });
+        if (!isDeepStrictEqual(recorded, binding)) writeAdoption(recordFile, binding);
         if (needsHost) {
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
@@ -1231,7 +1244,15 @@ export async function buildDeps(
           assert.ok(hostReady((await hostObserver()).host), 'ローカル基盤・認定スキーマ・未登録状態を再確認できません');
         }
         if (!prepared) fs.renameSync(preparingReceipt, adoptionReceipt);
-        await convergeCloudflareWith({ deps: sessionDeps, target: binding.target, lock, adoption: binding, resume: Boolean(prepared) });
+        await convergeCloudflareWith({
+          deps: sessionDeps,
+          target: binding.target,
+          lock,
+          adoption: binding,
+          resume: Boolean(prepared),
+          created: readAdoption(creationsReceipt) ?? {},
+          recordCreated: creations => writeAdoption(creationsReceipt, creations),
+        });
       });
     },
     async completeStateAdoption(binding) {
@@ -1246,6 +1267,7 @@ export async function buildDeps(
           assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
           assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
         }
+        fs.rmSync(creationsReceipt, { force: true });
         fs.unlinkSync(adoptionReceipt);
         state.rebuilding = false;
         return verified;

@@ -573,6 +573,9 @@ async function checkAdoption(t, deployed) {
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
     assert.ok(fs.existsSync(receipt));
+    existing['cloudflare_dns_record.management'] = 'foreign';
+    await assert.rejects(deps.observeWorld({ inspectAdoption: true }), /記録のない資源/u);
+    delete existing['cloudflare_dns_record.management'];
     deps.rememberProbe({ clientId: 'test-client', clientSecret: 'test-secret' });
     connected = '00000000-0000-4000-8000-000000000003';
     await assert.rejects(deps.completeStateAdoption(adoption), /別VMの接続/u);

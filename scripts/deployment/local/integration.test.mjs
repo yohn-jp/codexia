@@ -970,6 +970,25 @@ test('per-path Access resources are migrated only under the public-protocol appr
   for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
   assert.deepEqual(converged, []);
 
+  // With a State too, the approval names real resources: the same name under another id stops before any import or plan.
+  Object.assign(deps, {
+    ui: { approve: async () => true, notice: () => {} },
+    cloudflare: { token: async () => 'token' },
+    infrastructure: {
+      variables: {},
+      prepare: async () => {},
+      prepared: async () => {},
+      observer: () => ({ observe: async () => ({ existing: { [retired[0]]: 'app-recreated' }, absent: [] }) }),
+      config: () => ({}),
+    },
+    engine: {
+      withHostLock: async (_directory, body) => body({}),
+      importObservedResources: async () => assert.fail('nothing may be imported'),
+      changeInfrastructure: async () => assert.fail('nothing may be deleted'),
+    },
+  });
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds: { [retired[0]]: 'app' } }), /承認/u);
+
   // Approved: the plan may only delete the listed resources and close their paths, whatever the operator granted otherwise.
   const allowed = [];
   Object.assign(deps, {
@@ -1120,20 +1139,47 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   const { convergeCloudflareWith } = await import('./session.mjs');
   const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
   const added = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const record = 'cloudflare_dns_record.management';
   const adoption = { tunnel: 'tunnel-1', existing: { [app]: 'app-1' } };
-  for (const existing of [{ [app]: 'app-recreated' }, { [app]: 'app-1', [added]: 'policy-1' }]) {
+  const run = (existing, engine, options = {}) => {
     const deps = {
-      ui: {},
+      ui: { notice() {} },
       cloudflare: { token: async () => 'token' },
       infrastructure: {
         prepared: true,
         prepare: async () => {},
         variables: {},
-        observer: () => ({ observe: async () => ({ existing }), assertTunnelConnectors: async () => {} }),
+        observer: () => ({
+          observe: async () => ({ existing, absent: [] }),
+          assertTunnelConnectors: async () => {},
+          plannedImports: () => [],
+        }),
         config: () => ({}),
       },
-      engine: { importObservedResources: async () => assert.fail('nothing may be imported or deleted') },
+      engine,
     };
-    await assert.rejects(convergeCloudflareWith({ deps, target: {}, adoption, lock: {} }), /承認/u);
-  }
+    return convergeCloudflareWith({ deps, target: {}, adoption, lock: {}, ...options });
+  };
+  const untouched = { importObservedResources: async () => assert.fail('nothing may be imported or deleted') };
+  for (const existing of [{ [app]: 'app-recreated' }, { [app]: 'app-1', [added]: 'policy-1' }, { [app]: 'app-1', [record]: 'dns-1' }])
+    await assert.rejects(run(existing, untouched), /承認/u);
+
+  // A resume accepts what an approved plan set out to create only when the State recorded that very resource.
+  const state = resources => ({ serial: 1, resources });
+  const recorded = id => [{ mode: 'managed', type: 'cloudflare_dns_record', name: 'management', instances: [{ attributes: { id } }] }];
+  const resume = resources =>
+    run(
+      { [app]: 'app-1', [record]: 'dns-1' },
+      {
+        importObservedResources: async (_lock, _config, input) => {
+          input.imports(input.observation, state(resources));
+          return { status: 'NOOP' };
+        },
+        changeInfrastructure: async () => ({ status: 'NOOP' }),
+      },
+      { resume: true, created: { [record]: null } },
+    );
+  await assert.rejects(resume([]), /承認していない資源/u);
+  await assert.rejects(resume(recorded('dns-other')), /承認していない資源/u);
+  assert.equal(await resume(recorded('dns-1')), 'NOOP');
 });
