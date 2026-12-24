@@ -9,7 +9,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { EMBEDDING_DIMENSIONS, MODEL_IDENTITIES } from '../../modules/semantic/src/contracts.ts';
-import { NLP_FEATURE_SETTINGS_KEY } from '../../packages/contracts/dist/index.js';
 import { ModuleRuntime } from '../../packages/module-runtime/dist/index.js';
 import { postgresFixture } from '../helpers/postgres-fixture.mjs';
 import { seedModelFixture } from './model-postgres-fixture.mjs';
@@ -23,8 +22,6 @@ const capabilityValueIds = new WeakMap();
 let nextCapabilityValueId = 1;
 const semanticSettingsPath = 'meta/scriptorium/modules/semantic/settings.json';
 const semanticDismissalsPath = 'meta/scriptorium/modules/semantic/contradiction-dismissals.jsonl';
-const consentAuthor = 'owner';
-const disabledExternalFeatures = { 'setting-qa': false, rewrite: false };
 const workerFiles = {
   story: join(root, 'modules/story/dist/worker.js'),
   nlp: join(root, 'modules/nlp/dist/worker.js'),
@@ -243,28 +240,14 @@ function makeResourceSampler(runtime) {
   };
 }
 
-function actionHost(store, projectId, reader, signal) {
-  const assertConsentScope = (scope, key) => {
-    assert.equal(scope.moduleId, 'nlp');
-    assert.equal(scope.access, 'owner');
-    assert.deepEqual(scope.snapshot, reader.snapshot);
-    assert.equal(key, NLP_FEATURE_SETTINGS_KEY);
-  };
+function actionHost(projectId, reader, signal) {
   return {
     projectId,
     reader,
     signal,
     access: 'owner',
-    async readOwnModuleRecord(scope, key) {
-      assertConsentScope(scope, key);
-      return store.readNlpFeatureSettingsSnapshotRecord(projectId, scope.snapshot);
-    },
-    async proposeOwnModuleRecord(scope, input) {
-      assertConsentScope(scope, input.key);
-      return store.proposeNlpFeatureSettingsSnapshotRecord(projectId, scope.snapshot, input, consentAuthor);
-    },
     async propose() {
-      throw new Error('The model lifecycle fixture accepts only native consent proposals');
+      throw new Error('The model lifecycle fixture accepts no proposals');
     },
   };
 }
@@ -296,7 +279,7 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
   await symlink(modelCache, modelLink, 'dir');
 
   const fixture = await postgresFixture({}, 'Synthetic model lifecycle work');
-  const { store, persistence, project } = fixture;
+  const { store, project } = fixture;
   let reader;
   try {
     reader = await seedModelFixture(store, project.id, files);
@@ -327,7 +310,7 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
   });
   const resources = makeResourceSampler(runtime);
   const metrics = [];
-  const host = (signal = new AbortController().signal) => actionHost(store, project.id, reader, signal);
+  const host = (signal = new AbortController().signal) => actionHost(project.id, reader, signal);
   let storyStatus;
   try {
     assert.equal(runtime.status('semantic').availability, 'disabled');
@@ -338,55 +321,6 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     const storyTree = actionData(await runtime.invokeAction('story', 'story.volumes.tree', {}, host()), 'story.volumes.tree');
     assert.ok(storyTree);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'compiled Story read remains worker-free');
-    const features = actionData(await runtime.invokeAction('nlp', 'nlp.features', {}, host()), 'nlp.features');
-    for (const id of Object.keys(disabledExternalFeatures)) {
-      assert.equal(features.features.find(feature => feature.id === id)?.enabled, false, `${id} defaults to denied`);
-    }
-    const readConsent = () => store.readNlpFeatureSettingsSnapshotRecord(project.id, reader.snapshot);
-    assert.equal(await readConsent(), undefined);
-    const consent = actionData(
-      await runtime.invokeAction(
-        'nlp',
-        'nlp.updateExternalConsent',
-        {
-          externalEnabled: disabledExternalFeatures,
-        },
-        host(),
-      ),
-      'nlp.updateExternalConsent',
-    );
-    assert.equal(consent.changeSet.projectId, project.id);
-    const changeSetId = consent.changeSet.id;
-    const changeSet = await persistence.read(current => current.getChangeSet(project.id, changeSetId));
-    assert.equal(changeSet?.status, 'proposed');
-    const approved = await persistence.transaction(tx =>
-      tx.approveChangeSet({
-        projectId: project.id,
-        changeSetId,
-        expectedVersion: changeSet.version,
-        approvedBy: consentAuthor,
-      }),
-    );
-    assert.equal(
-      await persistence.read(current => current.getModuleRecord(project.id, 'nlp', NLP_FEATURE_SETTINGS_KEY)),
-      undefined,
-      'approval alone does not persist consent',
-    );
-    const applied = await persistence.transaction(tx =>
-      tx.applyChangeSet({
-        projectId: project.id,
-        changeSetId,
-        expectedVersion: approved.version,
-      }),
-    );
-    assert.equal(applied.changeSet.status, 'applied');
-    reader = await store.reader(project.id);
-    const savedConsent = await readConsent();
-    assert.deepEqual(savedConsent?.value, { externalEnabled: disabledExternalFeatures });
-    const appliedFeatures = actionData(await runtime.invokeAction('nlp', 'nlp.features', {}, host()), 'nlp.features');
-    for (const [id, enabled] of Object.entries(disabledExternalFeatures)) {
-      assert.equal(appliedFeatures.features.find(feature => feature.id === id)?.enabled, enabled);
-    }
     const savedDismissals = await reader.read(semanticDismissalsPath);
     const savedSettings = await reader.read(semanticSettingsPath);
     assert.ok(savedSettings && savedDismissals);
@@ -538,14 +472,12 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     const currentReader = await store.reader(project.id);
     const settingsAfter = await currentReader.read(semanticSettingsPath);
     const dismissalsAfter = await currentReader.read(semanticDismissalsPath);
-    const consentAfter = await store.readNlpFeatureSettingsSnapshotRecord(project.id, currentReader.snapshot);
     assert.equal(settingsAfter?.content, savedSettings.content, 'module enable/disable and cache rebuild must preserve author settings');
     assert.equal(
       dismissalsAfter?.content,
       savedDismissals.content,
       'module enable/disable and cache rebuild must preserve author dismissals',
     );
-    assert.deepEqual(consentAfter, savedConsent, 'module enable/disable and cache rebuild must preserve external consent settings');
 
     await runtime.disable('semantic');
     await waitFor(() => runtime.workerSupervisor.activeWorkerPids.length === 0, 'last semantic lease did not release its worker PID');

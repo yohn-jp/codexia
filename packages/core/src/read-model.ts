@@ -253,11 +253,6 @@ export class CoreReadModel {
     if (!manifest.publishingRecords) fail(409, 'snapshot_unavailable', 'Select a current snapshot for Publishing settings');
     return structuredClone(manifest.publishingRecords[key]);
   }
-  async readNlpFeatureSettingsSnapshotRecord(projectId: string, snapshot: SnapshotId): Promise<OwnModuleRecord | undefined> {
-    const { nlpFeatureSettings } = await this.snapshots.manifest(projectId, snapshot);
-    if (nlpFeatureSettings === undefined) fail(409, 'snapshot_unavailable', 'Select a current snapshot for NLP feature settings');
-    return structuredClone(nlpFeatureSettings ?? undefined);
-  }
   async observe(projectId: string): Promise<ProjectObservation> {
     const project = await this.persistence.read(reader => reader.getProject(pid(projectId)));
     if (!project) fail(404, 'project_not_found', 'Project not found');

@@ -963,7 +963,7 @@ export class ModuleRuntime {
     };
     const canPropose =
       access === 'owner' &&
-      (caller !== 'external-agent' || moduleId === 'nlp') &&
+      caller !== 'external-agent' &&
       effect === 'propose' &&
       inheritedEffect === 'propose' &&
       (!host.allowedEffects || host.allowedEffects.includes('propose'));

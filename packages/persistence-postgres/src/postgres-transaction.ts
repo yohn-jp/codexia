@@ -57,7 +57,6 @@ import {
   type LinkAssertionEvidenceCommand,
   type MentionLink,
   type ModuleRecord,
-  NLP_FEATURE_SETTINGS_CHANGESET_SOURCE,
   type OpenWorkExportRows,
   PersistenceError,
   type PersistenceTransaction,
@@ -1822,8 +1821,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.lockProject(command.projectId);
     assertNonEmpty(command.authorId, 'ChangeSet author id');
     assertNonEmpty(command.idempotencyKey, 'ChangeSet idempotency key');
-    const scopedModuleRecord =
-      command.provenance.source === PUBLISHING_CHANGESET_SOURCE || command.provenance.source === NLP_FEATURE_SETTINGS_CHANGESET_SOURCE;
+    const scopedModuleRecord = command.provenance.source === PUBLISHING_CHANGESET_SOURCE;
     if (scopedModuleRecord && command.authorId !== command.provenance.actorId) {
       throw validationError('Scoped ChangeSet author and proposal actor must match');
     }

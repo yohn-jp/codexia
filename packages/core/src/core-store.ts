@@ -104,20 +104,6 @@ export class CoreStore implements MutationCoordinator {
     return this.nativeChanges.proposePublishingSnapshotRecord(projectId, snapshot, input, actorId);
   }
 
-  async readNlpFeatureSettingsSnapshotRecord(projectId: string, snapshot: SnapshotId): Promise<OwnModuleRecord | undefined> {
-    return this.reads.readNlpFeatureSettingsSnapshotRecord(projectId, snapshot);
-  }
-
-  async proposeNlpFeatureSettingsSnapshotRecord(
-    projectId: string,
-    snapshot: SnapshotId,
-    input: OwnModuleRecordProposal,
-    actorId: string,
-    origin: 'author' | 'external-agent' = 'author',
-  ): Promise<NativeChangeSetReference> {
-    return this.nativeChanges.proposeNlpFeatureSettingsSnapshotRecord(projectId, snapshot, input, actorId, origin);
-  }
-
   async observe(projectId: string): Promise<ProjectObservation> {
     return this.reads.observe(projectId);
   }

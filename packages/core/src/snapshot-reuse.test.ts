@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { SnapshotReader } from '@codexia/contracts';
-import { NLP_FEATURE_SETTINGS_KEY, SNAPSHOT_READ_MANY_LIMIT } from '@codexia/contracts';
+import { SNAPSHOT_READ_MANY_LIMIT } from '@codexia/contracts';
 import type {
   AssertionId,
   DocumentId,
@@ -19,6 +19,11 @@ import type {
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreStore, SNAPSHOT_PROJECTION_EPOCH } from './index.js';
+
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for Core PostgreSQL snapshot reuse tests');
@@ -108,7 +113,11 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
   assert.deepEqual(concurrent[0], concurrent[1]);
   assert.equal(instrumented.counts.snapshotMisses, 2);
   const durable = await persistence.read(reader =>
-    reader.getModuleRecord(project.id as ProjectId, 'core.authority.snapshots', `snapshot:${concurrent[0]!.snapshot.projectVersion}`),
+    reader.getModuleRecord(
+      project.id as ProjectId,
+      'core.authority.snapshots',
+      `snapshot:${present(concurrent[0]).snapshot.projectVersion}`,
+    ),
   );
   assert.ok(durable);
 
@@ -128,18 +137,18 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
   await persistence.transaction(transaction =>
     transaction.updateProject({
       projectId: project.id as ProjectId,
-      expectedVersion: concurrent[0]!.snapshot.projectVersion,
+      expectedVersion: present(concurrent[0]).snapshot.projectVersion,
       title: 'Updated snapshot title',
     }),
   );
   const current = await store.readTreeSnapshot(project.id);
-  assert.equal(current.snapshot.projectVersion, concurrent[0]!.snapshot.projectVersion + 1);
+  assert.equal(current.snapshot.projectVersion, present(concurrent[0]).snapshot.projectVersion + 1);
   assert.equal(current.tree.title, 'Updated snapshot title');
 
   const restartedPersistence = createPostgresPersistence(connectionString);
   try {
     const restartedStore = new CoreStore({ persistence: restartedPersistence });
-    assert.deepEqual(await restartedStore.readTreeSnapshot(project.id, concurrent[0]!.snapshot), concurrent[0]);
+    assert.deepEqual(await restartedStore.readTreeSnapshot(project.id, present(concurrent[0]).snapshot), concurrent[0]);
     assert.deepEqual(await restartedStore.readTreeSnapshot(project.id), current);
   } finally {
     await restartedPersistence.close();
@@ -201,7 +210,7 @@ test('body references avoid cold hydration and keep old and new pins readable af
   const files = durable.value.files as JsonObject;
   assert.deepEqual(files[path], { documentId: document.id, revisionId: changed.revision.id, revision: digest(currentMarkdown) });
 
-  const result = await reader.readMany!([path, 'documents/unknown.md', path], 'base64');
+  const result = await present(reader.readMany).call(reader, [path, 'documents/unknown.md', path], 'base64');
   const body = {
     content: Buffer.from(currentMarkdown).toString('base64'),
     revision: digest(currentMarkdown),
@@ -210,8 +219,10 @@ test('body references avoid cold hydration and keep old and new pins readable af
   };
   assert.deepEqual(result, [body, null, body]);
   assert.equal(tracked.counts.getDocumentHeadRevisions, 1);
-  await assert.rejects(reader.readMany!(Array(SNAPSHOT_READ_MANY_LIMIT + 1).fill(path)), { code: 'invalid_snapshot_batch' });
-  await assert.rejects(reader.readMany!([path, '../unsafe']), { code: 'invalid_contract' });
+  await assert.rejects(present(reader.readMany).call(reader, Array(SNAPSHOT_READ_MANY_LIMIT + 1).fill(path)), {
+    code: 'invalid_snapshot_batch',
+  });
+  await assert.rejects(present(reader.readMany).call(reader, [path, '../unsafe']), { code: 'invalid_contract' });
   assert.equal(tracked.counts.getDocumentHeadRevisions, 1);
 
   await persistence.transaction(tx =>
@@ -338,89 +349,6 @@ test('Publishing reads approved native records at the selected version without e
   );
 });
 
-test('NLP settings pin the configured record and preserve external proposal origin through author approval', async () => {
-  const project = await createProject();
-  const key = NLP_FEATURE_SETTINGS_KEY;
-  const legacyPath = 'meta/scriptorium/modules/nlp/feature-settings.json';
-  await persistence.transaction(tx =>
-    tx.saveModuleRecord({
-      projectId: project.id,
-      moduleId: 'core.artifacts',
-      key: legacyPath,
-      value: { content: '{"externalEnabled":{"other":true}}', encoding: 'utf8' },
-      expectedVersion: null,
-    }),
-  );
-  const old = await core.reader(project.id);
-  assert.equal(await old.read(legacyPath), null);
-  assert.equal(await core.readNlpFeatureSettingsSnapshotRecord(project.id, old.snapshot), undefined);
-  const input = {
-    key,
-    value: { externalEnabled: { entityExtraction: true }, preservedSetting: 'author choice' },
-    expectedVersion: null,
-    idempotencyKey: randomUUID(),
-  };
-  const proposer = 'verified-mcp-user';
-  await assert.rejects(
-    core.proposeNlpFeatureSettingsSnapshotRecord(project.id, old.snapshot, { ...input, key: 'unexpected' }, proposer, 'external-agent'),
-    { code: 'invalid_nlp_feature_settings' },
-  );
-  const reference = await core.proposeNlpFeatureSettingsSnapshotRecord(project.id, old.snapshot, input, proposer, 'external-agent');
-  const competing = await core.proposeNlpFeatureSettingsSnapshotRecord(
-    project.id,
-    old.snapshot,
-    {
-      ...input,
-      value: { externalEnabled: {} },
-      idempotencyKey: randomUUID(),
-    },
-    'another-author',
-  );
-  const changesetId = reference.id as import('@codexia/persistence-contracts').ChangeSetId;
-  const competingId = competing.id as typeof changesetId;
-  const stored = await persistence.read(reader => reader.getChangeSet(project.id, changesetId));
-  assert.ok(stored);
-  assert.equal(stored.authorId, proposer);
-  assert.equal(stored.provenance.details.origin, 'external-agent');
-  assert.equal(await persistence.read(reader => reader.getModuleRecord(project.id, 'nlp', key)), undefined);
-  const apply = (id: typeof changesetId, version: number) =>
-    persistence.transaction(tx =>
-      tx.applyChangeSet({
-        projectId: project.id,
-        changeSetId: id,
-        expectedVersion: version,
-      }),
-    );
-  await assert.rejects(apply(changesetId, stored.version), { code: 'invalid_change_set_state' });
-  const reviewer = 'reviewing-author';
-  const approve = (id: typeof changesetId) =>
-    persistence.transaction(tx =>
-      tx.approveChangeSet({
-        projectId: project.id,
-        changeSetId: id,
-        expectedVersion: stored.version,
-        approvedBy: reviewer,
-      }),
-    );
-  const approved = await approve(changesetId);
-  const competingApproval = await approve(competingId);
-  const applied = await apply(changesetId, approved.version);
-  assert.equal(applied.changeSet.approvedBy, reviewer);
-  await assert.rejects(apply(competingId, competingApproval.version), { code: 'conflict' });
-  const current = await core.reader(project.id);
-  assert.ok(!(await current.list('')).includes(legacyPath));
-  assert.deepEqual(await core.readNlpFeatureSettingsSnapshotRecord(project.id, current.snapshot), { value: input.value, version: 1 });
-  assert.equal(await core.readNlpFeatureSettingsSnapshotRecord(project.id, old.snapshot), undefined);
-  assert.deepEqual(
-    await core.proposeNlpFeatureSettingsSnapshotRecord(project.id, current.snapshot, input, proposer, 'external-agent'),
-    reference,
-  );
-  await assert.rejects(core.proposeNlpFeatureSettingsSnapshotRecord(project.id, current.snapshot, input, proposer, 'author'), {
-    code: 'idempotency_conflict',
-  });
-  assert.deepEqual(await apply(changesetId, approved.version), { ...applied, replayed: true });
-});
-
 test('native hierarchy creation rejects an older project version without materializing a snapshot', async () => {
   const project = await createProject();
   await persistence.transaction(tx =>
@@ -451,7 +379,7 @@ test('every persisted snapshot dependency advances the project version, while au
     const result = await persistence.transaction(write);
     const savedProject = await persistence.read(reader => reader.getProject(project.id as ProjectId));
     assert.equal(savedProject?.version, currentVersion + 1);
-    currentVersion = savedProject!.version;
+    currentVersion = present(savedProject).version;
     const snapshot = await core.reader(project.id);
     assert.equal(snapshot.snapshot.projectVersion, currentVersion);
     assert.equal(
@@ -746,7 +674,7 @@ test('every persisted snapshot dependency advances the project version, while au
   );
   assert.equal(await (await core.reader(project.id)).read('manuscript/v1/c1/s1.md'), null);
 
-  const beforeAuthority = (await persistence.read(reader => reader.getProject(project.id as ProjectId)))!.version;
+  const beforeAuthority = present(await persistence.read(reader => reader.getProject(project.id as ProjectId))).version;
   await persistence.transaction(transaction =>
     transaction.saveModuleRecord({
       projectId: project.id as ProjectId,
@@ -761,7 +689,7 @@ test('every persisted snapshot dependency advances the project version, while au
 
 test('explicit maintenance certifies equivalent legacy snapshots and transitions only incompatible current projections', async () => {
   const legacyModule = 'core.authority.snapshots';
-  async function seedLegacy(compatible: boolean) {
+  async function seedLegacy(compatible: boolean, retiredFacets: JsonObject = {}) {
     const project = await createProject();
     const snapshot = { projectId: project.id, projectVersion: project.version };
     const file = (content: string) => ({ content, encoding: 'utf8', revision: createHash('sha256').update(content).digest('hex') });
@@ -780,13 +708,13 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
           'meta/project.yaml': file(YAML.stringify({ title: project.title, ...project.settings })),
           [knowledgePath]: file(legacyKnowledge),
         };
-    const currentFacets = compatible ? { publishingRecords: {}, nlpFeatureSettings: null, knowledge } : {};
+    const currentFacets = compatible ? { publishingRecords: {}, knowledge } : {};
     await persistence.transaction(tx =>
       tx.saveModuleRecord({
         projectId: project.id,
         moduleId: legacyModule,
         key: `snapshot:${project.version}`,
-        value: { snapshot, project, documents: [], files, ...currentFacets } as unknown as JsonObject,
+        value: { snapshot, project, documents: [], files, ...currentFacets, ...retiredFacets } as unknown as JsonObject,
         expectedVersion: null,
       }),
     );
@@ -794,6 +722,19 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
   }
   const compatible = await seedLegacy(true);
   const incompatible = await seedLegacy(false);
+  // Differs from the current projection only by the retired NLP settings facet and file.
+  const retiredNlp = await seedLegacy(true, { nlpFeatureSettings: null });
+  const retiredPath = 'meta/scriptorium/modules/nlp/feature-settings.json';
+  const retiredValue = { content: '{"externalEnabled":{}}', encoding: 'utf8' };
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: retiredNlp.project.id,
+      moduleId: 'core.artifacts',
+      key: retiredPath,
+      value: retiredValue,
+      expectedVersion: null,
+    }),
+  );
   const store = new CoreStore({ persistence });
   // Exercise the packaged CLI's pending-proof query using a read-only session.
   const readOnly = createPostgresPersistence({ connectionString, options: '-c default_transaction_read_only=on' });
@@ -840,9 +781,6 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
   await assert.rejects(store.readPublishingSnapshotRecord(incompatible.project.id, incompatible.snapshot, 'episodes'), {
     code: 'snapshot_unavailable',
   });
-  await assert.rejects(store.readNlpFeatureSettingsSnapshotRecord(incompatible.project.id, incompatible.snapshot), {
-    code: 'snapshot_unavailable',
-  });
   assert.equal(oldPinned.knowledge, undefined);
   assert.equal((await oldPinned.read(incompatible.knowledgePath))?.content, incompatible.legacyKnowledge);
   await store.prepareSnapshotReuse(compatible.project.id);
@@ -871,6 +809,12 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
   assert.deepEqual(await exactFiles(await store.reader(incompatible.project.id, incompatible.snapshot)), oldFiles);
   await store.prepareSnapshotReuse(incompatible.project.id);
   assert.equal((await store.observe(incompatible.project.id)).snapshot.projectVersion, incompatible.project.version + 1);
+  await store.prepareSnapshotReuse(retiredNlp.project.id);
+  const withoutNlp = await store.reader(retiredNlp.project.id);
+  assert.equal(withoutNlp.snapshot.projectVersion, retiredNlp.project.version + 1);
+  assert.equal(await withoutNlp.read(retiredPath), null);
+  const preserved = await persistence.read(reader => reader.getModuleRecord(retiredNlp.project.id, 'core.artifacts', retiredPath));
+  assert.deepEqual(preserved?.value, retiredValue);
   const restarted = new CoreStore({ persistence });
   assert.deepEqual((await restarted.reader(incompatible.project.id)).snapshot, current.snapshot);
   assert.deepEqual(await exactFiles(await restarted.reader(incompatible.project.id, incompatible.snapshot)), oldFiles);
@@ -969,7 +913,7 @@ test('writing statistics aggregate physical scenes once when logical identities 
     stats.volumes.map(volume => volume.chapters.map(chapter => ({ charCount: chapter.charCount, scenes: chapter.scenes }))),
     [[{ charCount: 8, scenes: [one, two] }]],
   );
-  assert.equal(stats.volumes[0]!.charCount, stats.totalCharCount);
+  assert.equal(present(stats.volumes[0]).charCount, stats.totalCharCount);
   // Update then delete keep an independent expectation per physical Scene, and a pinned Snapshot stays unchanged.
   const edited = '一二三四';
   await persistence.transaction(tx =>
@@ -989,12 +933,12 @@ test('writing statistics aggregate physical scenes once when logical identities 
   assert.equal(updated.totalCharCount, 9);
   const current = await persistence.read(reader => reader.getDocument(project.id, created.first.document.id));
   await persistence.transaction(tx =>
-    tx.deleteDocument({ projectId: project.id, documentId: created.first.document.id, expectedVersion: current!.version }),
+    tx.deleteDocument({ projectId: project.id, documentId: created.first.document.id, expectedVersion: present(current).version }),
   );
   const deleted = (await core.writingStatsSnapshot(project.id)).stats;
   assert.deepEqual(deleted.sceneById, { 'shared-logical': two });
   assert.equal(deleted.totalCharCount, 5);
-  assert.deepEqual(deleted.volumes[0]!.chapters[0]!.scenes, [two]);
+  assert.deepEqual(present(present(deleted.volumes[0]).chapters[0]).scenes, [two]);
   assert.deepEqual((await core.writingStatsSnapshot(project.id, initial.snapshot)).stats, stats);
 });
 

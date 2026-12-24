@@ -8,7 +8,6 @@ import {
   type ModuleAction,
   type ModuleActionContext,
   type ModuleId,
-  NLP_FEATURE_SETTINGS_KEY,
   type ProposalEvidence,
   type SnapshotId,
   snapshotKey,
@@ -137,17 +136,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         throw httpFailure(403, 'PUBLISHING_RECORD_SCOPE_DENIED', 'Publishing record access is limited to the selected project snapshot');
       }
     };
-    const assertNlpRecordScope = (scope: RecordScope, key: string): void => {
-      if (access !== 'owner' || key !== NLP_FEATURE_SETTINGS_KEY || !sameRecordScope(scope)) {
-        throw httpFailure(403, 'NLP_RECORD_SCOPE_DENIED', 'NLP settings access is limited to the selected project snapshot');
-      }
-    };
     host.readOwnModuleRecord = async (scope, key, recordSignal) => {
-      if (scope.moduleId === 'nlp') {
-        assertNlpRecordScope(scope, key);
-        if (recordSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Action request was cancelled');
-        return store.readNlpFeatureSettingsSnapshotRecord(projectId, scope.snapshot);
-      }
       assertPublishingRecordScope(scope, key);
       if (access !== 'public') {
         if (!resolvePublishingAuthor || source === 'mcp') {
@@ -158,25 +147,10 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       if (recordSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Action request was cancelled');
       return store.readPublishingSnapshotRecord(projectId, scope.snapshot, key);
     };
-    if (access === 'owner' && (resolvePublishingAuthor || resolveNativeProposalActor)) {
+    if (access === 'owner' && resolvePublishingAuthor) {
       host.proposeOwnModuleRecord = async (scope, input, recordSignal) => {
-        if (scope.moduleId === 'nlp') {
-          assertNlpRecordScope(scope, input.key);
-          if (!resolveNativeProposalActor) {
-            throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'A verified actor is required to propose NLP settings');
-          }
-          const actorId = await resolveNativeProposalActor();
-          if (recordSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Action request was cancelled');
-          return store.proposeNlpFeatureSettingsSnapshotRecord(
-            projectId,
-            scope.snapshot,
-            input,
-            actorId,
-            source === 'mcp' ? 'external-agent' : 'author',
-          );
-        }
         assertPublishingRecordScope(scope, input.key);
-        if (!resolvePublishingAuthor || source === 'mcp') {
+        if (source === 'mcp') {
           throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'Publishing settings require an authenticated author');
         }
         const authorId = await resolvePublishingAuthor();

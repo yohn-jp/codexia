@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
   isPrivatePublishingPath,
-  NLP_FEATURE_SETTINGS_KEY,
-  NLP_LEGACY_FEATURE_SETTINGS_PATH,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
-  parseNlpFeatureSettings,
   parsePublishingEpisodesRecord,
 } from '@codexia/contracts';
 import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
@@ -262,9 +259,6 @@ function excludedRecord(moduleId: string, key: string, value: unknown): boolean 
 function isRetiredPublishingRecord(moduleId: string, key: string): boolean {
   return moduleId === 'core.artifacts' && isPrivatePublishingPath(key);
 }
-function isRetiredNlpFeatureSettings(moduleId: string, key: string): boolean {
-  return moduleId === 'core.artifacts' && key === NLP_LEGACY_FEATURE_SETTINGS_PATH;
-}
 const retiredSources = [
   {
     path: PRIVATE_PUBLISHING_PATHS[0],
@@ -272,13 +266,6 @@ const retiredSources = [
     key: PUBLISHING_EPISODES_KEY,
     code: 'PUBLISHING_MAINTENANCE_REQUIRED',
     label: 'Publishing episodes',
-  },
-  {
-    path: NLP_LEGACY_FEATURE_SETTINGS_PATH,
-    moduleId: 'nlp',
-    key: NLP_FEATURE_SETTINGS_KEY,
-    code: 'NLP_FEATURE_SETTINGS_MAINTENANCE_REQUIRED',
-    label: 'NLP feature settings',
   },
 ] as const;
 
@@ -295,7 +282,7 @@ export async function assertRetiredRecordsReplaced(
   }
 }
 export function omitPortableModuleRecord(moduleId: string, key: string, value: JsonObject): boolean {
-  if (isRetiredPublishingRecord(moduleId, key) || isRetiredNlpFeatureSettings(moduleId, key)) return true;
+  if (isRetiredPublishingRecord(moduleId, key)) return true;
   return excludedRecord(moduleId, key, value);
 }
 function safeSettingsValue(value: unknown, omitted: string[], path: string): unknown {
@@ -425,9 +412,6 @@ function validateGraph(archive: WorkArchive): void {
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }
-    if (isRetiredNlpFeatureSettings(record.moduleId, record.key)) {
-      fail(400, 'RETIRED_NLP_FEATURE_SETTINGS_ARCHIVE_FORMAT', 'Archive contains the retired NLP feature settings file record');
-    }
     if (excludedRecord(record.moduleId, record.key, record.value)) {
       fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains reserved or sensitive module records');
     }
@@ -437,14 +421,6 @@ function validateGraph(archive: WorkArchive): void {
         parsePublishingEpisodesRecord(record.value as JsonObject);
       } catch {
         fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid Publishing episodes record');
-      }
-    }
-    if (record.moduleId === 'nlp' && record.key === NLP_FEATURE_SETTINGS_KEY) {
-      try {
-        if (record.value.externalEnabled == null) throw new Error();
-        parseNlpFeatureSettings(record.value as JsonObject);
-      } catch {
-        fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid NLP feature settings record');
       }
     }
   }

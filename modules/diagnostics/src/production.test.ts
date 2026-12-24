@@ -5,11 +5,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { ChangeOperation, ChangeProposal, NativeStoryDocument, SnapshotId } from '@codexia/contracts';
 import { createModule as createNlpModule } from '@codexia/module-nlp';
-import { type ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
+import { ModuleRuntime } from '@codexia/module-runtime';
 import YAML from 'yaml';
 import { createModule as createDiagnosticsModule } from './index.js';
 import { evaluateLintRules } from './linter/rulesEvaluator.js';
 import { analyzeText, detectRhythmWarnings, splitIntoSentenceOffsets } from './textAnalysis.js';
+
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
 
 const snapshot: SnapshotId = {
   projectId: 'p06-production',
@@ -590,25 +595,6 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
   files.set('manuscript/v1/scene-2.md', { content: '---\ntitle: 帰路\n---\n前日、旅人は遺物を手にした。', revision: 'manuscript-2-r1' });
   const proposals: ChangeProposal[] = [];
   const { runtime, host } = await createRuntime(files, proposals);
-  const consentHost: ActionHostContext = {
-    ...host,
-    access: 'owner',
-    caller: 'author',
-    async readOwnModuleRecord(scope, key) {
-      assert.equal(scope.moduleId, 'nlp');
-      assert.equal(key, 'feature-settings');
-      assert.deepEqual(scope.snapshot, snapshot);
-      return { version: 4, value: { externalEnabled: { 'setting-qa': false } } };
-    },
-    async proposeOwnModuleRecord(scope, request) {
-      assert.equal(scope.caller, 'author');
-      assert.equal(scope.effect, 'propose');
-      assert.equal(request.key, 'feature-settings');
-      assert.equal(request.expectedVersion, 4);
-      assert.deepEqual(request.value, { externalEnabled: { 'setting-qa': true } });
-      return { id: 'proposed-consent', projectId: snapshot.projectId };
-    },
-  };
   try {
     const dictionary = await runtime.invokeAction('nlp', 'nlp.dictionary', { term: '強い' }, host);
     assert.equal(dictionary.ok, true, JSON.stringify(dictionary));
@@ -630,31 +616,9 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     assert.match(proposals[1]?.operations[0]?.writes[0]?.content ?? '', /既存語/u);
     assert.match(proposals[1]?.operations[0]?.writes[0]?.content ?? '', /新候補/u);
 
-    const features = await runtime.invokeAction('nlp', 'nlp.features', {}, consentHost);
-    assert.equal(features.ok, true, JSON.stringify(features));
-    if (features.ok) {
-      const featureData = features.data as {
-        features: Array<{ id: string; locality: 'local' | 'external'; enabled: boolean }>;
-        settings: { externalEnabled: Record<string, boolean> };
-      };
-      const settings = featureData.settings;
-      assert.equal(settings.externalEnabled['setting-qa'], false);
-      assert.equal(featureData.features.find(feature => feature.id === 'setting-qa')?.enabled, false);
-      assert.equal(
-        featureData.features.find(feature => feature.id === 'rewrite')?.enabled,
-        false,
-        'missing external consent is opt-in denied',
-      );
-      assert.equal(
-        featureData.features.find(feature => feature.id === 'embedding')?.enabled,
-        true,
-        'local features do not require external-send consent',
-      );
-    }
-
     const mappedBody = 'manuscript/v1/scene-1.md';
     const mappedMetadata = 'plot/volumes/volume-1/scenes/scene-1.yaml';
-    const metadataFile = files.get(mappedMetadata)!;
+    const metadataFile = present(files.get(mappedMetadata));
     const rejectedUntypedLint = await runtime.invokeAction(
       'diagnostics',
       'diagnostics.proposeLintFix',
@@ -666,7 +630,7 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     );
     assert.equal(rejectedUntypedLint.ok, false);
     assert.equal(rejectedUntypedLint.error.code, 'invalid_path');
-    files.set(mappedBody, { ...files.get(mappedBody)!, documentKind: 'scene' });
+    files.set(mappedBody, { ...present(files.get(mappedBody)), documentKind: 'scene' });
     const lint = await runtime.invokeAction(
       'diagnostics',
       'diagnostics.proposeLintFix',
@@ -702,24 +666,6 @@ test('public actions read namespaced dictionaries/settings and lint changes rema
     assert.equal(operation.reads[0].revision, 'manuscript-r1');
     assert.ok(operation.writes[0].content?.startsWith('---\ntitle: 遺跡\n---\n'));
     assert.equal(files.get('manuscript/v1/scene-1.md')?.content, initialFiles.get('manuscript/v1/scene-1.md')?.content);
-
-    const consent = await runtime.invokeAction(
-      'nlp',
-      'nlp.updateExternalConsent',
-      { externalEnabled: { 'setting-qa': true } },
-      consentHost,
-    );
-    assert.equal(consent.ok, true, JSON.stringify(consent));
-    assert.deepEqual((consent.data as { changeSet: unknown }).changeSet, { id: 'proposed-consent', projectId: snapshot.projectId });
-    assert.equal(proposals.length, 3, 'consent does not add a file proposal');
-    const consentBeforeApproval = await runtime.invokeAction('nlp', 'nlp.features', {}, consentHost);
-    assert.equal(consentBeforeApproval.ok, true, JSON.stringify(consentBeforeApproval));
-    if (consentBeforeApproval.ok) {
-      const feature = (consentBeforeApproval.data as { features: Array<{ id: string; enabled: boolean }> }).features.find(
-        item => item.id === 'setting-qa',
-      );
-      assert.equal(feature?.enabled, false, 'proposing consent does not activate it before Core approval changes the selected snapshot');
-    }
 
     const consistency = await runtime.invokeAction('diagnostics', 'diagnostics.checkConsistency', {}, host);
     assert.equal(consistency.ok, true, JSON.stringify(consistency));

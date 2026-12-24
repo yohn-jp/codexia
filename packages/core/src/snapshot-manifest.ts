@@ -11,7 +11,6 @@ export type Manifest = {
   documents: Document[];
   project: Project;
   publishingRecords?: Partial<Record<(typeof PUBLISHING_RECORD_KEYS)[number], OwnModuleRecord>>;
-  nlpFeatureSettings?: OwnModuleRecord | null;
   knowledge?: SnapshotKnowledgeProjection;
   logicalDocumentIds?: Record<string, string>;
 };

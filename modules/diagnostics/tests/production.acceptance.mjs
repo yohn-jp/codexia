@@ -35,8 +35,6 @@ const speakerWorker = fileURLToPath(new URL('../../speaker/dist/worker.js', impo
 
 const synonymsPath = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 const ignoredPath = 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml';
-const consentKey = 'feature-settings';
-const consentAuthor = 'p06-synthetic-owner';
 const lintConfigPath = 'meta/scriptorium/modules/diagnostics/lint-rules.yaml';
 const firstScenePath = 'manuscript/vol-one/ch-one/sc-one.md';
 
@@ -194,18 +192,6 @@ function actionHost(store, projectId, reader) {
         ...(evidence ? { evidence } : {}),
       });
     },
-    async readOwnModuleRecord(scope, key) {
-      assert.equal(scope.moduleId, 'nlp');
-      assert.equal(key, consentKey);
-      assert.deepEqual(scope.snapshot, reader.snapshot);
-      return store.readNlpFeatureSettingsSnapshotRecord(projectId, scope.snapshot);
-    },
-    async proposeOwnModuleRecord(scope, input) {
-      assert.equal(scope.moduleId, 'nlp');
-      assert.equal(input.key, consentKey);
-      assert.deepEqual(scope.snapshot, reader.snapshot);
-      return store.proposeNlpFeatureSettingsSnapshotRecord(projectId, scope.snapshot, input, consentAuthor);
-    },
   };
 }
 
@@ -327,35 +313,6 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     const project = fixture.project;
     runtime = await createRuntime(join(root, 'runtime-cache-before'));
     let reader = await currentReader(store, project.id);
-    const initialConsent = await store.proposeNlpFeatureSettingsSnapshotRecord(
-      project.id,
-      reader.snapshot,
-      {
-        key: consentKey,
-        expectedVersion: null,
-        idempotencyKey: randomUUID(),
-        value: { externalEnabled: { 'setting-qa': false, rewrite: false }, ownerNote: 'preserve-feature-settings' },
-      },
-      consentAuthor,
-    );
-    const seed = await fixture.persistence.read(tx => tx.getChangeSet(project.id, initialConsent.id));
-    assert.ok(seed);
-    const approvedSeed = await fixture.persistence.transaction(tx =>
-      tx.approveChangeSet({
-        projectId: project.id,
-        changeSetId: seed.id,
-        expectedVersion: seed.version,
-        approvedBy: consentAuthor,
-      }),
-    );
-    await fixture.persistence.transaction(tx =>
-      tx.applyChangeSet({
-        projectId: project.id,
-        changeSetId: seed.id,
-        expectedVersion: approvedSeed.version,
-      }),
-    );
-    reader = await currentReader(store, project.id);
     let host = actionHost(store, project.id, reader);
 
     assert.equal(runtime.status('nlp').availability, 'enabled-idle');
@@ -381,11 +338,6 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     const dictionary = actionData(dictionaryResult, 'nlp.dictionary', reader);
     assert.deepEqual(dictionary.alternatives, ['力強い']);
     assert.equal(dictionary.group.ownerNote, 'preserve-synonym-group');
-
-    const featuresResult = await runtime.invokeAction('nlp', 'nlp.features', {}, host);
-    const initialFeatures = actionData(featuresResult, 'nlp.features', reader);
-    assert.equal(initialFeatures.features.find(feature => feature.id === 'setting-qa')?.enabled, false);
-    assert.equal(initialFeatures.features.find(feature => feature.id === 'rewrite')?.enabled, false);
 
     const candidateResult = await runtime.invokeAction('nlp', 'nlp.discoverCandidates', {}, host);
     const candidates = actionData(candidateResult, 'nlp.discoverCandidates', reader).candidates;
@@ -652,50 +604,6 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     reader = await currentReader(store, project.id);
     host = actionHost(store, project.id, reader);
 
-    const consentResult = await runtime.invokeAction(
-      'nlp',
-      'nlp.updateExternalConsent',
-      {
-        externalEnabled: { 'setting-qa': true },
-      },
-      host,
-    );
-    const { changeSet } = actionData(consentResult, 'nlp.updateExternalConsent', reader);
-    assert.equal(changeSet.projectId, project.id);
-    assert.deepEqual(consentResult.proposals ?? [], []);
-    const pinnedConsent = reader.snapshot;
-    const currentConsent = async () => {
-      const current = await currentReader(store, project.id);
-      const result = await runtime.invokeAction('nlp', 'nlp.features', {}, actionHost(store, project.id, current));
-      return actionData(result, 'nlp.features', current).features.find(feature => feature.id === 'setting-qa')?.enabled;
-    };
-    const proposedConsent = await fixture.persistence.read(tx => tx.getChangeSet(project.id, changeSet.id));
-    assert.equal(proposedConsent?.status, 'proposed');
-    assert.equal(proposedConsent?.authorId, consentAuthor);
-    assert.equal(await currentConsent(), false);
-    const approvedConsent = await fixture.persistence.transaction(tx =>
-      tx.approveChangeSet({
-        projectId: project.id,
-        changeSetId: changeSet.id,
-        expectedVersion: proposedConsent.version,
-        approvedBy: consentAuthor,
-      }),
-    );
-    assert.equal(approvedConsent.approvedBy, consentAuthor);
-    assert.equal(await currentConsent(), false);
-    const consentReceipt = await fixture.persistence.transaction(tx =>
-      tx.applyChangeSet({
-        projectId: project.id,
-        changeSetId: changeSet.id,
-        expectedVersion: approvedConsent.version,
-      }),
-    );
-    assert.equal(consentReceipt.changeSet.status, 'applied');
-    assert.equal(await currentConsent(), true);
-    assert.equal((await store.readNlpFeatureSettingsSnapshotRecord(project.id, pinnedConsent)).value.externalEnabled['setting-qa'], false);
-    reader = await currentReader(store, project.id);
-    host = actionHost(store, project.id, reader);
-
     assert.equal(proposals.length, 5);
     assert.equal(appliedReceipts.length, 5);
     const proposalStatuses = await store.listProposals(project.id);
@@ -718,10 +626,6 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     assert.equal(committedIgnored.ownerNote, 'preserve-ignore-root');
     assert.ok(committedIgnored.ignored.includes('既存語'));
     assert.ok(committedIgnored.ignored.includes(ignoredTerm));
-    assert.equal(await committedReader.read('meta/scriptorium/modules/nlp/feature-settings.json'), null);
-    const committedFeatures = (await store.readNlpFeatureSettingsSnapshotRecord(project.id, committedReader.snapshot)).value;
-    assert.equal(committedFeatures.ownerNote, 'preserve-feature-settings');
-    assert.equal(committedFeatures.externalEnabled['setting-qa'], true);
     const committedManuscript = (await committedReader.read(firstScenePath)).content;
     assert.ok(committedManuscript.startsWith('---\ntitle: 遺跡\nauthor_note: preserve-this\ncustom:\n  nested: true\n---\n'));
     assert.ok(committedManuscript.includes('……'));
@@ -774,20 +678,6 @@ test('P06 public actions apply and recover durable PostgreSQL project changes', 
     );
     assert.ok(rebuiltDictionary.alternatives.includes('剛健'));
     assert.equal(rebuiltDictionary.group.ownerNote, 'preserve-synonym-group');
-    const rebuiltFeatures = actionData(
-      await restartedRuntime.invokeAction('nlp', 'nlp.features', {}, host),
-      'reconnected nlp.features',
-      rebuiltReader,
-    );
-    assert.equal(rebuiltFeatures.features.find(feature => feature.id === 'setting-qa')?.enabled, true);
-    assert.equal(rebuiltFeatures.settings.ownerNote, 'preserve-feature-settings');
-    const previousReader = await store.reader(project.id, pinnedConsent);
-    const priorFeatures = actionData(
-      await restartedRuntime.invokeAction('nlp', 'nlp.features', {}, actionHost(store, project.id, previousReader)),
-      'reconnected historical nlp.features',
-      previousReader,
-    );
-    assert.equal(priorFeatures.features.find(feature => feature.id === 'setting-qa')?.enabled, false);
     const rebuiltContinuity = actionData(
       await restartedRuntime.invokeAction('diagnostics', 'diagnostics.checkContinuity', {}, host),
       'reconnected diagnostics.checkContinuity',

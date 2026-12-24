@@ -144,63 +144,6 @@ function mountDictionary(root: HTMLElement, context: BrowserModuleContext, form:
   root.append(form.stack(form.field('関連する語句（2語以上）', words), form.field('文脈', tone), form.actions(save), status));
 }
 
-function mountPrivacy(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
-  const status = form.status();
-  const list = form.el('ul', undefined, 'list');
-  const retry = form.button('再読み込み');
-  retry.hidden = true;
-  let disposed = false;
-  const load = () => {
-    retry.hidden = true;
-    status.textContent = '設定を読み込んでいます…';
-    list.replaceChildren();
-    void invoke(context, 'nlp.features', {})
-      .then(data => {
-        if (disposed) return;
-        const features = data.features as Array<{ id: string; label: string; locality: 'local' | 'external'; enabled: boolean }>;
-        for (const feature of features) {
-          const checkbox = form.el('input');
-          checkbox.type = 'checkbox';
-          checkbox.checked = feature.enabled;
-          checkbox.disabled = feature.locality === 'local';
-          const onChange = async () => {
-            if (checkbox.disabled) return;
-            checkbox.disabled = true;
-            try {
-              await invoke(context, 'nlp.updateExternalConsent', { externalEnabled: { [feature.id]: checkbox.checked } });
-              status.textContent = '外部送信の設定案を保存しました。承認後に適用されます。';
-            } catch (error) {
-              checkbox.checked = !checkbox.checked;
-              status.textContent = `設定案を保存できませんでした。${message(error)}`;
-            } finally {
-              checkbox.disabled = false;
-            }
-          };
-          checkbox.addEventListener('change', onChange);
-          cleanup.push(() => checkbox.removeEventListener('change', onChange));
-          const item = form.el('li', undefined, 'item');
-          item.append(form.consent(feature.label, checkbox));
-          if (feature.locality === 'local') item.append(form.help('この機能は端末内で処理され、外部送信の設定対象ではありません。'));
-          list.append(item);
-        }
-        status.textContent =
-          features.length === 0 ? '設定できる外部機能はありません。' : '外部機能ごとの送信同意です。設定変更は承認後に保存されます。';
-      })
-      .catch(error => {
-        if (disposed) return;
-        status.textContent = `設定を読み込めませんでした。${message(error)}`;
-        retry.hidden = false;
-      });
-  };
-  retry.addEventListener('click', load);
-  cleanup.push(() => {
-    disposed = true;
-    retry.removeEventListener('click', load);
-  });
-  load();
-  root.append(form.stack(status, list, form.actions(retry)));
-}
-
 export const browserModule: BrowserModuleDefinition = {
   async mount(contributionId, root, context) {
     const cleanup: Cleanup = [];
@@ -209,7 +152,6 @@ export const browserModule: BrowserModuleDefinition = {
     if (contributionId === 'nlp.analyzer') mountAnalyzer(root, context, form, cleanup);
     else if (contributionId === 'nlp.candidates') mountCandidates(root, context, form, cleanup);
     else if (contributionId === 'nlp.dictionary') mountDictionary(root, context, form, cleanup);
-    else if (contributionId === 'nlp.privacy') mountPrivacy(root, context, form, cleanup);
     else throw new Error(`未対応のNLPパネルです: ${contributionId}`);
     const abort = () => {
       for (const dispose of cleanup.splice(0)) dispose();
