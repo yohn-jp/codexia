@@ -2548,7 +2548,7 @@ UID: OBL-REQ-DATA-005-O02
 TITLE: ジョブ・通知状態の原子的更新
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts
-SURFACE_IDENTIFIERS: objectId=job; objectId=job_created_idx; objectId=inbox; objectId=inbox_position_idx; httpOperation=GET /api/jobs; httpOperation=GET /api/jobs/{jobId}; httpOperation=GET /api/jobs/events; httpOperation=GET /api/inbox; httpOperation=POST /api/inbox/{inboxId}/read; httpOperation=POST /api/inbox/read-all
+SURFACE_IDENTIFIERS: objectId=codexia_job_history.job; objectId=codexia_job_history.job_created_idx; objectId=codexia_job_history.inbox; objectId=codexia_job_history.inbox_position_idx; httpOperation=GET /api/jobs; httpOperation=GET /api/jobs/{jobId}; httpOperation=GET /api/jobs/events; httpOperation=GET /api/inbox; httpOperation=POST /api/inbox/{inboxId}/read; httpOperation=POST /api/inbox/read-all
 TEST_IDS: TEST-DATA-005-001, TEST-DATA-005-002, TEST-DATA-005-003
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
@@ -2563,7 +2563,7 @@ UID: OBL-REQ-DATA-005-O03
 TITLE: 最近のアクティビティの順序整合性
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts
-SURFACE_IDENTIFIERS: objectId=cursor; objectId=cursor_current_writer_fk; objectId=writer; httpOperation=GET /api/projects/{projectId}/recent-activity; httpOperation=PUT /api/projects/{projectId}/recent-activity
+SURFACE_IDENTIFIERS: objectId=codexia_activity.cursor; objectId=codexia_activity.cursor_current_writer_fk; objectId=codexia_activity.writer; httpOperation=GET /api/projects/{projectId}/recent-activity; httpOperation=PUT /api/projects/{projectId}/recent-activity
 TEST_IDS: TEST-DATA-005-004, TEST-DATA-005-005
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
