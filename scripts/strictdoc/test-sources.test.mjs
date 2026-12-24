@@ -14,7 +14,7 @@ test('recognizes repository test, spec, and browser source paths', () => {
   assert.equal(isTraceTestSource('node_modules/example/example.test.js'), true);
 });
 
-test('discovers prefixed tests through imported runner bindings and returns current source lines', async t => {
+test('[TEST-TRACE-001-002] discovers prefixed tests through imported runner bindings and returns current source lines', async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'strictdoc-test-discovery-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, 'scripts'), { recursive: true });

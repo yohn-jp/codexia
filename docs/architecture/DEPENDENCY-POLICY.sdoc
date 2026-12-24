@@ -220,7 +220,7 @@ TITLE: 追加採用する技術
 MID: f2c7970cad1c9857f23aa0cb037cf253
 STATEMENT: >>>
 - **XState v5**：Desktopの保存・復旧、Native ChangeSet review、本人認証管理の一部で `xstate` v5と対応する公式React adapterを使用する。React 19の単純なlocal UI stateを全置換しない。状態の意味と適用範囲は [LINK: DOC-DESIGN-XSTATE-STATE-MACHINE-CONTRACT, XState状態機械設計] に従う。追加導入時はv5 stableとReact adapterの整合を確認し、更新時は宣言・lockfileの組合せを受入する。
-- **S3互換API client**：既存のage暗号化バックアップをoff-VMへ送る**バックアップ専用executor**で維持管理される公式SDK/成熟ライブラリを選ぶ。S3署名/リトライ/TLS/redirectを独自実装しない。AWS S3と互換providerの両方で検査し、具体的パッケージとバージョンを導入PRで確定。詳細は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理契約]。
+- **S3互換API client**：既存のage暗号化バックアップをoff-VMへ送る**バックアップ専用executor**で維持管理される公式SDK/成熟ライブラリを選ぶ。S3署名/リトライ/TLS/redirectを独自実装しない。AWS S3と互換providerの両方で検査し、具体的パッケージとバージョンはmanifestとlockfileを正本とする。詳細は [LINK: DOC-ARCHITECTURE-BACKUP-CONSOLE-CONTRACT, バックアップ管理契約]。
 <<<
 
 [[/SECTION]]

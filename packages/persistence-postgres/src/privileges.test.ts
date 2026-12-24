@@ -105,7 +105,7 @@ test('the application login performs normal reads and writes in every domain', a
   await applicationPool.query("DELETE FROM codexia_job_history.job WHERE id = 'job-1'");
 });
 
-test('the application login cannot change structure, ownership, grants or immutable rows or schema release binding', async () => {
+test('[TEST-DATA-002-003] [TEST-DATA-004-002] the application login cannot change structure, ownership, grants or immutable rows or schema release binding', async () => {
   for (const sql of [
     'CREATE TABLE public.intruder (id int)',
     'CREATE TABLE codexia_job_history.intruder (id int)',
@@ -152,7 +152,7 @@ test('the application login cannot change structure, ownership, grants or immuta
   });
 });
 
-test('confirmed edit receipts accept INSERT and SELECT but never UPDATE or DELETE', async () => {
+test('[TEST-DATA-002-004] confirmed edit receipts accept INSERT and SELECT but never UPDATE or DELETE', async () => {
   await applicationPool.query('SELECT count(*) FROM public.edit_operation');
   // INSERT is permitted: the foreign key rejects the fabricated row (23503), not a privilege check (42501).
   assert.equal(

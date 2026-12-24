@@ -11,8 +11,10 @@ import {
   type KnowledgeAliasId,
   type KnowledgeNode,
   type KnowledgeNodeId,
+  type KnowledgeNodeSearch,
   type KnowledgeProjectionBatch,
   PersistenceError,
+  type PersistenceReader,
   type ProjectId,
   type ProjectPageCursor,
   type RevisionId,
@@ -29,6 +31,17 @@ import {
   verifyPostgresSchema,
 } from './index.js';
 import { applyKnowledgeMerge, planKnowledgeMerge } from './knowledge-merge.js';
+
+/** Narrows a value the fixture requires, failing the test when it is absent. */
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
+
+function searchNodes(reader: PersistenceReader, projectId: ProjectId, search: KnowledgeNodeSearch) {
+  assert.ok(reader.searchKnowledgeNodes);
+  return reader.searchKnowledgeNodes(projectId, search);
+}
 
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL integration tests');
@@ -247,7 +260,7 @@ test('document head revisions are fetched as an ordered exact-key set within pro
     { ...keys[2], sha256: sha256('First head') },
     { ...keys[3], sha256: sha256('Second head') },
   ]);
-  assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionHashes(secondProject.id, [keys[0]!])), [
+  assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionHashes(secondProject.id, [present(keys[0])])), [
     { ...keys[0], sha256: null },
   ]);
 });
@@ -281,7 +294,7 @@ test('PostgreSQL health checks and Knowledge lists use the canonical project rec
   await persistence.transaction(async transaction => {
     await transaction.saveKnowledgeNode({
       projectId: project.id,
-      id: nodeIds[0]!,
+      id: present(nodeIds[0]),
       type: 'character',
       name: 'Zebra',
       attributes: {},
@@ -290,7 +303,7 @@ test('PostgreSQL health checks and Knowledge lists use the canonical project rec
     });
     await transaction.saveKnowledgeNode({
       projectId: project.id,
-      id: nodeIds[1]!,
+      id: present(nodeIds[1]),
       type: 'character',
       name: 'Apple',
       attributes: {},
@@ -319,7 +332,7 @@ test('Knowledge browse searches literals and aliases, pages 501 nodes in stable 
     for (let index = 0; index < ids.length; index += 1) {
       await transaction.saveKnowledgeNode({
         projectId: project.id,
-        id: ids[index]!,
+        id: present(ids[index]),
         type: index % 2 ? 'person' : 'place',
         name: `Browse ${String(index).padStart(4, '0')}`,
         attributes: {},
@@ -330,7 +343,7 @@ test('Knowledge browse searches literals and aliases, pages 501 nodes in stable 
     await transaction.saveKnowledgeAlias({
       projectId: project.id,
       id: randomUUID() as KnowledgeAliasId,
-      nodeId: ids[500]!,
+      nodeId: present(ids[500]),
       surface: 'Literal%_!Alias',
       normalized: 'literal%_!alias',
       scope: null,
@@ -360,29 +373,27 @@ test('Knowledge browse searches literals and aliases, pages 501 nodes in stable 
   const loaded: string[] = [];
   let after: { name: string; id: KnowledgeNodeId } | undefined;
   for (const expectedCount of [101, 101, 101, 101, 97]) {
-    const page = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 101, after }));
+    const page = await persistence.read(reader => searchNodes(reader, project.id, { limit: 101, after }));
     assert.equal(page.length, expectedCount);
     loaded.push(...page.map(node => node.id));
-    const last = page.at(-1)!;
+    const last = present(page.at(-1));
     after = { name: last.name, id: last.id };
   }
-  assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 101, after })), []);
+  assert.deepEqual(await persistence.read(reader => searchNodes(reader, project.id, { limit: 101, after })), []);
   assert.deepEqual(loaded, ids);
-  const literal = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { query: '%_!', limit: 10 }));
+  const literal = await persistence.read(reader => searchNodes(reader, project.id, { query: '%_!', limit: 10 }));
   assert.deepEqual(
     literal.map(node => node.id),
     [ids[500]],
   );
-  const alias = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { query: 'literal%_!alias', limit: 10 }));
+  const alias = await persistence.read(reader => searchNodes(reader, project.id, { query: 'literal%_!alias', limit: 10 }));
   assert.deepEqual(
     alias.map(node => node.id),
     [ids[500]],
   );
-  const scoped = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { query: 'Unrelated', limit: 10 }));
+  const scoped = await persistence.read(reader => searchNodes(reader, project.id, { query: 'Unrelated', limit: 10 }));
   assert.deepEqual(scoped, []);
-  const filtered = await persistence.read(reader =>
-    reader.searchKnowledgeNodes!(project.id, { type: 'person', status: 'confirmed', limit: 10 }),
-  );
+  const filtered = await persistence.read(reader => searchNodes(reader, project.id, { type: 'person', status: 'confirmed', limit: 10 }));
   assert.ok(filtered.length > 0);
   assert.ok(filtered.every(node => node.type === 'person' && node.status === 'confirmed'));
 });
@@ -412,31 +423,29 @@ test('Knowledge search returns retired nodes only for the explicit retired filte
         name,
         attributes: {},
         status: 'retired',
-        expectedVersion: current!.version,
+        expectedVersion: present(current).version,
       }),
     );
     const retiredNode = await persistence.read(reader => reader.getKnowledgeNode(project.id, id));
     assert.ok(retiredNode);
     nodes.push(retiredNode);
   }
-  const firstPage = await persistence.read(reader =>
-    reader.searchKnowledgeNodes!(project.id, { status: 'retired', query: 'Ada', limit: 1 }),
-  );
+  const firstPage = await persistence.read(reader => searchNodes(reader, project.id, { status: 'retired', query: 'Ada', limit: 1 }));
   assert.equal(firstPage.length, 1);
   const secondPage = await persistence.read(reader =>
-    reader.searchKnowledgeNodes!(project.id, {
+    searchNodes(reader, project.id, {
       status: 'retired',
       query: 'Ada',
       limit: 10,
-      after: { name: firstPage[0]!.name, id: firstPage[0]!.id },
+      after: { name: present(firstPage[0]).name, id: present(firstPage[0]).id },
     }),
   );
   assert.deepEqual(
     [firstPage[0], ...secondPage].map(node => node.id),
     nodes.map(node => node.id),
   );
-  assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { status: 'confirmed', limit: 10 })), []);
-  assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 10 })), []);
+  assert.deepEqual(await persistence.read(reader => searchNodes(reader, project.id, { status: 'confirmed', limit: 10 })), []);
+  assert.deepEqual(await persistence.read(reader => searchNodes(reader, project.id, { limit: 10 })), []);
 });
 
 test('Knowledge keyset cursors use PostgreSQL lower semantics and preserve custom node types', async () => {
@@ -447,16 +456,16 @@ test('Knowledge keyset cursors use PostgreSQL lower semantics and preserve custo
     for (let index = 0; index < names.length; index += 1) {
       await transaction.saveKnowledgeNode({
         projectId: project.id,
-        id: ids[index]!,
+        id: present(ids[index]),
         type: 'my_custom_type',
-        name: names[index]!,
+        name: present(names[index]),
         attributes: {},
         status: 'confirmed',
         expectedVersion: null,
       });
     }
   });
-  const all = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 10 }));
+  const all = await persistence.read(reader => searchNodes(reader, project.id, { limit: 10 }));
   assert.deepEqual(
     all.map(node => node.type),
     names.map(() => 'my_custom_type'),
@@ -464,19 +473,19 @@ test('Knowledge keyset cursors use PostgreSQL lower semantics and preserve custo
   const paged: KnowledgeNodeId[] = [];
   let after: { name: string; id: KnowledgeNodeId } | undefined;
   for (let count = 0; count < names.length; count++) {
-    const page = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 1, after }));
+    const page = await persistence.read(reader => searchNodes(reader, project.id, { limit: 1, after }));
     assert.equal(page.length, 1);
-    const last = page[0]!;
+    const last = present(page[0]);
     paged.push(last.id);
     after = { name: last.name, id: last.id };
   }
-  assert.deepEqual(await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { limit: 1, after })), []);
+  assert.deepEqual(await persistence.read(reader => searchNodes(reader, project.id, { limit: 1, after })), []);
   assert.deepEqual(
     paged,
     all.map(node => node.id),
   );
   assert.deepEqual(new Set(paged), new Set(ids));
-  const custom = await persistence.read(reader => reader.searchKnowledgeNodes!(project.id, { type: 'my_custom_type', limit: 10 }));
+  const custom = await persistence.read(reader => searchNodes(reader, project.id, { type: 'my_custom_type', limit: 10 }));
   assert.equal(custom.length, names.length);
 });
 
@@ -964,7 +973,7 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.links[0]?.status, 'confirmed');
   assert.equal(evidence.history.length, 2);
 
-  const range = { fromUtf16: evidence.anchor!.fromUtf16, toUtf16: evidence.anchor!.toUtf16 };
+  const range = { fromUtf16: present(evidence.anchor).fromUtf16, toUtf16: present(evidence.anchor).toUtf16 };
   const afterReplacement = `${afterPrefix.slice(0, range.fromUtf16)}大阪${afterPrefix.slice(range.toUtf16)}`;
   const replacementSave = saveCommand(
     project.id,
@@ -987,7 +996,7 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.links[0]?.status, 'proposed');
   assert.equal(evidence.history.length, 3);
 
-  const currentAnchor = evidence.anchor!;
+  const currentAnchor = present(evidence.anchor);
   const afterDelete = `${afterReplacement.slice(0, currentAnchor.fromUtf16)}${afterReplacement.slice(currentAnchor.toUtf16)}`;
   const deleteSave = saveCommand(
     project.id,
@@ -1061,14 +1070,14 @@ test('concurrent exact retries replay one document creation and one edit', async
     persistence.transaction(tx => tx.createDocument(creation)),
     persistence.transaction(tx => tx.createDocument(creation)),
   ]);
-  assert.equal(created[0]!.document.id, created[1]!.document.id);
-  assert.equal(created[0]!.revision.id, created[1]!.revision.id);
+  assert.equal(present(created[0]).document.id, present(created[1]).document.id);
+  assert.equal(present(created[0]).revision.id, present(created[1]).revision.id);
   assert.deepEqual(created.map(x => x.replayed).sort(), [false, true]);
 
   const command = saveCommand(
     project.id,
-    created[0]!.document.id,
-    created[0]!.revision.id,
+    present(created[0]).document.id,
+    present(created[0]).revision.id,
     'original edited',
     [{ fromUtf16: 8, toUtf16: 8, insert: ' edited' }],
     `save-${randomUUID()}`,
@@ -1077,9 +1086,9 @@ test('concurrent exact retries replay one document creation and one edit', async
     persistence.transaction(tx => tx.saveDocument(command)),
     persistence.transaction(tx => tx.saveDocument(command)),
   ]);
-  assert.equal(saved[0]!.revision.id, saved[1]!.revision.id);
+  assert.equal(present(saved[0]).revision.id, present(saved[1]).revision.id);
   assert.deepEqual(saved.map(x => x.replayed).sort(), [false, true]);
-  const history = await persistence.read(reader => reader.listRevisions(project.id, created[0]!.document.id, 10));
+  const history = await persistence.read(reader => reader.listRevisions(project.id, present(created[0]).document.id, 10));
   assert.equal(history.revisions.length, 2);
 });
 
@@ -1766,7 +1775,7 @@ test('ChangeSet application is atomic, versioned and idempotent', async () => {
     (error: unknown) => error instanceof PersistenceError && error.code === 'conflict',
   );
 
-  const currentNode = readBack.node!;
+  const currentNode = present(readBack.node);
   const updates = ['Aoi', '青い'].map(name =>
     persistence.transaction(transaction =>
       transaction.saveKnowledgeNode({
@@ -1809,7 +1818,7 @@ test('project page preserves deterministic keyset order across more than 200 pro
     collected.push(...page.filter(project => project.title.startsWith(prefix)).map(project => project.id));
     pages++;
     if (page.length < 101) break;
-    const last = page.at(-1)!;
+    const last = present(page.at(-1));
     after = { updatedAt: last.updatedAt, id: last.id };
   }
   assert.ok(pages >= 3, '205 projects must cross the default page boundary');
@@ -1952,7 +1961,7 @@ test('proposal review queue counts unresolved records without returning the unbo
   }
 });
 
-test('finite wait budgets: lock, pool saturation, idle transaction, statement and lost commit response recover safely', async t => {
+test('[TEST-API-002-002] finite wait budgets: lock, pool saturation, idle transaction, statement and lost commit response recover safely', async t => {
   const bounded = createPostgresPersistence({
     connectionString,
     max: 3,

@@ -1247,12 +1247,16 @@ MID: 1dd15d998eb7f1350b3d4d54672ba648
 UID: OBL-REQ-OPS-001-O03
 TITLE: Cloudflareトークンの短寿命化
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/local/cloudflare-session.mjs
+TEST_IDS: TEST-OPS-001-002, TEST-OPS-001-003
 STATEMENT: 公式cf Device Flowから最小権限・短寿命Account API Tokenを事前取得してOpenTofuに渡し、利用後に失効する。資格値をログやGitへ出さない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-OPS-001
 - TYPE: File
   PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+- TYPE: File
+  PATH: scripts/deployment/local/cloudflare-session.mjs
 
 [OBLIGATION]
 MID: c8e6b0c97ba2d35ede30f0fbc6982622
@@ -2543,20 +2547,30 @@ MID: 510d6a0da145483ee20d5ba748b4072c
 UID: OBL-REQ-DATA-005-O02
 TITLE: ジョブ・通知状態の原子的更新
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts
+SURFACE_IDENTIFIERS: objectId=codexia_job_history.job; objectId=codexia_job_history.job_created_idx; objectId=codexia_job_history.inbox; objectId=codexia_job_history.inbox_position_idx; httpOperation=GET /api/jobs; httpOperation=GET /api/jobs/{jobId}; httpOperation=GET /api/jobs/events; httpOperation=GET /api/inbox; httpOperation=POST /api/inbox/{inboxId}/read; httpOperation=POST /api/inbox/read-all
+TEST_IDS: TEST-DATA-005-001, TEST-DATA-005-002, TEST-DATA-005-003
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-005
+- TYPE: File
+  PATH: packages/api/src/job-history-store.ts
 
 [OBLIGATION]
 MID: bd6d8ac8e1cf067b17dd1daeb2b3d29a
 UID: OBL-REQ-DATA-005-O03
 TITLE: 最近のアクティビティの順序整合性
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts
+SURFACE_IDENTIFIERS: objectId=codexia_activity.cursor; objectId=codexia_activity.cursor_current_writer_fk; objectId=codexia_activity.writer; httpOperation=GET /api/projects/{projectId}/recent-activity; httpOperation=PUT /api/projects/{projectId}/recent-activity
+TEST_IDS: TEST-DATA-005-004, TEST-DATA-005-005
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-005
+- TYPE: File
+  PATH: packages/api/src/recent-activity-store.ts
 
 [OBLIGATION]
 MID: 3610bface7e2a1e65b22bdbe02506477
@@ -2604,6 +2618,10 @@ STATEMENT: 作品をZIPで取得し、一般的な展開ツールとエディタ
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/api/src/open-work-export.ts
+- TYPE: File
+  PATH: packages/api/src/open-work-export-v1.schema.json
 
 [OBLIGATION]
 MID: 48001e1bbab80bd75f8bdc781b211fb2
@@ -2616,6 +2634,10 @@ STATEMENT: 保持された過去Revisionと回復可能な論理削除文書を�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/persistence-postgres/src/postgres-store.ts
+- TYPE: File
+  PATH: packages/api/src/open-work-export.ts
 
 [OBLIGATION]
 MID: cb217de1704bb6bfbc287a509ef2ee3c
@@ -2627,6 +2649,10 @@ STATEMENT: Knowledge、Evidence、Assertion、未解決参照、許可された�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/api/src/open-work-export.ts
+- TYPE: File
+  PATH: packages/api/src/open-work-export-v1.schema.json
 
 [OBLIGATION]
 MID: be77b9ff6017d4687d70ed902ce5ade2
@@ -2640,6 +2666,10 @@ STATEMENT: 作者認可と作品境界を強制し、非認可principal、秘密
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/api/src/server/handlers/persistence.ts
+- TYPE: File
+  PATH: packages/api/src/work-archive.ts
 
 [OBLIGATION]
 MID: 24fc9e798a49c823411b221652b104af
@@ -2652,6 +2682,12 @@ STATEMENT: 単一snapshotから大容量作品と全ページを欠落なく生�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/persistence-postgres/src/postgres-store.ts
+- TYPE: File
+  PATH: packages/api/src/open-work-export.ts
+- TYPE: File
+  PATH: app/src/api-documents.ts
 
 [OBLIGATION]
 MID: db33b8c0c008bb5ea1092fcb44e9dd9b
@@ -2664,6 +2700,12 @@ STATEMENT: 既存のJSON交換・import、認可と正本を維持し、保守�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
+- TYPE: File
+  PATH: packages/api/src/work-archive.ts
+- TYPE: File
+  PATH: packages/api/src/open-work-export.ts
+- TYPE: File
+  PATH: packages/http-contract/src/routes-persistence.tsp
 
 [TEST]
 MID: 11490505fda9967414d901afda1234aa
@@ -2705,16 +2747,189 @@ RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-006
 
+[TEST]
+MID: 13a717dcecc97b8208e1021cb133340b
+UID: TEST-DATA-005-001
+TITLE: ジョブ終端状態・通知・既読の確定
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: ジョブの終端結果、通知、既読が確定してから返り、別のstoreから参照できることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-005
+
+[TEST]
+MID: 64ae3aa567833de0f5449753dc310044
+UID: TEST-DATA-005-002
+TITLE: 再起動後の未完了ジョブの中断収束
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 再起動後に未完了ジョブが一度だけ中断状態へ収束することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-005
+
+[TEST]
+MID: e8292c43dcf47758b95d0a6e95234619
+UID: TEST-DATA-005-003
+TITLE: 終端結果と通知の一括ロールバック
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 書込失敗時に終端結果と通知が共にロールバックされることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-005
+
+[TEST]
+MID: d21b2be68b4a55f6331fdb09bb5add32
+UID: TEST-DATA-005-004
+TITLE: cursorとwriter順序の原子性
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 書込失敗時にcursor、writer順序、現行writerが共に変化しないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-005
+
+[TEST]
+MID: dbee9372de7931f729e0306cd98a7288
+UID: TEST-DATA-005-005
+TITLE: 遅延・逆順の報告の排除
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: store間で順序が入れ替わった報告が新しい状態を失わせないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-005
+
+[TEST]
+MID: fa0a71c9e548ee0273faf5300039d5ff
+UID: TEST-DATA-002-003
+TITLE: runtimeログインの構造・所有権・不変行の拒否
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、TRUNCATE、不変行とrelease bindingの変更を拒否されることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-002
+
+[TEST]
+MID: 289f269ebfb512bd4b46f44d7b0a6c34
+UID: TEST-DATA-002-004
+TITLE: 確定receiptの追記専用
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 確定した編集receiptはINSERTとSELECTだけを許し、UPDATEとDELETEを拒否することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-002
+
+[TEST]
+MID: 7202dab864b2823849ff71b4591fb16a
+UID: TEST-DATA-004-002
+TITLE: runtimeログインの所有権とrole昇格の拒否
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: runtimeログインがDDL、所有者へのSET ROLE、grant、release bindingの改変を拒否されることを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-DATA-004
+
+[TEST]
+MID: 6dbe61f2b7ecd21a17f91ceaeb7fe01c
+UID: TEST-API-002-002
+TITLE: 書込の有限待機と安全な回復
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 実PostgreSQLでlock、pool、idle、statementの上限と、COMMIT応答喪失後の同一キー再送を確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-API-002
+
+[TEST]
+MID: 1a57ec4cd708e0a7a68b580ef8bbbe45
+UID: TEST-UI-002-002
+TITLE: 同一originのタブ間writer排他
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 1つのタブだけがwriterを持ち、解放後に別タブが保護済み下書きを引き継ぐことを実ブラウザーで確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-002
+
+[TEST]
+MID: 71decea8f847eea55124b433132e194a
+UID: TEST-UI-002-003
+TITLE: writerのクラッシュ後の下書き回復
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: writerがクラッシュした後、新しいタブが下書きを回復できることを実ブラウザーで確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-002
+
+[TEST]
+MID: 85183a558aad8a61dfa2ddd54fac4899
+UID: TEST-OPS-001-002
+TITLE: Token秘密値の非露出
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 発行したTokenの秘密値がargv、stderr、通知、承認内容に現れないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+
+[TEST]
+MID: 29037672285a829ecc2f2214d17e0d19
+UID: TEST-OPS-001-003
+TITLE: Tokenの失効とlogout
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 終了時に発行した全Tokenを失効し、logoutして隔離profileを除くことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
+
+[TEST]
+MID: 6ae2ab5eaba0747d5eb25de0658e50b9
+UID: TEST-QUAL-002-002
+TITLE: 不正な再利用証拠の拒否
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 異なるsource、欠落、改変、古いattemptの証拠を拒否し、古い成功へ戻らないことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-QUAL-002
+
+[TEST]
+MID: 855e8a1cfb4cdff41dc5d4c24bf1acf2
+UID: TEST-QUAL-002-003
+TITLE: identity各項目の改変の拒否
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: main認定の再利用がidentityの各項目の改変を個別に拒否することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-QUAL-002
+
+[TEST]
+MID: 7813d819f7e5a2ca91ad4e2674ba0d04
+UID: TEST-TRACE-001-001
+TITLE: TEST-IDと単一実行の対応
+EXECUTION_SCOPE: TRACE_NODE
+STATEMENT: TEST-IDが登録ケースの1回の実行だけに対応することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-TRACE-001
+
+[TEST]
+MID: 47dcd9238d5cb3260ebc83834832cbdf
+UID: TEST-TRACE-001-002
+TITLE: import束縛からのTEST-ID検出
+EXECUTION_SCOPE: TRACE_NODE
+STATEMENT: importしたrunnerからTEST-ID付きテストを検出し、現在のsource行を返すことを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-TRACE-001
+
 [OBLIGATION]
 MID: 5d4fef476ddc1eeb3769cb59041cce11
 UID: OBL-REQ-DATA-002-O04
 TITLE: 実行時ロールによる不変性の保護
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/
+TEST_IDS: TEST-DATA-002-003, TEST-DATA-002-004
 STATEMENT: 実runtimeログインによるimmutable Revisionと確定receiptのUPDATE/DELETE/TRUNCATE、trigger変更・無効化を拒否し、正規の新Revision作成と読取を許可する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-002
+- TYPE: File
+  PATH: packages/persistence-postgres/privileges/application-privileges.sql
 
 [OBLIGATION]
 MID: b70665ddce4da0bd7eb5fe1abe7ca2ee
@@ -2722,10 +2937,13 @@ UID: OBL-REQ-DATA-004-O02
 TITLE: スキーマ所有権と実行時権限の分離
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: deploy/postgres/010-create-app-role.sh
+TEST_IDS: TEST-DATA-004-002
 STATEMENT: runtimeログインはDB・schema・tableの所有権、DDL、所有者へのSET ROLE、grant、release binding改変を持たない。正規初期化とbinding照合は別権限で成立する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-DATA-004
+- TYPE: File
+  PATH: packages/persistence-postgres/privileges/application-privileges.sql
 
 [OBLIGATION]
 MID: 0e0e79f255f5c65e590cab655006678c
@@ -2733,10 +2951,13 @@ UID: OBL-REQ-API-002-O03
 TITLE: 有限待機とトランザクション復旧
 DESIGN_REFERENCE: docs/architecture/DATABASE-DETAIL-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/src/postgres-store.ts
+TEST_IDS: TEST-API-002-002
 STATEMENT: 書込のlock／statement／idle待機を有限にし、timeoutや接続断後のrollback、接続解放、同一IDでの再送とreceipt照合を実DBで証明する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-API-002
+- TYPE: File
+  PATH: packages/persistence-postgres/src/postgres-store.ts
 
 [OBLIGATION]
 MID: 0b442ceb2cc8eed63c709c27a7147506
@@ -2787,10 +3008,13 @@ UID: OBL-REQ-UI-002-O04
 TITLE: 複数タブの書き手排他と復旧
 DESIGN_REFERENCE: docs/design/INTERACTION-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts
+TEST_IDS: TEST-UI-002-002, TEST-UI-002-003
 STATEMENT: 同一owner/project/documentのWeb Locksによるwriter排他、複数タブ、close/reload/crash後の安全な再取得と原稿保持を実ブラウザで証明する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-002
+- TYPE: File
+  PATH: app/src/browser/documentWriter.ts
 
 [OBLIGATION]
 MID: 372f8d0d886f3e7b2c8ec4432767d1dc
@@ -2809,10 +3033,13 @@ UID: OBL-REQ-QUAL-002-O02
 TITLE: ソースに結び付いた証拠の完全性
 DESIGN_REFERENCE: docs/verification/CI-CD.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/ci/evidence/
+TEST_IDS: TEST-QUAL-002-002, TEST-QUAL-002-003
 STATEMENT: 証拠の共通validationとsource-bound入力閉包を統合し、異source・欠落・改変・古いattemptを拒否し、既存認定能力と実測結果を維持する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-002
+- TYPE: File
+  PATH: scripts/ci/certification/reuse-merged-pr.mjs
 
 [OBLIGATION]
 MID: c095900b5f65e09583b013943ac9ff46
@@ -2841,7 +3068,12 @@ UID: OBL-REQ-TRACE-001-O10
 TITLE: テスト-IDから実行証拠への投影
 DESIGN_REFERENCE: docs/verification/TRACEABILITY-REGISTER.sdoc
 IMPLEMENTATION_IDENTIFIERS: scripts/strictdoc/
+TEST_IDS: TEST-TRACE-001-001, TEST-TRACE-001-002
 STATEMENT: 同一sourceのTEST-ID discoveryを共通化し、実行証拠を正規レポートから要求別に投影する。時点値を要求カノンへ書き戻さない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-TRACE-001
+- TYPE: File
+  PATH: scripts/strictdoc/test-sources.mjs
+- TYPE: File
+  PATH: scripts/strictdoc/case-results.mjs

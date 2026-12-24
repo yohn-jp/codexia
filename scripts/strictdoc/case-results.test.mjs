@@ -30,7 +30,7 @@ test('reports actual Node case outcomes without treating skips or TODOs as passi
   );
 });
 
-test('matches a TEST ID only to one execution of the registered case', () => {
+test('[TEST-TRACE-001-001] matches a TEST ID only to one execution of the registered case', () => {
   const sources = new Map(
     ['pass', 'skip', 'duplicate', 'wrong line', 'wrong file', 'absent'].map((title, i) => {
       const id = `TEST-TRACE-00${i}`;
