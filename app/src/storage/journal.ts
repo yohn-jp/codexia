@@ -3,6 +3,8 @@ import {
   assertChangeOperation,
   type ChangeOperation,
   type ChangeProposal,
+  normalizedOperation,
+  normalizedProposal,
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -237,6 +239,15 @@ function assertJournalEntry(entry: JournalEntry): void {
   ) {
     throw new JournalError('The recovery record does not match its project, author, snapshot, or document.');
   }
+}
+
+/** Identity of two proposals: their shared normalized shape, so form-only differences match. */
+export function sameProposal(left: ChangeProposal, right: ChangeProposal): boolean {
+  return stableJson(normalizedProposal(left)) === stableJson(normalizedProposal(right));
+}
+
+function sameOperation(left: ChangeOperation, right: ChangeOperation): boolean {
+  return stableJson(normalizedOperation(left)) === stableJson(normalizedOperation(right));
 }
 
 export function proposalOperationEntry(
@@ -755,7 +766,7 @@ export class BrowserJournal {
             throw new JournalError('The partial review status contains an operation for a different projectId snapshot.');
           }
         }
-      } else if (stableJson(statusProposal) !== stableJson(proposal)) {
+      } else if (!sameProposal(statusProposal, proposal)) {
         throw new JournalError('The review status does not contain the complete journaled proposal.');
       }
     }
@@ -767,7 +778,7 @@ export class BrowserJournal {
       projectKey: owner,
       authorScope,
       projectId,
-      proposal,
+      proposal: normalizedProposal(proposal),
       ownershipToken,
       ...(status ? { status } : {}),
       createdAt: Date.now(),
@@ -785,9 +796,7 @@ export class BrowserJournal {
         existing &&
         partialStatus?.proposal.operations.some(
           operation =>
-            !existing.proposal.operations.some(
-              candidate => candidate.id === operation.id && stableJson(candidate) === stableJson(operation),
-            ),
+            !existing.proposal.operations.some(candidate => candidate.id === operation.id && sameOperation(candidate, operation)),
         )
       ) {
         await done;
@@ -799,7 +808,8 @@ export class BrowserJournal {
           existingWasPartial &&
           status?.payloadComplete !== false &&
           JSON.stringify(proposal.operations.map(operation => operation.id)) === JSON.stringify(existing.status?.operationIds) &&
-          stableJson(status?.proposal) === stableJson(proposal),
+          status &&
+          sameProposal(status.proposal, proposal),
       );
       if (
         existing?.status?.payloadComplete === false &&
@@ -810,7 +820,8 @@ export class BrowserJournal {
         await done;
         throw new JournalError("The partial proposal's immutable original binding changed.");
       }
-      if (existing && stableJson(existing.proposal) !== stableJson(proposal) && !(partialStatus || retryRestoredOriginal)) {
+      const unchanged = existing !== undefined && sameProposal(existing.proposal, proposal);
+      if (existing && !unchanged && !(partialStatus || retryRestoredOriginal)) {
         await done;
         throw new JournalError('A proposal ID cannot be reused for a different author, projectId, or payload.');
       }
@@ -829,7 +840,9 @@ export class BrowserJournal {
                 }),
                 ...(existing.proposal.evidence ? { evidence: existing.proposal.evidence } : {}),
               }
-            : proposal;
+            : unchanged && existing
+              ? existing.proposal
+              : proposal;
       const updated: JournalProposal = existing
         ? {
             ...existing,
@@ -845,7 +858,7 @@ export class BrowserJournal {
       const inserted = !existing;
       if (inserted || (status && stableJson(existing.status) !== stableJson(status))) store.put(updated);
       await done;
-      return inserted ? { token: ownershipToken, proposal } : null;
+      return inserted ? { token: ownershipToken, proposal: record.proposal } : null;
     } catch (error) {
       if (error instanceof JournalError) throw error;
       throw storageMessage(error, 'module proposal');

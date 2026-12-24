@@ -4,6 +4,7 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   type ModuleStatus,
+  normalizedProposal,
   type SnapshotId,
   snapshotKey,
   type UiContribution,
@@ -201,15 +202,15 @@ export function MountedContribution({
               }
             };
 
-            const submitted: ChangeProposal = {
-              // The cookie-owner proposals endpoint assigns "author" regardless of the browser request's source.
-              // Keep the strict local journal identity identical to the server's canonical proposal.
+            // Submit the shape Core stores, so the journaled copy and the server copy have one identity.
+            const submitted = normalizedProposal({
               id: crypto.randomUUID(),
               snapshot,
               operations,
+              // The cookie-owner proposals endpoint assigns "author" regardless of the browser request's source.
               source: 'author',
               ...(evidence ? { evidence } : {}),
-            };
+            });
             await persistWhileActive(submitted);
             hostCallbacksRef.current.onProposalStored();
             if (isCancelled()) {

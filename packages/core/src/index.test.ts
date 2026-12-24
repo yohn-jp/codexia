@@ -38,6 +38,35 @@ async function approve(projectId: string, built: { operation: ChangeOperation; s
   await core.approve(projectId, { proposalId: proposal.id, operationIds: [built.operation.id], authorScope: 'author' });
   return proposal;
 }
+test('unknown proposal keys are not persisted past the normalized size check', async () => {
+  const p = await project();
+  const { snapshot } = await core.observe(p.id);
+  const operation: ChangeOperation = {
+    id: randomUUID(),
+    generation: 1,
+    projectId: p.id,
+    baseProjectVersion: snapshot.projectVersion,
+    effect: 'manuscript',
+    reads: [],
+    writes: [{ path: 'notes/padding.md', revision: null, content: '本文𠮷\n' }],
+    message: 'Padding',
+  };
+  const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [operation] };
+  // 9 MiB in total: over the 8 MiB proposal limit, yet within the 12 MiB HTTP JSON limit.
+  const padding = 'x'.repeat(3 * 1024 * 1024);
+  const padded = {
+    ...proposal,
+    padding,
+    operations: [{ ...operation, padding, writes: [{ ...present(operation.writes[0]), padding }] }],
+  };
+  const bytes = Buffer.byteLength(JSON.stringify(padded), 'utf8');
+  assert.ok(bytes > 8 * 1024 * 1024 && bytes < 12 * 1024 * 1024);
+  assert.deepEqual(await core.propose(p.id, padded), proposal);
+  assert.deepEqual((await core.getProposal(p.id, proposal.id))?.proposal, proposal);
+  assert.deepEqual(await core.propose(p.id, padded), proposal);
+  await core.approve(p.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'author' });
+  assert.equal((await core.apply(p.id, operation)).operationId, operation.id);
+});
 async function hierarchy() {
   const p = await project();
   await createHierarchy(p.id, { kind: 'volume', id: 'v1', title: 'Volume' });

@@ -6,6 +6,8 @@ import {
   type ChangeOperation,
   type ChangeProposal,
   MAX_PROPOSAL_EVIDENCE_BYTES,
+  normalizedOperation,
+  normalizedProposal,
   type ProposalEvidence,
   type SnapshotId,
   snapshotKey,
@@ -84,59 +86,10 @@ export function assertUserOperationPaths(operation: ChangeOperation): void {
   }
 }
 
-export function normalizedOperation(operation: ChangeOperation): ChangeOperation {
-  return {
-    id: operation.id,
-    generation: operation.generation,
-    projectId: operation.projectId,
-    baseProjectVersion: operation.baseProjectVersion,
-    effect: operation.effect,
-    reads: operation.reads.map(({ path, revision }) => ({ path, revision })),
-    ...(operation.readScopes === undefined
-      ? {}
-      : {
-          readScopes: operation.readScopes.map(({ prefix, revision }) => ({ prefix, revision })),
-        }),
-    ...(operation.readDocumentSets === undefined
-      ? {}
-      : {
-          readDocumentSets: operation.readDocumentSets.map(({ kind, parentId, documentIds }) => ({
-            kind,
-            parentId,
-            documentIds: [...documentIds].sort(),
-          })),
-        }),
-    ...(operation.readKnowledgeRevision === undefined ? {} : { readKnowledgeRevision: operation.readKnowledgeRevision }),
-    writes: operation.writes.map(change => ({
-      path: change.path,
-      revision: change.revision,
-      content: change.content,
-      ...(change.encoding === undefined ? {} : { encoding: change.encoding }),
-      ...(change.textChanges === undefined
-        ? {}
-        : {
-            textChanges: change.textChanges.map(({ fromUtf16, toUtf16, insert }) => ({ fromUtf16, toUtf16, insert })),
-          }),
-    })),
-    message: operation.message,
-    ...(operation.evidenceIds === undefined ? {} : { evidenceIds: [...operation.evidenceIds] }),
-  };
-}
-
 export function operationDigest(operation: ChangeOperation): string {
   return createHash('sha256')
     .update(JSON.stringify(normalizedOperation(operation)))
     .digest('hex');
-}
-
-export function normalizedProposal(proposal: ChangeProposal): ChangeProposal {
-  return {
-    id: proposal.id,
-    snapshot: structuredClone(proposal.snapshot),
-    operations: proposal.operations.map(normalizedOperation),
-    source: proposal.source,
-    ...(proposal.evidence?.length ? { evidence: structuredClone(proposal.evidence) } : {}),
-  };
 }
 
 export function proposalDigest(proposal: ChangeProposal): string {

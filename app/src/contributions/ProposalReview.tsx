@@ -1,7 +1,7 @@
 import type { ChangeOperation, ProposalStatus } from '@codexia/contracts';
 import { useId, useState } from 'react';
 import { api } from '../api';
-import { type BrowserJournal, type JournalEntry, type JournalProposal, proposalOperationEntry, stableJson } from '../storage/journal';
+import { type BrowserJournal, type JournalEntry, type JournalProposal, proposalOperationEntry, sameProposal } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ProposalReview.css';
@@ -94,11 +94,11 @@ export function ProposalReview({
           );
         }
         const restored = await api.propose(projectId, record.proposal);
-        if (stableJson(restored) !== stableJson(record.proposal)) {
+        if (!sameProposal(restored, record.proposal)) {
           throw new Error('PostgreSQLに保存された元の提案がブラウザー回復記録と一致しません。');
         }
         const latest = (await api.proposalStatuses(projectId)).proposals.find(item => item.proposal.id === record.proposal.id);
-        if (!latest || latest.payloadComplete === false || stableJson(latest.proposal) !== stableJson(record.proposal)) {
+        if (!latest || latest.payloadComplete === false || !sameProposal(latest.proposal, record.proposal)) {
           throw new Error('元の提案をPostgreSQLに復元できませんでした。提案はブラウザー回復記録に保持しています。');
         }
         await journal.putProposal(projectId, authorScope, record.proposal, latest);
