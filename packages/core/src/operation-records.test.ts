@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type ChangeOperation, type ChangeProposal, normalizedOperation, normalizedProposal, type SnapshotId } from '@codexia/contracts';
 import {
-  assertPersistedProposal,
-  isPersistedProposalWithinSizeLimit,
+  type ChangeOperation,
+  type ChangeProposal,
   MAX_PROPOSAL_BYTES,
-  operationDigest,
-  proposalDigest,
-} from './operation-records.js';
+  normalizedOperation,
+  normalizedProposal,
+  type SnapshotId,
+} from '@codexia/contracts';
+import { assertPersistedProposal, isPersistedProposalWithinSizeLimit, operationDigest, proposalDigest } from './operation-records.js';
 
 const snapshot: SnapshotId = { projectId: 'project-golden', projectVersion: 7 };
 
