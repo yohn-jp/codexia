@@ -676,6 +676,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
                 result["bootstrapIntent"] = intent
     else:
         result["authState"] = "recovery"
+        # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
+        if has_marker and not promoted and owner["hasGrant"] and not owner["grant"] and not owner["consumed"] \
+                and owner["ownerCount"] == 0:
+            result["ownerGrant"] = "expired"
     return result
 
 

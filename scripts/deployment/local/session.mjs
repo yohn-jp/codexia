@@ -193,6 +193,24 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
   });
 }
 
+/** The independently approved reissue of an expired enrollment grant. It names public identities only; no key or digest. */
+function ownerGrantReissue(target, image, uid) {
+  const environment = [
+    `XDG_RUNTIME_DIR=/run/user/${uid}`,
+    `CODEXIA_IMAGE_REPOSITORY=${image.split('@')[0]}`,
+    `CODEXIA_TARGET_REPOSITORY=${target.repository}`,
+    `CODEXIA_TARGET_REPOSITORY_ID=${target.repositoryId}`,
+    `CODEXIA_TARGET_OWNER_ID=${target.ownerId}`,
+  ].join(' ');
+  const setup = `sudo -u codexia -H env ${environment} sh -c '"$HOME/.local/bin/codexia-owner-setup" "$@"' codexia-owner-setup`;
+  return [
+    '自動では再発行しません。対象を確認してから、管理端末で次を実行してください。',
+    `1. 対象と grant ID の確認: ${setup} --inspect ${image}`,
+    `2. 再発行を別途承認する場合だけ: ${setup} --replace-explicitly-approved ${image} <grant ID>`,
+    '3. 新しい登録キーは一度だけ表示されます。その後 codexia-bootstrap run を再実行し、/console/setup で Passkey を登録してください。',
+  ].join('\n');
+}
+
 /** Use update for a running Backend or a matching pending schema resumption; other recovery and adoption are separate. */
 const intentOf = ({ host }) =>
   host?.backend?.state === 'running' ||
@@ -821,6 +839,12 @@ export async function runLocalBootstrap({ command, deps }) {
             next: '公開経路・Access 資格・配備済み identity を確認し、実観測から再実行する（状態は変更していない）',
           });
         }
+        if (observed.host.database?.ownerGrant === 'expired')
+          throw new NeedsAction(
+            'OWNER_GRANT_EXPIRED',
+            '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
+            ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
+          );
         const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
         // The window is what unblocks R6, so it follows the candidate route: a plan blocked only by its missing window
         // would otherwise be R0 and no window would ever be created.

@@ -448,6 +448,11 @@ class ObserveDatabaseTests(unittest.TestCase):
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
+            self.assertNotIn("ownerGrant", after_grant)
+            expired = observe_owner({**issued, "grant": False})
+            self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))
+            for unexplained in ({**issued, "grant": False, "ownerCount": 1}, {**issued, "grant": False, "consumed": True}):
+                self.assertNotIn("ownerGrant", observe_owner(unexplained))
             self.assertEqual(after_grant["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": True, "grantBindingSha256": "b" * 64,
             })

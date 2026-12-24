@@ -577,6 +577,27 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
   }
 });
 
+test('an expired enrollment grant stops with the separately approved reissue and never issues a key by itself', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const expired = s.readWorld();
+    expired.host.database = { ...expired.host.database, authState: 'recovery', ownerGrant: 'expired' };
+    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(expired));
+    const calls = s.calls().length;
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    const output = s.notices.join('\n');
+    assert.match(output, /OWNER_GRANT_EXPIRED/u);
+    assert.match(output, /--inspect ghcr\.io\/\S+@sha256:[a-f0-9]{64}/u);
+    assert.match(output, /--replace-explicitly-approved/u);
+    assert.equal(s.calls().length, calls);
+    assert.deepEqual(s.deps.revealed, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
 // ---- Adopting an existing Cloudflare Tunnel (R4): base → settle → import → connector, with the real engine functions ----
 // Real: session, engine (Admission, Preflight, host lock, settle), Cloudflare observer, OpenTofu import/plan/output
 // transactions and the connector installation. Substituted at the process boundary: `ansible-playbook`, `tofu` (a stateful
