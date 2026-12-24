@@ -63,6 +63,22 @@ class StateBackendFilesTests(unittest.TestCase):
         pgpass.symlink_to(target)
         self.assertEqual(run("verify", str(self.directory)).returncode, 1)
 
+    def test_completes_an_interrupted_creation_without_replacing_the_passphrase(self):
+        run("ensure", str(self.directory))
+        passphrase = (self.directory / "state.passphrase").read_bytes()
+        (self.directory / "state.pgpass").unlink()
+        (self.directory / ".state.pgpass.new").write_text("partial")
+        resumed = run("ensure", str(self.directory))
+        self.assertEqual((resumed.returncode, resumed.stdout.strip()), (0, "CREATED state.pgpass"))
+        self.assertEqual((self.directory / "state.passphrase").read_bytes(), passphrase)
+        self.assertEqual(sorted(entry.name for entry in self.directory.iterdir()), ["state.passphrase", "state.pgpass"])
+
+    def test_never_replaces_a_lost_passphrase(self):
+        run("ensure", str(self.directory))
+        (self.directory / "state.passphrase").unlink()
+        self.assertEqual(run("ensure", str(self.directory)).returncode, 1)
+        self.assertFalse((self.directory / "state.passphrase").exists())
+
     def test_rejects_unsafe_directory(self):
         self.directory.mkdir(mode=0o755)
         self.directory.chmod(0o755)

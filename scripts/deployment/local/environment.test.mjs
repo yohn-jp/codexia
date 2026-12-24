@@ -108,6 +108,26 @@ describe('fresh VM state', () => {
     const checks = await checkEnvironment(options);
     for (const id of ['state.credentials', 'postgres.socket', 'state.directory']) assert.equal(byId(checks, id).status, 'PENDING', id);
   });
+  test('partially written State credentials resume only in creation order, with safe owner-only files', async () => {
+    const options = freshOptions();
+    const directory = path.join(options.serviceHome, '.config/codexia-opentofu');
+    const passphrase = path.join(directory, 'state.passphrase');
+    const pgpass = path.join(directory, 'state.pgpass');
+    const status = async () => byId(await checkEnvironment(options), 'state.credentials').status;
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    assert.equal(await status(), 'PENDING', 'directory only');
+    fs.writeFileSync(passphrase, 'p'.repeat(64), { mode: 0o600 });
+    assert.equal(await status(), 'PENDING', 'passphrase only');
+    fs.writeFileSync(pgpass, 'x\n', { mode: 0o600 });
+    assert.equal(await status(), 'OK', 'both');
+    fs.chmodSync(pgpass, 0o644);
+    assert.equal(await status(), 'MISSING', 'unsafe mode');
+    fs.chmodSync(pgpass, 0o600);
+    fs.rmSync(passphrase);
+    const lost = byId(await checkEnvironment(options), 'state.credentials');
+    assert.equal(lost.status, 'MISSING', 'PGPASSFILE only');
+    assert.match(lost.detail, /State 喪失の疑い/u);
+  });
   test('a running PostgreSQL socket with no State directory is lost State: it stops, never a fresh install', async () => {
     const options = freshOptions();
     fs.mkdirSync(options.socketDirectory, { recursive: true });
