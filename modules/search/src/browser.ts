@@ -334,7 +334,9 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
         }
         list.append(item);
       }
-      if (typeof data.warning === 'string') status.textContent = '用語辞典を読み込めませんでした。原本を保護しています。';
+      if (data.warning === 'term_registry_oversized')
+        status.textContent = '用語辞典が上限の1 MiBを超えています。用語を削除して縮小してください。';
+      else if (typeof data.warning === 'string') status.textContent = '用語辞典を読み込めませんでした。原本を保護しています。';
       else
         status.textContent =
           terms.length === 0

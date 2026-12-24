@@ -28,6 +28,8 @@ import {
 const MAX_QUERY_LENGTH = 512;
 const MAX_VISIBLE_TEXT = 24_000;
 const MAX_REGISTRY_BYTES = 1024 * 1024;
+/** Listing and removal read past the limit so an oversized registry can be shrunk; Core caps a proposal at this size. */
+const MAX_RECOVERABLE_REGISTRY_BYTES = 8 * 1024 * 1024;
 const NLP_TOKENIZER_CAPABILITY = 'nlp.tokenizer';
 const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 
@@ -137,11 +139,25 @@ const knowledgeLinkInput = declaredInput(
   'Knowledge terminology reference',
 );
 
-async function readRegistry(reader: SnapshotReader): Promise<{ registry: TermRegistry; revision: string | null }> {
+function serializeRegistry(registry: TermRegistry): string {
+  return `${JSON.stringify(registry, null, 2)}\n`;
+}
+
+/** An addition or update must stay readable: the stored bytes are checked before anything is proposed. */
+function boundedRegistryContent(registry: TermRegistry): string {
+  const content = serializeRegistry(registry);
+  if (new TextEncoder().encode(content).byteLength > MAX_REGISTRY_BYTES)
+    throw moduleActionInputError('Search term registry would exceed its 1 MiB limit; remove terms first');
+  return content;
+}
+
+async function readRegistry(
+  reader: SnapshotReader,
+  maxBytes = MAX_REGISTRY_BYTES,
+): Promise<{ registry: TermRegistry; revision: string | null }> {
   const file = await reader.read(TERM_REGISTRY_PATH);
   if (!file) return { registry: { schemaVersion: 1, terms: [] }, revision: null };
-  if (new TextEncoder().encode(file.content).byteLength > MAX_REGISTRY_BYTES)
-    throw new TypeError('Search term registry exceeds its 1 MiB limit');
+  if (new TextEncoder().encode(file.content).byteLength > maxBytes) throw new TypeError('Search term registry exceeds its 1 MiB limit');
   let parsed: unknown;
   try {
     parsed = JSON.parse(file.content);
@@ -269,8 +285,13 @@ export function createSearchActions(
       try {
         registry = await registryFor(context.reader);
       } catch {
-        registry = { schemaVersion: 1, terms: [] };
-        warning = 'term_registry_unavailable';
+        try {
+          ({ registry } = await readRegistry(context.reader, MAX_RECOVERABLE_REGISTRY_BYTES));
+          warning = 'term_registry_oversized';
+        } catch {
+          registry = { schemaVersion: 1, terms: [] };
+          warning = 'term_registry_unavailable';
+        }
       }
       const paths = await indexes.documentPaths(context.reader, context.signal);
       let terms: ReturnType<typeof combineTerms> = registry.terms;
@@ -279,9 +300,9 @@ export function createSearchActions(
         const native = await nativeTerms(context.reader, registry);
         nativeAvailable = native.available;
         terms = combineTerms(registry, native);
-        if (native.truncated) warning = 'knowledge_inventory_truncated';
+        if (native.truncated) warning ??= 'knowledge_inventory_truncated';
       } catch {
-        warning = 'knowledge_terminology_unavailable';
+        warning ??= 'knowledge_terminology_unavailable';
         terms = registry.terms.map(term => ({ ...term, candidateOnly: true }));
       }
       return {
@@ -334,7 +355,7 @@ export function createSearchActions(
       const nextTerm: SearchTerm = { id, canonical: input.canonical, aliases: input.aliases, targetPath: input.targetPath };
       const terms = [...registry.terms.filter(term => term.id !== id), nextTerm].sort((left, right) => left.id.localeCompare(right.id));
       const next = parseTermRegistry({ ...registry, terms });
-      const content = `${JSON.stringify(next, null, 2)}\n`;
+      const content = boundedRegistryContent(next);
       const operation: ChangeOperation = {
         id: `search-${randomUUID()}`,
         generation: 0,
@@ -404,7 +425,7 @@ export function createSearchActions(
         effect: 'settings',
         reads,
         readKnowledgeRevision: native.revision,
-        writes: [{ path: TERM_REGISTRY_PATH, revision, content: `${JSON.stringify(next, null, 2)}\n` }],
+        writes: [{ path: TERM_REGISTRY_PATH, revision, content: boundedRegistryContent(next) }],
         message: 'Link Knowledge terminology to document',
       };
       const proposal = await context.propose([operation]);
@@ -412,7 +433,7 @@ export function createSearchActions(
     }),
     defineModuleAction('search.terms.remove', 'propose', termRemovalInput, async (raw, context) => {
       const input = raw as ReturnType<typeof termRemovalInput.parse>;
-      const { registry, revision } = await readRegistry(context.reader);
+      const { registry, revision } = await readRegistry(context.reader, MAX_RECOVERABLE_REGISTRY_BYTES);
       const existing = registry.terms.find(term => term.id === input.id);
       const ref = registry.knowledgeReferences?.find(ref => `knowledge-${ref.knowledgeId}` === input.id);
       const canonical = existing?.canonical ?? ref?.knowledgeId;
@@ -422,7 +443,8 @@ export function createSearchActions(
         terms: registry.terms.filter(term => term.id !== input.id),
         knowledgeReferences: (registry.knowledgeReferences ?? []).filter(item => item !== ref),
       });
-      const content = `${JSON.stringify(next, null, 2)}\n`;
+      // Removal only shrinks the registry, so it stays allowed while the result is still over the limit.
+      const content = serializeRegistry(next);
       const operation: ChangeOperation = {
         id: `search-${randomUUID()}`,
         generation: 0,
