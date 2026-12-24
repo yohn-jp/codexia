@@ -452,7 +452,7 @@ STATEMENT: >>>
 
 **信頼境界。** APT登録・取得・署名検証・公開側のexact-source認定、および更新・削除と配備との相互排他の利用者契約は [LINK: DOC-DEPLOYMENT-APT-DISTRIBUTION, APTパッケージ配布正本] を参照する。パッケージの信頼は、署名済み製品配備Manifestと既存Admissionによる別個の配備認定を代替しない。
 
-**処理順（各段階は再実行しても安全）。** (1) APT配布正本に従い登録・導入する。この時点では配備しない。(2) `sudo codexia-bootstrap run` の既存の特権起動境界が、承認前には何も変更せずに起動前提を準備する。sudoがsudo-rsの場合だけsudo.wsへの切替、サービスアカウントが無い場合だけ作成を、それぞれ明示承認の後に行い、契約のuid/gid・名前が他の主体に使われていれば変更せず停止する。作成は承認後にroot所有の記録（`/var/lib/codexia-bootstrap/service-account.pending`）を残してから始め、パスワードロックとホーム0700を確認して記録を消す。中断後はこの記録がある場合に限り、残る作成を承認のうえ完了する。記録が無い既存の `codexia` がロックとホーム0700を満たさない場合や、記録が無いのに同名・同gidのグループだけがある場合は、由来不明として変更せず停止する。続けて実行時ディレクトリに必要なlingerと固定版Ansible（既存の `python-env.sh`）を用意し、他のホスト構成は既存のAnsible R4へ委ねる。(3) 非特権のBootstrapを起動する。未指定の公開origin・管理hostname等は対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では既存の中断契約で停止する。同じ手順の再実行で再観測して続行する。
+**処理順（各段階は再実行しても安全）。** (1) APT配布正本に従い登録・導入する。この時点では配備しない。(2) `sudo codexia-bootstrap run` の既存の特権起動境界が、承認前には何も変更せずに起動前提を準備する。sudoがsudo-rsの場合だけsudo.wsへの切替、サービスアカウントが無い場合だけ作成を、それぞれ明示承認の後に行い、契約のuid/gid・名前が他の主体に使われていれば変更せず停止する。作成は承認後にroot所有の記録（`/var/lib/codexia-bootstrap/service-account.pending`）を残してから始め、パスワードロックとホーム0700を確認して記録を消す。中断後は、記録とその親ディレクトリがroot所有で第三者が書き換えられず、ホームが `/home/codexia` である場合に限り、残る作成を承認のうえ完了する。記録が無い既存の `codexia` がロックとホーム0700を満たさない場合や、記録が無いのに同名・同gidのグループだけがある場合は、由来不明として変更せず停止する。続けて実行時ディレクトリに必要なlingerと固定版Ansible（既存の `python-env.sh`）を用意し、他のホスト構成は既存のAnsible R4へ委ねる。(3) 非特権のBootstrapを起動する。未指定の公開origin・管理hostname等は対話で聞く。Ctrl+C・SIGTERM・SIGHUP・SSH切断では既存の中断契約で停止する。同じ手順の再実行で再観測して続行する。
 
 **秘匿と非変更。** 導入手順自身は資格・秘密・OAuth codeを扱わず、ログ・引数・履歴へ出さない。運用者のHOME・CWDに依存して秘密を探さない。sshd・authorized_keys・firewall・既存unit・データ・sudoersを変更しない。
 <<<

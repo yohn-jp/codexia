@@ -365,7 +365,7 @@ def scenario(stop_at=None, *, group=None, account=None, record=True):
         if name == "passwd":
             world["locked"] = True
     def call(run=run):
-        ensure(contract, ask=lambda *_: True, run=run, lookup=lookup, marker=marker, marker_owner=UID)
+        ensure(contract, ask=lambda *_: True, run=run, lookup=lookup, marker=marker, marker_owner=UID, service_home=str(home))
     return SimpleNamespace(world=world, home=home, marker=marker, call=call, run=run)
 
 # Interrupted after the group, after the user, and after the lock: the same entry completes it without creating twice.
@@ -408,6 +408,24 @@ assert s.world["calls"].count("useradd") == 1 and not s.marker.exists()
 s.world["calls"].clear()
 s.call()
 assert s.world["calls"] == [], "a completed account is not touched again"
+
+# A record in a directory others can write, or an unfinished account with another home, changes nothing.
+for spoil in ("directory", "home"):
+    s = scenario()
+    s.marker.parent.mkdir()
+    s.marker.write_text(json.dumps({"uid": UID, "gid": GID}))
+    s.marker.chmod(0o600)
+    s.world["account"] = SimpleNamespace(pw_uid=UID, pw_gid=GID, pw_dir=str(s.home))
+    if spoil == "directory":
+        s.marker.parent.chmod(0o777)
+    else:
+        s.world["account"].pw_dir = str(s.home.parent)
+    try:
+        s.call()
+        raise AssertionError(spoil + " was accepted")
+    except RuntimeError:
+        pass
+    assert s.world["calls"] == [] and not s.home.exists()
 
 # Without the record, a leftover group or an unfinished account is somebody else's: nothing runs.
 for existing in ({"group": SimpleNamespace(gr_gid=GID, gr_mem=[])},
