@@ -26,7 +26,6 @@
     "@headless-tree/react": "1.8.1",
     "@xstate/react": "6.1.0",
     "better-auth": "catalog:production",
-    "oauth4webapi": "3.8.9",
     "react": "catalog:production",
     "react-dom": "catalog:production",
     "react-resizable-panels": "4.27.5",

@@ -2,7 +2,7 @@ import {
   buildMentionDictionary as buildKnowledgeMentionDictionary,
   findMentionCandidates,
   type MentionDictionary,
-} from '@codexia/core/evidence';
+} from '@codexia/core/mention-index';
 import type { StoryEntity } from './types.js';
 
 export type { MentionDictionary };
@@ -19,7 +19,7 @@ export function buildMentionDictionary(entities: Iterable<StoryEntity>): Mention
   );
 }
 
-/** Story's reader projection needs entity IDs; source spans remain owned by Evidence. */
+/** Story's reader projection needs entity IDs; source spans remain owned by persistence. */
 export function findMentions(dictionary: MentionDictionary, text: string): string[] {
   const found = new Set<string>();
   for (const candidate of findMentionCandidates(dictionary, text)) {

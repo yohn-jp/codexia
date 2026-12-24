@@ -16,10 +16,7 @@
     "src/operation-records.ts",
     "src/proposal-size.ts",
     "src/knowledge-context.ts",
-    "src/knowledge/index.ts",
-    "src/knowledge/**/*.ts",
-    "src/evidence/index.ts",
-    "src/evidence/**/*.ts"
+    "src/mention-index.ts"
   ],
   "exclude": [
     "src/**/*.test.ts"
