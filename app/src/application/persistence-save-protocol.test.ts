@@ -105,29 +105,27 @@ test('lost response can be retried with the same identity and reconciles the com
   ]);
 });
 
-for (const status of [409, 412]) {
-  test(`${status} clears only the exact pending save identity while preserving the recovery draft`, async () => {
-    const { events, journal } = journalHarness();
-    const conflict = Object.assign(new Error('conflict'), { status });
-    await assert.rejects(
-      runPersistenceSaveProtocol({
-        authorScope,
-        pending,
-        reconcileReplay: false,
-        journal,
-        async save() {
-          throw conflict;
-        },
-        async readHead() {
-          throw new Error('conflicts are handled by the caller');
-        },
-        signal: new AbortController().signal,
-      }),
-      error => error === conflict,
-    );
-    assert.deepEqual(events, ['journal:bind:save-operation-1', 'journal:clear:save-operation-1']);
-  });
-}
+test('409 clears only the exact pending save identity while preserving the recovery draft', async () => {
+  const { events, journal } = journalHarness();
+  const conflict = Object.assign(new Error('conflict'), { status: 409 });
+  await assert.rejects(
+    runPersistenceSaveProtocol({
+      authorScope,
+      pending,
+      reconcileReplay: false,
+      journal,
+      async save() {
+        throw conflict;
+      },
+      async readHead() {
+        throw new Error('conflicts are handled by the caller');
+      },
+      signal: new AbortController().signal,
+    }),
+    error => error === conflict,
+  );
+  assert.deepEqual(events, ['journal:bind:save-operation-1', 'journal:clear:save-operation-1']);
+});
 
 test('only a definitive first-send request rejection releases the bound operation', async () => {
   for (const [reconcileReplay, error, shouldClear] of [

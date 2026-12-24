@@ -9,6 +9,11 @@ export class ApiError extends Error {
   }
 }
 
+/** The only status the server uses for a stale version or revision on authoring writes. */
+export function isVersionConflict(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'status' in error && error.status === 409);
+}
+
 export type ApiResponseGuard<T> = (value: unknown) => value is T;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);

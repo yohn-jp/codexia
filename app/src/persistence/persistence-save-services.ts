@@ -1,4 +1,4 @@
-import { ApiError } from '../api-error';
+import { ApiError, isVersionConflict } from '../api-error';
 import { minimalTextChanges, type PendingSave } from '../application/draft-changes';
 import {
   isStorageQuotaFailure,
@@ -366,7 +366,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       if (error instanceof WriteBlockedError) return unknown('session-blocked');
       // The journal still binds the rejected operation, so it stays retryable under its ID until that record is cleared.
       if (error instanceof PersistenceSaveConflictJournalError) return unknown('conflict-journal-failed');
-      if (error instanceof ApiError && (error.status === 409 || error.status === 412)) {
+      if (error instanceof ApiError && isVersionConflict(error)) {
         pendingSaves.delete(key);
         try {
           const read = await ports.readDocument(pending.projectId, pending.documentId, controller.signal);
