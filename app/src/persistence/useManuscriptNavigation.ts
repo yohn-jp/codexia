@@ -98,7 +98,9 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     void protectTransition().then(allowed => {
       if (!allowed) return;
       setReading(!reading);
-      if (reading) requestAnimationFrame(() => editorRef.current?.restorePosition(editorPositionRef.current()));
+      // The hidden editor still holds the author's selection; only the scroll position is restored.
+      if (reading)
+        requestAnimationFrame(() => editorRef.current?.restorePosition({ ...editorPositionRef.current(), cursorSentenceIndex: null }));
     });
   }
 
