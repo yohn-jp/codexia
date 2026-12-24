@@ -7,6 +7,7 @@ import {
   hash,
   pid,
   RETIRED_KNOWLEDGE_CONTEXT_PATH,
+  RETIRED_NLP_FEATURE_SETTINGS_PATH,
   RETIRED_PROJECT_SETTINGS_PATH,
   safePath,
   storyDocumentId,
@@ -136,6 +137,7 @@ function projectSnapshotFiles({
       record.value.deleted === true ||
       record.key === RETIRED_PROJECT_SETTINGS_PATH ||
       record.key === RETIRED_KNOWLEDGE_CONTEXT_PATH ||
+      record.key === RETIRED_NLP_FEATURE_SETTINGS_PATH ||
       isPrivatePublishingPath(record.key)
     ) {
       continue;

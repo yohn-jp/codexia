@@ -7,7 +7,7 @@ import type { Manifest } from './snapshot-manifest.js';
 export type { Manifest, StoredFile } from './snapshot-manifest.js';
 // Increment this proof epoch when the canonical projected bytes change. Older
 // pinned snapshots retain their original key and are never rewritten.
-export const SNAPSHOT_PROJECTION_EPOCH = 2;
+export const SNAPSHOT_PROJECTION_EPOCH = 3;
 
 const SNAPSHOTS = 'core.authority.snapshots';
 

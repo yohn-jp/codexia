@@ -16,6 +16,8 @@ export class CoreError extends Error {
 export const ARTIFACTS = 'core.artifacts';
 export const RETIRED_PROJECT_SETTINGS_PATH = 'meta/project.yaml';
 export const RETIRED_KNOWLEDGE_CONTEXT_PATH = 'meta/scriptorium/knowledge-context/v1.json';
+/** Preserved in portable archives; live authoring neither projects nor writes it. */
+export const RETIRED_NLP_FEATURE_SETTINGS_PATH = 'meta/scriptorium/modules/nlp/feature-settings.json';
 export const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export const pid = (value: string) => value as ProjectId;
 export function fail(status: number, code: string, message: string): never {

@@ -111,7 +111,7 @@ Module Proposalの登録、承認、適用は公開入口を維持し、それ�
 
 Precondition検証・書込処理・Receipt処理を内部単位へ分けても、トランザクションを分割せず、Lock・再実行判定・失敗時Rollbackの順序を変更しない。書込単位は呼出元から受け取ったトランザクション内で動作し、独自の承認・Project Version更新方針・再試行機構を持たない。拒否時に部分的な書込やReceiptを残してはならない。
 
-Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替えは、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing・NLP設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
+Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替えは、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
 
 正規化、Digest、Fingerprintは永続データと承認・再実行の互換性を担う。意味・入力領域・エラー・生成バイト列が等価な処理のみ共有し、異なる正規化規則を同名という理由だけで統合しない。
 <<<

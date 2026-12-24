@@ -689,7 +689,7 @@ test('every persisted snapshot dependency advances the project version, while au
 
 test('explicit maintenance certifies equivalent legacy snapshots and transitions only incompatible current projections', async () => {
   const legacyModule = 'core.authority.snapshots';
-  async function seedLegacy(compatible: boolean) {
+  async function seedLegacy(compatible: boolean, retiredFacets: JsonObject = {}) {
     const project = await createProject();
     const snapshot = { projectId: project.id, projectVersion: project.version };
     const file = (content: string) => ({ content, encoding: 'utf8', revision: createHash('sha256').update(content).digest('hex') });
@@ -714,7 +714,7 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
         projectId: project.id,
         moduleId: legacyModule,
         key: `snapshot:${project.version}`,
-        value: { snapshot, project, documents: [], files, ...currentFacets } as unknown as JsonObject,
+        value: { snapshot, project, documents: [], files, ...currentFacets, ...retiredFacets } as unknown as JsonObject,
         expectedVersion: null,
       }),
     );
@@ -722,6 +722,19 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
   }
   const compatible = await seedLegacy(true);
   const incompatible = await seedLegacy(false);
+  // Differs from the current projection only by the retired NLP settings facet and file.
+  const retiredNlp = await seedLegacy(true, { nlpFeatureSettings: null });
+  const retiredPath = 'meta/scriptorium/modules/nlp/feature-settings.json';
+  const retiredValue = { content: '{"externalEnabled":{}}', encoding: 'utf8' };
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: retiredNlp.project.id,
+      moduleId: 'core.artifacts',
+      key: retiredPath,
+      value: retiredValue,
+      expectedVersion: null,
+    }),
+  );
   const store = new CoreStore({ persistence });
   // Exercise the packaged CLI's pending-proof query using a read-only session.
   const readOnly = createPostgresPersistence({ connectionString, options: '-c default_transaction_read_only=on' });
@@ -796,6 +809,12 @@ test('explicit maintenance certifies equivalent legacy snapshots and transitions
   assert.deepEqual(await exactFiles(await store.reader(incompatible.project.id, incompatible.snapshot)), oldFiles);
   await store.prepareSnapshotReuse(incompatible.project.id);
   assert.equal((await store.observe(incompatible.project.id)).snapshot.projectVersion, incompatible.project.version + 1);
+  await store.prepareSnapshotReuse(retiredNlp.project.id);
+  const withoutNlp = await store.reader(retiredNlp.project.id);
+  assert.equal(withoutNlp.snapshot.projectVersion, retiredNlp.project.version + 1);
+  assert.equal(await withoutNlp.read(retiredPath), null);
+  const preserved = await persistence.read(reader => reader.getModuleRecord(retiredNlp.project.id, 'core.artifacts', retiredPath));
+  assert.deepEqual(preserved?.value, retiredValue);
   const restarted = new CoreStore({ persistence });
   assert.deepEqual((await restarted.reader(incompatible.project.id)).snapshot, current.snapshot);
   assert.deepEqual(await exactFiles(await restarted.reader(incompatible.project.id, incompatible.snapshot)), oldFiles);
