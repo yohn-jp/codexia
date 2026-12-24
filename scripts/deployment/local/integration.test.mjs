@@ -943,6 +943,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
   const converged = [];
   const deps = {
     enablePublicProtocol: false,
+    hasState: () => true,
     lifecycle: undefined,
     ui: {
       approve: async request => {
@@ -1002,6 +1003,41 @@ test('per-path Access resources are migrated only under the public-protocol appr
   // What an interrupted deletion left behind is removed the same way.
   await migratePublicProtocol({ deps, target, command: 'run', retired: retired.slice(1) });
   assert.deepEqual(allowed.at(-1), retired.slice(1));
+});
+
+test('a VM without State deletes exactly the approved per-path resources through the Cloudflare API, then confirms they are gone', async () => {
+  const retired = [
+    'cloudflare_zero_trust_access_application.public_protocol["mcp"]',
+    'cloudflare_zero_trust_access_policy.public_protocol[0]',
+  ];
+  const world = { existing: { [retired[0]]: 'app-1', [retired[1]]: 'policy-1' } };
+  const deleted = [];
+  const deps = {
+    enablePublicProtocol: true,
+    hasState: () => false,
+    stateDirectory: 'unused',
+    ui: { approve: async () => true },
+    cloudflare: { token: async () => 'token' },
+    infrastructure: {
+      prepare: async () => assert.fail('OpenTofu needs a State, which this VM does not have'),
+      observer: () => ({
+        observe: async () => ({ existing: { ...world.existing } }),
+        deleteRetired: async (_observation, addresses) => {
+          deleted.push(...addresses);
+          for (const address of addresses) delete world.existing[address];
+        },
+      }),
+    },
+    engine: { withHostLock: async (_directory, body) => body({}) },
+  };
+  const target = { accountId: 'a', zoneId: 'z' };
+  await migratePublicProtocol({ deps, target, command: 'run', retired });
+  assert.deepEqual(deleted, retired);
+
+  // What is observed under the lock differs from what was approved: nothing is deleted.
+  world.existing = { [retired[0]]: 'app-1' };
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired }), /一致しません/u);
+  assert.deepEqual(deleted, retired);
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {

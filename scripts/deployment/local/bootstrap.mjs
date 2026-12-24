@@ -25,7 +25,13 @@ import { createAutoApprover, createGrantApprover, createTerminalApprover, create
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
-import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
+import {
+  createCloudflareObserver,
+  deleteRetiredResources,
+  loadContract,
+  plannedImports,
+  retiredProtocolResources,
+} from './cloudflare-observer.mjs';
 import {
   CF_READ_SCOPES,
   CF_TOKEN_PROVISION_SCOPE,
@@ -185,9 +191,7 @@ const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
     .map(item => item.path)
     .sort();
-/** Per-path Bypass Applications and their policy left by an earlier deployment, still present in Cloudflare. */
-export const retiredProtocolResources = observation =>
-  Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
+export { retiredProtocolResources };
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
  * exactly the contracted overrides. A partial set is never read as enabled; it is stopped unless the transition is requested.
@@ -1165,6 +1169,8 @@ export async function buildDeps(
     },
     cloudflare,
     observeWorld,
+    // A VM without State credentials has never held a State: nothing there records the resources of an earlier deployment.
+    hasState: () => Boolean(stateAccess().credentialDirectory),
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
     probeTokenAddress: PROBE_TOKEN_ADDRESS,
     async prepareStateForAdoption(binding) {
@@ -1284,6 +1290,7 @@ export async function buildDeps(
         return {
           observe: target2 => observer.observe(target2),
           assertTunnelConnectors: (...args) => observer.assertTunnelConnectors(...args),
+          deleteRetired: (observation, addresses) => deleteRetiredResources({ token, observation, addresses }),
           plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }),
         };
       },

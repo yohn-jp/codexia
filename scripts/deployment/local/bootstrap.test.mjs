@@ -980,6 +980,28 @@ test('the public protocol is observed enabled only when the product Application 
   );
 });
 
+test('retired resources are deleted applications first, and nothing else can be named', async () => {
+  const { deleteRetiredResources } = await import('./cloudflare-observer.mjs');
+  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
+  const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const product = 'cloudflare_zero_trust_access_application.product';
+  const observation = { target: { accountId: 'a' }, existing: { [app]: 'app-1', [policy]: 'policy-1', [product]: 'app-2' } };
+  const requests = [];
+  const fetch = async (url, init) => {
+    requests.push(`${init.method} ${new URL(url).pathname}`);
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
+  await deleteRetiredResources({ token: 't', fetch, observation, addresses: [policy, app] });
+  assert.deepEqual(requests, [
+    'DELETE /client/v4/accounts/a/access/apps/app-1',
+    'DELETE /client/v4/accounts/a/access/policies/policy-1',
+  ]);
+  await assert.rejects(deleteRetiredResources({ token: 't', fetch, observation, addresses: [product] }), /retired/u);
+  const refused = async () => ({ ok: false, status: 403, json: async () => ({ success: false }) });
+  await assert.rejects(deleteRetiredResources({ token: 't', fetch: refused, observation, addresses: [app] }), { code: 'API_FAILED' });
+  assert.equal(requests.length, 2);
+});
+
 test('doctor, plan and run judge the same preconditions, including credential storage, and write one machine-readable report', async () => {
   const f = fixture();
   const lines = [];

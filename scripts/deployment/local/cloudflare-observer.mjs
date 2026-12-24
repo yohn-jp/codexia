@@ -1,5 +1,5 @@
 // Read-only observation of the real Cloudflare resources (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc, import contract).
-// It issues GET requests only. A resource is `absent` only when a complete listing was read and nothing matched;
+// Observation issues GET requests only; the single write is `deleteRetiredResources`. A resource is `absent` only when a complete listing was read and nothing matched;
 // a refused, failed or ambiguous observation throws a coded error instead of being reported as absence.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -119,6 +119,50 @@ function createClient({ token, fetchImpl }) {
     return body.result;
   }
   return { get, list, listUnpaginated };
+}
+
+/** Per-path Bypass Applications and their policy left by an earlier deployment, still present in Cloudflare. */
+export const retiredProtocolResources = observation =>
+  Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
+
+/** The per-path resources an earlier deployment left: the only ones deleted outside OpenTofu (the HCL declares none). */
+const retiredEndpoints = [
+  [/^cloudflare_zero_trust_access_application\.public_protocol\[/u, 'apps'],
+  [/^cloudflare_zero_trust_access_policy\.public_protocol\[/u, 'policies'],
+];
+
+/**
+ * Delete approved retired resources that no State records. `observation` must be fresh: observing them proved ownership.
+ * Applications go first because a policy in use cannot be deleted. A failure leaves a partial set that the next run observes.
+ */
+export async function deleteRetiredResources({ token, fetch: fetchImpl = globalThis.fetch, observation, addresses }) {
+  const { accountId } = observation.target;
+  const targets = retiredEndpoints.flatMap(([pattern, endpoint]) =>
+    addresses.filter(address => pattern.test(address)).map(address => ({ endpoint, id: observation.existing[address] })),
+  );
+  assert.equal(targets.length, addresses.length, 'Only retired public-protocol resources may be deleted');
+  assert.ok(
+    targets.every(item => typeof item.id === 'string' && safeId.test(item.id)),
+    'A resource to delete was not observed',
+  );
+  for (const { endpoint, id } of targets) {
+    let response;
+    let body;
+    try {
+      response = await fetchImpl(`${API}/accounts/${accountId}/access/${endpoint}/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      body = await response.json();
+    } catch {
+      fail('API_FAILED', `Cloudflare Access ${endpoint} deletion could not be confirmed; observe again`);
+    }
+    if (!response.ok || body?.success !== true) {
+      fail('API_FAILED', `Cloudflare Access ${endpoint} deletion failed (HTTP ${response.status}); observe again`);
+    }
+  }
 }
 
 /**
