@@ -42,7 +42,7 @@
     "@codexia/persistence-contracts": "workspace:*",
     "@codexia/persistence-postgres": "workspace:*",
     "@fastify/ajv-compiler": "4.0.9",
-    "@fastify/rate-limit": "11.3.0",
+    "@fastify/rate-limit": "11.3.1",
     "@simplewebauthn/server": "13.3.3",
     "@zip.js/zip.js": "2.28.0",
     "ajv": "8.20.0",
