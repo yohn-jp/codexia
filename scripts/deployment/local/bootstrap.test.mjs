@@ -434,10 +434,10 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   }
 });
 
-test('State取込みは既定で更新を拒否し、connector起動後の中断は本人の接続と公開実測で完了する', t => checkAdoption(t, false));
-test('State取込みは明示指定した専用Tunnel設定だけを更新対象にする', t => checkAdoption(t, true));
+test('建て直しは旧配備の廃止資源をimportして削除し、connector起動後の中断は本人の接続と公開実測で完了する', t => checkAdoption(t, 'running'));
+test('建て直しはFrontendが未配備でも同じ経路で完了し、公開は通常段階に任せる', t => checkAdoption(t, 'absent'));
 
-async function checkAdoption(t, approved) {
+async function checkAdoption(t, deployed) {
   const tunnelConfig = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
   const f = fixture();
   const createHost = f.seams.localHostObserver;
@@ -457,7 +457,10 @@ async function checkAdoption(t, approved) {
     [tunnelConfig]: tunnel,
     'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
     'cloudflare_worker.frontend': 'worker',
+    'cloudflare_zero_trust_access_application.public_protocol["mcp"]': 'old-app',
+    'cloudflare_zero_trust_access_policy.public_protocol[0]': 'old-policy',
   };
+  const retired = Object.keys(existing).filter(address => address.includes('.public_protocol['));
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
       const observed = await createHost(...args).observe(options);
@@ -494,7 +497,7 @@ async function checkAdoption(t, approved) {
   });
   f.seams.readLocalConnector = async () => ({ tunnelID: tunnel, connectorID: local, connections: [{ isConnected: true }] });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing, absent: [] }),
+    observe: async target => ({ target, existing: { ...existing }, absent: [] }),
     assertTunnelConnectors: async (_account, id, connector = null) => {
       assert.equal(id, tunnel);
       assert.equal(connected, connector, '別VMの接続');
@@ -504,8 +507,7 @@ async function checkAdoption(t, approved) {
     observeDeployment: async () => ({ id: 'deployment' }),
     observeLifecycle: async () => ({ frontendState, routesReady: true, publicProtocolEnabled: false, backend: null }),
   });
-  const updates = approved ? ['--allow-update', tunnelConfig, '--allow-update', 'cloudflare_worker.frontend'] : [];
-  const deps = await buildDeps(parseCli(['run', ...flags, ...updates, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+  const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
     await deps.acquireRelease();
     await deps.cloudflare.select();
@@ -536,24 +538,22 @@ async function checkAdoption(t, approved) {
       assert.ok(lock.held());
       assert.deepEqual(options.observation.existing, existing);
       assert.throws(() => options.imports(options.observation, { serial: 7, resources: [] }), /空ではない/u);
+      assert.equal(options.variables.retired_public_protocol_applications, '["mcp"]');
+      assert.equal(options.variables.retired_public_protocol_policy, 'true');
       calls.push('import');
       return { status: 'IMPORTED' };
     };
     deps.engine.changeInfrastructure = async (lock, _config, options) => {
       assert.ok(lock.held());
-      assert.deepEqual(options.allow, { create: [], update: approved ? [tunnelConfig] : [], delete: [], rotate: [deps.probeTokenAddress] });
-      const change = {
-        actions: ['update'],
-        before: { service: 'http://codexia-api:3000' },
-        after: { service: 'unix:/run/codexia-ingress.sock' },
-      };
-      const plan = { format_version: '1.2', resource_changes: [{ address: tunnelConfig, mode: 'managed', change }] };
-      const result = guard(plan, { contract: options.contract, allowUpdate: new Set(options.allow.update) });
-      assert.equal(result.verdict, approved ? 'PASS' : 'STOP');
-      assert.deepEqual(
-        result.violations.map(v => v.code),
-        approved ? [] : ['unapproved-update'],
-      );
+      assert.equal(options.variables.retired_public_protocol_applications, undefined, 'planでは廃止資源を宣言しない');
+      assert.equal(options.variables.public_protocol_enabled, 'false');
+      assert.deepEqual(options.allow, {
+        create: [],
+        update: Object.keys(existing).filter(address => !retired.includes(address)),
+        delete: retired,
+        rotate: [deps.probeTokenAddress],
+      });
+      for (const address of retired) delete existing[address];
       calls.push('plan');
       return { status: 'NOOP' };
     };
@@ -579,9 +579,9 @@ async function checkAdoption(t, approved) {
     connected = local;
     await assert.rejects(deps.completeStateAdoption(adoption), /Frontend identity/u);
     assert.ok(fs.existsSync(receipt));
-    frontendState = 'running';
+    frontendState = deployed;
     const verified = await deps.completeStateAdoption(adoption);
-    assert.equal(verified.edge.frontendState, 'running');
+    assert.equal(verified.edge.frontendState, deployed);
     assert.equal(fs.existsSync(receipt), false);
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
   } finally {
@@ -978,28 +978,6 @@ test('the public protocol is observed enabled only when the product Application 
     }),
     [app, policy],
   );
-});
-
-test('retired resources are deleted applications first, and nothing else can be named', async () => {
-  const { deleteRetiredResources } = await import('./cloudflare-observer.mjs');
-  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
-  const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
-  const product = 'cloudflare_zero_trust_access_application.product';
-  const observation = { target: { accountId: 'a' }, existing: { [app]: 'app-1', [policy]: 'policy-1', [product]: 'app-2' } };
-  const requests = [];
-  const fetch = async (url, init) => {
-    requests.push(`${init.method} ${new URL(url).pathname}`);
-    return { ok: true, status: 200, json: async () => ({ success: true }) };
-  };
-  await deleteRetiredResources({ token: 't', fetch, observation, addresses: [policy, app] });
-  assert.deepEqual(requests, [
-    'DELETE /client/v4/accounts/a/access/apps/app-1',
-    'DELETE /client/v4/accounts/a/access/policies/policy-1',
-  ]);
-  await assert.rejects(deleteRetiredResources({ token: 't', fetch, observation, addresses: [product] }), /retired/u);
-  const refused = async () => ({ ok: false, status: 403, json: async () => ({ success: false }) });
-  await assert.rejects(deleteRetiredResources({ token: 't', fetch: refused, observation, addresses: [app] }), { code: 'API_FAILED' });
-  assert.equal(requests.length, 2);
 });
 
 test('doctor, plan and run judge the same preconditions, including credential storage, and write one machine-readable report', async () => {

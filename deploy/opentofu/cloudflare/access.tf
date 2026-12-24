@@ -102,3 +102,25 @@ resource "cloudflare_zero_trust_access_service_token" "purpose" {
   client_secret_version             = lookup(var.service_token_secret_versions, each.key, null)
   previous_client_secret_expires_at = contains(keys(var.service_token_secret_versions), each.key) ? var.service_token_previous_secret_expires_at : null
 }
+
+# 廃止資源（import-contract.json の retired）。import直後のplanで削除されるため、同定に使う属性だけを持つ。
+resource "cloudflare_zero_trust_access_policy" "public_protocol" {
+  count = var.retired_public_protocol_policy ? 1 : 0
+
+  account_id = var.account_id
+  name       = "Codexia ${var.repository_id} public-protocol"
+  decision   = "bypass"
+  include    = [{ everyone = {} }]
+}
+
+resource "cloudflare_zero_trust_access_application" "public_protocol" {
+  for_each = var.retired_public_protocol_applications
+
+  account_id = var.account_id
+  name       = local.public_protocols[each.key].name
+  type       = "self_hosted"
+  domain     = "${var.product_hostname}${local.public_protocols[each.key].path}"
+
+  # 使用中のPolicyは削除できないため、削除はApplicationを先にする。
+  depends_on = [cloudflare_zero_trust_access_policy.public_protocol]
+}

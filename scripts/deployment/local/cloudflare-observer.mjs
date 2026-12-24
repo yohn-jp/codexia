@@ -1,5 +1,5 @@
 // Read-only observation of the real Cloudflare resources (docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc, import contract).
-// Observation issues GET requests only; the single write is `deleteRetiredResources`. A resource is `absent` only when a complete listing was read and nothing matched;
+// It issues GET requests only. A resource is `absent` only when a complete listing was read and nothing matched;
 // a refused, failed or ambiguous observation throws a coded error instead of being reported as absence.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -125,44 +125,13 @@ function createClient({ token, fetchImpl }) {
 export const retiredProtocolResources = observation =>
   Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
 
-/** The per-path resources an earlier deployment left: the only ones deleted outside OpenTofu (the HCL declares none). */
-const retiredEndpoints = [
-  [/^cloudflare_zero_trust_access_application\.public_protocol\[/u, 'apps'],
-  [/^cloudflare_zero_trust_access_policy\.public_protocol\[/u, 'policies'],
-];
-
-/**
- * Delete approved retired resources that no State records. `observation` must be fresh: observing them proved ownership.
- * Applications go first because a policy in use cannot be deleted. A failure leaves a partial set that the next run observes.
- */
-export async function deleteRetiredResources({ token, fetch: fetchImpl = globalThis.fetch, observation, addresses }) {
-  const { accountId } = observation.target;
-  const targets = retiredEndpoints.flatMap(([pattern, endpoint]) =>
-    addresses.filter(address => pattern.test(address)).map(address => ({ endpoint, id: observation.existing[address] })),
-  );
-  assert.equal(targets.length, addresses.length, 'Only retired public-protocol resources may be deleted');
-  assert.ok(
-    targets.every(item => typeof item.id === 'string' && safeId.test(item.id)),
-    'A resource to delete was not observed',
-  );
-  for (const { endpoint, id } of targets) {
-    let response;
-    let body;
-    try {
-      response = await fetchImpl(`${API}/accounts/${accountId}/access/${endpoint}/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      body = await response.json();
-    } catch {
-      fail('API_FAILED', `Cloudflare Access ${endpoint} deletion could not be confirmed; observe again`);
-    }
-    if (!response.ok || body?.success !== true) {
-      fail('API_FAILED', `Cloudflare Access ${endpoint} deletion failed (HTTP ${response.status}); observe again`);
-    }
-  }
+/** Variables that give the retired resources a configuration for the duration of their import. */
+export function retiredImportVariables(addresses) {
+  const applications = addresses.flatMap(address => /_application\.public_protocol\["([a-z0-9_]+)"\]$/u.exec(address)?.[1] ?? []);
+  return {
+    retired_public_protocol_applications: JSON.stringify(applications.sort()),
+    retired_public_protocol_policy: String(addresses.some(address => address.includes('_policy.public_protocol['))),
+  };
 }
 
 /**
@@ -177,7 +146,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
   const declared = hclResourceAddresses(hcl.directory);
   const contracted = new Set(Object.keys(rules.resources));
-  // Retired resources are observed (to be deleted by the approved migration) but are no longer declared in the HCL.
+  // Retired resources are observed to be deleted; the HCL declares them only so that they can be imported first.
   const current = Object.keys(rules.resources).filter(address => !rules.resources[address].retired);
   const extra = [...declared].filter(address => !contracted.has(address));
   const missing = current.filter(address => !declared.has(address));

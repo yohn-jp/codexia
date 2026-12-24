@@ -52,7 +52,7 @@
       },
       "preserve": ["id"],
       "retired": true,
-      "transitionDelete": "公開パス上書きへの移行で、承認した削除だけを --allow-delete で許可する。HCLには宣言しない"
+      "transitionDelete": "公開パス上書きへの移行とState再構築で、承認した削除だけを許可する。HCLの宣言はimport時だけ実体を持つ"
     },
     "cloudflare_zero_trust_access_application.product": {
       "importId": "accounts/<account_id>/<app_id>",
@@ -84,7 +84,7 @@
       },
       "preserve": ["id", "aud"],
       "retired": true,
-      "transitionDelete": "公開パス上書きへの移行で、承認した削除だけを --allow-delete で許可する。HCLには宣言しない"
+      "transitionDelete": "公開パス上書きへの移行とState再構築で、承認した削除だけを許可する。HCLの宣言はimport時だけ実体を持つ"
     },
     "cloudflare_zero_trust_access_service_token.purpose": {
       "importId": "accounts/<account_id>/<service_token_id>",

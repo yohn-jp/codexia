@@ -25,13 +25,7 @@ import { createAutoApprover, createGrantApprover, createTerminalApprover, create
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
-import {
-  createCloudflareObserver,
-  deleteRetiredResources,
-  loadContract,
-  plannedImports,
-  retiredProtocolResources,
-} from './cloudflare-observer.mjs';
+import { createCloudflareObserver, loadContract, plannedImports, retiredProtocolResources } from './cloudflare-observer.mjs';
 import {
   CF_READ_SCOPES,
   CF_TOKEN_PROVISION_SCOPE,
@@ -629,7 +623,8 @@ export async function buildDeps(
     // The local first run issues the probe Service Token so the public path can be observed without any manual credential.
     service_token_purposes: JSON.stringify(PROBE_PURPOSES),
     // The desired value follows the approved transition: requested for it, otherwise what the real resources show (never silently reverted).
-    public_protocol_enabled: String(state.protocolEnabled || state.protocolRequested),
+    // Rebuilding a VM closes the public paths: publication returns through its own admission and approval.
+    public_protocol_enabled: String(!state.rebuilding && (state.protocolEnabled || state.protocolRequested)),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
     ...(state.probeSecretVersion
       ? {
@@ -857,6 +852,13 @@ export async function buildDeps(
     const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
     return { socket, credentialDirectory, credentials, readable: Boolean(socket?.isSocket() && credentials) };
   };
+  /** Every recorded resource is still the same one; only the retired ones may have been deleted by the rebuild. */
+  const assertSameResources = (recorded, observed) => {
+    const retired = new Set(retiredProtocolResources({ existing: recorded }));
+    for (const [address, id] of Object.entries(recorded))
+      if (!(retired.has(address) && observed[address] === undefined))
+        assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');
+  };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
@@ -869,30 +871,61 @@ export async function buildDeps(
     }
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
-    // The edge topology of an earlier per-path deployment cannot be read: the session migrates it before anything else.
-    const retired = retiredProtocolResources(observation);
-    if (inspectAdoption && retired.length) {
-      // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
-      if (stateAccess().readable) await readProbe();
-      return { ...host, retired };
-    }
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
     const prepared = inspectAdoption ? readAdoption(adoptionReceipt) : null;
     assert.ok(!preparing || !prepared, 'State 取込みの準備記録が競合しています');
     const receipt = preparing ?? prepared;
-    if (receipt) assert.deepEqual(receipt.existing, observation.existing, '記録した対象と Cloudflare 資源の観測結果が変わりました');
+    const { socket, credentialDirectory, credentials, readable } = stateAccess();
+    // Whether this VM rebuilds the State is decided by the VM alone, never by what the earlier deployment left in Cloudflare.
+    const rebuilding =
+      inspectAdoption &&
+      Boolean(tunnel) &&
+      host.host.backend?.state === 'absent' &&
+      host.host.transaction === null &&
+      (Boolean(receipt) ||
+        (!socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent'));
+    // The edge topology of an earlier per-path deployment cannot be read: with a State the session migrates it first;
+    // without one the rebuild imports and deletes those resources.
+    const retired = retiredProtocolResources(observation);
+    if (inspectAdoption && retired.length && !rebuilding && credentialDirectory) {
+      // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
+      if (readable) await readProbe();
+      return { ...host, retired };
+    }
+    if (receipt) assertSameResources(receipt.existing, observation.existing);
+    if (rebuilding) {
+      state.rebuilding = true;
+      const binding = {
+        target: state.selection,
+        hostId: host.host.hostId,
+        tunnel,
+        existing: receipt?.existing ?? observation.existing,
+        sourceSha: state.release.summary.sourceSha,
+        origin: state.origin.origin,
+      };
+      // A corrected release finishes the adoption an earlier one started: the target must be unchanged, and the new source
+      // is shown in the approval and recorded by it.
+      if (receipt)
+        assert.deepEqual(binding, { ...receipt, sourceSha: binding.sourceSha }, '保存済みの State 取込み対象と実観測が一致しません');
+      const settled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
+      if (receipt && settled && readable && host.host.topology?.systemUnits?.connectorActive && (state.probe ?? (await readProbe()))) {
+        await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
+        return { adoption: binding, connectorRunning: true };
+      }
+      await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
+      return { adoption: binding, host: host.host };
+    }
     if (!tunnel) return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
     // The Tunnel exists but the probe credential cannot be read (State not yet established, or no stored probe). The Worker
     // deployment is observable with the read token alone: if the Frontend is positively absent the world is the ordinary
     // absent-Frontend one, so the approved R4 prepares the host and adopts/configures the existing Cloudflare resources first
     // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
     // probe, so that stays a stop that names the missing credential; it is never guessed.
-    const { socket, credentialDirectory, credentials, readable } = stateAccess();
     // State credentials are written before the State database: an unfinished host has no State to read a probe from.
     const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
     const probe = state.probe ?? (hostSettled && readable ? await readProbe() : null);
-    if (!probe || receipt) {
+    if (!probe) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
@@ -911,44 +944,15 @@ export async function buildDeps(
         accessEnv: { CODEXIA_PUBLIC_ORIGIN: state.origin.origin },
       });
       if ((await unprobed.observeDeployment({ allowAbsent: true })) === null) {
-        assert.ok(!receipt, '記録した Frontend deployment がありません。取込みを中止します');
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
       }
       if (socket && !socket.isSocket()) throw new Error('State の接続先が Unix Socket ではありません。取り込みは行いません');
-      if (!preparing && (Boolean(socket) !== Boolean(credentialDirectory) || (credentialDirectory && !credentials)))
+      if (Boolean(socket) !== Boolean(credentialDirectory) || (credentialDirectory && !credentials))
         throw new NeedsAction(
           'STATE_INCOMPLETE',
           'State の接続先と資格情報が揃っていません',
           '既存 State の接続先・資格情報を確認してください',
         );
-      const pristine =
-        !socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent';
-      if (
-        inspectAdoption &&
-        !state.protocolEnabled &&
-        (pristine || receipt) &&
-        host.host.backend?.state === 'absent' &&
-        host.host.transaction === null
-      ) {
-        const binding = {
-          target: state.selection,
-          hostId: host.host.hostId,
-          tunnel,
-          existing: observation.existing,
-          sourceSha: state.release.summary.sourceSha,
-          origin: state.origin.origin,
-        };
-        // A corrected release finishes the adoption an earlier one started: the target must be unchanged, and the new source
-        // is shown in the approval and recorded by it.
-        if (receipt)
-          assert.deepEqual(binding, { ...receipt, sourceSha: binding.sourceSha }, '保存済みの State 取込み対象と実観測が一致しません');
-        if (receipt && probe && host.host.topology?.systemUnits?.connectorActive) {
-          await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
-          return { adoption: binding, connectorRunning: true };
-        }
-        await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
-        return { adoption: binding, host: host.host };
-      }
       throw new NeedsAction(
         'PROBE_CREDENTIAL',
         '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
@@ -1169,8 +1173,6 @@ export async function buildDeps(
     },
     cloudflare,
     observeWorld,
-    // A VM without State credentials has never held a State: nothing there records the resources of an earlier deployment.
-    hasState: () => Boolean(stateAccess().credentialDirectory),
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
     probeTokenAddress: PROBE_TOKEN_ADDRESS,
     async prepareStateForAdoption(binding) {
@@ -1235,9 +1237,14 @@ export async function buildDeps(
         assert.deepEqual(resumed.adoption, binding);
         assert.equal(resumed.connectorRunning, true);
         const verified = await observeWorld();
-        assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
-        assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
+        // A Frontend never deployed is published by the ordinary stages; a deployed one must be identified, and an older
+        // release is then replaced by those stages.
+        if (verified.edge?.frontendState !== 'absent') {
+          assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
+          assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
+        }
         fs.unlinkSync(adoptionReceipt);
+        state.rebuilding = false;
         return verified;
       });
     },
@@ -1290,7 +1297,6 @@ export async function buildDeps(
         return {
           observe: target2 => observer.observe(target2),
           assertTunnelConnectors: (...args) => observer.assertTunnelConnectors(...args),
-          deleteRetired: (observation, addresses) => deleteRetiredResources({ token, observation, addresses }),
           plannedImports: ({ observation, state: s }) => plannedImports({ observation, state: s, contract: loadContract() }),
         };
       },

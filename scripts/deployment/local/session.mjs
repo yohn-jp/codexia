@@ -6,7 +6,7 @@ import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { retiredProtocolResources } from './cloudflare-observer.mjs';
+import { retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
@@ -386,12 +386,20 @@ export async function convergeCloudflareWith({
   return underLock(async lock => {
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const seen = await observer.observe(target);
+    // A rebuild may resume after part of it was applied: what was approved must still be there, except what it deletes.
+    const assertApproved = existing => {
+      for (const [address, id] of Object.entries(adoption.existing)) {
+        if (existing[address] === undefined && retiredProtocolResources({ existing: { [address]: id } }).length) continue;
+        assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
+      }
+    };
+    const retired = retiredProtocolResources(seen);
     if (adoption) {
-      assert.deepEqual(seen.existing, adoption.existing, '承認した資源とCloudflareの観測が一致しません');
+      assertApproved(seen.existing);
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const imported = await engine.importObservedResources(lock, config, {
-      variables: infrastructure.variables,
+      variables: retired.length ? { ...infrastructure.variables, ...retiredImportVariables(retired) } : infrastructure.variables,
       approvedTarget: target,
       observation: seen,
       imports: (observation, state) => {
@@ -399,7 +407,7 @@ export async function convergeCloudflareWith({
           if (!resume) assert.ok(state.serial === 0 && state.resources?.length === 0, 'State が空ではないため取り込みません');
           for (const [address, id] of stateResourceIds(state)) {
             assert.ok(
-              Object.hasOwn(adoption.existing, address) && adoption.existing[address] === id,
+              (resume && !Object.hasOwn(adoption.existing, address)) || adoption.existing[address] === id,
               '記録済みの State が取込み対象と一致しません',
             );
           }
@@ -421,10 +429,11 @@ export async function convergeCloudflareWith({
     // re-verified here under the lock. Absent-observed addresses may be created; update/rotate/delete need per-address grants.
     const observation = await observer.observe(target);
     if (adoption) {
-      assert.deepEqual(observation.existing, adoption.existing);
+      assertApproved(observation.existing);
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
+    const obsolete = retiredProtocolResources(observation);
     if (!closing) await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
     const allow = closing
       ? {
@@ -436,12 +445,13 @@ export async function convergeCloudflareWith({
           removePublicIngressOnly: [TUNNEL_CONFIG],
         }
       : {
-          create: adoption ? [] : observation.absent,
+          create: observation.absent,
+          // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
           update: adoption
-            ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
+            ? Object.keys(observation.existing).filter(address => !obsolete.includes(address))
             : [...deps.allow.update, ...allowUpdate],
           rotate,
-          delete: adoption ? [] : [...deps.allow.delete, ...allowDelete],
+          delete: [...obsolete, ...(adoption ? [] : [...deps.allow.delete, ...allowDelete])],
           ...(limitUpdates ? { attributes: limitUpdates } : {}),
         };
     const applied = await engine.changeInfrastructure(lock, config, {
@@ -594,8 +604,7 @@ function requirePublicProtocolAdmission(plan) {
  * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
  * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
  * It runs before any world observation (the edge topology is only readable without these resources) and lists every
- * resource it deletes. What an interrupted deletion left behind is removed the same way. A VM without State cannot plan
- * the deletion with OpenTofu (the resources are no longer declared, so they cannot be imported): it deletes them directly.
+ * resource it deletes. What an interrupted deletion left behind is removed the same way.
  */
 export async function migratePublicProtocol({ deps, target, command, retired }) {
   if (command !== 'run' || !deps.enablePublicProtocol)
@@ -604,10 +613,9 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
       'パス別の公開プロトコル用Access資源が残っている。製品Applicationの公開パス上書きへの移行が必要',
       'run --enable-public-protocol を付けて再実行し、削除対象を確認して承認',
     );
-  const stateful = deps.hasState();
   const approved = await deps.ui.approve({
     id: 'public-protocol',
-    title: `パス別の公開プロトコル用Access資源を削除（${stateful ? 'OpenTofu' : 'State がないため Cloudflare API で直接'}）`,
+    title: 'パス別の公開プロトコル用Access資源を削除（OpenTofu）',
     binding: { target, transition: 'retire-path-applications', delete: [...retired].sort() },
     details: [
       `Account ${target.accountId} / Zone ${target.zoneId}`,
@@ -618,7 +626,6 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
   });
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開パスの移行が承認されなかった。変更なし', '承認して再実行');
   running(deps);
-  if (!stateful) return deleteWithoutState({ deps, target, retired });
   await convergeCloudflare({
     deps,
     target,
@@ -626,27 +633,6 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
     allowDelete: retired,
     limitUpdates: MIGRATION_ATTRIBUTES,
     closing: true,
-  });
-}
-
-/** Delete exactly the approved resources under the host lock, then confirm from a fresh observation that none remains. */
-async function deleteWithoutState({ deps, target, retired }) {
-  const token = await deps.cloudflare.token('infrastructure');
-  const observer = deps.infrastructure.observer(token);
-  await deps.engine.withHostLock(deps.stateDirectory, async () => {
-    const observation = await observer.observe(target);
-    assert.deepEqual(
-      retiredProtocolResources(observation).sort(),
-      [...retired].sort(),
-      '承認した削除対象とCloudflareの観測が一致しません',
-    );
-    await observer.deleteRetired(observation, retired);
-    if (retiredProtocolResources(await observer.observe(target)).length)
-      throw new UnknownState(
-        'PROTOCOL_UNVERIFIED',
-        '再観測でパス別の公開プロトコル用Access資源の削除を確認できない',
-        'Cloudflareの実状態を確認し、観測から再実行',
-      );
   });
 }
 
@@ -789,8 +775,7 @@ export async function runLocalBootstrap({ command, deps }) {
         );
         if (observed.retired) {
           await migratePublicProtocol({ deps, target, command, retired: observed.retired });
-          // A VM without State still has to adopt the remaining resources.
-          observed = await deps.observeWorld({ inspectAdoption: true });
+          observed = await deps.observeWorld();
         }
         if (observed.adoption) {
           const binding = observed.adoption;
@@ -814,8 +799,8 @@ export async function runLocalBootstrap({ command, deps }) {
               details: [`対象: ${binding.origin} / Tunnel ${binding.tunnel}`, ...Object.keys(binding.existing).sort()],
               impact: [
                 'この VM の PostgreSQL、空の State、Owner 登録用のスキーマを準備する。原稿・旧データは復元しない',
-                '既存資源の import と、失われた観測用 Service Token 資格の更新は各計画を確認して実行する',
-                ...(deps.allow.update.includes(TUNNEL_CONFIG) ? ['専用 Tunnel の経路設定の更新は別途 Plan を確認して承認する'] : []),
+                '既存資源を import し、現在の版の構成へ揃える（専用資源の作成・更新、廃止資源の削除、観測用 Service Token 資格の更新）。変更は Plan を確認して承認する',
+                '外部 MCP の公開は閉じる。必要なら後で別の承認で有効化する',
                 '旧 VM の connector を停止し、自動起動しないようにしてください。接続がないという観測だけでは停止を保証できません',
               ],
               question: '旧 VM が再接続しないことを確認し、この VM に取り込みますか？',
