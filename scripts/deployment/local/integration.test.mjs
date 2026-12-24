@@ -1034,6 +1034,25 @@ test('per-path Access resources are migrated only under the public-protocol appr
   for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
   assert.deepEqual(converged, []);
 
+  // With a State too, the approval names real resources: the same name under another id stops before any import or plan.
+  Object.assign(deps, {
+    ui: { approve: async () => true, notice: () => {} },
+    cloudflare: { token: async () => 'token' },
+    infrastructure: {
+      variables: {},
+      prepare: async () => {},
+      prepared: async () => {},
+      observer: () => ({ observe: async () => ({ existing: { [retired[0]]: 'app-recreated' }, absent: [] }) }),
+      config: () => ({}),
+    },
+    engine: {
+      withHostLock: async (_directory, body) => body({}),
+      importObservedResources: async () => assert.fail('nothing may be imported'),
+      changeInfrastructure: async () => assert.fail('nothing may be deleted'),
+    },
+  });
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds: { [retired[0]]: 'app' } }), /承認/u);
+
   // Approved: the plan may only delete the listed resources and close their paths, whatever the operator granted otherwise.
   const allowed = [];
   Object.assign(deps, {
@@ -1045,7 +1064,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
       prepare: async () => {},
       prepared: async () => {},
       reconcileProbeRotation: async () => assert.fail('the migration never rotates'),
-      observer: () => ({ observe: async () => ({ absent: ['cloudflare_dns_record.management'] }) }),
+      observer: () => ({ observe: async () => ({ existing: {}, absent: ['cloudflare_dns_record.management'] }) }),
       config: () => ({}),
     },
     engine: {
@@ -1066,6 +1085,18 @@ test('per-path Access resources are migrated only under the public-protocol appr
   // What an interrupted deletion left behind is removed the same way.
   await migratePublicProtocol({ deps, target, command: 'run', retired: retired.slice(1) });
   assert.deepEqual(allowed.at(-1), retired.slice(1));
+  // Without the migration approval an ordinary convergence grants no deletion of what is retired.
+  const { convergeCloudflare } = await import('./session.mjs');
+  deps.infrastructure.observer = () => ({
+    observe: async () => ({ existing: { [retired[0]]: 'app' }, absent: [] }),
+    plannedImports: () => [],
+  });
+  deps.infrastructure.reconcileProbeRotation = async () => {};
+  deps.engine.changeInfrastructure = async (_lock, _config, input) => {
+    assert.deepEqual(input.allow.delete, ['cloudflare_dns_record.product']);
+    return { status: 'APPLIED' };
+  };
+  await convergeCloudflare({ deps, target });
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
@@ -1178,4 +1209,53 @@ test('public protocol: only a converged runtime may take the approved transition
   } finally {
     drifted.cleanup();
   }
+});
+
+test('a rebuild deletes only approved resources: a recreated or newly appeared one stops before any import', async () => {
+  const { convergeCloudflareWith } = await import('./session.mjs');
+  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
+  const added = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const record = 'cloudflare_dns_record.management';
+  const adoption = { tunnel: 'tunnel-1', existing: { [app]: 'app-1' } };
+  const run = (existing, engine, options = {}) => {
+    const deps = {
+      ui: { notice() {} },
+      cloudflare: { token: async () => 'token' },
+      infrastructure: {
+        prepared: true,
+        prepare: async () => {},
+        variables: {},
+        observer: () => ({
+          observe: async () => ({ existing, absent: [] }),
+          assertTunnelConnectors: async () => {},
+          plannedImports: () => [],
+        }),
+        config: () => ({}),
+      },
+      engine,
+    };
+    return convergeCloudflareWith({ deps, target: {}, adoption, lock: {}, ...options });
+  };
+  const untouched = { importObservedResources: async () => assert.fail('nothing may be imported or deleted') };
+  for (const existing of [{ [app]: 'app-recreated' }, { [app]: 'app-1', [added]: 'policy-1' }, { [app]: 'app-1', [record]: 'dns-1' }])
+    await assert.rejects(run(existing, untouched), /承認/u);
+
+  // A resume accepts what an approved plan set out to create only when the State recorded that very resource.
+  const state = resources => ({ serial: 1, resources });
+  const recorded = id => [{ mode: 'managed', type: 'cloudflare_dns_record', name: 'management', instances: [{ attributes: { id } }] }];
+  const resume = resources =>
+    run(
+      { [app]: 'app-1', [record]: 'dns-1' },
+      {
+        importObservedResources: async (_lock, _config, input) => {
+          input.imports(input.observation, state(resources));
+          return { status: 'NOOP' };
+        },
+        changeInfrastructure: async () => ({ status: 'NOOP' }),
+      },
+      { resume: true, created: { [record]: null } },
+    );
+  await assert.rejects(resume([]), /承認していない資源/u);
+  await assert.rejects(resume(recorded('dns-other')), /承認していない資源/u);
+  assert.equal(await resume(recorded('dns-1')), 'NOOP');
 });

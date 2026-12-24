@@ -143,6 +143,21 @@ variable "service_token_previous_secret_expires_at" {
   default     = null
 }
 
+# 廃止した資源は、Stateのない新VMで実資源をimportして削除できるよう宣言を残す。指定するのはimportのときだけで、planでは常に空。
+variable "retired_public_protocol_applications" {
+  description = "importする廃止済みのパス別公開Applicationのキー。通常は空。"
+  type        = set(string)
+  default     = []
+  nullable    = false
+}
+
+variable "retired_public_protocol_policy" {
+  description = "廃止済みの公開Bypass Policyをimportする場合だけ true。"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "contract_directory" {
   description = "認定sourceの deploy/cloudflare を指すディレクトリ。未指定ならリポジトリの正本を使う。"
   type        = string

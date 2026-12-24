@@ -121,6 +121,19 @@ function createClient({ token, fetchImpl }) {
   return { get, list, listUnpaginated };
 }
 
+/** Per-path Bypass Applications and their policy left by an earlier deployment, still present in Cloudflare. */
+export const retiredProtocolResources = observation =>
+  Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
+
+/** Variables that give the retired resources a configuration for the duration of their import. */
+export function retiredImportVariables(addresses) {
+  const applications = addresses.flatMap(address => /_application\.public_protocol\["([a-z0-9_]+)"\]$/u.exec(address)?.[1] ?? []);
+  return {
+    retired_public_protocol_applications: JSON.stringify(applications.sort()),
+    retired_public_protocol_policy: String(addresses.some(address => address.includes('_policy.public_protocol['))),
+  };
+}
+
 /**
  * Creates the observer. `variables` carries the approved identity inputs (repository_id, hostnames, tunnel/worker
  * names, author_policy_id, service_token_purposes, public_protocol_enabled). `hcl.directory` is the shipped
@@ -133,7 +146,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
   const declared = hclResourceAddresses(hcl.directory);
   const contracted = new Set(Object.keys(rules.resources));
-  // Retired resources are observed (to be deleted by the approved migration) but are no longer declared in the HCL.
+  // Retired resources are observed to be deleted; the HCL declares them only so that they can be imported first.
   const current = Object.keys(rules.resources).filter(address => !rules.resources[address].retired);
   const extra = [...declared].filter(address => !contracted.has(address));
   const missing = current.filter(address => !declared.has(address));
