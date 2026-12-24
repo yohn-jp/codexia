@@ -320,3 +320,78 @@ test('an expired session during feed refresh blocks mutation on the previously l
     actor.stop();
   }
 });
+
+for (const [status, state, guidance] of [
+  [401, 'unauthorized', '認証を確認できません'],
+  [403, 'forbidden', 'この操作は許可されていません'],
+  [409, 'conflict', '提案の状態または前提条件が更新されています'],
+] as const) {
+  for (const recovered of ['approved', 'applied'] as const) {
+    test(`a ${status} reconciliation after a lost apply blocks until reread, then finds it ${recovered}`, async () => {
+      let refused = false;
+      let serverChangeSet = changeSet;
+      const receipt = { changeSet: { ...changeSet, status: 'applied' } as ChangeSet, results: [], replayed: true };
+      const { actor, calls, load } = harness({
+        async apply(_projectId, _id, version) {
+          calls.push({ action: 'apply', version });
+          refused = calls.length === 1;
+          throw new Error('response lost');
+        },
+        async get() {
+          if (refused) throw Object.assign(new Error('refused'), { status });
+          return serverChangeSet.status === 'applied' ? { changeSet: serverChangeSet, receipt } : { changeSet: serverChangeSet };
+        },
+      });
+      await load();
+      actor.send({ type: 'ACTION', action: 'apply' });
+      const blocked = await waitFor(actor, snapshot => snapshot.context.outcome !== null, { timeout: 1_000 });
+      assert.equal(blocked.matches(state), true);
+      assert.match(blocked.context.message, new RegExp(guidance));
+      actor.send({ type: 'ACTION', action: 'apply' });
+      assert.equal(calls.length, 1);
+
+      refused = false;
+      serverChangeSet = recovered === 'applied' ? receipt.changeSet : { ...changeSet, version: 8 };
+      actor.send({ type: 'LOAD.REQUESTED' });
+      if (recovered === 'applied') {
+        const confirmed = await waitFor(actor, snapshot => snapshot.matches('confirmed'), { timeout: 1_000 });
+        assert.equal(confirmed.context.message, '適用receiptを再確認しました。');
+        assert.equal(calls.length, 1);
+      } else {
+        await waitFor(actor, snapshot => snapshot.matches('idle') && snapshot.context.detail?.changeSet.version === 8, {
+          timeout: 1_000,
+        });
+        actor.send({ type: 'ACTION', action: 'apply' });
+        const retried = await waitFor(actor, snapshot => snapshot.matches('unknown'), { timeout: 1_000 });
+        assert.match(retried.context.message, /再試行は同じChangeSet versionで行います/);
+        assert.deepEqual(calls, [
+          { action: 'apply', version: 7 },
+          { action: 'apply', version: 7 },
+        ]);
+      }
+      actor.stop();
+    });
+  }
+}
+
+test('a normal apply is confirmed with its receipt after one call', async () => {
+  const applied = { ...changeSet, status: 'applied' } as ChangeSet;
+  const receipt = { changeSet: applied, results: [], replayed: false };
+  let done = false;
+  const { actor, calls, load } = harness({
+    async apply(_projectId, _id, version) {
+      calls.push({ action: 'apply', version });
+      done = true;
+      return receipt;
+    },
+    async get() {
+      return done ? { changeSet: applied, receipt } : { changeSet };
+    },
+  });
+  await load();
+  actor.send({ type: 'ACTION', action: 'apply' });
+  const confirmed = await waitFor(actor, snapshot => snapshot.matches('confirmed'), { timeout: 1_000 });
+  assert.equal(confirmed.context.message, '適用receiptを確認しました。');
+  assert.equal(calls.length, 1);
+  actor.stop();
+});
