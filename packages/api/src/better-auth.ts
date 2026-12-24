@@ -80,6 +80,8 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
   };
+  // Cloudflare Tunnel sets this header at the production ingress; an unresolved client IP uses a shared per-path rate limit bucket.
+  const ipAddress = { ipAddressHeaders: ['cf-connecting-ip'] };
   const auth = betterAuth({
     database: pool,
     baseURL: issuer,
@@ -108,11 +110,12 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     ...(mode.kind === 'setup-only'
       ? {
           logger: { disabled: true },
-          advanced: { cookiePrefix: 'codexia-setup', defaultCookieAttributes: { sameSite: 'strict' } },
+          advanced: { ipAddress, cookiePrefix: 'codexia-setup', defaultCookieAttributes: { sameSite: 'strict' } },
           session: { expiresIn: 10 * 60, disableSessionRefresh: true },
         }
       : {
           advanced: {
+            ipAddress,
             useSecureCookies: false,
             defaultCookieAttributes: { secure: publicOrigin.protocol === 'https:' },
             cookies: {
