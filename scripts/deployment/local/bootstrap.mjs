@@ -1172,6 +1172,22 @@ export async function buildDeps(
         const fresh = await observeWorld({ inspectAdoption: true });
         assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
         const prepared = readAdoption(adoptionReceipt);
+        const hostReady = host =>
+          (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
+          host.database?.state === 'initialized' &&
+          host.database.authState === 'pending' &&
+          host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
+          host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
+        // Every refusal is decided before the record or the VM changes.
+        const needsHost = !hostReady(fresh.host);
+        assert.ok(!needsHost || !prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
+        // An interruption after the application was initialized resumes with the same evidence as the R4 path.
+        const { database } = fresh.host;
+        const { image, identity } = state.release.admission.certificate;
+        const authPending = needsHost && database?.state === 'initialized' && database.authState === 'absent';
+        const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
+        // Without that evidence an initialized application is never treated as one still to be initialized.
+        assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
         const recorded = prepared ?? readAdoption(preparingReceipt);
         if (!isDeepStrictEqual(recorded, binding)) {
@@ -1180,23 +1196,9 @@ export async function buildDeps(
           fs.writeFileSync(temporary, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
           fs.renameSync(temporary, recordFile);
         }
-        const hostReady = host =>
-          (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
-          host.database?.state === 'initialized' &&
-          host.database.authState === 'pending' &&
-          host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
-          host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
-        if (!hostReady(fresh.host)) {
-          assert.ok(!prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
+        if (needsHost) {
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
-            // An interruption after the application was initialized resumes with the same evidence as the R4 path.
-            const { database } = fresh.host;
-            const { image, identity } = state.release.admission.certificate;
-            const authPending = database?.state === 'initialized' && database.authState === 'absent';
-            const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
-            // Without that evidence an initialized application is never treated as one still to be initialized.
-            assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({

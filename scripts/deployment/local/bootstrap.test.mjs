@@ -567,6 +567,7 @@ async function checkAdoption(t, approved) {
     interruptedImage = `${installedImage}0`;
     await assert.rejects(deps.prepareStateForAdoption(adoption), /導入記録が一致しません/u);
     assert.deepEqual(calls, ['bootstrap']);
+    assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
     interruptedImage = installedImage;
     await deps.prepareStateForAdoption(adoption);
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
