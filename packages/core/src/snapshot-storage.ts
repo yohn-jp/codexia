@@ -14,7 +14,8 @@ type FileEntry = [string, Manifest['files'][string]];
 type Knowledge = NonNullable<Manifest['knowledge']>;
 type Parts = { files: string[]; documents: string[]; documentMappings?: string[]; entries?: string[] };
 
-const partKey = (digest: string) => `part:${digest}`;
+/** The key names the content as jsonb returns it, where members without a value are absent. */
+const partKey = (items: unknown) => `part:${hash(canonicalJson(JSON.parse(JSON.stringify(items))))}`;
 
 /** jsonb orders object keys by length, then bytes; file enumeration follows that stored order. */
 function compareStoredKeys(left: string, right: string): number {
@@ -30,7 +31,7 @@ function split<T>(items: readonly T[], itemsPerPart: number, identity: (item: T)
     part.push(item);
     const boundary = Number.parseInt(hash(identity(item)).slice(0, 8), 16) % itemsPerPart === 0;
     if (!boundary && index !== items.length - 1) continue;
-    const key = partKey(hash(canonicalJson(part)));
+    const key = partKey(part);
     parts.set(key, part);
     keys.push(key);
     part = [];
@@ -78,13 +79,15 @@ export async function saveParts(tx: PersistenceTransaction, projectId: ProjectId
   }
 }
 
-/** Reassemble a stored record into the manifest value. A missing part makes the snapshot unavailable. */
+/** Reassemble a stored record into the manifest value. A missing or altered part makes the snapshot unavailable. */
 export async function joinManifest(reader: PersistenceReader, projectId: ProjectId, value: unknown): Promise<unknown> {
   if (!value || typeof value !== 'object' || !('parts' in value)) return value;
   const { parts, knowledge, ...rest } = value as Omit<Manifest, 'files' | 'documents'> & { parts: Parts };
   const keys = [...new Set(Object.values(parts).flat())];
   const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
-  const stored = new Map(records.map(record => [record.key, record.value.items as unknown[]]));
+  const stored = new Map(
+    records.flatMap(record => (partKey(record.value.items) === record.key ? [[record.key, record.value.items as unknown[]] as const] : [])),
+  );
   const join = (references: readonly string[] = []) =>
     references.flatMap(key => stored.get(key) ?? fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot is incomplete'));
   return {

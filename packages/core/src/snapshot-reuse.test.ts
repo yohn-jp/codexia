@@ -8,6 +8,7 @@ import type {
   DocumentId,
   EvidenceId,
   JsonObject,
+  JsonValue,
   KnowledgeAliasId,
   KnowledgeNodeId,
   KnowledgeRelationId,
@@ -300,6 +301,19 @@ test('a later version stores only the parts that changed and earlier versions re
   const path = `documents/${document.id}.md`;
   assert.equal((await (await core.reader(project.id, first.snapshot)).read(path))?.content, 'body 0');
   assert.deepEqual(await core.readTreeSnapshot(project.id, first.snapshot), first);
+
+  // A part whose content no longer matches its key is not read as the pinned version.
+  await persistence.transaction(async tx => {
+    const head = await tx.getModuleRecord(project.id, 'core.authority.snapshots', `snapshot:${first.snapshot.projectVersion}`);
+    assert.ok(head);
+    const { files } = head.value.parts as { files: string[] };
+    const [part] = await tx.getModuleRecords(project.id, 'core.authority.snapshots', files.slice(0, 1));
+    assert.ok(part);
+    await tx.saveModuleRecord({ ...part, value: { items: (part.value.items as JsonValue[]).slice(1) }, expectedVersion: part.version });
+  });
+  await assert.rejects(new CoreStore({ persistence }).readTreeSnapshot(project.id, first.snapshot), {
+    code: 'snapshot_unavailable',
+  });
 });
 
 test("project presentation reads the selected project's public title and subtitle", async () => {
