@@ -846,6 +846,13 @@ export async function buildDeps(
     );
     await observer.assertTunnelConnectors(binding.target.accountId, binding.tunnel, identity.connectorID);
   };
+  /** The local State endpoint and credentials as they are now; `readable` when the State outputs can be read. */
+  const stateAccess = () => {
+    const socket = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false });
+    const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
+    const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
+    return { socket, credentialDirectory, credentials, readable: Boolean(socket?.isSocket() && credentials) };
+  };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
@@ -860,7 +867,11 @@ export async function buildDeps(
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     // The edge topology of an earlier per-path deployment cannot be read: the session migrates it before anything else.
     const retired = retiredProtocolResources(observation);
-    if (inspectAdoption && retired.length) return { ...host, retired };
+    if (inspectAdoption && retired.length) {
+      // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
+      if (stateAccess().readable) await readProbe();
+      return { ...host, retired };
+    }
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
     const prepared = inspectAdoption ? readAdoption(adoptionReceipt) : null;
@@ -873,10 +884,8 @@ export async function buildDeps(
     // absent-Frontend one, so the approved R4 prepares the host and adopts/configures the existing Cloudflare resources first
     // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
     // probe, so that stays a stop that names the missing credential; it is never guessed.
-    const socket = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false });
-    const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
-    const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
-    const probe = state.probe ?? (socket?.isSocket() && credentials ? await readProbe() : null);
+    const { socket, credentialDirectory, credentials, readable } = stateAccess();
+    const probe = state.probe ?? (readable ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))

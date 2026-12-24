@@ -348,8 +348,8 @@ function reportVerdict(ui, result, diagnostics) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({ deps, target, allowUpdate = [], allowDelete = [], limitUpdates }) {
-  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates });
+export async function convergeCloudflare({ deps, target, allowUpdate = [], allowDelete = [], limitUpdates, closing }) {
+  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -364,6 +364,8 @@ export async function convergeCloudflareWith({
   allowUpdate = [],
   allowDelete = [],
   limitUpdates,
+  // Closing public paths: only the named updates and deletions. No create, rotation or operator grant joins that plan.
+  closing = false,
   lock: heldLock,
   adoption,
   resume = false,
@@ -421,16 +423,25 @@ export async function convergeCloudflareWith({
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
-    await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
-    const allow = {
-      create: adoption ? [] : observation.absent,
-      update: adoption
-        ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
-        : [...deps.allow.update, ...allowUpdate],
-      rotate,
-      delete: adoption ? [] : [...deps.allow.delete, ...allowDelete],
-      ...(limitUpdates ? { attributes: limitUpdates } : {}),
-    };
+    if (!closing) await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
+    const allow = closing
+      ? {
+          create: [],
+          update: allowUpdate,
+          rotate: [],
+          delete: allowDelete,
+          attributes: limitUpdates,
+          removePublicIngressOnly: [TUNNEL_CONFIG],
+        }
+      : {
+          create: adoption ? [] : observation.absent,
+          update: adoption
+            ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
+            : [...deps.allow.update, ...allowUpdate],
+          rotate,
+          delete: adoption ? [] : [...deps.allow.delete, ...allowDelete],
+          ...(limitUpdates ? { attributes: limitUpdates } : {}),
+        };
     const applied = await engine.changeInfrastructure(lock, config, {
       variables: infrastructure.variables,
       approvedTarget: target,
@@ -549,16 +560,14 @@ export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFI
 /** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
 export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
 // Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
-// is all the migration may change on the management and identity-probe Applications.
+// is all the migration may change on any Application.
 const MIGRATION_APPLICATIONS = Object.freeze([
+  PRODUCT_APPLICATION,
   'cloudflare_zero_trust_access_application.management',
   'cloudflare_zero_trust_access_application.probe["backend"]',
   'cloudflare_zero_trust_access_application.probe["frontend"]',
 ]);
-const MIGRATION_ATTRIBUTES = Object.freeze({
-  ...PROTOCOL_ATTRIBUTES,
-  ...Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])),
-});
+const MIGRATION_ATTRIBUTES = Object.freeze(Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])));
 
 function requirePublicProtocolAdmission(plan) {
   const { state } = plan.observation;
@@ -608,9 +617,10 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
   await convergeCloudflare({
     deps,
     target,
-    allowUpdate: [...PROTOCOL_UPDATES, ...MIGRATION_APPLICATIONS],
+    allowUpdate: [...MIGRATION_APPLICATIONS, TUNNEL_CONFIG],
     allowDelete: retired,
     limitUpdates: MIGRATION_ATTRIBUTES,
+    closing: true,
   });
 }
 

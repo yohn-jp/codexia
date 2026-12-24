@@ -970,17 +970,18 @@ test('per-path Access resources are migrated only under the public-protocol appr
   for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
   assert.deepEqual(converged, []);
 
-  // Approved: the plan may delete exactly the listed resources and publishes nothing.
+  // Approved: the plan may only delete the listed resources and close their paths, whatever the operator granted otherwise.
   const allowed = [];
   Object.assign(deps, {
-    allow: { update: [], delete: [], rotate: [] },
+    allow: { update: ['cloudflare_dns_record.product'], delete: ['cloudflare_dns_record.product'], rotate: ['rotated'] },
     ui: { approve: async () => true, notice: () => {} },
     cloudflare: { token: async () => 'token' },
     infrastructure: {
       variables: {},
       prepare: async () => {},
       prepared: async () => {},
-      observer: () => ({ observe: async () => ({ absent: [] }) }),
+      reconcileProbeRotation: async () => assert.fail('the migration never rotates'),
+      observer: () => ({ observe: async () => ({ absent: ['cloudflare_dns_record.management'] }) }),
       config: () => ({}),
     },
     engine: {
@@ -988,7 +989,9 @@ test('per-path Access resources are migrated only under the public-protocol appr
       importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (_lock, _config, input) => {
         allowed.push(input.allow.delete);
-        assert.deepEqual(input.allow.attributes['cloudflare_zero_trust_access_application.management'], []);
+        assert.deepEqual([input.allow.create, input.allow.rotate], [[], []]);
+        assert.ok(!input.allow.update.includes('cloudflare_dns_record.product'));
+        assert.deepEqual(input.allow.attributes['cloudflare_zero_trust_access_application.product'], []);
         return { status: 'APPLIED' };
       },
     },

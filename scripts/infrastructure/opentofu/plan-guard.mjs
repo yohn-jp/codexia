@@ -33,7 +33,15 @@ const csv = value =>
 
 export function guard(
   plan,
-  { contract, allowCreate = new Set(), allowUpdate = new Set(), allowRotate = new Set(), allowDelete = new Set(), limitUpdates = {} },
+  {
+    contract,
+    allowCreate = new Set(),
+    allowUpdate = new Set(),
+    allowRotate = new Set(),
+    allowDelete = new Set(),
+    limitUpdates = {},
+    removePublicIngressOnly = new Set(),
+  },
 ) {
   const violations = [];
   const summary = { create: 0, update: 0, delete: 0, replace: 0, noop: 0, read: 0 };
@@ -114,6 +122,12 @@ export function guard(
             !(before?.[name] === false && after?.[name] === null),
         );
         if (beyond.length) note('unapproved-attribute', address, `this transition may not change: ${beyond.sort().join(', ')}`);
+      }
+      // Closing public paths may only drop ingress rules that skip Access: every other rule stays, in order.
+      if (removePublicIngressOnly.has(address)) {
+        const kept = before?.config?.ingress?.filter(rule => !rule.path || rule.origin_request?.access);
+        if (unknown?.config === true || !kept || JSON.stringify(kept) !== JSON.stringify(after?.config?.ingress))
+          note('unapproved-ingress', address, 'this transition may only remove public path rules');
       }
     } else {
       note('unknown-action', address, `unsupported actions: ${actions.join(',')}`);
