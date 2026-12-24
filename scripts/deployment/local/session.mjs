@@ -583,16 +583,9 @@ function requirePublicProtocolAdmission(plan) {
  * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
  * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
  * It runs before any world observation (the edge topology is only readable without these resources) and lists every
- * resource it deletes. A partial set is not the approved public range, so nothing is changed.
+ * resource it deletes. What an interrupted deletion left behind is removed the same way.
  */
 export async function migratePublicProtocol({ deps, target, command, retired }) {
-  // One Application per contracted path and the dedicated policy: exactly what the approved transition created.
-  if (retired.length !== deps.protocol.paths().length + 1)
-    throw new NeedsAction(
-      'PUBLIC_PATH_PARTIAL',
-      'パス別の公開プロトコル用Access資源が一部だけ残り、承認済みの公開範囲と照合できない。何も変更していない',
-      `残っている資源を確認して報告する: ${[...retired].sort().join(', ')}`,
-    );
   if (command !== 'run' || !deps.enablePublicProtocol)
     throw new NeedsAction(
       'PUBLIC_PATH_MIGRATION',

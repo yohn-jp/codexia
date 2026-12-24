@@ -939,7 +939,6 @@ test('per-path Access resources are migrated only under the public-protocol appr
     'cloudflare_zero_trust_access_application.public_protocol["mcp"]',
     'cloudflare_zero_trust_access_policy.public_protocol[0]',
   ];
-  const partial = retired.slice(0, 1);
   const asked = [];
   const converged = [];
   const deps = {
@@ -954,10 +953,6 @@ test('per-path Access resources are migrated only under the public-protocol appr
     protocol: { paths: () => ['/mcp'], request: () => converged.push('requested') },
   };
   const target = { accountId: 'a', zoneId: 'z' };
-  // A partial set is not the approved public range: nothing is asked or changed.
-  await assert.rejects(migratePublicProtocol({ deps: { ...deps, enablePublicProtocol: true }, target, command: 'run', retired: partial }), {
-    code: 'PUBLIC_PATH_PARTIAL',
-  });
   for (const input of [
     { command: 'run', enablePublicProtocol: false },
     { command: 'plan', enablePublicProtocol: true },
@@ -1001,6 +996,9 @@ test('per-path Access resources are migrated only under the public-protocol appr
   await migratePublicProtocol({ deps, target, command: 'run', retired });
   assert.deepEqual(allowed, [retired]);
   assert.deepEqual(converged, [], 'the migration never requests publication');
+  // What an interrupted deletion left behind is removed the same way.
+  await migratePublicProtocol({ deps, target, command: 'run', retired: retired.slice(1) });
+  assert.deepEqual(allowed.at(-1), retired.slice(1));
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
