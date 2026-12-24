@@ -269,11 +269,12 @@ export function createSearchActions(
           { query: input.query, mode: 'scene', limit: input.limit, ...(input.scope ? { scope: input.scope } : {}) },
           context.signal,
         );
-        if (result.ok)
-          semanticResults = Array.isArray((result.data as { results?: unknown[] }).results)
-            ? (result.data as { results: unknown[] }).results
-            : [];
-        else warnings.push(`semantic_unavailable:${result.error.code}`);
+        if (result.ok) {
+          const data = result.data as { results?: unknown[]; warning?: unknown };
+          // Without vectors semantic.search still succeeds with lexical matches, which are not semantic candidates.
+          if (data.warning === 'semantic_index_missing_or_model_unavailable') warnings.push(`semantic_unavailable:${data.warning}`);
+          else semanticResults = Array.isArray(data.results) ? data.results : [];
+        } else warnings.push(`semantic_unavailable:${result.error.code}`);
       }
       const hits = [...withDocumentTitles(context.reader, lexical), ...termHits]
         .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path) || left.title.localeCompare(right.title))

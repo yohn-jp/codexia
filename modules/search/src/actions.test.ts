@@ -152,6 +152,24 @@ test('lexical search does not activate optional NLP or Semantic providers unless
   if (semantic.ok) assert.deepEqual((semantic.data as { warnings: string[] }).warnings, ['semantic_unavailable:missing_action']);
   assert.equal(semanticRequests, 1);
   assert.equal(semanticScope, 'manuscript/vol-main');
+
+  const candidate = { sceneId: 'sc-1' };
+  for (const { warning, semanticResults, warnings } of [
+    { warning: undefined, semanticResults: [candidate], warnings: [] },
+    {
+      warning: 'semantic_index_missing_or_model_unavailable',
+      semanticResults: [],
+      warnings: ['semantic_unavailable:semantic_index_missing_or_model_unavailable'],
+    },
+  ]) {
+    context.invoke = async () => ({ ok: true, snapshot, data: { results: [candidate], ...(warning ? { warning } : {}) } });
+    const answered = await query.invoke(query.inputSchema.parse({ query: 'moonlit harbor', includeSemantic: true }), context);
+    assert.ok(answered.ok);
+    const data = answered.data as { results: unknown[]; semanticResults: unknown[]; warnings: string[] };
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.semanticResults, semanticResults);
+    assert.deepEqual(data.warnings, warnings);
+  }
   await module.dispose();
 });
 
