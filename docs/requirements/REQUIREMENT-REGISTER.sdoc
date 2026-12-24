@@ -1766,7 +1766,7 @@ UID: OBL-REQ-DATA-002-O02
 TITLE: リビジョンの変更・削除拒否
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc
 IMPLEMENTATION_IDENTIFIERS: document_revision_immutable
-SURFACE_IDENTIFIERS: objectId=document_revision_immutable
+SURFACE_IDENTIFIERS: objectId=public.document_revision_immutable
 TEST_IDS: TEST-DATA-002-001
 STATEMENT: PostgreSQLに保存済みの文書Revisionへの更新要求が拒否されることを検証する。
 RELATIONS:
@@ -1781,7 +1781,7 @@ UID: OBL-REQ-DATA-002-O03
 TITLE: 保存・復元時の新規リビジョン
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc; docs/architecture/API-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: edit_operation; API-PERSIST-007
-SURFACE_IDENTIFIERS: objectId=edit_operation; httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}
+SURFACE_IDENTIFIERS: objectId=public.edit_operation; httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}
 TEST_IDS: TEST-DATA-002-002
 STATEMENT: 保存または復元により、新しい不変Revisionと作者操作のDB receiptが作成されることを検証する。
 RELATIONS:
