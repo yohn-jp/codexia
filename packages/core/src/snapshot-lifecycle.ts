@@ -1,15 +1,14 @@
 import type { SnapshotId } from '@codexia/contracts';
-import { type JsonObject, type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
+import { type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
 import { canonicalJson, fail, hash, pid } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { Manifest } from './snapshot-manifest.js';
+import { joinManifest, SNAPSHOT_MODULE, saveParts, splitManifest } from './snapshot-storage.js';
 
 export type { Manifest, StoredFile } from './snapshot-manifest.js';
 // Increment this proof epoch when the canonical projected bytes change. Older
 // pinned snapshots retain their original key and are never rewritten.
 export const SNAPSHOT_PROJECTION_EPOCH = 3;
-
-const SNAPSHOTS = 'core.authority.snapshots';
 
 function projectionProofKey(version: number): string {
   return `proof:projection:${SNAPSHOT_PROJECTION_EPOCH}:snapshot:${version}`;
@@ -36,6 +35,10 @@ function storedManifest(value: unknown, projectId: string, projectVersion: numbe
   return manifest;
 }
 
+async function readManifest(reader: PersistenceReader, value: unknown, projectId: string, projectVersion: number): Promise<Manifest> {
+  return storedManifest(await joinManifest(reader, pid(projectId), value), projectId, projectVersion);
+}
+
 function manifestFingerprint(manifest: Manifest): string {
   return hash(canonicalJson(manifest));
 }
@@ -45,26 +48,26 @@ export class SnapshotLifecycle {
   constructor(private readonly persistence: Persistence) {}
 
   async readStoredManifest(reader: PersistenceReader, projectId: string, projectVersion: number): Promise<Manifest | undefined> {
-    const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOTS, `snapshot:${projectVersion}`);
-    return saved ? storedManifest(saved.value, projectId, projectVersion) : undefined;
+    const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, `snapshot:${projectVersion}`);
+    return saved ? readManifest(reader, saved.value, projectId, projectVersion) : undefined;
   }
 
   async manifest(projectId: string, pinned?: SnapshotId): Promise<Manifest> {
     if (pinned && pinned.projectId !== projectId) fail(409, 'snapshot_scope_mismatch', 'Snapshot belongs to another project');
     const resolved = await this.persistence.read(async reader => {
       if (pinned) {
-        const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOTS, `snapshot:${pinned.projectVersion}`);
-        if (saved) return { manifest: storedManifest(saved.value, projectId, pinned.projectVersion), needsPersistence: false };
+        const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, `snapshot:${pinned.projectVersion}`);
+        if (saved) return { manifest: await readManifest(reader, saved.value, projectId, pinned.projectVersion), needsPersistence: false };
       }
       const project = await reader.getProject(pid(projectId));
       if (!project) fail(404, 'project_not_found', 'Project not found');
       if (pinned && project.version !== pinned.projectVersion)
         fail(409, 'snapshot_unavailable', 'The requested immutable project snapshot is unavailable');
       if (!pinned) {
-        const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOTS, `snapshot:${project.version}`);
+        const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, `snapshot:${project.version}`);
         if (saved) {
-          const manifest = storedManifest(saved.value, projectId, project.version);
-          const proof = await reader.getModuleRecord(pid(projectId), SNAPSHOTS, projectionProofKey(project.version));
+          const manifest = await readManifest(reader, saved.value, projectId, project.version);
+          const proof = await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, projectionProofKey(project.version));
           if (proof?.value.snapshotRecordVersion !== saved.version) {
             fail(409, 'snapshot_unavailable', 'Current snapshot requires explicit projection maintenance before reuse');
           }
@@ -82,31 +85,27 @@ export class SnapshotLifecycle {
     const key = `snapshot:${version}`;
     return this.persistence.transaction(async tx => {
       let record: Awaited<ReturnType<PersistenceReader['getModuleRecord']>>;
+      const { head, parts } = splitManifest(manifest);
       try {
-        record = await tx.saveModuleRecord({
-          projectId,
-          moduleId: SNAPSHOTS,
-          key,
-          value: manifest as unknown as JsonObject,
-          expectedVersion: null,
-        });
+        record = await tx.saveModuleRecord({ projectId, moduleId: SNAPSHOT_MODULE, key, value: head, expectedVersion: null });
+        await saveParts(tx, projectId, parts);
       } catch (error) {
         if (!(error instanceof PersistenceError) || error.code !== 'conflict') throw error;
-        record = await tx.getModuleRecord(projectId, SNAPSHOTS, key);
+        record = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, key);
         if (!record) throw error;
       }
-      const saved = storedManifest(record.value, projectId, version);
+      const saved = await readManifest(tx, record.value, projectId, version);
       if (manifestFingerprint(saved) !== manifestFingerprint(manifest)) {
         fail(409, 'snapshot_unavailable', 'Concurrent snapshot builders produced different immutable project snapshots');
       }
       // The immutable record and its proof are committed together, under the
       // existing project lock. Proofs are scoped to the exact record version.
       const proofKey = projectionProofKey(version);
-      const proof = await tx.getModuleRecord(projectId, SNAPSHOTS, proofKey);
+      const proof = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, proofKey);
       if (!proof) {
         await tx.saveModuleRecord({
           projectId,
-          moduleId: SNAPSHOTS,
+          moduleId: SNAPSHOT_MODULE,
           key: proofKey,
           value: { snapshotRecordVersion: record.version },
           expectedVersion: null,
@@ -125,11 +124,11 @@ export class SnapshotLifecycle {
       const legacy = await this.persistence.read(async reader => {
         const project = await reader.getProject(projectId);
         if (!project) fail(404, 'project_not_found', 'Project not found');
-        const record = await reader.getModuleRecord(projectId, SNAPSHOTS, `snapshot:${project.version}`);
+        const record = await reader.getModuleRecord(projectId, SNAPSHOT_MODULE, `snapshot:${project.version}`);
         if (!record) return null;
-        const proof = await reader.getModuleRecord(projectId, SNAPSHOTS, projectionProofKey(project.version));
+        const proof = await reader.getModuleRecord(projectId, SNAPSHOT_MODULE, projectionProofKey(project.version));
         if (proof?.value.snapshotRecordVersion === record.version) return null;
-        const saved = storedManifest(record.value, projectId, project.version);
+        const saved = await readManifest(reader, record.value, projectId, project.version);
         const fresh = await constructCurrentManifest(reader, projectId, project);
         return {
           version: project.version,
@@ -146,11 +145,11 @@ export class SnapshotLifecycle {
       try {
         await this.persistence.transaction(async tx => {
           await tx.assertProjectVersion(projectId, legacy.version);
-          const record = await tx.getModuleRecord(projectId, SNAPSHOTS, `snapshot:${legacy.version}`);
+          const record = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, `snapshot:${legacy.version}`);
           if (!record || record.version !== legacy.recordVersion) {
             fail(409, 'snapshot_unavailable', 'Legacy snapshot changed during the compatibility transition');
           }
-          const proof = await tx.getModuleRecord(projectId, SNAPSHOTS, projectionProofKey(legacy.version));
+          const proof = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, projectionProofKey(legacy.version));
           if (proof) fail(409, 'snapshot_unavailable', 'Incompatible snapshot has an unexpected compatibility proof');
           // Changed projected bytes allocate a new SnapshotId while preserving
           // manuscript, metadata, and every old pinned record.

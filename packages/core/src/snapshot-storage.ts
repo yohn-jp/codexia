@@ -1,0 +1,96 @@
+import type { JsonObject, PersistenceReader, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
+import { canonicalJson, fail, hash } from './core-primitives.js';
+import type { Manifest } from './snapshot-manifest.js';
+
+/*
+ * Stored form of a manifest. The large collections are cut into parts keyed by the hash of their
+ * content, so versions share every part that did not change and no version is ever removed.
+ * Cut points depend only on item identity: an edit, insertion or removal rewrites its own part.
+ * Records written before this form hold the whole manifest and are read as they are.
+ */
+export const SNAPSHOT_MODULE = 'core.authority.snapshots';
+
+type FileEntry = [string, Manifest['files'][string]];
+type Knowledge = NonNullable<Manifest['knowledge']>;
+type Parts = { files: string[]; documents: string[]; documentMappings?: string[]; entries?: string[] };
+
+const partKey = (digest: string) => `part:${digest}`;
+
+/** jsonb orders object keys by length, then bytes; file enumeration follows that stored order. */
+function compareStoredKeys(left: string, right: string): number {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length - b.length || Buffer.compare(a, b);
+}
+
+function split<T>(items: readonly T[], itemsPerPart: number, identity: (item: T) => string, parts: Map<string, T[]>): string[] {
+  const keys: string[] = [];
+  let part: T[] = [];
+  for (const [index, item] of items.entries()) {
+    part.push(item);
+    const boundary = Number.parseInt(hash(identity(item)).slice(0, 8), 16) % itemsPerPart === 0;
+    if (!boundary && index !== items.length - 1) continue;
+    const key = partKey(hash(canonicalJson(part)));
+    parts.set(key, part);
+    keys.push(key);
+    part = [];
+  }
+  return keys;
+}
+
+export function splitManifest(manifest: Manifest): { head: JsonObject; parts: Map<string, unknown[]> } {
+  const { files, documents, knowledge, ...rest } = manifest;
+  const parts = new Map<string, unknown[]>();
+  const sortedFiles = Object.entries(files).sort(([left], [right]) => compareStoredKeys(left, right));
+  const references: Parts = {
+    files: split(sortedFiles, 32, ([path]) => path, parts as Map<string, FileEntry[]>),
+    documents: split(documents, 32, document => document.id, parts as Map<string, Manifest['documents']>),
+  };
+  let storedKnowledge: object | undefined;
+  if (knowledge) {
+    const { documentMappings, entries, ...projection } = knowledge;
+    storedKnowledge = projection;
+    references.documentMappings = split(
+      documentMappings,
+      64,
+      mapping => mapping.documentId,
+      parts as Map<string, Knowledge['documentMappings'][number][]>,
+    );
+    // Entries carry aliases, evidence and relations and are far larger than the other items.
+    references.entries = split(entries, 8, entry => entry.node.id, parts as Map<string, Knowledge['entries'][number][]>);
+  }
+  const head = { ...rest, ...(storedKnowledge ? { knowledge: storedKnowledge } : {}), parts: references };
+  return { head: head as unknown as JsonObject, parts };
+}
+
+/** Add the parts no earlier version stored. The caller's transaction already holds the project lock. */
+export async function saveParts(tx: PersistenceTransaction, projectId: ProjectId, parts: ReadonlyMap<string, unknown[]>): Promise<void> {
+  const stored = new Set((await tx.getModuleRecords(projectId, SNAPSHOT_MODULE, [...parts.keys()])).map(record => record.key));
+  for (const [key, items] of parts) {
+    if (stored.has(key)) continue;
+    await tx.saveModuleRecord({
+      projectId,
+      moduleId: SNAPSHOT_MODULE,
+      key,
+      value: { items } as unknown as JsonObject,
+      expectedVersion: null,
+    });
+  }
+}
+
+/** Reassemble a stored record into the manifest value. A missing part makes the snapshot unavailable. */
+export async function joinManifest(reader: PersistenceReader, projectId: ProjectId, value: unknown): Promise<unknown> {
+  if (!value || typeof value !== 'object' || !('parts' in value)) return value;
+  const { parts, knowledge, ...rest } = value as Omit<Manifest, 'files' | 'documents'> & { parts: Parts };
+  const keys = [...new Set(Object.values(parts).flat())];
+  const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
+  const stored = new Map(records.map(record => [record.key, record.value.items as unknown[]]));
+  const join = (references: readonly string[] = []) =>
+    references.flatMap(key => stored.get(key) ?? fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot is incomplete'));
+  return {
+    ...rest,
+    files: Object.fromEntries(join(parts.files) as FileEntry[]),
+    documents: join(parts.documents),
+    ...(knowledge ? { knowledge: { ...knowledge, documentMappings: join(parts.documentMappings), entries: join(parts.entries) } } : {}),
+  };
+}

@@ -207,7 +207,10 @@ test('body references avoid cold hydration and keep old and new pins readable af
   assert.equal(tracked.counts.getDocumentHeadRevisions, 0);
   const durable = await persistence.read(source => source.getModuleRecord(project.id, authority, `snapshot:${snapshot.projectVersion}`));
   assert.ok(durable);
-  const files = durable.value.files as JsonObject;
+  const fileParts = await persistence.read(source =>
+    source.getModuleRecords(project.id, authority, (durable.value.parts as { files: string[] }).files),
+  );
+  const files = Object.fromEntries(fileParts.flatMap(part => part.value.items as [string, JsonObject][]));
   assert.deepEqual(files[path], { documentId: document.id, revisionId: changed.revision.id, revision: digest(currentMarkdown) });
 
   const result = await present(reader.readMany).call(reader, [path, 'documents/unknown.md', path], 'base64');
@@ -250,6 +253,53 @@ test('body references avoid cold hydration and keep old and new pins readable af
   } finally {
     await restartedPersistence.close();
   }
+});
+
+test('a later version stores only the parts that changed and earlier versions read unchanged', async () => {
+  const project = await createProject();
+  const authority = 'core.authority.snapshots';
+  const scenes = await persistence.transaction(async tx => {
+    const created: Awaited<ReturnType<typeof tx.createDocument>>[] = [];
+    for (let index = 0; index < 200; index++)
+      created.push(
+        await tx.createDocument({
+          projectId: project.id,
+          kind: 'scene',
+          title: `Scene ${index}`,
+          orderKey: String(index).padStart(4, '0'),
+          markdown: `body ${index}`,
+          authorId: 'author',
+          idempotencyKey: randomUUID(),
+        }),
+      );
+    return created;
+  });
+  const partKeys = async () =>
+    (await persistence.read(reader => reader.listModuleRecords(project.id, authority)))
+      .map(record => record.key)
+      .filter(key => key.startsWith('part:'));
+  const first = await core.readTreeSnapshot(project.id);
+  const firstParts = await partKeys();
+  const { document, revision } = present(scenes[0]);
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: project.id,
+      documentId: document.id,
+      baseRevisionId: revision.id,
+      changes: [{ fromUtf16: 0, toUtf16: revision.markdown.length, insert: 'changed' }],
+      resultingSha256: createHash('sha256').update('changed').digest('hex'),
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+      authorId: 'author',
+    }),
+  );
+  await core.readTreeSnapshot(project.id);
+  // One file part and one document part hold the saved scene; every other part is shared.
+  assert.equal((await partKeys()).length, firstParts.length + 2);
+  assert.ok(firstParts.length > 4);
+  const path = `documents/${document.id}.md`;
+  assert.equal((await (await core.reader(project.id, first.snapshot)).read(path))?.content, 'body 0');
+  assert.deepEqual(await core.readTreeSnapshot(project.id, first.snapshot), first);
 });
 
 test("project presentation reads the selected project's public title and subtitle", async () => {

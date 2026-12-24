@@ -644,6 +644,8 @@ export interface PersistenceReader {
     maximumRowBytes: number,
   ): AsyncIterable<OpenWorkExportRows[K]>;
   getModuleRecord(projectId: ProjectId, moduleId: string, key: string): Promise<ModuleRecord | undefined>;
+  /** Records for the given keys in one read; absent keys are left out and order is unspecified. */
+  getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]>;
   listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]>;
   /** Count unresolved proposals in explicit project order, or all standalone projects in recent-project order when null; return only the bounded prefix. */
   listProposalReviewQueue(
