@@ -28,7 +28,7 @@
     "better-auth": "catalog:production",
     "react": "catalog:production",
     "react-dom": "catalog:production",
-    "react-resizable-panels": "4.27.5",
+    "react-resizable-panels": "4.27.7",
     "xstate": "5.33.5",
     "zod": "catalog:production"
   },
