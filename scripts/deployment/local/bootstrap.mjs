@@ -185,6 +185,7 @@ const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
     .map(item => item.path)
     .sort();
+
 export { retiredProtocolResources };
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
