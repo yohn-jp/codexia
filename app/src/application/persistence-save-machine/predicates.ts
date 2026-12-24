@@ -17,15 +17,6 @@ export function sameIdentity(left: PersistenceSaveIdentity | null | undefined, r
   return Boolean(left && right && left.projectId === right.projectId && left.documentId === right.documentId);
 }
 
-export function conflictStatus(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === 'object' &&
-      'status' in error &&
-      ((error as { status?: unknown }).status === 409 || (error as { status?: unknown }).status === 412),
-  );
-}
-
 /** A browser storage quota failure is a different instruction for the author than any other journal failure. */
 export function isStorageQuotaFailure(error: unknown): boolean {
   for (let current: unknown = error, depth = 0; current && typeof current === 'object' && depth < 4; depth += 1) {

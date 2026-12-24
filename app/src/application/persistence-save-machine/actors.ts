@@ -1,5 +1,6 @@
 import { fromPromise } from 'xstate';
-import { conflictStatus, isStorageQuotaFailure } from './predicates';
+import { isVersionConflict } from '../../api-error';
+import { isStorageQuotaFailure } from './predicates';
 import type {
   NavigationOutcome,
   PersistenceSaveIdentity,
@@ -30,7 +31,7 @@ export function createActors(services: PersistenceSaveMachineServices, writeCont
           const result = await services.saveOperation(input, signal, writeControl);
           return { ...result, operation: input };
         } catch (error) {
-          if (conflictStatus(error)) return { kind: 'conflict', operation: input, session: 'open', revisionId: null };
+          if (isVersionConflict(error)) return { kind: 'conflict', operation: input, session: 'open', revisionId: null };
           return { kind: 'unknown', operation: input, session: 'open', failure: 'save-failed' };
         }
       },

@@ -122,7 +122,7 @@ test('a detail read failure keeps the newly fetched list available', async () =>
 });
 
 test('[TEST-UI-006-003] a version conflict blocks another mutation until a fresh detail is loaded', async () => {
-  const conflict = Object.assign(new Error('stale version'), { status: 412 });
+  const conflict = Object.assign(new Error('stale version'), { status: 409 });
   const { actor, calls, load } = harness({
     async apply(_projectId, _id, version) {
       calls.push({ action: 'apply', version });

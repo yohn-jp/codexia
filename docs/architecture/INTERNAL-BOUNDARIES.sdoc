@@ -383,7 +383,7 @@ sequenceDiagram
   C-->>R: projection 更新（receipt 後のみ「保存済み」）
 ```
 
-図は概略である。409/412、結果不明、保存中の追加入力、journal 障害、別タブ、author 変更を含む §2・§3 の不変条件を、図に描かれていないことを理由に省略・弱体化しない。
+図は概略である。409、結果不明、保存中の追加入力、journal 障害、別タブ、author 変更を含む §2・§3 の不変条件を、図に描かれていないことを理由に省略・弱体化しない。
 
 **識別・有効性・寿命。** 次の識別は意味と寿命が異なり、同時に独立して成立する。一つの counter に統合しない。数を減らすこと自体は目的ではない。
 
@@ -532,7 +532,7 @@ STATEMENT: >>>
 | 境界 | 必要十分な証明 | 手段 |
 | --- | --- | --- |
 | 判断の単一所有 | 保存・復旧・競合・遷移の可否を決める React state、ref、callback がない。machine が判断に使う値を React が独立に保持しない。各 event・context・状態領域に、契約上の責務と到達可能な利用経路がある。記録専用で意味のない状態や field を残さない | 保存 machine の単体テスト（独立した契約から作り、event や読み取りの数を成功条件にしない）、構造レビュー |
-| 保存プロトコルの保存 | 既存の保存プロトコル・journal・receipt の契約を変更せず、§9 の「Revision protocol」行の反例（journal・propose・approve・save・receipt・cleanup の各失敗、応答消失、409/412、別タブ、IndexedDB quota、連続入力中の保存、author 変更、認証失効）が通る | Coordinator と machine の単体テスト（fake journal・fake API）、既存の PostgreSQL・Chromium acceptance |
+| 保存プロトコルの保存 | 既存の保存プロトコル・journal・receipt の契約を変更せず、§9 の「Revision protocol」行の反例（journal・propose・approve・save・receipt・cleanup の各失敗、応答消失、409、別タブ、IndexedDB quota、連続入力中の保存、author 変更、認証失効）が通る | Coordinator と machine の単体テスト（fake journal・fake API）、既存の PostgreSQL・Chromium acceptance |
 | 識別と有効性 | 連続した A→B→C の選択、同一文書への再入、保存中の追加入力、author の変更、feature の query の変更について、識別と有効性判定の所有者と失効条件が定まっている。旧応答は現在の session と projection に適用されず、完了済みの操作の receipt と journal の処理は破棄されない。同一ライフサイクルの有効性判定が重複しない | Coordinator の単体テスト、文書切替の Chromium acceptance |
 | 開始済みの保存操作の寿命 | 保存開始→文書切替→旧 receipt の到着、応答消失→再起動・再認証→同じ ID での再照合、保存中の追加入力、遷移保護中の追加入力について、既存の原稿保護が維持される。旧操作の完了が現在の文書の保存成功として表示されない | Coordinator と machine の単体テスト（fake journal・fake API）、既存の PostgreSQL・Chromium acceptance |
 | IME・Undo・選択 | 連続入力・IME 変換中の遷移・Undo・選択とカーソル位置が、projection の遅れと文書切替で失われない | 既存の Chromium acceptance（IME を含む） |
