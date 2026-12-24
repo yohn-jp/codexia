@@ -107,7 +107,7 @@ op readInboxItem(@path inboxId: string): InboxReadItemBody | { @statusCode _: 40
 
 @tag("projects") @extension("x-codexia-admission", #{ kind: "api", mcp: "read" })
 @route("/api/projects") @get @operationId("projects_list_get")
-op listProjects(@query limit?: int32, @query cursor?: string): ProjectPageResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 503; @body body: ApiError; };
+op listProjects(@query @minValue(1) @maxValue(200) limit?: int32 = 200, @query cursor?: string): ProjectPageResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 503; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-admission", #{ kind: "api", mcp: "deny" })
 @route("/api/projects") @post @operationId("projects_create_post")
@@ -199,7 +199,7 @@ op getManuscriptSnapshot(@path projectId: string, @path manuscriptId: string, @p
 
 @tag("search") @extension("x-codexia-admission", #{ kind: "api", mcp: "read" })
 @route("/api/projects/{projectId}/search") @get @operationId("project_search_get")
-op searchProject(@path projectId: string, @query q: string, @query limit?: int32, @query snapshot?: string, @query projectVersion?: safeint): ProjectSearchBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 503; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op searchProject(@path projectId: string, @doc("Search words. Length is counted in Unicode code points; whitespace only is rejected.") @query @minLength(1) @maxLength(512) @pattern(".*\\S.*") q: string, @query @minValue(1) @maxValue(100) limit?: int32 = 20, @query snapshot?: string, @query projectVersion?: safeint): ProjectSearchBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 503; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("search") @extension("x-codexia-admission", #{ kind: "api", mcp: "read" })
 @route("/api/projects/{projectId}/writing-stats") @get @operationId("project_writing_stats_get")

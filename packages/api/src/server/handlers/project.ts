@@ -6,7 +6,6 @@ import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
 import {
-  boundedInt,
   httpFailure,
   isHttpFailure,
   isPostgresRevisionId,
@@ -40,8 +39,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     return store.writingStatsSnapshot(projectId, selected.pinned);
   };
   return {
-    projects_list_get: async ({ query, admittedMcpClient, json }) => {
-      const limit = boundedInt(query.get('limit'), 200, 1, 200);
+    projects_list_get: async ({ query, reply, admittedMcpClient, json }) => {
+      const { limit = 200 } = reply.request.query as { limit?: number };
       let cursor: ProjectPageCursor | undefined;
       try {
         cursor = decodeProjectPageCursor(query.get('cursor'));
@@ -238,10 +237,9 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, result);
       return;
     },
-    project_search_get: async ({ query, projectId, json }) => {
-      const term = query.get('q') ?? '';
-      if (!term.trim() || term.length > 512) throw httpFailure(400, 'INVALID_QUERY', 'A search query from 1 to 512 characters is required');
-      const limit = boundedInt(query.get('limit'), 20, 1, 100);
+    project_search_get: async ({ query, reply, projectId, json }) => {
+      // Length, range and blank rules are enforced by the generated HTTP contract.
+      const { q: term, limit = 20 } = reply.request.query as { q: string; limit?: number };
       const selected = optionalSnapshot(query, projectId);
       json(200, await searchSnapshot(projectId, term, limit, selected));
       return;

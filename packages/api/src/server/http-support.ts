@@ -158,12 +158,3 @@ export function queryOf(request: IncomingMessage): URLSearchParams {
 export function hasOnlyKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
   return Reflect.ownKeys(value).every(key => typeof key === 'string' && allowed.has(key));
 }
-
-export function boundedInt(value: string | null, fallback: number, min: number, max: number): number {
-  if (value === null || value === '') return fallback;
-  if (!/^\d+$/u.test(value)) throw httpFailure(400, 'INVALID_LIMIT', 'Limit must be a positive integer');
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max)
-    throw httpFailure(400, 'INVALID_LIMIT', `Limit must be from ${min} to ${max}`);
-  return parsed;
-}
