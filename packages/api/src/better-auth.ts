@@ -80,8 +80,6 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
   };
-  // The only ingress is the Cloudflare Tunnel, which sets this header; without it every client shares one rate limit bucket.
-  const ipAddress = { ipAddressHeaders: ['cf-connecting-ip'] };
   const auth = betterAuth({
     database: pool,
     baseURL: issuer,
@@ -110,12 +108,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     ...(mode.kind === 'setup-only'
       ? {
           logger: { disabled: true },
-          advanced: { ipAddress, cookiePrefix: 'codexia-setup', defaultCookieAttributes: { sameSite: 'strict' } },
+          advanced: { cookiePrefix: 'codexia-setup', defaultCookieAttributes: { sameSite: 'strict' } },
           session: { expiresIn: 10 * 60, disableSessionRefresh: true },
         }
       : {
           advanced: {
-            ipAddress,
             useSecureCookies: false,
             defaultCookieAttributes: { secure: publicOrigin.protocol === 'https:' },
             cookies: {
