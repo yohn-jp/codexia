@@ -210,8 +210,12 @@ SELECT ok(NOT has_database_privilege('codexia', current_database(), 'CREATE')
   AND NOT has_schema_privilege('codexia', 'public', 'CREATE')
   AND NOT has_schema_privilege('codexia', 'codexia_job_history', 'CREATE')
   AND NOT has_schema_privilege('codexia', 'codexia_activity', 'CREATE')
-  AND NOT has_schema_privilege('codexia', 'codexia_speaker_state', 'CREATE'),
-  'DBV-006 the application login cannot run DDL in the database or any application schema');
+  AND NOT has_schema_privilege('codexia', 'codexia_speaker_state', 'CREATE')
+  AND has_schema_privilege('codexia', 'public', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_job_history', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_activity', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_speaker_state', 'USAGE'),
+  'DBV-006 the application login can use every application schema but cannot run DDL in it or the database');
 SELECT ok(has_table_privilege('codexia', 'codexia_job_history.job', 'INSERT')
   AND has_table_privilege('codexia', 'codexia_activity.cursor', 'UPDATE')
   AND has_table_privilege('codexia', 'codexia_speaker_state.rule_gate', 'DELETE')
