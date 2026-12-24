@@ -602,7 +602,14 @@ function existingCloudflareWorld() {
     { id: 'app-product', domain: ADOPT.product, type: 'self_hosted' },
     { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
     ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
-    ...Object.keys(publics).map(key => ({ id: `app-public-${key}`, domain: `${ADOPT.product}${publics[key].path}`, type: 'self_hosted' })),
+    ...Object.keys(publics).map(key => ({
+      id: `app-public-${key}`,
+      domain: `${ADOPT.product}${publics[key].path}`,
+      type: 'self_hosted',
+      name: publics[key].name,
+      tags: [`codexia-${ADOPT.repo}`],
+      policies: [{ id: 'pol-public' }],
+    })),
   ];
   const routes = [
     ...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),
@@ -614,7 +621,7 @@ function existingCloudflareWorld() {
     policies: [
       { id: 'pol-probe', name: `Codexia ${ADOPT.repo} identity-probe` },
       { id: 'pol-ssh', name: `Codexia SSH (${ADOPT.repo})` },
-      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol` },
+      { id: 'pol-public', name: `Codexia ${ADOPT.repo} public-protocol`, decision: 'bypass' },
       { id: ADOPT.author, name: 'Shared author policy' },
     ],
     apps,
@@ -932,6 +939,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
     'cloudflare_zero_trust_access_application.public_protocol["mcp"]',
     'cloudflare_zero_trust_access_policy.public_protocol[0]',
   ];
+  const partial = retired.slice(0, 1);
   const asked = [];
   const converged = [];
   const deps = {
@@ -946,6 +954,10 @@ test('per-path Access resources are migrated only under the public-protocol appr
     protocol: { paths: () => ['/mcp'], request: () => converged.push('requested') },
   };
   const target = { accountId: 'a', zoneId: 'z' };
+  // A partial set is not the approved public range: nothing is asked or changed.
+  await assert.rejects(migratePublicProtocol({ deps: { ...deps, enablePublicProtocol: true }, target, command: 'run', retired: partial }), {
+    code: 'PUBLIC_PATH_PARTIAL',
+  });
   for (const input of [
     { command: 'run', enablePublicProtocol: false },
     { command: 'plan', enablePublicProtocol: true },
@@ -963,7 +975,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
   for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
   assert.deepEqual(converged, []);
 
-  // Approved: the plan may delete exactly the listed resources.
+  // Approved: the plan may delete exactly the listed resources and publishes nothing.
   const allowed = [];
   Object.assign(deps, {
     allow: { update: [], delete: [], rotate: [] },
@@ -981,12 +993,14 @@ test('per-path Access resources are migrated only under the public-protocol appr
       importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (_lock, _config, input) => {
         allowed.push(input.allow.delete);
+        assert.deepEqual(input.allow.attributes['cloudflare_zero_trust_access_application.management'], []);
         return { status: 'APPLIED' };
       },
     },
   });
   await migratePublicProtocol({ deps, target, command: 'run', retired });
   assert.deepEqual(allowed, [retired]);
+  assert.deepEqual(converged, [], 'the migration never requests publication');
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {

@@ -548,12 +548,17 @@ const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
 export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFIG]);
 /** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
 export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
-// Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect.
+// Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
+// is all the migration may change on the management and identity-probe Applications.
 const MIGRATION_APPLICATIONS = Object.freeze([
   'cloudflare_zero_trust_access_application.management',
   'cloudflare_zero_trust_access_application.probe["backend"]',
   'cloudflare_zero_trust_access_application.probe["frontend"]',
 ]);
+const MIGRATION_ATTRIBUTES = Object.freeze({
+  ...PROTOCOL_ATTRIBUTES,
+  ...Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])),
+});
 
 function requirePublicProtocolAdmission(plan) {
   const { state } = plan.observation;
@@ -575,11 +580,19 @@ function requirePublicProtocolAdmission(plan) {
 }
 
 /**
- * Replace the per-path Bypass Applications of an already enabled deployment with the product Application's overrides.
- * It runs before any world observation (the edge topology is only readable afterwards), needs the same explicit
- * `public-protocol` approval, and lists every resource it deletes.
+ * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
+ * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
+ * It runs before any world observation (the edge topology is only readable without these resources) and lists every
+ * resource it deletes. A partial set is not the approved public range, so nothing is changed.
  */
 export async function migratePublicProtocol({ deps, target, command, retired }) {
+  // One Application per contracted path and the dedicated policy: exactly what the approved transition created.
+  if (retired.length !== deps.protocol.paths().length + 1)
+    throw new NeedsAction(
+      'PUBLIC_PATH_PARTIAL',
+      'パス別の公開プロトコル用Access資源が一部だけ残り、承認済みの公開範囲と照合できない。何も変更していない',
+      `残っている資源を確認して報告する: ${[...retired].sort().join(', ')}`,
+    );
   if (command !== 'run' || !deps.enablePublicProtocol)
     throw new NeedsAction(
       'PUBLIC_PATH_MIGRATION',
@@ -588,24 +601,23 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
     );
   const approved = await deps.ui.approve({
     id: 'public-protocol',
-    title: 'パス別Access資源を製品Applicationの公開パス上書きへ移行（OpenTofu）',
-    binding: { target, transition: 'public-path-overrides', delete: [...retired].sort() },
+    title: 'パス別の公開プロトコル用Access資源を削除（OpenTofu）',
+    binding: { target, transition: 'retire-path-applications', delete: [...retired].sort() },
     details: [
       `Account ${target.accountId} / Zone ${target.zoneId}`,
-      ...deps.protocol.paths().map(item => `公開path（上書き）: ${item}`),
       ...[...retired].sort().map(address => `削除: ${address}`),
-      '削除と追加の間は、公開pathが一時的に利用できないことがある',
+      '削除後、公開pathは利用できない。続けて通常の公開条件を確認し、別の承認で製品Applicationの公開パス上書きを追加する',
+      '公開条件を満たさない場合（未適用のreleaseがある等）は、満たして再実行するまで無効のまま',
     ],
   });
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開パスの移行が承認されなかった。変更なし', '承認して再実行');
   running(deps);
-  deps.protocol.request();
   await convergeCloudflare({
     deps,
     target,
     allowUpdate: [...PROTOCOL_UPDATES, ...MIGRATION_APPLICATIONS],
     allowDelete: retired,
-    limitUpdates: PROTOCOL_ATTRIBUTES,
+    limitUpdates: MIGRATION_ATTRIBUTES,
   });
 }
 

@@ -45,7 +45,11 @@
     },
     "cloudflare_zero_trust_access_policy.public_protocol": {
       "importId": "<account_id>/<policy_id>",
-      "identity": { "match": "name", "value": "local.policy_names.public", "require": { "notEqual": "var.author_policy_id" } },
+      "identity": {
+        "match": "name",
+        "value": "local.policy_names.public",
+        "require": { "decision": "bypass", "notEqual": "var.author_policy_id" }
+      },
       "preserve": ["id"],
       "retired": true,
       "transitionDelete": "公開パス上書きへの移行で、承認した削除だけを --allow-delete で許可する。HCLには宣言しない"
@@ -68,7 +72,16 @@
     },
     "cloudflare_zero_trust_access_application.public_protocol": {
       "importId": "accounts/<account_id>/<app_id>",
-      "identity": { "match": "domain", "value": "var.product_hostname + public-protocol-paths[*].path", "require": { "type": "self_hosted" } },
+      "identity": {
+        "match": "domain",
+        "value": "var.product_hostname + public-protocol-paths[*].path",
+        "require": {
+          "type": "self_hosted",
+          "name": "public-protocol-paths[*].name",
+          "tag": "codexia-<repository_id>",
+          "onlyPolicy": "cloudflare_zero_trust_access_policy.public_protocol"
+        }
+      },
       "preserve": ["id", "aud"],
       "retired": true,
       "transitionDelete": "公開パス上書きへの移行で、承認した削除だけを --allow-delete で許可する。HCLには宣言しない"
