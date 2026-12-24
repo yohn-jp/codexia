@@ -334,10 +334,6 @@ function assertPolicyIds(policies, expected) {
       policy?.decision === decision && (!id || policy.id === id),
       'Cloudflare Access application policy decision or identity changed',
     );
-    if (decision === 'bypass') {
-      assert.deepEqual(policy.include, [{ everyone: {} }], 'Cloudflare protocol Bypass policy is not the reviewed policy');
-      assert.ok(!policy.require?.length && !policy.exclude?.length, 'Cloudflare protocol Bypass policy constraints changed');
-    }
     if (decision === 'non_identity') {
       assert.ok(
         !policy.require?.length && !policy.exclude?.length && Array.isArray(policy.include),
@@ -638,7 +634,8 @@ export function createDeploymentEdge({
           .sort()
           .map(key => protocols[key])
       : [];
-    const expectedPaths = ['', ...identityPaths, ...enabledProtocols.map(item => item.path)];
+    const expectedPaths = ['', ...identityPaths];
+    const expectedOverrides = enabledProtocols.map(item => `public ${item.path}`).sort();
     // Positive absence requires an authenticated inventory, not a 404, failed
     // identity probe, or denied token.
     const workers = await readWorkerInventory();
@@ -737,9 +734,17 @@ export function createDeploymentEdge({
           app.type === 'self_hosted' &&
             uuid.test(app.id) &&
             /^[a-f0-9]{64}$/u.test(app.aud) &&
-            domains.every(domain => domain === app.domain) &&
-            !(app.destinations ?? []).some(destination => destination.overrides?.length),
+            domains.every(domain => domain === app.domain),
           'Cloudflare Access application identity or destinations are invalid',
+        );
+        const overrides = (app.destinations ?? [])
+          .flatMap(destination => destination.overrides ?? [])
+          .map(override => `${override.behavior} ${override.path_pattern}`)
+          .sort();
+        assert.deepEqual(
+          overrides,
+          app.domain === host ? expectedOverrides : [],
+          'Cloudflare Access public path overrides differ from the reviewed topology',
         );
         const management = app.domain === managementHost;
         const path = management ? null : app.domain.slice(host.length);
@@ -748,12 +753,10 @@ export function createDeploymentEdge({
           ? [['non_identity', sshPolicyId, [`repo-${repositoryId}-ssh-codexia`]]]
           : path === ''
             ? [['allow', authorPolicyId]]
-            : identityPaths.includes(path)
-              ? [
-                  ['non_identity', ciPolicyId, [`repo-${repositoryId}-probe-codexia-production`]],
-                  ['allow', authorPolicyId],
-                ]
-              : [['bypass']];
+            : [
+                ['non_identity', ciPolicyId, [`repo-${repositoryId}-probe-codexia-production`]],
+                ['allow', authorPolicyId],
+              ];
         assertPolicyIds(policies, expected);
         return { path, app, policies: policies.sort((a, b) => a.precedence - b.precedence) };
       }),

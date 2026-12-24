@@ -39,21 +39,21 @@
     }
   },
   "cloudflareProvider": {
-    "version": "5.29.0",
+    "version": "5.30.0",
     "address": "registry.opentofu.org/cloudflare/cloudflare",
-    "baseUrl": "https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v5.29.0",
+    "baseUrl": "https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v5.30.0",
     "zip": {
-      "name": "terraform-provider-cloudflare_5.29.0_linux_amd64.zip",
-      "sha256": "800cf3c99cb3a40132eb73295cea67b99b8133162e464de58775332854b41a41"
+      "name": "terraform-provider-cloudflare_5.30.0_linux_amd64.zip",
+      "sha256": "e6396e475cb58c23f1069328251c73435cc61af3d592201024eb66bc54831e88"
     },
     "sums": {
-      "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS",
-      "sha256": "7b01bfa72775d3723e751cae1c1e74d93ea68ff4cc0d1291dafc23f67dc53f6b"
+      "name": "terraform-provider-cloudflare_5.30.0_SHA256SUMS",
+      "sha256": "2da04fa8f7bad2c03a516ede762bbcc5dc099a9840c607658ea9badb00b701f6"
     },
     "gpg": {
       "signature": {
-        "name": "terraform-provider-cloudflare_5.29.0_SHA256SUMS.sig",
-        "sha256": "77e719f3a5e5d8093221cc319c5113e2b2e273b8be05cfa0d72d8fb158a0445b"
+        "name": "terraform-provider-cloudflare_5.30.0_SHA256SUMS.sig",
+        "sha256": "eb72295b7af328cd12988b3121a8470891672b97f93590892c47279d702848ee"
       },
       "fingerprint": "5251A4978B9A4CD40C865BC3C76001609EE3B136",
       "key": {

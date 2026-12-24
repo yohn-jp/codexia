@@ -75,6 +75,35 @@ test('disabling the public protocol may delete only its dedicated Bypass resourc
   ]);
 });
 
+test('a limited update may change only the named attributes; an explicit false observed as null has no effect', () => {
+  const address = 'cloudflare_zero_trust_access_application.product';
+  const limit = { allowUpdate: new Set([address]), limitUpdates: { [address]: ['destinations', 'self_hosted_domains'] } };
+  const change = (before, after, unknown = {}) => ({
+    format_version: '1.2',
+    resource_changes: [{ address, mode: 'managed', change: { actions: ['update'], before, after, after_unknown: unknown } }],
+  });
+  const before = { destinations: [{}], enable_binding_cookie: false, policies: ['author'] };
+  assert.equal(run(change(before, { ...before, destinations: [], enable_binding_cookie: null }), limit).verdict, 'PASS');
+  assert.deepEqual(codes(run(change(before, { ...before, policies: [] }), limit)), [`unapproved-attribute:${address}`]);
+  assert.deepEqual(codes(run(change(before, before, { domain: true }), limit)), [`unapproved-attribute:${address}`]);
+});
+
+test('closing public paths may only remove ingress rules that skip Access', () => {
+  const address = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+  const limit = { allowUpdate: new Set([address]), removePublicIngressOnly: new Set([address]) };
+  const open = { path: '^/mcp$', origin_request: { access: null } };
+  const probe = { path: '^/probe$', origin_request: { access: { required: true } } };
+  const rest = { path: null, origin_request: null };
+  const change = (ingress, settings = {}) =>
+    plan([address, ['update'], { config: { ingress: [open, probe, rest] } }, { config: { ingress, ...settings } }]);
+  assert.equal(run(change([probe, rest]), limit).verdict, 'PASS');
+  assert.deepEqual(codes(run(change([rest]), limit)), [`unapproved-ingress:${address}`]);
+  assert.deepEqual(codes(run(change([probe, { ...rest, service: 'other' }]), limit)), [`unapproved-ingress:${address}`]);
+  assert.deepEqual(codes(run(change([probe, rest], { origin_request: { no_tls_verify: true } }), limit)), [
+    `unapproved-ingress:${address}`,
+  ]);
+});
+
 test('a lost State plans every resource as a create and is refused until absence is attested per address', () => {
   const creates = Object.keys(contract.resources).map(address => [address, ['create']]);
   const refused = run(plan(...creates));

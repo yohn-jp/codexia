@@ -60,7 +60,7 @@ STATEMENT: >>>
 
 **計画審査と観測。** 有効化と無効化は、製品ApplicationとTunnel configurationの更新として、公開プロトコルの明示承認を受ける。この遷移の計画で製品Applicationに `destinations` 以外の差分があれば停止する。適用後と通常の観測では、製品Applicationの上書き集合が有効時は契約と完全一致し、無効時は空であることを確認する。宣言外の上書き、製品hostname配下の宣言外application、Bypass policyが残る場合は停止する。`access_aud` は公開path別の値を出力しない。
 
-**パス別Applicationからの移行。** パス別のApplicationと専用Bypass Policyを持つ配備では、それらをrepository固有名とdomainで一意に同定し、削除対象の一覧を表示して運用者の承認を得た同じ実行で、上書きの追加と削除を適用する。移行の中間状態では、公開範囲は移行前の承認済み公開pathを超えず、公開pathの一時的な利用不能を許容する。同定できない資源は削除せず停止する。移行対象の削除は `import-contract.json` の `transitionDelete` に限定して宣言する。
+**パス別Applicationからの移行。** パス別のApplicationと専用Bypass Policyを持つ配備では、削除と公開を分ける。Applicationは公開path契約の名前とdomain、repository固有のAccess tag、専用Bypass Policyだけを参照することがすべて一致するもの、Policyはrepository固有名のBypass Policyを移行対象とする。所有を確認できない資源がある場合は、何も変更せず停止する。所有を確認した資源は、削除対象を表示して承認を得てから削除だけを適用する。中断した削除で一部だけが残った場合も同じ手順とする。公開範囲は狭まるだけである。このapplyには作成、rotation、運用者の`--allow-*`指定を含めない。更新は、Tunnel ingressからAccess検証を省く公開path ruleを除くことと、ApplicationのProvider更新によるbool既定値の正規化だけに限り、それ以外の差分があれば停止する。上書きは、再観測のあと通常の公開admissionと公開プロトコルの承認を経て追加する。admissionを満たさない間、公開プロトコルは無効のままになる。移行対象の削除は `import-contract.json` の `transitionDelete` に限定して宣言する。
 <<<
 
 [[/SECTION]]

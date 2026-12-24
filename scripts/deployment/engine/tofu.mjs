@@ -351,6 +351,8 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
       allowUpdate: asSet(allow.update),
       allowRotate: asSet(allow.rotate),
       allowDelete: asSet(allow.delete),
+      limitUpdates: allow.attributes,
+      removePublicIngressOnly: asSet(allow.removePublicIngressOnly),
     });
     if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.

@@ -46,7 +46,14 @@ function world(overrides = {}) {
   for (const key of Object.keys(probes))
     apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
   for (const key of Object.keys(publics))
-    apps.push({ id: `app-public-${key}`, domain: `${PRODUCT}${publics[key].path}`, type: 'self_hosted' });
+    apps.push({
+      id: `app-public-${key}`,
+      domain: `${PRODUCT}${publics[key].path}`,
+      type: 'self_hosted',
+      name: publics[key].name,
+      tags: [`codexia-${REPO}`],
+      policies: [{ id: 'pol-public' }],
+    });
   const routes = [
     ...ui.routes.map(p => ({ script: 'codexia-frontend', pattern: `${PRODUCT}${p}` })),
     ...ui.originRoutes.map(p => ({ script: null, pattern: `${PRODUCT}${p}` })),
@@ -57,7 +64,7 @@ function world(overrides = {}) {
     policies: [
       { id: 'pol-probe', name: `Codexia ${REPO} identity-probe` },
       { id: 'pol-ssh', name: `Codexia SSH (${REPO})` },
-      { id: 'pol-public', name: `Codexia ${REPO} public-protocol` },
+      { id: 'pol-public', name: `Codexia ${REPO} public-protocol`, decision: 'bypass' },
       { id: AUTHOR, name: 'Shared author policy' },
     ],
     apps,
@@ -339,6 +346,17 @@ describe('ambiguous or foreign ownership stops the observation', () => {
     }
   });
 
+  test('an application at a public path without our name, tag and dedicated policy is never taken for deletion', async () => {
+    for (const change of [{ name: 'foreign' }, { tags: [] }, { policies: [{ id: 'pol-public' }, { id: AUTHOR }] }]) {
+      const data = world();
+      Object.assign(
+        data.apps.find(app => app.id === 'app-public-mcp'),
+        change,
+      );
+      await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
+    }
+  });
+
   test('a record with the product hostname that is not the tunnel CNAME is AMBIGUOUS', async () => {
     const data = world({
       dns: { [PRODUCT]: [{ id: 'foreign', name: PRODUCT, type: 'A', content: '192.0.2.10', proxied: true }], [MANAGEMENT]: [] },
@@ -380,6 +398,13 @@ describe('service tokens, optional resources and contract binding', () => {
       withoutRequest.absent.some(address => address.includes('service_token')),
       false,
     );
+  });
+
+  test('the public path overrides of the product Application are observed as set', async () => {
+    const data = world();
+    data.apps[0].destinations = [{ type: 'public', uri: PRODUCT, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }];
+    assert.deepEqual((await observer(fakeApi(data)).observe(target)).publicPathOverrides, ['public /mcp']);
+    assert.deepEqual((await observer(fakeApi(world())).observe(target)).publicPathOverrides, []);
   });
 
   test('public-protocol resources are observed while disabled, so a State holding them can be reconciled', async () => {

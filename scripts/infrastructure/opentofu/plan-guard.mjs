@@ -11,7 +11,8 @@
 //     (a dedicated optional resource such as the public-protocol Bypass when its input goes true -> false);
 //   - touch a resource outside the import contract (including a shared policy body);
 //   - create a resource the caller did not attest as observed-absent (a lost State must never duplicate resources);
-//   - update a resource the caller did not approve (import residue, drift);
+//   - update a resource the caller did not approve (import residue, drift), or, on an address the caller limited to
+//     named attributes, change any other attribute (an explicit false observed as null has no effect and is ignored);
 //   - change or leave unknown a Secret-bearing attribute (Service Token rotation) without the separate --allow-rotate.
 //     --allow-update never authorises a rotation, and --allow-rotate is required even when the value is merely unknown.
 import { readFileSync } from 'node:fs';
@@ -32,7 +33,15 @@ const csv = value =>
 
 export function guard(
   plan,
-  { contract, allowCreate = new Set(), allowUpdate = new Set(), allowRotate = new Set(), allowDelete = new Set() },
+  {
+    contract,
+    allowCreate = new Set(),
+    allowUpdate = new Set(),
+    allowRotate = new Set(),
+    allowDelete = new Set(),
+    limitUpdates = {},
+    removePublicIngressOnly = new Set(),
+  },
 ) {
   const violations = [];
   const summary = { create: 0, update: 0, delete: 0, replace: 0, noop: 0, read: 0 };
@@ -104,6 +113,22 @@ export function guard(
           address,
           'an in-place update was not approved (import residue, drift or an intended change must be reviewed first)',
         );
+      const limit = limitUpdates[address];
+      if (limit) {
+        const beyond = Object.keys({ ...before, ...after, ...unknown }).filter(
+          name =>
+            !limit.includes(name) &&
+            (unknown?.[name] === true || JSON.stringify(before?.[name]) !== JSON.stringify(after?.[name])) &&
+            !(before?.[name] === false && after?.[name] === null),
+        );
+        if (beyond.length) note('unapproved-attribute', address, `this transition may not change: ${beyond.sort().join(', ')}`);
+      }
+      // Closing public paths may only drop ingress rules that skip Access: every other rule and setting stays as it was, in order.
+      if (removePublicIngressOnly.has(address)) {
+        const kept = before?.config?.ingress?.filter(rule => !rule.path || rule.origin_request?.access);
+        if (unknown?.config === true || !kept || JSON.stringify({ ...before.config, ingress: kept }) !== JSON.stringify(after?.config))
+          note('unapproved-ingress', address, 'this transition may only remove public path rules');
+      }
     } else {
       note('unknown-action', address, `unsupported actions: ${actions.join(',')}`);
     }

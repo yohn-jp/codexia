@@ -29,17 +29,6 @@ resource "cloudflare_zero_trust_access_policy" "ssh" {
   exclude = []
 }
 
-resource "cloudflare_zero_trust_access_policy" "public_protocol" {
-  count = var.public_protocol_enabled ? 1 : 0
-
-  account_id = var.account_id
-  name       = local.policy_names.public
-  decision   = "bypass"
-  include    = [{ everyone = {} }]
-  require    = []
-  exclude    = []
-}
-
 # 製品hostname全体。共有Allow policyは関連付けのみ（本体は変更しない）。
 resource "cloudflare_zero_trust_access_application" "product" {
   account_id                = var.account_id
@@ -50,11 +39,25 @@ resource "cloudflare_zero_trust_access_application" "product" {
   app_launcher_visible      = true
   allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
   auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
-  # Import後に false→null の差分を出さないため、Providerが実資源で観測する既定値を明示する。
-  enable_binding_cookie    = false
-  options_preflight_bypass = false
-  tags                     = [cloudflare_zero_trust_access_tag.codexia.name]
-  policies                 = [{ id = var.author_policy_id, precedence = 1 }]
+  tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
+  policies                  = [{ id = var.author_policy_id, precedence = 1 }]
+
+  # 公開OAuth/MCP経路は、承認された遷移でだけ製品Applicationの公開パス上書きとして宣言する。
+  # 上書きはsubpathを暗黙に含まない。boolの false はProviderがimport後にnullで観測するため、このfileでは宣言しない。
+  destinations = [{
+    type = "public"
+    uri  = var.product_hostname
+    overrides = length(local.protocol_paths) > 0 ? [
+      for key in sort(keys(local.protocol_paths)) : { behavior = "public", path_pattern = local.protocol_paths[key].path }
+    ] : null
+  }]
+
+  lifecycle {
+    precondition {
+      condition     = length(local.protocol_paths) <= 25
+      error_message = "A destination accepts at most 25 public path overrides."
+    }
+  }
 }
 
 # 識別プローブ経路。専用probe policy → 共有author policyの順。
@@ -69,8 +72,6 @@ resource "cloudflare_zero_trust_access_application" "probe" {
   app_launcher_visible      = false
   allowed_idps              = length(var.allowed_idps) > 0 ? var.allowed_idps : null
   auto_redirect_to_identity = length(var.allowed_idps) == 1 ? true : null
-  enable_binding_cookie     = false
-  options_preflight_bypass  = false
   tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
   policies = [
     { id = cloudflare_zero_trust_access_policy.probe.id, precedence = 1 },
@@ -80,33 +81,14 @@ resource "cloudflare_zero_trust_access_application" "probe" {
 
 # 管理SSH。人のIdPを許可せずService Token tagの専用policyだけを通す。
 resource "cloudflare_zero_trust_access_application" "management" {
-  account_id                = var.account_id
-  name                      = "Codexia management SSH"
-  type                      = "self_hosted"
-  domain                    = var.management_hostname
-  session_duration          = "1h"
-  app_launcher_visible      = false
-  auto_redirect_to_identity = false
-  enable_binding_cookie     = false
-  options_preflight_bypass  = false
-  tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.ssh.id, precedence = 1 }]
-}
-
-# 公開OAuth/MCP経路。承認された遷移でのみ宣言し、無効化で自動的に削除候補になる。
-resource "cloudflare_zero_trust_access_application" "public_protocol" {
-  for_each = local.protocol_paths
-
-  account_id                = var.account_id
-  name                      = each.value.name
-  type                      = "self_hosted"
-  domain                    = "${var.product_hostname}${each.value.path}"
-  app_launcher_visible      = false
-  auto_redirect_to_identity = false
-  enable_binding_cookie     = false
-  options_preflight_bypass  = false
-  tags                      = [cloudflare_zero_trust_access_tag.codexia.name]
-  policies                  = [{ id = cloudflare_zero_trust_access_policy.public_protocol[0].id, precedence = 1 }]
+  account_id           = var.account_id
+  name                 = "Codexia management SSH"
+  type                 = "self_hosted"
+  domain               = var.management_hostname
+  session_duration     = "1h"
+  app_launcher_visible = false
+  tags                 = [cloudflare_zero_trust_access_tag.codexia.name]
+  policies             = [{ id = cloudflare_zero_trust_access_policy.ssh.id, precedence = 1 }]
 }
 
 # 秘密値はimportで復元されない。ローカル初回は用途を指定しない。

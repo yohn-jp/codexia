@@ -349,8 +349,8 @@ function reportVerdict(ui, result, diagnostics) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({ deps, target, allowUpdate = [] }) {
-  return convergeCloudflareWith({ deps, target, allowUpdate });
+export async function convergeCloudflare({ deps, target, allowUpdate = [], allowDelete = [], limitUpdates, closing }) {
+  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -359,7 +359,18 @@ const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
  * The same convergence for a caller that already holds the host lock (the Frontend publication runs under it and needs the
  * Worker routes declared between the candidate upload and the deployment). Without `lock` it takes the host lock itself.
  */
-export async function convergeCloudflareWith({ deps, target, allowUpdate = [], lock: heldLock, adoption, resume = false }) {
+export async function convergeCloudflareWith({
+  deps,
+  target,
+  allowUpdate = [],
+  allowDelete = [],
+  limitUpdates,
+  // Closing public paths: only the named updates and deletions. No create, rotation or operator grant joins that plan.
+  closing = false,
+  lock: heldLock,
+  adoption,
+  resume = false,
+}) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
   if (infrastructure.prepared) await infrastructure.prepare();
@@ -413,15 +424,25 @@ export async function convergeCloudflareWith({ deps, target, allowUpdate = [], l
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
-    await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
-    const allow = {
-      create: adoption ? [] : observation.absent,
-      update: adoption
-        ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
-        : [...deps.allow.update, ...allowUpdate],
-      rotate,
-      delete: adoption ? [] : deps.allow.delete,
-    };
+    if (!closing) await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
+    const allow = closing
+      ? {
+          create: [],
+          update: allowUpdate,
+          rotate: [],
+          delete: allowDelete,
+          attributes: limitUpdates,
+          removePublicIngressOnly: [TUNNEL_CONFIG],
+        }
+      : {
+          create: adoption ? [] : observation.absent,
+          update: adoption
+            ? deps.allow.update.filter(address => address === TUNNEL_CONFIG && adoption.existing[address] === adoption.tunnel)
+            : [...deps.allow.update, ...allowUpdate],
+          rotate,
+          delete: adoption ? [] : [...deps.allow.delete, ...allowDelete],
+          ...(limitUpdates ? { attributes: limitUpdates } : {}),
+        };
     const applied = await engine.changeInfrastructure(lock, config, {
       variables: infrastructure.variables,
       approvedTarget: target,
@@ -534,8 +555,20 @@ export async function installConnector({ deps, target, adoption }) {
   });
 }
 
-/** The only per-address update the public-protocol transition needs: the Tunnel ingress gains the canonical protocol paths. */
-export const PROTOCOL_UPDATES = Object.freeze([TUNNEL_CONFIG]);
+const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
+/** The updates the public-protocol transition needs: the product Application gains the overrides, the Tunnel ingress the paths. */
+export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFIG]);
+/** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
+export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
+// Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
+// is all the migration may change on any Application.
+const MIGRATION_APPLICATIONS = Object.freeze([
+  PRODUCT_APPLICATION,
+  'cloudflare_zero_trust_access_application.management',
+  'cloudflare_zero_trust_access_application.probe["backend"]',
+  'cloudflare_zero_trust_access_application.probe["frontend"]',
+]);
+const MIGRATION_ATTRIBUTES = Object.freeze(Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])));
 
 function requirePublicProtocolAdmission(plan) {
   const { state } = plan.observation;
@@ -554,6 +587,42 @@ function requirePublicProtocolAdmission(plan) {
       'R6完了後に --enable-public-protocol を付けて再実行',
     );
   }
+}
+
+/**
+ * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
+ * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
+ * It runs before any world observation (the edge topology is only readable without these resources) and lists every
+ * resource it deletes. What an interrupted deletion left behind is removed the same way.
+ */
+export async function migratePublicProtocol({ deps, target, command, retired }) {
+  if (command !== 'run' || !deps.enablePublicProtocol)
+    throw new NeedsAction(
+      'PUBLIC_PATH_MIGRATION',
+      'パス別の公開プロトコル用Access資源が残っている。製品Applicationの公開パス上書きへの移行が必要',
+      'run --enable-public-protocol を付けて再実行し、削除対象を確認して承認',
+    );
+  const approved = await deps.ui.approve({
+    id: 'public-protocol',
+    title: 'パス別の公開プロトコル用Access資源を削除（OpenTofu）',
+    binding: { target, transition: 'retire-path-applications', delete: [...retired].sort() },
+    details: [
+      `Account ${target.accountId} / Zone ${target.zoneId}`,
+      ...[...retired].sort().map(address => `削除: ${address}`),
+      '削除後、公開pathは利用できない。続けて通常の公開条件を確認し、別の承認で製品Applicationの公開パス上書きを追加する',
+      '公開条件を満たさない場合（未適用のreleaseがある等）は、満たして再実行するまで無効のまま',
+    ],
+  });
+  if (!approved) throw new NeedsAction('NOT_APPROVED', '公開パスの移行が承認されなかった。変更なし', '承認して再実行');
+  running(deps);
+  await convergeCloudflare({
+    deps,
+    target,
+    allowUpdate: [...MIGRATION_APPLICATIONS, TUNNEL_CONFIG],
+    allowDelete: retired,
+    limitUpdates: MIGRATION_ATTRIBUTES,
+    closing: true,
+  });
 }
 
 /**
@@ -582,7 +651,7 @@ export async function enablePublicProtocol({ deps, target, plan }) {
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開プロトコルの有効化が承認されなかった。変更なし', '承認して再実行');
   running(deps);
   deps.protocol.request();
-  await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES });
+  await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES, limitUpdates: PROTOCOL_ATTRIBUTES });
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   const after = await deps.observeWorld();
   if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
@@ -693,6 +762,10 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
+        if (observed.retired) {
+          await migratePublicProtocol({ deps, target, command, retired: observed.retired });
+          observed = await deps.observeWorld();
+        }
         if (observed.adoption) {
           const binding = observed.adoption;
           if (command !== 'run')

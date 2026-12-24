@@ -9,7 +9,7 @@ import { downloadPlan, prepareToolchain } from './toolchain.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const TOFU_VERSION = '1.13.11';
-const CF_VERSION = '5.29.0';
+const CF_VERSION = '5.30.0';
 const COSIGN_VERSION = 'v3.1.6';
 const PROVIDER_ADDRESS = 'registry.opentofu.org/cloudflare/cloudflare';
 const H1 = 'h1:FIXTUREHASHFORTEST=';
@@ -50,7 +50,7 @@ before(() => {
       '#!/bin/sh',
       'case "$1" in',
       `  version) echo "OpenTofu v${TOFU_VERSION}"; exit 0 ;;`,
-      '  providers) printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.29.0"\\n  hashes = [\\n    "' +
+      '  providers) printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.30.0"\\n  hashes = [\\n    "' +
         H1 +
         '",\\n  ]\\n}\\n\' > .terraform.lock.hcl; exit 0 ;;',
       'esac',
