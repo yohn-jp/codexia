@@ -566,6 +566,13 @@ export async function installConnector({ deps, target, adoption }) {
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
     const unmet = r4PublicationUnmet(host, edge);
+    // An imported probe Service Token has no recoverable secret. Name the exact address and grant instead of a generic retry.
+    if (unmet.length && probe?.client_id && !probe.client_secret && observation.existing[deps.probeTokenAddress])
+      throw new NeedsAction(
+        'PROBE_CREDENTIAL_UNRECOVERABLE',
+        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
+        `この Token の資格更新を承認する場合だけ、次で再実行して変更計画を確認してください: ${deps.resumeCommand()} --allow-rotate '${deps.probeTokenAddress}'`,
+      );
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
