@@ -9,7 +9,7 @@ import { useActorRef, useSelector } from '@xstate/react';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
-import { ApiError } from '../api-error';
+import { ApiError, isVersionConflict } from '../api-error';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
@@ -17,7 +17,7 @@ import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError && (error.status === 409 || error.status === 412))
+  if (error instanceof ApiError && isVersionConflict(error))
     return `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error.message ? ` ${error.message}` : ''}`;
   if (error instanceof ApiError && error.status === 401) return '認証を確認できません。再ログインしてから状態を再確認してください。';
   return error instanceof Error ? error.message : 'ChangeSetの処理結果を確認できませんでした。';

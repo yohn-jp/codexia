@@ -1,6 +1,7 @@
 import type { ChangeSet, ChangeSetApplicationResult } from '@codexia/persistence-contracts';
 import { assign, fromPromise, setup } from 'xstate';
 import type { AuthorReviewFeedItem } from '../api';
+import { isVersionConflict } from '../api-error';
 
 export interface NativeReviewDetail {
   changeSet: ChangeSet;
@@ -58,15 +59,6 @@ function statusOf(context: NativeReviewContext): ChangeSet['status'] | null {
   return context.detail?.changeSet.status ?? null;
 }
 
-function conflictStatus(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === 'object' &&
-      'status' in error &&
-      ((error as { status?: unknown }).status === 409 || (error as { status?: unknown }).status === 412),
-  );
-}
-
 function errorStatus(error: unknown): number | null {
   return error && typeof error === 'object' && 'status' in error && typeof (error as { status?: unknown }).status === 'number'
     ? (error as { status: number }).status
@@ -75,16 +67,15 @@ function errorStatus(error: unknown): number | null {
 
 function messageFor(error: unknown, action: NativeReviewAction): string {
   const status = errorStatus(error);
-  const text =
-    status === 409 || status === 412
-      ? `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`
-      : status === 401
-        ? '認証を確認できません。再ログインしてから状態を再確認してください。'
-        : status === 403
-          ? 'この操作は許可されていません。ChangeSetの状態を再確認してください。'
-          : error instanceof Error
-            ? error.message
-            : 'ChangeSetの処理結果を確認できませんでした。';
+  const text = isVersionConflict(error)
+    ? `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`
+    : status === 401
+      ? '認証を確認できません。再ログインしてから状態を再確認してください。'
+      : status === 403
+        ? 'この操作は許可されていません。ChangeSetの状態を再確認してください。'
+        : error instanceof Error
+          ? error.message
+          : 'ChangeSetの処理結果を確認できませんでした。';
   if (action === 'apply') return `${text} 適用receiptをサーバーから照合しています。`;
   return `${text} 結果をサーバーから照合しています。`;
 }
@@ -93,7 +84,7 @@ function errorTextForRead(error: unknown): string {
   const status = errorStatus(error);
   if (status === 401) return '認証を確認できません。再ログインしてから一覧を再取得してください。';
   if (status === 403) return 'この提案を読む権限がありません。';
-  if (status === 409 || status === 412)
+  if (isVersionConflict(error))
     return `提案の状態が更新されています。最新状態を再取得してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`;
   if (status === null && error instanceof Error && !(error instanceof TypeError) && error.message) return error.message;
   return '提案の最新状態を読み込めませんでした。「最新状態を再確認」で読み込み直してください。';
@@ -185,7 +176,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
                   ? 'unauthorized'
                   : errorStatus(actionError) === 403
                     ? 'forbidden'
-                    : actionError && conflictStatus(actionError)
+                    : actionError && isVersionConflict(actionError)
                       ? 'conflict'
                       : 'unknown',
               changeSets: list,
@@ -198,7 +189,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
                     : result.receipt?.replayed
                       ? `適用receiptを再確認しました。${listRefreshMessage}`
                       : `適用receiptを確認しました。${listRefreshMessage}`
-                : action === 'apply' && result.changeSet.status === 'approved' && !denied && !conflictStatus(actionError)
+                : action === 'apply' && result.changeSet.status === 'approved' && !denied && !isVersionConflict(actionError)
                   ? '適用receiptはまだ確認できません。再試行は同じChangeSet versionで行います。'
                   : messageFor(actionError ?? new Error('要求後の状態を確認できませんでした。'), action),
             };
@@ -229,7 +220,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
                   ? 'unauthorized'
                   : errorStatus(actionError ?? refreshError) === 403
                     ? 'forbidden'
-                    : conflictStatus(actionError)
+                    : isVersionConflict(actionError)
                       ? 'conflict'
                       : 'unknown',
               message: `${messageFor(actionError ?? refreshError, action)} 最新状態の再確認を押してください。`,
@@ -245,7 +236,7 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
       outcomeForbidden: ({ context }) => context.outcome?.kind === 'forbidden',
       readUnauthorized: ({ event }) => 'error' in event && errorStatus(event.error) === 401,
       readForbidden: ({ event }) => 'error' in event && errorStatus(event.error) === 403,
-      readConflict: ({ event }) => 'error' in event && conflictStatus(event.error),
+      readConflict: ({ event }) => 'error' in event && isVersionConflict(event.error),
       canApprove: ({ context, event }) => event.type === 'ACTION' && event.action === 'approve' && statusOf(context) === 'proposed',
       canReject: ({ context, event }) => event.type === 'ACTION' && event.action === 'reject' && statusOf(context) === 'proposed',
       canApply: ({ context, event }) => event.type === 'ACTION' && event.action === 'apply' && statusOf(context) === 'approved',

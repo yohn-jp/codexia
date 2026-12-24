@@ -215,30 +215,28 @@ test('after a confirmed save with newer text the next save waits for the pause i
   actor.stop();
 });
 
-test('409 and 412 become one conflict; automatic save stops; an explicit save is refused until the comparison is resolved', async () => {
-  for (const status of [409, 412]) {
-    const { actor, clock, saves, projection, editProtected, flush, open } = harness();
-    open();
-    await editProtected(docA, 1);
-    clock.increment(AUTOSAVE_MS);
-    await flush();
-    saves[0]?.result.reject(Object.assign(new Error('conflict'), { status }));
-    await flush();
-    assert.equal(projection().conflictRevisionId, null, 'a conflict whose head is not yet known');
-    assert.equal(projection().save, 'failed');
-    clock.increment(AUTOSAVE_MS * 4);
-    assert.equal(saves.length, 1, 'no automatic retry into a known conflict');
+test('a 409 becomes a conflict; automatic save stops; an explicit save is refused until the comparison is resolved', async () => {
+  const { actor, clock, saves, projection, editProtected, flush, open } = harness();
+  open();
+  await editProtected(docA, 1);
+  clock.increment(AUTOSAVE_MS);
+  await flush();
+  saves[0]?.result.reject(Object.assign(new Error('conflict'), { status: 409 }));
+  await flush();
+  assert.equal(projection().conflictRevisionId, null, 'a conflict whose head is not yet known');
+  assert.equal(projection().save, 'failed');
+  clock.increment(AUTOSAVE_MS * 4);
+  assert.equal(saves.length, 1, 'no automatic retry into a known conflict');
 
-    actor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: docA, revisionId: 'revision-9' });
-    assert.equal(projection().conflictRevisionId, 'revision-9');
-    assert.equal(projection().canSaveManually, false, 'a confirmed conflict needs a comparison first');
-    actor.send({ type: 'SAVE.MANUAL', identity: docA });
-    assert.equal(saves.length, 1);
+  actor.send({ type: 'SAVE.CONFLICT.OBSERVED', identity: docA, revisionId: 'revision-9' });
+  assert.equal(projection().conflictRevisionId, 'revision-9');
+  assert.equal(projection().canSaveManually, false, 'a confirmed conflict needs a comparison first');
+  actor.send({ type: 'SAVE.MANUAL', identity: docA });
+  assert.equal(saves.length, 1);
 
-    actor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity: docA });
-    assert.equal(projection().conflictRevisionId, undefined);
-    actor.stop();
-  }
+  actor.send({ type: 'SAVE.CONFLICT.RESOLVED', identity: docA });
+  assert.equal(projection().conflictRevisionId, undefined);
+  actor.stop();
 });
 
 test('every route to a conflict converges on the same single fact', async () => {

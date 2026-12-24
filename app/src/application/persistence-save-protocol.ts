@@ -1,5 +1,5 @@
 import type { DocumentRevision, Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { ApiError } from '../api-error.js';
+import { ApiError, isVersionConflict } from '../api-error.js';
 import type { EditorEvidenceIdentity, EditorPersistenceSave, EditorPersistenceSaveResult } from '../editor/evidence.js';
 import type { PersistenceDraftEntry, PersistenceDraftOperation, PersistenceDraftSaveAcknowledgement } from '../storage/journal.js';
 
@@ -80,15 +80,6 @@ function isDefinitiveRequestRejection(error: unknown): error is ApiError {
   );
 }
 
-function isConflict(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === 'object' &&
-      'status' in error &&
-      ((error as { status?: unknown }).status === 409 || (error as { status?: unknown }).status === 412),
-  );
-}
-
 /** Coordinates the single durable sequence shared by automatic, explicit and replayed saves. */
 export async function runPersistenceSaveProtocol(input: PersistenceSaveProtocolInput): Promise<PersistenceSaveProtocolResult> {
   const { pending, authorScope, journal, signal } = input;
@@ -121,7 +112,7 @@ export async function runPersistenceSaveProtocol(input: PersistenceSaveProtocolI
       signal,
     );
   } catch (error) {
-    if (isConflict(error)) {
+    if (isVersionConflict(error)) {
       try {
         await journal.clearPersistenceDraftSave(pending.projectId, pending.documentId, authorScope, operation);
       } catch (journalError) {

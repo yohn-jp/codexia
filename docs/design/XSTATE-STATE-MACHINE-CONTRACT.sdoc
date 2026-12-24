@@ -98,11 +98,11 @@ Desktop の保存・復旧 machine は、保存・復旧・競合・遷移保護
 
 1. **判断を二重に持たない。** 保存してよいか、再送するか、競合か、遷移を許すかを、Reactのstate・ref・callbackが独立に判断しない。React側で状態機械の`save`・`recovery`・`dirty`・`generation`・`remoteConflict`・`error`に相当する値を別に保持せず、`getSnapshot().matches`の結果でcommandを事前に拒否しない。拒否は状態機械のguardが行い、呼び出し側は結果のstateを読む。editor sessionが同期的に確定した識別値（generationなど）をeventとして渡すことは、判断の二重実装ではなく観測の受け渡しである。
 2. **自動保存の待機は状態機械が持つ。** 保護済み・dirty・競合なしの状態で、連続入力をまとめる待機を遅延遷移として持ち、世代が進めば待機は破棄される。手動保存と自動保存は別のeventとし、「明示保存が必要な文書」の判断は状態機械のguardが行う。ReactのEffect timerで保存を起動しない。
-3. **競合の事実は一つ。** 保存の409/412、最新Revisionの観測、復旧時の競合は、いずれも同一のcontext（競合したRevisionの識別）へ収束する。
+3. **競合の事実は一つ。** 保存の409、最新Revisionの観測、復旧時の競合は、いずれも同一のcontext（競合したRevisionの識別）へ収束する。
 4. **遷移保護の可否は状態機械が決める。** `NAVIGATION.REQUESTED`はIMEの確定・scratchの保護・journalの書込を行う遷移保護serviceを起動し、成功なら`allowed`、失敗なら`blocked`に遷移する。commandの結果は状態機械の最終stateから返す。記録専用で誰も読まない領域を置かない。
 5. **contextは判断に使う値と識別に限る。** 原稿本文、確定Revisionの正本、表示文言を持たない。契約上の責務と到達可能な利用経路を持たないevent・context・状態領域（記録専用の領域など）は削除する。eventの発行数やcontextの読み取り回数を適合の条件にしない。エラーは種別コードで保持し、表示文言は表示層が種別から作る。
 6. **serviceは生成時に渡す。** journal・保存プロトコル・typed APIを状態機械の生成時のinputまたはprovideで渡し、生成後に差し替えない。renderごとの再代入を行わない。
-7. **開始済みの保存操作は文書の切替で失われない。** 状態機械の現在の文書に属する状態は切替で初期化してよいが、切替前に開始された操作の識別と回復に必要なdurableな情報（journalの記録）は、状態機械の初期化、actorの破棄、認証失効で消失させない。その操作は元の対象に対して元の操作IDで確定または再照合し、完了を現在の文書の保存成功として表示しない。abortはDBのcommitを取り消さない。遷移保護の許可は、要求時点の対象・generation・選択intentに結び付き、保護serviceの開始後の追加編集、IMEの未確定、より新しい選択intentによって失効する。詳細は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator, 執筆コーディネーター] が所有する。図は概略であり、409/412、結果不明、追加入力、journal障害、別タブ、author変更を省略する根拠にしない。
+7. **開始済みの保存操作は文書の切替で失われない。** 状態機械の現在の文書に属する状態は切替で初期化してよいが、切替前に開始された操作の識別と回復に必要なdurableな情報（journalの記録）は、状態機械の初期化、actorの破棄、認証失効で消失させない。その操作は元の対象に対して元の操作IDで確定または再照合し、完了を現在の文書の保存成功として表示しない。abortはDBのcommitを取り消さない。遷移保護の許可は、要求時点の対象・generation・選択intentに結び付き、保護serviceの開始後の追加編集、IMEの未確定、より新しい選択intentによって失効する。詳細は [LINK: DOC-ARCHITECTURE-INTERNAL-BOUNDARIES-12-3-authoring-coordinator, 執筆コーディネーター] が所有する。図は概略であり、409、結果不明、追加入力、journal障害、別タブ、author変更を省略する根拠にしない。
 8. **既存の安全規則は維持する。** 保護前の保存拒否、世代変更時の旧actorの中断、同じ操作IDでの再送、receiptの確認前に確定と表示しないこと、abortがDB commitを取り消さないこと、同じeventの二重配信で原稿・jobが重複しないこと。
 
 **XStateを適用する境界。** 状態の組合せ、中止、再試行、結果不明、競合が契約に含まれる遷移だけを状態機械にする（本書の対象表）。入力欄、絞り込み、開閉、dialog、tab、layout、単純な読み込み状態はReactの局所stateとし、機械的に置換しない。同期editor参照（IME・Undo・選択の即時の正しさ）、IndexedDBの回復データ、Reactの表示projectionは、状態機械のcontextと重複した状態ではなく、別の責務である。
@@ -133,7 +133,7 @@ stateDiagram-v2
   idle --> saving: 手動保存 / 自動保存の待機満了（保護済み・dirty・競合なし）
   saving --> confirmed: 現在の操作の receipt
   saving --> unknown: 応答不明（同じ操作ID）
-  saving --> conflict: 409 / 412
+  saving --> conflict: 409
   unknown --> saving: 同じ操作IDで再送
   confirmed --> idle: 追加入力あり・または確認済み
   conflict --> idle: 比較後に利用者が明示的に解決
@@ -153,7 +153,7 @@ STATEMENT: >>>
 | ID | 条件 |
 | --- | --- |
 | XST-001 | 保存・復旧について要件/画面ID/全イベント、不正遷移と失敗/中止のテストを写像 |
-| XST-002 | 409/412、応答消失、連続編集、2tab、別document/author、再起動、IME、IndexedDB quota不足で未確定原稿を失わない |
+| XST-002 | 409、応答消失、連続編集、2tab、別document/author、再起動、IME、IndexedDB quota不足で未確定原稿を失わない |
 | XST-003 | receiptが無い状態をDB確定表示にしない。各保存操作のidempotencyとrecoveryを実PostgreSQL/Chromiumで検証（旧Mobile・公開面の例外は [LINK: DOC-VERIFICATION-E2E-EXECUTION, E2E実行設計]） |
 | XST-004 | 状態機械の拒否だけに依存する認可を作らず、既存APIのprincipal/owner/BOLA拒否を維持 |
 | XST-005 | ChangeSet/auth/backupへの展開はそれぞれの状態正本と比較し、重複stateや不要なglobal actorを追加しない |
@@ -184,10 +184,10 @@ STATEMENT: >>>
 | WRT-01.B、REC-01.A の保護結果 | `PROTECTION.RETRY`、`SESSION.REPLACED` | 保護結果（保護済み、失敗、quota超過、別タブ）はjournalの保護serviceの結果として状態機械が反映し、画面アダプターは書込結果をeventとして送らない。再保護の要求と、editor sessionが本文を置き換えた観測（旧原稿の取り込み、Revisionの復元、競合の解決）だけをeventで受ける。 | 旧原稿の取り込みは保護済み世代を保存できる。quotaエラーや別タブの更新時には、未保護の世代をサーバーに送信しない。 |
 | WRT-01.A の保存 | `SAVE.MANUAL`（自動保存は保護済み・dirty・競合なしでの待機満了による状態機械の遅延遷移） | 文書、保護済み世代、未確定変更の存在を確認する。競合がなければ操作IDを使い`persistence_document_patch`を実行する。明示保存が必要な下書きは自動保存の対象にせず、手動保存だけが書き込む。 | 保護前にはPATCHが発生しない。対象操作と一致するreceiptを確認するまでDB確定表示に進まない。 |
 | REC-01.B の再照合 | `SAVE.RETRY` | `unknown` で保留中の操作 ID を使い、同じ `persistence_document_patch` を再送する。 | 応答を失った操作の再送 ID が変わらず、receipt の確認でだけ確定する。再読み込みの前後で同じ操作を使用する。 |
-| REC-01.C の競合検出と比較 | `SAVE.CONFLICT.OBSERVED`、`REMOTE.HEAD.OBSERVED`、`SAVE.CONFLICT.RESOLVED` | 最新Revisionの取得で競合を観測する。未確定変更がある文書でheadが動いた観測は、自分の保存操作が未照合でなければ競合として一つのcontextに集約する。比較後の解決は保存待ちに戻し、別の明示保存操作を待つ。PATCHの409/412も競合へ進む。 | 競合中と照合失敗時に下書きを保持する。比較後に独立した保存操作でだけ書き込む。 |
+| REC-01.C の競合検出と比較 | `SAVE.CONFLICT.OBSERVED`、`REMOTE.HEAD.OBSERVED`、`SAVE.CONFLICT.RESOLVED` | 最新Revisionの取得で競合を観測する。未確定変更がある文書でheadが動いた観測は、自分の保存操作が未照合でなければ競合として一つのcontextに集約する。比較後の解決は保存待ちに戻し、別の明示保存操作を待つ。PATCHの409も競合へ進む。 | 競合中と照合失敗時に下書きを保持する。比較後に独立した保存操作でだけ書き込む。 |
 | WRT-01.B、OUT-01.B の画面遷移 | `NAVIGATION.REQUESTED`、`NAVIGATION.CONSUME` | 遷移保護service（scratchの保護、journalの書込）の結果から、状態機械の最終stateが許可またはブロックを決める。許可は要求時点の文書・generation・選択intentに結び付き、追加編集、IMEの未確定、より新しい要求で失効する。IMEを確定できない場合と、保護に失敗した場合は遷移をブロックする。許可を実際に使う直前（対象文書の再読込みの後など、awaitを挟んだ後）にeditorを観測し直して`NAVIGATION.CONSUME`を送り、許可が有効なときだけ使う。失効していれば再度保護するか拒否する。 | IME処理や保護を中断しても旧文書の原稿を保持し、新文書に書き込まない。 |
 
-独立した設計要件に基づくmachine単体テストで、保護前の保存拒否、世代変更時のactor中断、412の競合、保留操作の再送、遷移拒否を検証する。ChromiumとPostgreSQLの受入テストでは、別タブからの更新、作者別のjournal、再読み込み後のreceipt照合、IME中の画面遷移、IndexedDB quotaを実際の操作から検証する。要求・義務からテストへの追跡は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有し、各テストの実行結果は対象source SHAに紐づくCertificationで確認する。テストのパス・行・表示名を複製しない。
+独立した設計要件に基づくmachine単体テストで、保護前の保存拒否、世代変更時のactor中断、409の競合、保留操作の再送、遷移拒否を検証する。ChromiumとPostgreSQLの受入テストでは、別タブからの更新、作者別のjournal、再読み込み後のreceipt照合、IME中の画面遷移、IndexedDB quotaを実際の操作から検証する。要求・義務からテストへの追跡は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] が所有し、各テストの実行結果は対象source SHAに紐づくCertificationで確認する。テストのパス・行・表示名を複製しない。
 <<<
 
 [[/SECTION]]

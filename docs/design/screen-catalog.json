@@ -506,7 +506,7 @@
       "label": "保存",
       "prerequisite": "OWNER-API、PATCH …/documents/:id、baseRevision+idempotency",
       "success": "receiptを確認して「保存済み」",
-      "recovery": "409/412/response不明はREC-01へ"
+      "recovery": "409/response不明はREC-01へ"
     },
     {
       "id": "WRT-01.B",
