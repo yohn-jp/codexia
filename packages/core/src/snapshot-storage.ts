@@ -86,7 +86,9 @@ export async function joinManifest(reader: PersistenceReader, projectId: Project
   const keys = [...new Set(Object.values(parts).flat())];
   const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
   const stored = new Map(
-    records.flatMap(record => (partKey(record.value.items) === record.key ? [[record.key, record.value.items as unknown[]] as const] : [])),
+    records.flatMap(({ key, value: { items } }) =>
+      Array.isArray(items) && partKey(items) === key ? [[key, items as unknown[]] as const] : [],
+    ),
   );
   const join = (references: readonly string[] = []) =>
     references.flatMap(key => stored.get(key) ?? fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot is incomplete'));
