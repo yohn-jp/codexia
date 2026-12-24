@@ -28,8 +28,15 @@ import {
   parseSynonymGroups,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
-import { defineModuleAction, moduleActionInputError, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import {
+  declaredInput,
+  defineModuleAction,
+  moduleActionInputError,
+  parseRecord,
+  withModuleCapability,
+} from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
+import { z } from 'zod/v4';
 import {
   addSynonymDiagnosticIssues,
   DIAGNOSTICS_ENGINE_ID,
@@ -43,14 +50,13 @@ import {
   type VoiceWorkerInput,
 } from './analysis.js';
 import { loadLintRulesConfig, loadPlotLexiconConfig, loadToneLexiconConfig } from './config.js';
-import { checkDeclaredVoiceConsistency, type DeclaredVoiceAttribution } from './declaredVoice.js';
+import { checkDeclaredVoiceConsistency } from './declaredVoice.js';
 import { composeSceneDiagnostics } from './fullDiagnostics.js';
 import { formatManuscript } from './linter/manuscriptFormat.js';
 import type { LintWarning } from './linter/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
-import type { StylometricMetrics, StylometricProfile } from './stylometry/types.js';
 import { type CorpusNeighbor, suggestSynonyms } from './synonymSuggestions.js';
-import { removeDialogueBrackets, type StyleAttribution, type StyleFingerprint } from './voiceStyle.js';
+import { removeDialogueBrackets, type StyleAttribution } from './voiceStyle.js';
 
 export * from './analysis.js';
 export * from './config.js';
@@ -94,293 +100,155 @@ const NATIVE_SCENE_BODY_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}
 const MAX_WORKER_TIME_MS = 120_000;
 
 type RecordValue = Record<string, unknown>;
-function parseInspectionScope(value: unknown): { scope?: string } {
-  const input = parseRecord(value, 'input');
-  if (input.scope !== undefined && typeof input.scope !== 'string') throw new TypeError('scope must be a string when provided');
-  return typeof input.scope === 'string' ? { scope: input.scope } : {};
-}
-function parseDeclaredVoice(value: unknown): {
-  attributions: DeclaredVoiceAttribution[];
-  speakerDefinitions: Record<string, RecordValue>;
-  sceneMetadata?: RecordValue;
-} {
-  const input = parseRecord(value, 'input');
-  if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
-    throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
-  const attributions = input.attributions.map((value, index): DeclaredVoiceAttribution => {
-    const attribution = parseRecord(value, `attribution ${index + 1}`);
-    if (
-      !(
-        attribution.speakerEntityId === null ||
-        (typeof attribution.speakerEntityId === 'string' && attribution.speakerEntityId.length <= 256)
-      ) ||
-      !['high', 'low', 'none'].includes(String(attribution.confidence)) ||
-      typeof attribution.text !== 'string' ||
-      attribution.text.length > MAX_DIALOGUE_TEXT_LENGTH ||
-      !Number.isSafeInteger(attribution.sentenceIndex) ||
-      (attribution.sentenceIndex as number) < 1
-    ) {
-      throw new TypeError(`attribution ${index + 1} has invalid speaker, confidence, text, or sentenceIndex`);
-    }
-    return {
-      speakerEntityId: attribution.speakerEntityId as string | null,
-      confidence: attribution.confidence as DeclaredVoiceAttribution['confidence'],
-      text: attribution.text,
-      sentenceIndex: attribution.sentenceIndex as number,
-    };
-  });
-  if (!input.speakerDefinitions || typeof input.speakerDefinitions !== 'object' || Array.isArray(input.speakerDefinitions))
-    throw new TypeError('speakerDefinitions must map entity IDs to canonical voice definition objects');
-  const speakerDefinitions: Record<string, RecordValue> = {};
-  const entries = Object.entries(input.speakerDefinitions as Record<string, unknown>);
-  if (entries.length > MAX_DIALOGUES) throw new TypeError('speakerDefinitions must contain at most 500 entries');
-  for (const [id, definition] of entries) {
-    if (!id || id.length > 256) throw new TypeError('speakerDefinitions contain an invalid entity ID');
-    speakerDefinitions[id] = parseRecord(definition, `speakerDefinitions.${id}`);
+const inspectionScopeInput = declaredInput(
+  z.object({ scope: z.string({ error: 'scope must be a string when provided' }).optional().describe('Path prefix to inspect') }),
+);
+
+const entityId = z.string().max(256);
+const attributionSchema = z.object(
+  {
+    speakerEntityId: entityId.nullable(),
+    confidence: z.enum(['high', 'low', 'none']),
+    text: z.string().max(MAX_DIALOGUE_TEXT_LENGTH),
+    sentenceIndex: z.int().min(1),
+  },
+  { error: 'each attribution must have a valid speaker, confidence, text, and sentenceIndex' },
+);
+const attributionsMessage = `attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`;
+const attributionList = z.array(attributionSchema, { error: attributionsMessage }).max(MAX_VOICE_ATTRIBUTIONS, attributionsMessage);
+const measuredAttributionList = attributionList.refine(
+  list => list.reduce((sum, item) => sum + item.text.length, 0) <= MAX_VOICE_CORPUS_CHARACTERS,
+  `attributions exceed ${MAX_VOICE_CORPUS_CHARACTERS} characters`,
+);
+
+const definitionsMessage = 'speakerDefinitions must map entity IDs to canonical voice definition objects';
+const declaredVoiceInput = declaredInput(
+  z.object({
+    attributions: attributionList,
+    speakerDefinitions: z
+      .record(z.string().min(1).max(256), z.record(z.string(), z.unknown()), { error: definitionsMessage })
+      .refine(value => Object.keys(value).length <= MAX_DIALOGUES, `speakerDefinitions must contain at most ${MAX_DIALOGUES} entries`),
+    sceneMetadata: z.record(z.string(), z.unknown(), { error: 'sceneMetadata must be an object' }).optional(),
+  }),
+);
+
+const textMessage = `text must be a string of at most ${MAX_TEXT_LENGTH} characters`;
+const manuscriptText = z.string({ error: textMessage }).max(MAX_TEXT_LENGTH, textMessage);
+const analyzeInput = declaredInput(
+  z.object({
+    text: manuscriptText,
+    sceneId: z.string().max(256, 'sceneId must be a string of at most 256 characters').optional(),
+    knownTerms: z
+      .array(z.string().max(256), { error: 'knownTerms must be a string array' })
+      .nullish()
+      .transform(terms => [...new Set(terms ?? [])]),
+    intendedTone: z.string({ error: 'intendedTone must be a string' }).max(128, 'intendedTone must be a string').optional(),
+    goalConflictText: z.string({ error: 'goalConflictText must be a string' }).max(10_000, 'goalConflictText must be a string').optional(),
+  }),
+);
+const lintInput = declaredInput(z.object({ text: manuscriptText }));
+
+function isScenePath(path: string): boolean {
+  try {
+    assertProjectPath(path);
+  } catch {
+    return false;
   }
-  const sceneMetadata = input.sceneMetadata === undefined ? undefined : parseRecord(input.sceneMetadata, 'sceneMetadata');
-  return { attributions, speakerDefinitions, ...(sceneMetadata ? { sceneMetadata } : {}) };
+  return isSupportedManuscriptPath(path);
 }
-function parseAnalyze(value: unknown): {
-  text: string;
-  sceneId?: string;
-  knownTerms: string[];
-  intendedTone?: string;
-  goalConflictText?: string;
-} {
-  const input = parseRecord(value, 'input');
-  if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
-    throw new TypeError('text must be a string of at most 500000 characters');
-  if (input.sceneId !== undefined && (typeof input.sceneId !== 'string' || input.sceneId.length > 256))
-    throw new TypeError('sceneId must be a string of at most 256 characters');
-  const knownTerms = input.knownTerms ?? [];
-  if (!Array.isArray(knownTerms) || knownTerms.some(term => typeof term !== 'string' || term.length > 256))
-    throw new TypeError('knownTerms must be a string array');
-  if (input.intendedTone !== undefined && (typeof input.intendedTone !== 'string' || input.intendedTone.length > 128))
-    throw new TypeError('intendedTone must be a string');
-  if (input.goalConflictText !== undefined && (typeof input.goalConflictText !== 'string' || input.goalConflictText.length > 10_000))
-    throw new TypeError('goalConflictText must be a string');
-  return {
-    text: input.text,
-    ...(typeof input.sceneId === 'string' ? { sceneId: input.sceneId } : {}),
-    knownTerms: [...new Set(knownTerms as string[])],
-    ...(typeof input.intendedTone === 'string' ? { intendedTone: input.intendedTone } : {}),
-    ...(typeof input.goalConflictText === 'string' ? { goalConflictText: input.goalConflictText } : {}),
-  };
-}
+const fixInput = declaredInput(
+  z.object({
+    path: z.string({ error: 'path must be a manuscript path' }).refine(isScenePath, 'path must point to a Markdown scene manuscript'),
+    baseRevision: z
+      .string({ error: 'baseRevision must be a revision string' })
+      .max(256, 'baseRevision must be a revision string')
+      .optional(),
+    operationId: z
+      .string({ error: 'operationId must be a stable operation identifier' })
+      .regex(/^[A-Za-z0-9_-]{1,128}$/, 'operationId must be a stable operation identifier')
+      .optional(),
+  }),
+);
 
-function parseLint(value: unknown): { text: string } {
-  const input = parseRecord(value, 'input');
-  if (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH)
-    throw new TypeError('text must be a string of at most 500000 characters');
-  return { text: input.text };
-}
+const sceneIdMessage = 'sceneId must be a non-empty string of at most 256 characters';
+const sceneId = z
+  .string({ error: sceneIdMessage })
+  .max(256, sceneIdMessage)
+  .refine(value => value.trim() !== '', sceneIdMessage);
+const formatManuscriptInput = declaredInput(
+  z.object({
+    sceneId,
+    registerProposal: z
+      .boolean({ error: 'registerProposal must be a boolean when provided' })
+      .optional()
+      .transform(value => value !== false),
+  }),
+);
+const sceneTextInput = declaredInput(z.object({ sceneId, text: manuscriptText.optional() }));
 
-function parseFix(value: unknown): { path: string; baseRevision?: string; operationId?: string } {
-  const input = parseRecord(value, 'input');
-  if (typeof input.path !== 'string') throw new TypeError('path must be a manuscript path');
-  assertProjectPath(input.path);
-  if (!((input.path.startsWith(LINT_PATH_PREFIX) && input.path.endsWith('.md')) || NATIVE_SCENE_BODY_PATH.test(input.path))) {
-    throw new TypeError('path must point to a Markdown scene manuscript');
-  }
-  if (input.baseRevision !== undefined && (typeof input.baseRevision !== 'string' || input.baseRevision.length > 256))
-    throw new TypeError('baseRevision must be a revision string');
-  if (input.operationId !== undefined && (typeof input.operationId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.operationId)))
-    throw new TypeError('operationId must be a stable operation identifier');
-  return {
-    path: input.path,
-    ...(typeof input.baseRevision === 'string' ? { baseRevision: input.baseRevision } : {}),
-    ...(typeof input.operationId === 'string' ? { operationId: input.operationId } : {}),
-  };
-}
-function parseFormatManuscript(value: unknown): { sceneId: string; registerProposal: boolean } {
-  const input = parseRecord(value, 'input');
-  if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
-    throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
-  if (input.registerProposal !== undefined && typeof input.registerProposal !== 'boolean')
-    throw new TypeError('registerProposal must be a boolean when provided');
-  return { sceneId: input.sceneId, registerProposal: input.registerProposal !== false };
-}
-function parseSceneDiagnostics(value: unknown): { sceneId: string; text?: string } {
-  const input = parseRecord(value, 'input');
-  if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
-    throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
-  if (input.text !== undefined && (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH))
-    throw new TypeError('text must be a string of at most 500000 characters when provided');
-  return { sceneId: input.sceneId, ...(typeof input.text === 'string' ? { text: input.text } : {}) };
-}
+const corpusMessage = 'dialoguesByCharacter must map IDs to bounded string arrays';
+const voiceInput = declaredInput(
+  z.object({
+    dialoguesByCharacter: z
+      .record(z.string().min(1).max(256), z.array(z.string().max(MAX_DIALOGUE_TEXT_LENGTH)), { error: corpusMessage })
+      .superRefine((corpus, context) => {
+        const texts = Object.values(corpus).flat();
+        if (texts.length > MAX_DIALOGUES)
+          context.addIssue({ code: 'custom', message: `dialogue corpus exceeds ${MAX_DIALOGUES} utterances` });
+        else if (texts.reduce((sum, text) => sum + text.length, 0) > MAX_VOICE_CORPUS_CHARACTERS)
+          context.addIssue({ code: 'custom', message: `dialogue corpus exceeds ${MAX_VOICE_CORPUS_CHARACTERS} characters` });
+      }),
+  }),
+);
 
-function parseVoice(value: unknown): { dialoguesByCharacter: Record<string, string[]> } {
-  const input = parseRecord(value, 'input');
-  const raw = parseRecord(input.dialoguesByCharacter, 'dialoguesByCharacter');
-  const dialoguesByCharacter: Record<string, string[]> = {};
-  let total = 0;
-  let characters = 0;
-  for (const [id, value] of Object.entries(raw)) {
-    if (
-      !id ||
-      id.length > 256 ||
-      !Array.isArray(value) ||
-      value.some(text => typeof text !== 'string' || text.length > MAX_DIALOGUE_TEXT_LENGTH)
-    )
-      throw new TypeError('dialoguesByCharacter must map IDs to bounded string arrays');
-    total += value.length;
-    characters += value.reduce((sum, text) => sum + (typeof text === 'string' ? text.length : 0), 0);
-    if (total > MAX_DIALOGUES) throw new TypeError(`dialogue corpus exceeds ${MAX_DIALOGUES} utterances`);
-    if (characters > MAX_VOICE_CORPUS_CHARACTERS) throw new TypeError(`dialogue corpus exceeds ${MAX_VOICE_CORPUS_CHARACTERS} characters`);
-    dialoguesByCharacter[id] = [...value] as string[];
-  }
-  return { dialoguesByCharacter };
-}
-
-function parseVoiceDeviations(value: unknown): { attributions: Array<Omit<StyleAttribution, 'tokens'>>; fingerprints: StyleFingerprint[] } {
-  const input = parseRecord(value, 'input');
-  if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
-    throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
-  if (!Array.isArray(input.fingerprints) || input.fingerprints.length > MAX_DIALOGUES)
-    throw new TypeError('fingerprints must be an array of at most 500 profiles');
-  let characters = 0;
-  const attributions = input.attributions.map((value, index) => {
-    const attribution = parseRecord(value, `attribution ${index + 1}`);
-    if (
-      !(
-        attribution.speakerEntityId === null ||
-        (typeof attribution.speakerEntityId === 'string' && attribution.speakerEntityId.length <= 256)
-      ) ||
-      !['high', 'low', 'none'].includes(String(attribution.confidence)) ||
-      typeof attribution.text !== 'string' ||
-      attribution.text.length > MAX_DIALOGUE_TEXT_LENGTH ||
-      !Number.isSafeInteger(attribution.sentenceIndex) ||
-      (attribution.sentenceIndex as number) < 1
-    ) {
-      throw new TypeError(`attribution ${index + 1} has invalid speaker, confidence, text, or sentenceIndex`);
-    }
-    characters += attribution.text.length;
-    return {
-      speakerEntityId: attribution.speakerEntityId as string | null,
-      confidence: attribution.confidence as StyleAttribution['confidence'],
-      text: attribution.text,
-      sentenceIndex: attribution.sentenceIndex as number,
-    };
-  });
-  if (characters > MAX_VOICE_CORPUS_CHARACTERS) throw new TypeError(`attributions exceed ${MAX_VOICE_CORPUS_CHARACTERS} characters`);
-
-  const fingerprints = input.fingerprints.map((value, index): StyleFingerprint => {
-    const fingerprint = parseRecord(value, `fingerprint ${index + 1}`);
-    const distribution = (value: unknown, label: string): Record<string, number> => {
-      const raw = parseRecord(value, label);
-      if (
-        Object.keys(raw).length > 2_000 ||
-        Object.values(raw).some(item => typeof item !== 'number' || !Number.isFinite(item) || item < 0)
+const rate = z.number().min(0);
+const distribution = z
+  .record(z.string(), rate)
+  .refine(value => Object.keys(value).length <= 2_000, 'distributions must contain at most 2000 weights');
+const count = z.int().min(0);
+const fingerprintsMessage = `fingerprints must be an array of at most ${MAX_DIALOGUES} profiles`;
+const voiceDeviationsInput = declaredInput(
+  z.object({
+    attributions: measuredAttributionList,
+    fingerprints: z
+      .array(
+        z.object({
+          entityId,
+          dialogueCount: count,
+          firstPersonDist: distribution,
+          endingBigramDist: distribution,
+          particleDist: distribution,
+          exclamationRate: rate,
+          questionRate: rate,
+          avgDialogueLength: rate,
+          dialogueLengthVariance: rate,
+          politeRatio: rate,
+          katakanaRate: rate,
+        }),
+        { error: fingerprintsMessage },
       )
-        throw new TypeError(`${label} must contain finite non-negative weights`);
-      return raw as Record<string, number>;
-    };
-    const numbers = [
-      'exclamationRate',
-      'questionRate',
-      'avgDialogueLength',
-      'dialogueLengthVariance',
-      'politeRatio',
-      'katakanaRate',
-    ] as const;
-    if (
-      typeof fingerprint.entityId !== 'string' ||
-      fingerprint.entityId.length > 256 ||
-      !Number.isSafeInteger(fingerprint.dialogueCount) ||
-      (fingerprint.dialogueCount as number) < 0 ||
-      numbers.some(key => typeof fingerprint[key] !== 'number' || !Number.isFinite(fingerprint[key]) || (fingerprint[key] as number) < 0)
-    ) {
-      throw new TypeError(`fingerprint ${index + 1} has invalid values`);
-    }
-    return {
-      entityId: fingerprint.entityId,
-      dialogueCount: fingerprint.dialogueCount as number,
-      firstPersonDist: distribution(fingerprint.firstPersonDist, `fingerprint ${index + 1}.firstPersonDist`),
-      endingBigramDist: distribution(fingerprint.endingBigramDist, `fingerprint ${index + 1}.endingBigramDist`),
-      particleDist: distribution(fingerprint.particleDist, `fingerprint ${index + 1}.particleDist`),
-      exclamationRate: fingerprint.exclamationRate as number,
-      questionRate: fingerprint.questionRate as number,
-      avgDialogueLength: fingerprint.avgDialogueLength as number,
-      dialogueLengthVariance: fingerprint.dialogueLengthVariance as number,
-      politeRatio: fingerprint.politeRatio as number,
-      katakanaRate: fingerprint.katakanaRate as number,
-    };
-  });
-  return { attributions, fingerprints };
-}
+      .max(MAX_DIALOGUES, fingerprintsMessage),
+  }),
+);
 
-function parseStylometricDeviations(value: unknown): {
-  attributions: Array<Omit<StyleAttribution, 'tokens'>>;
-  profiles: StylometricProfile[];
-} {
-  const input = parseRecord(value, 'input');
-  if (!Array.isArray(input.attributions) || input.attributions.length > MAX_VOICE_ATTRIBUTIONS)
-    throw new TypeError(`attributions must contain at most ${MAX_VOICE_ATTRIBUTIONS} utterances`);
-  if (!Array.isArray(input.profiles) || input.profiles.length > MAX_DIALOGUES)
-    throw new TypeError('profiles must be an array of at most 500 records');
-  let characters = 0;
-  const attributions = input.attributions.map((value, index) => {
-    const attribution = parseRecord(value, `attribution ${index + 1}`);
-    if (
-      !(
-        attribution.speakerEntityId === null ||
-        (typeof attribution.speakerEntityId === 'string' && attribution.speakerEntityId.length <= 256)
-      ) ||
-      !['high', 'low', 'none'].includes(String(attribution.confidence)) ||
-      typeof attribution.text !== 'string' ||
-      attribution.text.length > MAX_DIALOGUE_TEXT_LENGTH ||
-      !Number.isSafeInteger(attribution.sentenceIndex) ||
-      (attribution.sentenceIndex as number) < 1
-    ) {
-      throw new TypeError(`attribution ${index + 1} has invalid speaker, confidence, text, or sentenceIndex`);
-    }
-    characters += attribution.text.length;
-    return {
-      speakerEntityId: attribution.speakerEntityId as string | null,
-      confidence: attribution.confidence as StyleAttribution['confidence'],
-      text: attribution.text,
-      sentenceIndex: attribution.sentenceIndex as number,
-    };
-  });
-  if (characters > MAX_VOICE_CORPUS_CHARACTERS) throw new TypeError(`attributions exceed ${MAX_VOICE_CORPUS_CHARACTERS} characters`);
-
-  const metricKeys: Array<keyof StylometricMetrics> = ['typeTokenRatio', 'morphemeCount', 'commaFrequency', 'adjectiveRatio', 'verbRatio'];
-  const parseMetrics = (value: unknown, label: string): StylometricMetrics => {
-    const metrics = parseRecord(value, label);
-    for (const key of metricKeys)
-      if (typeof metrics[key] !== 'number' || !Number.isFinite(metrics[key]) || (metrics[key] as number) < 0)
-        throw new TypeError(`${label}.${key} must be a finite non-negative number`);
-    return Object.fromEntries(metricKeys.map(key => [key, metrics[key]])) as unknown as StylometricMetrics;
-  };
-  const profiles = input.profiles.map((value, index): StylometricProfile => {
-    const profile = parseRecord(value, `profile ${index + 1}`);
-    if (
-      typeof profile.entityId !== 'string' ||
-      !profile.entityId ||
-      profile.entityId.length > 256 ||
-      !Number.isSafeInteger(profile.dialogueCount) ||
-      (profile.dialogueCount as number) < 0
-    )
-      throw new TypeError(`profile ${index + 1} has invalid identity or dialogueCount`);
-    return {
-      entityId: profile.entityId,
-      dialogueCount: profile.dialogueCount as number,
-      mean: parseMetrics(profile.mean, `profile ${index + 1}.mean`),
-      stdDev: parseMetrics(profile.stdDev, `profile ${index + 1}.stdDev`),
-    };
-  });
-  return { attributions, profiles };
-}
-
-function parsePlotSemantics(value: unknown): { sceneId: string; text?: string } {
-  const input = parseRecord(value, 'input');
-  if (typeof input.sceneId !== 'string' || !input.sceneId.trim() || input.sceneId.length > 256)
-    throw new TypeError('sceneId must be a non-empty string of at most 256 characters');
-  if (input.text !== undefined && (typeof input.text !== 'string' || input.text.length > MAX_TEXT_LENGTH))
-    throw new TypeError(`text must be a string of at most ${MAX_TEXT_LENGTH} characters`);
-  return { sceneId: input.sceneId, ...(typeof input.text === 'string' ? { text: input.text } : {}) };
-}
+const stylometricMetrics = z.object({
+  typeTokenRatio: rate,
+  morphemeCount: rate,
+  commaFrequency: rate,
+  adjectiveRatio: rate,
+  verbRatio: rate,
+});
+const profilesMessage = `profiles must be an array of at most ${MAX_DIALOGUES} records`;
+const stylometricDeviationsInput = declaredInput(
+  z.object({
+    attributions: measuredAttributionList,
+    profiles: z
+      .array(z.object({ entityId: entityId.min(1), dialogueCount: count, mean: stylometricMetrics, stdDev: stylometricMetrics }), {
+        error: profilesMessage,
+      })
+      .max(MAX_DIALOGUES, profilesMessage),
+  }),
+);
 
 function makeRequest<T>(
   context: ModuleActionContext,
@@ -696,7 +564,7 @@ function operation(context: ModuleActionContext, path: string, revision: string,
 }
 
 async function analyzeAction(value: unknown, context: ModuleActionContext, moduleContext: ModuleContext): Promise<ActionResult> {
-  const input = value as ReturnType<typeof parseAnalyze>;
+  const input = value as ReturnType<typeof analyzeInput.parse>;
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const entities = await readSnapshotAnalysisEntities(context);
     const morphology: MorphologyAnalysis = await tokenizer.analyze(input.text, context.reader.snapshot, context.signal);
@@ -776,7 +644,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
 }
 
 async function checkPlotSemanticsAction(value: unknown, context: ModuleActionContext, moduleContext: ModuleContext): Promise<ActionResult> {
-  const input = value as ReturnType<typeof parsePlotSemantics>;
+  const input = value as ReturnType<typeof sceneTextInput.parse>;
   const entities = await readSnapshotAnalysisEntities(context);
   const scene = entities.find(entity => entity.id === input.sceneId && entity.kind === 'scene');
   if (!scene) throw Object.assign(new Error(`Scene not found: ${input.sceneId}`), { code: 'not_found' });
@@ -837,10 +705,9 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
 }
 
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
-  const analyzeInput = { parse: parseAnalyze };
   return [
-    defineModuleAction('diagnostics.checkConsistency', 'read', { parse: parseInspectionScope }, async (value, context) => {
-      const { scope } = value as ReturnType<typeof parseInspectionScope>;
+    defineModuleAction('diagnostics.checkConsistency', 'read', inspectionScopeInput, async (value, context) => {
+      const { scope } = value as ReturnType<typeof inspectionScopeInput.parse>;
       const issues = await checkProjectConsistency(context.reader, context.signal, scope);
       return {
         ok: true,
@@ -848,27 +715,27 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { ok: issues.every(issue => issue.severity !== 'error'), scope: scope?.trim() || null, issues },
       };
     }),
-    defineModuleAction('diagnostics.checkContinuity', 'read', { parse: parseInspectionScope }, async (value, context) => {
-      const { scope } = value as ReturnType<typeof parseInspectionScope>;
+    defineModuleAction('diagnostics.checkContinuity', 'read', inspectionScopeInput, async (value, context) => {
+      const { scope } = value as ReturnType<typeof inspectionScopeInput.parse>;
       const warnings = await checkProjectContinuity(context.reader, context.signal, scope);
       return { ok: true, snapshot: context.reader.snapshot, data: { scope: scope?.trim() || null, warnings } };
     }),
-    defineModuleAction('diagnostics.voiceConsistency', 'read', { parse: parseDeclaredVoice }, async (value, context) => {
+    defineModuleAction('diagnostics.voiceConsistency', 'read', declaredVoiceInput, async (value, context) => {
       if (context.signal.aborted) throw Object.assign(new Error('Voice consistency check was cancelled'), { code: 'job_cancelled' });
-      const input = value as ReturnType<typeof parseDeclaredVoice>;
+      const input = value as ReturnType<typeof declaredVoiceInput.parse>;
       const warnings = checkDeclaredVoiceConsistency(input.attributions, input.speakerDefinitions, input.sceneMetadata);
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings } };
     }),
     defineModuleAction('diagnostics.analyze', 'compute', analyzeInput, (value, context) => analyzeAction(value, context, moduleContext)),
-    defineModuleAction('diagnostics.scene', 'compute', { parse: parseSceneDiagnostics }, async (value, context) => {
-      const result = await composeSceneDiagnostics(value as ReturnType<typeof parseSceneDiagnostics>, context);
+    defineModuleAction('diagnostics.scene', 'compute', sceneTextInput, async (value, context) => {
+      const result = await composeSceneDiagnostics(value as ReturnType<typeof sceneTextInput.parse>, context);
       return { ok: true, snapshot: context.reader.snapshot, data: result };
     }),
-    defineModuleAction('diagnostics.checkPlotSemantics', 'compute', { parse: parsePlotSemantics }, (value, context) =>
+    defineModuleAction('diagnostics.checkPlotSemantics', 'compute', sceneTextInput, (value, context) =>
       checkPlotSemanticsAction(value, context, moduleContext),
     ),
-    defineModuleAction('diagnostics.lint', 'compute', { parse: parseLint }, async (value, context) => {
-      const { text } = value as ReturnType<typeof parseLint>;
+    defineModuleAction('diagnostics.lint', 'compute', lintInput, async (value, context) => {
+      const { text } = value as ReturnType<typeof lintInput.parse>;
       const config = await loadLintRulesConfig(context.reader);
       const { warnings, transformed } = await runDiagnosticsWorker<{ warnings: LintWarning[]; transformed: string }>(
         moduleContext,
@@ -878,8 +745,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       );
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings, fixed: transformed !== text, body: transformed } };
     }),
-    defineModuleAction('diagnostics.proposeLintFix', 'propose', { parse: parseFix }, async (value, context) => {
-      const { path, baseRevision, operationId } = value as ReturnType<typeof parseFix>;
+    defineModuleAction('diagnostics.proposeLintFix', 'propose', fixInput, async (value, context) => {
+      const { path, baseRevision, operationId } = value as ReturnType<typeof fixInput.parse>;
       const file = await context.reader.read(path);
       if (!file) throw Object.assign(new Error(`Manuscript not found: ${path}`), { code: 'not_found' });
       if (file.documentKind !== 'scene') {
@@ -931,8 +798,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         data: { path, warnings, fixed: true, body: transformed, operationId: proposedOperationId, baseRevision: file.revision, proposal },
       };
     }),
-    defineModuleAction('diagnostics.formatManuscript', 'propose', { parse: parseFormatManuscript }, async (value, context) => {
-      const { sceneId, registerProposal } = value as ReturnType<typeof parseFormatManuscript>;
+    defineModuleAction('diagnostics.formatManuscript', 'propose', formatManuscriptInput, async (value, context) => {
+      const { sceneId, registerProposal } = value as ReturnType<typeof formatManuscriptInput.parse>;
       if (context.signal.aborted) throw Object.assign(new Error('Manuscript formatting was cancelled'), { code: 'job_cancelled' });
       const entities = await readSnapshotAnalysisEntities(context);
       const scene = entities.find(entity => entity.id === sceneId && entity.kind === 'scene');
@@ -1009,8 +876,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         },
       } as ActionResult;
     }),
-    defineModuleAction('diagnostics.voiceProfiles', 'compute', { parse: parseVoice }, async (value, context) => {
-      const { dialoguesByCharacter } = value as ReturnType<typeof parseVoice>;
+    defineModuleAction('diagnostics.voiceProfiles', 'compute', voiceInput, async (value, context) => {
+      const { dialoguesByCharacter } = value as ReturnType<typeof voiceInput.parse>;
       return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const tokenized: VoiceWorkerInput['dialoguesByCharacter'] = {};
         for (const [entityId, dialogues] of Object.entries(dialoguesByCharacter)) {
@@ -1039,8 +906,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         };
       });
     }),
-    defineModuleAction('diagnostics.voiceDeviations', 'compute', { parse: parseVoiceDeviations }, async (value, context) => {
-      const input = value as ReturnType<typeof parseVoiceDeviations>;
+    defineModuleAction('diagnostics.voiceDeviations', 'compute', voiceDeviationsInput, async (value, context) => {
+      const input = value as ReturnType<typeof voiceDeviationsInput.parse>;
       return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const attributions: StyleAttribution[] = [];
         for (const attribution of input.attributions) {
@@ -1067,8 +934,8 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         };
       });
     }),
-    defineModuleAction('diagnostics.stylometricDeviations', 'compute', { parse: parseStylometricDeviations }, async (value, context) => {
-      const input = value as ReturnType<typeof parseStylometricDeviations>;
+    defineModuleAction('diagnostics.stylometricDeviations', 'compute', stylometricDeviationsInput, async (value, context) => {
+      const input = value as ReturnType<typeof stylometricDeviationsInput.parse>;
       return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
         const attributions: StyleAttribution[] = [];
         for (const attribution of input.attributions) {

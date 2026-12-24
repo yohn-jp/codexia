@@ -1,5 +1,10 @@
-import { normalizeKnowledgeName, normalizeKnowledgeSurface } from '../knowledge/identity.js';
-import type { KnowledgeNodeStatus } from '../knowledge/types.js';
+function normalizeKnowledgeName(value: string): string {
+  return value.normalize('NFKC').toLocaleLowerCase('ja').trim();
+}
+
+function normalizeKnowledgeSurface(value: string): string {
+  return value.normalize('NFKC').toLocaleLowerCase('ja');
+}
 
 const MIN_TOKEN_LENGTH = 2;
 
@@ -16,7 +21,7 @@ export interface MentionDictionaryEntry {
   id: string;
   name?: string;
   aliases?: readonly string[];
-  status: KnowledgeNodeStatus;
+  status: 'proposed' | 'canonical' | 'merged' | 'stale';
 }
 
 export interface MentionCandidate {

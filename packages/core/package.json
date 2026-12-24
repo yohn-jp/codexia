@@ -14,13 +14,9 @@
       "types": "./dist/proposal-size.d.ts",
       "import": "./dist/proposal-size.js"
     },
-    "./evidence": {
-      "types": "./dist/evidence/index.d.ts",
-      "import": "./dist/evidence/index.js"
-    },
-    "./knowledge": {
-      "types": "./dist/knowledge/index.d.ts",
-      "import": "./dist/knowledge/index.js"
+    "./mention-index": {
+      "types": "./dist/mention-index.d.ts",
+      "import": "./dist/mention-index.js"
     }
   },
   "scripts": {

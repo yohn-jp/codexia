@@ -1,4 +1,5 @@
 import type { ActionResult, ModuleAction, ModuleContext, ValueSchema } from '@codexia/contracts';
+import { z } from 'zod/v4';
 
 export interface ModuleActionOptions {
   authorOnly?: ModuleAction['authorOnly'];
@@ -19,6 +20,20 @@ export function parseRecord(value: unknown, label = 'input', errorCode?: string)
     throw error;
   }
   return value as Record<string, unknown>;
+}
+
+/** One declaration drives both runtime validation and the JSON Schema that MCP returns. */
+export function declaredInput<T extends z.ZodType>(schema: T, label = 'input'): ValueSchema<z.output<T>> {
+  return {
+    parse(value) {
+      const result = schema.safeParse(parseRecord(value, label));
+      if (result.success) return result.data;
+      throw new TypeError(
+        result.error.issues.map(issue => (issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message)).join('; '),
+      );
+    },
+    toJSONSchema: () => z.toJSONSchema(schema, { io: 'input' }),
+  };
 }
 
 const objectOutputSchema: ValueSchema = {

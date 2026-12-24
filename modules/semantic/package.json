@@ -31,6 +31,7 @@
   "dependencies": {
     "@codexia/contracts": "workspace:*",
     "@codexia/module-runtime": "workspace:*",
+    "zod": "catalog:production",
     "@codexia/module-story": "workspace:*",
     "@codexia/module-nlp": "workspace:*",
     "@huggingface/transformers": "4.3.2"

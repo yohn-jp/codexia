@@ -32,7 +32,8 @@
     "@codexia/contracts": "workspace:*",
     "@codexia/module-nlp": "workspace:*",
     "yaml": "catalog:production",
-    "@codexia/module-runtime": "workspace:*"
+    "@codexia/module-runtime": "workspace:*",
+    "zod": "catalog:production"
   },
   "codexiaModule": {
     "id": "diagnostics",
