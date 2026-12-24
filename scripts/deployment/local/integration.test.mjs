@@ -1031,12 +1031,18 @@ test('a VM without State deletes exactly the approved per-path resources through
     engine: { withHostLock: async (_directory, body) => body({}) },
   };
   const target = { accountId: 'a', zoneId: 'z' };
-  await migratePublicProtocol({ deps, target, command: 'run', retired });
+  const retiredIds = { ...world.existing };
+  await migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds });
+  assert.deepEqual(deleted, retired);
+
+  // The same names under another ID were never approved: nothing is deleted.
+  world.existing = { ...retiredIds, [retired[0]]: 'app-recreated' };
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds }), /一致しません/u);
   assert.deepEqual(deleted, retired);
 
   // What is observed under the lock differs from what was approved: nothing is deleted.
   world.existing = { [retired[0]]: 'app-1' };
-  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired }), /一致しません/u);
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired, retiredIds }), /一致しません/u);
   assert.deepEqual(deleted, retired);
 });
 

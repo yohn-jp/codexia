@@ -992,10 +992,7 @@ test('retired resources are deleted applications first, and nothing else can be 
     return { ok: true, status: 200, json: async () => ({ success: true }) };
   };
   await deleteRetiredResources({ token: 't', fetch, observation, addresses: [policy, app] });
-  assert.deepEqual(requests, [
-    'DELETE /client/v4/accounts/a/access/apps/app-1',
-    'DELETE /client/v4/accounts/a/access/policies/policy-1',
-  ]);
+  assert.deepEqual(requests, ['DELETE /client/v4/accounts/a/access/apps/app-1', 'DELETE /client/v4/accounts/a/access/policies/policy-1']);
   await assert.rejects(deleteRetiredResources({ token: 't', fetch, observation, addresses: [product] }), /retired/u);
   const refused = async () => ({ ok: false, status: 403, json: async () => ({ success: false }) });
   await assert.rejects(deleteRetiredResources({ token: 't', fetch: refused, observation, addresses: [app] }), { code: 'API_FAILED' });

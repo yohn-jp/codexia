@@ -191,6 +191,7 @@ const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
     .map(item => item.path)
     .sort();
+
 export { retiredProtocolResources };
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
@@ -874,7 +875,9 @@ export async function buildDeps(
     if (inspectAdoption && retired.length) {
       // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
       if (stateAccess().readable) await readProbe();
-      return { ...host, retired };
+      // The approval names the real resources, not just their addresses.
+      const retiredIds = Object.fromEntries(retired.map(address => [address, observation.existing[address]]));
+      return { ...host, retired, retiredIds };
     }
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;

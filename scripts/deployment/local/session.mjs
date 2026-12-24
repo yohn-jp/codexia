@@ -597,7 +597,7 @@ function requirePublicProtocolAdmission(plan) {
  * resource it deletes. What an interrupted deletion left behind is removed the same way. A VM without State cannot plan
  * the deletion with OpenTofu (the resources are no longer declared, so they cannot be imported): it deletes them directly.
  */
-export async function migratePublicProtocol({ deps, target, command, retired }) {
+export async function migratePublicProtocol({ deps, target, command, retired, retiredIds = {} }) {
   if (command !== 'run' || !deps.enablePublicProtocol)
     throw new NeedsAction(
       'PUBLIC_PATH_MIGRATION',
@@ -605,20 +605,21 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
       'run --enable-public-protocol を付けて再実行し、削除対象を確認して承認',
     );
   const stateful = deps.hasState();
+  const resources = [...retired].sort().map(address => ({ address, id: retiredIds[address] ?? null }));
   const approved = await deps.ui.approve({
     id: 'public-protocol',
     title: `パス別の公開プロトコル用Access資源を削除（${stateful ? 'OpenTofu' : 'State がないため Cloudflare API で直接'}）`,
-    binding: { target, transition: 'retire-path-applications', delete: [...retired].sort() },
+    binding: { target, transition: 'retire-path-applications', delete: resources },
     details: [
       `Account ${target.accountId} / Zone ${target.zoneId}`,
-      ...[...retired].sort().map(address => `削除: ${address}`),
+      ...resources.map(({ address, id }) => `削除: ${address}${id ? ` (${id})` : ''}`),
       '削除後、公開pathは利用できない。続けて通常の公開条件を確認し、別の承認で製品Applicationの公開パス上書きを追加する',
       '公開条件を満たさない場合（未適用のreleaseがある等）は、満たして再実行するまで無効のまま',
     ],
   });
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開パスの移行が承認されなかった。変更なし', '承認して再実行');
   running(deps);
-  if (!stateful) return deleteWithoutState({ deps, target, retired });
+  if (!stateful) return deleteWithoutState({ deps, target, resources });
   await convergeCloudflare({
     deps,
     target,
@@ -630,14 +631,18 @@ export async function migratePublicProtocol({ deps, target, command, retired }) 
 }
 
 /** Delete exactly the approved resources under the host lock, then confirm from a fresh observation that none remains. */
-async function deleteWithoutState({ deps, target, retired }) {
+async function deleteWithoutState({ deps, target, resources }) {
+  const retired = resources.map(resource => resource.address);
   const token = await deps.cloudflare.token('infrastructure');
   const observer = deps.infrastructure.observer(token);
   await deps.engine.withHostLock(deps.stateDirectory, async () => {
     const observation = await observer.observe(target);
+    // A resource recreated under the same name has another ID and was never approved.
     assert.deepEqual(
-      retiredProtocolResources(observation).sort(),
-      [...retired].sort(),
+      retiredProtocolResources(observation)
+        .sort()
+        .map(address => ({ address, id: observation.existing[address] })),
+      resources,
       '承認した削除対象とCloudflareの観測が一致しません',
     );
     await observer.deleteRetired(observation, retired);
@@ -788,7 +793,7 @@ export async function runLocalBootstrap({ command, deps }) {
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
         if (observed.retired) {
-          await migratePublicProtocol({ deps, target, command, retired: observed.retired });
+          await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
           // A VM without State still has to adopt the remaining resources.
           observed = await deps.observeWorld({ inspectAdoption: true });
         }
