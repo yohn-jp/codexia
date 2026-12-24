@@ -424,6 +424,9 @@ importers:
       yaml:
         specifier: catalog:production
         version: 2.9.1
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/mcp:
     dependencies:
@@ -458,12 +461,18 @@ importers:
       yaml:
         specifier: catalog:production
         version: 2.9.1
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/publishing:
     dependencies:
       '@codexia/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@codexia/module-runtime':
+        specifier: workspace:*
+        version: link:../../packages/module-runtime
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
@@ -476,6 +485,9 @@ importers:
       yaml:
         specifier: catalog:production
         version: 2.9.1
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/search:
     dependencies:
@@ -485,6 +497,9 @@ importers:
       '@codexia/module-runtime':
         specifier: workspace:*
         version: link:../../packages/module-runtime
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   modules/semantic:
     dependencies:
@@ -503,6 +518,9 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.2
         version: 4.3.2(@types/node@26.6.12)
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
     devDependencies:
       react:
         specifier: catalog:production
@@ -701,6 +719,9 @@ importers:
       '@codexia/contracts':
         specifier: workspace:*
         version: link:../contracts
+      zod:
+        specifier: catalog:production
+        version: 4.6.7
 
   packages/persistence-contracts: {}
 

@@ -1,4 +1,6 @@
 import type { SnapshotReader } from '@codexia/contracts';
+import { declaredInput } from '@codexia/module-runtime/module-actions';
+import { z } from 'zod/v4';
 import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot, requireStoryEntity } from '../snapshot.js';
 import { nativeKnowledge } from './nativeKnowledge.js';
@@ -12,22 +14,28 @@ export interface ContextPackageRequest {
   budget: number;
 }
 
+const budgetMessage = 'Invalid context budget';
+export const contextPackageInput = declaredInput(
+  z.object({
+    sceneId: z
+      .string({ error: 'sceneId must be a nonempty string' })
+      .min(1, 'sceneId must be a nonempty string')
+      .max(256, 'sceneId must be a nonempty string'),
+    scope: z.enum(['author', 'character', 'reader'], { error: 'Invalid context scope' }),
+    characterId: z.string({ error: 'characterId must be a string' }).optional().describe('Required when scope is character'),
+    budget: z.coerce
+      .number({ error: budgetMessage })
+      .int(budgetMessage)
+      .min(128, budgetMessage)
+      .max(200_000, budgetMessage)
+      .default(12_000),
+  }),
+  'Context request',
+);
+
 /** Parse the stable Action/MCP context request without depending on Assistant DTOs. */
 export function parseContextPackageRequest(value: unknown): ContextPackageRequest {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('Context request must be an object');
-  const input = value as Record<string, unknown>;
-  if (typeof input.sceneId !== 'string' || input.sceneId.length === 0 || input.sceneId.length > 256)
-    throw new TypeError('sceneId must be a nonempty string');
-  if (input.scope !== 'author' && input.scope !== 'character' && input.scope !== 'reader') throw new TypeError('Invalid context scope');
-  if (input.characterId !== undefined && typeof input.characterId !== 'string') throw new TypeError('characterId must be a string');
-  const budget = input.budget === undefined ? 12_000 : Number(input.budget);
-  if (!Number.isSafeInteger(budget) || budget < 128 || budget > 200_000) throw new TypeError('Invalid context budget');
-  return {
-    sceneId: input.sceneId,
-    scope: input.scope,
-    ...(input.characterId === undefined ? {} : { characterId: input.characterId }),
-    budget,
-  };
+  return contextPackageInput.parse(value) as ContextPackageRequest;
 }
 
 /** Assemble Story context from exactly one selected PostgreSQL snapshot. */

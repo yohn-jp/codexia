@@ -20,9 +20,10 @@ import {
   type NlpTokenizerCapability,
   readCanonicalSnapshotEntities,
 } from '@codexia/module-nlp';
-import { defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
+import { declaredInput, defineModuleAction, parseRecord, withModuleCapability } from '@codexia/module-runtime/module-actions';
 import type { StoryEntity } from '@codexia/module-story';
 import { readStorySnapshot } from '@codexia/module-story';
+import { z } from 'zod/v4';
 import {
   EMBEDDING_DIMENSIONS,
   EMBEDDING_MODEL_ID,
@@ -55,7 +56,6 @@ const MAX_CANDIDATES = 2000;
 const MAX_TERM_LENGTH = 256;
 const DEFAULT_RERANKER_ENABLED = process.env.CODEXIA_RERANK === '1';
 
-type ObjectValue = Record<string, unknown>;
 interface SemanticSettings {
   schemaVersion: 1;
   rerankerEnabled: boolean;
@@ -71,86 +71,83 @@ interface TaskState {
 function codeError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
-function parseEmpty(value: unknown): ObjectValue {
-  return parseRecord(value);
+const emptyInput = declaredInput(z.looseObject({}));
+const taskIdMessage = 'taskId must be 1 to 128 letters, numbers, underscores, or hyphens';
+const taskId = z
+  .string({ error: taskIdMessage })
+  .regex(/^[A-Za-z0-9_-]{1,128}$/, taskIdMessage)
+  .describe('ID used to follow or cancel this task');
+const limitMessage = 'limit must be between 1 and 100';
+const searchShape = {
+  query: z
+    .string({ error: `query must be at most ${MAX_QUERY_LENGTH} characters` })
+    .max(MAX_QUERY_LENGTH, `query must be at most ${MAX_QUERY_LENGTH} characters`),
+  limit: z.int({ error: limitMessage }).min(1, limitMessage).max(100, limitMessage).nullish(),
+  scope: z
+    .string({ error: 'scope must be a repository path' })
+    .refine(scope => !scope.trim() || isProjectPath(scope.trim()), 'Unsafe project path')
+    .optional()
+    .describe('Repository path to search within'),
+  rerank: z.boolean({ error: 'rerank must be a boolean' }).optional(),
+  taskId: taskId.optional(),
+};
+function isProjectPath(value: string): boolean {
+  try {
+    assertProjectPath(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
-function parseSearch(value: unknown): {
-  query: string;
-  mode: SemanticSearchMode;
-  limit: number;
-  scope?: string;
-  rerank?: boolean;
-  taskId?: string;
-} {
-  const input = parseRecord(value);
-  if (typeof input.query !== 'string' || input.query.length > MAX_QUERY_LENGTH)
-    throw new TypeError(`query must be at most ${MAX_QUERY_LENGTH} characters`);
-  const mode = input.mode ?? 'scene';
-  if (mode !== 'scene' && mode !== 'sentence' && mode !== 'expression') throw new TypeError('mode must be scene, sentence, or expression');
-  const limit = input.limit ?? 20;
-  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 100)
-    throw new TypeError('limit must be between 1 and 100');
-  if (input.scope !== undefined && typeof input.scope !== 'string') throw new TypeError('scope must be a repository path');
-  const scope = typeof input.scope === 'string' ? input.scope.trim() : '';
-  if (scope) assertProjectPath(scope);
-  if (input.rerank !== undefined && typeof input.rerank !== 'boolean') throw new TypeError('rerank must be a boolean');
+function searchRequest(
+  input: { query: string; limit?: number | null; scope?: string; rerank?: boolean; taskId?: string },
+  mode: SemanticSearchMode,
+) {
+  const scope = input.scope?.trim();
   return {
     query: input.query,
     mode,
-    limit: limit as number,
+    limit: input.limit ?? 20,
     ...(scope ? { scope } : {}),
-    ...(typeof input.rerank === 'boolean' ? { rerank: input.rerank } : {}),
-    ...(input.taskId === undefined ? {} : { taskId: safeTaskId(input.taskId) }),
+    ...(input.rerank === undefined ? {} : { rerank: input.rerank }),
+    ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
   };
 }
-function parseTaskInput(value: unknown): { taskId: string } {
-  const input = parseRecord(value);
-  return { taskId: safeTaskId(input.taskId) };
-}
-function parseRebuildInput(value: unknown): { taskId: string } {
-  const input = parseRecord(value);
-  return { taskId: input.taskId === undefined ? randomUUID() : safeTaskId(input.taskId) };
-}
-function safeTaskId(value: unknown): string {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value))
-    throw new TypeError('taskId must be 1 to 128 letters, numbers, underscores, or hyphens');
-  return value;
-}
-function parseClusters(value: unknown): { candidates?: CandidateTerm[]; useEmbedding: boolean; taskId?: string } {
-  const input = parseRecord(value);
-  if (input.useEmbedding !== undefined && typeof input.useEmbedding !== 'boolean') throw new TypeError('useEmbedding must be a boolean');
-  let candidates: CandidateTerm[] | undefined;
-  if (input.candidates !== undefined) {
-    if (!Array.isArray(input.candidates) || input.candidates.length > MAX_CANDIDATES)
-      throw new TypeError(`candidates must contain at most ${MAX_CANDIDATES} entries`);
-    candidates = input.candidates.map((item, index) => {
-      const candidate = parseRecord(item, `candidates[${index}]`);
-      if (
-        typeof candidate.term !== 'string' ||
-        !candidate.term.trim() ||
-        candidate.term.length > MAX_TERM_LENGTH ||
-        !(candidate.reading === null || typeof candidate.reading === 'string') ||
-        !Array.isArray(candidate.sourceEntityIds) ||
-        candidate.sourceEntityIds.some(id => typeof id !== 'string') ||
-        !Number.isSafeInteger(candidate.occurrenceCount) ||
-        (candidate.occurrenceCount as number) < 0
-      ) {
-        throw new TypeError(`candidates[${index}] has an invalid source term record`);
-      }
-      return {
-        term: candidate.term,
-        reading: candidate.reading as string | null,
-        sourceEntityIds: candidate.sourceEntityIds as string[],
-        occurrenceCount: candidate.occurrenceCount as number,
-      };
-    });
-  }
-  return {
-    ...(candidates ? { candidates } : {}),
-    useEmbedding: input.useEmbedding === true,
-    ...(input.taskId === undefined ? {} : { taskId: safeTaskId(input.taskId) }),
-  };
-}
+const searchInput = declaredInput(
+  z
+    .object({
+      ...searchShape,
+      mode: z.enum(['scene', 'sentence', 'expression'], { error: 'mode must be scene, sentence, or expression' }).nullish(),
+    })
+    .transform(input => searchRequest(input, input.mode ?? 'scene')),
+);
+const expressionSearchInput = declaredInput(z.object(searchShape).transform(input => searchRequest(input, 'expression')));
+const taskInput = declaredInput(z.object({ taskId }));
+const rebuildInput = declaredInput(z.object({ taskId: taskId.optional() }).transform(input => ({ taskId: input.taskId ?? randomUUID() })));
+const optionalTaskInput = declaredInput(z.object({ taskId: taskId.optional() }));
+const candidateTerm = z.object({
+  term: z
+    .string()
+    .max(MAX_TERM_LENGTH)
+    .refine(term => term.trim() !== '', 'term must not be empty'),
+  reading: z.string().nullable(),
+  sourceEntityIds: z.array(z.string()),
+  occurrenceCount: z.int().min(0),
+});
+const clustersInput = declaredInput(
+  z.object({
+    candidates: z
+      .array(candidateTerm)
+      .max(MAX_CANDIDATES, `candidates must contain at most ${MAX_CANDIDATES} entries`)
+      .optional()
+      .describe('Source terms to cluster; discovered from the snapshot when omitted'),
+    useEmbedding: z
+      .boolean({ error: 'useEmbedding must be a boolean' })
+      .optional()
+      .transform(value => value === true),
+    taskId: taskId.optional(),
+  }),
+);
 /**
  * 自動抽出した候補を明示指定と同じ上限へ収める。件数超過時は出現回数と出現元が多い順に残し、
  * 残した候補の並びは抽出順のままにする。
@@ -167,17 +164,17 @@ function limitDiscoveredCandidates(discovered: CandidateTerm[]): { candidates: C
   }
   return { candidates, omittedCandidates: discovered.length - candidates.length };
 }
-function parseDismissal(value: unknown): { candidateId: string } {
-  const input = parseRecord(value);
-  if (typeof input.candidateId !== 'string' || !input.candidateId.trim() || input.candidateId.length > 1024)
-    throw new TypeError('candidateId must be a non-empty string of at most 1024 characters');
-  return { candidateId: input.candidateId.trim() };
-}
-function parseSettingsUpdate(value: unknown): { rerankerEnabled: boolean } {
-  const input = parseRecord(value);
-  if (typeof input.rerankerEnabled !== 'boolean') throw new TypeError('rerankerEnabled must be a boolean');
-  return { rerankerEnabled: input.rerankerEnabled };
-}
+const candidateIdMessage = 'candidateId must be a non-empty string of at most 1024 characters';
+const dismissalInput = declaredInput(
+  z.object({
+    candidateId: z
+      .string({ error: candidateIdMessage })
+      .max(1024, candidateIdMessage)
+      .refine(value => value.trim() !== '', candidateIdMessage)
+      .transform(value => value.trim()),
+  }),
+);
+const settingsUpdateInput = declaredInput(z.object({ rerankerEnabled: z.boolean({ error: 'rerankerEnabled must be a boolean' }) }));
 
 function createTaskRegistry() {
   const active = new Map<string, TaskState>();
@@ -463,7 +460,7 @@ async function rebuildCandidates(
 export function createSemanticActions(moduleContext: ModuleContext): ModuleAction[] {
   const tasks = createTaskRegistry();
   const actions: ModuleAction[] = [
-    defineModuleAction('semantic.index.rebuild', 'compute', parseRebuildInput, async (raw, context) => {
+    defineModuleAction('semantic.index.rebuild', 'compute', rebuildInput, async (raw, context) => {
       const { taskId } = raw as { taskId: string };
       const task = tasks.begin(context, taskId, 'reading_snapshot');
       try {
@@ -479,7 +476,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task.finish();
       }
     }),
-    defineModuleAction('semantic.index.status', 'read', parseEmpty, async (_raw, context) => {
+    defineModuleAction('semantic.index.status', 'read', emptyInput, async (_raw, context) => {
       const status = await withCapability(moduleContext, embedding => embedding.status(context.reader.snapshot, context.signal));
       return {
         ok: true,
@@ -498,8 +495,8 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         },
       } as ActionResult;
     }),
-    defineModuleAction('semantic.search', 'compute', parseSearch, async (raw, context) => {
-      const input = raw as ReturnType<typeof parseSearch>;
+    defineModuleAction('semantic.search', 'compute', searchInput, async (raw, context) => {
+      const input = raw as ReturnType<typeof searchInput.parse>;
       const taskId = input.taskId ?? randomUUID();
       const task = tasks.begin(context, taskId, 'reading_snapshot');
       try {
@@ -608,22 +605,14 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task.finish();
       }
     }),
-    defineModuleAction(
-      'semantic.expressions.search',
-      'compute',
-      value => {
-        const input = parseSearch({ ...parseRecord(value), mode: 'expression' });
-        return input;
-      },
-      async (raw, context) => {
-        const input = raw as ReturnType<typeof parseSearch>;
-        const search = actions.find(item => item.id === 'semantic.search');
-        if (!search) throw new Error('semantic.search is not registered');
-        return search.invoke(input, context);
-      },
-    ),
-    defineModuleAction('semantic.terms.clusters', 'compute', parseClusters, async (raw, context) => {
-      const input = raw as ReturnType<typeof parseClusters>;
+    defineModuleAction('semantic.expressions.search', 'compute', expressionSearchInput, async (raw, context) => {
+      const input = raw as ReturnType<typeof searchInput.parse>;
+      const search = actions.find(item => item.id === 'semantic.search');
+      if (!search) throw new Error('semantic.search is not registered');
+      return search.invoke(input, context);
+    }),
+    defineModuleAction('semantic.terms.clusters', 'compute', clustersInput, async (raw, context) => {
+      const input = raw as ReturnType<typeof clustersInput.parse>;
       const task = input.taskId ? tasks.begin(context, input.taskId, 'discovering_candidates') : undefined;
       try {
         const signal = task?.signal ?? context.signal;
@@ -662,43 +651,35 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         task?.finish();
       }
     }),
-    defineModuleAction(
-      'semantic.contradictions.rebuild',
-      'compute',
-      value => {
-        const input = parseRecord(value);
-        return { ...(input.taskId === undefined ? {} : { taskId: safeTaskId(input.taskId) }) };
-      },
-      async (raw, context) => {
-        const taskId = (raw as { taskId?: string }).taskId ?? randomUUID();
-        const task = tasks.begin(context, taskId, 'checking_rules');
-        try {
-          const result = await rebuildCandidates(moduleContext, context, task.signal, (phase, completed, total) =>
-            task.update(phase, completed, total),
-          );
-          const withSourceTitle = (evidence: ContradictionEvidence) => {
-            const source = result.sourceEntities.get(evidence.sceneId);
-            const title = typeof source?.raw.title === 'string' ? source.raw.title.trim() : '';
-            const sourceTitle = title || source?.name?.trim();
-            return sourceTitle ? { ...evidence, sourceTitle } : evidence;
-          };
-          const candidates = result.candidates.map(candidate => ({
-            ...candidate,
-            evidenceA: withSourceTitle(candidate.evidenceA),
-            evidenceB: withSourceTitle(candidate.evidenceB),
-          }));
-          task.update('complete', candidates.length, candidates.length);
-          return {
-            ok: true,
-            snapshot: context.reader.snapshot,
-            data: { candidates, count: candidates.length, indexAvailable: result.indexAvailable, taskId },
-          } as ActionResult;
-        } finally {
-          task.finish();
-        }
-      },
-    ),
-    defineModuleAction('semantic.contradictions.dismiss', 'propose', parseDismissal, async (raw, context) => {
+    defineModuleAction('semantic.contradictions.rebuild', 'compute', optionalTaskInput, async (raw, context) => {
+      const taskId = (raw as { taskId?: string }).taskId ?? randomUUID();
+      const task = tasks.begin(context, taskId, 'checking_rules');
+      try {
+        const result = await rebuildCandidates(moduleContext, context, task.signal, (phase, completed, total) =>
+          task.update(phase, completed, total),
+        );
+        const withSourceTitle = (evidence: ContradictionEvidence) => {
+          const source = result.sourceEntities.get(evidence.sceneId);
+          const title = typeof source?.raw.title === 'string' ? source.raw.title.trim() : '';
+          const sourceTitle = title || source?.name?.trim();
+          return sourceTitle ? { ...evidence, sourceTitle } : evidence;
+        };
+        const candidates = result.candidates.map(candidate => ({
+          ...candidate,
+          evidenceA: withSourceTitle(candidate.evidenceA),
+          evidenceB: withSourceTitle(candidate.evidenceB),
+        }));
+        task.update('complete', candidates.length, candidates.length);
+        return {
+          ok: true,
+          snapshot: context.reader.snapshot,
+          data: { candidates, count: candidates.length, indexAvailable: result.indexAvailable, taskId },
+        } as ActionResult;
+      } finally {
+        task.finish();
+      }
+    }),
+    defineModuleAction('semantic.contradictions.dismiss', 'propose', dismissalInput, async (raw, context) => {
       const { candidateId } = raw as { candidateId: string };
       const current = await rebuildCandidates(moduleContext, context, context.signal);
       const candidate = current.candidates.find(item => item.id === candidateId);
@@ -744,7 +725,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const proposal = await context.propose([dismissal], [evidence], undefined, context.signal);
       return { ok: true, snapshot: context.reader.snapshot, data: { candidateId, dismissed: true, proposal } } as ActionResult;
     }),
-    defineModuleAction('semantic.settings.read', 'read', parseEmpty, async (_raw, context) => {
+    defineModuleAction('semantic.settings.read', 'read', emptyInput, async (_raw, context) => {
       const { settings } = await readSettings(context);
       return {
         ok: true,
@@ -764,7 +745,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         },
       } as ActionResult;
     }),
-    defineModuleAction('semantic.settings.update', 'propose', parseSettingsUpdate, async (raw, context) => {
+    defineModuleAction('semantic.settings.update', 'propose', settingsUpdateInput, async (raw, context) => {
       const input = raw as { rerankerEnabled: boolean };
       const { revision } = await readSettings(context);
       const settings: SemanticSettings = { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled };
@@ -789,10 +770,10 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
     defineModuleAction(
       'semantic.task.status',
       'read',
-      parseEmpty,
+      emptyInput,
       async (_raw, context) => ({ ok: true, snapshot: context.reader.snapshot, data: { activeTasks: tasks.list() } }) as ActionResult,
     ),
-    defineModuleAction('semantic.task.cancel', 'compute', parseTaskInput, async (raw, context) => {
+    defineModuleAction('semantic.task.cancel', 'compute', taskInput, async (raw, context) => {
       const { taskId } = raw as { taskId: string };
       return { ok: true, snapshot: context.reader.snapshot, data: { taskId, cancelled: tasks.cancel(taskId) } } as ActionResult;
     }),

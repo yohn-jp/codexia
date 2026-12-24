@@ -33,6 +33,7 @@
     "lindera-wasm-nodejs-ipadic": "2.0.0",
     "yaml": "catalog:production",
     "@codexia/module-runtime": "workspace:*",
+    "zod": "catalog:production",
     "@huggingface/transformers": "4.3.2"
   },
   "codexiaModule": {

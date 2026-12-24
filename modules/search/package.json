@@ -27,7 +27,8 @@
   },
   "dependencies": {
     "@codexia/contracts": "workspace:*",
-    "@codexia/module-runtime": "workspace:*"
+    "@codexia/module-runtime": "workspace:*",
+    "zod": "catalog:production"
   },
   "codexiaModule": {
     "id": "search",
