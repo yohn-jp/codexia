@@ -7,20 +7,20 @@ import { selectedSurface } from '../ui/selection.css';
 
 export const list = style({ display: 'grid', gap: '4px', marginBlock: '8px 16px', padding: '0', listStyle: 'none' });
 
-// Each item is its own size container, so nesting depth counts as much as the panel width.
-export const item = style({ minWidth: '0', containerType: 'inline-size' });
+export const item = style({ minWidth: '0' });
 
-/** Below this row width the title takes the whole row and the row actions move under it. */
-const narrowRow = '(max-width: 200px)';
-const actionBelowTitle = { gridRow: '2', minHeight: '28px', padding: '2px 5px' };
+/**
+ * The title button spans the row and the row actions overlay its second line (beside the kind label), so the actions never
+ * narrow the title. The second line is tall enough to keep the button's centre, the pointer and drop target, above them.
+ */
+const actionOverMeta = { gridRow: '1', alignSelf: 'end', height: '24px', marginBlockEnd: '6px' };
 
 export const row = recipe({
   base: {
     display: 'grid',
-    gridTemplateColumns: '24px minmax(0, 1fr) 2.75rem 1.75rem',
+    gridTemplateColumns: '24px minmax(0, 1fr) auto auto',
     alignItems: 'stretch',
     gap: '2px',
-    '@container': { [narrowRow]: { gridTemplateColumns: '24px minmax(0, 1fr) 1.75rem' } },
   },
   variants: {
     heading: {
@@ -62,7 +62,9 @@ export const spacer = slot;
 
 export const documentItem = style({
   display: 'grid',
-  '@container': { [narrowRow]: { gridColumn: '2 / -1' } },
+  gridColumn: '2 / -1',
+  gridRow: '1',
+  alignContent: 'start',
   width: '100%',
   gridTemplateColumns: 'minmax(0, 1fr)',
   justifyItems: 'start',
@@ -92,39 +94,38 @@ export const meta = recipe({
       true: { color: themeVars.ink },
       false: {},
     },
+    // Keeps the label clear of the overlaid row actions.
+    actions: {
+      true: { lineHeight: '30px', paddingInlineEnd: '3.5rem' },
+      false: {},
+    },
   },
-  defaultVariants: { selected: false },
+  defaultVariants: { selected: false, actions: false },
 });
 
 export const zoom = style({
+  ...actionOverMeta,
   gridColumn: '3',
-  '@container': { [narrowRow]: { ...actionBelowTitle, gridColumn: '2', justifySelf: 'start', width: 'auto' } },
   display: 'grid',
-  width: '100%',
   placeItems: 'center',
-  gap: '0.2rem',
-  textAlign: 'start',
-  minHeight: '40px',
-  padding: '7px 5px',
+  padding: '0 4px',
   border: '0',
   borderRadius: themeVars.radiusControl,
   background: 'transparent',
-  color: themeVars.muted,
+  color: themeVars.ink,
   fontSize: '12px',
-  selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover, color: themeVars.ink } },
+  selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover } },
 });
 
 export const drag = style({
+  ...actionOverMeta,
   gridColumn: '4',
-  '@container': { [narrowRow]: { ...actionBelowTitle, gridColumn: '3' } },
   display: 'grid',
-  width: '100%',
+  width: '24px',
   placeItems: 'center',
-  gap: '0.2rem',
-  textAlign: 'start',
-  minWidth: '0',
-  minHeight: '40px',
-  padding: '7px 4px',
+  padding: '0',
+  // The two full-width dots of the handle must fit the 24px target.
+  fontSize: '11px',
   border: '0',
   borderRadius: themeVars.radiusControl,
   color: themeVars.ink,
@@ -151,7 +152,7 @@ export const children = style({
 /** Inline rename field of an outline row. */
 export const renameInput = style({
   boxSizing: 'border-box',
-  '@container': { [narrowRow]: { gridColumn: '2 / -1' } },
+  gridColumn: '2 / -1',
   width: '100%',
   minWidth: '0',
   minHeight: '34px',
