@@ -292,7 +292,6 @@ const surfaceLabels = new Map(
     ansibleSource: 'Ansibleソース',
     backupInterface: 'バックアップ接続口',
     ciWorkflow: 'CIワークフロー',
-    databaseCatalogObject: 'DBカタログ',
     databaseMigrationObject: 'DB移行対象',
     databaseObject: 'DBオブジェクト',
     httpBoundedRoute: 'HTTP境界ルート',

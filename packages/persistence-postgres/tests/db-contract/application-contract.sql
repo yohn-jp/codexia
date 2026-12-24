@@ -210,8 +210,12 @@ SELECT ok(NOT has_database_privilege('codexia', current_database(), 'CREATE')
   AND NOT has_schema_privilege('codexia', 'public', 'CREATE')
   AND NOT has_schema_privilege('codexia', 'codexia_job_history', 'CREATE')
   AND NOT has_schema_privilege('codexia', 'codexia_activity', 'CREATE')
-  AND NOT has_schema_privilege('codexia', 'codexia_speaker_state', 'CREATE'),
-  'DBV-006 the application login cannot run DDL in the database or any application schema');
+  AND NOT has_schema_privilege('codexia', 'codexia_speaker_state', 'CREATE')
+  AND has_schema_privilege('codexia', 'public', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_job_history', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_activity', 'USAGE')
+  AND has_schema_privilege('codexia', 'codexia_speaker_state', 'USAGE'),
+  'DBV-006 the application login can use every application schema but cannot run DDL in it or the database');
 SELECT ok(has_table_privilege('codexia', 'codexia_job_history.job', 'INSERT')
   AND has_table_privilege('codexia', 'codexia_activity.cursor', 'UPDATE')
   AND has_table_privilege('codexia', 'codexia_speaker_state.rule_gate', 'DELETE')
@@ -226,6 +230,14 @@ SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
   'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
+-- Mirrors privileges/application-privileges.sql over every managed table; Revisions and edit receipts stay append-only.
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS privilege(p)
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p', 'v', 'm')
+    AND has_table_privilege('codexia', c.oid, privilege.p) <> (privilege.p IN ('SELECT', 'INSERT')
+      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass))$$,
+  'DBV-006 the application login holds exactly its DML on every managed table');
 SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$',
   'DBV-006 the schema has a certified release binding');
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
@@ -253,6 +265,60 @@ SELECT ok(NOT has_table_privilege('codexia', 'codexia_auth.user', 'SELECT'),
   'DBV-006 application login cannot read Better Auth owner credentials');
 SELECT ok(NOT has_table_privilege('codexia_auth_runtime', 'public.project', 'SELECT'),
   'DBV-006 authentication runtime cannot read manuscripts');
+
+-- Invariants over every application object; table definitions themselves are certified by the schema diff.
+SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || acl.grantee::regrole || ':' || acl.privilege_type
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) acl
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND (acl.is_grantable OR (acl.grantee <> c.relowner
+      AND NOT (n.nspname <> 'codexia_auth' AND acl.grantee = 'codexia'::regrole)))$$,
+  'DBV-006 relations grant nothing beyond their owner and the application DML, without grant option');
+SELECT is_empty($$SELECT a.attrelid::regclass || '.' || a.attname FROM pg_catalog.pg_attribute a
+  JOIN pg_catalog.pg_class c ON c.oid = a.attrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND a.attacl IS NOT NULL$$,
+  'DBV-006 no column carries its own grant');
+SELECT is_empty($$SELECT n.nspname || ':' || acl.grantee || ':' || acl.privilege_type FROM pg_catalog.pg_namespace n
+  CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) acl
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND (acl.is_grantable OR (acl.grantee <> n.nspowner
+      AND NOT (n.nspname <> 'codexia_auth' AND acl.grantee = 'codexia'::regrole AND acl.privilege_type = 'USAGE')))$$,
+  'DBV-006 schemas grant only application USAGE beyond their owner');
+SELECT is((SELECT pg_catalog.pg_get_userbyid(nspowner) FROM pg_catalog.pg_namespace WHERE nspname = 'codexia_auth'),
+  'codexia_auth_runtime', 'DBV-006 the authentication runtime owns only its isolated schema');
+SELECT is_empty($$SELECT p.oid::regprocedure::text FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state')
+    AND (pg_catalog.pg_get_userbyid(p.proowner) <> 'codexia_owner'
+      OR EXISTS (SELECT FROM pg_catalog.aclexplode(p.proacl) acl
+        WHERE acl.is_grantable OR acl.grantee NOT IN (0, p.proowner)))$$,
+  'DBV-006 application routines belong to the owner and grant no additional role');
+SELECT is_empty('SELECT defaclobjtype FROM pg_catalog.pg_default_acl', 'DBV-006 no default privilege widens future objects');
+SELECT is_empty($$SELECT extname FROM pg_catalog.pg_extension WHERE extname NOT IN ('plpgsql', 'pgtap')$$,
+  'DBV-005 no unapproved extension is installed');
+SELECT is_empty($$SELECT c.oid::regclass::text FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND (c.relrowsecurity OR c.relforcerowsecurity)$$,
+  'DBV-005 row level security stays off until a policy contract is adopted');
+SELECT is_empty($$SELECT t.tgrelid::regclass || ':' || t.tgname FROM pg_catalog.pg_trigger t
+  JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND t.tgenabled <> 'O'$$,
+  'DBV-005 every constraint and application trigger is enabled');
+SELECT is_empty($$SELECT i.indexrelid::regclass::text FROM pg_catalog.pg_index i
+  JOIN pg_catalog.pg_class c ON c.oid = i.indrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND NOT (i.indisvalid AND i.indisready)
+  UNION ALL SELECT k.conname::text FROM pg_catalog.pg_constraint k
+  JOIN pg_catalog.pg_namespace n ON n.oid = k.connamespace
+  WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state', 'codexia_auth')
+    AND NOT k.convalidated$$,
+  'DBV-005 no invalid index or unvalidated constraint remains');
+-- The authentication fingerprint covers relations only; Better Auth installs no trigger or routine.
+SELECT is_empty($$SELECT p.proname::text FROM pg_catalog.pg_proc p WHERE p.pronamespace = 'codexia_auth'::regnamespace
+  UNION ALL SELECT t.tgname::text FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+  WHERE c.relnamespace = 'codexia_auth'::regnamespace AND NOT t.tgisinternal$$,
+  'DBV-005 the authentication schema holds no routine or trigger');
 
 SELECT * FROM finish();
 ROLLBACK;

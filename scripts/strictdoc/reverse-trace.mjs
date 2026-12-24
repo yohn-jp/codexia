@@ -103,15 +103,20 @@ function mcpToolSurfaces(source, file) {
 
 function sqlObjects(source, file) {
   const out = [];
+  // Each declarative file is applied with its schema as search_path, so an unqualified name belongs to that schema.
+  const schema = path.posix.basename(file, '.sql');
   const pattern =
-    /^\s*(?:CREATE\s+(?:(?:OR\s+REPLACE)\s+)?(?:UNIQUE\s+)?(?:TABLE|FUNCTION|TRIGGER|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+\S+\s+ADD\s+CONSTRAINT\s+)([A-Za-z_][A-Za-z0-9_$]*)/gimu;
-  for (const match of source.matchAll(pattern))
+    /^\s*(?:CREATE\s+(?:(?:OR\s+REPLACE)\s+)?(?:UNIQUE\s+)?(TABLE|FUNCTION|TRIGGER|INDEX)\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+\S+\s+ADD\s+CONSTRAINT\s+)([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?)/gimu;
+  for (const match of source.matchAll(pattern)) {
+    const [, type, name] = match;
+    const qualified = name.includes('.') ? name : `${schema}.${name}`;
     out.push({
       kind: 'databaseObject',
-      id: match[1],
+      id: type?.toUpperCase() === 'FUNCTION' ? `${qualified}()` : qualified,
       source: { path: file, line: source.slice(0, match.index).split('\n').length },
       provenance: 'Named DDL declaration in a committed declarative schema; not a live pg_catalog observation.',
     });
+  }
   return out;
 }
 
@@ -302,24 +307,10 @@ export async function discoverReverseSurfaces({ repositoryRoot = DEFAULT_ROOT, b
   const schemaFiles = (await walkFiles(root, 'packages/persistence-postgres/schema')).filter(file => file.endsWith('.sql'));
   for (const file of schemaFiles) surfaces.push(...sqlObjects(await readRegularFile(path.join(root, file)), file));
   if (schemaFiles.length === 0) limitations.push({ area: 'database', reason: 'Declarative schema source directory is unavailable.' });
-  try {
-    const catalogPath = 'packages/persistence-postgres/tests/db-contract/catalog-contract.json';
-    const catalog = JSON.parse(await readRegularFile(path.join(root, catalogPath)));
-    for (const relation of catalog.relations ?? [])
-      surfaces.push({
-        kind: 'databaseCatalogObject',
-        id: `${relation.schema}.${relation.name}`,
-        source: { path: catalogPath },
-        provenance:
-          'Committed observed catalog contract consumed by database contract checks; not a live database observation in this run.',
-      });
-  } catch {
-    limitations.push({ area: 'database', reason: 'Committed db-contract catalog snapshot is unavailable.' });
-  }
   limitations.push({
     area: 'database-live',
     reason:
-      'No live pg_catalog observation is available in this source-only trace; committed catalog contract is a comparison baseline, not runtime proof.',
+      'No live pg_catalog observation is available in this source-only trace; the db-contract CI task records it as source-bound evidence. Better Auth objects are defined by its official migration and certified only by the runtime auth fingerprint, so they are not statically inventoried.',
   });
 
   try {
@@ -425,7 +416,7 @@ function surfaceKindMatches(referenceKind, surfaceKind) {
   if (referenceKind === 'httpOperation') return surfaceKind === 'httpOperation';
   if (referenceKind === 'routeId') return ['httpOperation', 'httpRuntimeRoute', 'httpBoundedRoute'].includes(surfaceKind);
   if (referenceKind === 'toolName') return ['mcpTool', 'mcpRuntimeTool'].includes(surfaceKind);
-  if (referenceKind === 'objectId') return ['databaseObject', 'databaseCatalogObject', 'databaseMigrationObject'].includes(surfaceKind);
+  if (referenceKind === 'objectId') return ['databaseObject', 'databaseMigrationObject'].includes(surfaceKind);
   if (referenceKind === 'controlId') return ['uiControl', 'uiControlBindingReference'].includes(surfaceKind);
   if (referenceKind === 'nativeIosView') return surfaceKind === 'nativeIosView';
   if (referenceKind === 'iacResource') return surfaceKind === 'iacResource';
@@ -456,8 +447,7 @@ function inventoryKindMatches(surfaceKind, inventoryKind) {
   if (['httpOperation', 'httpRuntimeRoute', 'httpBoundedRoute', 'httpExternalOperation'].includes(surfaceKind))
     return inventoryKind === 'route';
   if (['mcpTool', 'mcpRuntimeTool'].includes(surfaceKind)) return inventoryKind === 'tool';
-  if (['databaseObject', 'databaseCatalogObject', 'databaseMigrationObject'].includes(surfaceKind))
-    return inventoryKind === 'databaseObject';
+  if (['databaseObject', 'databaseMigrationObject'].includes(surfaceKind)) return inventoryKind === 'databaseObject';
   if (surfaceKind === 'nativeIosView') return inventoryKind === 'nativeIosView';
   if (surfaceKind === 'iacResource') return inventoryKind === 'iacResource';
   return false;

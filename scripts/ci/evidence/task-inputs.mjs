@@ -62,7 +62,6 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
   'modules/mcp/package.json',
   'modules/publishing/package.json',
   'packages/http-contract/test/fixtures/admitted-routes.json',
-  'packages/persistence-postgres/tests/db-contract/catalog-contract.json',
 ]);
 const requirementsTraceSurfaces = new Set(REQUIREMENTS_TRACE_SURFACE_FILES);
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertCatalogMatches, buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
+import { buildSourceIdentity, parseTapOutput } from '../../../../scripts/postgres-contract/contract-runner.mjs';
 
 test('pgTAP output requires a complete passing plan', () => {
   assert.deepEqual(parseTapOutput('1..2\nok 1 - project exists\nok 2 - revision is immutable\n'), {
@@ -43,27 +43,4 @@ test('source identity contains no connection details', () => {
   const common = { sourceSha: 'b'.repeat(40), files: [{ path: 'schema.sql', contents: 'SELECT 1;' }] };
   const original = buildSourceIdentity(common);
   assert.doesNotMatch(JSON.stringify(original), /password|secret|databaseUrl|connectionString/iu);
-});
-
-test('pg_catalog output must match the reviewed physical contract', () => {
-  const expected = {
-    relations: [{ schema: 'public', name: 'project', columns: [{ name: 'id', type: 'uuid', notNull: true }] }],
-    indexes: [{ schema: 'public', table: 'project', name: 'project_pkey', unique: true }],
-  };
-  assert.doesNotThrow(() => assertCatalogMatches(expected, structuredClone(expected)));
-  const drifted = structuredClone(expected);
-  drifted.relations[0].columns[0].type = 'text';
-  assert.throws(() => assertCatalogMatches(expected, drifted), /pg_catalog differs from reviewed physical contract/u);
-});
-
-test('pg_catalog contract detects unreviewed objects', () => {
-  const expected = { objects: [{ schema: 'codexia_auth', name: 'user', kind: 'table' }], grants: [] };
-  assert.throws(
-    () =>
-      assertCatalogMatches(expected, {
-        objects: [...expected.objects, { schema: 'public', name: 'unauthorized', kind: 'table' }],
-        grants: [],
-      }),
-    /pg_catalog differs from reviewed physical contract/u,
-  );
 });

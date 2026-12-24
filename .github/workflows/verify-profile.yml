@@ -188,6 +188,8 @@ jobs:
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
           # The virtual display lets the headful tab-visibility cases run instead of being skipped.
           CODEXIA_E2E_NATIVE_VISIBILITY: '1'
+          # The Passkey recovery case runs pg_dump/pg_restore of the server's own version inside the service container.
+          CODEXIA_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: xvfb-run -a node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
       - name: Observe browser runner after validation
         if: always() && !cancelled()
