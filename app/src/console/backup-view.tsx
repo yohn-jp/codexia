@@ -53,7 +53,7 @@ function backupErrorText(error: unknown): string {
     case 429:
       return '要求が多すぎます。状態を確認してから操作してください。';
     default:
-      return 'バックアップサービスまたは確認結果が利用できません。通信を確認して状態を再取得してください。';
+      return 'バックアップサービスまたは確認結果が利用できません。通信を確認して状態を再取得してください。導入直後で未設定の場合は、VMで sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup を実行します。';
   }
 }
 
