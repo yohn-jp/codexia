@@ -38,9 +38,16 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const digestImage = image =>
   typeof image === 'string' && image.startsWith(`${imageRepo}@sha256:`) && hash64.test(image.slice(imageRepo.length + '@sha256:'.length));
 
-function requireState(condition, message) {
-  if (!condition) throw Error(message);
+// deploy-transaction.yml reports these fixed, non-secret values; it never reads the message text.
+function failure(message, stage, remedy) {
+  return Object.assign(Error(message), { stage, remedy });
 }
+function requireState(condition, message, stage, remedy) {
+  if (!condition) throw failure(message, stage, remedy);
+}
+const STALE = 'stale admission';
+const OFF_VM_BACKUP = 'off-VM backup admission';
+const RUN_BASE_STAGE = 'run the approved base stage with verified production data under the codexia service account';
 function info(file) {
   return fs.lstatSync(file, { throwIfNoEntry: false });
 }
@@ -694,7 +701,7 @@ async function entry() {
   try {
     const descriptors = ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), lockFd];
     const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', '75', '9'], { stdio: descriptors, encoding: 'utf8' });
-    requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock');
+    requireState(acquired.status === 0, 'Another Codexia deployment or backup holds the host lock', 'host lock admission');
     assertPackageManagerIdle();
     if (recovery) await recover({ backupOnly: mode === 'recover-backup' });
     else if (mode === 'attach-backup') await attachBackup(process.argv[3]);
@@ -707,6 +714,8 @@ async function entry() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   entry().catch(err => {
     console.error(err.message ?? 'Host lifecycle failed');
+    if (err.stage) console.log(`FAILURE_STAGE=${err.stage}`);
+    if (err.remedy) console.log(`FAILURE_REMEDY=${err.remedy}`);
     process.exit(1);
   });
 
@@ -760,7 +769,11 @@ export function approvedWindow(record, now = Date.now()) {
       record.notAfterMs > record.notBeforeMs,
     'Invalid first activation window',
   );
-  requireState(now >= record.notBeforeMs && now <= record.notAfterMs, 'First activation approval window expired before publication');
+  requireState(
+    now >= record.notBeforeMs && now <= record.notAfterMs,
+    'First activation approval window expired before publication',
+    'first activation approval window expired',
+  );
 }
 function approvedHost(record) {
   requireState(hash64.test(record.hostId) && sha(read('/etc/machine-id').trim()) === record.hostId, 'Approved host identity changed');
@@ -1016,7 +1029,7 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   // Quadlet, identity and settings (priorRelease); this function never reads an unverified release record.
   const previousImage = verifiedPreviousImage;
   const refuse = () => {
-    throw Error('Unrecognized rollback snapshot without a deployment journal');
+    throw failure('Unrecognized rollback snapshot without a deployment journal', 'unrecognized rollback snapshot (retained for the owner)');
   };
   for (const file of [unitCopy, releaseCopy]) if (exists(file) && !regular(file, false)) refuse();
   // Each file is read once and compared from those bytes, so nothing is checked and then re-read.
@@ -1088,6 +1101,7 @@ async function heldJournal(cfg) {
       v.prior === held.prior &&
       v.prior === cfg.admittedUnitImage,
     'Held schema change does not match the approved resumption',
+    'held schema change admission',
   );
   requireState(
     (await gate('status')) === 'closed' && !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
@@ -1130,6 +1144,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   requireState(
     (held || !exists(intent)) && !exists(path.join(state, 'backup-transaction')),
     'Stale deployment admission: pending journal requires recovery',
+    STALE,
   );
   // A crash between the durable temporary write and rename leaves only our own temporary files.
   // The held journal, prior release, backup and host lock have already been verified; do not let stale
@@ -1146,53 +1161,69 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   requireState(
     dbActive.ok && dbHealth.ok && dbHealth.stdout === 'healthy',
     'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet',
+    'base runtime admission (PostgreSQL)',
+    RUN_BASE_STAGE,
   );
   requireState(
     dbSource === path.join(quadlet, 'codexia-db.container'),
     'Deployment base runtime requires the canonical generated PostgreSQL unit',
+    'base runtime admission (database unit)',
+    RUN_BASE_STAGE,
   );
-  requireState(connector.ok && connector.stdout === 'active', 'Deployment requires the independent host Cloudflare connector');
-  requireState(['open', 'closed'].includes(gateState), 'Publication gate state is not canonical');
+  requireState(
+    connector.ok && connector.stdout === 'active',
+    'Deployment requires the independent host Cloudflare connector',
+    'base runtime admission (Cloudflare connector)',
+  );
+  requireState(['open', 'closed'].includes(gateState), 'Publication gate state is not canonical', 'product publication gate admission');
   // A held schema change stopped the writer on purpose: it is admitted from the retained journal, never from a live container.
   requireState(
     held ? !observed.split(' ')[3]?.startsWith('true') : observed === cfg.admittedContainer,
     'Stale deployment admission: API container changed',
+    STALE,
   );
   const hadUnit = Boolean(cfg.admittedUnitSha256);
   let priorUnit = '';
   let rollbackImage = '';
   let currentImage = '';
   if (hadUnit) {
-    requireState(regular(active, false), 'Stale deployment admission: prior Quadlet unavailable');
+    requireState(regular(active, false), 'Stale deployment admission: prior Quadlet unavailable', STALE);
     priorUnit = read(active);
-    requireState(sha(fs.readFileSync(active)) === cfg.admittedUnitSha256, 'Stale deployment admission: Quadlet changed');
+    requireState(sha(fs.readFileSync(active)) === cfg.admittedUnitSha256, 'Stale deployment admission: Quadlet changed', STALE);
     rollbackImage = only(priorUnit, 'Image');
     requireState(
       (digestImage(rollbackImage) || (cfg.production === false && rollbackImage.startsWith(`${cfg.fixtureImageRepository}@sha256:`))) &&
         rollbackImage === cfg.admittedUnitImage,
       'Stale deployment admission: prior image changed',
+      STALE,
     );
     if (held) {
       // The writer was stopped by the interrupted transaction: the prior release is proven by its retained snapshot.
       requireState(
         rollbackImage === held.prior && fs.readFileSync(active).equals(fs.readFileSync(path.join(state, 'rollback-api.container'))),
         'Stale deployment admission: held prior Quadlet changed',
+        STALE,
       );
     } else {
       const parts = observed.split(' ');
       requireState(
         parts.length === 5 && parts[2] === rollbackImage && parts[3] === 'true' && parts[4] === 'healthy',
         'Stale deployment admission: running API identity changed',
+        STALE,
       );
       const [activeService, liveHealth] = await Promise.all([
         command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service']),
         pod('inspect', '--format', '{{.State.Health.Status}}', parts[0]),
       ]);
-      requireState(activeService.ok && liveHealth === 'healthy', 'Stale deployment admission: API is no longer healthy');
+      requireState(activeService.ok && liveHealth === 'healthy', 'Stale deployment admission: API is no longer healthy', STALE);
     }
     currentImage = rollbackImage;
   } else {
-    requireState(await nativeCleanTarget(), 'Stale deployment admission: first activation requires a clean API target');
+    requireState(
+      await nativeCleanTarget(),
+      'Stale deployment admission: first activation requires a clean API target',
+      'first activation requires a clean API target',
+    );
   }
   const approval = await approvedActivation(cfg, hadUnit);
   const releasePresent = held
@@ -1201,11 +1232,16 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         requireState(
           fs.readFileSync(release).equals(fs.readFileSync(path.join(state, 'rollback-release.json'))),
           'Stale deployment admission: held previous release record changed',
+          STALE,
         );
         return true;
       })()
     : await priorRelease(hadUnit, currentImage, priorUnit);
-  requireState(verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest), 'Candidate Better Auth settings snapshot is invalid');
+  requireState(
+    verifySettings(cfg.authSettingsFile, cfg.authSettingsDigest),
+    'Candidate Better Auth settings snapshot is invalid',
+    'Better Auth settings snapshot',
+  );
   if (hadUnit) {
     const priorDigest = only(priorUnit, 'Environment=CODEXIA_AUTH_SETTINGS_SHA256');
     const priorPath = path.join(HOME, `.config/codexia-auth/runtime-${priorDigest}.env`);
@@ -1214,6 +1250,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         priorUnit.split(/\r?\n/u).includes(`EnvironmentFile=${priorPath}`) &&
         verifySettings(priorPath, priorDigest),
       'Prior Better Auth settings snapshot is invalid',
+      'Better Auth settings snapshot',
     );
     // A migration may change the Better Auth catalog, so the installed release verifies it. A held migration may
     // already have committed; its certification and the check after it cover that state.
@@ -1226,6 +1263,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
           )
         ).ok,
         'Better Auth schema or registered clients failed verification before service changes',
+        'Better Auth client registration verification',
       );
     }
   }
@@ -1253,7 +1291,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // The locked identity check already read Podman's last health result. Verify the host path now,
     // before recreating the activation link for an API that may no longer respond.
     await health().catch(() => {
-      throw Error('Stale deployment admission: unchanged API readiness failed');
+      throw failure('Stale deployment admission: unchanged API readiness failed', STALE);
     });
     installLink();
     if (apiLinkCreated) await mutateSystemctl('--user', 'daemon-reload');
@@ -1263,7 +1301,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   if (hadUnit && !held) {
     const admission = await command(backupControl, ['deploy-check'], { inheritLock: true });
-    requireState(admission.ok, 'Off-VM backup admission failed; candidate was not applied');
+    requireState(admission.ok, 'Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup_admission');
   const s = {
@@ -1275,7 +1313,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     backupPendingId: held ? held.raw.backupRunId : hadUnit ? randomUUID() : '',
     checkpoint,
   };
-  if (approval && s.gateWasOpen) throw Error('Stale deployment admission: initial publication gate opened before activation');
+  if (approval && s.gateWasOpen) throw failure('Stale deployment admission: initial publication gate opened before activation', STALE);
   if (hadUnit && !held) snapshot(active, path.join(state, 'rollback-api.container'));
   if (releasePresent && !held) snapshot(release, path.join(state, 'rollback-release.json'));
   const activationHold = Boolean(approval);
@@ -1322,7 +1360,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (!start.ok || start.stdout !== s.backupPendingId) {
       const stop = await command(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true });
       if (stop.ok) cleanJournal();
-      throw Error('Off-VM backup admission failed; candidate was not applied');
+      throw failure('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
     }
   }
   checkpoint('transaction_prepare');
@@ -1331,10 +1369,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     installLink();
     if (hadUnit) await checkpoint.measure('quiesce_stop', () => mutateSystemctl('--user', 'stop', 'codexia-api.service'));
   } catch {
-    throw Error('Could not close publication or stop API; transaction retained for recovery');
+    throw failure('Could not close publication or stop API; transaction retained for recovery', 'publication close or API stop');
   }
   checkpoint('quiesce');
-  const fail = async error => {
+  const fail = async (error, stage) => {
     if ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage))) {
       // The database may already carry the approved migration: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
@@ -1354,19 +1392,20 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         try {
           await parkPriorQuadlet(rollbackImage);
         } catch {
-          throw Error(`${error}; prior Quadlet could not be parked safely; publication remains closed and journal retained`);
+          throw failure(`${error}; prior Quadlet could not be parked safely; publication remains closed and journal retained`, stage);
         }
       }
-      throw Error(
+      throw failure(
         error +
           (closed
             ? '; publication closed, API stopped and prior Quadlet parked; the database may already carry the approved migration. Plan and approve it again to resume, or restore explicitly; journal retained'
             : '; could not verify that publication is closed and the API stopped; journal retained'),
+        stage,
       );
     }
     const restored = await checkpoint.measure('rollback_total', () => restorePrevious(s));
-    if (!restored) throw Error(`${error}; rollback is unverified and journal retained`);
-    throw Error(error);
+    if (!restored) throw failure(`${error}; rollback is unverified and journal retained`, stage);
+    throw failure(error, stage);
   };
   if (hadUnit && !held) {
     const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
@@ -1376,7 +1415,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     });
     if (!artifact.ok) {
       await command(backupControl, ['deploy-fail', s.backupPendingId, 'backup_failed'], { inheritLock: true });
-      return fail('Encrypted backup failed; candidate was not applied');
+      return fail('Encrypted backup failed; candidate was not applied', 'encrypted backup');
     }
     const fields = artifact.stdout.split(/\r?\n/u);
     if (
@@ -1388,7 +1427,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         })
       ).ok
     )
-      return fail('Off-VM backup admission failed; candidate was not applied');
+      return fail('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
   }
   checkpoint('backup');
   if (cfg.schemaChange) {
@@ -1403,11 +1442,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
     );
-    if (!applied.ok) return fail('Approved schema maintenance failed');
+    if (!applied.ok) return fail('Approved schema maintenance failed', 'approved schema maintenance');
     checkpoint('schema_maintenance');
   }
   if (!(await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)
-    return fail('Better Auth schema or registered clients failed verification');
+    return fail('Better Auth schema or registered clients failed verification', 'Better Auth client registration verification');
   if (!hadUnit || cfg.schemaChange) {
     const verifyCode =
       'import { readFileSync } from "node:fs";' +
@@ -1433,7 +1472,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       ],
       { timeout: 120000 },
     );
-    if (!schema.ok) return fail('Fresh database schema verification failed; no API was activated');
+    if (!schema.ok) return fail('Fresh database schema verification failed; no API was activated', 'fresh database schema verification');
   }
   checkpoint('auth_schema');
   const approvalCurrent = async () => {
@@ -1451,7 +1490,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   try {
     await approvalCurrent();
   } catch {
-    return fail('First activation approval window expired before publication');
+    return fail('First activation approval window expired before publication', 'first activation approval window expired');
   }
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
@@ -1459,7 +1498,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (held) await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
     await checkpoint.measure('candidate_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
   } catch {
-    return fail('Candidate API failed to start');
+    return fail('Candidate API failed to start', 'candidate API startup');
   }
   try {
     // Capture both observations in a single Podman invocation. The health
@@ -1469,14 +1508,15 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         pod('inspect', '--format', '{{.State.Health.Status}} {{.ImageName}}', 'codexia-api'),
       )
     ).split(' ');
-    if (status !== 'healthy') return fail('Candidate API readiness failed');
-    if (image !== cfg.image) return fail('Candidate API image identity did not match the certified digest');
+    if (status !== 'healthy') return fail('Candidate API readiness failed', 'candidate API readiness');
+    if (image !== cfg.image)
+      return fail('Candidate API image identity did not match the certified digest', 'candidate image identity verification');
     checkpoint('candidate_start');
     await health();
     await approvalCurrent();
     await gate('open');
   } catch {
-    return fail('Candidate API readiness failed; publication gate remains closed');
+    return fail('Candidate API readiness failed; publication gate remains closed', 'candidate API readiness');
   }
   checkpoint('publication');
   try {
@@ -1505,7 +1545,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       authSettingsSha256: cfg.authSettingsDigest,
     });
   } catch {
-    return fail('Could not commit the successful deployment record');
+    return fail('Could not commit the successful deployment record', 'deployment record commit');
   }
   cleanJournal();
   checkpoint('commit');
