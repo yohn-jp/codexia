@@ -691,6 +691,37 @@ test('Desktop preserves the saved Japanese manuscript through reading, editing a
   await expectMarkdown(page, text);
 });
 
+test('Desktop keeps the caret and selection through reading and back', async ({ page, authorizeAuthor }) => {
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '');
+  await editor(page).click();
+  await page.keyboard.insertText('春の朝です。');
+  // [anchor, head]: a caret after 朝, then の朝 selected forwards and backwards.
+  for (const [anchor, head] of [
+    [3, 3],
+    [1, 3],
+    [3, 1],
+  ] as const) {
+    await page.keyboard.press('Home');
+    for (let step = 0; step < anchor; step += 1) await page.keyboard.press('ArrowRight');
+    for (let step = anchor; step < head; step += 1) await page.keyboard.press('Shift+ArrowRight');
+    for (let step = anchor; step > head; step -= 1) await page.keyboard.press('Shift+ArrowLeft');
+    await page.getByRole('button', { name: '読む', exact: true }).click();
+    await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
+    await page.getByRole('button', { name: '編集へ戻る' }).click();
+    await editor(page).focus();
+    // CodeMirror writes its retained selection to the DOM in the same update that marks itself focused.
+    await expect(page.locator('.cm-editor')).toHaveClass(/cm-focused/u);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const selection = window.getSelection();
+          return [selection?.anchorOffset, selection?.focusOffset];
+        }),
+      )
+      .toEqual([anchor, head]);
+  }
+});
+
 /** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
 async function readerParagraphReadable(page: Page, needle: string): Promise<boolean> {
   return page
