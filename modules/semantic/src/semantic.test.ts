@@ -874,6 +874,14 @@ test('semantic lexical snippets map lowercase expansion to original text', () =>
   assert.match(hits[0]?.snippet ?? '', /検索対象/u);
 });
 
+test('semantic lexical snippets never split a surrogate pair at either edge', () => {
+  for (const edge of ['𠮷', '😀', '駅']) {
+    const body = `${edge}${'あ'.repeat(39)}検索${'い'.repeat(79)}${edge}`;
+    const [hit] = searchSnapshotLexically([{ id: 'sc', type: 'scene', filePath: 'plot/scene.yaml', raw: {}, body }], '検索', 10);
+    assert.equal(hit?.snippet, body);
+  }
+});
+
 test('automatic term candidates are capped with an explicit omission count', async () => {
   const candidate = (term: string, occurrenceCount: number): CandidateTerm => ({
     term,

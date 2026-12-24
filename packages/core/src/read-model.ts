@@ -8,6 +8,7 @@ import {
   type SnapshotReader,
   snapshotKey,
 } from '@codexia/contracts';
+import { sliceCodePoints } from '@codexia/contracts/manuscript';
 import type { Document, DocumentRevisionKey, Persistence, RevisionId } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import { fail, hash, pid, safePath } from './core-primitives.js';
@@ -370,7 +371,7 @@ export class CoreReadModel {
             id: this.logicalId(index, document),
             type: document.kind as LiteralSearchResult['type'],
             name: document.title,
-            snippet: text.slice(Math.max(0, offset - 48), end + 48),
+            snippet: sliceCodePoints(text, offset - 48, end + 48),
             filePath: bodyPath ?? '',
             score: field === 'name' ? 2 : 1,
             field,

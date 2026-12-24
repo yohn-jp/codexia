@@ -1,3 +1,4 @@
+import { sliceCodePoints } from '@codexia/contracts/manuscript';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { type CanonicalSnapshotEntity, expandSearchTerms } from '@codexia/module-nlp';
 
@@ -161,7 +162,7 @@ function makeSnippet(content: string, offset: number, length: number): string {
       folded = next;
     }
   }
-  return content.slice(Math.max(0, offset - 40), Math.min(content.length, end + 80)).replace(/\s+/g, ' ');
+  return sliceCodePoints(content, offset - 40, end + 80).replace(/\s+/g, ' ');
 }
 
 /** Source `searchEntities` field weighting and RRF rank input over a pinned snapshot. */
@@ -213,7 +214,7 @@ export function searchSnapshotLexically(
       ...(document.name ? { name: document.name } : {}),
       ...(offset >= 0
         ? { snippet: makeSnippet(document.content, offset, matchedTerm.toLowerCase().length) }
-        : { snippet: document.content.slice(0, 120).replace(/\s+/g, ' ') }),
+        : { snippet: sliceCodePoints(document.content, 0, 120).replace(/\s+/g, ' ') }),
       filePath: document.filePath,
       score,
       field: document.field,

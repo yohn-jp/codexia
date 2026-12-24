@@ -32,3 +32,11 @@ export function splitManuscriptMarkdown(
   else if (content.startsWith("\n", bodyStart)) bodyStart += 1;
   return { metadata: metadata as Record<string, unknown>, prefix: content.slice(0, bodyStart), body: content.slice(bodyStart) };
 }
+
+/** `text.slice(start, end)`, widened where an edge would split a surrogate pair. */
+export function sliceCodePoints(text: string, start: number, end: number): string {
+  // codePointAt exceeds U+FFFF only on the leading half of a pair.
+  const from = start > 0 && (text.codePointAt(start - 1) ?? 0) > 0xffff ? start - 1 : Math.max(0, start);
+  const to = end > 0 && (text.codePointAt(end - 1) ?? 0) > 0xffff ? end + 1 : end;
+  return text.slice(from, to);
+}

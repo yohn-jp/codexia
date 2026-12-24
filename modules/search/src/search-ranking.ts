@@ -1,3 +1,5 @@
+import { sliceCodePoints } from '@codexia/contracts/manuscript';
+
 export type SearchMode = 'fulltext' | 'exact' | 'prefix';
 
 export interface SearchDocument {
@@ -68,7 +70,7 @@ function snippet(content: string, normalizedContent: string, query: string, toke
       if (offset >= 0) break;
     }
   }
-  if (offset < 0) return content.slice(0, 180).trim();
+  if (offset < 0) return sliceCodePoints(content, 0, 180).trim();
   // NFKC and lowercase may expand or contract the source. Keep the index
   // and ranking in normalized coordinates, but locate the original snippet.
   if (offset > content.length || normalizeSearchText(content.slice(0, offset)) !== normalizedContent.slice(0, offset)) {
@@ -83,7 +85,7 @@ function snippet(content: string, normalizedContent: string, query: string, toke
   }
   const start = Math.max(0, offset - 70);
   const end = Math.min(content.length, offset + 180);
-  return `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`;
+  return `${start ? '…' : ''}${sliceCodePoints(content, start, end).trim()}${end < content.length ? '…' : ''}`;
 }
 
 function documentScore(document: SearchDocument, query: string, tokens: readonly string[], mode: SearchMode): number {
