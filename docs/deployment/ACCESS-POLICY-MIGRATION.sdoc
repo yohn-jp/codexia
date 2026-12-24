@@ -52,11 +52,15 @@ STATEMENT: >>>
 
 **固定版。** `destinations.overrides` を持つCloudflare Provider（5.30.0以降の審査済み固定版）を、供給manifest、lockfile、署名検証とともに固定する。
 
-**適用順序。** Tunnel ingressは製品ApplicationのAUDに依存するため、上書きはingressより先に収束する。この中間状態の要求はcatch-all ruleのAUD検証で拒否される。
+**中間状態の保証。** 有効化、無効化、移行の適用順序と中間状態は本項だけで定める。Tunnel ingressは製品ApplicationのAUDに依存するため、1回の承認済みapplyでは、どの遷移でも上書きがingressより先に収束する。
+
+- APIなどTunnelへ向かうpathでは、Access認証のない要求がアプリへ到達するのは、上書きと公開ingress ruleの両方が適用されている場合だけである。有効化の中間状態ではcatch-all ruleのorigin JWT/AUD検証が拒否し、無効化の中間状態ではAccessが拒否する。無効化は、origin JWT/AUD検証の復帰を再観測するまで完了としない。
+- Workerが配信する静的な公開path（`/oauth/login`、`/oauth/consent`、`/oauth/assets/*`）にはTunnelのcatch-all AUDが作用せず、境界はAccessだけである。上書きの適用と同時に公開され、除去と同時にAccessの認証へ戻る。
+- applyの失敗や中断では状態を再観測し、収束を確認できるまで有効化・無効化・移行のいずれも完了としない。
 
 **計画審査と観測。** 有効化と無効化は、製品ApplicationとTunnel configurationの更新として、公開プロトコルの明示承認を受ける。この遷移の計画で製品Applicationに `destinations` 以外の差分があれば停止する。適用後と通常の観測では、製品Applicationの上書き集合が有効時は契約と完全一致し、無効時は空であることを確認する。宣言外の上書き、製品hostname配下の宣言外application、Bypass policyが残る場合は停止する。`access_aud` は公開path別の値を出力しない。
 
-**パス別Applicationからの移行。** パス別のApplicationと専用Bypass Policyを持つ配備では、それらをrepository固有名とdomainで一意に同定し、削除対象の一覧を表示して運用者の承認を得た同じ実行で、上書きの追加と削除を適用する。削除前後の中間状態は、認証が必要な側にだけ倒れ、公開pathの一時的な利用不能を許容する。同定できない資源は削除せず停止する。移行対象の削除は `import-contract.json` の `transitionDelete` に限定して宣言する。
+**パス別Applicationからの移行。** パス別のApplicationと専用Bypass Policyを持つ配備では、それらをrepository固有名とdomainで一意に同定し、削除対象の一覧を表示して運用者の承認を得た同じ実行で、上書きの追加と削除を適用する。移行の中間状態では、公開範囲は移行前の承認済み公開pathを超えず、公開pathの一時的な利用不能を許容する。同定できない資源は削除せず停止する。移行対象の削除は `import-contract.json` の `transitionDelete` に限定して宣言する。
 <<<
 
 [[/SECTION]]
@@ -79,7 +83,7 @@ OAuthとMCPの公開経路は、Passkeyを優先するBetter Authランタイム
 共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeが許可済みprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。
 
 レビュー対象のdiffは、製品Applicationの公開パス上書きと対応するTunnel ingressだけに絞る。
-切り戻しでは同じ承認済みapplyで上書きと公開pathのingress ruleを取り除き、両方を再観測できるまで無効化完了としない。
+切り戻しは、上書きと公開pathのingress ruleを同じ承認済みapplyで取り除き、[LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides, 中間状態の保証] に従う。
 source検証には隔離fixtureを使い、稼働中の配備環境を変更しない。
 
 edge変更を別途承認した後、`CODEXIA_PUBLIC_ORIGIN` だけを設定して `pnpm verify:public-oauth-edge` を実行する。この読取り専用probeはAccess service token、cookie、bearer tokenを送信しない。resource metadataのaudienceとscope上限、OAuth AS discovery（Opaque構成では下流OIDC/JWKSを要求しない）、必要な2種類のlogin read、専用login/consent HTMLとそこから直接参照される `/oauth/assets/*` の全file、想定される `/mcp` の401 challenge、匿名による `/api/projects` の拒否、`/desktop` にAccessが引き続き適用されることを確認する。OAuth authorization code flowは完了しないため、その確認には使い捨てOAuth integration acceptanceを使う。
