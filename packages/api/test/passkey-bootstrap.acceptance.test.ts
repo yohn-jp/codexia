@@ -1493,15 +1493,17 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
       phase('record recent activity, job, notification and Speaker state');
       const api = `${manuscriptOrigin}/api`;
       const writer = randomUUID();
+      const putActivity = (origin: string, sequence: number, sentenceOffset: number) =>
+        fetch(`${origin}/projects/${project.id}/recent-activity`, {
+          method: 'PUT',
+          headers: { ...ownerHeaders, 'X-Codexia-Recent-Activity-Order': `${writer}:${sequence}` },
+          body: JSON.stringify({ deviceType: 'desktop', sceneId: created.document.id, sentenceOffset }),
+        });
       for (const [sequence, sentenceOffset] of [
         [1, 0],
         [2, 3],
-      ]) {
-        const activity = await fetch(`${api}/projects/${project.id}/recent-activity`, {
-          method: 'PUT',
-          headers: { ...ownerHeaders, 'X-Codexia-Activity-Order': `${writer}:${sequence}` },
-          body: JSON.stringify({ deviceType: 'desktop', sceneId: created.document.id, sentenceOffset }),
-        });
+      ] as const) {
+        const activity = await putActivity(api, sequence, sentenceOffset);
         assert.equal(activity.status, 200, await activity.clone().text());
       }
       const snapshot = { projectId: project.id, projectVersion: 1 };
@@ -1515,9 +1517,17 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
         headers: { cookie: ownerCookie, origin: manuscriptOrigin },
       });
       assert.equal(read.status, 200, await read.clone().text());
-      const speakerArguments = ['evaluation', snapshot, 'a'.repeat(64)] as const;
-      await createPostgresSpeakerState(manuscriptDatabase).put(...speakerArguments, { model: 'fixture' }, { lines: 1 });
-      const speaker = required(await createPostgresSpeakerState(manuscriptDatabase).get(...speakerArguments));
+      const speakerState = createPostgresSpeakerState(manuscriptDatabase);
+      const speakerArguments = [snapshot, 'a'.repeat(64)] as const;
+      await speakerState.put('evaluation', ...speakerArguments, { model: 'fixture' }, { lines: 1 });
+      await speakerState.put('rule-gate', ...speakerArguments, { model: 'fixture' }, { rules: ['applied'] });
+      const readSpeaker = (database: Pool) =>
+        Promise.all(
+          (['evaluation', 'rule-gate'] as const).map(async kind =>
+            required(await createPostgresSpeakerState(database).get(kind, ...speakerArguments)),
+          ),
+        );
+      const speaker = await readSpeaker(manuscriptDatabase);
       const paths = [
         '/auth/get-session',
         '/v1/persistence/projects',
@@ -1555,8 +1565,14 @@ if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
         restoredApi = createRecoveryApi(restoredPersistence, restoredDatabase, restoredRuntime);
         assert.equal(await listen(restoredApi, port), port);
         assert.equal((await fetch(`${api.slice(0, -4)}/health/ready`)).status, 200);
-        assert.deepEqual(await readAll(), before, 'the restored database serves the same state to the same owner session');
-        assert.deepEqual(await createPostgresSpeakerState(restoredDatabase).get(...speakerArguments), speaker);
+        // Material identity only: the raw dump still holds the old session. This is not R3 operational recovery, which revokes
+        // every session and credential before publication (PROTECTED-RECOVERY "復元点と公開承認の照合").
+        assert.deepEqual(await readAll(), before, 'the restored database holds the same state');
+        assert.deepEqual(await readSpeaker(restoredDatabase), speaker);
+        // The restored writer order still refuses a resent older sequence.
+        const stale = await putActivity(api, 1, 0);
+        assert.equal(stale.status, 200, await stale.clone().text());
+        assert.deepEqual(await stale.json(), before[paths.indexOf(`/projects/${project.id}/recent-activity`)]);
       } finally {
         if (restoredApi) await close(restoredApi).catch(() => undefined);
         await restoredRuntime?.pool.end().catch(() => undefined);
