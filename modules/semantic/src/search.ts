@@ -1,3 +1,4 @@
+import { codePointRange } from '@codexia/contracts/manuscript';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { type CanonicalSnapshotEntity, expandSearchTerms } from '@codexia/module-nlp';
 
@@ -99,9 +100,6 @@ function occurrenceCount(haystack: string, needle: string): number {
 }
 
 function ftsPhraseFrequency(document: SearchDocument, term: string): number {
-  // FTS5's trigram tokenizer indexes overlapping three-character phrases. A short query
-  // follows the source's LIKE fallback, handled separately below.
-  if (Array.from(term).length < 3) return occurrenceCount(document.content.toLowerCase(), term.toLowerCase());
   return occurrenceCount(document.content.toLowerCase(), term.toLowerCase());
 }
 
@@ -161,7 +159,7 @@ function makeSnippet(content: string, offset: number, length: number): string {
       folded = next;
     }
   }
-  return content.slice(Math.max(0, offset - 40), Math.min(content.length, end + 80)).replace(/\s+/g, ' ');
+  return content.slice(...codePointRange(content, offset - 40, end + 80)).replace(/\s+/g, ' ');
 }
 
 /** Source `searchEntities` field weighting and RRF rank input over a pinned snapshot. */
@@ -179,11 +177,10 @@ export function searchSnapshotLexically(
   const expandedTerms = [...new Set(groups.flat())];
   const shortTerms = expandedTerms.some(term => term.length > 0 && term.length < 3);
   const documents = buildSearchDocuments(entities);
+  // Every query token must match; its spelling variants are alternatives, whatever their length.
   const matching = documents.filter(document => {
     const content = document.content.toLowerCase();
-    return shortTerms
-      ? expandedTerms.every(term => content.includes(term.toLowerCase()))
-      : groups.every(group => group.some(term => content.includes(term.toLowerCase())));
+    return groups.every(group => group.some(term => content.includes(term.toLowerCase())));
   });
   const bm25 = shortTerms ? new Map<SearchDocument, number>() : bm25Scores(documents, groups, matching);
   const bestById = new Map<string, LexicalHit>();
@@ -213,7 +210,7 @@ export function searchSnapshotLexically(
       ...(document.name ? { name: document.name } : {}),
       ...(offset >= 0
         ? { snippet: makeSnippet(document.content, offset, matchedTerm.toLowerCase().length) }
-        : { snippet: document.content.slice(0, 120).replace(/\s+/g, ' ') }),
+        : { snippet: document.content.slice(...codePointRange(document.content, 0, 120)).replace(/\s+/g, ' ') }),
       filePath: document.filePath,
       score,
       field: document.field,

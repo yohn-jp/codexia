@@ -46,6 +46,14 @@ test('lexical search materializes snippets only for the highest ranked documents
   assert.deepEqual(reads, ['manuscript/harbor.md', 'manuscript/a.md']);
 });
 
+test('lexical search snippets never split a surrogate pair at either edge', () => {
+  for (const edge of ['𠮷', '😀', '駅']) {
+    const content = `${edge}${'あ'.repeat(69)}検索${'い'.repeat(177)}${edge}`;
+    const [hit] = searchDocuments([createSearchDocument('manuscript/a.md', 'a', content)], '検索', 'fulltext', 10);
+    assert.equal(hit?.snippet, content);
+  }
+});
+
 test('Japanese lexical search finds an unspaced prefix and uses explicit word hints', () => {
   const station = createSearchDocument('manuscript/a.md', 'station-revision', '青い駅前で待つ');
   const harbor = createSearchDocument('manuscript/b.md', 'harbor-revision', '青い港を散歩する');
