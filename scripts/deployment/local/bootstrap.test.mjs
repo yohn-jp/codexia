@@ -452,6 +452,7 @@ async function checkAdoption(t, approved) {
     file === socketPath && socketPresent ? { isSocket: () => true } : lstat(file, options),
   );
   let frontendState = 'unknown';
+  let interruptedImage = null;
   const existing = {
     [tunnelConfig]: tunnel,
     'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
@@ -476,6 +477,15 @@ async function checkAdoption(t, approved) {
           authState: 'pending',
           schemaFingerprint: `sha256:${'b'.repeat(64)}`,
           ownerSetupCheckpoint: { grantBindingSha256: null },
+        };
+      }
+      if (interruptedImage && !prepared) {
+        observed.host.database = {
+          state: 'initialized',
+          authState: 'absent',
+          clusterId: '7',
+          databaseOid: '16384',
+          bootstrapIntent: { clusterId: '7', databaseOid: '16384', image: interruptedImage },
         };
       }
       if (connected) observed.host.H = 'ready';
@@ -510,9 +520,13 @@ async function checkAdoption(t, approved) {
       calls.push(stage);
       if (!socketPresent) {
         socketPresent = true;
+        interruptedImage = vars.codexia_auth_bootstrap_image;
         fs.mkdirSync(path.join(f.home, '.config/codexia-opentofu'), { recursive: true, mode: 0o700 });
-        throw new Error('Interrupted before State credentials or auth-runtime');
+        throw new Error('Interrupted after the application was initialized');
       }
+      assert.equal(vars.codexia_database_initialization_approved, false);
+      assert.equal(vars.codexia_auth_continuation_approved, true);
+      assert.equal(vars.codexia_expected_bootstrap_resume.image, interruptedImage);
       prepared = true;
       const dir = path.join(f.home, '.config/codexia-opentofu');
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -544,6 +558,17 @@ async function checkAdoption(t, approved) {
       return { status: 'NOOP' };
     };
     await assert.rejects(deps.prepareStateForAdoption(adoption), /Interrupted/u);
+    // A corrected package (different source) finishes the adoption the earlier one started.
+    const preparing = path.join(deps.stateDirectory, 'state-adoption-preparing.json');
+    fs.writeFileSync(preparing, JSON.stringify({ ...adoption, sourceSha: '0'.repeat(40) }));
+    assert.equal((await deps.observeWorld({ inspectAdoption: true })).adoption.sourceSha, adoption.sourceSha);
+    // Evidence of another image never becomes a new initialization approval.
+    const installedImage = interruptedImage;
+    interruptedImage = `${installedImage}0`;
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /導入記録が一致しません/u);
+    assert.deepEqual(calls, ['bootstrap']);
+    assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
+    interruptedImage = installedImage;
     await deps.prepareStateForAdoption(adoption);
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
@@ -667,7 +692,13 @@ test('the public origin may be given as a bare FQDN; anything that is not a bare
 
 test('R5 selects Frontend publication while the Frontend is absent and Owner setup once it serves the certified candidate', async () => {
   const { shapeKey, stageOf } = await import('./session.mjs');
-  const plan = F => ({ blockers: ['approval-required'], candidateRoute: 'R5', observation: { state: { F } } });
+  const plan = (F, changeAxes = []) => ({
+    blockers: ['approval-required'],
+    candidateRoute: 'R5',
+    observation: { state: { A: 'pending', F }, changeAxes },
+  });
+  // An older Frontend of the same epoch is replaced before Owner setup can open behind it.
+  assert.equal(shapeKey(plan('compatible', ['frontend'])), 'R5');
   assert.equal(shapeKey(plan('absent')), 'R5');
   assert.equal(stageOf(plan('absent')).bootstrapMode, 'publish-frontend');
   assert.equal(shapeKey(plan('compatible')), 'R5-owner');

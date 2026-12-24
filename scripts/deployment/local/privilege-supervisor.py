@@ -8,6 +8,7 @@ from pathlib import Path
 import pwd
 import re
 import select
+import shutil
 import signal
 import stat
 import subprocess
@@ -170,11 +171,16 @@ def ensure_ansible(*, run=subprocess.run):
         info = environment.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
             raise RuntimeError("既存の Ansible 環境の所有・権限が不正")
-    banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=False) if (environment / "bin/ansible-playbook").exists() else None
-    if banner is None:
+    playbook = environment / "bin/ansible-playbook"
+    expected = f"ansible-playbook [core {pinned[1]}]"
+    banner = run([str(playbook), "--version"], capture_output=True, text=True, check=False) if playbook.exists() else None
+    if banner is None or banner.returncode != 0 or not banner.stdout.startswith(expected):
+        # An interrupted installation or a previous pin: this root-owned environment holds nothing but the pinned supply.
+        if os.path.lexists(environment):
+            shutil.rmtree(environment)
         run(["/bin/bash", f"{PACKAGE}/scripts/shared/python-env.sh", "create", "python3", str(environment), "-r", str(requirements)], check=True)
-        banner = run([str(environment / "bin/ansible-playbook"), "--version"], capture_output=True, text=True, check=True)
-    if not banner.stdout.startswith(f"ansible-playbook [core {pinned[1]}]"):
+        banner = run([str(playbook), "--version"], capture_output=True, text=True, check=True)
+    if not banner.stdout.startswith(expected):
         raise RuntimeError("Ansible の version が固定値と一致しない")
 
 

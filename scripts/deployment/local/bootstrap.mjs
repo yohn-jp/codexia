@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
@@ -20,7 +20,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -885,7 +885,9 @@ export async function buildDeps(
     // (an existing Service Token is never re-issued without approval). A Frontend that exists cannot be identified without the
     // probe, so that stays a stop that names the missing credential; it is never guessed.
     const { socket, credentialDirectory, credentials, readable } = stateAccess();
-    const probe = state.probe ?? (readable ? await readProbe() : null);
+    // State credentials are written before the State database: an unfinished host has no State to read a probe from.
+    const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
+    const probe = state.probe ?? (hostSettled && readable ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
@@ -932,7 +934,10 @@ export async function buildDeps(
           sourceSha: state.release.summary.sourceSha,
           origin: state.origin.origin,
         };
-        if (receipt) assert.deepEqual(binding, receipt, '保存済みの State 取込み対象と実観測が一致しません');
+        // A corrected release finishes the adoption an earlier one started: the target must be unchanged, and the new source
+        // is shown in the approval and recorded by it.
+        if (receipt)
+          assert.deepEqual(binding, { ...receipt, sourceSha: binding.sourceSha }, '保存済みの State 取込み対象と実観測が一致しません');
         if (receipt && probe && host.host.topology?.systemUnits?.connectorActive) {
           await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
           return { adoption: binding, connectorRunning: true };
@@ -1167,16 +1172,31 @@ export async function buildDeps(
         const fresh = await observeWorld({ inspectAdoption: true });
         assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
         const prepared = readAdoption(adoptionReceipt);
-        if (!prepared && !readAdoption(preparingReceipt))
-          fs.writeFileSync(preparingReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
         const hostReady = host =>
           (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
           host.database?.state === 'initialized' &&
           host.database.authState === 'pending' &&
           host.database.schemaFingerprint === state.release.admission.certificate.identity.migrationFingerprint &&
           host.database.ownerSetupCheckpoint?.grantBindingSha256 === null;
-        if (!hostReady(fresh.host)) {
-          assert.ok(!prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
+        // Every refusal is decided before the record or the VM changes.
+        const needsHost = !hostReady(fresh.host);
+        assert.ok(!needsHost || !prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
+        // An interruption after the application was initialized resumes with the same evidence as the R4 path.
+        const { database } = fresh.host;
+        const { image, identity } = state.release.admission.certificate;
+        const authPending = needsHost && database?.state === 'initialized' && database.authState === 'absent';
+        const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
+        // Without that evidence an initialized application is never treated as one still to be initialized.
+        assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
+        const recordFile = prepared ? adoptionReceipt : preparingReceipt;
+        const recorded = prepared ?? readAdoption(preparingReceipt);
+        if (!isDeepStrictEqual(recorded, binding)) {
+          // Replace the record whole: an interrupted write must not leave a record that cannot be read back.
+          const temporary = `${recordFile}.${randomUUID()}`;
+          fs.writeFileSync(temporary, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+          fs.renameSync(temporary, recordFile);
+        }
+        if (needsHost) {
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
             fs.writeFileSync(
@@ -1188,7 +1208,8 @@ export async function buildDeps(
                 codexia_bootstrap_host_id: binding.hostId,
                 codexia_bootstrap_secret_hashes: fresh.host.topology?.secretHashes ?? {},
                 codexia_connector_deferred: true,
-                codexia_database_initialization_approved: true,
+                codexia_database_initialization_approved: !resume,
+                ...(resume ? { codexia_auth_continuation_approved: true, codexia_expected_bootstrap_resume: resume } : {}),
                 codexia_owner_setup_install_intent: true,
                 ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
               }),

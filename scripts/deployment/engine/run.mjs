@@ -239,7 +239,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
       const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
       if (state.A === 'pending' && state.B === 'setup' && issued) {
-        if (gate === 'open') return 'converged';
+        // A unit without its container (e.g. after a VM reboot) is not running even though the gate stayed open.
+        if (gate === 'open') return fresh.host.backend?.containerSha256 ? 'converged' : 'pending';
         // A grant whose setup-only API is not published yet is the publication-only resume.
         return gate === 'closed' ? 'pending' : 'unknown';
       }
