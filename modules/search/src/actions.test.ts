@@ -266,6 +266,13 @@ test('a term registry never grows past 1 MiB and an oversized one can still be l
   const shrunk = first(first(proposed).writes).content ?? '';
   assert.ok(Buffer.byteLength(shrunk) < Buffer.byteLength(oversized));
   assert.ok(Buffer.byteLength(shrunk) > limit, 'a single removal is accepted even when it is not yet enough');
+
+  // Stored compactly, this registry would grow if the removal result were indented.
+  const short = Array.from({ length: 32 }, (_, alias) => `a${alias}`);
+  const compact = JSON.stringify({ schemaVersion: 1, terms: Array.from({ length: 4800 }, (_, index) => term(index, short)) });
+  assert.ok(Buffer.byteLength(compact) > limit);
+  assert.ok((await run(compact, 'search.terms.remove', { id: 'term-0' })).ok);
+  assert.ok(Buffer.byteLength(first(first(proposed).writes).content ?? '') < Buffer.byteLength(compact));
 });
 
 async function resolveTermSpans(text: string, terms: Array<{ id: string; canonical: string }>) {

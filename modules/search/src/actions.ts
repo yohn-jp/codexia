@@ -28,8 +28,6 @@ import {
 const MAX_QUERY_LENGTH = 512;
 const MAX_VISIBLE_TEXT = 24_000;
 const MAX_REGISTRY_BYTES = 1024 * 1024;
-/** Listing and removal read past the limit so an oversized registry can be shrunk; Core caps a proposal at this size. */
-const MAX_RECOVERABLE_REGISTRY_BYTES = 8 * 1024 * 1024;
 const NLP_TOKENIZER_CAPABILITY = 'nlp.tokenizer';
 const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 
@@ -143,21 +141,35 @@ function serializeRegistry(registry: TermRegistry): string {
   return `${JSON.stringify(registry, null, 2)}\n`;
 }
 
+function utf8Bytes(content: string): number {
+  return new TextEncoder().encode(content).byteLength;
+}
+
+/**
+ * A removal must shrink the stored bytes even while the registry stays over the limit. Indenting a compactly stored
+ * registry can grow it, so an indented form over the limit is replaced by the compact one.
+ */
+function removalRegistryContent(registry: TermRegistry): string {
+  const content = serializeRegistry(registry);
+  return utf8Bytes(content) <= MAX_REGISTRY_BYTES ? content : `${JSON.stringify(registry)}\n`;
+}
+
 /** An addition or update must stay readable: the stored bytes are checked before anything is proposed. */
 function boundedRegistryContent(registry: TermRegistry): string {
   const content = serializeRegistry(registry);
-  if (new TextEncoder().encode(content).byteLength > MAX_REGISTRY_BYTES)
+  if (utf8Bytes(content) > MAX_REGISTRY_BYTES)
     throw moduleActionInputError('Search term registry would exceed its 1 MiB limit; remove terms first');
   return content;
 }
 
+/** Listing and removal pass no limit so an oversized registry can be shrunk; Core bounds what can be proposed. */
 async function readRegistry(
   reader: SnapshotReader,
   maxBytes = MAX_REGISTRY_BYTES,
 ): Promise<{ registry: TermRegistry; revision: string | null }> {
   const file = await reader.read(TERM_REGISTRY_PATH);
   if (!file) return { registry: { schemaVersion: 1, terms: [] }, revision: null };
-  if (new TextEncoder().encode(file.content).byteLength > maxBytes) throw new TypeError('Search term registry exceeds its 1 MiB limit');
+  if (utf8Bytes(file.content) > maxBytes) throw new TypeError('Search term registry exceeds its 1 MiB limit');
   let parsed: unknown;
   try {
     parsed = JSON.parse(file.content);
@@ -286,7 +298,7 @@ export function createSearchActions(
         registry = await registryFor(context.reader);
       } catch {
         try {
-          ({ registry } = await readRegistry(context.reader, MAX_RECOVERABLE_REGISTRY_BYTES));
+          ({ registry } = await readRegistry(context.reader, Number.POSITIVE_INFINITY));
           warning = 'term_registry_oversized';
         } catch {
           registry = { schemaVersion: 1, terms: [] };
@@ -433,7 +445,7 @@ export function createSearchActions(
     }),
     defineModuleAction('search.terms.remove', 'propose', termRemovalInput, async (raw, context) => {
       const input = raw as ReturnType<typeof termRemovalInput.parse>;
-      const { registry, revision } = await readRegistry(context.reader, MAX_RECOVERABLE_REGISTRY_BYTES);
+      const { registry, revision } = await readRegistry(context.reader, Number.POSITIVE_INFINITY);
       const existing = registry.terms.find(term => term.id === input.id);
       const ref = registry.knowledgeReferences?.find(ref => `knowledge-${ref.knowledgeId}` === input.id);
       const canonical = existing?.canonical ?? ref?.knowledgeId;
@@ -443,8 +455,7 @@ export function createSearchActions(
         terms: registry.terms.filter(term => term.id !== input.id),
         knowledgeReferences: (registry.knowledgeReferences ?? []).filter(item => item !== ref),
       });
-      // Removal only shrinks the registry, so it stays allowed while the result is still over the limit.
-      const content = serializeRegistry(next);
+      const content = removalRegistryContent(next);
       const operation: ChangeOperation = {
         id: `search-${randomUUID()}`,
         generation: 0,
