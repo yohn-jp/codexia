@@ -123,10 +123,10 @@ export function guard(
         );
         if (beyond.length) note('unapproved-attribute', address, `this transition may not change: ${beyond.sort().join(', ')}`);
       }
-      // Closing public paths may only drop ingress rules that skip Access: every other rule stays, in order.
+      // Closing public paths may only drop ingress rules that skip Access: every other rule and setting stays as it was, in order.
       if (removePublicIngressOnly.has(address)) {
         const kept = before?.config?.ingress?.filter(rule => !rule.path || rule.origin_request?.access);
-        if (unknown?.config === true || !kept || JSON.stringify(kept) !== JSON.stringify(after?.config?.ingress))
+        if (unknown?.config === true || !kept || JSON.stringify({ ...before.config, ingress: kept }) !== JSON.stringify(after?.config))
           note('unapproved-ingress', address, 'this transition may only remove public path rules');
       }
     } else {

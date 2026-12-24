@@ -94,10 +94,14 @@ test('closing public paths may only remove ingress rules that skip Access', () =
   const open = { path: '^/mcp$', origin_request: { access: null } };
   const probe = { path: '^/probe$', origin_request: { access: { required: true } } };
   const rest = { path: null, origin_request: null };
-  const change = ingress => plan([address, ['update'], { config: { ingress: [open, probe, rest] } }, { config: { ingress } }]);
+  const change = (ingress, settings = {}) =>
+    plan([address, ['update'], { config: { ingress: [open, probe, rest] } }, { config: { ingress, ...settings } }]);
   assert.equal(run(change([probe, rest]), limit).verdict, 'PASS');
   assert.deepEqual(codes(run(change([rest]), limit)), [`unapproved-ingress:${address}`]);
   assert.deepEqual(codes(run(change([probe, { ...rest, service: 'other' }]), limit)), [`unapproved-ingress:${address}`]);
+  assert.deepEqual(codes(run(change([probe, rest], { origin_request: { no_tls_verify: true } }), limit)), [
+    `unapproved-ingress:${address}`,
+  ]);
 });
 
 test('a lost State plans every resource as a create and is refused until absence is attested per address', () => {
