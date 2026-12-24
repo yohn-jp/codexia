@@ -392,6 +392,9 @@ export async function convergeCloudflareWith({
         if (existing[address] === undefined && retiredProtocolResources({ existing: { [address]: id } }).length) continue;
         assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
       }
+      // Only approved resources are ever deleted: a retired one that appeared after the approval stops the rebuild.
+      for (const address of retiredProtocolResources({ existing }))
+        assert.equal(existing[address], adoption.existing[address], '承認していない削除対象がCloudflareにあります');
     };
     const retired = retiredProtocolResources(seen);
     if (adoption) {

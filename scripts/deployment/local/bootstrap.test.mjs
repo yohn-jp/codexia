@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -434,7 +433,8 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   }
 });
 
-test('建て直しは旧配備の廃止資源をimportして削除し、connector起動後の中断は本人の接続と公開実測で完了する', t => checkAdoption(t, 'running'));
+test('建て直しは旧配備の廃止資源をimportして削除し、connector起動後の中断は本人の接続と公開実測で完了する', t =>
+  checkAdoption(t, 'running'));
 test('建て直しはFrontendが未配備でも同じ経路で完了し、公開は通常段階に任せる', t => checkAdoption(t, 'absent'));
 
 async function checkAdoption(t, deployed) {

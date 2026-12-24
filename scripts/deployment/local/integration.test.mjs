@@ -1115,3 +1115,25 @@ test('public protocol: only a converged runtime may take the approved transition
     drifted.cleanup();
   }
 });
+
+test('a rebuild deletes only approved resources: a recreated or newly appeared one stops before any import', async () => {
+  const { convergeCloudflareWith } = await import('./session.mjs');
+  const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';
+  const added = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
+  const adoption = { tunnel: 'tunnel-1', existing: { [app]: 'app-1' } };
+  for (const existing of [{ [app]: 'app-recreated' }, { [app]: 'app-1', [added]: 'policy-1' }]) {
+    const deps = {
+      ui: {},
+      cloudflare: { token: async () => 'token' },
+      infrastructure: {
+        prepared: true,
+        prepare: async () => {},
+        variables: {},
+        observer: () => ({ observe: async () => ({ existing }), assertTunnelConnectors: async () => {} }),
+        config: () => ({}),
+      },
+      engine: { importObservedResources: async () => assert.fail('nothing may be imported or deleted') },
+    };
+    await assert.rejects(convergeCloudflareWith({ deps, target: {}, adoption, lock: {} }), /承認/u);
+  }
+});
