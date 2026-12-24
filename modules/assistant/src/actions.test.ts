@@ -202,7 +202,6 @@ test('aspect review runs the deterministic local source implementation without c
 test('implemented prompt previews return their actual prompts locally without consent, usage, or proposal effects', async () => {
   const previous = process.env.ARCADIA_LLM_PROVIDER;
   process.env.ARCADIA_LLM_PROVIDER = 'none';
-  let consentReads = 0;
   let proposals = 0;
   const chapterPath = 'plot/volumes/vol-main/chapters/ch-preview/chapter.yaml';
   const scenePath = 'plot/volumes/vol-main/chapters/ch-preview/scenes/sc-preview.yaml';
@@ -223,7 +222,6 @@ test('implemented prompt previews return their actual prompts locally without co
     const actionContext = context({
       files,
       async invoke(actionId, payload) {
-        if (actionId === 'nlp.features') consentReads += 1;
         if (actionId === 'semantic.search') return { ok: true, snapshot, data: { results: [] } };
         if (actionId === 'nlp.countTokens') {
           const request = payload as { texts: string[] };
@@ -284,7 +282,6 @@ test('implemented prompt previews return their actual prompts locally without co
       const prompt = (savedSceneContinuation.data as Record<string, unknown>).prompt as string;
       assert.match(prompt, /彼女は駅へ来た。/u, 'saved-scene preview must read the current manuscript');
     }
-    assert.equal(consentReads, 0);
     assert.equal(proposals, 0);
   } finally {
     if (previous === undefined) delete process.env.ARCADIA_LLM_PROVIDER;

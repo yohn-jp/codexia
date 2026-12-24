@@ -2,11 +2,9 @@ import {
   isHierarchyKind,
   isPublishingRecordKey,
   type NativeChangeSetReference,
-  NLP_FEATURE_SETTINGS_KEY,
   nextOrderKey,
   type OwnModuleRecordProposal,
   PUBLISHING_EPISODES_KEY,
-  parseNlpFeatureSettings,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
   type SnapshotId,
@@ -22,7 +20,6 @@ import {
   type HierarchyDocumentCreate,
   hierarchyDocumentPaths,
   type JsonObject,
-  NLP_FEATURE_SETTINGS_CHANGESET_SOURCE,
   CORE_DOCUMENT_PATHS as PATHS,
   type Persistence,
   PersistenceError,
@@ -453,35 +450,10 @@ export class NativeChangeSets {
     input: OwnModuleRecordProposal,
     actorId: string,
   ): Promise<NativeChangeSetReference> {
-    return this.proposeSnapshotModuleRecord(projectId, snapshot, input, actorId, 'publishing');
-  }
-
-  async proposeNlpFeatureSettingsSnapshotRecord(
-    projectId: string,
-    snapshot: SnapshotId,
-    input: OwnModuleRecordProposal,
-    actorId: string,
-    origin: 'author' | 'external-agent' = 'author',
-  ): Promise<NativeChangeSetReference> {
-    return this.proposeSnapshotModuleRecord(projectId, snapshot, input, actorId, 'nlp', origin);
-  }
-
-  private async proposeSnapshotModuleRecord(
-    projectId: string,
-    snapshot: SnapshotId,
-    input: OwnModuleRecordProposal,
-    actorId: string,
-    moduleId: 'publishing' | 'nlp',
-    origin?: 'author' | 'external-agent',
-  ): Promise<NativeChangeSetReference> {
     const { key, value, expectedVersion, idempotencyKey } = input;
     if (snapshot.projectId !== projectId) fail(409, 'snapshot_scope_mismatch', 'Snapshot belongs to another project');
-    const publishing = moduleId === 'publishing';
-    const source = publishing ? PUBLISHING_CHANGESET_SOURCE : NLP_FEATURE_SETTINGS_CHANGESET_SOURCE;
-    const errorCode = publishing ? 'invalid_publishing_record' : 'invalid_nlp_feature_settings';
-    const label = publishing ? 'Publishing record' : 'NLP feature settings';
     if (
-      !(publishing ? isPublishingRecordKey(key) : key === NLP_FEATURE_SETTINGS_KEY) ||
+      !isPublishingRecordKey(key) ||
       !isJsonValue(value) ||
       value === null ||
       typeof value !== 'object' ||
@@ -491,21 +463,19 @@ export class NativeChangeSets {
       idempotencyKey.length > 200 ||
       !actorId.trim()
     ) {
-      fail(400, errorCode, `${label}, version, idempotency key and author are required`);
+      fail(400, 'invalid_publishing_record', 'Publishing record, version, idempotency key and author are required');
     }
     let record: JsonObject;
     try {
-      if (!publishing) record = parseNlpFeatureSettings(value);
-      else record = key === PUBLISHING_EPISODES_KEY ? parsePublishingEpisodesRecord(value) : parsePublishingShareGrantIndex(value);
+      record = key === PUBLISHING_EPISODES_KEY ? parsePublishingEpisodesRecord(value) : parsePublishingShareGrantIndex(value);
     } catch {
-      fail(400, errorCode, `${label} does not match its canonical format`);
+      fail(400, 'invalid_publishing_record', 'Publishing record does not match its canonical format');
     }
-    const recordId = JSON.stringify([moduleId, key]);
-    const actorOrigin: JsonObject = origin === undefined ? {} : { origin };
-    const requestDigest = hash(canonicalJson({ actorId, key, value: record, expectedVersion, ...actorOrigin }));
+    const recordId = JSON.stringify(['publishing', key]);
+    const requestDigest = hash(canonicalJson({ actorId, key, value: record, expectedVersion }));
     return this.persistence.transaction(async tx => {
       await tx.assertProjectVersion(pid(projectId));
-      const existing = await replayedChangeSet(tx, pid(projectId), idempotencyKey, actorId, source, requestDigest);
+      const existing = await replayedChangeSet(tx, pid(projectId), idempotencyKey, actorId, PUBLISHING_CHANGESET_SOURCE, requestDigest);
       if (existing) return { id: existing.id, projectId: existing.projectId };
       const { changeSet } = await tx.createChangeSet({
         projectId: pid(projectId),
@@ -516,7 +486,7 @@ export class NativeChangeSets {
             type: 'module.record.save',
             command: {
               projectId: pid(projectId),
-              moduleId,
+              moduleId: 'publishing',
               key,
               value: record,
               expectedVersion,
@@ -526,12 +496,11 @@ export class NativeChangeSets {
         readSet: [{ resource: 'module_record', id: recordId, expectedVersion }],
         writeSet: [{ resource: 'module_record', id: recordId }],
         provenance: {
-          source,
+          source: PUBLISHING_CHANGESET_SOURCE,
           actorId,
           details: {
             projectVersion: snapshot.projectVersion,
             requestDigest,
-            ...actorOrigin,
           },
         },
       });

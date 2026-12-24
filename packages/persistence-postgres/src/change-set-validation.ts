@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   isPublishingRecordKey,
-  NLP_FEATURE_SETTINGS_KEY,
   PUBLISHING_EPISODES_KEY,
-  parseNlpFeatureSettings,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
 } from '@codexia/contracts';
@@ -16,7 +14,6 @@ import {
   HIERARCHY_CREATE_SOURCE,
   type JsonObject,
   type KnowledgeMergeChangeCommand,
-  NLP_FEATURE_SETTINGS_CHANGESET_SOURCE,
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
@@ -174,36 +171,29 @@ export function validateChangeSetOperations(
   if (provenance.source === HIERARCHY_CREATE_SOURCE && (operations.length !== 1 || first?.type !== 'document.create' || !first.hierarchy)) {
     throw validationError('A hierarchy create must be the only operation in its native ChangeSet');
   }
-  if (provenance.source === PUBLISHING_CHANGESET_SOURCE || provenance.source === NLP_FEATURE_SETTINGS_CHANGESET_SOURCE) {
-    const publishing = provenance.source === PUBLISHING_CHANGESET_SOURCE;
-    const moduleId = publishing ? 'publishing' : 'nlp';
-    const label = publishing ? 'Publishing' : 'NLP feature settings';
+  if (provenance.source === PUBLISHING_CHANGESET_SOURCE) {
     const observation = readSet[0];
     if (
       operations.length !== 1 ||
       first?.type !== 'module.record.save' ||
-      first.command.moduleId !== moduleId ||
-      !(publishing ? isPublishingRecordKey(first.command.key) : first.command.key === NLP_FEATURE_SETTINGS_KEY) ||
+      first.command.moduleId !== 'publishing' ||
+      !isPublishingRecordKey(first.command.key) ||
       !provenance.actorId?.trim() ||
       readSet.length !== 1 ||
       observation?.resource !== 'module_record' ||
-      observation.id !== JSON.stringify([moduleId, first.command.key]) ||
+      observation.id !== JSON.stringify(['publishing', first.command.key]) ||
       observation.expectedVersion !== first.command.expectedVersion
     ) {
-      throw validationError(`${label} ChangeSets require one versioned ${label} record update`);
-    }
-    if (!publishing && provenance.details.origin !== 'author' && provenance.details.origin !== 'external-agent') {
-      throw validationError('NLP feature settings require a verified proposal origin');
+      throw validationError('Publishing ChangeSets require one versioned Publishing record update');
     }
     const { key, value } = first.command;
     let normalized: JsonObject;
     try {
-      if (!publishing) normalized = parseNlpFeatureSettings(value);
-      else normalized = key === PUBLISHING_EPISODES_KEY ? parsePublishingEpisodesRecord(value) : parsePublishingShareGrantIndex(value);
+      normalized = key === PUBLISHING_EPISODES_KEY ? parsePublishingEpisodesRecord(value) : parsePublishingShareGrantIndex(value);
     } catch {
-      throw validationError(`${label} record does not match its canonical format`);
+      throw validationError('Publishing record does not match its canonical format');
     }
-    if (digest(normalized) !== digest(value)) throw validationError(`${label} record is not normalized`);
+    if (digest(normalized) !== digest(value)) throw validationError('Publishing record is not normalized');
   }
   for (const operation of operations) {
     if (operation.type === 'document.create' && operation.hierarchy !== undefined && provenance.source !== HIERARCHY_CREATE_SOURCE) {
@@ -220,14 +210,6 @@ export function validateChangeSetOperations(
       provenance.source !== PUBLISHING_CHANGESET_SOURCE
     ) {
       throw validationError('Protected Publishing records require a Publishing ChangeSet');
-    }
-    if (
-      operation.type === 'module.record.save' &&
-      operation.command.moduleId === 'nlp' &&
-      operation.command.key === NLP_FEATURE_SETTINGS_KEY &&
-      provenance.source !== NLP_FEATURE_SETTINGS_CHANGESET_SOURCE
-    ) {
-      throw validationError('NLP feature settings require a scoped ChangeSet');
     }
     if (operation.command.projectId !== projectId) throw validationError('All ChangeSet operations must use its project scope');
   }

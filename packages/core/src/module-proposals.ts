@@ -6,7 +6,6 @@ import {
   type ChangeProposal,
   isModulePreservationArchivePath,
   isPrivatePublishingPath,
-  NLP_LEGACY_FEATURE_SETTINGS_PATH,
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -33,8 +32,6 @@ function assertCurrentOperationPaths(operation: ChangeOperation): void {
       fail(409, 'project_settings_reproposal_required', 'Submit the project settings update using the current project version');
     if (isPrivatePublishingPath(path))
       fail(409, 'publishing_reproposal_required', 'Propose this update from the Publishing panel using the current project state');
-    if (path === NLP_LEGACY_FEATURE_SETTINGS_PATH)
-      fail(409, 'nlp_feature_settings_reproposal_required', 'Propose the NLP settings update using the current project snapshot');
     if (content === null || !isStoryMetadataPath(path)) continue;
     const text = encoding === 'base64' ? Buffer.from(content, 'base64').toString('utf8') : content;
     let metadata: Record<string, unknown> | null = null;

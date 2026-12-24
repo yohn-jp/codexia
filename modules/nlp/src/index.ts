@@ -10,7 +10,6 @@ import type {
   ModuleManifest,
   WorkerService,
 } from '@codexia/contracts';
-import { NLP_FEATURE_SETTINGS_KEY, parseNlpFeatureSettings } from '@codexia/contracts';
 import {
   declaredInput,
   defineModuleAction,
@@ -297,46 +296,6 @@ function operation(context: ModuleActionContext, path: string, revision: string 
   };
 }
 
-const featureRegistry = [
-  { id: 'speaker-eval', label: '話者評価', locality: 'local' },
-  { id: 'speaker-retrain', label: '話者再学習', locality: 'local' },
-  { id: 'speaker-attribution', label: '話者帰属', locality: 'local' },
-  { id: 'speaker-attribution-llm', label: '話者推定（外部モデル）', locality: 'external' },
-  { id: 'hybrid-search', label: '意味検索', locality: 'local' },
-  { id: 'expression-search', label: '表現の在庫', locality: 'local' },
-  { id: 'embedding', label: '文埋め込み', locality: 'local' },
-  { id: 'stylometry', label: '文体分析', locality: 'local' },
-  { id: 'setting-qa', label: '設定を尋ねる', locality: 'external' },
-  { id: 'aspect-review', label: '観点別下読み', locality: 'external' },
-  { id: 'rewrite', label: '言い換え（外部モデル）', locality: 'external' },
-  { id: 'scene-summary', label: 'シーン要約', locality: 'external' },
-  { id: 'chapter-summary', label: '章要約', locality: 'external' },
-  { id: 'dialogue-sketch', label: '対話スケッチ', locality: 'external' },
-  { id: 'continuation-options', label: '続きの相談', locality: 'external' },
-  { id: 'contradiction-check', label: '矛盾照合', locality: 'external' },
-  { id: 'zukan-proposal', label: '図鑑提案', locality: 'external' },
-  { id: 'state-event-draft', label: '状態イベント草案', locality: 'external' },
-  { id: 'first-read-reaction', label: '初読リアクション', locality: 'external' },
-] as const;
-const externalFeatures = featureRegistry.filter(feature => feature.locality === 'external');
-const consentMessage = 'externalEnabled contains an unsupported feature flag';
-const externalConsentInput = declaredInput(
-  z.object({
-    externalEnabled: z.strictObject(
-      Object.fromEntries(externalFeatures.map(feature => [feature.id, z.boolean({ error: consentMessage }).optional()])),
-      { error: consentMessage },
-    ),
-  }),
-);
-
-async function readFeatureSettings(context: ModuleActionContext) {
-  if (!context.readOwnModuleRecord) {
-    throw Object.assign(new Error('NLP consent is unavailable for this snapshot'), { code: 'snapshot_unavailable' });
-  }
-  const record = await context.readOwnModuleRecord(NLP_FEATURE_SETTINGS_KEY);
-  return { settings: parseNlpFeatureSettings(record?.value ?? {}), version: record?.version ?? null };
-}
-
 function makeActions(moduleContext: ModuleContext): ModuleAction[] {
   return [
     defineModuleAction('nlp.analyze', 'compute', textInput, async (value, context) => {
@@ -474,29 +433,6 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       );
       return { ok: true, snapshot: context.reader.snapshot, data: { ignored: [...ignored].sort(), proposal } } as ActionResult;
     }),
-    defineModuleAction('nlp.features', 'read', emptyInput, async (_value, context) => {
-      const { settings } = await readFeatureSettings(context);
-      const features = featureRegistry.map(feature => ({
-        ...feature,
-        enabled: feature.locality === 'local' || settings.externalEnabled[feature.id] === true,
-      }));
-      return { ok: true, snapshot: context.reader.snapshot, data: { features, settings } };
-    }),
-    defineModuleAction('nlp.updateExternalConsent', 'propose', externalConsentInput, async (value, context) => {
-      const input = value as { externalEnabled: Record<string, boolean> };
-      if (!context.proposeOwnModuleRecord) {
-        throw Object.assign(new Error('NLP consent proposals are unavailable'), { code: 'nlp_consent_proposal_unavailable' });
-      }
-      const { settings: current, version } = await readFeatureSettings(context);
-      const settings = { ...current, externalEnabled: { ...current.externalEnabled, ...input.externalEnabled } };
-      const changeSet = await context.proposeOwnModuleRecord({
-        key: NLP_FEATURE_SETTINGS_KEY,
-        value: settings,
-        expectedVersion: version,
-        idempotencyKey: randomUUID(),
-      });
-      return { ok: true, snapshot: context.reader.snapshot, data: { settings, changeSet } };
-    }),
   ];
 }
 
@@ -536,7 +472,6 @@ export async function createModule(moduleContext: ModuleContext): Promise<Module
       { id: 'nlp.analyzer', module: 'nlp', slot: 'dock', title: '日本語解析', action: 'nlp.analyze' },
       { id: 'nlp.candidates', module: 'nlp', slot: 'review', title: '語句候補', action: 'nlp.discoverCandidates' },
       { id: 'nlp.dictionary', module: 'nlp', slot: 'settings', title: '同義語辞書', action: 'nlp.dictionary' },
-      { id: 'nlp.privacy', module: 'nlp', slot: 'settings', title: '外部送信の同意', action: 'nlp.features' },
     ],
     async dispose() {},
   };

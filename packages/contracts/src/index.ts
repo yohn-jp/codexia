@@ -305,12 +305,6 @@ export interface ActionDescriptor {
 }
 export type ModuleRecordJsonValue = null | string | number | boolean | ModuleRecordJsonValue[] | ModuleRecordJsonObject;
 export type ModuleRecordJsonObject = { [key: string]: ModuleRecordJsonValue };
-export {
-  NLP_FEATURE_SETTINGS_KEY,
-  NLP_LEGACY_FEATURE_SETTINGS_PATH,
-  type NlpFeatureSettings,
-  parseNlpFeatureSettings,
-} from './nlp-feature-settings.js';
 export interface OwnModuleRecord {
   value: ModuleRecordJsonObject;
   version: number;

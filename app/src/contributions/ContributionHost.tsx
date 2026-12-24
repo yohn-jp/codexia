@@ -17,12 +17,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ContributionHost.css';
 import { workspaceContributions } from './catalog';
 
-const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set([
-  'publishing.episodes.propose',
-  'publishing.shares.create',
-  'publishing.shares.revoke',
-  'nlp.updateExternalConsent',
-]);
+const NATIVE_REVIEW_REFERENCE_ACTIONS = new Set(['publishing.episodes.propose', 'publishing.shares.create', 'publishing.shares.revoke']);
 
 export function MountedContribution({
   item,

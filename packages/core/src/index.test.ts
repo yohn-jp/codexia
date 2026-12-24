@@ -7,6 +7,11 @@ import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codex
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';
 
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
+
 const connectionString = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!connectionString) throw new Error('CODEXIA_TEST_DATABASE_URL is required for Core PostgreSQL integration tests');
 const persistence = createPostgresPersistence(connectionString),
@@ -188,8 +193,8 @@ test('approved native create exposes the authored scene ID, immutable body and r
 test('native hierarchy reorder keeps manuscript revisions and applies once after approval', async () => {
   const p = await hierarchy();
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const chapter = documents.find(document => document.kind === 'chapter')!;
-  const original = documents.find(document => document.kind === 'scene')!;
+  const chapter = present(documents.find(document => document.kind === 'chapter'));
+  const original = present(documents.find(document => document.kind === 'scene'));
   const { document: second } = await persistence.transaction(tx =>
     tx.createDocument({
       projectId: p.id,
@@ -271,9 +276,9 @@ test('native hierarchy reorder rejects stale membership and row versions atomica
     await t.test(change, async () => {
       const p = await hierarchy();
       const documents = await persistence.read(reader => reader.listDocuments(p.id));
-      const volume = documents.find(document => document.kind === 'volume')!;
-      const chapter = documents.find(document => document.kind === 'chapter')!;
-      const scene = documents.find(document => document.kind === 'scene')!;
+      const volume = present(documents.find(document => document.kind === 'volume'));
+      const chapter = present(documents.find(document => document.kind === 'chapter'));
+      const scene = present(documents.find(document => document.kind === 'scene'));
       const { snapshot } = await core.observe(p.id);
       const { changeSet } = await core.proposeHierarchyReorder(
         p.id,
@@ -380,7 +385,11 @@ test('PostgreSQL is sole project authority, hierarchy creation preserves canonic
   assert.equal(
     (
       await persistence.read(r =>
-        r.getRevision(p.id, docs.find(d => d.kind === 'scene')!.id, docs.find(d => d.kind === 'scene')!.headRevisionId!),
+        r.getRevision(
+          p.id,
+          present(docs.find(d => d.kind === 'scene')).id,
+          present(present(docs.find(d => d.kind === 'scene')).headRevisionId),
+        ),
       )
     )?.markdown,
     'Text 😀\n',
@@ -392,7 +401,7 @@ test('Core scene snapshots preserve horizontal-rule Markdown and strip explicit 
   const ordinaryMarkdown = '---\n普通の回想\n---\n「すぐに戻ります。」';
   const originalReader = await core.reader(p.id);
   const original = await originalReader.read(path);
-  await accept(p.id, operation(originalReader.snapshot, path, ordinaryMarkdown, original!.revision));
+  await accept(p.id, operation(originalReader.snapshot, path, ordinaryMarkdown, present(original).revision));
 
   const ordinarySnapshot = await core.readSceneSnapshot(p.id, 's1');
   assert.equal(ordinarySnapshot.document.content, ordinaryMarkdown);
@@ -401,14 +410,14 @@ test('Core scene snapshots preserve horizontal-rule Markdown and strip explicit 
   const explicitMarkdown = '---\ntitle: Explicit title\nstatus: draft\n---\n本文です。';
   const currentReader = await core.reader(p.id);
   const current = await currentReader.read(path);
-  await accept(p.id, operation(currentReader.snapshot, path, explicitMarkdown, current!.revision));
+  await accept(p.id, operation(currentReader.snapshot, path, explicitMarkdown, present(current).revision));
   assert.equal((await core.readSceneSnapshot(p.id, 's1')).scene.text, '本文です。');
 });
 test('native notes retain their manuscript and author identity without acquiring a scene projection', async () => {
   const p = await hierarchy();
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const scene = documents.find(document => document.kind === 'scene')!;
-  const chapter = documents.find(document => document.kind === 'chapter')!;
+  const scene = present(documents.find(document => document.kind === 'scene'));
+  const chapter = present(documents.find(document => document.kind === 'chapter'));
   const note = await persistence.transaction(transaction =>
     transaction.createDocument({
       projectId: p.id,
@@ -460,7 +469,7 @@ test('native notes retain their manuscript and author identity without acquiring
     }),
   );
   const explicit = await core.reader(p.id);
-  assert.deepEqual(YAML.parse((await explicit.read(misleadingPath))!.content).label, 'Author annotation');
+  assert.deepEqual(YAML.parse(present(await explicit.read(misleadingPath)).content).label, 'Author annotation');
   await assert.rejects(core.readSceneSnapshot(p.id, 'author-note', explicit.snapshot), { code: 'scene_not_found' });
   assert.equal(await next.read(misleadingPath), null);
   assert.equal((await core.readScene(p.id, 's1')).text, 'Text 😀\n');
@@ -499,7 +508,7 @@ test('native document snapshots expose authoritative chapter and scene parent id
   const reader = await core.reader(p.id);
   const chapterPath = `plot/volumes/${volume.id}/chapters/${chapter.id}/chapter.yaml`;
   const scenePath = `plot/volumes/${volume.id}/chapters/${chapter.id}/scenes/${scene.id}.yaml`;
-  const chapterMeta = YAML.parse((await reader.read(chapterPath))!.content);
+  const chapterMeta = YAML.parse(present(await reader.read(chapterPath)).content);
   const sceneFile = await reader.read(scenePath);
   assert.ok(sceneFile);
   const sceneMeta = YAML.parse(sceneFile.content);
@@ -546,7 +555,7 @@ test('mapped hierarchy preserves logical IDs and ignores conflicting stored pare
   const p = await hierarchy();
   const first = await core.reader(p.id);
   const path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml';
-  const before = (await first.read(path))!;
+  const before = present(await first.read(path));
   const meta = YAML.parse(before.content);
   assert.equal(meta.volume, 'v1');
   assert.equal(meta.chapter, 'c1');
@@ -555,13 +564,13 @@ test('mapped hierarchy preserves logical IDs and ignores conflicting stored pare
     operation(first.snapshot, path, YAML.stringify({ ...meta, volume: 'unrelated', chapter: 'unrelated' }), before.revision),
   );
   const next = await core.reader(p.id);
-  const actual = YAML.parse((await next.read(path))!.content);
+  const actual = YAML.parse(present(await next.read(path)).content);
   assert.equal(actual.volume, 'v1');
   assert.equal(actual.chapter, 'c1');
   assert.equal(actual.id, 's1');
   assert.equal(actual.manuscript, 'manuscript/v1/c1/s1.md');
-  assert.equal(YAML.parse((await next.read('plot/volumes/v1/chapters/c1/chapter.yaml'))!.content).volume, 'v1');
-  assert.equal(YAML.parse((await first.read(path))!.content).chapter, 'c1');
+  assert.equal(YAML.parse(present(await next.read('plot/volumes/v1/chapters/c1/chapter.yaml')).content).volume, 'v1');
+  assert.equal(YAML.parse(present(await first.read(path)).content).chapter, 'c1');
 });
 
 test('immutable pinned readers preserve exact manuscript bytes and hashes across edits and Core restart', async () => {
@@ -575,8 +584,8 @@ test('immutable pinned readers preserve exact manuscript bytes and hashes across
   assert.equal(original.content, 'Text 😀\n');
   assert.equal(original.revision, expectedHash);
   const originalHead = await persistence.read(async tx => {
-    const scene = (await tx.listDocuments(p.id)).find(document => document.kind === 'scene')!;
-    return tx.getRevision(p.id, scene.id, scene.headRevisionId!);
+    const scene = present((await tx.listDocuments(p.id)).find(document => document.kind === 'scene'));
+    return tx.getRevision(p.id, scene.id, present(scene.headRevisionId));
   });
   assert.equal(originalHead?.sha256, expectedHash);
   const receipt = await accept(p.id, operation(reader.snapshot, path, 'Changed', original.revision));
@@ -590,8 +599,8 @@ test('immutable pinned readers preserve exact manuscript bytes and hashes across
 test('pinned Knowledge projection retains original identity and anchored quote after Knowledge and body edits', async () => {
   const p = await hierarchy(),
     documents = await persistence.read(r => r.listDocuments(p.id)),
-    scene = documents.find(document => document.kind === 'scene')!,
-    revision = scene.headRevisionId!;
+    scene = present(documents.find(document => document.kind === 'scene')),
+    revision = present(scene.headRevisionId);
   const nodeId = randomUUID() as import('@codexia/persistence-contracts').KnowledgeNodeId,
     evidenceId = randomUUID() as import('@codexia/persistence-contracts').EvidenceId;
   await persistence.transaction(async tx => {
@@ -642,7 +651,7 @@ test('pinned Knowledge projection retains original identity and anchored quote a
   );
   const knowledgeEdited = await core.reader(p.id),
     manuscriptPath = 'manuscript/v1/c1/s1.md',
-    body = (await knowledgeEdited.read(manuscriptPath))!;
+    body = present(await knowledgeEdited.read(manuscriptPath));
   await accept(p.id, operation(knowledgeEdited.snapshot, manuscriptPath, 'Edited manuscript', body.revision));
   const currentReader = await core.reader(p.id);
   const current = currentReader.knowledge;
@@ -710,7 +719,7 @@ test('proposal approval binds exact payload and durable replay receipts', async 
   await assert.rejects(core.apply(p.id, op), /approved/);
   const receipt = await accept(p.id, op);
   assert.deepEqual(await core.apply(p.id, op), receipt);
-  await assert.rejects(core.apply(p.id, { ...op, writes: [{ ...op.writes[0]!, content: 'forged' }] }), /approved/);
+  await assert.rejects(core.apply(p.id, { ...op, writes: [{ ...present(op.writes[0]), content: 'forged' }] }), /approved/);
   assert.equal((await new CoreStore({ persistence }).listProposals(p.id))[0]?.state, 'applied');
 });
 test('duplicate proposal identities reject changed envelopes', async () => {
@@ -737,8 +746,8 @@ test('stale proposal cannot overwrite a newer canonical body', async () => {
     reader = await core.reader(p.id),
     path = 'manuscript/v1/c1/s1.md',
     old = await reader.read(path),
-    a = operation(reader.snapshot, path, 'A', old!.revision),
-    b = operation(reader.snapshot, path, 'B', old!.revision);
+    a = operation(reader.snapshot, path, 'A', present(old).revision),
+    b = operation(reader.snapshot, path, 'B', present(old).revision);
   const proposal: ChangeProposal = { id: randomUUID(), snapshot: reader.snapshot, operations: [b], source: 'author' };
   await core.propose(p.id, proposal);
   await core.approve(p.id, { proposalId: proposal.id, operationIds: [b.id], authorScope: 'owner' });
@@ -764,7 +773,7 @@ test('generic proposal admission permits only typed Story notes without altering
   const path = 'bible/characters/char-note/profile.yaml';
   const legacy = YAML.stringify({ id: 'char-note', type: 'character', notes: 'legacy' });
   const artifact = operation(reader.snapshot, path, Buffer.from(legacy).toString('base64'));
-  artifact.writes[0]!.encoding = 'base64';
+  present(artifact.writes[0]).encoding = 'base64';
   const hierarchy = operation(reader.snapshot, 'plot/volumes/v-notes/volume.yaml', YAML.stringify({ title: 'Notes', notes: 'legacy' }));
   for (const operation of [artifact, hierarchy]) {
     await assert.rejects(
@@ -788,12 +797,12 @@ test('binary module artifacts preserve exact bytes and metadata-backed revisions
   const p = await project(),
     reader = await core.reader(p.id),
     op = operation(reader.snapshot, 'assets/image.bin', Buffer.from([0, 255, 128, 32]).toString('base64'));
-  op.writes[0]!.encoding = 'base64';
+  present(op.writes[0]).encoding = 'base64';
   await accept(p.id, op);
   const next = await core.reader(p.id);
-  assert.equal((await next.read('assets/image.bin', 'base64'))?.content, op.writes[0]!.content);
-  assert.deepEqual(await next.listRevisions!('assets'), [
-    { path: 'assets/image.bin', revision: (await next.read('assets/image.bin'))!.revision },
+  assert.equal((await next.read('assets/image.bin', 'base64'))?.content, present(op.writes[0]).content);
+  assert.deepEqual(await present(next.listRevisions).call(next, 'assets'), [
+    { path: 'assets/image.bin', revision: present(await next.read('assets/image.bin')).revision },
   ]);
 });
 test('approved operations cannot change preserved module artifacts, and applied receipts remain replayable', async () => {
@@ -865,11 +874,6 @@ test('retired settings file writes require a new proposal and retain applied rec
   const oldSettings = [
     { path: 'meta/scriptorium/modules/publishing/episodes.yaml', content: 'episodes: []\n', code: 'publishing_reproposal_required' },
     { path: 'meta/project.yaml', content: 'title: New project title\n', code: 'project_settings_reproposal_required' },
-    {
-      path: 'meta/scriptorium/modules/nlp/feature-settings.json',
-      content: '{"externalEnabled":{}}',
-      code: 'nlp_feature_settings_reproposal_required',
-    },
   ] as const;
   for (const { path, content, code } of oldSettings)
     await t.test(path, async () => {
@@ -947,10 +951,13 @@ test('recursive deletion after native reorder preserves manuscript revision hist
     ['s2', 's1'],
   );
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const scene = documents.find(document => document.title === 'Scene')!;
+  const scene = present(documents.find(document => document.title === 'Scene'));
   await applyNativeChangeSet(await approveDelete(p.id, { kind: 'volume', id: 'v1' }));
   assert.equal((await core.tree(p.id)).volumes.length, 0);
-  assert.equal((await persistence.read(reader => reader.getRevision(p.id, scene.id, scene.headRevisionId!)))?.markdown, 'Text 😀\n');
+  assert.equal(
+    (await persistence.read(reader => reader.getRevision(p.id, scene.id, present(scene.headRevisionId))))?.markdown,
+    'Text 😀\n',
+  );
 });
 test('scene reorder rejects a chapter that belongs to a different volume', async () => {
   const p = await hierarchy();
@@ -980,7 +987,7 @@ test('PostgreSQL append keys preserve creation order across digit boundaries and
       kind: 'chapter',
       id,
       title: `Chapter ${index + 1}`,
-      volumeId: volumeIds[0]!,
+      volumeId: present(volumeIds[0]),
     });
   const sceneIds = Array.from({ length: 10 }, (_, index) => `scene-${index + 1}`);
   for (const [index, id] of sceneIds.entries())
@@ -988,8 +995,8 @@ test('PostgreSQL append keys preserve creation order across digit boundaries and
       kind: 'scene',
       id,
       title: `Scene ${index + 1}`,
-      volumeId: volumeIds[0]!,
-      chapterId: chapterIds[0]!,
+      volumeId: present(volumeIds[0]),
+      chapterId: present(chapterIds[0]),
     });
 
   const before = await persistence.read(reader => reader.listDocuments(p.id));
@@ -1042,8 +1049,8 @@ test('reordering a moved scene preserves its authoritative PostgreSQL parent', a
   });
 
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const scene = documents.find(document => document.kind === 'scene' && document.title === 'Scene')!;
-  const chapter = documents.find(document => document.kind === 'chapter' && document.id !== scene.parentId)!;
+  const scene = present(documents.find(document => document.kind === 'scene' && document.title === 'Scene'));
+  const chapter = present(documents.find(document => document.kind === 'chapter' && document.id !== scene.parentId));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1072,8 +1079,8 @@ test('hierarchy create resolves a moved chapter by its current PostgreSQL parent
   const p = await hierarchy();
   await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Volume 2' });
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const volume = documents.find(document => document.kind === 'volume' && document.title === 'Volume 2')!;
-  const chapter = documents.find(document => document.kind === 'chapter')!;
+  const volume = present(documents.find(document => document.kind === 'volume' && document.title === 'Volume 2'));
+  const chapter = present(documents.find(document => document.kind === 'chapter'));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1091,7 +1098,9 @@ test('hierarchy create resolves a moved chapter by its current PostgreSQL parent
     chapterId: 'c1',
     manuscriptBody: 'New text',
   });
-  const scene = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Added after move')!;
+  const scene = present(
+    (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Added after move'),
+  );
   assert.equal(scene.parentId, chapter.id);
   assert.equal((await core.readScene(p.id, 'moved-child')).text, 'New text');
 });
@@ -1100,8 +1109,8 @@ test('hierarchy create rejects a chapter moved after proposal construction', asy
   const p = await hierarchy();
   await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Volume 2' });
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const volume = documents.find(document => document.kind === 'volume' && document.title === 'Volume 2')!;
-  const chapter = documents.find(document => document.kind === 'chapter')!;
+  const volume = present(documents.find(document => document.kind === 'volume' && document.title === 'Volume 2'));
+  const chapter = present(documents.find(document => document.kind === 'chapter'));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1129,7 +1138,7 @@ test('hierarchy create rejects a chapter moved after proposal construction', asy
     tx.updateDocument({
       projectId: p.id,
       documentId: chapter.id,
-      parentId: documents.find(document => document.kind === 'volume')!.id,
+      parentId: present(documents.find(document => document.kind === 'volume')).id,
       expectedVersion: chapter.version + 1,
     }),
   );
@@ -1148,10 +1157,10 @@ test('hierarchy delete validates the requested parent at proposal and apply time
   const p = await hierarchy();
   await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Volume 2' });
   let documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const volumeA = documents.find(document => document.kind === 'volume')!;
-  const volumeB = documents.find(document => document.kind === 'volume' && document.title === 'Volume 2')!;
-  const chapter = documents.find(document => document.kind === 'chapter')!;
-  const scene = documents.find(document => document.kind === 'scene')!;
+  const volumeA = present(documents.find(document => document.kind === 'volume'));
+  const volumeB = present(documents.find(document => document.kind === 'volume' && document.title === 'Volume 2'));
+  const chapter = present(documents.find(document => document.kind === 'chapter'));
+  const scene = present(documents.find(document => document.kind === 'scene'));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1176,14 +1185,14 @@ test('hierarchy delete validates the requested parent at proposal and apply time
   await assert.rejects(applyNativeChangeSet(chapterDelete), { code: 'conflict' });
 
   documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const chapterA = documents.find(document => document.kind === 'chapter')!;
+  const chapterA = present(documents.find(document => document.kind === 'chapter'));
   await createHierarchy(p.id, {
     kind: 'chapter',
     id: 'c2',
     title: 'Chapter 2',
     volumeId: 'v2',
   });
-  const chapterB = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Chapter 2')!;
+  const chapterB = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Chapter 2'));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1279,8 +1288,8 @@ test('approved reorder detects a sibling moved in from another compatibility pat
     orderedIds: ['s4', 's2'],
   });
   const documents = await persistence.read(reader => reader.listDocuments(p.id));
-  const moved = documents.find(document => document.kind === 'scene' && document.title === 'Third')!;
-  const destination = documents.find(document => document.kind === 'chapter' && document.title === 'Second chapter')!;
+  const moved = present(documents.find(document => document.kind === 'scene' && document.title === 'Third'));
+  const destination = present(documents.find(document => document.kind === 'chapter' && document.title === 'Second chapter'));
   await persistence.transaction(tx =>
     tx.updateDocument({
       projectId: p.id,
@@ -1335,7 +1344,14 @@ test('legacy reorders without sibling preconditions require a new proposal and p
           operationId: reorder.id,
           generation: reorder.generation,
           projectVersion: reader.snapshot.projectVersion + 1,
-          revisions: [{ path, revision: createHash('sha256').update(reorder.writes[0]!.content!).digest('hex') }],
+          revisions: [
+            {
+              path,
+              revision: createHash('sha256')
+                .update(present(present(reorder.writes[0]).content))
+                .digest('hex'),
+            },
+          ],
         };
         await persistence.transaction(tx =>
           tx.saveModuleRecord({
@@ -1511,8 +1527,8 @@ test('independent approved proposals survive unrelated project changes', async (
     });
   }
 
-  await core.apply(projectRecord.id, operations[0]!);
-  await core.apply(projectRecord.id, operations[1]!);
+  await core.apply(projectRecord.id, present(operations[0]));
+  await core.apply(projectRecord.id, present(operations[1]));
   assert.equal((await (await core.reader(projectRecord.id)).read('bible/b.yaml'))?.content, 'B');
 });
 
@@ -1571,7 +1587,7 @@ test('scope-bound evidence revisions are checked when proposing and applying', a
   };
   await assert.rejects(core.propose(projectRecord.id, proposal), /evidence revision changed/);
 
-  proposal.evidence![0]!.paths[0]!.revision = null;
+  present(present(present(proposal.evidence)[0]).paths[0]).revision = null;
   await core.propose(projectRecord.id, proposal);
   await core.approve(projectRecord.id, {
     proposalId: proposal.id,
@@ -1592,7 +1608,13 @@ test('partial approvals preserve each actor in immutable PostgreSQL revisions', 
     ['scene-alice', 'Alice'],
     ['scene-bob', 'Bob'],
   ]) {
-    await createHierarchy(p.id, { kind: 'scene', id: id!, title: title!, volumeId: 'vol-actor', chapterId: 'chapter-actor' });
+    await createHierarchy(p.id, {
+      kind: 'scene',
+      id: present(id),
+      title: present(title),
+      volumeId: 'vol-actor',
+      chapterId: 'chapter-actor',
+    });
   }
   const reader = await core.reader(p.id);
   const edits = await Promise.all(
@@ -1616,12 +1638,12 @@ test('partial approvals preserve each actor in immutable PostgreSQL revisions', 
   await core.propose(p.id, proposal);
   await core.approve(p.id, {
     proposalId: proposal.id,
-    operationIds: [one!.id],
+    operationIds: [present(one).id],
     authorScope: aliceApprover,
   });
   await core.approve(p.id, {
     proposalId: proposal.id,
-    operationIds: [two!.id],
+    operationIds: [present(two).id],
     authorScope: bobApprover,
   });
   for (const edit of edits) await core.apply(p.id, edit);
@@ -1632,7 +1654,7 @@ test('partial approvals preserve each actor in immutable PostgreSQL revisions', 
   ]) {
     const document = documents.find(candidate => candidate.title === title);
     assert.ok(document?.headRevisionId);
-    const revision = await persistence.read(reader => reader.getRevision(p.id, document.id, document.headRevisionId!));
+    const revision = await persistence.read(reader => reader.getRevision(p.id, document.id, present(document.headRevisionId)));
     assert.equal(revision?.authorId, expectedAuthor);
   }
 });
@@ -1668,7 +1690,7 @@ test('duplicate approved proposals share one manuscript application and settle o
   const p = await hierarchy();
   const reader = await core.reader(p.id);
   const path = 'manuscript/v1/c1/s1.md';
-  const current = (await reader.read(path))!;
+  const current = present(await reader.read(path));
   const op: ChangeOperation = {
     ...operation(reader.snapshot, path, 'One new manuscript revision', current.revision),
     effect: 'manuscript',
@@ -1686,19 +1708,19 @@ test('duplicate approved proposals share one manuscript application and settle o
       operationIds: [op.id],
       authorScope: 'owner',
     });
-  await approveDuplicate(proposals[0]!);
-  await approveDuplicate(proposals[1]!);
+  await approveDuplicate(present(proposals[0]));
+  await approveDuplicate(present(proposals[1]));
   const [receipt, retried] = await Promise.all([core.apply(p.id, op), core.apply(p.id, op)]);
   assert.deepEqual(retried, receipt);
-  assert.equal((await core.getProposal(p.id, proposals[2]!.id))?.state, 'proposed');
+  assert.equal((await core.getProposal(p.id, present(proposals[2]).id))?.state, 'proposed');
   for (const proposal of proposals.slice(0, 2)) {
     const status = await core.getProposal(p.id, proposal.id);
     assert.equal(status?.state, 'applied');
     assert.deepEqual(status?.applications, [receipt]);
   }
-  await approveDuplicate(proposals[2]!);
+  await approveDuplicate(present(proposals[2]));
   assert.deepEqual(await core.apply(p.id, op), receipt);
-  assert.deepEqual((await core.getProposal(p.id, proposals[2]!.id))?.applications, [receipt]);
+  assert.deepEqual((await core.getProposal(p.id, present(proposals[2]).id))?.applications, [receipt]);
   assert.equal((await core.reader(p.id)).snapshot.projectVersion, receipt.projectVersion);
   const history = await core.listManuscriptSnapshots(p.id, 's1');
   assert.equal(history.snapshots.length, 2, 'replay wrote a second manuscript revision');
@@ -1725,7 +1747,7 @@ test('pinned manuscript history excludes future revisions and rejects their body
   const old = await core.reader(p.id);
   const path = 'manuscript/v1/c1/s1.md';
   const initial = (await core.listManuscriptSnapshots(p.id, 's1', undefined, old.snapshot)).snapshots;
-  await accept(p.id, operation(old.snapshot, path, 'Future revision', (await old.read(path))!.revision));
+  await accept(p.id, operation(old.snapshot, path, 'Future revision', present(await old.read(path)).revision));
   const currentVersion = (await core.observe(p.id)).snapshot.projectVersion;
   const currentManifest = () =>
     persistence.read(reader => reader.getModuleRecord(p.id, 'core.authority.snapshots', `snapshot:${currentVersion}`));
@@ -1733,12 +1755,12 @@ test('pinned manuscript history excludes future revisions and rejects their body
   const currentHistory = await core.history(p.id);
   assert.equal(await currentManifest(), undefined, 'revision history does not materialize a file snapshot');
   const current = await core.listManuscriptSnapshots(p.id, 's1');
-  const future = current.snapshots.find(item => !initial.some(previous => previous.id === item.id))!;
+  const future = present(current.snapshots.find(item => !initial.some(previous => previous.id === item.id)));
   assert.ok(future);
   assert.ok(currentHistory.some(item => item.hash === future.id));
   assert.deepEqual((await core.listManuscriptSnapshots(p.id, 's1', undefined, old.snapshot)).snapshots, initial);
   assert.equal(
-    (await core.readManuscriptSnapshot(p.id, initial[0]!.id, 's1', undefined, old.snapshot)).manuscriptSnapshot.body,
+    (await core.readManuscriptSnapshot(p.id, present(initial[0]).id, 's1', undefined, old.snapshot)).manuscriptSnapshot.body,
     'Text 😀\n',
   );
   await assert.rejects(core.readManuscriptSnapshot(p.id, future.id, 's1', undefined, old.snapshot), { code: 'revision_not_found' });
@@ -1779,7 +1801,7 @@ test('literal search maps lowercase expansions to original UTF-16 ranges', async
   const p = await hierarchy(),
     reader = await core.reader(p.id),
     path = 'manuscript/v1/c1/s1.md';
-  await accept(p.id, operation(reader.snapshot, path, 'İX 😀', (await reader.read(path))!.revision));
+  await accept(p.id, operation(reader.snapshot, path, 'İX 😀', present(await reader.read(path)).revision));
   for (const [query, offset, length] of [
     ['x', 1, 1],
     ['i', 0, 1],
@@ -1948,8 +1970,8 @@ test('existing duplicate logical IDs keep their first-match reads', async () => 
 
 test('native hierarchy deletion preserves revisions, evidence, reservations and replay receipts', async () => {
   const p = await hierarchy();
-  const scene = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene')!;
-  const revisionId = scene.headRevisionId!;
+  const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene'));
+  const revisionId = present(scene.headRevisionId);
   const evidenceId = randomUUID() as import('@codexia/persistence-contracts').EvidenceId;
   await persistence.transaction(transaction =>
     transaction.saveEvidenceAnchor({
@@ -1964,7 +1986,7 @@ test('native hierarchy deletion preserves revisions, evidence, reservations and 
       expectedVersion: null,
     }),
   );
-  const volume = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'volume')!;
+  const volume = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'volume'));
   const propose = async () =>
     core.proposeHierarchyDelete(
       p.id,
@@ -2027,8 +2049,8 @@ test('native hierarchy deletion rejects changed membership and ancestor moves at
     await t.test(change, async () => {
       const p = await hierarchy();
       const documents = await persistence.read(reader => reader.listDocuments(p.id));
-      const volume = documents.find(document => document.kind === 'volume')!;
-      const chapter = documents.find(document => document.kind === 'chapter')!;
+      const volume = present(documents.find(document => document.kind === 'volume'));
+      const chapter = present(documents.find(document => document.kind === 'chapter'));
       const target =
         change === 'ancestor moved'
           ? ({ kind: 'scene', id: 's1', volumeId: 'v1', chapterId: 'c1' } as const)
@@ -2101,7 +2123,7 @@ test('a path deleted after proposal approval is rejected before recreating its r
     }),
   );
   await createHierarchy(p.id, { kind: 'volume', id: 'raced-volume', title: 'Competing' });
-  const existing = (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'volume')!;
+  const existing = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'volume'));
   await applyNativeChangeSet(await approveDelete(p.id, { kind: 'volume', id: 'raced-volume' }));
 
   await assert.rejects(
@@ -2110,5 +2132,5 @@ test('a path deleted after proposal approval is rejected before recreating its r
       error instanceof PersistenceError && error.code === 'conflict' && error.details?.resource === 'hierarchy_path_reserved',
   );
   assert.deepEqual(await persistence.read(reader => reader.listDocuments(p.id)), []);
-  assert.ok(await persistence.read(reader => reader.getRevision(p.id, existing.id, existing.headRevisionId!)));
+  assert.ok(await persistence.read(reader => reader.getRevision(p.id, existing.id, present(existing.headRevisionId))));
 });

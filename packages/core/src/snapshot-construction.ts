@@ -1,10 +1,4 @@
-import {
-  isPrivatePublishingPath,
-  NLP_FEATURE_SETTINGS_KEY,
-  NLP_LEGACY_FEATURE_SETTINGS_PATH,
-  PUBLISHING_RECORD_KEYS,
-  type SnapshotId,
-} from '@codexia/contracts';
+import { isPrivatePublishingPath, PUBLISHING_RECORD_KEYS, type SnapshotId } from '@codexia/contracts';
 import { type Document, CORE_DOCUMENT_PATHS as PATHS, type PersistenceReader, type Project } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import {
@@ -28,7 +22,6 @@ type SnapshotConstructionInput = {
   pathRecords: Awaited<ReturnType<PersistenceReader['listModuleRecords']>>;
   artifacts: Awaited<ReturnType<PersistenceReader['listModuleRecords']>>;
   publishingRecords: NonNullable<Manifest['publishingRecords']>;
-  nlpFeatureSettings: Manifest['nlpFeatureSettings'];
 };
 
 function requireProject(project: Project | undefined): Project {
@@ -57,9 +50,7 @@ async function readSnapshotConstructionInput(
     const record = await reader.getModuleRecord(pid(projectId), 'publishing', key);
     if (record) publishingRecords[key] = { value: record.value, version: record.version };
   }
-  const nlpRecord = await reader.getModuleRecord(pid(projectId), 'nlp', NLP_FEATURE_SETTINGS_KEY);
-  const nlpFeatureSettings = nlpRecord ? { value: nlpRecord.value, version: nlpRecord.version } : null;
-  return { project, documents, revisionsByHead, pathRecords, artifacts, publishingRecords, nlpFeatureSettings };
+  return { project, documents, revisionsByHead, pathRecords, artifacts, publishingRecords };
 }
 
 function projectSnapshotFiles({
@@ -145,7 +136,6 @@ function projectSnapshotFiles({
       record.value.deleted === true ||
       record.key === RETIRED_PROJECT_SETTINGS_PATH ||
       record.key === RETIRED_KNOWLEDGE_CONTEXT_PATH ||
-      record.key === NLP_LEGACY_FEATURE_SETTINGS_PATH ||
       isPrivatePublishingPath(record.key)
     ) {
       continue;
@@ -163,7 +153,7 @@ function projectSnapshotFiles({
 /** Build a manifest exclusively from the caller's already-selected reader. */
 export async function constructCurrentManifest(reader: PersistenceReader, projectId: string, knownProject?: Project): Promise<Manifest> {
   const input = await readSnapshotConstructionInput(reader, projectId, knownProject);
-  const { project, documents, publishingRecords, nlpFeatureSettings } = input;
+  const { project, documents, publishingRecords } = input;
   const { files, logicalDocumentIds, documentMappings } = projectSnapshotFiles(input);
   const snapshot: SnapshotId = { projectId, projectVersion: project.version };
   const knowledge = makeKnowledgeProjection(snapshot, await projectKnowledgeContext(reader, pid(projectId), documents, documentMappings));
@@ -174,7 +164,6 @@ export async function constructCurrentManifest(reader: PersistenceReader, projec
     project,
     publishingRecords,
     knowledge,
-    nlpFeatureSettings,
     ...(Object.keys(logicalDocumentIds).length ? { logicalDocumentIds } : {}),
   };
 }

@@ -308,42 +308,6 @@ function actionData(result, actionId) {
   return result.data;
 }
 
-async function persistNlpConsent(settings) {
-  const defaults = actionData(await invoke('nlp.features', {}), 'nlp.features before consent');
-  assert.deepEqual(defaults.settings.externalEnabled, {});
-  for (const id of Object.keys(settings.externalEnabled)) {
-    assert.equal(defaults.features.find(feature => feature.id === id)?.enabled, false, `${id} defaults to denied`);
-  }
-  const { changeSet: reference } = actionData(await invoke('nlp.updateExternalConsent', settings), 'nlp.updateExternalConsent');
-  assert.equal(reference.projectId, PROJECT_ID);
-  const path = `/api/v1/persistence/projects/${encodeURIComponent(PROJECT_ID)}/changesets/${encodeURIComponent(reference.id)}`;
-  const { changeSet } = await api(path);
-  assert.equal(changeSet.status, 'proposed');
-  const { changeSet: approved } = await api(`${path}/approve`, {
-    method: 'POST',
-    body: { expectedVersion: changeSet.version },
-  });
-  assert.equal(approved.status, 'approved');
-  const beforeApply = actionData(await invoke('nlp.features', {}), 'nlp.features before consent application');
-  assert.deepEqual(beforeApply.settings, defaults.settings, 'approval alone does not persist consent');
-  const applied = await api(`${path}/apply`, { method: 'POST', body: { expectedVersion: approved.version } });
-  assert.equal(applied.changeSet.id, reference.id);
-  assert.equal(applied.changeSet.status, 'applied');
-}
-
-async function readNlpConsent(store, snapshot) {
-  const response = await invoke('nlp.features', {});
-  const { settings, features } = actionData(response, 'nlp.features after consent application');
-  assert.deepEqual(response.snapshot, snapshot);
-  const stored = await store.readNlpFeatureSettingsSnapshotRecord(PROJECT_ID, snapshot);
-  assert.ok(stored, 'the native NLP consent record must be present after application');
-  assert.deepEqual(settings, stored.value, 'the OAuth API must read the applied settings at the same snapshot');
-  for (const [id, enabled] of Object.entries(stored.value.externalEnabled)) {
-    assert.equal(features.find(feature => feature.id === id)?.enabled, enabled);
-  }
-  return stored;
-}
-
 function statusFor(statuses, id) {
   const status = statuses.find(item => item.id === id);
   assert.ok(status, `full profile must include module ${id}`);
@@ -523,7 +487,7 @@ async function runLifecycle() {
   failureStage = 'fixture-seed';
   const databaseUrl = process.env.CODEXIA_DATABASE_URL;
   assert.ok(databaseUrl, 'disposable PostgreSQL URL is required');
-  const { projectTitle, files, nlpSettings } = JSON.parse(await readFile(`${OUTPUT_DIRECTORY}/fixture.json`, 'utf8'));
+  const { projectTitle, files } = JSON.parse(await readFile(`${OUTPUT_DIRECTORY}/fixture.json`, 'utf8'));
   await initializeFreshPostgresSchema(databaseUrl);
   const persistence = createPostgresPersistence(databaseUrl);
   const store = new CoreStore({ persistence });
@@ -582,8 +546,6 @@ async function runLifecycle() {
     await assertOwnerAuthorization();
     const version = await api('/api/version');
     assert.equal(version.profile, 'full');
-    failureStage = 'consent-review';
-    await persistNlpConsent(nlpSettings);
     failureStage = 'model-lifecycle';
     const initialStatuses = await api(`${projectPath}/modules`);
     assert.deepEqual([...initialStatuses.map(item => item.id)].sort(), [...EXPECTED_MODULES].sort());
@@ -1003,7 +965,6 @@ async function runLifecycle() {
     outcome.projectId = PROJECT_ID;
     outcome.snapshot = currentReader.snapshot;
     outcome.preservedFiles = await preservedFiles(currentReader);
-    outcome.nlpConsent = await readNlpConsent(store, currentReader.snapshot);
     outcome.workerEntries = composition.moduleWorkerEntries;
     outcome.runtimeStatusesAtEnd = runtime.statuses();
     outcome.resourceMeasurements = await sampler.stop();
@@ -1123,7 +1084,6 @@ async function replacementProbe() {
       const reader = await store.reader(PROJECT_ID);
       outcome.snapshot = reader.snapshot;
       outcome.preservedFiles = await preservedFiles(reader);
-      outcome.nlpConsent = await readNlpConsent(store, reader.snapshot);
     } finally {
       await persistence.close();
     }
