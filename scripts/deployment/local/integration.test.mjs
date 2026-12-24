@@ -962,6 +962,31 @@ test('per-path Access resources are migrated only under the public-protocol appr
   );
   for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
   assert.deepEqual(converged, []);
+
+  // Approved: the plan may delete exactly the listed resources.
+  const allowed = [];
+  Object.assign(deps, {
+    allow: { update: [], delete: [], rotate: [] },
+    ui: { approve: async () => true, notice: () => {} },
+    cloudflare: { token: async () => 'token' },
+    infrastructure: {
+      variables: {},
+      prepare: async () => {},
+      prepared: async () => {},
+      observer: () => ({ observe: async () => ({ absent: [] }) }),
+      config: () => ({}),
+    },
+    engine: {
+      withHostLock: async (_directory, body) => body({}),
+      importObservedResources: async () => ({ status: 'NOOP' }),
+      changeInfrastructure: async (_lock, _config, input) => {
+        allowed.push(input.allow.delete);
+        return { status: 'APPLIED' };
+      },
+    },
+  });
+  await migratePublicProtocol({ deps, target, command: 'run', retired });
+  assert.deepEqual(allowed, [retired]);
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
