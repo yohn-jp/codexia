@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
-import { assertPersistedProposal, normalizedOperation, operationDigest, proposalDigest } from './operation-records.js';
+import {
+  assertPersistedProposal,
+  isPersistedProposalWithinSizeLimit,
+  MAX_PROPOSAL_BYTES,
+  normalizedOperation,
+  normalizedProposal,
+  operationDigest,
+  proposalDigest,
+} from './operation-records.js';
 
 const snapshot: SnapshotId = { projectId: 'project-golden', projectVersion: 7 };
+
+function at<T>(items: readonly T[] | undefined, index = 0): T {
+  const item = items?.[index];
+  assert.ok(item !== undefined);
+  return item;
+}
 
 function goldenOperation(): ChangeOperation {
   return {
@@ -73,24 +87,24 @@ test('operation and proposal digests retain their persisted identities and canon
     }),
   );
   const reordered = goldenProposal();
-  reordered.evidence![0]!.details = { a: true, z: ['last', { x: 1, y: 2 }] };
+  at(reordered.evidence).details = { a: true, z: ['last', { x: 1, y: 2 }] };
   assert.equal(proposalDigest(proposal), proposalDigest(reordered));
 });
 
 test('ranged manuscript writes are included in proposal approval digests', () => {
   const operation = goldenOperation();
-  operation.writes[0]!.textChanges = [{ fromUtf16: 2, toUtf16: 4, insert: 'new' }];
+  at(operation.writes).textChanges = [{ fromUtf16: 2, toUtf16: 4, insert: 'new' }];
   const normalized = normalizedOperation(operation);
-  assert.deepEqual(normalized.writes[0]!.textChanges, [{ fromUtf16: 2, toUtf16: 4, insert: 'new' }]);
+  assert.deepEqual(at(normalized.writes).textChanges, [{ fromUtf16: 2, toUtf16: 4, insert: 'new' }]);
   assert.notEqual(
     operationDigest(operation),
     operationDigest({
       ...operation,
-      writes: [{ ...operation.writes[0]!, textChanges: [{ fromUtf16: 3, toUtf16: 4, insert: 'new' }] }],
+      writes: [{ ...at(operation.writes), textChanges: [{ fromUtf16: 3, toUtf16: 4, insert: 'new' }] }],
     }),
   );
   const legacy = goldenOperation();
-  assert.equal(normalizedOperation(legacy).writes[0]!.textChanges, undefined);
+  assert.equal(at(normalizedOperation(legacy).writes).textChanges, undefined);
   assert.doesNotThrow(() => assertPersistedProposal(goldenProposal()), 'old operation payloads remain valid');
 });
 
@@ -99,32 +113,48 @@ test('persisted proposal validation enforces record binding and safe content', (
   assert.doesNotThrow(() => assertPersistedProposal(proposal));
 
   const duplicateOperation = goldenOperation();
-  duplicateOperation.writes[0] = { ...duplicateOperation.writes[0]!, path: 'manuscript/other.md' };
+  duplicateOperation.writes[0] = { ...at(duplicateOperation.writes), path: 'manuscript/other.md' };
   assert.throws(() => assertPersistedProposal({ ...proposal, operations: [goldenOperation(), duplicateOperation] }), /binding mismatch/);
 
   const missingEvidence = { ...proposal, evidence: [] };
   assert.throws(() => assertPersistedProposal(missingEvidence), /Missing proposal evidence reference/);
 
   const reservedPath = goldenOperation();
-  reservedPath.writes[0] = { ...reservedPath.writes[0]!, path: 'meta/scriptorium/operations/v1/forged.json' };
+  reservedPath.writes[0] = { ...at(reservedPath.writes), path: 'meta/scriptorium/operations/v1/forged.json' };
   assert.throws(() => assertPersistedProposal({ ...proposal, operations: [reservedPath] }), /Core authority metadata/);
 });
 
 test('proposal evidence may be bound by a covering read scope', () => {
   const proposal = goldenProposal();
-  proposal.operations[0]!.reads = [{ path: 'manuscript/chapter.md', revision: null }];
-  proposal.operations[0]!.readScopes = [{ prefix: 'manuscript', revision: 'c'.repeat(64) }];
+  at(proposal.operations).reads = [{ path: 'manuscript/chapter.md', revision: null }];
+  at(proposal.operations).readScopes = [{ prefix: 'manuscript', revision: 'c'.repeat(64) }];
 
   assert.doesNotThrow(() => assertPersistedProposal(proposal));
 
-  proposal.operations[0]!.readScopes = [{ prefix: 'bible', revision: 'c'.repeat(64) }];
+  at(proposal.operations).readScopes = [{ prefix: 'bible', revision: 'c'.repeat(64) }];
   assert.throws(() => assertPersistedProposal(proposal), /exact operation read preconditions/);
 });
 
 test('persisted proposal evidence rejects an unknown module identity', () => {
   const proposal = goldenProposal();
   assert.throws(
-    () => assertPersistedProposal({ ...proposal, evidence: [{ ...proposal.evidence![0], module: 'unknown-module' }] }),
+    () => assertPersistedProposal({ ...proposal, evidence: [{ ...at(proposal.evidence), module: 'unknown-module' }] }),
     /Invalid proposal evidence record/,
   );
+});
+
+test('the persisted size limit counts normalized UTF-8 JSON bytes across writes and metadata', () => {
+  const proposal = goldenProposal();
+  const write = at(at(proposal.operations).writes);
+  // Japanese, supplementary-plane and JSON-escaped text have different byte and UTF-16 lengths.
+  at(proposal.operations).writes = [
+    { ...write, content: 'あ𠮷"\\\n' },
+    { ...write, path: 'manuscript/second.md', content: '' },
+  ];
+  const used = Buffer.byteLength(JSON.stringify(normalizedProposal(proposal)), 'utf8');
+  at(at(proposal.operations).writes, 1).content = 'a'.repeat(MAX_PROPOSAL_BYTES - used);
+  assert.equal(isPersistedProposalWithinSizeLimit(proposal), true);
+  at(at(proposal.operations).writes, 1).content += 'a';
+  assert.equal(isPersistedProposalWithinSizeLimit(proposal), false);
+  assert.throws(() => assertPersistedProposal(proposal), /size limit/);
 });

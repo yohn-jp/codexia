@@ -21,7 +21,13 @@ import {
 } from '@codexia/persistence-contracts';
 import { ApplyOperation, assertEvidenceRevisions, assertKnowledgeRevision, validateApplyPreconditions } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
-import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
+import {
+  assertPersistedProposal,
+  assertUserOperationPaths,
+  normalizedProposal,
+  operationDigest,
+  proposalDigest,
+} from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 
@@ -184,12 +190,14 @@ export class ModuleProposals {
       return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
     });
   }
-  async propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal> {
+  async propose(projectId: string, input: ChangeProposal): Promise<ChangeProposal> {
     try {
-      assertPersistedProposal(proposal);
+      assertPersistedProposal(input);
     } catch (error) {
       fail(400, 'invalid_proposal', error instanceof Error ? error.message : 'Invalid proposal');
     }
+    // The size limit measures this form, so nothing outside it may be stored or returned.
+    const proposal = normalizedProposal(input);
     if (proposal.snapshot.projectId !== projectId) {
       fail(409, 'proposal_scope_mismatch', 'Proposal belongs to another project');
     }
@@ -233,7 +241,7 @@ export class ModuleProposals {
       }
 
       const state: ProposalStatus = {
-        proposal: structuredClone(proposal),
+        proposal,
         state: 'proposed',
         approvedOperationIds: [],
         applications: [],
@@ -247,7 +255,7 @@ export class ModuleProposals {
         value: state as unknown as JsonObject,
         expectedVersion: null,
       });
-      return structuredClone(proposal);
+      return proposal;
     });
   }
 
