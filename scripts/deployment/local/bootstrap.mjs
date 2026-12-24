@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
@@ -20,7 +20,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -875,7 +875,9 @@ export async function buildDeps(
     const socket = fs.lstatSync(path.join(socketDirectory, '.s.PGSQL.5432'), { throwIfNoEntry: false });
     const credentialDirectory = fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false });
     const credentials = credentialDirectory && assertStateCredentials(serviceHome, { allowMissingFiles: true });
-    const probe = state.probe ?? (socket?.isSocket() && credentials ? await readProbe() : null);
+    // State credentials are written before the State database: an unfinished host has no State to read a probe from.
+    const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
+    const probe = state.probe ?? (hostSettled && socket?.isSocket() && credentials ? await readProbe() : null);
     if (!probe || receipt) {
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
@@ -922,7 +924,10 @@ export async function buildDeps(
           sourceSha: state.release.summary.sourceSha,
           origin: state.origin.origin,
         };
-        if (receipt) assert.deepEqual(binding, receipt, '保存済みの State 取込み対象と実観測が一致しません');
+        // A corrected release finishes the adoption an earlier one started: the target must be unchanged, and the new source
+        // is shown in the approval and recorded by it.
+        if (receipt)
+          assert.deepEqual(binding, { ...receipt, sourceSha: binding.sourceSha }, '保存済みの State 取込み対象と実観測が一致しません');
         if (receipt && probe && host.host.topology?.systemUnits?.connectorActive) {
           await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
           return { adoption: binding, connectorRunning: true };
@@ -1157,8 +1162,9 @@ export async function buildDeps(
         const fresh = await observeWorld({ inspectAdoption: true });
         assert.deepEqual(fresh.adoption, binding, 'State取込みの承認後に対象が変わりました。変更せず停止します');
         const prepared = readAdoption(adoptionReceipt);
-        if (!prepared && !readAdoption(preparingReceipt))
-          fs.writeFileSync(preparingReceipt, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+        const recordFile = prepared ? adoptionReceipt : preparingReceipt;
+        const recorded = prepared ?? readAdoption(preparingReceipt);
+        if (!isDeepStrictEqual(recorded, binding)) fs.writeFileSync(recordFile, JSON.stringify(binding), { mode: 0o600 });
         const hostReady = host =>
           (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
           host.database?.state === 'initialized' &&
@@ -1169,6 +1175,13 @@ export async function buildDeps(
           assert.ok(!prepared, 'State を取り込んだ VM の基盤または登録状態が変わりました。書込みは行いません');
           await withPrivateDirectory('codexia-state-adoption-', async directory => {
             const extraVarsFile = path.join(directory, 'vars.json');
+            // An interruption after the application was initialized resumes with the same evidence as the R4 path.
+            const { database } = fresh.host;
+            const { image, identity } = state.release.admission.certificate;
+            const resume =
+              database?.state === 'initialized' && database.authState === 'absent'
+                ? authResumeCheckpoint(database, image, identity.migrationFingerprint)
+                : null;
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({
@@ -1178,7 +1191,8 @@ export async function buildDeps(
                 codexia_bootstrap_host_id: binding.hostId,
                 codexia_bootstrap_secret_hashes: fresh.host.topology?.secretHashes ?? {},
                 codexia_connector_deferred: true,
-                codexia_database_initialization_approved: true,
+                codexia_database_initialization_approved: !resume,
+                ...(resume ? { codexia_auth_continuation_approved: true, codexia_expected_bootstrap_resume: resume } : {}),
                 codexia_owner_setup_install_intent: true,
                 ...ownerSetupFrontendBindings(state.release.admission.frontend.identity, binding.origin),
               }),

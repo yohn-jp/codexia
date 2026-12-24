@@ -51,7 +51,7 @@ const apiRuntime = running => {
 };
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
-  world.host.backend = { state: 'setup' };
+  world.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
   apiRuntime(true);
 }
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation === 'prepare-activation') {
@@ -180,7 +180,7 @@ export function scenario(kind) {
             grantBindingSha256: null,
           },
         },
-        backend: { state: 'setup' },
+        backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
         topology: { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } },
       },
       edge: { deployment: null, frontendState: 'absent', frontend: null, backend: null, routesReady: true, publicProtocolEnabled: false },

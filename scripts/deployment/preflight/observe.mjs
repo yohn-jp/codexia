@@ -284,17 +284,8 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       window !== null &&
       isDeepStrictEqual(recovery.window, window),
   );
-  const bootstrapIntent = database?.bootstrapIntent;
-  const matchesFreshInstallation = Boolean(
-    bootstrapIntent &&
-      typeof database.clusterId === 'string' &&
-      /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
-      typeof database.databaseOid === 'string' &&
-      /^[1-9][0-9]{0,9}$/u.test(database.databaseOid) &&
-      bootstrapIntent.clusterId === database.clusterId &&
-      bootstrapIntent.databaseOid === database.databaseOid &&
-      bootstrapIntent.image === target.image,
-  );
+  const installation = freshInstallation(database, target.image);
+  const matchesFreshInstallation = installation !== null;
   if (intent === 'install' && state.B === 'absent' && state.A === 'ready' && state.F === 'compatible' && !matchesFreshInstallation) {
     blockers.push('unverified-fresh-installation');
   }
@@ -331,32 +322,43 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       blockers.push('unverified-bootstrap-publication');
     }
   }
-  const emptyAuthResume = database?.emptyAuthSchema === true;
   // The R4 base and Auth stages precede connector installation on a fresh VM.
   const hostReady = state.H === 'ready' || (state.H === 'partial' && host.topology?.hostReadyExceptConnector === true);
   const bootstrapResume =
-    intent === 'install' &&
-    hostReady &&
-    state.D === 'compatible' &&
-    state.A === 'absent' &&
-    state.B === 'absent' &&
-    state.T === 'none' &&
-    matchesFreshInstallation &&
-    (emptyAuthResume || database.emptyAuthSchema === undefined);
+    intent === 'install' && hostReady && state.D === 'compatible' && state.A === 'absent' && state.B === 'absent' && state.T === 'none'
+      ? authResumeCheckpoint(database, target.image, target.backend.migrationFingerprint)
+      : null;
   return {
     restored,
     ...(restored ? { recoveryOperationId: recovery.operationId } : {}),
-    ...(bootstrapResume
-      ? {
-          bootstrapResume: {
-            ...(emptyAuthResume ? { checkpoint: 'empty-auth-schema' } : {}),
-            clusterId: database.clusterId,
-            databaseOid: database.databaseOid,
-            image: target.image,
-            migrationFingerprint: target.backend.migrationFingerprint,
-          },
-        }
-      : {}),
+    ...(bootstrapResume ? { bootstrapResume } : {}),
+  };
+}
+
+/** The database the recorded installation intent of this exact image initialized, or null. */
+function freshInstallation(database, image) {
+  const intent = database?.bootstrapIntent;
+  return intent &&
+    typeof database.clusterId === 'string' &&
+    /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
+    typeof database.databaseOid === 'string' &&
+    /^[1-9][0-9]{0,9}$/u.test(database.databaseOid) &&
+    intent.clusterId === database.clusterId &&
+    intent.databaseOid === database.databaseOid &&
+    intent.image === image
+    ? { clusterId: database.clusterId, databaseOid: database.databaseOid }
+    : null;
+}
+
+/** The exact evidence that lets an interrupted first installation continue at the Auth stage, or null. */
+export function authResumeCheckpoint(database, image, migrationFingerprint) {
+  const installation = freshInstallation(database, image);
+  if (!installation || database.emptyAuthSchema === false) return null;
+  return {
+    ...(database.emptyAuthSchema === true ? { checkpoint: 'empty-auth-schema' } : {}),
+    ...installation,
+    image,
+    migrationFingerprint,
   };
 }
 

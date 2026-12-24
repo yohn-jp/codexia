@@ -152,7 +152,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     world.host = {
       H: 'ready',
       database: { ...database, authState: 'pending', setupImage: certificate.image },
-      backend: { state: 'setup' },
+      backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
       topology: { systemUnits: { gateState: 'open' } },
     };
     world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
@@ -1101,6 +1101,75 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
     assert.equal(seen[0].vars.codexia_owner_setup_access_aud, 'b'.repeat(64));
     assert.match(seen[0].vars.codexia_expected_owner_secret_set_sha256, /^[a-f0-9]{64}$/u);
     assert.ok(Number.isInteger(seen[0].vars.codexia_host_lock_holder_pid));
+  } finally {
+    cleanup();
+  }
+});
+
+test('R5 starts a setup-only API that is no longer running even though its publication gate stayed open', async () => {
+  const { s, state, cleanup } = setup('r5');
+  try {
+    // The Frontend already serves the certified candidate; the grant has not been issued yet.
+    s.world.edge = {
+      deployment: { versionId: 'v1' },
+      frontendState: 'running',
+      frontend: { ...s.frontendIdentity },
+      backend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+    };
+    s.world.host.topology = { secretHashes: { 'codexia-auth-secret': h('1') }, systemUnits: { gateState: 'open' } };
+    s.world.host.database.ownerSetupCheckpoint = {
+      setupMarkerPresent: true,
+      grantBindingSha256: 'a'.repeat(64),
+    };
+    // After a VM reboot only the unit remains: no container.
+    s.world.host.backend = { state: 'setup', unitSha256: h('2') };
+    const { planFromObservations } = await import('../preflight/observe.mjs');
+    const planned = planFromObservations({
+      ...s.observation(),
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      authSchemas: s.preflightBase.authSchemas,
+      priorBackend: null,
+      intent: 'install',
+      window: s.preflightBase.window,
+      now: s.clock(),
+      context: target,
+    });
+    assert.equal(planned.plan.candidateRoute, 'R5', JSON.stringify(planned.plan.blockers));
+    const approved = {
+      plan: planned.plan,
+      planSha256: planned.planSha256,
+      approval: { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals },
+    };
+    const seen = [];
+    const base = ports(s, []);
+    const port = {
+      ...base,
+      ansible: {
+        ...base.ansible,
+        playbook: async (name, { extraVarsFile }, lock) => {
+          const vars = JSON.parse(fs.readFileSync(extraVarsFile, 'utf8'));
+          seen.push({ name, vars, locked: Boolean(lock) });
+          s.world.host.backend = { state: 'setup', containerSha256: h('3') };
+        },
+      },
+    };
+    const result = await runDeployment({
+      request: {
+        ...request(s, state, {
+          changes: { ownerSetup: true },
+          ownerSetup: { resume: true },
+        }),
+        preflight: { ...s.preflightBase, bootstrapMode: 'owner-setup', approved },
+      },
+      ports: port,
+      clock: s.clock,
+    });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].vars.codexia_owner_setup_operation, 'owner-setup-resume');
   } finally {
     cleanup();
   }

@@ -150,7 +150,8 @@ export const routeOf = plan => (plan.blockers.every(code => code === 'approval-r
 export const shapeKey = plan => {
   if (routeOf(plan) !== 'R5') return routeOf(plan);
   const { A, F } = plan.observation.state;
-  if (F !== 'compatible') return 'R5';
+  // Owner setup opens only behind the certified candidate: an older deployed Frontend is published first.
+  if (F !== 'compatible' || (A === 'pending' && plan.observation.changeAxes.includes('frontend'))) return 'R5';
   return A === 'unprepared' ? 'R5-prepare' : 'R5-owner';
 };
 export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
