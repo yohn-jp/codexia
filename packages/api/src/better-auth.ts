@@ -80,7 +80,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
   };
-  // The only ingress is the Cloudflare Tunnel, which sets this header; without it every client shares one rate limit bucket.
+  // Cloudflare Tunnel sets this header at the production ingress; an unresolved client IP uses a shared per-path rate limit bucket.
   const ipAddress = { ipAddressHeaders: ['cf-connecting-ip'] };
   const auth = betterAuth({
     database: pool,
