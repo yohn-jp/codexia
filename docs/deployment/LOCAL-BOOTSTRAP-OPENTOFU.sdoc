@@ -184,7 +184,7 @@ STATEMENT: >>>
 
 **実行環境。** OpenTofuは子プロセスとして次の環境だけで起動する。`PG_CONN_STR`（`postgres://codexia_state@/tofu_state?host=<Unix Socketディレクトリ>&sslmode=disable`。パスワードを含めない）、`PGPASSFILE`（`<service home>/.config/codexia-opentofu/state.pgpass`）、`TF_VAR_state_passphrase_file`（同ディレクトリの `state.passphrase`。全サブコマンドで必要）、`TF_CLI_CONFIG_FILE`（供給検証済みのファイルシステムミラー）、`CLOUDFLARE_API_TOKEN`（cfが発行した一時Token。HCL・変数・State・argvに置かない）、`TF_IN_AUTOMATION=1`、一時的な `TF_DATA_DIR`。Bootstrapは起動前にPGPASSFILEとpassphraseの存在・所有者・mode（0600）・親ディレクトリ（0700）を確認する。passphrase欠損は固定版でpanicになり得る。
 
-**限定削除の例外。** State資格を持たないVMに残る廃止済みのパス別公開プロトコル資源だけは、[LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION, Access Policy移行契約]に従い、承認した実資源IDを再照合してCloudflare APIで削除する。ほかのCloudflare資源の変更はOpenTofuが所有する。
+**限定削除の例外。** State資格を持たないVMに残る廃止済みのパス別公開プロトコル資源だけは、Access Policy移行契約（`docs/deployment/ACCESS-POLICY-MIGRATION.sdoc`）に従い、承認した実資源IDを再照合してCloudflare APIで削除する。ほかのCloudflare資源の変更はOpenTofuが所有する。
 
 **管理対象と依存順序。** Tunnel一基（`config_src=cloudflare`）とingress、製品・管理hostnameのproxied CNAME、Access Tag、専用Policy（識別プローブ用・管理SSH用）、製品・識別プローブ・管理SSHのAccess Application（公開プロトコルは承認時だけ製品Applicationの公開パス上書きとして宣言する。公開パス上書き（`ACCESS-POLICY-MIGRATION.sdoc`））、要求時のService Token、空の通常Workerとroute。依存は参照から決まる。Tag・専用Policy・Tunnelが各Applicationより先、各Application（AUD）がingressより先、ingressとWorker routeがDNSより先に収束する。ingressは「公開プロトコル → 識別プローブ → 製品hostname全体 → 管理SSH → `http_status:404`」の順とする。製品hostnameの共有Allow Policyは `author_policy_id` を各Applicationの `policies` に関連付けるだけであり、本体を宣言しない。
 
