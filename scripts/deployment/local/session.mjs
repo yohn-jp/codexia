@@ -320,6 +320,8 @@ const PHASE_NAME = {
   backend: 'Backend 有効化',
 };
 
+const UNFINISHED_WORD = { UNKNOWN: '結果不明', FAILED: '失敗', NOT_RUN: '未実行' };
+
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
 function reportVerdict(ui, result, diagnostics) {
   for (const [phase, state] of Object.entries(result.phases)) {
@@ -1092,10 +1094,10 @@ export async function runLocalBootstrap({ command, deps }) {
             // A partly finished stage keeps what it verified, and names what was started or never ran.
             for (const phase of result.selected ?? []) {
               if (result.phases[phase] === 'VERIFIED') completedStages.push(phase);
-              else
-                unfinishedStages.push(
-                  `${PHASE_NAME[phase] ?? phase}（${result.applied?.includes(phase) ? '適用を開始、結果未検証' : '未実行'}）`,
-                );
+              else {
+                const state = UNFINISHED_WORD[result.phases[phase]] ?? result.phases[phase];
+                unfinishedStages.push(`${PHASE_NAME[phase] ?? phase}（${result.applied?.includes(phase) ? '適用を開始、' : ''}${state}）`);
+              }
             }
             return status;
           }

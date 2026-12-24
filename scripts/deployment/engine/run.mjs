@@ -443,7 +443,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
           const settled = await reconcileLifecycle({
             journalPresent: await ports.lifecycle.journalPresent(),
-            recover: ports.lifecycle.recover,
+            // Recovery changes the VM: from here the phase counts as started, whatever the observation after it says.
+            recover: () => {
+              applied.add('backend');
+              return ports.lifecycle.recover();
+            },
             observeRelease: ports.lifecycle.observeRelease,
             previousRelease: request.previousRelease ?? null,
             targetRelease: admitted.certificate.image,

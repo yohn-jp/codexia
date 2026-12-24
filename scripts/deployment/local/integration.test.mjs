@@ -139,7 +139,8 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
       assert.equal(s.calls().length, 0, label);
       const output = s.notices.join('\n');
       assert.equal(output.includes('✓ Frontend 公開'), verified, output);
-      assert.match(output, /Backend 有効化（未実行）/u);
+      // Observations 5 and 6 are the Backend's own; before them it never ran.
+      assert.match(output, failing < 5 ? /Backend 有効化（未実行）/u : /Backend 有効化（結果不明）/u);
       if (!verified) continue;
       s.uploads.length = 0;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -148,6 +149,33 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
         s.calls().map(call => call.stage),
         ['deploy'],
       );
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
+test('R8: a failure after journal recovery started is never reported as not run', async () => {
+  for (const [error, status, word] of [
+    [new StateUnknown(), EXIT.UNKNOWN, '結果不明'],
+    [new Error('the live release is unreadable'), EXIT.FAILED, '失敗'],
+  ]) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = approvePlan(s, []);
+      let recovered = 0;
+      s.deps.ports.lifecycle = {
+        journalPresent: async () => true,
+        recover: async () => {
+          recovered += 1;
+        },
+        observeRelease: async () => {
+          throw error;
+        },
+      };
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), status, s.notices.join('\n'));
+      assert.equal(recovered, 1);
+      assert.ok(s.notices.join('\n').includes(`Backend 有効化（適用を開始、${word}）`), s.notices.join('\n'));
     } finally {
       s.cleanup();
     }
