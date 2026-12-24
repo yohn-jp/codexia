@@ -127,24 +127,6 @@ STATEMENT: >>>
 <<<
 
 [[SECTION]]
-MID: dca6b16832c95a96fc820731d38fb65b
-UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-ブラウザーoauthoauth4webapiを採用
-TITLE: ブラウザーOAuth：oauth4webapiを採用
-
-[TEXT]
-MID: b04650c14724755874d742cd6b68adcd
-STATEMENT: >>>
-[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可の正本]のBetter Authは認証・OAuthプロバイダー、`jose`はAPI JWT検証の責務を維持する。ブラウザーのOAuth public clientが担うプロトコル処理だけを`oauth4webapi`へ移す。選定理由は、PKCE、Discovery、認可レスポンス、トークン応答を標準実装へ任せつつ、Codexia固有の制約を監査可能な形で明示できるため。
-
-- 保持する制約: PKCE S256、予測困難な`state`、タブ単位・有効期限付きトランザクション、callbackでの`state`・`iss`（RFC 9207）・redirect照合、`resource`（RFC 8707）・API audience、認可サーバーとendpointの厳密な同一オリジン、tokenのメモリ保持、誤応答時のfail-closed。
-- 比較対象の[`openid-client`](https://github.com/panva/openid-client)はプロトコル処理を高レベルに抽象化するが、この用途では既存の個別制約を明示して監査することを優先し、**採用しない**。セキュリティ品質が劣るという判断ではない。
-- SwiftUI iOS appは`ASWebAuthenticationSession`とnative transportを使う。AppAuth-iOS／Capacitor auth bridgeは採用対象に含めない。iOSのSwift typed clientはWeb Orvalとは別に、同じOpenAPIから生成する。Better Authのclient helperをAPI access token取得契約の代わりに使わない。
-- 受入: 正常なAuthorization Code + PKCEに加え、state不一致・リプレイ・期限切れ・iss不一致・endpoint変更・不正token type・redirect逸脱・token漏えいが拒否されることをブラウザーで確認する。
-<<<
-
-[[/SECTION]]
-
-[[SECTION]]
 MID: bfec75543b799a44cfc6eaf3729ffcfd
 UID: DOC-ARCHITECTURE-DEPENDENCY-POLICY-zipzipjszipjsを採用
 TITLE: ZIP：@zip.js/zip.jsを採用
@@ -285,7 +267,6 @@ TITLE: 参照元
 [TEXT]
 MID: ebfc87965706d49f3568ee1bae2b3936
 STATEMENT: >>>
-- OAuthプロトコル: [oauth4webapi](https://github.com/panva/oauth4webapi/blob/main/docs/README.md)、比較対象の[openid-client](https://github.com/panva/openid-client)、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証契約]
 - ZIP: [zip.jsの信頼できないZIP取扱資料](https://gildas-lormeau.github.io/zip.js/)、[既存のCI証拠取得](https://github.com/yohn-jp/codexia/blob/main/scripts/ci/evidence/download-artifacts.mjs)
 - Schema: [Zodの要求事項](https://zod.dev/)、[jsonc-parserのvisitor／parse options](https://github.com/microsoft/node-jsonc-parser)
 - GitHub: [Octokit REST](https://github.com/octokit/rest.js)、[SARIFのアップロード](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/integrate-with-existing-tools/upload-sarif-file)

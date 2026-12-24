@@ -12,23 +12,41 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
-import { expectServerSaved, manuscriptEditor, openManuscriptScene, selectManuscriptProject } from '../../tests/e2e/postgres-fixture.ts';
-import { distribution } from './common.mjs';
+import {
+  expectServerSaved,
+  expectServerSaveFailure,
+  manuscriptEditor,
+  openManuscriptScene,
+  selectManuscriptProject,
+} from '../../tests/e2e/postgres-fixture.ts';
+import { distribution, runConditions } from './common.mjs';
 import { assertCompleteProfile, parseRenderProfileArgs } from './render-profile-args.mjs';
 
 const { dataset: datasetPathArg, output, runs } = parseRenderProfileArgs(process.argv.slice(2));
 const datasetPath = resolve(datasetPathArg);
 const dataset = JSON.parse(await readFile(join(datasetPath, 'dataset.json'), 'utf8'));
-const scenarioScene = dataset.datasetId === 'long-form' ? 2 : 0; // 1 MiB scene for long-form, 1 KiB for small
+const scenarioScene = ['long-form', 'large-work'].includes(dataset.datasetId) ? 2 : 0; // 1 MiB scene, else 1 KiB
 // Longest debounce of the deferred work (resume position: 400 ms local, 2 s server) plus margin.
 const DEFERRED_SETTLE_MS = 2600;
 const TYPED = 40,
   MOVES = 40,
-  SELECTS = 40;
+  SELECTS = 40,
+  COMPOSITIONS = 20,
+  PROTECTED_INPUTS = 10;
+
+const VIEWPORT = { width: 1440, height: 1000 };
 
 function installRenderProbe() {
-  const probe = { commits: [], renders: {}, active: false, longTasks: [], inputs: [], requests: [] };
+  const probe = { commits: [], renders: {}, active: false, longTasks: [], inputs: [], requests: [], draftWrites: [] };
   window.__render = probe;
+  // Completion times of the device draft writes; only the clock is recorded, never the manuscript.
+  const transaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args) {
+    const tx = Reflect.apply(transaction, this, args);
+    if (tx.mode === 'readwrite' && Array.from(tx.objectStoreNames).includes('persistenceDrafts'))
+      tx.addEventListener('complete', () => probe.draftWrites.push(performance.now()));
+    return tx;
+  };
   const PERFORMED_WORK = 1;
   const nameOf = type =>
     !type
@@ -76,7 +94,9 @@ function installRenderProbe() {
     document.addEventListener(
       type,
       event => {
-        if (!probe.active || type !== 'keydown' || !event.target.closest?.('.cm-content')) return;
+        // Keys, plus composition updates: CDP composition input raises no keydown.
+        if (!probe.active || (type !== 'keydown' && event.inputType !== 'insertCompositionText')) return;
+        if (!event.target.closest?.('.cm-content')) return;
         const start = performance.now(),
           row = { start };
         probe.inputs.push(row);
@@ -117,6 +137,7 @@ try {
     ...(process.env.CODEXIA_E2E_CHROMIUM ? { executablePath: process.env.CODEXIA_E2E_CHROMIUM } : {}),
   });
   report.browser = browser.version();
+  report.conditions = await runConditions({ dataset, browserAssets: ready.browserAssets, viewport: VIEWPORT });
   const { signInAuthorBrowser, ownerSessionFixture } = await tsImport('../../tests/e2e/author-oauth-server.ts', import.meta.url);
   const scenes = ready.fixture.scenes,
     project = ready.fixture.project;
@@ -124,7 +145,7 @@ try {
     other = scenes[(scenarioScene + 1) % 3];
 
   for (let run = 0; run < runs; run++) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const context = await browser.newContext({ viewport: VIEWPORT });
     await context.addInitScript(installRenderProbe);
     const page = await context.newPage();
     page.setDefaultTimeout(60000);
@@ -262,6 +283,89 @@ try {
       },
       { perEvent: SELECTS },
     );
+    // Synthetic composition through CDP. A native IME on the supported Windows host is not exercised.
+    await op(
+      'ime-composition',
+      async () => {
+        await editor.press('Control+End');
+        for (let i = 0; i < COMPOSITIONS; i++) {
+          for (const text of ['に', 'にほ', 'にほん', '日本']) {
+            await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+            await page.waitForTimeout(15);
+          }
+          await cdp.send('Input.insertText', { text: '日本' });
+        }
+      },
+      { perEvent: COMPOSITIONS * 4 },
+    );
+    await expectServerSaved(page);
+
+    // Show a hidden panel and hide it again, leaving the layout as it was.
+    const menu = page.getByText('パネル一覧', { exact: true });
+    await menu.click();
+    const show = page.getByRole('button', { name: /を表示$/u }).first();
+    const title = (await show.getAttribute('aria-label')).replace(/を表示$/u, '');
+    await menu.click();
+    const panelToggles = [];
+    await op(
+      'panel-toggle',
+      async () => {
+        for (const name of [`${title}を表示`, `${title}を隠す`, `${title}を表示`, `${title}を隠す`]) {
+          const button = page.getByRole('button', { name, exact: true });
+          if (!(await button.isVisible())) await menu.click();
+          // Click to the second animation frame after it, matching the keyboard input probe.
+          await page.evaluate(() => {
+            window.__render.clickMs = undefined;
+            document.addEventListener(
+              'click',
+              () => {
+                const start = performance.now();
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    window.__render.clickMs = performance.now() - start;
+                  }),
+                );
+              },
+              { capture: true, once: true },
+            );
+          });
+          await button.click();
+          panelToggles.push(await (await page.waitForFunction(() => window.__render.clickMs)).jsonValue());
+          await page.waitForTimeout(300);
+        }
+      },
+      { perEvent: 4 },
+    );
+    result.panelToggleMs = panelToggles;
+    if (await page.getByRole('button', { name: `${title}を表示`, exact: true }).isVisible()) await menu.click();
+
+    // Input to device protection, apart from the server save: keydown until the next draft write completes.
+    await editor.press('Control+End');
+    const protection = [];
+    for (let i = 0; i < PROTECTED_INPUTS; i++) {
+      await expectServerSaved(page);
+      await page.evaluate(() => {
+        const p = window.__render;
+        p.draftWrites = [];
+        p.protectionStart = undefined;
+        document.addEventListener(
+          'keydown',
+          () => {
+            p.protectionStart = performance.now();
+          },
+          { capture: true, once: true },
+        );
+      });
+      await page.keyboard.type('a');
+      const written = await page.waitForFunction(() => {
+        const p = window.__render;
+        const done = p.draftWrites.find(at => at >= p.protectionStart);
+        return done === undefined ? null : done - p.protectionStart;
+      });
+      protection.push(await written.jsonValue());
+    }
+    result.deviceProtectionMs = protection;
+
     await op('save-receipt', async () => {
       const response = page.waitForResponse(r => r.request().method() === 'PATCH' && /\/documents\//u.test(new URL(r.url()).pathname));
       const started = performance.now();
@@ -272,6 +376,24 @@ try {
       await expectServerSaved(page);
       result.saveReceiptMs = performance.now() - started;
     });
+    // Save failure, then recovery, apart from the input path: the request never reaches the server.
+    const saves = url => /\/documents\/[^/]+$/u.test(url.pathname);
+    const abortSave = route => (route.request().method() === 'PATCH' ? route.abort('failed') : route.fallback());
+    await page.route(saves, abortSave);
+    const failureStart = performance.now();
+    await editor.press('Control+End');
+    await page.keyboard.type(' 失敗。');
+    await expectServerSaveFailure(page);
+    result.saveFailureVisibleMs = performance.now() - failureStart;
+    await page.unroute(saves, abortSave);
+    const recoveryStart = performance.now();
+    await page.getByRole('button', { name: '保存結果を確認して再試行', exact: true }).click();
+    await expectServerSaved(page);
+    result.saveRecoveryMs = performance.now() - recoveryStart;
+    await page.locator('.pg-save-state').evaluate(element => {
+      element.open = false;
+    });
+
     const switches = [];
     await op(
       'document-switch',

@@ -15,6 +15,7 @@ import {
 import { collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
+  declaredInput,
   defineModuleAction,
   moduleActionInputError,
   parseRecord,
@@ -53,8 +54,8 @@ import {
   storedProposal,
   stringValue,
 } from './actions/support.js';
-import { createZukanHandlers, staleSuggestionsForNotesEdit, zukanCreateSchema } from './actions/zukan.js';
-import { buildStoryContextPackage } from './domain/context.js';
+import { createZukanHandlers, staleSuggestionsForNotesEdit, zukanCreateInput } from './actions/zukan.js';
+import { buildStoryContextPackage, contextPackageInput } from './domain/context.js';
 import {
   analyzeThreadLifecycles,
   buildLocationMap,
@@ -177,24 +178,46 @@ function fieldSchema(required: string[] = [], optionalStrings: string[] = []): V
     },
   };
 }
-/** One declaration drives both runtime validation and the JSON Schema that MCP returns. Unknown keys pass through. */
-function declaredInput(shape: z.ZodRawShape): ValueSchema<ObjectValue> {
-  const schema = z.looseObject(shape);
-  return {
-    parse(value) {
-      const result = schema.safeParse(parseRecord(value));
-      if (!result.success) throw new TypeError(result.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; '));
-      return result.data;
-    },
-    toJSONSchema: () => schema.toJSONSchema(),
-  };
-}
 const requiredText = z.string().regex(/\S/u, 'must be a non-empty string');
-const entityIdInput = declaredInput({ id: requiredText.describe('Story entity ID from list_entities') });
-const sceneFilterInput = declaredInput({ sceneId: z.string().optional().describe('Limit the result to this scene ID') });
+const entityIdInput = declaredInput(z.looseObject({ id: requiredText.describe('Story entity ID from list_entities') }));
+const sceneFilterInput = declaredInput(z.looseObject({ sceneId: z.string().optional().describe('Limit the result to this scene ID') }));
 const metadataPatch = z.record(z.string(), z.unknown()).describe('Entity fields to set; null removes a field');
 const baseRevision = z.string().optional();
 const operationId = z.string().optional().describe('Caller-chosen ID that makes a retry idempotent');
+const emptyInput = declaredInput(z.looseObject({}));
+const retryFields = {
+  operationId: z.string().nullish().describe('Caller-chosen ID that makes a retry idempotent'),
+  operation_id: z.string().nullish(),
+};
+const revisionFields = {
+  ...retryFields,
+  base_revision: z.string().nullish().describe('Revision returned by the matching read, to reject a stale update'),
+  baseRevision: z.string().nullish(),
+};
+const sceneId = requiredText.describe('Scene ID');
+/** Fields a hypothetical or proposed state event carries; kind-specific rules are checked against the project. */
+const stateEvent = z.looseObject({
+  kind: z.string().describe('State event kind'),
+  subject: requiredText.describe('Entity ID the event is about'),
+  object: requiredText.nullable().describe('Target entity or value ID, or null'),
+  payload: z.unknown().optional().describe('Kind-specific object'),
+  eventId: z.unknown().optional(),
+  propositionId: z.unknown().optional(),
+  replacesEventId: z.unknown().optional(),
+  evidence: z.unknown().optional().describe('Array of {sceneId, quote?}'),
+  confidence: z.unknown().optional().describe('Number from 0 to 1'),
+});
+const alternativesMessage = 'Provide exactly two alternatives';
+const alternatives = z
+  .array(
+    z.looseObject({
+      label: requiredText,
+      events: z.array(stateEvent).max(50, 'At most fifty hypothetical events per alternative'),
+    }),
+    { error: alternativesMessage },
+  )
+  .length(2, alternativesMessage);
+const reviewReasonMessage = 'Provide a scoped reason (maximum 4000 characters)';
 function defineStoryAction(
   id: string,
   effect: ModuleAction['effect'],
@@ -483,20 +506,16 @@ function compareScenario(story: LoadedStorySnapshot, input: ObjectValue) {
   const sceneId = stringValue(input.sceneId, 'sceneId');
   const scene = story.entities.get(sceneId);
   if (scene?.type !== 'scene') throw moduleActionInputError('Scene not found');
-  if (!Array.isArray(input.alternatives) || input.alternatives.length !== 2)
-    throw moduleActionInputError('Provide exactly two alternatives');
   const baseline = temporalScene(story, sceneId);
   const order = narrativeOrderOf(story, sceneId);
   const canonicalEvents = listRuleStateEvents(story).data;
   const canonicalIds = new Set(canonicalEvents.map(event => event.eventId).filter((id): id is string => typeof id === 'string'));
-  const alternatives = input.alternatives.map((alternative, index) => {
+  const alternatives = (input.alternatives as unknown[]).map((alternative, index) => {
     const raw = parseRecord(alternative, 'alternative', 'invalid_input');
-    if (!Array.isArray(raw.events) || raw.events.length > 50)
-      throw moduleActionInputError('At most fifty hypothetical events per alternative');
     // Explicit identities have the same meaning in comparison and adoption. Reserve
     // them first so an implicit preview identity can never shadow a real event.
     const usedIds = new Set(canonicalIds);
-    const parsed = raw.events.map(event => parseRecord(event, 'event', 'invalid_input'));
+    const parsed = (raw.events as unknown[]).map(event => parseRecord(event, 'event', 'invalid_input'));
     for (const event of parsed) {
       if (event.eventId === undefined) continue;
       const id = stringValue(event.eventId, 'event.eventId');
@@ -1065,36 +1084,55 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
   const zukan = createZukanHandlers({ sourceEntityRevision, prepareEntityUpdate });
   return [
     defineStoryAction('story.changes.propose', propose, passThrough, proposeNarrativeChangeSetAction),
-    defineStoryAction('story.snapshot.materialize', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.snapshot.materialize', read, emptyInput, async (_input, context) => {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
-    defineStoryAction('story.entities.list', read, fieldSchema([], ['type', 'tag']), async (input, context) => {
-      const story = await readStorySnapshot(context.reader);
-      return [...story.entities.values()]
-        .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(String(input.tag))))
-        .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'))
-        .map(entity => entityWithRevision(entity, story));
-    }),
-    defineStoryAction('story.entities.collection-revision', read, objectSchema, async (_input, context) => {
+    defineStoryAction(
+      'story.entities.list',
+      read,
+      declaredInput(z.looseObject({ type: z.string().optional().describe('Entity type'), tag: z.string().optional() })),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader);
+        return [...story.entities.values()]
+          .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(String(input.tag))))
+          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'))
+          .map(entity => entityWithRevision(entity, story));
+      },
+    ),
+    defineStoryAction('story.entities.collection-revision', read, emptyInput, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return { revision: entityCollectionRevision(story.entities.values()) };
     }),
-    defineStoryAction('story.entities.get', read, fieldSchema(['id'], ['id']), async (input, context) => {
+    defineStoryAction('story.entities.get', read, entityIdInput, async (input, context) => {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(String(input.id));
       return entity ? entityWithRevision(entity, story) : null;
     }),
-    defineStoryAction('story.entities.create', propose, fieldSchema(['type']), createEntityAction),
+    defineStoryAction(
+      'story.entities.create',
+      propose,
+      declaredInput(
+        z.looseObject({
+          type: requiredText.describe('Entity type; other keys become entity fields'),
+          name: z.string().optional(),
+          position: z.unknown().optional(),
+          ...revisionFields,
+        }),
+      ),
+      createEntityAction,
+    ),
     defineStoryAction(
       'story.entities.update',
       propose,
-      declaredInput({
-        id: requiredText.describe('Story entity ID'),
-        patch: metadataPatch,
-        base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
-        operationId,
-      }),
+      declaredInput(
+        z.looseObject({
+          id: requiredText.describe('Story entity ID'),
+          patch: metadataPatch,
+          base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
+          operationId,
+        }),
+      ),
       // base_revision is the only accepted name here; the camelCase alias must not override it.
       ({ baseRevision: _alias, ...input }, context) =>
         proposeEntityMetadataUpdate(input, context, {
@@ -1105,12 +1143,14 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.scene.metadata.update',
       propose,
-      declaredInput({
-        sceneId: requiredText.describe('Scene ID'),
-        patch: metadataPatch,
-        base_revision: baseRevision.describe('Scene entity revision to reject a stale update'),
-        operationId,
-      }),
+      declaredInput(
+        z.looseObject({
+          sceneId: requiredText.describe('Scene ID'),
+          patch: metadataPatch,
+          base_revision: baseRevision.describe('Scene entity revision to reject a stale update'),
+          operationId,
+        }),
+      ),
       (input, context) =>
         proposeEntityMetadataUpdate(input, context, {
           idField: 'sceneId',
@@ -1194,11 +1234,11 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         },
       );
     }),
-    defineStoryAction('story.tags.list', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.tags.list', read, emptyInput, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return [...new Set([...story.entities.values()].flatMap(entity => entity.tags ?? []))].sort((a, b) => a.localeCompare(b));
     }),
-    defineStoryAction('story.scene.context', read, fieldSchema(['sceneId'], ['sceneId']), async (input, context) => {
+    defineStoryAction('story.scene.context', read, declaredInput(z.looseObject({ sceneId })), async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
       const scene = story.entities.get(stringValue(input.sceneId, 'sceneId'));
       const result = buildSceneContext({ ...story, sceneId: stringValue(input.sceneId, 'sceneId') }).data;
@@ -1213,23 +1253,25 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
       };
     }),
-    defineStoryAction('story.volumes.tree', read, objectSchema, async (_input, context) => {
+    defineStoryAction('story.volumes.tree', read, emptyInput, async (_input, context) => {
       const tree = getVolumeTree(await readStorySnapshot(context.reader)).data;
       return { tree, revision: contentRevision(tree) };
     }),
     defineStoryAction(
       'story.threads.overview',
       read,
-      objectSchema,
+      emptyInput,
       async (_input, context) => getThreadsOverview(await readStorySnapshot(context.reader)).data,
     ),
     defineStoryAction(
       'story.threads.status',
       read,
-      declaredInput({
-        at: z.string().optional().describe('Scene ID at which to evaluate thread status'),
-        threadId: z.string().optional().describe('Limit the result to this thread ID'),
-      }),
+      declaredInput(
+        z.looseObject({
+          at: z.string().optional().describe('Scene ID at which to evaluate thread status'),
+          threadId: z.string().optional().describe('Limit the result to this thread ID'),
+        }),
+      ),
       async (input, context) =>
         (
           await getThreadStatus({
@@ -1242,7 +1284,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.threads.lifecycle',
       read,
-      declaredInput({ threadId: z.string().optional().describe('Limit the result to this thread ID') }),
+      declaredInput(z.looseObject({ threadId: z.string().optional().describe('Limit the result to this thread ID') })),
       async (input, context) => {
         const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
         const scenes = collectSceneTextInputs(story).data;
@@ -1254,36 +1296,48 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         };
       },
     ),
-    defineStoryAction('story.graph.query', read, objectSchema, async (input, context) => {
-      if (input.types !== undefined && (!Array.isArray(input.types) || !input.types.every(type => typeof type === 'string')))
-        throw moduleActionInputError('types must be a string array');
-      const types = input.types as StoryEntityType[] | undefined;
-      const story = await readStorySnapshot(context.reader, {
-        includeNativeDocuments: types === undefined || types.includes('manuscript'),
-      });
-      const graph = getGraphData({ ...story, types }).data;
-      const maxNodes =
-        typeof input.maxNodes === 'number' && Number.isInteger(input.maxNodes) ? Math.max(1, Math.min(2000, input.maxNodes)) : 1000;
-      const nodes = graph.nodes.slice(0, maxNodes);
-      const nodeIds = new Set(nodes.map(node => node.id));
-      return { nodes, edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)) };
-    }),
-    defineStoryAction('story.cooccurrence', read, objectSchema, async (input, context) => {
-      if (
-        input.sceneIds !== undefined &&
-        (!Array.isArray(input.sceneIds) ||
-          input.sceneIds.length > 10_000 ||
-          !input.sceneIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 256))
-      ) {
-        throw moduleActionInputError('sceneIds must be an array of at most 10000 scene IDs');
-      }
-      const story = await readStorySnapshot(context.reader);
-      return buildStoryCooccurrence({ ...story, sceneIds: input.sceneIds as string[] | undefined });
-    }),
+    defineStoryAction(
+      'story.graph.query',
+      read,
+      declaredInput(
+        z.looseObject({
+          types: z.array(z.string(), { error: 'types must be a string array' }).optional().describe('Entity types to include'),
+          maxNodes: z.unknown().optional().describe('Integer from 1 to 2000; default 1000'),
+        }),
+      ),
+      async (input, context) => {
+        const types = input.types as StoryEntityType[] | undefined;
+        const story = await readStorySnapshot(context.reader, {
+          includeNativeDocuments: types === undefined || types.includes('manuscript'),
+        });
+        const graph = getGraphData({ ...story, types }).data;
+        const maxNodes =
+          typeof input.maxNodes === 'number' && Number.isInteger(input.maxNodes) ? Math.max(1, Math.min(2000, input.maxNodes)) : 1000;
+        const nodes = graph.nodes.slice(0, maxNodes);
+        const nodeIds = new Set(nodes.map(node => node.id));
+        return { nodes, edges: graph.edges.filter(edge => nodeIds.has(edge.from) && nodeIds.has(edge.to)) };
+      },
+    ),
+    defineStoryAction(
+      'story.cooccurrence',
+      read,
+      declaredInput(
+        z.looseObject({
+          sceneIds: z
+            .array(z.string().min(1).max(256), { error: 'sceneIds must be an array of at most 10000 scene IDs' })
+            .max(10_000, 'sceneIds must be an array of at most 10000 scene IDs')
+            .optional(),
+        }),
+      ),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader);
+        return buildStoryCooccurrence({ ...story, sceneIds: input.sceneIds as string[] | undefined });
+      },
+    ),
     defineStoryAction(
       'story.map.query',
       read,
-      objectSchema,
+      emptyInput,
       async (_input, context) => buildLocationMap(await readStorySnapshot(context.reader)).data,
     ),
     defineStoryAction('story.timeline.query', read, sceneFilterInput, async (input, context) => {
@@ -1294,7 +1348,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.world-state.temporal',
       read,
-      declaredInput({ sceneId: requiredText.describe('Scene ID') }),
+      declaredInput(z.looseObject({ sceneId: requiredText.describe('Scene ID') })),
       async (input, context) => temporalScene(await readStorySnapshot(context.reader), stringValue(input.sceneId, 'sceneId')),
     ),
     defineStoryAction('story.knowledge.links', read, sceneFilterInput, async (input, context) => {
@@ -1304,14 +1358,9 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: false });
       return nativeKnowledge(context.reader, story, input.sceneId as string | undefined);
     }),
-    defineStoryAction(
-      'story.context.package',
-      read,
-      fieldSchema(['sceneId', 'scope'], ['sceneId', 'scope', 'characterId']),
-      async (input, context) => {
-        return buildStoryContextPackage(context.reader, input);
-      },
-    ),
+    defineStoryAction('story.context.package', read, contextPackageInput, async (input, context) => {
+      return buildStoryContextPackage(context.reader, input);
+    }),
 
     defineStoryAction('story.narrative.review', read, sceneFilterInput, async (input, context) => {
       const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
@@ -1320,16 +1369,25 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.narrative.disposition',
       propose,
-      fieldSchema(['id', 'status', 'reason'], ['id', 'status', 'reason', 'sceneId']),
+      declaredInput(
+        z.looseObject({
+          id: requiredText.describe('Finding ID from story.narrative.review'),
+          status: z.enum(['confirmed', 'rejected', 'held', 'exception'], { error: 'Invalid review disposition' }),
+          reason: z
+            .string({ error: reviewReasonMessage })
+            .max(4000, reviewReasonMessage)
+            .refine(value => value.trim() !== '', reviewReasonMessage),
+          sceneId: z.string().optional(),
+          ...retryFields,
+        }),
+      ),
       async (input, context) => {
         const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
         const current = await reviewFindings(context, story, input.sceneId as string | undefined);
         const item = current.findings.find(f => f.id === input.id);
         if (!item) throw Object.assign(new Error('Finding changed; refresh review'), { code: 'stale_source' });
         const status = stringValue(input.status, 'status') as NarrativeDisposition;
-        if (!['confirmed', 'rejected', 'held', 'exception'].includes(status)) throw moduleActionInputError('Invalid review disposition');
         const reason = stringValue(input.reason, 'reason').trim();
-        if (!reason || reason.length > 4000) throw moduleActionInputError('Provide a scoped reason (maximum 4000 characters)');
         const { rows, revision } = await readModuleRows<NarrativeDecision>(context, REVIEW_PATH);
         const decision = { id: item.id, status, reason, evidence: item.evidence };
         await writeModuleRows(
@@ -1344,48 +1402,91 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         return decision;
       },
     ),
-    defineStoryAction('story.scenario.compare', read, fieldSchema(['sceneId', 'alternatives'], ['sceneId']), compareScenarioAction),
-    defineStoryAction('story.scenario.list', read, objectSchema, listScenariosAction),
+    defineStoryAction('story.scenario.compare', read, declaredInput(z.looseObject({ sceneId, alternatives })), compareScenarioAction),
+    defineStoryAction('story.scenario.list', read, emptyInput, listScenariosAction),
     defineStoryAction(
       'story.scenario.save',
       propose,
-      fieldSchema(['sceneId', 'alternatives', 'label', 'sourceFingerprint'], ['sceneId', 'label', 'sourceFingerprint', 'id']),
+      declaredInput(
+        z.looseObject({
+          sceneId,
+          alternatives,
+          label: requiredText,
+          sourceFingerprint: z.string().describe('Returned by story.scenario.compare'),
+          id: z.string().optional(),
+          ...retryFields,
+        }),
+      ),
       saveScenarioAction,
     ),
     defineStoryAction(
       'story.scenario.adopt',
       propose,
-      fieldSchema(['id', 'alternativeIndex', 'sourceFingerprint'], ['id', 'sourceFingerprint']),
+      declaredInput(
+        z.looseObject({
+          id: z.string().describe('Saved scenario ID'),
+          alternativeIndex: z
+            .literal([0, 1], { error: 'alternativeIndex must be 0 or 1' })
+            .describe('Which of the two saved alternatives to adopt'),
+          sourceFingerprint: z.string().describe('Returned by story.scenario.compare'),
+          ...retryFields,
+        }),
+      ),
       adoptScenarioAction,
     ),
     defineStoryAction(
       'story.world-state.at-scene',
       read,
-      fieldSchema(['sceneId'], ['sceneId']),
+      declaredInput(z.looseObject({ sceneId })),
       async (input, context) =>
         getWorldStateAtScene({ ...(await readStorySnapshot(context.reader)), sceneId: stringValue(input.sceneId, 'sceneId') }).data,
     ),
     defineStoryAction(
       'story.world-state.history',
       read,
-      fieldSchema(['entityId'], ['entityId']),
+      declaredInput(z.looseObject({ entityId: requiredText.describe('Story entity ID') })),
       async (input, context) =>
         getEntityStateHistory({ ...(await readStorySnapshot(context.reader)), entityId: stringValue(input.entityId, 'entityId') }).data,
     ),
-    defineStoryAction('story.world-state.workbench', read, fieldSchema([], ['sceneId']), worldStateWorkbenchAction),
-    defineStoryAction('story.state-proposals.list', read, fieldSchema([], ['sceneId', 'status']), listStateProposalsAction),
+    defineStoryAction(
+      'story.world-state.workbench',
+      read,
+      declaredInput(z.looseObject({ sceneId: z.string().optional() })),
+      worldStateWorkbenchAction,
+    ),
+    defineStoryAction(
+      'story.state-proposals.list',
+      read,
+      declaredInput(z.looseObject({ sceneId: z.string().optional(), status: z.string().optional() })),
+      listStateProposalsAction,
+    ),
     defineStoryAction(
       'story.state-proposals.create',
       propose,
-      fieldSchema(['sceneId', 'event'], ['sceneId', 'id']),
+      declaredInput(z.looseObject({ sceneId, event: stateEvent, id: z.string().optional(), ...retryFields })),
       createStateProposalAction,
     ),
-    defineStoryAction('story.state-proposals.update', propose, fieldSchema(['id', 'event'], ['id']), updateStateProposalAction),
+    defineStoryAction(
+      'story.state-proposals.update',
+      propose,
+      declaredInput(z.looseObject({ id: requiredText.describe('State proposal ID'), event: stateEvent, ...retryFields })),
+      updateStateProposalAction,
+    ),
     defineStoryAction('story.state-proposals.approve', propose, fieldSchema(['id'], ['id']), approveStateProposalAction, true),
     defineStoryAction('story.state-proposals.reject', propose, fieldSchema(['id'], ['id']), rejectStateProposalAction, true),
-    defineStoryAction('story.state-proposals.stale', propose, fieldSchema(['sceneId'], ['sceneId']), markStaleStateProposalsAction),
-    defineStoryAction('story.zukan-suggestions.list', read, fieldSchema([], ['entityId', 'status']), zukan.list),
-    defineStoryAction('story.zukan-suggestions.create', propose, zukanCreateSchema(), zukan.create),
+    defineStoryAction(
+      'story.state-proposals.stale',
+      propose,
+      declaredInput(z.looseObject({ sceneId, ...retryFields })),
+      markStaleStateProposalsAction,
+    ),
+    defineStoryAction(
+      'story.zukan-suggestions.list',
+      read,
+      declaredInput(z.looseObject({ entityId: z.string().optional(), status: z.string().optional() })),
+      zukan.list,
+    ),
+    defineStoryAction('story.zukan-suggestions.create', propose, zukanCreateInput, zukan.create),
     defineStoryAction(
       'story.zukan-suggestions.approve',
       propose,
@@ -1400,44 +1501,53 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       zukan.reject,
       true,
     ),
-    defineStoryAction('story.reader-model.build', compute, fieldSchema(['chapterId'], ['chapterId']), buildReaderModel),
-    defineStoryAction('story.series.list', read, objectSchema, seriesList),
-    defineStoryAction('story.series.get', read, fieldSchema(['id'], ['id']), seriesGet),
+    defineStoryAction(
+      'story.reader-model.build',
+      compute,
+      declaredInput(z.looseObject({ chapterId: requiredText.describe('Chapter ID') })),
+      buildReaderModel,
+    ),
+    defineStoryAction('story.series.list', read, emptyInput, seriesList),
+    defineStoryAction('story.series.get', read, declaredInput(z.looseObject({ id: requiredText.describe('Series ID') })), seriesGet),
     defineStoryAction(
       'story.series.create',
       propose,
-      fieldSchema(
-        ['name', 'bibleProjectId'],
-        ['name', 'bibleProjectId', 'ownerId', 'base_revision', 'baseRevision', 'operation_id', 'operationId'],
-      ),
+      declaredInput(z.looseObject({ name: requiredText, bibleProjectId: requiredText, ownerId: z.string().nullish(), ...revisionFields })),
       seriesCreate,
     ),
     defineStoryAction(
       'story.series.update',
       propose,
-      fieldSchema(['id', 'patch'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
+      declaredInput(
+        z.looseObject({
+          id: requiredText.describe('Series ID'),
+          patch: z.looseObject({
+            name: z.string().optional(),
+            bibleProjectId: z.string().optional(),
+            memberProjectIds: z.unknown().optional().describe('Array of project IDs'),
+          }),
+          ...revisionFields,
+        }),
+      ),
       seriesUpdate,
     ),
     defineStoryAction(
       'story.series.delete',
       propose,
-      fieldSchema(['id'], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
+      declaredInput(z.looseObject({ id: requiredText.describe('Series ID'), ...revisionFields })),
       seriesDelete,
     ),
-    defineStoryAction('story.series.binding.get', read, objectSchema, seriesBindingGet),
+    defineStoryAction('story.series.binding.get', read, emptyInput, seriesBindingGet),
     defineStoryAction(
       'story.series.binding.update',
       propose,
-      fieldSchema(['seriesId'], ['base_revision', 'baseRevision', 'operation_id', 'operationId', 'bibleRev', 'coverLabel']),
+      declaredInput(
+        z.looseObject({ seriesId: requiredText, bibleRev: z.string().optional(), coverLabel: z.string().optional(), ...revisionFields }),
+      ),
       seriesBindingUpdate,
     ),
-    defineStoryAction(
-      'story.series.binding.delete',
-      propose,
-      fieldSchema([], ['base_revision', 'baseRevision', 'operation_id', 'operationId']),
-      seriesBindingDelete,
-    ),
-    defineStoryAction('story.series.overlay', read, objectSchema, seriesOverlay),
+    defineStoryAction('story.series.binding.delete', propose, declaredInput(z.looseObject({ ...revisionFields })), seriesBindingDelete),
+    defineStoryAction('story.series.overlay', read, emptyInput, seriesOverlay),
   ];
 }
 

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { link, mkdtemp, open, readdir, readFile, rename, rm } from 'node:fs/promises';
+import os from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { readRegularFile as readRegularFileDescriptor } from '../shared/read-regular-file.mjs';
@@ -79,6 +80,17 @@ export async function buildIdentity() {
     }
   }
   return outputs;
+}
+/** What a browser measurement ran on: source, build, served assets, fixture content, viewport and host. */
+export async function runConditions({ dataset, browserAssets, viewport }) {
+  return {
+    source: sourceIdentity(),
+    build: await buildIdentity(),
+    browserAssets,
+    fixture: { datasetId: dataset.datasetId, fixtureSha256: dataset.fixtureSha256, documentBodyBytes: dataset.documentBodyBytes },
+    viewport,
+    os: { platform: os.platform(), release: os.release(), arch: os.arch() },
+  };
 }
 export async function measure(name, action, counters = () => ({})) {
   const beforeIO = await io(),

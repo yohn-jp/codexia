@@ -149,22 +149,3 @@ test('draft cleanup preserves an operation bound by another tab even when genera
   assert.equal(deleted, false);
   journal.close();
 });
-
-test('upgrade removes only the retired receipt store and preserves live recovery stores', async () => {
-  install();
-  const opened = BrowserJournal.open();
-  const request = firstRequest();
-  assert.equal(request.version, 7);
-  const live = ['pgOperations', 'pgScratch', 'pgScratchPayloads', 'pgProposals', 'persistenceDrafts'];
-  const stores = new Set([...live, 'pgApplications']);
-  Object.assign(request.result, {
-    objectStoreNames: { contains: (name: string) => stores.has(name) },
-    createObjectStore: (name: string) => assert.fail(`Existing store must not be recreated: ${name}`),
-    deleteObjectStore: (name: string) => assert.equal(stores.delete(name), true),
-  });
-  request.onupgradeneeded?.();
-  request.onsuccess?.();
-  const journal = await opened;
-  assert.deepEqual([...stores], live);
-  journal.close();
-});

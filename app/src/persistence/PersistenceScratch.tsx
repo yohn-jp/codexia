@@ -79,128 +79,82 @@ function restoreScratch(snapshot: ScratchSnapshot | null): { draft: Scratch; pro
   const payloadById = new Map(snapshot.payloads.map(payload => [`${payload.kind}\0${payload.id}`, payload.value]));
   if (payloadById.size !== snapshot.payloads.length) throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
 
-  if (candidate.format === 'codexia-scratch/v2') {
-    if (
-      typeof candidate.text !== 'string' ||
-      !Array.isArray(candidate.images) ||
-      !Number.isSafeInteger(candidate.generation) ||
-      (candidate.generation as number) < 0 ||
-      !Number.isSafeInteger(candidate.contentGeneration) ||
-      (candidate.contentGeneration as number) < 0
-    ) {
-      throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
-    }
-    const imageIds = new Set<string>();
-    const images: ScratchImage[] = [];
-    for (const item of candidate.images) {
-      if (
-        !item ||
-        typeof item !== 'object' ||
-        !('id' in item) ||
-        typeof item.id !== 'string' ||
-        !item.id ||
-        !('name' in item) ||
-        typeof item.name !== 'string' ||
-        imageIds.has(item.id)
-      ) {
-        throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
-      }
-      const data = payloadById.get(`image\0${item.id}`);
-      if (typeof data !== 'string' || !data.startsWith('data:image/')) {
-        throw new Error('添付画像の回復記録を確認できませんでした。元の記録は保持しています。');
-      }
-      imageIds.add(item.id);
-      images.push({ id: item.id, name: item.name, data });
-    }
-    let pendingNoteRequest: ScratchNoteRequest | undefined;
-    let pendingNoteId: string | undefined;
-    if (candidate.pendingNoteRequest !== undefined) {
-      const pending = candidate.pendingNoteRequest;
-      if (
-        !pending ||
-        typeof pending !== 'object' ||
-        !('idempotencyKey' in pending) ||
-        typeof pending.idempotencyKey !== 'string' ||
-        !pending.idempotencyKey ||
-        !('orderKey' in pending) ||
-        typeof pending.orderKey !== 'string' ||
-        !pending.orderKey ||
-        !('contentGeneration' in pending) ||
-        !Number.isSafeInteger(pending.contentGeneration)
-      ) {
-        throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
-      }
-      const markdown = payloadById.get(`pending-note\0${pending.idempotencyKey}`);
-      if (typeof markdown !== 'string')
-        throw new Error('前回のノート保存に使った回復記録を確認できませんでした。元の記録は保持しています。');
-      pendingNoteId = pending.idempotencyKey;
-      pendingNoteRequest = {
-        idempotencyKey: pending.idempotencyKey,
-        orderKey: pending.orderKey,
-        contentGeneration: pending.contentGeneration as number,
-        markdown,
-      };
-    }
-    return {
-      draft: {
-        text: candidate.text,
-        images,
-        generation: candidate.generation as number,
-        contentGeneration: candidate.contentGeneration as number,
-        ...(pendingNoteRequest ? { pendingNoteRequest } : {}),
-      },
-      protected: {
-        revision: snapshot.revision,
-        generation: candidate.generation as number,
-        imageIds,
-        ...(pendingNoteId ? { pendingNoteId } : {}),
-      },
-    };
-  }
-
-  const legacy = candidate as unknown as { text?: unknown; images?: unknown; generation?: unknown; pendingNoteRequest?: unknown };
+  if (candidate.format !== 'codexia-scratch/v2') throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
   if (
-    typeof legacy.text !== 'string' ||
-    !Array.isArray(legacy.images) ||
-    !legacy.images.every(
-      item =>
-        item &&
-        typeof item === 'object' &&
-        'name' in item &&
-        typeof item.name === 'string' &&
-        'data' in item &&
-        typeof item.data === 'string' &&
-        item.data.startsWith('data:image/'),
-    ) ||
-    !Number.isSafeInteger(legacy.generation) ||
-    (legacy.generation as number) < 0
+    typeof candidate.text !== 'string' ||
+    !Array.isArray(candidate.images) ||
+    !Number.isSafeInteger(candidate.generation) ||
+    (candidate.generation as number) < 0 ||
+    !Number.isSafeInteger(candidate.contentGeneration) ||
+    (candidate.contentGeneration as number) < 0
   ) {
     throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
   }
-  const images = (legacy.images as Array<{ name: string; data: string }>).map(item => ({ ...item, id: crypto.randomUUID() }));
-  const generation = legacy.generation as number;
-  const draft: Scratch = { text: legacy.text, images, generation, contentGeneration: generation };
-  if (legacy.pendingNoteRequest !== undefined) {
-    const pending = legacy.pendingNoteRequest as Partial<ScratchNoteRequest> | null;
+  const imageIds = new Set<string>();
+  const images: ScratchImage[] = [];
+  for (const item of candidate.images) {
     if (
-      !pending ||
-      typeof pending.idempotencyKey !== 'string' ||
-      !pending.idempotencyKey ||
-      typeof pending.orderKey !== 'string' ||
-      !pending.orderKey ||
-      typeof pending.markdown !== 'string'
+      !item ||
+      typeof item !== 'object' ||
+      !('id' in item) ||
+      typeof item.id !== 'string' ||
+      !item.id ||
+      !('name' in item) ||
+      typeof item.name !== 'string' ||
+      imageIds.has(item.id)
     ) {
       throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
     }
-    draft.pendingNoteRequest = {
+    const data = payloadById.get(`image\0${item.id}`);
+    if (typeof data !== 'string' || !data.startsWith('data:image/')) {
+      throw new Error('添付画像の回復記録を確認できませんでした。元の記録は保持しています。');
+    }
+    imageIds.add(item.id);
+    images.push({ id: item.id, name: item.name, data });
+  }
+  let pendingNoteRequest: ScratchNoteRequest | undefined;
+  let pendingNoteId: string | undefined;
+  if (candidate.pendingNoteRequest !== undefined) {
+    const pending = candidate.pendingNoteRequest;
+    if (
+      !pending ||
+      typeof pending !== 'object' ||
+      !('idempotencyKey' in pending) ||
+      typeof pending.idempotencyKey !== 'string' ||
+      !pending.idempotencyKey ||
+      !('orderKey' in pending) ||
+      typeof pending.orderKey !== 'string' ||
+      !pending.orderKey ||
+      !('contentGeneration' in pending) ||
+      !Number.isSafeInteger(pending.contentGeneration)
+    ) {
+      throw new Error(SCRATCH_RECOVERY_UNVERIFIED);
+    }
+    const markdown = payloadById.get(`pending-note\0${pending.idempotencyKey}`);
+    if (typeof markdown !== 'string') throw new Error('前回のノート保存に使った回復記録を確認できませんでした。元の記録は保持しています。');
+    pendingNoteId = pending.idempotencyKey;
+    pendingNoteRequest = {
       idempotencyKey: pending.idempotencyKey,
       orderKey: pending.orderKey,
-      markdown: pending.markdown,
-      contentGeneration: -1,
+      contentGeneration: pending.contentGeneration as number,
+      markdown,
     };
-    if (pending.markdown === scratchMarkdown(draft)) draft.pendingNoteRequest.contentGeneration = draft.contentGeneration;
   }
-  return { draft, protected: { revision: snapshot.revision, generation, imageIds: new Set() } };
+  return {
+    draft: {
+      text: candidate.text,
+      images,
+      generation: candidate.generation as number,
+      contentGeneration: candidate.contentGeneration as number,
+      ...(pendingNoteRequest ? { pendingNoteRequest } : {}),
+    },
+    protected: {
+      revision: snapshot.revision,
+      generation: candidate.generation as number,
+      imageIds,
+      ...(pendingNoteId ? { pendingNoteId } : {}),
+    },
+  };
 }
 
 /** Private scratch remains outside the manuscript until explicitly saved as a note. */

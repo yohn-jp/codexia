@@ -29,6 +29,8 @@
   },
   "dependencies": {
     "@codexia/contracts": "workspace:*",
+    "@codexia/module-runtime": "workspace:*",
+    "zod": "catalog:production",
     "yaml": "catalog:production",
     "jszip": "^3.10.2"
   },

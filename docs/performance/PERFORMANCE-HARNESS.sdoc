@@ -75,7 +75,9 @@ Coreの計測では、現在のsnapshotの初回構築、現在状態の読み�
 
 ブラウザー計測ではログイン可能状態、authorのログイン、project／scene間の移動、editorでの編集、IndexedDB journalへの書き込み、PostgreSQL save receiptを観測する。各browser workerはOAuth登録に必要なassetを生成し、その識別情報をreportに含める。認証用テストデータの準備とbrowser assetのbuildは、計測対象処理の所要時間から分ける。合成keyboard eventとanimation frameの観測はprobeであり、native IMEや入力から画素までの受入証拠ではない。
 
-`scripts/performance/render-profile.mjs <dataset> <output.json> [--runs N]` はproduction buildのDesktop執筆画面を計測する。待機、入力、caret移動、selection変更、save receipt、文書切替を対象とする。取得項目と指標の表記はscriptの出力契約に従う。component名ごとの計測とminified buildの性能計測を分け、同じrunの値を混同しない。`CODEXIA_PERF_UNMINIFIED` と `PERF_CPU_PROFILE_OPS` の値・選択方法はscriptが所有する。browser asset buildの環境設定も実行scriptの契約を参照する。計測probeは製品bundleに含まれない。
+`scripts/performance/render-profile.mjs <dataset> <output.json> [--runs N]` はproduction buildのDesktop執筆画面を計測する。待機、入力、caret移動、selection変更、save receipt、文書切替を対象とする。取得項目と指標の表記はscriptの出力契約に従う。合成IME変換（CDP）、パネルの表示切替、入力から端末の下書き保護まで、保存失敗の表示と再試行による復旧は、それぞれ別の区間として記録する。合成変換は対応環境のnative IMEの受入ではない。component名ごとの計測とminified buildの性能計測を分け、同じrunの値を混同しない。`CODEXIA_PERF_UNMINIFIED` と `PERF_CPU_PROFILE_OPS` の値・選択方法はscriptが所有する。browser asset buildの環境設定も実行scriptの契約を参照する。計測probeは製品bundleに含まれない。
+
+上限付近の文書数・長文・知識と根拠を同一条件で測る場合は、`large-work` データセットと `scripts/performance/work-scale.mjs <dataset-dir> <output.json> [--runs N]` を使う。場面URLを開いてから編集できるまでと、作品のJSON／ZIP書き出しについて、所要時間、SQL照会数、取得量、APIプロセスとブラウザーのメモリを記録する。常設CIでは実行しない手動計測であり、合否の閾値を持たない。
 
 成功したoperationごとに、アプリケーションの実時間、Node CPU／RSS、SQL query数、返却row数、PostgreSQL driverのrowCount、serialized result bytes、SQL round-trip、pool取得、transaction時間、lock待ち、投影／result容量、process I/Oを取得可能な範囲で記録する。ブラウザーの各計測区間ではbrowser CPU／RSS、IndexedDB活動、API status／body容量、network転送、long taskも記録する。SQL round-tripにはclient／networkの時間が含まれ、PostgreSQL executorだけの時間ではない。lock計測は短い待機を取り逃すことがある。PostgreSQL serverのCPU／RSSと、scan row数・物理I/O数はこのハーネスでは測定しない。
 

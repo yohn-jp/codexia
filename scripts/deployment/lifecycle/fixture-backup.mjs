@@ -383,7 +383,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
     ledger,
     manifestSha256: digest,
     provider: 'Silo',
-    backupFormat: 'codexia-backup/v3',
+    backupFormat: 'codexia-backup/v4',
     databaseSha256: proof.databaseLogicalSha256,
     transferReceiptSha256: sha256(receiptBytes),
     restoreReceiptSha256: restoreDigest,
