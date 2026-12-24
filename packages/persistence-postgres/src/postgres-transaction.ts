@@ -1063,6 +1063,16 @@ export class PostgresTransaction implements PersistenceTransaction {
     return result.rows[0] ? mapModuleRecord(result.rows[0]) : undefined;
   }
 
+  async getModuleRecords(projectId: ProjectId, moduleId: string, keys: readonly string[]): Promise<readonly ModuleRecord[]> {
+    if (!keys.length) return [];
+    const result = await this.query('SELECT * FROM module_record WHERE project_id = $1 AND module_id = $2 AND key = ANY($3::text[])', [
+      projectId,
+      moduleId,
+      keys,
+    ]);
+    return result.rows.map(row => mapModuleRecord(row));
+  }
+
   async listModuleRecords(projectId: ProjectId, moduleId?: string): Promise<readonly ModuleRecord[]> {
     const result = await this.query(
       'SELECT * FROM module_record WHERE project_id = $1 AND ($2::text IS NULL OR module_id = $2) ORDER BY module_id, key',

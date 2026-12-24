@@ -7,6 +7,7 @@
     "src/snapshot-lifecycle.ts",
     "src/snapshot-construction.ts",
     "src/snapshot-manifest.ts",
+    "src/snapshot-storage.ts",
     "src/snapshot-reader.ts",
     "src/read-model.ts",
     "src/module-proposals.ts",

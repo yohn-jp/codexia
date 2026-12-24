@@ -340,6 +340,15 @@ export async function runApplicationLifecycle(ctx) {
   await ctx.setState('first_activation', 'IN_PROGRESS');
   await ctx.runDeploy(from, { approved: true });
   await ctx.observeRuntime('first-activation', from);
+  assert.equal((await artifacts()).length, 0);
+  await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
+  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
+  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=UnitFileState', '--value'])), 'disabled');
+  await ctx.setState(
+    'first_activation',
+    'PASS',
+    'fresh schema and API readiness verified without backup inputs, artifacts or prior writer',
+  );
   if (evidence.transition.kind === 'published-incompatible') {
     const installed = await inspectApi(ctx, '{{.Id}} {{.State.StartedAt}}');
     await expectDeployFailure(ctx, to, {
@@ -351,15 +360,6 @@ export async function runApplicationLifecycle(ctx) {
     await ctx.setState('published_pair', 'PASS', 'incompatible published baseline refused before any change (R0); not an upgrade proof');
     return;
   }
-  assert.equal((await artifacts()).length, 0);
-  await fileMissing(ctx, join(home, '.config/codexia-backup/executor.env'));
-  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=ActiveState', '--value'])), 'inactive');
-  assert.equal(await output(ctx.systemctl(['show', executorService, '--property=UnitFileState', '--value'])), 'disabled');
-  await ctx.setState(
-    'first_activation',
-    'PASS',
-    'fresh schema and API readiness verified without backup inputs, artifacts or prior writer',
-  );
 
   const readActivation = () => output(ctx.rootless('readlink', ['--', activation]));
   assert.equal(await readActivation(), '../codexia-api.service');
