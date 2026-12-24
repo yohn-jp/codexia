@@ -1197,3 +1197,28 @@ test('queued edits cannot overtake a rejected journal write by advancing beyond 
   assert.equal(env.apiCalls.length, 0);
   env.actor.stop();
 });
+
+test('text returned to the sent text while the save is in flight does not create a second identical Revision', async () => {
+  const env = environment();
+  env.open(docA);
+  env.type('first');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  env.type('first!');
+  await env.flush();
+  env.type('first');
+  await env.flush();
+  env.apiCalls[0]?.result.resolve('ok');
+  await env.flush();
+  env.clock.increment(AUTOSAVE_MS);
+  await env.flush();
+  assert.deepEqual(
+    env.apiCalls.map(call => call.operation.markdown),
+    ['first'],
+  );
+  assert.equal(env.projection().save, 'saved');
+  assert.equal(env.projection().dirty, false);
+  assert.equal(env.draftOf(docA), undefined);
+  env.actor.stop();
+});

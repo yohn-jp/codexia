@@ -229,6 +229,39 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     return { result: 'protected', journalWritten: input.dirty };
   }
 
+  /** Settles a save that has nothing to write: only the recovery record of the unchanged text is removed. */
+  async function discardUnchangedDraft(
+    journal: PersistenceDraftJournal,
+    current: ActiveDocument<TEvidence>,
+    identity: PersistenceSaveIdentity,
+  ): Promise<PersistenceSaveServiceResult> {
+    const key = documentKey(identity);
+    let removed: boolean;
+    try {
+      removed = await journal.removePersistenceDraft(identity.projectId, identity.documentId, authorScope, current.generation, {
+        baseRevisionId: current.baseRevisionId,
+        baseMarkdown: current.baseMarkdown,
+        markdown: current.markdown,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message) session.reportSaveFailure(identity, error.message);
+      return { kind: 'unknown', session: sameDocument(session.read(), identity) ? 'open' : 'elsewhere', failure: 'save-failed' };
+    }
+    if (removed) ownedDrafts.delete(key);
+    const latest = session.read();
+    if (!sameDocument(latest, identity)) return { kind: 'confirmed', session: 'elsewhere' };
+    const typed = latest.generation !== current.generation;
+    return {
+      kind: 'confirmed',
+      session: 'open',
+      rebase: {
+        generation: latest.generation,
+        dirty: latest.markdown !== latest.baseMarkdown,
+        protection: typed ? 'pending' : removed ? 'protected' : 'other-tab',
+      },
+    };
+  }
+
   async function saveOperation(
     operation: PersistenceSaveOperation,
     actorSignal: AbortSignal,
@@ -242,6 +275,15 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       const current = session.read();
       if (!journal || !sameDocument(current, operation.identity) || current.generation !== operation.generation) {
         return { kind: 'unknown', session: 'open', failure: 'save-failed' };
+      }
+      // Text typed and undone while a save was in flight is back at the confirmed Revision: sending it would only
+      // append an identical Revision.
+      if (
+        current.markdown === current.baseMarkdown &&
+        current.markdown === current.revision.markdown &&
+        current.revision.id === current.baseRevisionId
+      ) {
+        return discardUnchangedDraft(journal, current, operation.identity);
       }
       pending = {
         projectId: current.document.projectId,
