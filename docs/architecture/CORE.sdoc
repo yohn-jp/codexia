@@ -197,7 +197,7 @@ MID: 6eb8ba9827b2ce943ff68b8c8d2b98b6
 STATEMENT: >>>
 製品間の標準交換形式は、version付き`codexia-work/v1` JSONの現在状態archiveである。exportではwork metadata、Markdown、Knowledge、対応するEvidence、作者所有のmodule recordについて、一貫したPostgreSQL snapshotを読む。importでは参照とhashを検証し、新しいprojectを原子的に作成する。既存projectは上書きしない。stale Evidenceは現在のanchorを偽装せず、明示的に保持する。過去revision、credential、承認状態、browser下書きを、portable contentとして暗黙に含めない。[LINK: DOC-AUTHORING-PORTABLE, 作品の持ち出し]を参照。
 
-実装済みの[LINK: DOC-AUTHORING-PORTABLE-離脱用オープンエクスポート契約req-data-006, 離脱用オープンexport]は、作者向けの別形式であり、そのまま利用できるUTF-8 Markdownと説明付きJSONを格納したversion付きZIPである。内部のauthorityや認証dataを公開せず、保持された作者所有revisionと復旧可能な削除済みdocumentを含める。既存のJSON import契約や災害復旧用backupを置き換えるものではない。
+[LINK: DOC-AUTHORING-PORTABLE-離脱用オープンエクスポート契約req-data-006, 離脱用オープンexport]は、作者向けの別形式であり、そのまま利用できるUTF-8 Markdownと説明付きJSONを格納したversion付きZIPである。内部のauthorityや認証dataを公開せず、保持された作者所有revisionと復旧可能な削除済みdocumentを含める。既存のJSON import契約や災害復旧用backupを置き換えるものではない。
 
 古いGit、SQLite、workspace dataを一度だけ変換する場合は、対象revisionを隔離checkoutし、[アーカイブ済みconverterと運用手順](https://github.com/yohn-jp/codexia/blob/91b6cb64a85da6c8f4b864a5843ac7fb776e08fa/packages/migration/README.md)を使う。変換元のbackupを保持し、使い捨てのPostgreSQL databaseで変換と作者レビューを行う。変換後のworkは`codexia-work/v1`としてexportし、現行releaseへimportする。
 
