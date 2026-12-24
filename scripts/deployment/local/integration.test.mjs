@@ -1085,6 +1085,18 @@ test('per-path Access resources are migrated only under the public-protocol appr
   // What an interrupted deletion left behind is removed the same way.
   await migratePublicProtocol({ deps, target, command: 'run', retired: retired.slice(1) });
   assert.deepEqual(allowed.at(-1), retired.slice(1));
+  // Without the migration approval an ordinary convergence grants no deletion of what is retired.
+  const { convergeCloudflare } = await import('./session.mjs');
+  deps.infrastructure.observer = () => ({
+    observe: async () => ({ existing: { [retired[0]]: 'app' }, absent: [] }),
+    plannedImports: () => [],
+  });
+  deps.infrastructure.reconcileProbeRotation = async () => {};
+  deps.engine.changeInfrastructure = async (_lock, _config, input) => {
+    assert.deepEqual(input.allow.delete, ['cloudflare_dns_record.product']);
+    return { status: 'APPLIED' };
+  };
+  await convergeCloudflare({ deps, target });
 });
 
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {

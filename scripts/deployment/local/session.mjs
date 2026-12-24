@@ -490,7 +490,7 @@ export async function convergeCloudflareWith({
             ? Object.keys(observation.existing).filter(address => !obsolete.includes(address))
             : [...deps.allow.update, ...allowUpdate],
           rotate,
-          delete: [...obsolete, ...(adoption ? [] : [...deps.allow.delete, ...allowDelete])],
+          delete: adoption ? obsolete : [...deps.allow.delete, ...allowDelete],
           ...(limitUpdates ? { attributes: limitUpdates } : {}),
         };
     const applied = await engine.changeInfrastructure(lock, config, {
