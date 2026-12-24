@@ -69,7 +69,8 @@ export function ansibleCommand({ inventory, stage, target, extraVarsFile }) {
 
 /**
  * Observation-driven execution. Each phase observes first, so a resumed run skips converged phases, re-observes
- * after acting and stops (never retries) on anything unknown. Handlers are the existing components.
+ * after acting and stops (never retries) on anything unknown, whether an observation reports it or throws it.
+ * Handlers are the existing components.
  * Results are VERIFIED, FAILED, UNKNOWN or NOT_RUN; nothing is retried or recreated unconditionally.
  */
 export class StateUnknown extends Error {
@@ -83,7 +84,17 @@ export async function runPhases(phases, handlers, onError = () => {}) {
   for (const phase of phases) {
     const handler = handlers[phase];
     assert.ok(handler?.observe && handler.apply, `Missing component for ${phase}`);
-    let observed = await handler.observe();
+    // An observation that could not be made is this phase's UNKNOWN: the earlier results are not lost.
+    const observe = async kind => {
+      try {
+        return await handler.observe(kind);
+      } catch (error) {
+        if (!(error instanceof StateUnknown)) throw error;
+        onError(phase, error);
+        return 'unknown';
+      }
+    };
+    let observed = await observe();
     if (observed === 'converged') {
       results[phase] = 'VERIFIED';
       continue;
@@ -99,7 +110,7 @@ export async function runPhases(phases, handlers, onError = () => {}) {
       results[phase] = error instanceof StateUnknown ? 'UNKNOWN' : 'FAILED';
       break;
     }
-    observed = await handler.observe('after');
+    observed = await observe('after');
     results[phase] = observed === 'converged' ? 'VERIFIED' : 'UNKNOWN';
     if (results[phase] !== 'VERIFIED') break;
   }

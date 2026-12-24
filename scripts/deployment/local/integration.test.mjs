@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { hostLockFree } from '../engine/lock.mjs';
+import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
@@ -113,6 +114,45 @@ for (const steps of [1, 0]) {
     }
   });
 }
+
+test('R8: an unobservable state at any observation is UNKNOWN, keeps verified work and never redeploys a converged Frontend', async () => {
+  for (const [failing, uploads, verified] of [
+    [1, 0, false],
+    [2, 0, false],
+    [3, 0, false],
+    [4, 1, false],
+    [5, 1, true],
+    [6, 1, true],
+  ]) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = approvePlan(s, []);
+      const observe = s.deps.ports.observe;
+      let observations = 0;
+      s.deps.ports.observe = async options => {
+        if (++observations === failing) throw new StateUnknown();
+        return observe(options);
+      };
+      const label = `observation ${failing}: ${s.notices.join('\n')}`;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, label);
+      assert.equal(s.uploads.length, uploads, label);
+      assert.equal(s.calls().length, 0, label);
+      const output = s.notices.join('\n');
+      assert.equal(output.includes('✓ Frontend 公開'), verified, output);
+      assert.match(output, /Backend 有効化（未実行）/u);
+      if (!verified) continue;
+      s.uploads.length = 0;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(s.uploads.length, 0, 'a converged Frontend is not published again');
+      assert.deepEqual(
+        s.calls().map(call => call.stage),
+        ['deploy'],
+      );
+    } finally {
+      s.cleanup();
+    }
+  }
+});
 
 test('R4 runs host configuration (connector deferred), then approved Cloudflare convergence and connector install, and stops before Frontend/activation', async () => {
   const s = scenario('r4');
