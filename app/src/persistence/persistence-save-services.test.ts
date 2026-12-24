@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { createActor, SimulatedClock } from 'xstate';
 import { ApiError } from '../api-error';
 import type { PendingSave } from '../application/draft-changes';
@@ -54,6 +55,13 @@ function documentOf(identity: PersistenceSaveIdentity, headRevisionId: string) {
   return { id: identity.documentId, projectId: identity.projectId, headRevisionId, title: identity.documentId, version: 1 };
 }
 
+function sameContent(
+  left: Pick<PersistenceDraftEntry, 'baseRevisionId' | 'baseMarkdown' | 'markdown'>,
+  right: Pick<PersistenceDraftEntry, 'baseRevisionId' | 'baseMarkdown' | 'markdown'>,
+) {
+  return left.baseRevisionId === right.baseRevisionId && left.baseMarkdown === right.baseMarkdown && left.markdown === right.markdown;
+}
+
 /** The IndexedDB journal, reduced to the operations the save services use. */
 class FakeJournal implements PersistenceDraftJournal {
   drafts = new Map<string, PersistenceDraftEntry>();
@@ -72,22 +80,35 @@ class FakeJournal implements PersistenceDraftJournal {
     if (this.failWrites) throw this.failWrites;
     const key = this.key(entry.projectId, entry.documentId);
     const existing = this.drafts.get(key);
-    if (this.rejectNewer || (existing && existing.generation > entry.generation)) return false;
+    if (this.rejectNewer) return false;
+    if (existing && existing.generation >= entry.generation)
+      return (
+        existing.generation === entry.generation &&
+        sameContent(existing, entry) &&
+        existing.requiresExplicitSave === entry.requiresExplicitSave
+      );
     this.writes.push(`put:${entry.generation}`);
     this.drafts.set(key, {
-      ...existing,
       ...entry,
+      ...(existing?.pendingSave ? { pendingSave: existing.pendingSave } : {}),
       version: 1,
       key,
       updatedAt: 0,
-      pendingSave: existing?.pendingSave,
-    } as PersistenceDraftEntry);
+    });
     return true;
   }
-  async removePersistenceDraft(projectId: string, documentId: string, _scope: string, generation?: number) {
+  async removePersistenceDraft(
+    projectId: string,
+    documentId: string,
+    _scope: string,
+    generation?: number,
+    content?: Pick<PersistenceDraftEntry, 'baseRevisionId' | 'baseMarkdown' | 'markdown'>,
+  ) {
     const key = this.key(projectId, documentId);
     const existing = this.drafts.get(key);
-    if (!existing || (generation !== undefined && existing.generation !== generation)) return false;
+    if (!existing || existing.pendingSave) return false;
+    if (generation !== undefined && existing.generation !== generation) return false;
+    if (content && !sameContent(existing, content)) return false;
     this.writes.push(`remove:${existing.generation}`);
     this.drafts.delete(key);
     return true;
@@ -97,8 +118,12 @@ class FakeJournal implements PersistenceDraftJournal {
     const key = this.key(projectId, documentId);
     const existing = this.drafts.get(key);
     if (!existing) return false;
+    const sameBase = existing.baseRevisionId === operation.baseRevisionId && existing.baseMarkdown === operation.baseMarkdown;
+    if (sameBase && existing.generation >= operation.generation && isDeepStrictEqual(existing.pendingSave, operation)) return true;
+    if (existing.pendingSave || existing.generation !== operation.generation || !sameBase || existing.markdown !== operation.markdown)
+      return false;
     this.writes.push(`bind:${operation.idempotencyKey}`);
-    this.drafts.set(key, { ...existing, pendingSave: operation } as PersistenceDraftEntry);
+    this.drafts.set(key, { ...existing, pendingSave: operation });
     return true;
   }
   async acknowledgePersistenceDraftSave(
@@ -107,31 +132,41 @@ class FakeJournal implements PersistenceDraftJournal {
     _scope: string,
     operation: PersistenceDraftOperation,
     revisionId: string,
-    rebase = true,
+    rebaseNewerDraft = true,
   ) {
     const key = this.key(projectId, documentId);
     const existing = this.drafts.get(key);
-    if (!existing || existing.pendingSave?.idempotencyKey !== operation.idempotencyKey) return { acknowledged: false } as never;
+    if (!existing || !isDeepStrictEqual(existing.pendingSave, operation)) return { acknowledged: false };
     this.writes.push(`ack:${operation.idempotencyKey}`);
-    const { pendingSave: _pending, ...rest } = existing;
-    if (existing.markdown === operation.markdown) {
+    const sameBase = existing.baseRevisionId === operation.baseRevisionId && existing.baseMarkdown === operation.baseMarkdown;
+    if (existing.generation === operation.generation && sameBase && existing.markdown === operation.markdown) {
       this.drafts.delete(key);
-      return { acknowledged: true } as never;
+      return { acknowledged: true };
     }
-    const draft = rebase
-      ? { ...rest, baseRevisionId: revisionId, baseMarkdown: operation.markdown, generation: existing.generation + 1 }
-      : rest;
-    this.drafts.set(key, draft as PersistenceDraftEntry);
-    return { acknowledged: true, draft } as never;
+    const draft = { ...existing };
+    delete draft.pendingSave;
+    const sameLineage = rebaseNewerDraft && existing.generation > operation.generation && sameBase;
+    if (sameLineage) {
+      delete draft.requiresExplicitSave;
+      draft.textChanges = draft.textChanges?.afterSaveKey === operation.idempotencyKey ? { changes: draft.textChanges.changes } : undefined;
+    } else if (draft.textChanges?.afterSaveKey) delete draft.textChanges;
+    const updated = {
+      ...draft,
+      ...(sameLineage ? { baseRevisionId: revisionId, baseMarkdown: operation.markdown, generation: existing.generation + 1 } : {}),
+    };
+    this.drafts.set(key, updated);
+    return { acknowledged: true, draft: updated };
   }
   async clearPersistenceDraftSave(projectId: string, documentId: string, _scope: string, operation: PersistenceDraftOperation) {
     if (this.failClear) throw new Error('storage unavailable');
     const key = this.key(projectId, documentId);
     const existing = this.drafts.get(key);
-    if (!existing || existing.pendingSave?.idempotencyKey !== operation.idempotencyKey) return false;
+    if (!existing || !isDeepStrictEqual(existing.pendingSave, operation)) return false;
     this.writes.push(`clear:${operation.idempotencyKey}`);
-    const { pendingSave: _pending, ...rest } = existing;
-    this.drafts.set(key, rest as PersistenceDraftEntry);
+    const draft = { ...existing };
+    delete draft.pendingSave;
+    if (draft.textChanges?.afterSaveKey) delete draft.textChanges;
+    this.drafts.set(key, draft);
     return true;
   }
 }
@@ -1222,3 +1257,31 @@ test('text returned to the sent text while the save is in flight does not create
   assert.equal(env.draftOf(docA), undefined);
   env.actor.stop();
 });
+
+for (const otherTab of [false, true]) {
+  const name = otherTab ? 'keeps the other tab record' : 'is settled when the record is already gone';
+  test(`a refused removal of the unchanged draft ${name}`, async () => {
+    const env = environment();
+    env.open(docA);
+    env.type('first');
+    await env.flush();
+    env.clock.increment(AUTOSAVE_MS);
+    await env.flush();
+    env.type('first!');
+    await env.flush();
+    env.type('first');
+    await env.flush();
+    env.apiCalls[0]?.result.resolve('ok');
+    await env.flush();
+    const draft = env.draftOf(docA) as PersistenceDraftEntry;
+    const newer = { ...draft, markdown: 'other tab', generation: draft.generation + 1 };
+    if (otherTab) env.journal.drafts.set(documentKey(docA), newer);
+    else env.journal.drafts.delete(documentKey(docA));
+    env.clock.increment(AUTOSAVE_MS);
+    await env.flush();
+    assert.equal(env.apiCalls.length, 1);
+    assert.equal(env.projection().protection, otherTab ? 'other-tab' : 'protected');
+    assert.deepEqual(env.draftOf(docA), otherTab ? newer : undefined);
+    env.actor.stop();
+  });
+}

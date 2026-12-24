@@ -236,18 +236,29 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     identity: PersistenceSaveIdentity,
   ): Promise<PersistenceSaveServiceResult> {
     const key = documentKey(identity);
-    let removed: boolean;
+    const unchanged = {
+      baseRevisionId: current.baseRevisionId,
+      baseMarkdown: current.baseMarkdown,
+      markdown: current.markdown,
+    };
+    let remaining: PersistenceDraftEntry | undefined;
     try {
-      removed = await journal.removePersistenceDraft(identity.projectId, identity.documentId, authorScope, current.generation, {
-        baseRevisionId: current.baseRevisionId,
-        baseMarkdown: current.baseMarkdown,
-        markdown: current.markdown,
-      });
+      // A refused removal alone does not prove that another tab's record is there: it may already be gone.
+      if (!(await journal.removePersistenceDraft(identity.projectId, identity.documentId, authorScope, current.generation, unchanged)))
+        remaining = await journal.getPersistenceDraft(identity.projectId, identity.documentId, authorScope);
     } catch (error) {
       if (error instanceof Error && error.message) session.reportSaveFailure(identity, error.message);
       return { kind: 'unknown', session: sameDocument(session.read(), identity) ? 'open' : 'elsewhere', failure: 'save-failed' };
     }
-    if (removed) ownedDrafts.delete(key);
+    const owned = ownedDrafts.get(key);
+    if (
+      !remaining &&
+      owned?.generation === current.generation &&
+      owned.baseRevisionId === unchanged.baseRevisionId &&
+      owned.baseMarkdown === unchanged.baseMarkdown &&
+      owned.markdown === unchanged.markdown
+    )
+      ownedDrafts.delete(key);
     const latest = session.read();
     if (!sameDocument(latest, identity)) return { kind: 'confirmed', session: 'elsewhere' };
     const typed = latest.generation !== current.generation;
@@ -257,7 +268,7 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       rebase: {
         generation: latest.generation,
         dirty: latest.markdown !== latest.baseMarkdown,
-        protection: typed ? 'pending' : removed ? 'protected' : 'other-tab',
+        protection: typed ? 'pending' : remaining ? 'other-tab' : 'protected',
       },
     };
   }
