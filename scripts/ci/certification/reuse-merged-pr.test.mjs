@@ -357,7 +357,7 @@ test('merge identity uses actual Git ancestry and rejects missing history or alt
   }
 });
 
-test('rejected proof paths fail closed instead of accepting an older green or incomplete result', async () => {
+test('[TEST-QUAL-002-002] rejected proof paths fail closed instead of accepting an older green or incomplete result', async () => {
   const mutations = [
     s => {
       s.prRun.pull_requests[0].base.sha = tree;
@@ -729,7 +729,7 @@ const expectReason = async (promise, expected, label) => {
   });
 };
 
-test('merged PR main proof refuses every single malformed identity field for its own reason', async () => {
+test('[TEST-QUAL-002-003] merged PR main proof refuses every single malformed identity field for its own reason', async () => {
   const cases = [
     [
       'run id',

@@ -4,6 +4,12 @@ import { initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { RecentActivityStore } from './recent-activity-store.js';
 
+/** Narrows a value the fixture requires, failing the test when it is absent. */
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined);
+  return value;
+}
+
 const url = process.env.CODEXIA_TEST_DATABASE_URL;
 if (!url) throw new Error('CODEXIA_TEST_DATABASE_URL is required for PostgreSQL recent activity tests');
 
@@ -24,7 +30,7 @@ beforeEach(async () => {
 const WRITER = '12345678-1234-4234-8234-123456789abc';
 
 describe('RecentActivityStore (PostgreSQL)', () => {
-  it('keeps cursor, writer fence and current writer atomic when a write fails', async () => {
+  it('[TEST-DATA-005-004] keeps cursor, writer fence and current writer atomic when a write fails', async () => {
     const store = new RecentActivityStore(pool);
     const input = { sceneId: 'scene-one', sentenceOffset: 1, deviceType: 'desktop' as const };
     await store.upsert('owner', repository, input, { writer: WRITER, sequence: 1 });
@@ -68,7 +74,7 @@ describe('RecentActivityStore (PostgreSQL)', () => {
         ),
       ),
     );
-    const [item] = await stores[0]!.list('owner', repository);
+    const [item] = await present(stores[0]).list('owner', repository);
     const fence = await pool.query('SELECT sequence::int AS sequence FROM codexia_activity.writer');
     assert.equal(fence.rows[0].sequence, 4, 'the highest sequence is the stored fence');
     assert.equal(item?.sentenceOffset, 4, 'stale concurrent reports cannot overwrite the newest one');
@@ -143,7 +149,7 @@ describe('RecentActivityStore (PostgreSQL)', () => {
     assert.equal((await store.list('owner', repository))[0]?.sentenceOffset, 2);
   });
 
-  it('fences reordered reports across store instances while merging only the omitted reading page', async () => {
+  it('[TEST-DATA-005-005] fences reordered reports across store instances while merging only the omitted reading page', async () => {
     const writer = '12345678-1234-4234-8234-123456789abc';
     const otherWriter = '87654321-1234-4234-8234-123456789abc';
     const first = new RecentActivityStore(pool);
@@ -156,11 +162,11 @@ describe('RecentActivityStore (PostgreSQL)', () => {
       );
     await put(first, 3, 30);
     const restarted = new RecentActivityStore(pool);
-    const current = (await restarted.list('owner', repository))[0]!;
+    const current = present((await restarted.list('owner', repository))[0]);
     assert.equal(current.sentenceOffset, 30);
-    const stale = (await put(restarted, 1, 10))[0]!;
+    const stale = present((await put(restarted, 1, 10))[0]);
     assert.deepEqual(stale, current);
-    const olderPage = (await put(restarted, 2, 20, 7))[0]!;
+    const olderPage = present((await put(restarted, 2, 20, 7))[0]);
     assert.equal(olderPage.sentenceOffset, 30);
     assert.equal(olderPage.pageIndex, 7);
     assert.equal(olderPage.updatedAt, current.updatedAt);

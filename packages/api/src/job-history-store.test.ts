@@ -35,7 +35,7 @@ const success = (data: unknown): ActionResult =>
   ({ ok: true, snapshot: { projectId: SNAPSHOT_PROJECT, projectVersion: 1 }, data }) as unknown as ActionResult;
 
 describe('PostgreSQL job history', () => {
-  it('commits terminal result, notification and read state before returning, visible to a new store', async () => {
+  it('[TEST-DATA-005-001] commits terminal result, notification and read state before returning, visible to a new store', async () => {
     const store = new JobHistoryStore(pool);
     await store.beginDomainJob({ id: 'job-a', type: 'speaker-eval', projectId: SNAPSHOT_PROJECT });
     await store.markDomainJobRunning('job-a');
@@ -99,7 +99,7 @@ describe('PostgreSQL job history', () => {
     assert.equal((await nth(stores, 0).listInbox()).items.length, 1, 'unread notifications of one type and project coalesce');
   });
 
-  it('converges unfinished jobs to the interrupted state once after a restart', async () => {
+  it('[TEST-DATA-005-002] converges unfinished jobs to the interrupted state once after a restart', async () => {
     const before = new JobHistoryStore(pool);
     await before.beginDomainJob({ id: 'job-r', type: 'speaker-retrain', projectId: SNAPSHOT_PROJECT });
     await before.markDomainJobRunning('job-r');
@@ -142,7 +142,7 @@ describe('PostgreSQL job history', () => {
     );
   });
 
-  it('rolls back a terminal result and its notification together when the database rejects the write', async () => {
+  it('[TEST-DATA-005-003] rolls back a terminal result and its notification together when the database rejects the write', async () => {
     const reader = new JobHistoryStore(pool);
     await reader.listJobs();
     const broken = new Pool({ connectionString: url });

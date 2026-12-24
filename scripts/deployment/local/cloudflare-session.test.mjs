@@ -502,7 +502,7 @@ describe('issue, verify and revoke', () => {
     assert.equal(create.token, false, 'issuance must not inherit an ambient token');
   });
 
-  it('keeps the secret out of argv, stderr, notices and approval payloads', async () => {
+  it('[TEST-OPS-001-002] keeps the secret out of argv, stderr, notices and approval payloads', async () => {
     const h = await harness();
     await targeted(h);
     const handle = await h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE });
@@ -653,7 +653,7 @@ describe('status, usability, revoke, residual and close', () => {
     assert.equal((await h.calls('accounts tokens delete')).length, 0);
   });
 
-  it('close revokes every issued token, logs out, removes the isolated profile and is idempotent', async () => {
+  it('[TEST-OPS-001-003] close revokes every issued token, logs out, removes the isolated profile and is idempotent', async () => {
     const h = await harness();
     await targeted(h);
     await h.session.issue({ role: 'observation', accountId: ACCOUNT, zoneId: ZONE });

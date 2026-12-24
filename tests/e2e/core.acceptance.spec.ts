@@ -376,7 +376,7 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   expect(restored.id).not.toBe(external.revision.id);
 });
 
-test('one same-origin tab holds the writer and a second tab resumes the protected draft after release', async ({
+test('[TEST-UI-002-002] one same-origin tab holds the writer and a second tab resumes the protected draft after release', async ({
   page,
   context,
   authorizeAuthor,
@@ -410,7 +410,7 @@ test('one same-origin tab holds the writer and a second tab resumes the protecte
   }
 });
 
-test('a crashed writer leaves the bound draft recoverable by a new tab', async ({ page, context, authorizeAuthor }) => {
+test('[TEST-UI-002-003] a crashed writer leaves the bound draft recoverable by a new tab', async ({ page, context, authorizeAuthor }) => {
   const f = await fixture(page, authorizeAuthor);
   const path = new URL(page.url()).pathname;
   const gate = await holdSaves(page, f);
