@@ -239,7 +239,7 @@ STATEMENT: >>>
 | 有効な資格だがprincipal/scope不足 | 403 | 禁止理由を安全に提示。操作を成功扱いしない |
 | 存在しない／他作品の非公開資源 | 404（非列挙）または専用403 | 存在の推測を避け、元の画面へ |
 | 入力/method/データの無効 | 400/405/422（採用したSchemaに従う） | 該当欄と再入力。二重送信をしない |
-| stale version/Revision/ChangeSet | 409/412 | 最新と編集中の内容を並べ、明示判断へ |
+| stale version/Revision/ChangeSet | 原稿保存・ChangeSetは409、バックアップ・認証管理の前提条件は412 | 最新と編集中の内容を並べ、明示判断へ |
 | 試行回数超過（初期キー、認証） | 429＋Retry-After | 再試行可能条件を示し、secretは表示しない |
 | DB/Auth停止、API draining | 503 | 失効と混同せず回復操作。local journal保持 |
 | mutationの応答不明 | receipt照合が確定するまで不明 | 同じidempotency keyで照合。新しい操作を生成しない |

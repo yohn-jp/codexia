@@ -67,16 +67,15 @@ function errorStatus(error: unknown): number | null {
 
 function messageFor(error: unknown, action: NativeReviewAction): string {
   const status = errorStatus(error);
-  const text =
-    status === 409
-      ? `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`
-      : status === 401
-        ? '認証を確認できません。再ログインしてから状態を再確認してください。'
-        : status === 403
-          ? 'この操作は許可されていません。ChangeSetの状態を再確認してください。'
-          : error instanceof Error
-            ? error.message
-            : 'ChangeSetの処理結果を確認できませんでした。';
+  const text = isVersionConflict(error)
+    ? `提案の状態または前提条件が更新されています。最新状態を再確認してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`
+    : status === 401
+      ? '認証を確認できません。再ログインしてから状態を再確認してください。'
+      : status === 403
+        ? 'この操作は許可されていません。ChangeSetの状態を再確認してください。'
+        : error instanceof Error
+          ? error.message
+          : 'ChangeSetの処理結果を確認できませんでした。';
   if (action === 'apply') return `${text} 適用receiptをサーバーから照合しています。`;
   return `${text} 結果をサーバーから照合しています。`;
 }
@@ -85,7 +84,7 @@ function errorTextForRead(error: unknown): string {
   const status = errorStatus(error);
   if (status === 401) return '認証を確認できません。再ログインしてから一覧を再取得してください。';
   if (status === 403) return 'この提案を読む権限がありません。';
-  if (status === 409)
+  if (isVersionConflict(error))
     return `提案の状態が更新されています。最新状態を再取得してください。${error instanceof Error && error.message ? ` ${error.message}` : ''}`;
   if (status === null && error instanceof Error && !(error instanceof TypeError) && error.message) return error.message;
   return '提案の最新状態を読み込めませんでした。「最新状態を再確認」で読み込み直してください。';
