@@ -31,6 +31,7 @@ export {
   OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
+export { normalizedOperation, normalizedProposal } from './proposal-normalization.js';
 /** PostgreSQL project revision; never a Git object identity. */
 export interface SnapshotId {
   projectId: string;

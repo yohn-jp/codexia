@@ -52,12 +52,15 @@ test('unknown proposal keys are not persisted past the normalized size check', a
     message: 'Padding',
   };
   const proposal: ChangeProposal = { id: randomUUID(), snapshot, source: 'author', operations: [operation] };
-  const padding = 'x'.repeat(9 * 1024 * 1024);
+  // 9 MiB in total: over the 8 MiB proposal limit, yet within the 12 MiB HTTP JSON limit.
+  const padding = 'x'.repeat(3 * 1024 * 1024);
   const padded = {
     ...proposal,
     padding,
     operations: [{ ...operation, padding, writes: [{ ...present(operation.writes[0]), padding }] }],
   };
+  const bytes = Buffer.byteLength(JSON.stringify(padded), 'utf8');
+  assert.ok(bytes > 8 * 1024 * 1024 && bytes < 12 * 1024 * 1024);
   assert.deepEqual(await core.propose(p.id, padded), proposal);
   assert.deepEqual((await core.getProposal(p.id, proposal.id))?.proposal, proposal);
   assert.deepEqual(await core.propose(p.id, padded), proposal);

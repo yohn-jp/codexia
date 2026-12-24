@@ -6,6 +6,7 @@ import {
   type ChangeProposal,
   isModulePreservationArchivePath,
   isPrivatePublishingPath,
+  normalizedProposal,
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -21,13 +22,7 @@ import {
 } from '@codexia/persistence-contracts';
 import { ApplyOperation, assertEvidenceRevisions, assertKnowledgeRevision, validateApplyPreconditions } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
-import {
-  assertPersistedProposal,
-  assertUserOperationPaths,
-  normalizedProposal,
-  operationDigest,
-  proposalDigest,
-} from './operation-records.js';
+import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 

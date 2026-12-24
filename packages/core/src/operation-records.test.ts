@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
+import { type ChangeOperation, type ChangeProposal, normalizedOperation, normalizedProposal, type SnapshotId } from '@codexia/contracts';
 import {
   assertPersistedProposal,
   isPersistedProposalWithinSizeLimit,
   MAX_PROPOSAL_BYTES,
-  normalizedOperation,
-  normalizedProposal,
   operationDigest,
   proposalDigest,
 } from './operation-records.js';
