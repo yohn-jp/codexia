@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1174,7 +1174,12 @@ export async function buildDeps(
         const prepared = readAdoption(adoptionReceipt);
         const recordFile = prepared ? adoptionReceipt : preparingReceipt;
         const recorded = prepared ?? readAdoption(preparingReceipt);
-        if (!isDeepStrictEqual(recorded, binding)) fs.writeFileSync(recordFile, JSON.stringify(binding), { mode: 0o600 });
+        if (!isDeepStrictEqual(recorded, binding)) {
+          // Replace the record whole: an interrupted write must not leave a record that cannot be read back.
+          const temporary = `${recordFile}.${randomUUID()}`;
+          fs.writeFileSync(temporary, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+          fs.renameSync(temporary, recordFile);
+        }
         const hostReady = host =>
           (host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) &&
           host.database?.state === 'initialized' &&
@@ -1188,10 +1193,10 @@ export async function buildDeps(
             // An interruption after the application was initialized resumes with the same evidence as the R4 path.
             const { database } = fresh.host;
             const { image, identity } = state.release.admission.certificate;
-            const resume =
-              database?.state === 'initialized' && database.authState === 'absent'
-                ? authResumeCheckpoint(database, image, identity.migrationFingerprint)
-                : null;
+            const authPending = database?.state === 'initialized' && database.authState === 'absent';
+            const resume = authPending ? authResumeCheckpoint(database, image, identity.migrationFingerprint) : null;
+            // Without that evidence an initialized application is never treated as one still to be initialized.
+            assert.ok(!authPending || resume, '初期化済みデータベースの導入記録が一致しません。変更せず停止します');
             fs.writeFileSync(
               extraVarsFile,
               JSON.stringify({

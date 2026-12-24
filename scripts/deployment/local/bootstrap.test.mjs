@@ -562,6 +562,12 @@ async function checkAdoption(t, approved) {
     const preparing = path.join(deps.stateDirectory, 'state-adoption-preparing.json');
     fs.writeFileSync(preparing, JSON.stringify({ ...adoption, sourceSha: '0'.repeat(40) }));
     assert.equal((await deps.observeWorld({ inspectAdoption: true })).adoption.sourceSha, adoption.sourceSha);
+    // Evidence of another image never becomes a new initialization approval.
+    const installedImage = interruptedImage;
+    interruptedImage = `${installedImage}0`;
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /導入記録が一致しません/u);
+    assert.deepEqual(calls, ['bootstrap']);
+    interruptedImage = installedImage;
     await deps.prepareStateForAdoption(adoption);
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
