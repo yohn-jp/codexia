@@ -133,8 +133,10 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
   const declared = hclResourceAddresses(hcl.directory);
   const contracted = new Set(Object.keys(rules.resources));
+  // Retired resources are observed (to be deleted by the approved migration) but are no longer declared in the HCL.
+  const current = Object.keys(rules.resources).filter(address => !rules.resources[address].retired);
   const extra = [...declared].filter(address => !contracted.has(address));
-  const missing = [...contracted].filter(address => !declared.has(address));
+  const missing = current.filter(address => !declared.has(address));
   if (extra.length || missing.length)
     fail('CONTRACT_MISMATCH', `HCL and import contract differ (extra: ${extra.join(', ') || '-'}; missing: ${missing.join(', ') || '-'})`);
 
@@ -267,6 +269,9 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         const matches = policies.filter(policy => policy.name === name);
         if (matches.some(policy => policy.id === v.author_policy_id))
           fail('AMBIGUOUS', `${address}: the shared author policy carries a dedicated name`);
+        // The per-path policy is deleted by the migration: only a Bypass policy of that name is ours.
+        if (address.includes('.public_protocol') && matches.some(policy => policy.decision !== 'bypass'))
+          fail('AMBIGUOUS', `${address}: the dedicated name is not on a Bypass policy`);
         decide(
           address,
           matches.map(policy => ({ id: policy.id })),
@@ -285,10 +290,22 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         appsFor(management, 'management application'),
         'management application',
       );
-      // Public-protocol resources are observed even when disabled: a State that still holds them must be reconciled.
+      // Per-path public-protocol resources of an earlier deployment are observed so that the migration can delete them.
+      // Deleting needs proven ownership: besides the domain, the declared name, the repository tag and the dedicated policy.
+      const bypass = existing['cloudflare_zero_trust_access_policy.public_protocol[0]'];
       for (const key of Object.keys(publicPaths)) {
         const address = `cloudflare_zero_trust_access_application.public_protocol["${key}"]`;
-        decide(address, appsFor(`${product}${publicPaths[key].path}`, address), address);
+        const domain = `${product}${publicPaths[key].path}`;
+        const matches = appsFor(domain, address);
+        for (const app of apps.filter(item => item.domain === domain)) {
+          const owned =
+            app.name === publicPaths[key].name &&
+            app.tags?.includes(tagName) &&
+            app.policies?.length === 1 &&
+            app.policies[0].id === bypass;
+          if (!owned) fail('AMBIGUOUS', `${address}: the application at the path is not proven to be ours`);
+        }
+        decide(address, matches, address);
       }
 
       // Service tokens: only the requested purposes are observed; the Secret is never read back.
@@ -344,7 +361,14 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
       }
       // The first version's existence decides when OpenTofu may declare the Worker routes.
-      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed };
+      // The public path overrides actually set on the product application (an empty list while the protocol is disabled).
+      const publicPathOverrides = apps
+        .filter(app => app.domain === product)
+        .flatMap(app => app.destinations ?? [])
+        .flatMap(destination => destination.overrides ?? [])
+        .map(override => `${override.behavior} ${override.path_pattern}`)
+        .sort();
+      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed, publicPathOverrides };
     },
   };
 }

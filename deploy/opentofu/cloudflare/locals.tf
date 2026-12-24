@@ -18,9 +18,8 @@ locals {
 
   # Access policyの識別は repository ID 由来の固定名。未知のpolicyを専用扱いで上書きしない。
   policy_names = {
-    probe  = "Codexia ${var.repository_id} identity-probe"
-    ssh    = "Codexia SSH (${var.repository_id})"
-    public = "Codexia ${var.repository_id} public-protocol"
+    probe = "Codexia ${var.repository_id} identity-probe"
+    ssh   = "Codexia SSH (${var.repository_id})"
   }
 
   access_tag_name = "codexia-${var.repository_id}"

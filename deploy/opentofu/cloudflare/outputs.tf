@@ -13,7 +13,6 @@ output "access_aud" {
   value = merge(
     { product = cloudflare_zero_trust_access_application.product.aud, management = cloudflare_zero_trust_access_application.management.aud },
     { for key, app in cloudflare_zero_trust_access_application.probe : "probe:${key}" => app.aud },
-    { for key, app in cloudflare_zero_trust_access_application.public_protocol : "public:${key}" => app.aud },
   )
 }
 
