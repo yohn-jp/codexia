@@ -166,6 +166,7 @@ export function DocumentOutlineTree({
       const hasChildren = node.children.length > 0;
       const expanded = item.isExpanded();
       const dropTarget = !isHeading && item.isUnorderedDragTarget();
+      const renaming = item.isRenaming();
       return (
         <li
           key={id}
@@ -196,7 +197,7 @@ export function DocumentOutlineTree({
             ) : (
               <span className={`pg-outline-spacer ${outline.spacer}`} aria-hidden="true" />
             )}
-            {item.isRenaming() ? (
+            {renaming ? (
               <input
                 {...item.getRenameInputProps()}
                 className={`pg-outline-rename ${outline.renameInput}`}
@@ -232,7 +233,7 @@ export function DocumentOutlineTree({
                 }}
               >
                 <span className={outline.documentTitle}>{isHeading && !node.title ? `見出し H${node.headingLevel}` : node.title}</span>
-                <small className={outline.meta({ selected: !isHeading && id === selectedId })}>
+                <small className={outline.meta({ selected: !isHeading && id === selectedId, actions: !isHeading })}>
                   {isHeading
                     ? `見出し H${node.headingLevel} · ${node.headingLine}行目`
                     : node.misplaced
@@ -241,7 +242,7 @@ export function DocumentOutlineTree({
                 </small>
               </button>
             )}
-            {!isHeading && hasChildren && (
+            {!isHeading && !renaming && hasChildren && (
               <button
                 type="button"
                 tabIndex={id === effectiveFocusedId ? 0 : -1}
@@ -252,7 +253,7 @@ export function DocumentOutlineTree({
                 拡大
               </button>
             )}
-            {!isHeading && (
+            {!isHeading && !renaming && (
               <button
                 {...item.getDragHandleProps()}
                 type="button"
