@@ -49,6 +49,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import supply from '../../../deploy/opentofu/supply/manifest.json' with { type: 'json' };
 import { acquireHostLock, hostLockFree, waitForHostLockRelease, withHostLock } from '../../deployment/engine/lock.mjs';
 import {
   changeInfrastructure,
@@ -1209,8 +1210,8 @@ async function verifyCloudflareConfiguration() {
     'hcl.init-honours-provider-lock',
     init.code === 0 &&
       readFileSync(path.join(dir, '.terraform.lock.hcl'), 'utf8') === lockBefore &&
-      /Installed cloudflare\/cloudflare v5\.29\.0/.test(init.out),
-    'init with -lockfile=readonly installed cloudflare/cloudflare v5.30.0 from the filesystem mirror against the committed lock and left it unchanged',
+      init.out.includes(`Installed cloudflare/cloudflare v${supply.cloudflareProvider.version}`),
+    `init with -lockfile=readonly installed cloudflare/cloudflare v${supply.cloudflareProvider.version} from the filesystem mirror against the committed lock and left it unchanged`,
   );
   const validate = tfc(['validate']);
   check(
