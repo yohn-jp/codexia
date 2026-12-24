@@ -48,31 +48,3 @@ export function buildSourceIdentity({ sourceSha, files }) {
     .sort((left, right) => left.path.localeCompare(right.path, 'en'));
   return { sourceSha, files: entries, filesSha256: digest(JSON.stringify(entries)) };
 }
-
-export function assertCatalogMatches(expected, actual) {
-  const difference = firstDifference(expected, actual, '$catalog');
-  if (difference) throw new Error(`pg_catalog differs from reviewed physical contract at ${difference}`);
-}
-
-function firstDifference(expected, actual, location) {
-  if (Object.is(expected, actual)) return undefined;
-  if (Array.isArray(expected) || Array.isArray(actual)) {
-    if (!Array.isArray(expected) || !Array.isArray(actual) || expected.length !== actual.length) return location;
-    for (let index = 0; index < expected.length; index += 1) {
-      const difference = firstDifference(expected[index], actual[index], `${location}[${index}]`);
-      if (difference) return difference;
-    }
-    return undefined;
-  }
-  if (expected && actual && typeof expected === 'object' && typeof actual === 'object') {
-    const expectedKeys = Object.keys(expected).sort();
-    const actualKeys = Object.keys(actual).sort();
-    if (expectedKeys.length !== actualKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) return location;
-    for (const key of expectedKeys) {
-      const difference = firstDifference(expected[key], actual[key], `${location}.${key}`);
-      if (difference) return difference;
-    }
-    return undefined;
-  }
-  return location;
-}

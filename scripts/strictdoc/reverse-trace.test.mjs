@@ -31,7 +31,7 @@ test('reverse discovery records authority and provenance for HTTP, MCP, DB, UI a
   const publicMcpTools = surfaces.filter(item => item.kind === 'mcpTool');
   assert.equal(publicMcpTools.length, 45, 'all public MCP tools remain discoverable across SDK v1/v2 registration shapes');
   assert.equal(new Set(publicMcpTools.map(item => item.id)).size, 45, 'every public MCP tool has one unique reverse mapping');
-  assert.ok(surfaces.some(item => item.kind === 'databaseCatalogObject' && item.id === 'public.project'));
+  assert.ok(surfaces.some(item => item.kind === 'databaseObject' && item.id === 'public.project'));
   assert.ok(surfaces.some(item => item.kind === 'uiControl' && item.id === 'WRT-01.A'));
   assert.ok(surfaces.some(item => item.kind === 'backupInterface' && item.id === 'deploy/backup/backup.sh'));
   assert.ok(surfaces.some(item => item.kind === 'ciWorkflow' && item.id === '.github/workflows/repository-audit.yml'));
@@ -381,7 +381,7 @@ test('typed A1 surface identifiers join exact HTTP, DB and UI surfaces only', as
   const { surfaces } = await discoverReverseSurfaces({ repositoryRoot });
   const exact = [
     ['httpOperation', 'httpOperation', 'PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}', 'REQ-API-002'],
-    ['databaseObject', 'objectId', 'document_revision_immutable', 'REQ-DATA-002'],
+    ['databaseObject', 'objectId', 'public.document_revision_immutable', 'REQ-DATA-002'],
     ['uiControl', 'controlId', 'WRT-01.A', 'REQ-UI-002'],
   ];
   const selected = exact.map(([kind, , id]) => surfaces.find(surface => surface.kind === kind && surface.id === id));
