@@ -22,10 +22,16 @@ const snapshot: SnapshotId = {
 function revision(value: string): string {
   let hash = 0x811c9dc5;
   for (const character of value) {
-    hash ^= character.codePointAt(0)!;
+    hash ^= character.codePointAt(0) ?? 0;
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, '0').repeat(8);
+}
+
+function first<Item>(items: readonly Item[]): Item {
+  const [item] = items;
+  assert.ok(item !== undefined);
+  return item;
 }
 
 function makeReader(values: Record<string, string>, selectedSnapshot = snapshot): SnapshotReader {
@@ -146,6 +152,24 @@ test('lexical search does not activate optional NLP or Semantic providers unless
   if (semantic.ok) assert.deepEqual((semantic.data as { warnings: string[] }).warnings, ['semantic_unavailable:missing_action']);
   assert.equal(semanticRequests, 1);
   assert.equal(semanticScope, 'manuscript/vol-main');
+
+  const candidate = { sceneId: 'sc-1' };
+  for (const { warning, semanticResults, warnings } of [
+    { warning: undefined, semanticResults: [candidate], warnings: [] },
+    {
+      warning: 'semantic_index_missing_or_model_unavailable',
+      semanticResults: [],
+      warnings: ['semantic_unavailable:semantic_index_missing_or_model_unavailable'],
+    },
+  ]) {
+    context.invoke = async () => ({ ok: true, snapshot, data: { results: [candidate], ...(warning ? { warning } : {}) } });
+    const answered = await query.invoke(query.inputSchema.parse({ query: 'moonlit harbor', includeSemantic: true }), context);
+    assert.ok(answered.ok);
+    const data = answered.data as { results: unknown[]; semanticResults: unknown[]; warnings: string[] };
+    assert.equal(data.results.length, 1);
+    assert.deepEqual(data.semanticResults, semanticResults);
+    assert.deepEqual(data.warnings, warnings);
+  }
   await module.dispose();
 });
 
@@ -177,20 +201,96 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
   assert.equal(proposal.ok, true);
   assert.equal(proposed.length, 1);
   assert.deepEqual(
-    proposed[0]!.writes.map(({ path }) => path),
+    first(proposed).writes.map(({ path }) => path),
     [TERM_REGISTRY_PATH],
   );
-  assert.deepEqual(proposed[0]!.reads, [
+  assert.deepEqual(first(proposed).reads, [
     { path: TERM_REGISTRY_PATH, revision: null },
     { path: 'manuscript/vol-main/ch-main-1/sc-1.md', revision: revision('A blue harbor.') },
   ]);
-  assert.equal(proposed[0]!.effect, 'settings');
+  assert.equal(first(proposed).effect, 'settings');
   assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
-  assert.match(proposed[0]!.writes[0]!.content ?? '', /Blue Harbor/u);
+  assert.match(first(first(proposed).writes).content ?? '', /Blue Harbor/u);
   assert.equal(
     evidence?.[0]?.paths.some(({ path }) => path === 'manuscript/vol-main/ch-main-1/sc-1.md'),
     true,
   );
+});
+
+test('a term registry never grows past 1 MiB and an oversized one can still be listed and shrunk', async () => {
+  const targetPath = 'documents/a.md';
+  const limit = 1024 * 1024;
+  const serialize = (terms: unknown[]) => `${JSON.stringify({ schemaVersion: 1, terms }, null, 2)}\n`;
+  const term = (index: number, aliases: string[]) => ({ id: `term-${index}`, canonical: `用語${index}`, aliases, targetPath });
+  const wide = Array.from({ length: 160 }, (_, index) =>
+    term(
+      index,
+      Array.from({ length: 8 }, (_, alias) => 'あ'.repeat(250) + alias),
+    ),
+  );
+  const added = { id: 'term-last', canonical: 'last', targetPath };
+  // Pad with ASCII aliases until adding `added` with one alias of `size` characters lands on the wanted byte count.
+  const fill = Array.from({ length: 1000 }, (_, index) => term(1000 + index, ['a']));
+  let count = 0;
+  while (Buffer.byteLength(serialize([...wide, ...fill.slice(0, count + 1), { ...added, aliases: ['x'] }])) < limit) count += 1;
+  const current = [...wide, ...fill.slice(0, count)];
+  const exact = limit - Buffer.byteLength(serialize([...current, { ...added, aliases: ['x'] }])) + 1;
+  assert.ok(exact > 0 && exact < 256);
+
+  const actions = () =>
+    createSearchActions(
+      moduleContext(async () => {
+        throw new Error('unused');
+      }),
+      new SnapshotIndexCache(),
+    );
+  let proposed: ChangeOperation[] = [];
+  const run = (registry: string, id: string, input: unknown) => {
+    const action = findAction(actions(), id);
+    return action.invoke(
+      action.inputSchema.parse(input),
+      actionContext(makeReader({ [targetPath]: 'a', [TERM_REGISTRY_PATH]: registry }), {
+        async propose(operations) {
+          proposed = operations;
+          return { id: 'proposal', snapshot, operations, source: 'module' };
+        },
+      }),
+    );
+  };
+
+  await run(serialize(current), 'search.terms.propose', { ...added, aliases: ['b'.repeat(exact)] });
+  const stored = first(first(proposed).writes).content ?? '';
+  assert.equal(Buffer.byteLength(stored), limit);
+  const reread = await run(stored, 'search.terms.list', {});
+  assert.ok(reread.ok);
+  assert.equal((reread.data as { warning?: string }).warning, undefined);
+
+  proposed = [];
+  await assert.rejects(
+    () => run(serialize(current), 'search.terms.propose', { ...added, aliases: ['b'.repeat(exact + 1)] }),
+    (error: unknown) => (error as { code?: string }).code === 'invalid_input',
+  );
+  assert.equal(proposed.length, 0);
+
+  const oversized = serialize([...wide, ...Array.from({ length: 16 }, (_, index) => term(2000 + index, first(wide).aliases))]);
+  assert.ok(Buffer.byteLength(oversized) > limit);
+  const listed = await run(oversized, 'search.terms.list', {});
+  assert.ok(listed.ok);
+  const data = listed.data as { terms: unknown[]; warning?: string };
+  assert.equal(data.terms.length, 176);
+  assert.equal(data.warning, 'term_registry_oversized');
+  const removed = await run(oversized, 'search.terms.remove', { id: 'term-0' });
+  assert.ok(removed.ok);
+  const shrunk = first(first(proposed).writes).content ?? '';
+  assert.ok(Buffer.byteLength(shrunk) < Buffer.byteLength(oversized));
+  assert.ok(Buffer.byteLength(shrunk) > limit, 'a single removal is accepted even when it is not yet enough');
+
+  // Stored compactly, this registry would grow if the removal result were indented.
+  const short = Array.from({ length: 32 }, (_, alias) => `a${alias}`);
+  const compact = JSON.stringify({ schemaVersion: 1, terms: Array.from({ length: 4800 }, (_, index) => term(index, short)) });
+  assert.ok(Buffer.byteLength(compact) > limit);
+  assert.ok((await run(compact, 'search.terms.remove', { id: 'term-0' })).ok);
+  assert.ok(Buffer.byteLength(first(first(proposed).writes).content ?? '') < Buffer.byteLength(compact));
 });
 
 async function resolveTermSpans(text: string, terms: Array<{ id: string; canonical: string }>) {
@@ -359,7 +459,7 @@ test('native Knowledge references store only identity and path, resolve aliases 
       result.spans.map(s => s.termId),
       [`knowledge-${a}`],
     );
-    assert.equal(result.spans[0]!.start, 2);
+    assert.equal(first(result.spans).start, 2);
     assert.equal(result.ambiguities.find(x => x.alias === '塔')?.termIds.length, 2);
     assert.ok(result.ambiguities.some(x => x.alias === '北塔'));
     assert.ok(result.ambiguities.some(x => x.alias === '司令塔'));
@@ -371,15 +471,15 @@ test('native Knowledge references store only identity and path, resolve aliases 
   const link = findAction(actions, 'search.terms.linkKnowledge');
   const linked = await link.invoke(link.inputSchema.parse({ knowledgeId: b, targetPath: path }), context);
   assert.equal(linked.ok, true);
-  const stored = JSON.parse(proposed[0]!.writes[0]!.content!);
+  const stored = JSON.parse(first(first(proposed).writes).content ?? '');
   assert.deepEqual(stored.knowledgeReferences, [
     { knowledgeId: a, targetPath: path },
     { knowledgeId: b, targetPath: path },
   ]);
   assert.doesNotMatch(JSON.stringify(stored), /青い塔|赤い塔|aliases/);
-  assert.equal(proposed[0]!.readKnowledgeRevision, knowledgeRevision);
+  assert.equal(first(proposed).readKnowledgeRevision, knowledgeRevision);
   assert.deepEqual(
-    proposed[0]!.reads.map(({ path }) => path),
+    first(proposed).reads.map(({ path }) => path),
     [TERM_REGISTRY_PATH, path],
   );
   assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
@@ -389,7 +489,7 @@ test('native Knowledge references store only identity and path, resolve aliases 
   );
   // New snapshot changes the authoritative aliases; the reference stays unchanged.
   const nextSnapshot = { ...snapshot, projectVersion: 12 };
-  const changed = withKnowledge(makeReader(values, nextSnapshot), [knowledgeEntry(a, '新しい塔'), entries[1]!], 'b'.repeat(64));
+  const changed = withKnowledge(makeReader(values, nextSnapshot), [knowledgeEntry(a, '新しい塔'), ...entries.slice(1, 2)], 'b'.repeat(64));
   const text = '青い塔、新しい塔';
   const result = await resolve.invoke(resolve.inputSchema.parse({ text }), actionContext(changed));
   assert.ok(result.ok);
