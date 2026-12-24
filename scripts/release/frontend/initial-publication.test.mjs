@@ -66,6 +66,7 @@ function fixture() {
     setupRoutes: false,
     setupExposed: false,
     foreignSshTag: false,
+    overrideHost: null,
     bypassPublicationGate: false,
     omitTunnelMetadata: false,
     foreignIngressHost: false,
@@ -210,7 +211,17 @@ function fixture() {
         return apiResponse(routes);
       }
       if (path === `${accountPath}/workers/domains`) return apiResponse([]);
-      if (path === `${accountPath}/access/apps`) return apiResponse(apps);
+      if (path === `${accountPath}/access/apps`)
+        return apiResponse(
+          apps.map(app =>
+            app.domain === state.overrideHost
+              ? {
+                  ...app,
+                  destinations: [{ type: 'public', uri: app.domain, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }],
+                }
+              : app,
+          ),
+        );
       if (path.endsWith('/policies')) {
         const index = apps.findIndex(app => path === `${accountPath}/access/apps/${app.id}/policies`);
         assert.ok(index >= 0);
@@ -273,6 +284,13 @@ test('edge observation refuses foreign SSH tags and direct ingress to the API', 
   state.foreignSshTag = false;
   state.bypassPublicationGate = true;
   await assert.rejects(client.observeIngress(), /Tunnel ingress endpoint/u);
+  assert.deepEqual(writes, []);
+});
+
+test('edge observation refuses a public path override while the public protocol is disabled', async () => {
+  const { client, state, writes } = fixture();
+  state.overrideHost = hostname;
+  await assert.rejects(client.observeIngress(), /public path overrides/u);
   assert.deepEqual(writes, []);
 });
 

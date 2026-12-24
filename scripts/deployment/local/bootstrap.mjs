@@ -181,22 +181,20 @@ const PROBE_PURPOSES = ['probe'];
 // saved Plan and apply agree on it, and is long enough to verify and place the new credential; the old one is retired afterwards.
 const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-const PROTOCOL_POLICY = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
     .map(item => item.path)
     .sort();
+/** Per-path Bypass Applications and their policy left by an earlier deployment, still present in Cloudflare. */
+export const retiredProtocolResources = observation =>
+  Object.keys(observation.existing).filter(address => /_access_(application|policy)\.public_protocol\[/u.test(address));
 /**
- * Whether the approved public-protocol transition has happened, from the real resources: the dedicated Bypass policy and
- * every protocol Application exist. A partial set is never read as either state; it is stopped unless the transition is requested.
+ * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
+ * exactly the contracted overrides. A partial set is never read as enabled; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  const declared =
-    1 + Object.keys(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8'))).length;
-  const found = Object.keys(observation.existing).filter(
-    address => address === PROTOCOL_POLICY || address.startsWith('cloudflare_zero_trust_access_application.public_protocol['),
-  ).length;
-  return found === declared;
+  const declared = protocolPaths().map(item => `public ${item}`);
+  return JSON.stringify(observation.publicPathOverrides) === JSON.stringify(declared);
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -860,6 +858,9 @@ export async function buildDeps(
     }
     state.protocolEnabled = protocolObserved(observation);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
+    // The edge topology of an earlier per-path deployment cannot be read: the session migrates it before anything else.
+    const retired = retiredProtocolResources(observation);
+    if (inspectAdoption && retired.length) return { ...host, retired };
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
     const prepared = inspectAdoption ? readAdoption(adoptionReceipt) : null;

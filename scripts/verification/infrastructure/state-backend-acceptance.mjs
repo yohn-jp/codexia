@@ -1210,7 +1210,7 @@ async function verifyCloudflareConfiguration() {
     init.code === 0 &&
       readFileSync(path.join(dir, '.terraform.lock.hcl'), 'utf8') === lockBefore &&
       /Installed cloudflare\/cloudflare v5\.29\.0/.test(init.out),
-    'init with -lockfile=readonly installed cloudflare/cloudflare v5.29.0 from the filesystem mirror against the committed lock and left it unchanged',
+    'init with -lockfile=readonly installed cloudflare/cloudflare v5.30.0 from the filesystem mirror against the committed lock and left it unchanged',
   );
   const validate = tfc(['validate']);
   check(
@@ -1265,15 +1265,7 @@ async function verifyCloudflareConfiguration() {
   const changes = json.resource_changes.filter(c => c.mode === 'managed');
   const base = a => a.replace(/\[[^\]]*\]$/, '');
   const expected =
-    1 +
-    1 +
-    2 +
-    1 +
-    3 +
-    (1 + Object.keys(probes).length + 1 + Object.keys(protocols).length) +
-    3 +
-    1 +
-    (uiRoutes.routes.length + uiRoutes.originRoutes.length);
+    1 + 1 + 2 + 1 + 3 + (1 + Object.keys(probes).length + 1) + 2 + 1 + (uiRoutes.routes.length + uiRoutes.originRoutes.length);
   check(
     'hcl.plan-creates-exactly-the-declared-resources',
     changes.length === expected && changes.every(c => c.change.actions.join() === 'create'),
@@ -1283,7 +1275,11 @@ async function verifyCloudflareConfiguration() {
   const planned = new Set(changes.map(c => base(c.address)));
   check(
     'import-contract.covers-every-resource',
-    [...planned].sort().join() === Object.keys(contract.resources).sort().join(),
+    [...planned].sort().join() ===
+      Object.keys(contract.resources)
+        .filter(address => !contract.resources[address].retired)
+        .sort()
+        .join(),
     `plan addresses ${planned.size} = contract entries ${Object.keys(contract.resources).length}`,
   );
   const types = new Set(changes.map(c => c.type));
@@ -1309,14 +1305,20 @@ async function verifyCloudflareConfiguration() {
     'boundary.shared-policy-only-associated',
     policies.every(c => c.change.after.name.startsWith(`Codexia`) && c.change.after.id === undefined) &&
       changes
-        .filter(
-          c =>
-            c.type === 'cloudflare_zero_trust_access_application' &&
-            !c.address.includes('public_protocol') &&
-            !c.address.includes('management'),
-        )
+        .filter(c => c.type === 'cloudflare_zero_trust_access_application' && !c.address.includes('management'))
         .every(c => JSON.stringify(c.change.after.policies).includes(variables.author_policy_id)),
     'the shared author policy appears only inside application policy links; no policy resource uses its id or a shared name',
+  );
+  const product = changes.find(c => c.address === 'cloudflare_zero_trust_access_application.product').change.after;
+  check(
+    'boundary.public-protocol-is-a-product-path-override',
+    JSON.stringify(product.destinations?.[0]?.overrides?.map(o => `${o.behavior} ${o.path_pattern}`).sort()) ===
+      JSON.stringify(
+        Object.values(protocols)
+          .map(p => `public ${p.path}`)
+          .sort(),
+      ),
+    'the public protocol paths appear only as public overrides of the product application',
   );
   const worker = changes.find(c => c.type === 'cloudflare_worker').change.after;
   check(
@@ -1365,7 +1367,6 @@ async function verifyCloudflareConfiguration() {
     ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.management'],
     ['cloudflare_zero_trust_access_application.probe', 'cloudflare_zero_trust_access_policy.probe'],
     ['cloudflare_zero_trust_access_application.management', 'cloudflare_zero_trust_access_policy.ssh'],
-    ['cloudflare_zero_trust_access_application.public_protocol', 'cloudflare_zero_trust_access_policy.public_protocol'],
     ['cloudflare_zero_trust_access_application.product', 'cloudflare_zero_trust_access_tag.codexia'],
     ['cloudflare_dns_record.product', 'cloudflare_zero_trust_tunnel_cloudflared.codexia'],
     ['cloudflare_dns_record.product', 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia'],

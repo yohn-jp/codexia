@@ -75,6 +75,19 @@ test('disabling the public protocol may delete only its dedicated Bypass resourc
   ]);
 });
 
+test('a limited update may change only the named attributes; an explicit false observed as null has no effect', () => {
+  const address = 'cloudflare_zero_trust_access_application.product';
+  const limit = { allowUpdate: new Set([address]), limitUpdates: { [address]: ['destinations', 'self_hosted_domains'] } };
+  const change = (before, after, unknown = {}) => ({
+    format_version: '1.2',
+    resource_changes: [{ address, mode: 'managed', change: { actions: ['update'], before, after, after_unknown: unknown } }],
+  });
+  const before = { destinations: [{}], enable_binding_cookie: false, policies: ['author'] };
+  assert.equal(run(change(before, { ...before, destinations: [], enable_binding_cookie: null }), limit).verdict, 'PASS');
+  assert.deepEqual(codes(run(change(before, { ...before, policies: [] }), limit)), [`unapproved-attribute:${address}`]);
+  assert.deepEqual(codes(run(change(before, before, { domain: true }), limit)), [`unapproved-attribute:${address}`]);
+});
+
 test('a lost State plans every resource as a create and is refused until absence is attested per address', () => {
   const creates = Object.keys(contract.resources).map(address => [address, ['create']]);
   const refused = run(plan(...creates));

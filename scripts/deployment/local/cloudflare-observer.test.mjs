@@ -382,6 +382,13 @@ describe('service tokens, optional resources and contract binding', () => {
     );
   });
 
+  test('the public path overrides of the product Application are observed as set', async () => {
+    const data = world();
+    data.apps[0].destinations = [{ type: 'public', uri: PRODUCT, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }];
+    assert.deepEqual((await observer(fakeApi(data)).observe(target)).publicPathOverrides, ['public /mcp']);
+    assert.deepEqual((await observer(fakeApi(world())).observe(target)).publicPathOverrides, []);
+  });
+
   test('public-protocol resources are observed while disabled, so a State holding them can be reconciled', async () => {
     const observation = await observer(fakeApi(world()), { public_protocol_enabled: false }).observe(target);
     assert.equal(observation.existing['cloudflare_zero_trust_access_policy.public_protocol[0]'], 'pol-public');

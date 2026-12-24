@@ -9,7 +9,7 @@ import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
-import { EXIT, runLocalBootstrap } from './session.mjs';
+import { EXIT, migratePublicProtocol, runLocalBootstrap } from './session.mjs';
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
@@ -927,6 +927,43 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
   }
 });
 
+test('per-path Access resources are migrated only under the public-protocol approval, which lists every deletion', async () => {
+  const retired = [
+    'cloudflare_zero_trust_access_application.public_protocol["mcp"]',
+    'cloudflare_zero_trust_access_policy.public_protocol[0]',
+  ];
+  const asked = [];
+  const converged = [];
+  const deps = {
+    enablePublicProtocol: false,
+    lifecycle: undefined,
+    ui: {
+      approve: async request => {
+        asked.push(request);
+        return false;
+      },
+    },
+    protocol: { paths: () => ['/mcp'], request: () => converged.push('requested') },
+  };
+  const target = { accountId: 'a', zoneId: 'z' };
+  for (const input of [
+    { command: 'run', enablePublicProtocol: false },
+    { command: 'plan', enablePublicProtocol: true },
+  ]) {
+    deps.enablePublicProtocol = input.enablePublicProtocol;
+    await assert.rejects(migratePublicProtocol({ deps, target, command: input.command, retired }), { code: 'PUBLIC_PATH_MIGRATION' });
+  }
+  assert.equal(asked.length, 0);
+  deps.enablePublicProtocol = true;
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired }), { code: 'NOT_APPROVED' });
+  assert.deepEqual(
+    asked.map(request => request.id),
+    ['public-protocol'],
+  );
+  for (const address of retired) assert.ok(asked[0].details.includes(`削除: ${address}`), address);
+  assert.deepEqual(converged, []);
+});
+
 test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
   const protocol = { enabled: false, requested: false };
   const deploy = s => {
@@ -1006,7 +1043,11 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.equal(converge.length, 0, 'a refused approval applies nothing');
     s.deps.ui.approve = async () => true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(converge, [{ update: ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'] }]);
+    assert.deepEqual(converge, [
+      {
+        update: ['cloudflare_zero_trust_access_application.product', 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia'],
+      },
+    ]);
     assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
     // already enabled by observation: nothing is asked or applied again
     s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');

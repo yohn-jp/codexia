@@ -133,8 +133,10 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
   assert.ok(path.isAbsolute(hcl?.directory ?? ''), 'hcl.directory must be absolute');
   const declared = hclResourceAddresses(hcl.directory);
   const contracted = new Set(Object.keys(rules.resources));
+  // Retired resources are observed (to be deleted by the approved migration) but are no longer declared in the HCL.
+  const current = Object.keys(rules.resources).filter(address => !rules.resources[address].retired);
   const extra = [...declared].filter(address => !contracted.has(address));
-  const missing = [...contracted].filter(address => !declared.has(address));
+  const missing = current.filter(address => !declared.has(address));
   if (extra.length || missing.length)
     fail('CONTRACT_MISMATCH', `HCL and import contract differ (extra: ${extra.join(', ') || '-'}; missing: ${missing.join(', ') || '-'})`);
 
@@ -285,7 +287,7 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         appsFor(management, 'management application'),
         'management application',
       );
-      // Public-protocol resources are observed even when disabled: a State that still holds them must be reconciled.
+      // Per-path public-protocol resources of an earlier deployment are observed so that the migration can delete them.
       for (const key of Object.keys(publicPaths)) {
         const address = `cloudflare_zero_trust_access_application.public_protocol["${key}"]`;
         decide(address, appsFor(`${product}${publicPaths[key].path}`, address), address);
@@ -344,7 +346,14 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         assert.ok(observedBases.has(base), `Observation is incomplete for ${base}`);
       }
       // The first version's existence decides when OpenTofu may declare the Worker routes.
-      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed };
+      // The public path overrides actually set on the product application (an empty list while the protocol is disabled).
+      const publicPathOverrides = apps
+        .filter(app => app.domain === product)
+        .flatMap(app => app.destinations ?? [])
+        .flatMap(destination => destination.overrides ?? [])
+        .map(override => `${override.behavior} ${override.path_pattern}`)
+        .sort();
+      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed, publicPathOverrides };
     },
   };
 }
