@@ -470,31 +470,9 @@
   ansible.builtin.fail:
     msg: >-
       Deployment transaction failed during
-      {{ 'host lock admission' if 'Another Codexia deployment or backup holds the host lock' in (codexia_deploy_transaction.stderr | default('')) else
-         'first activation requires a clean API target' if 'first activation requires a clean API target' in (codexia_deploy_transaction.stderr | default('')) else
-         'first activation approval window expired' if 'First activation approval window expired before publication' in (codexia_deploy_transaction.stderr | default('')) else
-         'unrecognized rollback snapshot (retained for the owner)' if 'Unrecognized rollback snapshot without a deployment journal' in (codexia_deploy_transaction.stderr | default('')) else
-         'held schema change admission' if 'Held schema change does not match the approved resumption' in (codexia_deploy_transaction.stderr | default('')) else
-         'stale admission' if 'Stale deployment admission' in (codexia_deploy_transaction.stderr | default('')) else
-         'Better Auth settings snapshot' if 'Better Auth settings snapshot is invalid' in (codexia_deploy_transaction.stderr | default('')) else
-         'Better Auth client registration verification' if 'Better Auth schema or registered clients failed verification' in (codexia_deploy_transaction.stderr | default('')) else
-         'base runtime admission (PostgreSQL)' if 'Deployment base runtime requires a healthy rootless PostgreSQL Quadlet' in (codexia_deploy_transaction.stderr | default('')) else
-         'base runtime admission (Cloudflare connector)' if 'Deployment requires the independent host Cloudflare connector' in (codexia_deploy_transaction.stderr | default('')) else
-         'base runtime admission (database unit)' if 'Deployment base runtime requires the canonical generated PostgreSQL unit' in (codexia_deploy_transaction.stderr | default('')) else
-         'product publication gate admission' if 'Publication gate state is not canonical' in (codexia_deploy_transaction.stderr | default('')) else
-         'off-VM backup admission' if 'Off-VM backup admission failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
-         'approved schema maintenance' if 'Approved schema maintenance failed' in (codexia_deploy_transaction.stderr | default('')) else
-         'encrypted backup' if 'Encrypted backup failed; candidate was not applied' in (codexia_deploy_transaction.stderr | default('')) else
-         'fresh database schema verification' if 'Fresh database schema verification failed' in (codexia_deploy_transaction.stderr | default('')) else
-         'candidate API startup' if 'Candidate API failed to start' in (codexia_deploy_transaction.stderr | default('')) else
-         'candidate API readiness' if 'Candidate API readiness failed' in (codexia_deploy_transaction.stderr | default('')) else
-         'candidate image identity verification' if 'Candidate API image identity did not match' in (codexia_deploy_transaction.stderr | default('')) else
-         'publication close or API stop' if 'Could not close publication or stop API' in (codexia_deploy_transaction.stderr | default('')) else
-         'deployment record commit' if 'Could not commit the successful deployment record' in (codexia_deploy_transaction.stderr | default('')) else
-         'an unclassified transaction command' }}
+      {{ codexia_deploy_transaction.stdout_lines | default([]) | select('match', '^FAILURE_STAGE=') | map('regex_replace', '^FAILURE_STAGE=', '') | first | default('an unclassified transaction command') }}
       (cause: {{ 'container secret or file permissions' if 'EACCES' in (codexia_deploy_transaction.stderr | default('')) or 'permission denied' in (codexia_deploy_transaction.stderr | default('')) else
-                 'run the approved base stage with verified production data under the codexia service account' if 'Deployment base runtime requires' in (codexia_deploy_transaction.stderr | default('')) else
-                 'container runtime or unclassified initializer error' }}, exit code {{ codexia_deploy_transaction.rc | default('unknown') }}).
+                 codexia_deploy_transaction.stdout_lines | default([]) | select('match', '^FAILURE_REMEDY=') | map('regex_replace', '^FAILURE_REMEDY=', '') | first | default('container runtime or unclassified initializer error') }}, exit code {{ codexia_deploy_transaction.rc | default('unknown') }}).
   when: (codexia_deploy_transaction.rc | default(1) | int) != 0
 
 - name: Report the admitted image deployment result

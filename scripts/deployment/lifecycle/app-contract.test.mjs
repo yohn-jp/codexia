@@ -284,6 +284,56 @@ test('orphan rollback copies are cleared only when proven and otherwise retained
   assert.equal(seen.result.stdout.trim(), '[]');
 });
 
+test('a failed deployment reports its stage as a fixed value independent of the failure text', async t => {
+  const { chmod, mkdir } = await import('node:fs/promises');
+  const home = await mkdtemp(join(tmpdir(), 'codexia-failure-stage-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const state = join(home, 'state');
+  const bin = join(home, 'bin');
+  await mkdir(bin, { recursive: true });
+  const stubs = {
+    sudo: 'echo closed',
+    systemctl: 'case "$*" in *is-active*) exit 3 ;; esac',
+    podman: 'exit 1',
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`);
+    await chmod(join(bin, name), 0o755);
+  }
+  const lifecycle = new URL('../../../deploy/ansible/lifecycle.mjs', import.meta.url).pathname;
+  const deploy = input =>
+    spawnSync(process.execPath, [lifecycle, 'deploy'], {
+      encoding: 'utf8',
+      input: JSON.stringify(input),
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        HOME: home,
+        CODEXIA_PUSH_STATE_DIR: state,
+        CODEXIA_PUSH_QUADLET_DIR: join(home, 'quadlet'),
+        CODEXIA_TARGET_REPOSITORY: 'yohn-jp/codexia',
+        CODEXIA_TARGET_REPOSITORY_ID: '1',
+        CODEXIA_TARGET_OWNER_ID: '2',
+      },
+    });
+  const admitted = deploy({
+    image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'1'.repeat(64)}`,
+    sourceSha: 'a'.repeat(40),
+    authSettingsDigest: 'b'.repeat(64),
+    candidateUnit: join(state, 'candidate.container'),
+    authSettingsFile: join(home, '.config/codexia-auth/runtime.env'),
+  });
+  assert.equal(admitted.status, 1, admitted.stderr);
+  assert.equal(
+    admitted.stdout,
+    'FAILURE_STAGE=base runtime admission (PostgreSQL)\n' +
+      'FAILURE_REMEDY=run the approved base stage with verified production data under the codexia service account\n',
+  );
+  // A failure without an assigned stage stays unclassified and publishes nothing from the error.
+  const unclassified = deploy({});
+  assert.equal(unclassified.status, 1);
+  assert.equal(unclassified.stdout, '');
+});
+
 test('interrupted Backup API attachment restores its prior publication before same-image reapply', async t => {
   const { createHash } = await import('node:crypto');
   const { mkdir, symlink } = await import('node:fs/promises');
