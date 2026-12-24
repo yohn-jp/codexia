@@ -100,9 +100,6 @@ function occurrenceCount(haystack: string, needle: string): number {
 }
 
 function ftsPhraseFrequency(document: SearchDocument, term: string): number {
-  // FTS5's trigram tokenizer indexes overlapping three-character phrases. A short query
-  // follows the source's LIKE fallback, handled separately below.
-  if (Array.from(term).length < 3) return occurrenceCount(document.content.toLowerCase(), term.toLowerCase());
   return occurrenceCount(document.content.toLowerCase(), term.toLowerCase());
 }
 
@@ -180,11 +177,10 @@ export function searchSnapshotLexically(
   const expandedTerms = [...new Set(groups.flat())];
   const shortTerms = expandedTerms.some(term => term.length > 0 && term.length < 3);
   const documents = buildSearchDocuments(entities);
+  // Every query token must match; its spelling variants are alternatives, whatever their length.
   const matching = documents.filter(document => {
     const content = document.content.toLowerCase();
-    return shortTerms
-      ? expandedTerms.every(term => content.includes(term.toLowerCase()))
-      : groups.every(group => group.some(term => content.includes(term.toLowerCase())));
+    return groups.every(group => group.some(term => content.includes(term.toLowerCase())));
   });
   const bm25 = shortTerms ? new Map<SearchDocument, number>() : bm25Scores(documents, groups, matching);
   const bestById = new Map<string, LexicalHit>();
