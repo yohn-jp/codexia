@@ -208,7 +208,7 @@ STATEMENT: >>>
 
 状態遷移と副作用の独立した検証義務は各XST受入条件に従う。要求・義務とテストの対応、実行結果は [LINK: DOC-VERIFICATION-TRACEABILITY-REGISTER, トレーサビリティ登録簿] と対象source SHAに紐づくCertificationが所有する。画面を経由しないChangeSetの認可拒否は、Better AuthのAPI統合テストで確認する。
 
-Module proposalの承認・適用とローカルの非表示、OIDCプロバイダーの設定・リンク管理、バックアップ操作はこの適用範囲の外にある。ネイティブSwiftUIクライアントにはReact/XState runtimeを導入しない。
+Module proposalの承認・適用とローカルの非表示、OIDCプロバイダーの設定・リンク管理はこの適用範囲の外にある。ネイティブSwiftUIクライアントにはReact/XState runtimeを導入しない。
 <<<
 
 [[/SECTION]]

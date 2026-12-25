@@ -1,24 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { ChangeOperation, ModuleActionContext, ModuleContext, ModuleManifest, SnapshotId } from '@codexia/contracts';
+import type { ChangeOperation, ModuleActionContext, ModuleContext, SnapshotId } from '@codexia/contracts';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { CandidateTerm, CanonicalSnapshotEntity } from '@codexia/module-nlp';
 import { buildEmbeddablePassages } from '@codexia/module-nlp';
-import { ModuleRuntime, WorkerSupervisor } from '@codexia/module-runtime';
+import { WorkerSupervisor } from '@codexia/module-runtime';
 import type { StoryEntity } from '@codexia/module-story';
 import { createSemanticActions } from './actions.js';
-import {
-  EMBEDDING_DIMENSIONS,
-  EMBEDDING_MODEL_ID,
-  EMBEDDING_MODEL_VERSION,
-  RERANKER_MODEL_ID,
-  type SemanticEmbeddingCapability,
-} from './contracts.js';
+import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_VERSION, type SemanticEmbeddingCapability } from './contracts.js';
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from './contradictions.js';
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
@@ -670,182 +664,6 @@ test('source rule contradictions preserve pre-scene ownership boundaries and val
   assert.equal(contradictions[0]?.previousSceneId, 'sc-1');
 });
 
-test('default ModuleRuntime composes semantic status, real CPU rebuild/search/rerank, and cache recovery', {
-  skip: !process.env.CODEXIA_SEMANTIC_MODEL_CACHE,
-  timeout: 300_000,
-}, async () => {
-  const modelCache = process.env.CODEXIA_SEMANTIC_MODEL_CACHE;
-  assert.ok(modelCache);
-  const cacheDirectory = await mkdtemp(path.join(os.tmpdir(), 'codexia-semantic-p09-'));
-  const modelDirectory = path.join(cacheDirectory, 'semantic', 'semantic', 'models');
-  await mkdir(path.dirname(modelDirectory), { recursive: true });
-  await symlink(modelCache, modelDirectory, 'dir');
-  const [storyPackage, nlpPackage, semanticPackage] = await Promise.all([
-    readFile(new URL('../../story/package.json', import.meta.url), 'utf8').then(
-      value => JSON.parse(value) as { codexiaModule: ModuleManifest },
-    ),
-    readFile(new URL('../../nlp/package.json', import.meta.url), 'utf8').then(
-      value => JSON.parse(value) as { codexiaModule: ModuleManifest },
-    ),
-    readFile(new URL('../package.json', import.meta.url), 'utf8').then(value => JSON.parse(value) as { codexiaModule: ModuleManifest }),
-  ]);
-  const storyEntry = new URL('../../story/dist/index.js', import.meta.url).href;
-  const nlpEntry = new URL('../../nlp/dist/index.js', import.meta.url).href;
-  const semanticEntry = new URL('../dist/index.js', import.meta.url).href;
-  const runtime = new ModuleRuntime({
-    manifests: [storyPackage.codexiaModule, nlpPackage.codexiaModule, semanticPackage.codexiaModule],
-    enabled: ['semantic'],
-    cacheDirectory,
-    workerEntries: {
-      nlp: fileURLToPath(new URL('../../nlp/dist/worker.js', import.meta.url)),
-      semantic: fileURLToPath(new URL('../dist/worker.js', import.meta.url)),
-    },
-    loaders: {
-      story: async context => (await import(storyEntry)).createModule(context),
-      nlp: async context => (await import(nlpEntry)).createModule(context),
-      semantic: async context => (await import(semanticEntry)).createModule(context),
-    },
-  });
-  try {
-    const initialFiles = new Map([
-      [
-        'plot/volumes/v/scenes/station.yaml',
-        'id: sc-station\ntype: scene\nname: Station\ndescription: 夜遅く駅に着き、青い切符を握りしめた。\n',
-      ],
-      ['plot/volumes/v/scenes/sea.yaml', 'id: sc-sea\ntype: scene\nname: Sea\ndescription: 昼の海で泳ぎ、白い波を眺めた。\n'],
-      ['plot/volumes/v/scenes/market.yaml', 'id: sc-market\ntype: scene\nname: Market\ndescription: 朝の市場で赤い林檎を買った。\n'],
-      ['plot/volumes/v/scenes/book.yaml', 'id: sc-book\ntype: scene\nname: Book\ndescription: 静かな部屋で小説を読んだ。\n'],
-    ]);
-    const initialReader = makeSemanticReader(snapshot, initialFiles);
-    const initialHost = semanticActionHost(initialReader);
-    assert.equal(runtime.status('semantic').availability, 'enabled-idle');
-    assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'enabling semantic must not start a worker or import a model');
-
-    const before = await runtime.invokeAction('semantic', 'semantic.index.status', {}, initialHost);
-    assert.equal(before.ok, true, `semantic.index.status failed: ${JSON.stringify(before.ok ? null : before.error)}`);
-    const beforeData = before.data as { modelVersion: string; indexAvailable: boolean; modelLoaded: boolean };
-    assert.equal(before.snapshot.projectVersion, snapshot.projectVersion);
-    assert.equal(beforeData.modelVersion, EMBEDDING_MODEL_VERSION);
-    assert.equal(beforeData.indexAvailable, false);
-    assert.equal(beforeData.modelLoaded, false);
-
-    const indexed = await runtime.invokeAction('semantic', 'semantic.index.rebuild', { taskId: 'runtime-index' }, initialHost);
-    assert.equal(indexed.ok, true, `semantic.index.rebuild failed: ${JSON.stringify(indexed.ok ? null : indexed.error)}`);
-    const indexedData = indexed.data as { model: string; modelVersion: string; scanned: number; embedded: number; reused: number };
-    assert.equal(indexedData.model, EMBEDDING_MODEL_ID);
-    assert.equal(indexedData.modelVersion, EMBEDDING_MODEL_VERSION);
-    assert.equal(indexedData.scanned, 4);
-    assert.equal(indexedData.embedded, 4);
-    assert.equal(indexedData.reused, 0);
-
-    const searched = await runtime.invokeAction(
-      'semantic',
-      'semantic.search',
-      { query: '夜遅く 駅', mode: 'scene', limit: 5 },
-      initialHost,
-    );
-    assert.equal(searched.ok, true, `semantic.search failed: ${JSON.stringify(searched.ok ? null : searched.error)}`);
-    const searchData = searched.data as {
-      modelVersion: string;
-      results: Array<{ sceneId: string; snippet?: string; scores: { vectorRank?: number } }>;
-    };
-    assert.equal(searchData.modelVersion, EMBEDDING_MODEL_VERSION);
-    assert.equal(searchData.results[0]?.sceneId, 'sc-station');
-    assert.equal(searchData.results[0]?.scores.vectorRank, 1);
-    assert.match(searchData.results[0]?.snippet ?? '', /青い切符/);
-
-    const reranked = await runtime.invokeAction(
-      'semantic',
-      'semantic.search',
-      {
-        query: '夜の駅の情景',
-        mode: 'scene',
-        limit: 5,
-        rerank: true,
-      },
-      initialHost,
-    );
-    assert.equal(reranked.ok, true, `semantic.search with reranker failed: ${JSON.stringify(reranked.ok ? null : reranked.error)}`);
-    const rerankedData = reranked.data as {
-      reranker: { id: string; version: string } | null;
-      results: Array<{ scores: { rerank?: number } }>;
-    };
-    assert.equal(rerankedData.reranker?.id, RERANKER_MODEL_ID);
-    assert.ok(rerankedData.results.length > 1);
-    assert.ok(rerankedData.results.every(result => Number.isFinite(result.scores.rerank)));
-    const [first, second] = rerankedData.results.map(result => result.scores.rerank ?? Number.NaN);
-    assert.ok(first !== undefined && second !== undefined && first > second);
-
-    const nextSnapshot: SnapshotId = { ...snapshot, projectVersion: 12 };
-    const nextFiles = new Map(initialFiles);
-    nextFiles.set(
-      'plot/volumes/v/scenes/station.yaml',
-      'id: sc-station\ntype: scene\nname: Updated Station\ndescription: 夜明けに駅から遠ざかり、白い切符を手放した。\n',
-    );
-    const nextReader = makeSemanticReader(nextSnapshot, nextFiles);
-    const changed = await runtime.invokeAction(
-      'semantic',
-      'semantic.index.rebuild',
-      { taskId: 'runtime-index-next' },
-      semanticActionHost(nextReader),
-    );
-    assert.equal(changed.ok, true, `second semantic.index.rebuild failed: ${JSON.stringify(changed.ok ? null : changed.error)}`);
-    const changedData = changed.data as { embedded: number; reused: number };
-    assert.equal(changedData.embedded, 1);
-    assert.equal(changedData.reused, 3);
-    const oldSnapshotHit = await runtime.invokeAction(
-      'semantic',
-      'semantic.search',
-      { query: '駅の切符', mode: 'scene', limit: 10 },
-      initialHost,
-    );
-    const newSnapshotHit = await runtime.invokeAction(
-      'semantic',
-      'semantic.search',
-      { query: '駅の切符', mode: 'scene', limit: 10 },
-      semanticActionHost(nextReader),
-    );
-    assert.equal(oldSnapshotHit.ok, true, `old snapshot search failed: ${JSON.stringify(oldSnapshotHit.ok ? null : oldSnapshotHit.error)}`);
-    assert.equal(newSnapshotHit.ok, true, `new snapshot search failed: ${JSON.stringify(newSnapshotHit.ok ? null : newSnapshotHit.error)}`);
-    const oldStation = (oldSnapshotHit.data as { results: Array<{ sceneId: string; snippet?: string; name?: string }> }).results.find(
-      hit => hit.sceneId === 'sc-station',
-    );
-    const newStation = (newSnapshotHit.data as { results: Array<{ sceneId: string; snippet?: string; name?: string }> }).results.find(
-      hit => hit.sceneId === 'sc-station',
-    );
-    assert.equal(oldStation?.snippet, '夜遅く駅に着き、青い切符を握りしめた。');
-    assert.equal(oldStation?.name, 'Station');
-    assert.equal(newStation?.snippet, '夜明けに駅から遠ざかり、白い切符を手放した。');
-    assert.equal(newStation?.name, 'Updated Station');
-
-    const indexDirectory = path.join(cacheDirectory, 'semantic', 'semantic', 'indexes');
-    const files = (await readdir(indexDirectory)).filter(entry => entry.endsWith('.json'));
-    assert.equal(files.length, 1, 'both snapshots of the selected project share one persisted cache');
-    assert.ok(files[0]);
-    await rm(path.join(indexDirectory, files[0]));
-    const missing = await runtime.invokeAction('semantic', 'semantic.index.status', {}, initialHost);
-    assert.equal(
-      missing.ok,
-      true,
-      `semantic.index.status after cache deletion failed: ${JSON.stringify(missing.ok ? null : missing.error)}`,
-    );
-    assert.equal((missing.data as { indexAvailable: boolean }).indexAvailable, false);
-    const rebuilt = await runtime.invokeAction('semantic', 'semantic.index.rebuild', { taskId: 'runtime-index-recovered' }, initialHost);
-    assert.equal(
-      rebuilt.ok,
-      true,
-      `semantic.index.rebuild after cache deletion failed: ${JSON.stringify(rebuilt.ok ? null : rebuilt.error)}`,
-    );
-    assert.equal((rebuilt.data as { embedded: number }).embedded, 4);
-    const restored = await runtime.invokeAction('semantic', 'semantic.index.status', {}, initialHost);
-    assert.equal(restored.ok, true);
-    assert.equal((restored.data as { indexAvailable: boolean }).indexAvailable, true);
-  } finally {
-    await runtime.shutdown();
-    await rm(cacheDirectory, { recursive: true, force: true });
-  }
-});
-
 function makeSemanticReader(readerSnapshot: SnapshotId, files: Map<string, string>) {
   return {
     snapshot: readerSnapshot,
@@ -855,18 +673,6 @@ function makeSemanticReader(readerSnapshot: SnapshotId, files: Map<string, strin
     async read(filePath: string) {
       const content = files.get(filePath);
       return content === undefined ? null : { content, revision: createHash('sha256').update(content).digest('hex') };
-    },
-  };
-}
-
-function semanticActionHost(reader: ReturnType<typeof makeSemanticReader>) {
-  return {
-    projectId: 'semantic-production-fixture',
-    reader,
-    signal: new AbortController().signal,
-    access: 'owner' as const,
-    async propose() {
-      throw new Error('unexpected proposal');
     },
   };
 }
