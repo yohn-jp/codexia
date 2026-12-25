@@ -20,8 +20,14 @@ import {
   type PersistenceReader,
   type ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
-import { ApplyOperation, assertEvidenceRevisions, assertKnowledgeRevision, validateApplyPreconditions } from './apply-operation.js';
-import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
+import {
+  ApplyOperation,
+  assertEvidenceRevisions,
+  assertKnowledgeRevision,
+  hierarchyTitle,
+  validateApplyPreconditions,
+} from './apply-operation.js';
+import { assertPortableText, fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
@@ -35,7 +41,9 @@ function assertCurrentOperationPaths(operation: ChangeOperation): void {
       fail(409, 'publishing_reproposal_required', 'Propose this update from the Publishing panel using the current project state');
     if (path === RETIRED_NLP_FEATURE_SETTINGS_PATH)
       fail(409, 'retired_nlp_feature_settings', 'The retired NLP feature settings file is read-only');
-    if (content === null || !isStoryMetadataPath(path)) continue;
+    if (content === null) continue;
+    assertPortableText(path, 'Path');
+    if (!isStoryMetadataPath(path)) continue;
     const text = encoding === 'base64' ? Buffer.from(content, 'base64').toString('utf8') : content;
     let metadata: Record<string, unknown> | null = null;
     try {
@@ -43,6 +51,7 @@ function assertCurrentOperationPaths(operation: ChangeOperation): void {
     } catch {
       // Opaque artifacts that aren't valid Story metadata keep their original byte contract.
     }
+    if (metadata && path.startsWith('plot/volumes/')) assertPortableText(hierarchyTitle(metadata, ''), 'Title');
     if (metadata?.notes !== undefined && !isStructuredNotes(metadata.notes)) {
       fail(422, 'invalid_story_notes', 'Story notes must use typed blocks in lead and sections');
     }

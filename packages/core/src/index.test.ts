@@ -822,6 +822,28 @@ test('generic proposal admission permits only typed Story notes without altering
   assert.equal((await (await core.reader(p.id)).read('assets/notes.yaml'))?.content, legacy);
 });
 
+test('writes refuse titles and paths that a portable work archive cannot carry', async () => {
+  const p = await project();
+  const longest = '𠮟'.repeat(512);
+  const { snapshot } = await core.observe(p.id);
+  const refused = (error: unknown) => error instanceof CoreError && error.code === 'portable_text_too_long';
+  await assert.rejects(proposeCreate(p.id, { kind: 'volume', id: 'v-native', title: `${longest}字` }), refused);
+  for (const write of [
+    operation(snapshot, 'plot/volumes/v-yaml/volume.yaml', YAML.stringify({ title: `${longest}字` })),
+    operation(snapshot, `assets/${'a'.repeat(506)}`, 'x'),
+  ]) {
+    await assert.rejects(core.propose(p.id, { id: randomUUID(), snapshot, operations: [write], source: 'author' }), refused);
+  }
+  await createHierarchy(p.id, { kind: 'volume', id: 'v-native', title: longest });
+  await accept(p.id, operation((await core.observe(p.id)).snapshot, 'plot/volumes/v-yaml/volume.yaml', YAML.stringify({ title: longest })));
+  await accept(p.id, operation((await core.observe(p.id)).snapshot, `assets/${'a'.repeat(505)}`, 'x'));
+  const documents = await persistence.read(reader => reader.listDocuments(p.id));
+  assert.deepEqual(
+    documents.map(document => document.title),
+    [longest, longest],
+  );
+});
+
 test('binary module artifacts preserve exact bytes and metadata-backed revisions', async () => {
   const p = await project(),
     reader = await core.reader(p.id),

@@ -60,6 +60,8 @@ export interface ScopeRevision {
   prefix: string;
   revision: string;
 }
+/** The longest title, name or record key a portable work archive carries, in Unicode code points. */
+export const PORTABLE_TEXT_MAX_LENGTH = 512;
 /** The longest order key a portable work archive carries. */
 export const ORDER_KEY_MAX_LENGTH = 512;
 

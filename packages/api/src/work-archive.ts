@@ -3,6 +3,7 @@ import {
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
+  PORTABLE_TEXT_MAX_LENGTH,
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
@@ -44,7 +45,7 @@ import { httpContract } from './http-contract.js';
 export const WORK_ARCHIVE_FORMAT = 'codexia-work/v1' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
-const nonEmpty = z.string().min(1).max(512);
+const nonEmpty = z.string().min(1).max(PORTABLE_TEXT_MAX_LENGTH);
 const jsonObject = z.record(z.string(), z.unknown());
 // The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {

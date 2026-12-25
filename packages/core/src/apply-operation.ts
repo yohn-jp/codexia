@@ -92,6 +92,11 @@ type HierarchyWriteContext = HierarchyWriteTarget & {
   id: DocumentId;
 };
 
+/** The document title that hierarchy metadata stands for. */
+export function hierarchyTitle(data: Record<string, unknown>, fallback: string): string {
+  return typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? fallback);
+}
+
 export class ApplyOperation {
   constructor(private readonly readModel: Pick<CoreReadModel, 'snapshotIndex' | 'logicalId'>) {}
   private orderedApplyWrites(operation: ChangeOperation): {
@@ -162,8 +167,7 @@ export class ApplyOperation {
     const data = this.parseHierarchyMetadata(content);
     const kind = volume ? 'volume' : chapter ? 'chapter' : 'scene';
     const parentId = this.resolveHierarchyParent(state, target);
-    const title =
-      typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? existing?.id ?? '');
+    const title = hierarchyTitle(data, existing?.id ?? '');
     const manuscriptPath =
       kind === 'scene' && scene
         ? typeof data.manuscript === 'string'
