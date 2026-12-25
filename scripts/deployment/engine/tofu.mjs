@@ -388,13 +388,17 @@ export function classifyImportFailure(stderr) {
 
 /**
  * Secret-free place of a failed OpenTofu command: the failing resource address and the Cloudflare numeric error code, when the
- * stderr carries them. Only these two tokens are extracted; no other part of the stderr is kept.
+ * stderr carries them, plus Cloudflare's own `access.api.error.*` reason without identifiers. No other part of the stderr is kept.
  */
 export function failureDetail(stderr) {
   const text = String(stderr ?? '');
   const address = /\bwith ([a-z][a-z0-9_]*\.[A-Za-z0-9_-]+(?:\["[^"\n]{1,200}"\]|\[\d+\])?)\s*,/u.exec(text)?.[1];
   const code = /\b(?:code|error)[ =:"(]{1,4}(\d{4,6})\b|\((\d{4,6})\)/iu.exec(text);
-  return `${classifyImportFailure(text)}${address ? ` at ${address}` : ''}${code ? ` cf=${code[1] ?? code[2]}` : ''}`;
+  // The number alone (12130) covers every invalid request: the reason is only in the message. Long values are dropped from it.
+  const reason = /access\.api\.error\.[a-z_]+:?[^"{}]{0,200}/u.exec(text.replace(/\s*\n[│\s]*/gu, ' '))?.[0]
+    .replace(/(?=[A-Za-z_+/=-]*\d)[A-Za-z0-9_+/=-]{24,}/gu, '…')
+    .trim();
+  return `${classifyImportFailure(text)}${address ? ` at ${address}` : ''}${code ? ` cf=${code[1] ?? code[2]}` : ''}${reason ? ` (${reason})` : ''}`;
 }
 
 /**

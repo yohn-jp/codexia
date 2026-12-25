@@ -20,7 +20,12 @@ output "service_token_credentials" {
   description = "Service Tokenのclient_id/client_secret。Bootstrapが対象のGitHub Environment Secretsへ直接登録する。"
   value = {
     for purpose, token in cloudflare_zero_trust_access_service_token.purpose :
-    purpose => { client_id = token.client_id, client_secret = token.client_secret, client_secret_version = token.client_secret_version }
+    purpose => {
+      client_id                         = token.client_id
+      client_secret                     = token.client_secret
+      client_secret_version             = token.client_secret_version
+      previous_client_secret_expires_at = token.previous_client_secret_expires_at
+    }
   }
   sensitive = true
 }

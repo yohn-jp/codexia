@@ -381,7 +381,22 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         .flatMap(destination => destination.overrides ?? [])
         .map(override => `${override.behavior} ${override.path_pattern}`)
         .sort();
-      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed, publicPathOverrides };
+      // A rotation must count up from the version Cloudflare holds; the imported State does not carry it.
+      const secretVersions = Object.fromEntries(
+        purposes.flatMap(purpose => {
+          const address = `cloudflare_zero_trust_access_service_token.purpose["${purpose}"]`;
+          const version = tokens.find(item => item.id === existing[address])?.client_secret_version;
+          return Number.isInteger(version) && version > 0 ? [[address, version]] : [];
+        }),
+      );
+      return {
+        target: { accountId, zoneId },
+        existing,
+        absent: absent.sort(),
+        workerNeverDeployed,
+        publicPathOverrides,
+        ...(Object.keys(secretVersions).length ? { secretVersions } : {}),
+      };
     },
   };
 }

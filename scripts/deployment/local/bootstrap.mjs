@@ -630,9 +630,9 @@ export async function buildDeps(
     ...(state.probeSecretVersion
       ? {
           service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
-          service_token_previous_secret_expires_at: new Date(
-            (state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000,
-          ).toISOString(),
+          service_token_previous_secret_expires_at:
+            state.probeSecretExpiresAt ??
+            new Date((state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000).toISOString(),
         }
       : {}),
   });
@@ -807,11 +807,7 @@ export async function buildDeps(
     if (probe?.client_secret && Number.isInteger(probe.client_secret_version) && probe.client_secret_version > 0) {
       state.probeSecretVersion = probe.client_secret_version;
     }
-    // An imported Service Token never restores its secret. Only with the explicit per-token rotation grant is a new secret version
-    // requested (one value per run, so the import, the saved Plan and the apply agree); without the grant the guard stops the run.
-    if (probe?.client_id && !probe.client_secret && (values['allow-rotate'] ?? []).includes(PROBE_TOKEN_ADDRESS)) {
-      state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
-    }
+    state.probeSecretExpiresAt = probe?.previous_client_secret_expires_at || undefined;
     return state.probe;
   };
 
@@ -1348,7 +1344,11 @@ export async function buildDeps(
         if (probe?.client_secret) return;
         // An imported token exists in State and Cloudflare, but import does not populate the secret output.
         // The regular Cloudflare change confirmation still binds the rotation to the exact saved plan.
-        state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
+        // One value per run, so the saved Plan and the apply agree.
+        if (!state.probeSecretExpiresAt) {
+          state.probeSecretVersion = (observation.secretVersions?.[PROBE_TOKEN_ADDRESS] ?? 1) + 1;
+          state.probeSecretExpiresAt = new Date(clock().getTime() + PROBE_PREVIOUS_SECRET_GRACE_SECONDS * 1000).toISOString();
+        }
       },
       prepare: toolchain,
       get prepared() {

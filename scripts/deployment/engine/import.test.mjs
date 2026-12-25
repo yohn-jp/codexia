@@ -259,5 +259,9 @@ test('a failed command keeps only its class, the failing address and the Cloudfl
   assert.equal(detail, 'UNCLASSIFIED at cloudflare_workers_route.codexia["x.example.com/*"] cf=10020');
   assert.ok(!detail.includes('secret-token-value') && !detail.includes('no deployment'));
   assert.equal(failureDetail('already exists'), 'RESOURCE_CONFLICT');
+  assert.equal(
+    failureDetail('400 Bad Request {"code":12130,"message":"access.api.error.invalid_request: bad version 0123456789abcdef01234567"}'),
+    'UNCLASSIFIED cf=12130 (access.api.error.invalid_request: bad version …)',
+  );
   assert.equal(failureDetail(undefined), 'UNCLASSIFIED');
 });
