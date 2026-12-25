@@ -822,16 +822,20 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           status: node.status,
           expectedVersion: null,
         });
+      // Archived links are history: they may confirm a node that was retired afterwards.
       for (const alias of archive.knowledge.aliases)
-        await tx.saveKnowledgeAlias({
-          projectId: project.id,
-          id: alias.id as KnowledgeAliasId,
-          nodeId: alias.nodeId as KnowledgeNodeId,
-          surface: alias.surface,
-          normalized: alias.normalized,
-          scope: alias.scope,
-          status: alias.status,
-        });
+        await tx.saveKnowledgeAlias(
+          {
+            projectId: project.id,
+            id: alias.id as KnowledgeAliasId,
+            nodeId: alias.nodeId as KnowledgeNodeId,
+            surface: alias.surface,
+            normalized: alias.normalized,
+            scope: alias.scope,
+            status: alias.status,
+          },
+          { preserveHistory: true },
+        );
       for (const relation of archive.knowledge.relations)
         await tx.saveKnowledgeRelation({
           projectId: project.id,
@@ -860,15 +864,18 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
         });
       }
       for (const mention of archive.evidence.mentions)
-        await tx.saveMentionLink({
-          projectId: project.id,
-          evidenceId: mention.evidenceId as EvidenceId,
-          nodeId: mention.nodeId as KnowledgeNodeId,
-          source: mention.source,
-          confidence: mention.confidence,
-          extractorVersion: mention.extractorVersion,
-          status: mention.status,
-        });
+        await tx.saveMentionLink(
+          {
+            projectId: project.id,
+            evidenceId: mention.evidenceId as EvidenceId,
+            nodeId: mention.nodeId as KnowledgeNodeId,
+            source: mention.source,
+            confidence: mention.confidence,
+            extractorVersion: mention.extractorVersion,
+            status: mention.status,
+          },
+          { preserveHistory: true },
+        );
       for (const assertion of archive.evidence.assertions)
         await tx.saveAssertion({
           projectId: project.id,

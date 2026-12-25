@@ -394,6 +394,15 @@ export interface MentionLink {
   updatedAt: string;
 }
 
+/**
+ * Server-side only; never part of a command, so ChangeSet operations cannot carry it.
+ * `preserveHistory` lets archive import and Knowledge merge carry over an existing confirmed link
+ * whose node was retired or whose document was deleted afterwards.
+ */
+export interface KnowledgeLinkWriteOptions {
+  preserveHistory?: boolean;
+}
+
 export interface SaveMentionLinkCommand {
   projectId: ProjectId;
   evidenceId: EvidenceId;
@@ -800,10 +809,10 @@ export interface PersistenceTransaction extends PersistenceReader {
   saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult>;
   restoreDocumentRevision(command: RestoreDocumentRevisionCommand): Promise<DocumentWriteResult>;
   saveKnowledgeNode(command: SaveKnowledgeNodeCommand): Promise<KnowledgeNode>;
-  saveKnowledgeAlias(command: SaveKnowledgeAliasCommand): Promise<KnowledgeAlias>;
+  saveKnowledgeAlias(command: SaveKnowledgeAliasCommand, options?: KnowledgeLinkWriteOptions): Promise<KnowledgeAlias>;
   saveKnowledgeRelation(command: SaveKnowledgeRelationCommand): Promise<KnowledgeRelation>;
   saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor>;
-  saveMentionLink(command: SaveMentionLinkCommand): Promise<MentionLink>;
+  saveMentionLink(command: SaveMentionLinkCommand, options?: KnowledgeLinkWriteOptions): Promise<MentionLink>;
   saveAssertion(command: SaveAssertionCommand): Promise<Assertion>;
   linkAssertionEvidence(command: LinkAssertionEvidenceCommand): Promise<AssertionEvidence>;
   createChangeSet(command: CreateChangeSetCommand): Promise<ChangeSetResult>;

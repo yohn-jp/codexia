@@ -118,7 +118,8 @@ export async function applyKnowledgeMerge(
   }
   for (const mention of plan.sourceMentions) {
     if (!plan.targetMentions.some(link => link.evidenceId === mention.evidenceId))
-      await tx.saveMentionLink({ ...mention, nodeId: targetId, source: 'author-merge' });
+      // The source may hold confirmed mentions of since-deleted documents; the merge only relocates them.
+      await tx.saveMentionLink({ ...mention, nodeId: targetId, source: 'author-merge' }, { preserveHistory: true });
   }
   for (const assertion of plan.assertions)
     await tx.saveAssertion({

@@ -124,7 +124,7 @@ STATEMENT: >>>
 | 作品・構成の作成/変更 | project version と対象 resource の version を競合検査し、木構造の循環と他作品参照を禁止 |
 | 本文保存 | base Revision と `idempotency_key` を照合し、原稿本文・新 Revision・編集 receipt を原子的に確定 |
 | 履歴復元 | 過去の immutable Revision は変更せず、復元結果を新 Revision として追加 |
-| Knowledge/Relation | UUID の同一性を利用し、同名・別名の文字列一致だけで統合しない。status と evidence を保存 |
+| Knowledge/Relation | UUID の同一性を利用し、同名・別名の文字列一致だけで統合しない。status と evidence を保存。退役した node への確定 alias・確定 mention と、削除済み文書の Anchor への確定 mention は新規に書き込まない。既存の行は保持し、作品アーカイブの取込みと統合はその履歴を引き継ぐ |
 | Text Anchor 更新 | 原稿変更で追随可能な位置のみ移す。重複・消失箇所は `needs_review`/`orphaned` として保存 |
 | ChangeSet | `proposed → approved → applied` または `proposed → rejected`。承認時・適用時に対象、read/write set、version、principal を再検証。適用済みの ChangeSet は製品の書込経路で変更しない（状態遷移は遷移元の状態を条件にする）。この不変性は DB の trigger・権限では強制せず、直接 SQL の禁止までは保証しない |
 | Module record | project/module/key で所属を固定し、unknown data を不正に解釈・破棄しない |
