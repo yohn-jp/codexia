@@ -1,3 +1,4 @@
+import { NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -275,8 +276,11 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
         operations: z
           .array(ordinaryOperations)
           .min(1)
-          .max(50)
-          .refine(value => byteLength(value) <= 256_000, 'Native ChangeSet exceeds the 256 KiB MCP input bound'),
+          .max(NATIVE_CHANGE_SET_LIMITS.operations)
+          .refine(
+            value => byteLength(value) <= NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes,
+            `Native ChangeSet exceeds ${NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes.toLocaleString('en-US')} UTF-8 JSON bytes`,
+          ),
       }),
     },
     guarded(async ({ project_version, idempotency_key, operations }) =>

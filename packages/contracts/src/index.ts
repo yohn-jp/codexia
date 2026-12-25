@@ -9,6 +9,8 @@ export const MAX_JOB_OUTPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_PROPOSAL_EVIDENCE_BYTES = 1024 * 1024;
 /** Maximum size in bytes of a complete open-work export ZIP. */
 export const OPEN_WORK_EXPORT_BYTES = 128 * 1024 * 1024;
+/** Business bounds of one native Knowledge ChangeSet proposal, shared by the service and the MCP input. */
+export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operationsJsonBytes: 256_000 });
 export const BUILTIN_MODULE_IDS = Object.freeze([
   'story',
   'diagnostics',
