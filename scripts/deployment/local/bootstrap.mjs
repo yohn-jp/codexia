@@ -631,8 +631,7 @@ export async function buildDeps(
       ? {
           service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
           service_token_previous_secret_expires_at:
-            state.probeSecretExpiresAt ??
-            new Date((state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000).toISOString(),
+            state.probeSecretExpiresAt ?? new Date((state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000).toISOString(),
         }
       : {}),
   });
