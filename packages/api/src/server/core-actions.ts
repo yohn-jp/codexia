@@ -1,6 +1,7 @@
 import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
 import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
 import type { CoreStore, CreateHierarchyInput, HierarchyTarget, ProposeManuscriptRestoreInput, ReorderHierarchyInput } from '@codexia/core';
+import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
 import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { z } from 'zod/v4';
@@ -27,7 +28,7 @@ const snapshotMessage = 'manuscriptId and a canonical PostgreSQL revision ID are
 const manuscriptSnapshotInput = declaredInput(
   z.object({ manuscriptId: boundedId(snapshotMessage, 256), snapshotId: revisionId(snapshotMessage) }),
 );
-const queryMessage = 'query must contain 1 to 512 characters';
+const queryMessage = `query must contain 1 to ${LITERAL_SEARCH_QUERY_MAX_LENGTH} characters`;
 const limitMessage = 'limit must be an integer from 1 to 100';
 const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
 const proposalPageInput: ValueSchema = { parse: value => proposalPage.parse(value ?? {}), toJSONSchema: proposalPage.toJSONSchema };
@@ -35,7 +36,7 @@ const searchInput = declaredInput(
   z.object({
     query: z
       .string({ error: queryMessage })
-      .max(512, queryMessage)
+      .max(LITERAL_SEARCH_QUERY_MAX_LENGTH, queryMessage)
       .refine(query => query.trim() !== '', queryMessage),
     limit: z.int({ error: limitMessage }).min(1, limitMessage).max(100, limitMessage).default(20),
   }),

@@ -3,6 +3,7 @@ import {
   type ActionResult,
   assertProjectPath,
   type ChangeOperation,
+  MODULE_SEARCH_QUERY_MAX_LENGTH,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
@@ -14,7 +15,7 @@ import {
 import { declaredInput, defineModuleAction, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import { SnapshotIndexCache } from './index-cache.js';
-import { MAX_QUERY_LENGTH, MAX_TERM_LENGTH } from './limits.js';
+import { MAX_TERM_LENGTH } from './limits.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
 import {
@@ -39,14 +40,14 @@ interface NlpTokenizerPort {
   ): Promise<{ tokens: Array<{ surface: string; pos?: string }> }>;
 }
 
-const queryMessage = `query must contain 1 to ${MAX_QUERY_LENGTH} characters`;
+const queryMessage = `query must contain 1 to ${MODULE_SEARCH_QUERY_MAX_LENGTH} characters`;
 const scopeMessage = 'scope must be a repository path of at most 1024 characters';
 const queryInput = declaredInput(
   z
     .object({
       query: z
         .string({ error: queryMessage })
-        .max(MAX_QUERY_LENGTH, queryMessage)
+        .max(MODULE_SEARCH_QUERY_MAX_LENGTH, queryMessage)
         .refine(query => query.trim() !== '', queryMessage),
       mode: z.enum(['fulltext', 'exact', 'prefix'], { error: 'mode must be fulltext, exact, or prefix' }).nullish(),
       limit: z

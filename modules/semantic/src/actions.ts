@@ -9,7 +9,7 @@ import type {
   ProposalEvidence,
   SnapshotId,
 } from '@codexia/contracts';
-import { assertProjectPath, snapshotScopeRevision } from '@codexia/contracts';
+import { assertProjectPath, codePointLength, snapshotScopeRevision } from '@codexia/contracts';
 import {
   buildEmbeddablePassages,
   type CandidateTerm,
@@ -45,13 +45,13 @@ import {
   mergeContradictionCandidates,
   ruleContradictionsToCandidates,
 } from './contradictions.js';
+import { MAX_QUERY_LENGTH } from './limits.js';
 import { type LexicalHit, type SemanticSearchHit, type SemanticSearchMode, scoreBreakdown, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
 
 const STATE_ROOT = 'meta/scriptorium/modules/semantic';
 const SETTINGS_PATH = `${STATE_ROOT}/settings.json`;
 const DISMISSALS_PATH = `${STATE_ROOT}/contradiction-dismissals.jsonl`;
-const MAX_QUERY_LENGTH = 8192;
 const MAX_CANDIDATES = 2000;
 const MAX_TERM_LENGTH = 256;
 const DEFAULT_RERANKER_ENABLED = process.env.CODEXIA_RERANK === '1';
@@ -153,7 +153,7 @@ const clustersInput = declaredInput(
  * 残した候補の並びは抽出順のままにする。
  */
 function limitDiscoveredCandidates(discovered: CandidateTerm[]): { candidates: CandidateTerm[]; omittedCandidates: number } {
-  let candidates = discovered.filter(candidate => candidate.term.length <= MAX_TERM_LENGTH);
+  let candidates = discovered.filter(candidate => codePointLength(candidate.term) <= MAX_TERM_LENGTH);
   if (candidates.length > MAX_CANDIDATES) {
     const kept = new Set(
       [...candidates]

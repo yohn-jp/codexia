@@ -1,9 +1,13 @@
+import { codePointLimitMessage } from '@codexia/contracts';
 import type { KnowledgeNode } from '@codexia/persistence-contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 
 const KNOWLEDGE_TYPES_WITH_LABELS = ['person', 'place', 'event', 'setting', 'term'];
+
+/** `q` limit of `persistence_nodes_get`; a longer filter is reported instead of being sent. */
+export const KNOWLEDGE_QUERY_MAX_LENGTH = 128;
 
 /** Owns both pages of one project/filter read; a replacement read abandons its pending page too. */
 export function useKnowledgeBrowse(coordinator: WorkspaceAuthoringCoordinator, projectId: string, sessionBlocked: boolean) {
@@ -41,6 +45,12 @@ export function useKnowledgeBrowse(coordinator: WorkspaceAuthoringCoordinator, p
       setListError('');
       if (!targetProject) {
         setListLoading(false);
+        return;
+      }
+      const excess = codePointLimitMessage(filters.q, KNOWLEDGE_QUERY_MAX_LENGTH);
+      if (excess) {
+        setListLoading(false);
+        setListError(`検索語は${excess}`);
         return;
       }
       setListLoading(true);

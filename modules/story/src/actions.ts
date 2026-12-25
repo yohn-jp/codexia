@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type ActionResult,
   type ChangeProposal,
+  codePointLength,
   type FileRevision,
   type ModuleAction,
   type ModuleActionContext,
@@ -89,6 +90,7 @@ import {
 import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
+import { SCENARIO_LABEL_MAX_LENGTH } from './limits.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrativeChangeSetReplay } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
 import {
@@ -636,7 +638,7 @@ const saveScenarioAction: StoryActionHandler = async (input, context) => {
   const id = typeof input.id === 'string' ? input.id : (identity?.scenarioId ?? randomUUID());
   if (!SAFE_ID.test(id)) throw moduleActionInputError('Invalid scenario id');
   const label = stringValue(input.label, 'label').trim();
-  if (!label || label.length > 256) throw moduleActionInputError('Invalid scenario label');
+  if (!label || codePointLength(label) > SCENARIO_LABEL_MAX_LENGTH) throw moduleActionInputError('Invalid scenario label');
   const saved: SavedScenario = {
     id,
     label,

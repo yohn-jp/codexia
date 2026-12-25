@@ -1,10 +1,11 @@
-import type {
-  BrowserModuleContext,
-  BrowserModuleDefinition,
-  BrowserPanelFormPart,
-  PublicShareReaderIndex,
-  PublicShareReaderScene,
-  PublicShareReaderSource,
+import {
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  type BrowserPanelFormPart,
+  codePointLimitMessage,
+  type PublicShareReaderIndex,
+  type PublicShareReaderScene,
+  type PublicShareReaderSource,
 } from '@codexia/contracts';
 import {
   type ComponentProps,
@@ -21,6 +22,7 @@ import {
   useState,
 } from 'react';
 import { createRoot } from 'react-dom/client';
+import { SHARE_LABEL_MAX_LENGTH } from './limits.js';
 import { publicReaderOrigin, publicReaderUrl } from './share-url.js';
 
 interface SceneItem {
@@ -887,7 +889,11 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Field>
         {tree !== null && !options.length ? <Help>この範囲に対象がありません。別の範囲を選んでください。</Help> : null}
         <Field label="表示名">
-          <TextInput value={label} onChange={event => setLabel(event.target.value)} maxLength={120} />
+          <TextInput
+            ref={control => control?.setCustomValidity(codePointLimitMessage(label.trim(), SHARE_LABEL_MAX_LENGTH))}
+            value={label}
+            onChange={event => setLabel(event.target.value)}
+          />
         </Field>
         <Field label="提案作成からの有効時間（時間）">
           <TextInput type="number" min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />

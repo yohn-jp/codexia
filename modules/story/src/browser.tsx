@@ -1,8 +1,16 @@
-import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition, SnapshotId } from '@codexia/contracts';
+import {
+  type ActionResult,
+  ASSISTANT_QUESTION_MAX_LENGTH,
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  codePointLimitMessage,
+  type SnapshotId,
+} from '@codexia/contracts';
 import type { NotesBlock, NotesSection, StructuredNotes } from '@codexia/contracts/story-notes';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { SCENARIO_LABEL_MAX_LENGTH } from './limits.js';
 import { readStoryNotes } from './notes.js';
 import {
   Actions,
@@ -1902,6 +1910,7 @@ function SharedContextExecution({
     generation.current++;
     setPreview(null);
   }, [context.snapshot.projectId, context.snapshot.projectVersion, sceneId, characterId, scope, purpose, question]);
+  const questionExcess = codePointLimitMessage(question, ASSISTANT_QUESTION_MAX_LENGTH);
   const input = () => ({ sceneId, scope, purpose, question, ...(scope === 'character' ? { characterId } : {}), maxTokens: 4096 });
   const inspect = async () => {
     const id = ++generation.current;
@@ -1928,9 +1937,13 @@ function SharedContextExecution({
           </option>
         ))}
       </ChoiceField>
-      <AreaField label="質問・用途の説明" value={question} maxLength={4000} onChange={e => setQuestion(e.target.value)} />
+      <AreaField label="質問・用途の説明" value={question} onChange={e => setQuestion(e.target.value)} />
+      {questionExcess ? <Notice role="alert">質問・用途の説明は{questionExcess}</Notice> : null}
       <Actions>
-        <Button disabled={busy || !sceneId || !question.trim() || (scope === 'character' && !characterId)} onClick={() => void inspect()}>
+        <Button
+          disabled={busy || !sceneId || !question.trim() || questionExcess !== '' || (scope === 'character' && !characterId)}
+          onClick={() => void inspect()}
+        >
           送る内容をこの端末で確認
         </Button>
       </Actions>
@@ -2181,7 +2194,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
                   value={scenarioLabel}
                   onChange={e => setScenarioLabel(e.target.value)}
                   required
-                  maxLength={256}
+                  maxCodePoints={SCENARIO_LABEL_MAX_LENGTH}
                 />
                 <Actions>
                   <Button tone="primary" type="submit" disabled={busy || !scenarioLabel.trim()}>

@@ -1,5 +1,5 @@
-import { assertProjectPath } from '@codexia/contracts';
-import { codePointLength, MAX_TERM_LENGTH } from './limits.js';
+import { assertProjectPath, codePointLength } from '@codexia/contracts';
+import { MAX_TERM_LENGTH } from './limits.js';
 
 export const TERM_REGISTRY_PATH = 'meta/scriptorium/modules/search/terms.json';
 export const MAX_TERMS = 5_000;

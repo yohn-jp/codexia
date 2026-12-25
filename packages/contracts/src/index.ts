@@ -11,6 +11,20 @@ export const MAX_PROPOSAL_EVIDENCE_BYTES = 1024 * 1024;
 export const OPEN_WORK_EXPORT_BYTES = 128 * 1024 * 1024;
 /** Business bounds of one native Knowledge ChangeSet proposal, shared by the service and the MCP input. */
 export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operationsJsonBytes: 256_000 });
+/** Longest `search.query` text, shared by the search module and the MCP input. */
+export const MODULE_SEARCH_QUERY_MAX_LENGTH = 512;
+/** Longest Assistant context question, shared by the action, its panels and the MCP input. */
+export const ASSISTANT_QUESTION_MAX_LENGTH = 4_000;
+/** Business text length in Unicode code points, the unit TypeSpec and Zod count; `String.length` counts UTF-16 units. */
+export function codePointLength(value: string): number {
+  let length = 0;
+  for (const _ of value) length++;
+  return length;
+}
+/** The author-facing reason `value` exceeds a business text limit, or '' while it fits. */
+export function codePointLimitMessage(value: string, maximum: number): string {
+  return codePointLength(value) > maximum ? `${maximum}文字以内で入力してください。` : '';
+}
 export const BUILTIN_MODULE_IDS = Object.freeze([
   'story',
   'diagnostics',
