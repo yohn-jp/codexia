@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/renovate.yml
       - renovate.json
+      - .npmrc
   schedule:
     - cron: "17 3,9,15,21 * * *"
   workflow_dispatch:
@@ -68,6 +69,17 @@ jobs:
                   ([.parameters.required_status_checks[].context] |
                     contains(["certification", "Analyze (javascript-typescript)", "Trivy (dependencies and IaC)", "Gitleaks (Git history)"])))
               ' > /dev/null
+      - name: Read the repository npm registry for pnpm lock generation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          registry="$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.npmrc?ref=$GITHUB_SHA" | sed -n 's/^registry=//p')"
+          [[ "$registry" =~ ^https://[A-Za-z0-9.-]+/$ ]]
+          # Renovate only writes a workspace-owned npmrc at the lockfile directory.
+          # pnpm 12 reads PNPM_CONFIG_REGISTRY, not NPM_CONFIG_REGISTRY.
+          # Keep npm itself on its extracted per-project registry (including cf).
+          printf 'RENOVATE_CUSTOM_ENV_VARIABLES=%s\n' "$(jq -cn --arg registry "$registry" '{PNPM_CONFIG_REGISTRY:$registry}')" >> "$GITHUB_ENV"
       - name: Run self-hosted Renovate
         uses: renovatebot/github-action@v48.0.1
         with:

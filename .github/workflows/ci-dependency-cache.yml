@@ -5,6 +5,8 @@ on:
     paths:
       - pnpm-lock.yaml
       - .node-version
+      - .npmrc
+      - .github/actions/setup-node-pnpm/action.yml
       - .github/actions/pnpm-dependency-cache/action.yml
       - pnpm-workspace.yaml
       - package.json
@@ -27,7 +29,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-node-pnpm
       - id: dependencies
-        uses: $/.github/actions/pnpm-dependency-cache
+        uses: ./.github/actions/pnpm-dependency-cache
       - name: Fetch locked dependencies without executing package scripts
         if: steps.dependencies.outputs.cache-hit != 'true'
         run: pnpm fetch --frozen-lockfile --ignore-scripts

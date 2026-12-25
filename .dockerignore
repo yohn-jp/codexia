@@ -23,6 +23,7 @@ coverage
 **/.env.*
 .npmrc
 **/.npmrc
+!.npmrc
 .ssh
 **/.ssh
 .gitconfig

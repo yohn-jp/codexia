@@ -10,7 +10,7 @@
   "automergeType": "pr",
   "prConcurrentLimit": 10,
   "branchConcurrentLimit": 10,
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "1 day",
   "labels": [
     "dependencies"
   ],
