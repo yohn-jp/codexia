@@ -1,4 +1,5 @@
 /** Public, transport-neutral campaign contract v1. No platform or domain dependencies. */
+import { exceedsProposalByteLimit, MAX_PROPOSAL_BYTES, normalizedOperation, normalizedProposal } from './proposal-normalization.js';
 import { PUBLISHING_EPISODES_KEY } from './publishing-episodes.js';
 import { PUBLISHING_SHARE_GRANTS_KEY } from './publishing-share-grants.js';
 
@@ -31,7 +32,7 @@ export {
   OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
-export { normalizedOperation, normalizedProposal } from './proposal-normalization.js';
+export { exceedsProposalByteLimit, MAX_PROPOSAL_BYTES, normalizedOperation, normalizedProposal };
 /** PostgreSQL project revision; never a Git object identity. */
 export interface SnapshotId {
   projectId: string;
@@ -720,7 +721,7 @@ function assertFilePreconditions(operation: ChangeOperation): void {
   }
 }
 
-function assertTextChanges(effect: ChangeOperation['effect'], item: ChangeOperation['writes'][number]): number {
+function assertTextChanges(effect: ChangeOperation['effect'], item: ChangeOperation['writes'][number]): void {
   if (
     effect !== 'manuscript' ||
     item.content === null ||
@@ -732,7 +733,6 @@ function assertTextChanges(effect: ChangeOperation['effect'], item: ChangeOperat
     throw new ContractError('Invalid manuscript text changes');
   }
   let previousEnd = 0;
-  let size = 0;
   for (const change of item.textChanges) {
     if (
       !change ||
@@ -746,24 +746,17 @@ function assertTextChanges(effect: ChangeOperation['effect'], item: ChangeOperat
       throw new ContractError('Invalid manuscript text change range');
     }
     previousEnd = change.toUtf16;
-    size += change.insert.length;
   }
-  return size;
 }
 
 function assertWritePayloads(operation: ChangeOperation): void {
   const seen = new Set<string>();
-  let size = 0;
   for (const item of operation.writes) {
     if (seen.has(item.path)) throw new ContractError('Duplicate write path');
     seen.add(item.path);
     if (item.content !== null && typeof item.content !== 'string') throw new ContractError('Invalid recoverable content');
     if (item.encoding !== undefined && item.encoding !== 'utf8' && item.encoding !== 'base64') throw new ContractError('Invalid encoding');
-    size += item.content?.length ?? 0;
-    if (item.textChanges !== undefined) {
-      size += assertTextChanges(operation.effect, item);
-    }
-    if (size > 8 * 1024 * 1024) throw new ContractError('Operation payload exceeds limit');
+    if (item.textChanges !== undefined) assertTextChanges(operation.effect, item);
   }
 }
 
@@ -774,6 +767,8 @@ export function assertChangeOperation(value: unknown): asserts value is ChangeOp
   assertReadPreconditions(operation);
   assertFilePreconditions(operation);
   assertWritePayloads(operation);
+  // Measures the normalized shape, so it runs after the shape checks above.
+  if (exceedsProposalByteLimit(normalizedOperation(operation))) throw new ContractError('Operation payload exceeds limit');
 }
 
 /** A point-in-time copy of the active editor, including its actual persisted base. */

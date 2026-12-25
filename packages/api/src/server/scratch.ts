@@ -140,8 +140,6 @@ export async function createScratch(
     operations: [operation],
     source: 'author',
   };
-  // With one operation, no deltas, and only string write contents, this exact normalized proposal cap
-  // also bounds the operation's UTF-16 content accounting (base64 writes expand raw bytes by 4/3).
   if (!isPersistedProposalWithinSizeLimit(proposalInput))
     throw httpFailure(413, 'SCRATCH_ATTACHMENT_TOO_LARGE', 'Scratch submission exceeds the 8 MiB persisted proposal limit');
   const proposal = await store.propose(projectId, proposalInput);

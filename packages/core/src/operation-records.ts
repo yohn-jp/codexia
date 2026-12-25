@@ -5,6 +5,7 @@ import {
   BUILTIN_MODULE_IDS,
   type ChangeOperation,
   type ChangeProposal,
+  exceedsProposalByteLimit,
   MAX_PROPOSAL_EVIDENCE_BYTES,
   normalizedOperation,
   normalizedProposal,
@@ -13,11 +14,9 @@ import {
   snapshotKey,
 } from '@codexia/contracts';
 
-export const MAX_PROPOSAL_BYTES = 8 * 1024 * 1024;
-
 /** Uses the same normalized UTF-8 envelope accounting as persisted proposal validation. */
 export function isPersistedProposalWithinSizeLimit(proposal: ChangeProposal): boolean {
-  return Buffer.byteLength(JSON.stringify(normalizedProposal(proposal)), 'utf8') <= MAX_PROPOSAL_BYTES;
+  return !exceedsProposalByteLimit(normalizedProposal(proposal));
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

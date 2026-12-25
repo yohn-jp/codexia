@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertChangeOperation, type ChangeOperation } from './index.js';
+import { assertChangeOperation, type ChangeOperation, MAX_PROPOSAL_BYTES, normalizedOperation } from './index.js';
 
 const operation: ChangeOperation = {
   id: 'op-1',
@@ -13,24 +13,17 @@ const operation: ChangeOperation = {
   message: 'Save scene',
 };
 
-test('change operation payload limit includes content and UTF-16 insertions cumulatively', () => {
-  const content = 'x'.repeat(8 * 1024 * 1024);
-  const write = { path: 'manuscript/scene.md', revision: null, content };
-  assert.doesNotThrow(() => assertChangeOperation({ ...operation, writes: [write] }));
-  assert.throws(
-    () =>
-      assertChangeOperation({
-        ...operation,
-        writes: [{ ...write, textChanges: [{ fromUtf16: 0, toUtf16: 0, insert: 'y' }] }],
-      }),
-    { message: 'Operation payload exceeds limit' },
-  );
-  assert.throws(
-    () =>
-      assertChangeOperation({
-        ...operation,
-        writes: [write, { ...write, path: 'manuscript/second.md', content: 'y' }],
-      }),
-    { message: 'Operation payload exceeds limit' },
-  );
+test('change operation payload limit counts the normalized UTF-8 JSON bytes of the whole operation', () => {
+  // Japanese, supplementary-plane and JSON-escaped text have different byte and UTF-16 lengths.
+  const writes = [
+    { path: 'manuscript/scene.md', revision: null, content: 'あ𠮷"\\\n', textChanges: [{ fromUtf16: 0, toUtf16: 0, insert: 'y' }] },
+    { path: 'manuscript/second.md', revision: null, content: '' },
+  ];
+  const used = Buffer.byteLength(JSON.stringify(normalizedOperation({ ...operation, writes })), 'utf8');
+  const filled = (length: number) => ({
+    ...operation,
+    writes: writes.map(write => (write.content ? write : { ...write, content: 'a'.repeat(length) })),
+  });
+  assert.doesNotThrow(() => assertChangeOperation(filled(MAX_PROPOSAL_BYTES - used)));
+  assert.throws(() => assertChangeOperation(filled(MAX_PROPOSAL_BYTES - used + 1)), { message: 'Operation payload exceeds limit' });
 });

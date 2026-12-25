@@ -134,9 +134,10 @@ STATEMENT: >>>
 レスポンス、ノートのfront matter、本文内の添付参照はリクエストの添付順を保ち、本文の各リンクは対応する保存パスを参照する。
 
 Fastifyが受け付けるJSONは12 MiBまでで、標準のBase64から復号した添付は合計8 MiBまでとする。
-Coreのoperation上限は書き込み内容の合計8,388,608 UTF-16コード単位であり、添付のBase64と生成したMarkdownの両方を含む。
-復号後に `n` バイトの添付は、Base64にすると `4 × ceil(n / 3)` コード単位を使う。
 永続proposalの上限は正規化したproposal全体をJSONに直列化したUTF-8で8 MiBとする。
+書き込み内容、添付のBase64、生成したMarkdown、JSONのエスケープ、メタデータを含み、復号後に `n` バイトの添付はBase64で `4 × ceil(n / 3)` バイトを使う。
+Contractsは単一operationの正規形にも同じバイト計測と上限を適用し、proposalに登録できない巨大なoperationを回復journalと未承認のapplyで拒否する。
+書き込み内容だけのUTF-16総量は別に制限しない。編集位置と範囲はUTF-16コード単位を使う。
 Coreはこの正規形だけを保存して返却し、正規形に含まないキーは保存しない。
 正規形はContractsが定義し、Coreの保存、ブラウザーの提出、回復journal、復旧時の照合が共有する。
 ブラウザーは提案の同一性を正規形で判定し、空の`evidence`の有無やdocument setのID順だけの差は同じ提案として扱う。正規形が異なる内容は同じproposal IDで受け付けない。

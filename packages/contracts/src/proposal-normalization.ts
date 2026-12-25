@@ -53,3 +53,11 @@ export function normalizedProposal(proposal: ChangeProposal): ChangeProposal {
     ...(proposal.evidence?.length ? { evidence: structuredClone(proposal.evidence) } : {}),
   };
 }
+
+/** UTF-8 JSON capacity of one persisted proposal, its operations and metadata included. */
+export const MAX_PROPOSAL_BYTES = 8 * 1024 * 1024;
+
+/** Pass a normalized shape. An operation is part of its proposal, so the same limit rejects an unstorable operation early. */
+export function exceedsProposalByteLimit(value: ChangeOperation | ChangeProposal): boolean {
+  return new TextEncoder().encode(JSON.stringify(value)).length > MAX_PROPOSAL_BYTES;
+}
