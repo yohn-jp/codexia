@@ -61,7 +61,7 @@ export interface PersistenceAssertionRead {
 }
 
 export interface PersistenceAssertionEvidenceRead {
-  evidence: Array<{ link: AssertionEvidence; evidence: PersistenceAnchorView }>;
+  evidence: Array<{ link: AssertionEvidence; evidence?: PersistenceAnchorView }>;
 }
 
 /** The immutable Revision range that `quote` was read from. It is not the anchor's current position when `historical`. */

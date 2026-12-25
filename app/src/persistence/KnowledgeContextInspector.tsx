@@ -11,7 +11,8 @@ import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../ap
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
-import { quoteSourceLabel, revealableEvidence } from './evidence-source';
+import { AssertionEvidenceList } from './AssertionEvidenceList';
+import { revealableEvidence } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -210,11 +211,13 @@ export function KnowledgeContextInspector({
     return [...byId.values()];
   }, [linked, anchors]);
   const assertions = useMemo(() => {
-    const byId = new Map<string, { assertion: Assertion; item: PersistenceAnchorView }>();
+    const byId = new Map<string, { assertion: Assertion; supported: boolean }>();
     for (const item of evidence) {
       for (const linkedAssertion of item.assertions) {
         if (linkedAssertion.assertion?.proposition.nodeId === node.id) {
-          byId.set(linkedAssertion.assertion.id, { assertion: linkedAssertion.assertion, item });
+          const { assertion, link } = linkedAssertion;
+          const supported = link.role === 'supports' && revealableEvidence(item);
+          byId.set(assertion.id, { assertion, supported: supported || Boolean(byId.get(assertion.id)?.supported) });
         }
       }
     }
@@ -513,7 +516,7 @@ export function KnowledgeContextInspector({
           <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-assertions-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
-                <p className={styles.kicker}>根拠と視点</p>
+                <p className={styles.kicker}>作中事実と視点</p>
                 <h4 id={`${uniqueElementId}-kci-assertions-heading`} className={styles.headingTitle}>
                   保存済み命題
                 </h4>
@@ -524,7 +527,7 @@ export function KnowledgeContextInspector({
               <p className={styles.empty}>この知識に結び付いた命題はありません。</p>
             ) : (
               <ul className={styles.list}>
-                {assertions.map(({ assertion, item }) => {
+                {assertions.map(({ assertion, supported }) => {
                   const statementText = String(assertion.proposition.statement ?? '');
                   return (
                     <li className={styles.item} key={assertion.id}>
@@ -532,23 +535,15 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
-                      <Button
-                        type="button"
-                        tone="quiet"
-                        size="compact"
-                        className={`${styles.button} ${styles.quoteAction}`}
-                        onClick={() => onOpenEvidence(item)}
-                      >
-                        {revealableEvidence(item) ? '根拠を原稿で確認' : '引用と位置を確認'}
-                        {item.quote ? ` · ${item.quote}` : ''}
-                      </Button>
-                      <p className={styles.technicalText}>引用元 · {quoteSourceLabel(item.quoteSource)}</p>
+                      <AssertionEvidenceList
+                        key={`${projectId}:${assertion.id}:${assertion.version}`}
+                        projectId={projectId}
+                        assertionId={assertion.id}
+                        documentLabels={documentLabels}
+                        onOpenEvidence={onOpenEvidence}
+                      />
                       <details className={styles.technical}>
-                        <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
-                        <p className={styles.technicalText}>
-                          引用元Revision <code className={styles.inlineCode}>{item.quoteSource?.revisionId ?? '不明'}</code> · 根拠{' '}
-                          <code className={styles.inlineCode}>{item.anchor.id}</code>
-                        </p>
+                        <summary className={styles.technicalSummary}>命題の保存内容</summary>
                         <section aria-label="命題の保存内容">
                           <pre className={styles.codeBlock}>{JSON.stringify(assertion.proposition, null, 2)}</pre>
                         </section>
@@ -559,7 +554,7 @@ export function KnowledgeContextInspector({
                             type="button"
                             size="compact"
                             className={actionClass}
-                            disabled={busy || !canEdit || node.status !== 'confirmed' || item.anchor.status !== 'confirmed'}
+                            disabled={busy || !canEdit || node.status !== 'confirmed' || !supported}
                             onClick={() => void assertionSave(assertion, 'confirmed')}
                           >
                             命題を確定
@@ -626,6 +621,24 @@ export function KnowledgeContextInspector({
                   }, true);
                 }}
               >
+                {current && clean && revealableEvidence(current) && (
+                  <>
+                    <p className={styles.guidance}>選択中の根拠「{current.quote}」</p>
+                    {Array.from(current.quote).length <= 4000 ? (
+                      <Button
+                        type="button"
+                        tone="quiet"
+                        className={actionClass}
+                        disabled={busy || !canEdit || Boolean(statement)}
+                        onClick={() => onDraftChange(draft => (draft.statement ? draft : { ...draft, statement: current.quote }))}
+                      >
+                        引用を命題の下書きに使う
+                      </Button>
+                    ) : (
+                      <p className={styles.guidance}>引用が4,000文字を超えるため、命題を要約して入力してください。</p>
+                    )}
+                  </>
+                )}
                 <label className={styles.field}>
                   命題
                   <TextArea
