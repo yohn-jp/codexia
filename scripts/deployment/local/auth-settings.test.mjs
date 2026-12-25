@@ -38,7 +38,7 @@ test('許可originは承認後にだけステージし、R6前・plan・未承�
   assert.equal(await run(origin, { apply: false }), 'pending');
   assert.equal(await run(origin, { approved: false }), 'declined');
   // API が起動を拒否する非正規形は、ステージ前に拒否する。
-  for (const value of [`${origin}/path`, 'https://IdP.example.com', `${origin}:443`, `${origin}:99999`, `${origin}:08443`])
+  for (const value of [`${origin}/path`, 'https://IdP.example.com', `${origin}:443`, `${origin}:99999`, `${origin}:08443`, 'https://[::1]'])
     await assert.rejects(run(value), /HTTPS origin/u, value);
   assert.equal(fs.readFileSync(staged, 'utf8'), active);
 

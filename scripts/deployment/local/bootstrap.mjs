@@ -1012,10 +1012,10 @@ export async function buildDeps(
   const recordLocalRelease = async release => {
     const file = path.join(stateDirectory, `frontend-release-record-${release.tag}.json`);
     const text = `${JSON.stringify(release, null, 2)}\n`;
-    const staged = `${file}.${process.pid}.tmp`;
+    const staged = `${file}.${randomUUID()}`;
     try {
       // Linking the complete staged file keeps an interrupted write from leaving a partial record, without overwriting.
-      fs.writeFileSync(staged, text, { mode: 0o600 });
+      fs.writeFileSync(staged, text, { flag: 'wx', mode: 0o600 });
       fs.linkSync(staged, file);
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;

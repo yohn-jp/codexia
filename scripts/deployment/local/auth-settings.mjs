@@ -7,8 +7,10 @@ import path from 'node:path';
 import { withHostLock } from '../engine/lock.mjs';
 
 const ORIGINS = 'CODEXIA_OIDC_ALLOWED_ORIGINS';
-// API の起動時検査と同じく、URL の origin 正規形だけを受け付ける（大文字の host、既定 port の明示、範囲外 port を拒否する）。
-const isOrigin = value => value.startsWith('https://') && URL.canParse(value) && new URL(value).origin === value;
+// 形式は deploy/ansible の auth-runtime.yml と同じ。そのうち API の起動時検査が受け付ける URL の origin 正規形に限る
+// （大文字の host、既定 port の明示、範囲外 port を拒否する）。
+const ORIGIN_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(:[0-9]+)?$/u;
+const isOrigin = value => ORIGIN_PATTERN.test(value) && URL.canParse(value) && new URL(value).origin === value;
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const originsOf = settings =>
