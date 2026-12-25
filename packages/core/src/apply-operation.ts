@@ -78,7 +78,6 @@ type ApplyWritesState = {
   lookup: Map<string, Document>;
   operationDigest: string;
   manuscriptCreates: Set<string>;
-  metadataWrites: ChangeOperation['writes'];
 };
 type HierarchyWriteTarget = {
   existing?: Document;
@@ -96,8 +95,128 @@ type HierarchyWriteContext = HierarchyWriteTarget & {
 };
 
 /** The document title that hierarchy metadata stands for. */
-export function hierarchyTitle(data: Record<string, unknown>, documentId = ''): string {
+function hierarchyTitle(data: Record<string, unknown>, documentId = ''): string {
   return typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? documentId);
+}
+
+const isHierarchyMetadataPath = (path: string) => /^plot\/volumes\/.+\.yaml$/.test(path);
+
+function hierarchyPathTarget(path: string): Pick<HierarchyWriteTarget, 'volume' | 'chapter' | 'scene'> {
+  const volume = /^plot\/volumes\/([^/]+)\/volume\.yaml$/.exec(path);
+  const chapter = /^plot\/volumes\/([^/]+)\/chapters\/([^/]+)\/chapter\.yaml$/.exec(path);
+  const scene = /^plot\/volumes\/([^/]+)\/chapters\/([^/]+)\/scenes\/([^/]+).yaml$/.exec(path);
+  if (!volume && !chapter && !scene) fail(422, 'invalid_hierarchy_metadata', 'Unknown hierarchy metadata path');
+  return { volume, chapter, scene };
+}
+
+function parseHierarchyMetadata(content: string): JsonObject {
+  let data: unknown;
+  try {
+    data = YAML.parse(content);
+  } catch {
+    fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be valid YAML');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !isJsonValue(data)) {
+    fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be an object');
+  }
+  return data as JsonObject;
+}
+
+/** Everything hierarchy metadata settles by itself, given the document currently at its path. */
+function readHierarchyMetadata(path: string, content: string, existing?: Pick<Document, 'id' | 'title'>) {
+  const { scene } = hierarchyPathTarget(path);
+  const data = parseHierarchyMetadata(content);
+  const title = hierarchyTitle(data, existing?.id);
+  if (!title.trim()) fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata requires a title');
+  assertDocumentTitle(title, existing?.title);
+  const manuscriptPath = scene
+    ? typeof data.manuscript === 'string'
+      ? data.manuscript
+      : `manuscript/${scene[1]}/${scene[2]}/${scene[3]}.md`
+    : undefined;
+  if (manuscriptPath !== undefined) {
+    try {
+      safePath(manuscriptPath);
+    } catch {
+      fail(422, 'invalid_hierarchy_metadata', 'The scene manuscript path is unsafe');
+    }
+  }
+  return { data, title, manuscriptPath };
+}
+
+/** Retained mappings reserve their old hierarchy path even under imported UUIDs. */
+function assertHierarchyPathAvailable(mappings: readonly { value: JsonObject }[], path: string): void {
+  if (mappings.some(record => record.value.metadataPath === path)) {
+    fail(409, 'hierarchy_path_reserved', 'The hierarchy path is reserved by retained document history');
+  }
+}
+
+function assertTextChangesTarget(manifest: Manifest, operation: ChangeOperation, path: string): void {
+  const currentFile = manifest.files[path];
+  if (operation.effect !== 'manuscript' || !currentFile?.documentId || currentFile.metadata) {
+    fail(422, 'invalid_document_changes', 'Exact text changes may only target an existing PostgreSQL manuscript');
+  }
+}
+
+/** A canonical manuscript takes UTF-8 text, and is removed only together with its scene. */
+function assertManuscriptWrite(
+  manifest: Manifest,
+  operation: ChangeOperation,
+  write: ChangeOperation['writes'][number],
+  documentId: string,
+): void {
+  if (write.content === null) {
+    const sceneIsBeingDeleted = operation.writes.some(
+      candidate =>
+        isHierarchyMetadataPath(candidate.path) && candidate.content === null && manifest.files[candidate.path]?.documentId === documentId,
+    );
+    if (!sceneIsBeingDeleted) fail(422, 'invalid_document_delete', 'Delete a scene using its hierarchy metadata');
+  } else if (write.encoding === 'base64') fail(422, 'invalid_manuscript_encoding', 'Manuscripts must be UTF-8');
+}
+
+function assertArtifactPath(path: string): void {
+  if (path.startsWith('manuscript/') || path.startsWith('documents/')) {
+    fail(422, 'unbound_manuscript', 'Manuscript writes require a canonical document or hierarchy creation');
+  }
+}
+
+/**
+ * Refuses, before review, a write that applying can never accept against the proposal's base snapshot.
+ * Parents, hierarchy IDs and revisions that another operation or a later change can satisfy are left to apply.
+ */
+export function assertStaticallyApplicable(
+  manifest: Manifest,
+  operation: ChangeOperation,
+  hierarchyMappings: readonly { value: JsonObject }[],
+): void {
+  // A write whose revision differs from the base waits for another state, so the base cannot decide it.
+  const matchesBase = ({ path, revision }: ChangeOperation['writes'][number]) =>
+    revision === (snapshotFile(manifest, path)?.revision ?? null);
+  const createdManuscripts = new Set<string>();
+  for (const write of operation.writes) {
+    if (!isHierarchyMetadataPath(write.path)) continue;
+    if (write.content === null) {
+      hierarchyPathTarget(write.path);
+      continue;
+    }
+    const file = manifest.files[write.path];
+    const existing = file?.metadata ? manifest.documents.find(({ id }) => id === file.documentId) : undefined;
+    const { manuscriptPath } = readHierarchyMetadata(write.path, write.content, existing);
+    if (existing) continue;
+    if (write.revision === null) assertHierarchyPathAvailable(hierarchyMappings, write.path);
+    if (manuscriptPath) createdManuscripts.add(manuscriptPath);
+  }
+  for (const write of operation.writes) {
+    const file = manifest.files[write.path];
+    const documentId = file?.metadata ? undefined : file?.documentId;
+    // Text changes never create a manuscript: without one in the base, only a later revision can match.
+    if (write.textChanges !== undefined && !documentId && (write.revision === null || file?.metadata)) {
+      assertTextChangesTarget(manifest, operation, write.path);
+    }
+    if (isHierarchyMetadataPath(write.path) || createdManuscripts.has(write.path) || !matchesBase(write)) continue;
+    if (documentId) assertManuscriptWrite(manifest, operation, write, documentId);
+    else assertArtifactPath(write.path);
+  }
 }
 
 export class ApplyOperation {
@@ -106,7 +225,7 @@ export class ApplyOperation {
     metadataWrites: ChangeOperation['writes'];
     ordered: ChangeOperation['writes'];
   } {
-    const metadataWrites = operation.writes.filter(write => /^plot\/volumes\/.+\.yaml$/.test(write.path));
+    const metadataWrites = operation.writes.filter(write => isHierarchyMetadataPath(write.path));
     // Parents are inserted before children; removals are processed deepest first.
     const ordered = [
       ...metadataWrites
@@ -123,11 +242,7 @@ export class ApplyOperation {
   private hierarchyWriteTarget(state: ApplyWritesState, write: ChangeOperation['writes'][number]): HierarchyWriteTarget {
     const existingId = state.paths.get(write.path);
     const existing = existingId ? state.documents.find(document => document.id === existingId) : undefined;
-    const volume = /^plot\/volumes\/([^/]+)\/volume\.yaml$/.exec(write.path);
-    const chapter = /^plot\/volumes\/([^/]+)\/chapters\/([^/]+)\/chapter\.yaml$/.exec(write.path);
-    const scene = /^plot\/volumes\/([^/]+)\/chapters\/([^/]+)\/scenes\/([^/]+).yaml$/.exec(write.path);
-    if (!volume && !chapter && !scene) fail(422, 'invalid_hierarchy_metadata', 'Unknown hierarchy metadata path');
-    return { existing, volume, chapter, scene };
+    return { existing, ...hierarchyPathTarget(write.path) };
   }
 
   private resolveHierarchyParent(state: ApplyWritesState, target: HierarchyWriteTarget): DocumentId | null {
@@ -151,14 +266,6 @@ export class ApplyOperation {
     return chapter ? (volumeDocument?.id ?? null) : scene ? (chapterDocument?.id ?? null) : null;
   }
 
-  private parseHierarchyMetadata(content: string): JsonObject {
-    const data = YAML.parse(content);
-    if (!data || typeof data !== 'object' || Array.isArray(data) || !isJsonValue(data)) {
-      fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata must be an object');
-    }
-    return data as JsonObject;
-  }
-
   private resolveHierarchyWriteContext(
     operation: ChangeOperation,
     state: ApplyWritesState,
@@ -166,27 +273,13 @@ export class ApplyOperation {
     target: HierarchyWriteTarget,
     content: string,
   ): HierarchyWriteContext {
-    const { existing, volume, chapter, scene } = target;
-    const data = this.parseHierarchyMetadata(content);
-    const kind = volume ? 'volume' : chapter ? 'chapter' : 'scene';
-    const parentId = this.resolveHierarchyParent(state, target);
-    const title = hierarchyTitle(data, existing?.id);
-    assertDocumentTitle(title, existing?.title);
-    const manuscriptPath =
-      kind === 'scene' && scene
-        ? typeof data.manuscript === 'string'
-          ? data.manuscript
-          : `manuscript/${scene[1]}/${scene[2]}/${scene[3]}.md`
-        : undefined;
-    if (manuscriptPath) safePath(manuscriptPath);
-
+    const { existing, volume, chapter } = target;
+    const metadata = readHierarchyMetadata(write.path, content, existing);
     return {
       ...target,
-      data,
-      kind,
-      parentId,
-      title,
-      manuscriptPath,
+      ...metadata,
+      kind: volume ? 'volume' : chapter ? 'chapter' : 'scene',
+      parentId: this.resolveHierarchyParent(state, target),
       id: existing?.id ?? stableId(operation.projectId, write.path),
     };
   }
@@ -208,11 +301,7 @@ export class ApplyOperation {
     write: ChangeOperation['writes'][number],
     context: HierarchyWriteContext,
   ): Promise<void> {
-    // Retained mappings reserve their old hierarchy path even under imported UUIDs.
-    const archivedPaths = await tx.listModuleRecords(projectId, PATHS);
-    if (archivedPaths.some(record => record.value.metadataPath === write.path)) {
-      fail(409, 'hierarchy_path_reserved', 'The hierarchy path is reserved by retained document history');
-    }
+    assertHierarchyPathAvailable(await tx.listModuleRecords(projectId, PATHS), write.path);
     const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
     this.assertHierarchyIdAvailable(state, logicalId, context.id);
     this.assertHierarchyIdAvailable(state, context.id, context.id);
@@ -315,6 +404,7 @@ export class ApplyOperation {
   private async applyManuscriptWrite(
     tx: PersistenceTransaction,
     manifest: Manifest,
+    operation: ChangeOperation,
     authorId: string,
     projectId: ProjectId,
     state: ApplyWritesState,
@@ -323,14 +413,9 @@ export class ApplyOperation {
   ): Promise<void> {
     const document = await tx.getDocument(projectId, known.documentId as DocumentId);
     if (!document) return;
-    if (write.content === null) {
-      const sceneIsBeingDeleted = state.metadataWrites.some(
-        candidate => candidate.content === null && manifest.files[candidate.path]?.documentId === document.id,
-      );
-      if (sceneIsBeingDeleted) return;
-      fail(422, 'invalid_document_delete', 'Delete a scene using its hierarchy metadata');
-    }
-    if (write.encoding === 'base64') fail(422, 'invalid_manuscript_encoding', 'Manuscripts must be UTF-8');
+    assertManuscriptWrite(manifest, operation, write, document.id);
+    // The scene deletion in the same operation removes the document.
+    if (write.content === null) return;
     const revision = document.headRevisionId ? await tx.getRevision(projectId, document.id, document.headRevisionId) : undefined;
     if (!revision) fail(409, 'missing_revision', 'Document head is missing');
     await tx.saveDocument({
@@ -350,9 +435,7 @@ export class ApplyOperation {
     projectId: ProjectId,
     write: ChangeOperation['writes'][number],
   ): Promise<void> {
-    if (write.path.startsWith('manuscript/') || write.path.startsWith('documents/')) {
-      fail(422, 'unbound_manuscript', 'Manuscript writes require a canonical document or hierarchy creation');
-    }
+    assertArtifactPath(write.path);
     const record = await tx.getModuleRecord(projectId, ARTIFACTS, write.path);
     await tx.saveModuleRecord({
       projectId,
@@ -387,16 +470,10 @@ export class ApplyOperation {
       lookup: new Map(snapshotIndex.firstDocumentByLookupId),
       operationDigest: digest,
       manuscriptCreates: new Set(),
-      metadataWrites,
     };
 
     for (const write of ordered) {
-      if (write.textChanges !== undefined) {
-        const currentFile = manifest.files[write.path];
-        if (operation.effect !== 'manuscript' || !currentFile?.documentId || currentFile.metadata) {
-          fail(422, 'invalid_document_changes', 'Exact text changes may only target an existing PostgreSQL manuscript');
-        }
-      }
+      if (write.textChanges !== undefined) assertTextChangesTarget(manifest, operation, write.path);
       if (metadataWrites.includes(write)) {
         await this.applyHierarchyWrite(tx, operation, authorId, projectId, state, write);
         continue;
@@ -404,7 +481,7 @@ export class ApplyOperation {
       if (state.manuscriptCreates.has(write.path)) continue;
       const known = manifest.files[write.path];
       if (known?.documentId && !known.metadata) {
-        await this.applyManuscriptWrite(tx, manifest, authorId, projectId, state, write, known);
+        await this.applyManuscriptWrite(tx, manifest, operation, authorId, projectId, state, write, known);
         continue;
       }
       await this.applyArtifactWrite(tx, projectId, write);
