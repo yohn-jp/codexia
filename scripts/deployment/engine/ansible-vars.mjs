@@ -80,6 +80,7 @@ export function deployAnsibleVariables({
             from: schemaPlan.from,
             target: schemaPlan.target,
             steps: schemaPlan.steps,
+            stepsDigest: schemaPlan.stepsDigest,
           },
         }),
   };
@@ -91,16 +92,14 @@ export function deployAnsibleVariables({
       'A schema plan with steps needs the explicit database-schema-change approval',
     );
     assert.match(schemaPlan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved schema plan digest is required');
+    assert.match(schemaPlan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The approved schema plan steps digest is required');
   }
   if (heldSchemaChange !== null) {
-    // An interrupted approved change resumes only as the residual plan of the exact journal that was observed and approved.
+    // An interrupted approved change resumes only as the residual plan, to this or a corrected release, of the exact
+    // journal that was observed and approved.
     assert.ok(schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
     assert.equal(heldSchemaChange.priorImage, priorImage, 'The held prior release must be the approved prior release');
-    assert.ok(
-      [heldSchemaChange.from, heldSchemaChange.target].includes(schemaPlan.from),
-      'The residual plan must start from the held release',
-    );
-    assert.equal(heldSchemaChange.target, schemaPlan.target, 'The residual plan must reach the held target release');
+    assert.equal(schemaPlan.from, heldSchemaChange.from, 'The residual plan must start from the held release');
     vars.codexia_expected_held_schema_change = {
       from: heldSchemaChange.from,
       target: heldSchemaChange.target,

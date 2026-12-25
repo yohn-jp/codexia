@@ -77,10 +77,11 @@ for (const steps of [1, 0]) {
           world.host.topology.systemUnits.gateState = 'closed';
           if (steps === 0) world.host.database.schemaFingerprint = held.target;
           world.host.database.schemaPlan = {
-            from: steps > 0 ? held.from : held.target,
+            from: held.from,
             target: held.target,
             steps,
             digest: `sha256:${h('7')}`,
+            stepsDigest: `sha256:${h('6')}`,
           };
           world.edge.backend = null;
         } else {

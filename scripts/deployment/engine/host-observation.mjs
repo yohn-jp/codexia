@@ -90,10 +90,20 @@ export async function observeLifecycleHost({
 }
 
 /**
- * Read-only migration planning for a compatible update (`schema-plan.yml`). Only the digest of the pending steps and the
- * two release bindings return, so the Deployment plan binds exactly what apply runs.
+ * Read-only migration planning for a compatible update (`schema-plan.yml`). Only the digests of the pending and of all
+ * steps and the two release bindings return, so the Deployment plan binds exactly what apply runs. `held` is what the
+ * retained journal records of an interrupted migration.
  */
-export async function planLifecycleSchema({ context, inventory, scratchRoot, environment, candidateImage, priorImage, onProgress = null }) {
+export async function planLifecycleSchema({
+  context,
+  inventory,
+  scratchRoot,
+  environment,
+  candidateImage,
+  priorImage,
+  held = null,
+  onProgress = null,
+}) {
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-schema-plan-'));
   try {
     const out = join(scratch, 'plan.json');
@@ -104,6 +114,7 @@ export async function planLifecycleSchema({ context, inventory, scratchRoot, env
         codexia_schema_plan_file: out,
         codexia_schema_plan_candidate_image: candidateImage,
         codexia_schema_plan_prior_image: priorImage,
+        ...(held && { codexia_schema_plan_held: held }),
       }),
       { mode: 0o600, flag: 'wx' },
     );
@@ -120,7 +131,8 @@ export async function planLifecycleSchema({ context, inventory, scratchRoot, env
     assert.match(plan.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid digest');
     assert.ok(Number.isSafeInteger(plan.steps) && plan.steps >= 0, 'The saved schema plan has no step count');
     assert.equal(typeof plan.auth, 'boolean', 'The schema plan does not say whether the auth schema changes');
-    return { digest: plan.digest, from: plan.from, target: plan.target, steps: plan.steps, auth: plan.auth };
+    assert.match(plan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid steps digest');
+    return { digest: plan.digest, from: plan.from, target: plan.target, steps: plan.steps, auth: plan.auth, stepsDigest: plan.stepsDigest };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
