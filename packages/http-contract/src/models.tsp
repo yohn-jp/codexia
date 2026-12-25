@@ -966,6 +966,7 @@ model PersistenceDocumentCreateRequest {
   ...Record<never>;
 }
 
+@extension("dependentRequired", #{ position: #["projectVersion"] })
 model PersistenceDocumentMetadataRequest {
   @minValue(1)
   expectedVersion: int32;

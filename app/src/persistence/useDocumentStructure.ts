@@ -56,11 +56,9 @@ export function useDocumentStructure(
         .map(document => document.id)
         .join();
     const { project } = await api.persistenceProject(targetProjectId);
-    const latest = await api.persistenceDocuments(targetProjectId);
-    if (siblings(latest.documents) !== siblings(documents)) {
-      await outline.read(targetProjectId, { failurePrefix: '目次を再取得できませんでした。', apply: true });
-      throw new Error('構成が別の操作で変わったため、順序は変更していません。目次を確認してやり直してください。');
-    }
+    const latest = await outline.read(targetProjectId, { failurePrefix: '目次を再取得できませんでした。', apply: true });
+    if (!latest || siblings(latest.documents) !== siblings(documents))
+      throw new Error('最新の構成を確認できないか、別の操作で変わったため、順序は変更していません。目次を確認してやり直してください。');
     return project.version;
   }
 
