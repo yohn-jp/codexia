@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DOCUMENT_TITLE_MAX_LENGTH, PROJECT_PATH_MAX_LENGTH } from '@codexia/contracts';
+import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import AjvCompiler from '@fastify/ajv-compiler';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { httpContract, httpContractSchemaController, httpValidatorOptions } from './http-contract.js';
+import { ARCHIVE_RECORD_KEY_MAX_LENGTH } from './work-archive.js';
 
 const dynamicController: FastifyServerOptions['schemaController'] = {
   compilersFactory: {
@@ -50,7 +51,7 @@ test('the HTTP title and archive key limits equal the limits Core and the archiv
   };
   assert.equal(property('PersistenceDocumentCreateRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
   assert.equal(property('PersistenceDocumentMetadataRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
-  assert.equal(property('WorkArchiveExportModuleRecord', 'key'), PROJECT_PATH_MAX_LENGTH);
+  assert.equal(property('WorkArchiveExportModuleRecord', 'key'), ARCHIVE_RECORD_KEY_MAX_LENGTH);
 });
 
 test('standalone wire validation and serialization match the existing Fastify compiler semantics', async t => {

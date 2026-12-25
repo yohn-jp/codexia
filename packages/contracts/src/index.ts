@@ -503,12 +503,10 @@ export class ContractError extends Error {
     this.name = 'ContractError';
   }
 }
-/** Longest project path in UTF-16 units, which is also the longest record key a portable work archive carries. */
-export const PROJECT_PATH_MAX_LENGTH = 1024;
 export function assertProjectPath(value: unknown): asserts value is string {
   if (
     typeof value !== 'string' ||
-    value.length > PROJECT_PATH_MAX_LENGTH ||
+    value.length > 1024 ||
     value.includes('\\') ||
     Array.from(value).some(character => character < ' ') ||
     value.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')
