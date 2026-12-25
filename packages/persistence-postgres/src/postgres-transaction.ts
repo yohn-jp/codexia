@@ -78,6 +78,7 @@ import {
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
   type TextChange,
+  textReplacementChanges,
   type UpdateDocumentCommand,
   type UpdatedDocument,
   type UpdateProjectCommand,
@@ -121,7 +122,7 @@ import {
   mapProject,
   mapRevision,
 } from './row-mappers.js';
-import { bodyDigest, mapTextOffset, restoreTextChanges, textAnchorWasTouched } from './text-changes.js';
+import { bodyDigest, mapTextOffset, textAnchorWasTouched } from './text-changes.js';
 
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
@@ -1524,7 +1525,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     const document = await this.updateDocumentHead(command.projectId, command.documentId, command.baseRevisionId, revision.id);
     const base = await this.getRevision(command.projectId, command.documentId, command.baseRevisionId);
     if (!base) throw notFound('base document revision', command.baseRevisionId);
-    const restoreChanges = restoreTextChanges(base.markdown, source.markdown);
+    const restoreChanges = textReplacementChanges(base.markdown, source.markdown);
     await this.advanceEvidenceAnchors(command.projectId, command.documentId, base.id, revision.id, source.markdown, restoreChanges);
     await this.recordDocumentOperation({
       projectId: command.projectId,
