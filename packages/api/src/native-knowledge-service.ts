@@ -12,7 +12,11 @@ import type {
   ChangeSetWriteSetEntry,
   CreateChangeSetCommand,
   DocumentId,
+  DocumentRevision,
+  EvidenceAnchor,
+  EvidenceAnchorHistory,
   EvidenceId,
+  EvidenceLinkPage,
   KnowledgeNodeId,
   Persistence,
   PersistenceReader,
@@ -160,7 +164,11 @@ export function getNativeEvidenceAnchor(
       reader.listEvidenceAssertions(projectId, evidenceId, 200),
       reader.listEvidenceHistory(projectId, evidenceId, historyLimit),
     ]);
-    const { quote, quoteSource } = await resolveNativeQuote(reader, projectId, anchor, history);
+    const { quote, quoteSource } = await resolveNativeQuote(
+      anchor,
+      async () => history,
+      revisionId => reader.getRevision(projectId, anchor.documentId, revisionId),
+    );
     const resolvedMentions = await Promise.all(
       mentions.map(async link => ({ link, node: (await reader.getKnowledgeNode(projectId, link.nodeId)) ?? null })),
     );
@@ -185,27 +193,36 @@ export function listNativeEvidenceForDocument(
     if (!document) return undefined;
     const selectedRevision = revisionId ?? document.headRevisionId;
     if (!selectedRevision) return { revisionId: null, anchors: [] };
-    if (!(await reader.getRevision(projectId, documentId, selectedRevision))) return undefined;
+    const selected = await reader.getRevision(projectId, documentId, selectedRevision);
+    if (!selected) return undefined;
+    // Every row is anchored in this Revision; other bodies are only shared while being read.
+    const readOther = revisionReader(reader, projectId);
+    const readRevision: RevisionRead = (id, revisionId) =>
+      id === documentId && revisionId === selectedRevision ? Promise.resolve(selected) : readOther(id, revisionId);
     const anchors = await reader.listDocumentEvidence(projectId, documentId, selectedRevision, limit);
-    return {
-      revisionId: selectedRevision,
-      anchors: await Promise.all(anchors.map(anchor => getNativeEvidenceAnchorFromReader(reader, projectId, anchor.id))),
-    };
+    return { revisionId: selectedRevision, anchors: await readEvidenceViews(reader, projectId, anchors, readRevision) };
   });
 }
 
 /** The compatibility quote may refer to a historical range. Always expose its exact immutable source, not the current anchor's range. */
 async function resolveNativeQuote(
-  reader: PersistenceReader,
-  projectId: ProjectId,
-  anchor: import('@codexia/persistence-contracts').EvidenceAnchor,
-  history: readonly import('@codexia/persistence-contracts').EvidenceAnchorHistory[],
+  anchor: EvidenceAnchor,
+  readHistory: () => Promise<readonly EvidenceAnchorHistory[]>,
+  readRevision: (revisionId: RevisionId) => Promise<DocumentRevision | undefined>,
 ) {
-  for (const [index, item] of [anchor, ...[...history].reverse()].entries()) {
+  // History is read only when the current range cannot supply the quote.
+  async function* sources() {
+    yield anchor;
+    yield* [...(await readHistory())].reverse();
+  }
+  let index = -1;
+  for await (const item of sources()) {
+    index += 1;
     if (item.fromUtf16 < 0 || item.toUtf16 <= item.fromUtf16) continue;
-    const revision = await reader.getRevision(projectId, anchor.documentId, item.revisionId);
+    const revision = await readRevision(item.revisionId);
     if (!revision || item.toUtf16 > revision.markdown.length) continue;
-    const quote = revision.markdown.slice(item.fromUtf16, item.toUtf16);
+    // A substring can keep its whole source string alive; copy it so that the body is released.
+    const quote = Buffer.from(revision.markdown.slice(item.fromUtf16, item.toUtf16), 'utf16le').toString('utf16le');
     const quoteSha256 = createHash('sha256').update(quote, 'utf8').digest('hex');
     if (index === 0 && quoteSha256 !== anchor.quoteSha256) continue;
     return {
@@ -223,22 +240,83 @@ async function resolveNativeQuote(
   return { quote: '', quoteSource: null };
 }
 
-async function getNativeEvidenceAnchorFromReader(reader: PersistenceReader, projectId: ProjectId, evidenceId: EvidenceId) {
-  const anchor = await reader.getEvidenceAnchor(projectId, evidenceId);
-  if (!anchor) return undefined;
-  const history = await reader.listEvidenceHistory(projectId, evidenceId, 500);
-  const { quote, quoteSource } = await resolveNativeQuote(reader, projectId, anchor, history);
-  const links = await reader.listMentionLinks(projectId, evidenceId, 500);
-  const assertions = await reader.listEvidenceAssertions(projectId, evidenceId, 200);
-  return {
-    anchor,
-    quote,
-    quoteSource,
-    mentions: await Promise.all(links.map(async link => ({ link, node: (await reader.getKnowledgeNode(projectId, link.nodeId)) ?? null }))),
-    assertions: await Promise.all(
-      assertions.map(async link => ({ link, assertion: (await reader.getAssertion(projectId, link.assertionId)) ?? null })),
-    ),
+/** Reuses each read within one request's snapshot. */
+function once<T>(read: (id: string) => Promise<T>): (id: string) => Promise<T> {
+  const reads = new Map<string, Promise<T>>();
+  return id => {
+    let value = reads.get(id);
+    if (!value) {
+      value = read(id);
+      reads.set(id, value);
+    }
+    return value;
   };
+}
+
+type RevisionRead = (documentId: DocumentId, revisionId: RevisionId) => Promise<DocumentRevision | undefined>;
+
+/** Shares a Revision read among the rows waiting for it. A settled body is not retained for the rest of the request. */
+function revisionReader(reader: PersistenceReader, projectId: ProjectId): RevisionRead {
+  const pending = new Map<string, Promise<DocumentRevision | undefined>>();
+  return (documentId, revisionId) => {
+    const key = `${documentId}/${revisionId}`;
+    let read = pending.get(key);
+    if (!read) {
+      read = reader.getRevision(projectId, documentId, revisionId).finally(() => pending.delete(key));
+      pending.set(key, read);
+    }
+    return read;
+  };
+}
+
+/** List rows of anchors already read from this snapshot, in the given order. */
+async function readEvidenceViews(
+  reader: PersistenceReader,
+  projectId: ProjectId,
+  anchors: readonly EvidenceAnchor[],
+  readRevision: RevisionRead = revisionReader(reader, projectId),
+) {
+  const readNode = once(async id => (await reader.getKnowledgeNode(projectId, id as KnowledgeNodeId)) ?? null);
+  const readAssertion = once(async id => (await reader.getAssertion(projectId, id as AssertionId)) ?? null);
+  const links = new Map<EvidenceId, EvidenceLinkPage>();
+  for await (const page of reader.scanEvidenceLinkPages(
+    projectId,
+    anchors.map(anchor => anchor.id),
+    { mentionsPerAnchor: 500, assertionsPerAnchor: 200 },
+  ))
+    links.set(page.evidenceId, page);
+  return Promise.all(
+    anchors.map(async anchor => {
+      const { quote, quoteSource } = await resolveNativeQuote(
+        anchor,
+        () => reader.listEvidenceHistory(projectId, anchor.id, 500),
+        revisionId => readRevision(anchor.documentId, revisionId),
+      );
+      const page = links.get(anchor.id);
+      return {
+        anchor,
+        quote,
+        quoteSource,
+        mentions: await Promise.all((page?.mentions ?? []).map(async link => ({ link, node: await readNode(link.nodeId) }))),
+        assertions: await Promise.all(
+          (page?.assertions ?? []).map(async link => ({ link, assertion: await readAssertion(link.assertionId) })),
+        ),
+      };
+    }),
+  );
+}
+
+/** Views in the order of the linked IDs; a link whose anchor is missing stays undefined. */
+async function readLinkedEvidenceViews(reader: PersistenceReader, projectId: ProjectId, evidenceIds: readonly EvidenceId[]) {
+  const readAnchor = once(id => reader.getEvidenceAnchor(projectId, id as EvidenceId));
+  const anchors = await Promise.all(evidenceIds.map(readAnchor));
+  const views = await readEvidenceViews(
+    reader,
+    projectId,
+    anchors.filter(anchor => anchor !== undefined),
+  );
+  const byId = new Map(views.map(view => [view.anchor.id, view]));
+  return evidenceIds.map(id => byId.get(id));
 }
 
 export function listNativeEvidenceForNode(
@@ -251,7 +329,11 @@ export function listNativeEvidenceForNode(
   boundedLimit(limit, 500, 'Evidence limit');
   return snapshotRead(persistence, projectId, projectVersion, async reader => {
     const mentions = await reader.listNodeMentions(projectId, nodeId, limit);
-    return Promise.all(mentions.map(mention => getNativeEvidenceAnchorFromReader(reader, projectId, mention.evidenceId)));
+    return readLinkedEvidenceViews(
+      reader,
+      projectId,
+      mentions.map(mention => mention.evidenceId),
+    );
   });
 }
 
@@ -279,9 +361,12 @@ export function listNativeEvidenceForAssertion(
   boundedLimit(limit, 1000, 'Assertion evidence limit');
   return snapshotRead(persistence, projectId, projectVersion, async reader => {
     const links = await reader.listAssertionEvidence(projectId, assertionId, limit);
-    return Promise.all(
-      links.map(async link => ({ link, evidence: await getNativeEvidenceAnchorFromReader(reader, projectId, link.evidenceId) })),
+    const views = await readLinkedEvidenceViews(
+      reader,
+      projectId,
+      links.map(link => link.evidenceId),
     );
+    return links.map((link, index) => ({ link, evidence: views[index] }));
   });
 }
 
