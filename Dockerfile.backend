@@ -6,8 +6,8 @@ FROM ${NODE_IMAGE} AS pnpm-base
 ENV CI=true \
     CODEXIA_PNPM_STORE_DIR=/pnpm/store
 WORKDIR /opt/codexia
-COPY package.json ./
-RUN npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')" \
+COPY package.json .npmrc ./
+RUN npm --userconfig /opt/codexia/.npmrc install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')" \
  && pnpm --version
 
 FROM pnpm-base AS source
