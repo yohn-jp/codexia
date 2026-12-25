@@ -389,18 +389,6 @@ jobs:
           podman image inspect --format '{{.Digest}} {{.Os}}/{{.Architecture}}' "$IMAGE@$digest"
           echo "Published $IMAGE:$tag ($digest), producer $PRODUCER_SHA, main authority $MAIN_SHA" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Record independent backend release
-        if: steps.freshness.outputs.affected == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CODEXIA_CERTIFIED_FULL_IMAGE: ${{ steps.push-image.outputs.full-image }}
-          CODEXIA_BACKEND_PRODUCER_EVENT: ${{ steps.push-image.outputs.producer-event }}
-          CODEXIA_BACKEND_PRODUCER_SHA: ${{ steps.push-image.outputs.producer-sha }}
-          CODEXIA_BACKEND_PRODUCER_VERSION: ${{ steps.push-image.outputs.producer-version }}
-          CODEXIA_BACKEND_PROMOTION_DIR: ${{ runner.temp }}/backend-promotion
-          CODEXIA_BACKEND_ARTIFACT_MANIFEST: ${{ runner.temp }}/backend-images/codexia-backend-build.json
-        run: node scripts/release/components/record.mjs backend
-
       - name: Create certified push handoff
         if: steps.freshness.outputs.affected == 'true'
         env:
@@ -412,11 +400,17 @@ jobs:
           CODEXIA_BACKEND_ARTIFACT_MANIFEST: ${{ runner.temp }}/backend-images/codexia-backend-build.json
           CODEXIA_DEPLOYMENT_CERTIFICATE_DIR: ${{ runner.temp }}/backend-deployment-certificates
         run: node scripts/deployment/admission/create-certificates.mjs
-      - uses: actions/upload-artifact@v7.0.2
+
+      - name: Record independent backend release
         if: steps.freshness.outputs.affected == 'true'
-        with:
-          name: codexia-backend-deployment-certificate-${{ github.event.workflow_run.head_sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          compression-level: 9
-          path: ${{ runner.temp }}/backend-deployment-certificates
-          if-no-files-found: error
-          retention-days: 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_CERTIFIED_FULL_IMAGE: ${{ steps.push-image.outputs.full-image }}
+          CODEXIA_BACKEND_PRODUCER_EVENT: ${{ steps.push-image.outputs.producer-event }}
+          CODEXIA_BACKEND_PRODUCER_SHA: ${{ steps.push-image.outputs.producer-sha }}
+          CODEXIA_BACKEND_PRODUCER_VERSION: ${{ steps.push-image.outputs.producer-version }}
+          CODEXIA_BACKEND_PROMOTION_DIR: ${{ runner.temp }}/backend-promotion
+          CODEXIA_BACKEND_ARTIFACT_MANIFEST: ${{ runner.temp }}/backend-images/codexia-backend-build.json
+          CODEXIA_DEPLOYMENT_CERTIFICATE_DIR: ${{ runner.temp }}/backend-deployment-certificates
+        run: node scripts/release/components/record.mjs backend
+

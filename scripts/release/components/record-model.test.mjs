@@ -408,3 +408,67 @@ test('a denied component tag or release operation identifies the failing step wi
     assert.equal(calls.at(-1), operation);
   }
 });
+
+test('a certificate is attached to a draft before the Backend release is published, and a retry keeps it', async () => {
+  const { recordComponentRelease } = await import('./record.mjs');
+  const targetSha = 'a'.repeat(40);
+  const release = { tag: 'backend-v0.1.3', title: 'backend v0.1.3', targetSha, metadata: context, body: 'certified' };
+  const certificate = { name: `codexia-backend-deployment-certificate-${targetSha}-run-7.json`, bytes: Buffer.from('{}') };
+  const calls = [];
+  const releases = [{ id: 1, tag_name: release.tag, draft: true, assets: [] }];
+  let failPublish = true;
+  const found = data => ({ data });
+  const github = {
+    paginate: {
+      async *iterator() {
+        yield found([...releases]);
+      },
+    },
+    rest: {
+      repos: {
+        get: async () => found({ full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } }),
+        listReleases: () => {},
+        getReleaseByTag: async () => {
+          const published = releases.find(item => !item.draft);
+          if (!published) throw Object.assign(new Error('missing'), { status: 404 });
+          return found(published);
+        },
+        deleteRelease: async ({ release_id }) => {
+          calls.push('delete');
+          releases.splice(
+            releases.findIndex(item => item.id === release_id),
+            1,
+          );
+          return found();
+        },
+        createRelease: async ({ draft, tag_name, body }) => {
+          calls.push(draft ? 'draft' : 'create published');
+          releases.push({ id: 2 + calls.length, tag_name, body, draft, assets: [] });
+          return found(releases.at(-1));
+        },
+        uploadReleaseAsset: async ({ release_id, name }) => {
+          calls.push('upload');
+          releases.find(item => item.id === release_id).assets.push({ name, state: 'uploaded' });
+          return found();
+        },
+        updateRelease: async ({ release_id, draft }) => {
+          calls.push('publish');
+          if (failPublish) throw Object.assign(new Error('unavailable'), { status: 502 });
+          releases.find(item => item.id === release_id).draft = draft;
+          return found();
+        },
+      },
+      git: { getRef: async () => found({ object: { type: 'commit', sha: targetSha } }) },
+    },
+  };
+  const record = value => recordComponentRelease(release, { github, context, certificate: value });
+  await assert.rejects(record(certificate), /Cannot publish release/u);
+  failPublish = false;
+  calls.length = 0;
+  await record(certificate);
+  assert.deepEqual(calls, ['delete', 'draft', 'upload', 'publish']);
+  calls.length = 0;
+  await record(certificate);
+  assert.deepEqual(calls, []);
+  await assert.rejects(record({ ...certificate, name: 'another-run.json' }), /no deployment certificate of this publication run/u);
+});

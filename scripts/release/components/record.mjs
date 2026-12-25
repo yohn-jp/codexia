@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
+import { paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import {
   actionsRepository,
   assertBackendImageDigest,
@@ -13,7 +14,12 @@ import {
   matchesRepository,
 } from '../../github/repository.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
-import { assertFrontendPublicationMetadata, backendPublicationFromEnvironment, buildComponentReleaseRecord } from './record-model.mjs';
+import {
+  assertFrontendPublicationMetadata,
+  backendPublicationFromEnvironment,
+  buildComponentReleaseRecord,
+  deploymentCertificateAssetName,
+} from './record-model.mjs';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
@@ -96,7 +102,17 @@ async function main() {
   const expectedTag = componentReleaseTagFromEnvironment(process.argv[2], env);
   const release = componentReleaseRecordFromEnvironment(env);
   assert.equal(release.tag, expectedTag, 'Component release metadata differs from the trusted producer version');
-  await recordComponentRelease(release, { github, context });
+  const certificate = process.argv[2] === 'backend' ? deploymentCertificateFromEnvironment(release, env) : undefined;
+  await recordComponentRelease(release, { github, context, certificate });
+}
+
+export function deploymentCertificateFromEnvironment(release, env) {
+  const directory = env.CODEXIA_DEPLOYMENT_CERTIFICATE_DIR;
+  assert.ok(typeof directory === 'string' && path.isAbsolute(directory), 'Deployment certificate directory is invalid');
+  const bytes = readFileSync(path.join(directory, 'full.json'));
+  // A published asset cannot be replaced, so a certificate of another image must not reach the Release.
+  assert.equal(JSON.parse(bytes).image, release.metadata.images.full, 'Deployment certificate differs from the released image');
+  return { name: deploymentCertificateAssetName(release.targetSha, Number(env.GITHUB_RUN_ID)), bytes };
 }
 
 // What makes a GitHub release a component publication record; shared by the publisher retry and the release source gate.
@@ -138,7 +154,8 @@ export async function assertComponentReleaseRecorded(release, { github, context 
 
 // Shared immutable tag and release writer. The caller must first certify the
 // producer and verify the deployed identity in its protected release lane.
-export async function recordComponentRelease(release, { github, context }) {
+// A published release is immutable, so an asset is attached to a draft before it is published.
+export async function recordComponentRelease(release, { github, context, certificate }) {
   const expectedTag = release.tag;
   assert.match(expectedTag, /^(?:frontend|backend)-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u);
   assert.match(release.targetSha, /^[a-f0-9]{40}$/u);
@@ -164,24 +181,46 @@ export async function recordComponentRelease(release, { github, context }) {
   assert.equal(ref?.object?.type, 'commit');
   assert.equal(ref.object.sha, release.targetSha, 'Component version already belongs to a different source');
   const existing = await request('read release', () => github.rest.repos.getReleaseByTag({ owner, repo, tag: expectedTag }), true);
+  const fields = {
+    owner,
+    repo,
+    tag_name: release.tag,
+    target_commitish: release.targetSha,
+    name: release.title,
+    body: release.body,
+    prerelease: false,
+    make_latest: 'false',
+  };
   if (existing) {
     assert.equal(existing.tag_name, release.tag);
     assert.equal(existing.body, release.body, 'Existing component release binds different metadata');
     assert.equal(existing.draft, false);
-  } else {
-    await request('create release', () =>
-      github.rest.repos.createRelease({
+    if (certificate)
+      assert.ok(
+        existing.assets?.some(asset => asset.name === certificate.name && asset.state === 'uploaded'),
+        `Published ${expectedTag} has no deployment certificate of this publication run and cannot gain assets`,
+      );
+  } else if (certificate) {
+    // A draft of this tag is what an interrupted attempt left behind. It was never published, so it is rebuilt.
+    const releases = await request('list releases', async () => ({
+      data: await paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo }),
+    }));
+    for (const stale of releases.filter(item => item.draft && item.tag_name === release.tag))
+      await request('delete draft release', () => github.rest.repos.deleteRelease({ owner, repo, release_id: stale.id }));
+    const draft = await request('create release', () => github.rest.repos.createRelease({ ...fields, draft: true }));
+    await request('upload deployment certificate to', () =>
+      github.rest.repos.uploadReleaseAsset({
         owner,
         repo,
-        tag_name: release.tag,
-        target_commitish: release.targetSha,
-        name: release.title,
-        body: release.body,
-        draft: false,
-        prerelease: false,
-        make_latest: 'false',
+        release_id: draft.id,
+        name: certificate.name,
+        data: certificate.bytes,
+        headers: { 'content-type': 'application/json', 'content-length': certificate.bytes.length },
       }),
     );
+    await request('publish release', () => github.rest.repos.updateRelease({ ...fields, release_id: draft.id, draft: false }));
+  } else {
+    await request('create release', () => github.rest.repos.createRelease({ ...fields, draft: false }));
   }
   await assertComponentReleaseRecorded(release, { github, context });
   console.log(`Recorded ${release.title} from ${release.targetSha}`);

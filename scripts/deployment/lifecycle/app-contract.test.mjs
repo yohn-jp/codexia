@@ -513,6 +513,7 @@ test('only the newest strictly earlier release matching API and storage metadata
       draft: false,
       prerelease: false,
       body: ['```json', JSON.stringify(metadata), '```'].join('\n'),
+      assets: [{ name: `codexia-backend-deployment-certificate-${metadata.sourceSha}-run-1.json` }],
     };
   }
   const rejected = [
@@ -522,6 +523,8 @@ test('only the newest strictly earlier release matching API and storage metadata
     release('1.0.97', { persistenceFormat: 1 }),
     release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
     { ...release('1.0.99'), draft: true },
+    // Published before certificates were Release assets: not a certified publication.
+    { ...release('1.0.103'), assets: [] },
   ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
@@ -543,28 +546,20 @@ test('only the newest strictly earlier release matching API and storage metadata
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
 
-test('a release binds the publisher that emitted its certificate when runs share one main SHA', async () => {
+test('a release binds the publisher that emitted its certificate when runs share one main SHA', () => {
   const sourceSha = 'a'.repeat(40);
   const [own, later] = [
     { id: 11, run_attempt: 1 },
     { id: 12, run_attempt: 1 },
   ];
-  const certificate = (run, sha) => ({ name: `codexia-backend-deployment-certificate-${sha}-run-${run.id}-attempt-${run.run_attempt}` });
-  const inventory = new Map([
-    [own.id, [certificate(own, sourceSha)]],
-    [later.id, [certificate(later, 'b'.repeat(40))]],
-  ]);
-  const read = async run => inventory.get(run.id);
-  for (const producer of [{ event: 'workflow_run', workflowRunId: own.id }, { event: 'pull_request' }]) {
-    const bound = await selectBoundPublication({ sourceSha, producer }, [later, own], read);
-    assert.equal(bound.run, own);
-  }
+  const asset = (run, sha) => ({ name: `codexia-backend-deployment-certificate-${sha}-run-${run.id}.json` });
+  const release = (...assets) => ({ tag_name: 'backend-v1.0.1', draft: false, assets });
+  const bound = release(asset(own, sourceSha), asset(later, 'b'.repeat(40)));
+  for (const producer of [{ event: 'workflow_run', workflowRunId: own.id }, { event: 'pull_request' }])
+    assert.equal(selectBoundPublication({ sourceSha, producer }, bound, [later, own]), own);
   const promoted = { sourceSha, producer: { event: 'pull_request' } };
-  inventory.set(later.id, [certificate(later, sourceSha)]);
-  await assert.rejects(selectBoundPublication(promoted, [later, own], read), /must bind one successful publication/u);
-  inventory.set(own.id, []);
-  inventory.set(later.id, []);
-  await assert.rejects(selectBoundPublication(promoted, [later, own], read), /must bind one successful publication/u);
+  for (const rejected of [release(asset(own, sourceSha), asset(later, sourceSha)), release()])
+    assert.throws(() => selectBoundPublication(promoted, rejected, [later, own]), /must bind one successful publication/u);
 });
 
 test('published transitions require an upwards version and matching API and persistence identities', () => {

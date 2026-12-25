@@ -5,15 +5,10 @@ import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { downloadArtifact, extractArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
+import { downloadReleaseAsset } from '../../ci/evidence/download-artifacts.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
-import {
-  actionsRepository,
-  assertArtifactRunRepository,
-  assertBackendImageDigest,
-  matchesRunRepository,
-} from '../../github/repository.mjs';
+import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
+import { actionsRepository, assertBackendImageDigest, matchesRunRepository } from '../../github/repository.mjs';
 import { expectedBackendMigrationFingerprint, inspectBackendImageWithoutExecution } from '../../release/backend/image-inspection.mjs';
 import {
   publishedBackendCompatibility,
@@ -21,6 +16,7 @@ import {
   verifyExistingBackendRelease,
 } from '../../release/backend/verify-existing.mjs';
 import { assertVerificationRunJobs } from '../../release/components/policy.mjs';
+import { deploymentCertificateSource } from '../../release/components/record-model.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
@@ -28,8 +24,9 @@ import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 const WORKFLOW_PATH = '.github/workflows/backend-release.yml';
 const VERIFY_PATH = '.github/workflows/verify.yml';
 const JOB_OUTPUT_LIMIT = 512 * 1024;
-const ARTIFACT_MAX_BYTES = 4 * 1024 * 1024;
+const CERTIFICATE_MAX_BYTES = 4 * 1024 * 1024;
 const sha = /^[a-f0-9]{40}$/u;
+const digest = /^sha256:[a-f0-9]{64}$/u;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
 export function assertTrustedBackendPublicationRun(run, expected, context = actionsRepository()) {
@@ -54,73 +51,49 @@ export function backendReleaseValidationEnvironment(env, run) {
   return { ...env, GITHUB_RUN_ID: String(run.id), GITHUB_RUN_NUMBER: String(run.run_number) };
 }
 
-function certificateArtifactPattern(run) {
-  return new RegExp(`^codexia-backend-deployment-certificate-([a-f0-9]{40})-run-${run.id}-attempt-${run.run_attempt}$`, 'u');
+/** The deployment certificate assets that published backend-v* Releases hold for one publication run. */
+function deploymentCertificateAssets(releases, run) {
+  assert.ok(Array.isArray(releases), 'Backend release inventory is invalid');
+  assert.ok(positive(run?.id), 'Backend publication identity is invalid');
+  return releases
+    .filter(release => release?.draft === false && release.tag_name?.startsWith('backend-v'))
+    .flatMap(release =>
+      (release.assets ?? []).flatMap(asset => {
+        const sourceSha = deploymentCertificateSource(asset?.name, run.id);
+        return sourceSha ? [{ release, asset, sourceSha }] : [];
+      }),
+    );
 }
 
-/** Whether a publication run emitted the deployment certificate of this source. Selection only; the artifact is verified separately. */
-export function emittedDeploymentCertificate(artifacts, run, sourceSha) {
-  const pattern = certificateArtifactPattern(run);
-  return artifacts.some(artifact => pattern.exec(artifact?.name ?? '')?.[1] === sourceSha);
+/** Whether a publication run published the deployment certificate of this source. Selection only; the asset is verified separately. */
+export function emittedDeploymentCertificate(releases, run, sourceSha) {
+  return deploymentCertificateAssets(releases, run).some(match => match.sourceSha === sourceSha);
 }
 
-export function selectPushDeploymentCertificateArtifact(artifacts, run, { sourceSha } = {}) {
-  assert.ok(Array.isArray(artifacts), 'Backend publication artifact inventory is invalid');
-  assert.ok(positive(run?.id) && positive(run?.run_attempt) && sha.test(run?.head_sha ?? ''), 'Backend publication identity is invalid');
-  const pattern = certificateArtifactPattern(run);
-  const matches = artifacts.filter(artifact => typeof artifact?.name === 'string' && pattern.test(artifact.name));
-  assert.equal(matches.length, 1, 'Expected one deployment certificate artifact for this publication run and attempt');
-  const artifact = matches[0];
+export function selectPushDeploymentCertificateAsset(releases, run, { sourceSha } = {}) {
+  const matches = deploymentCertificateAssets(releases, run);
+  assert.equal(matches.length, 1, 'Expected one deployment certificate Release asset for this publication run');
+  const [selected] = matches;
   if (sourceSha !== undefined) {
-    assert.match(sourceSha, sha, 'Backend publication artifact source SHA is invalid');
-    assert.equal(pattern.exec(artifact.name)[1], sourceSha, 'Deployment certificate artifact source SHA mismatch');
+    assert.match(sourceSha, sha, 'Backend publication certificate source SHA is invalid');
+    assert.equal(selected.sourceSha, sourceSha, 'Deployment certificate source SHA mismatch');
   }
-  assert.equal(artifact.expired, false, 'Deployment certificate artifact is expired');
-  assert.equal(String(artifact.workflow_run?.id), String(run.id), 'Deployment certificate artifact run mismatch');
-  assert.equal(artifact.workflow_run?.head_sha, run.head_sha, 'Deployment certificate artifact workflow head mismatch');
-  assertArtifactRunRepository(artifact, run);
-  assert.match(artifact.digest ?? '', /^sha256:[a-f0-9]{64}$/u, 'Deployment certificate artifact digest is invalid');
-  assert.ok(
-    Number.isSafeInteger(artifact.size_in_bytes) && artifact.size_in_bytes > 0 && artifact.size_in_bytes <= ARTIFACT_MAX_BYTES,
-    'Deployment certificate artifact size is invalid',
-  );
-  return artifact;
+  assert.equal(selected.release.immutable, true, 'Deployment certificate Release is not immutable');
+  assert.equal(selected.asset.state, 'uploaded', 'Deployment certificate asset is incomplete');
+  assert.match(selected.asset.digest ?? '', digest, 'Deployment certificate asset digest is invalid');
+  return selected;
 }
 
-/**
- * Validate the certificates of one publication. New publications carry Full only; publications made
- * before Core distribution stopped carry Core and Full, which must agree. Returns Full first.
- */
-export function validatePushDeploymentCertificates(values, expectedMainSha, context = actionsRepository()) {
-  assert.ok(Array.isArray(values) && (values.length === 1 || values.length === 2), 'Expected the Full deployment certificate');
-  const certificates = values.map(value => validatePushDeploymentCertificate(value, expectedMainSha, context));
-  const byProfile = new Map(certificates.map(value => [value.identity.profile, value]));
-  assert.equal(byProfile.size, certificates.length, 'Expected one certificate for each backend profile');
-  const full = byProfile.get('full'),
-    core = byProfile.get('core');
-  assert.ok(full, 'Expected the Full deployment certificate');
-  if (certificates.length === 1) return [full];
-  assert.ok(core, 'Expected Core and Full deployment certificates');
-  assert.notEqual(core.image, full.image, 'Core and Full deployment images must be distinct immutable digests');
-  for (const key of ['verifiedMainSha', 'verifiedMainTree'])
-    assert.equal(core[key], full[key], 'Backend certificates differ in main source');
-  assert.deepEqual(core.verifyRun, full.verifyRun, 'Backend certificates differ in Verify run identity');
-  for (const key of ['event', 'sourceSha', 'sourceTree', 'runId', 'attempt']) {
-    assert.equal(core.producer[key], full.producer[key], `Backend certificates differ in producer provenance: ${key}`);
-  }
-  assert.deepEqual(core.producer.receipt, full.producer.receipt, 'Backend certificates differ in complete producer receipt');
-  for (const key of ['version', 'sourceSha', 'platform', 'migrationFingerprint', 'apiEpoch', 'persistenceFormat']) {
-    assert.equal(core.identity[key], full.identity[key], `Core and Full identities differ: ${key}`);
-  }
-  return [full, core];
-}
-
-/** Read the certificate files extracted from one publication artifact. */
-export async function readPushDeploymentCertificates(directory, files, expectedMainSha, context = actionsRepository()) {
-  const names = [...files].sort();
-  assert.ok(['full.json', 'core.json,full.json'].includes(names.join(',')), 'Handoff artifact must contain only deployment certificates');
-  const values = await Promise.all(names.map(async name => JSON.parse(await readFile(path.join(directory, name), 'utf8'))));
-  return validatePushDeploymentCertificates(values, expectedMainSha, context);
+/** Download and validate the Full deployment certificate of a selected Release asset. */
+export async function readPushDeploymentCertificate(
+  { release, asset, sourceSha },
+  { token, fetchImpl = fetch, context = actionsRepository() },
+) {
+  const bytes = await downloadReleaseAsset(asset, context.repository, token, fetchImpl, { maxBytes: CERTIFICATE_MAX_BYTES });
+  const certificate = validatePushDeploymentCertificate(JSON.parse(bytes.toString('utf8')), sourceSha, context);
+  assert.equal(certificate.identity.profile, 'full', 'Expected the Full deployment certificate');
+  assert.equal(release.tag_name, `backend-v${certificate.identity.version}`, 'Deployment certificate belongs to another Release');
+  return certificate;
 }
 
 export function createHandoffDeploymentOutputs({ fullImage, producerSha, fullCertificate }, context = actionsRepository()) {
@@ -153,21 +126,20 @@ async function githubJson(context, resource, token, fetchImpl = fetch) {
 async function githubPages(context, resource, token, fetchImpl, key, parameters = {}) {
   const github = createGitHubOctokit({ token, ...context, fetchImpl, timeout: 20_000 });
   const { owner, repo } = context;
-  const run = /^actions\/runs\/([1-9]\d{0,15})\/(jobs|artifacts)$/u.exec(resource);
+  const run = /^actions\/runs\/([1-9]\d{0,15})\/jobs$/u.exec(resource);
   assert.ok(run, 'Unapproved backend deployment pagination endpoint');
-  if (run[2] === 'jobs')
-    return paginateActionsInventory(
-      github,
-      github.rest.actions.listJobsForWorkflowRun,
-      { owner, repo, run_id: Number(run[1]), ...parameters },
-      key,
-    );
   return paginateActionsInventory(
     github,
-    github.rest.actions.listWorkflowRunArtifacts,
+    github.rest.actions.listJobsForWorkflowRun,
     { owner, repo, run_id: Number(run[1]), ...parameters },
     key,
   );
+}
+
+function githubReleases(context, token, fetchImpl) {
+  const github = createGitHubOctokit({ token, ...context, fetchImpl, timeout: 20_000 });
+  const { owner, repo } = context;
+  return paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo });
 }
 
 async function verifyVerifyRun(context, runId, certificate, token, fetchImpl) {
@@ -200,9 +172,7 @@ function publisherSkippedRelease(publisher) {
   const publication = [
     steps.filter(step => step?.name === 'Publish commit-addressed image'),
     steps.filter(step => step?.name === 'Record independent backend release'),
-    // Publications before Core distribution stopped used the longer step name.
-    steps.filter(step => /^Create certified (Core and Full )?push handoff$/u.test(step?.name ?? '')),
-    steps.filter(step => typeof step?.name === 'string' && /^Run actions\/upload-artifact@\S+$/u.test(step.name)),
+    steps.filter(step => step?.name === 'Create certified push handoff'),
   ];
   assert.ok(
     publication.every(matches => matches.length === 1 && matches[0].status === 'completed'),
@@ -211,30 +181,35 @@ function publisherSkippedRelease(publisher) {
   if (publication.every(([step]) => step.conclusion === 'skipped')) return true;
   assert.ok(
     publication.every(([step]) => step.conclusion === 'success'),
-    'Incomplete deployment publication: publishing, release recording and certificate upload must agree',
+    'Incomplete deployment publication: publishing, certification and release recording must agree',
   );
   return false;
 }
 
-async function verifyArtifactAndRelease({ env, context, payload, run, token, fetchImpl = fetch, usePublishedSourceCompatibility = false }) {
+async function verifyCertificateAndRelease({
+  env,
+  context,
+  payload,
+  run,
+  token,
+  fetchImpl = fetch,
+  usePublishedSourceCompatibility = false,
+}) {
   const runId = run.id;
-  const [jobs, artifacts] = await Promise.all([
+  const [jobs, releases] = await Promise.all([
     githubPages(context, `actions/runs/${runId}/jobs`, token, fetchImpl, 'jobs', { filter: 'latest' }),
-    githubPages(context, `actions/runs/${runId}/artifacts`, token, fetchImpl, 'artifacts'),
+    githubReleases(context, token, fetchImpl),
   ]);
   const publishers = jobs.filter(job => job?.name === 'Publish immutable GHCR image');
   assert.equal(publishers.length, 1, 'Expected exactly one backend publication job');
   if (publisherSkippedRelease(publishers[0])) {
-    const pattern = certificateArtifactPattern(run);
-    assert.equal(
-      artifacts.filter(artifact => typeof artifact?.name === 'string' && pattern.test(artifact.name)).length,
-      0,
-      'A skipped publication cannot emit a deployment certificate',
-    );
+    // A skipped re-run may follow an attempt that published; only a first attempt proves that none exists.
+    if (run.run_attempt === 1)
+      assert.equal(deploymentCertificateAssets(releases, run).length, 0, 'A skipped publication cannot emit a deployment certificate');
     return { skipped: true, publisherRunId: run.id };
   }
-  const artifact = selectPushDeploymentCertificateArtifact(artifacts, run);
-  const sourceSha = certificateArtifactPattern(run).exec(artifact.name)[1];
+  const selection = selectPushDeploymentCertificateAsset(releases, run);
+  const { sourceSha } = selection;
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   if (sourceSha !== run.head_sha) {
     assert.ok(
@@ -243,26 +218,19 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
     );
   }
   const sourceTree = git('rev-parse', `${sourceSha}^{tree}`).trim();
-  const bytes = await downloadArtifact(artifact, context.repository, token, fetchImpl, {
-    maxArchive: ARTIFACT_MAX_BYTES,
-    downloadTimeoutMs: 30_000,
-  });
+  const full = await readPushDeploymentCertificate(selection, { token, fetchImpl, context });
   const scratch = await mkdtemp(path.join(env.RUNNER_TEMP || tmpdir(), 'codexia-backend-deploy-handoff-'));
   try {
-    const files = await extractArtifactFiles(bytes, scratch, { maxArchive: ARTIFACT_MAX_BYTES, maxUncompressed: ARTIFACT_MAX_BYTES });
-    const certificates = await readPushDeploymentCertificates(scratch, files, sourceSha, context);
-    const [full] = certificates;
     assert.equal(full.verifiedMainTree, sourceTree, 'Deployment certificate source tree differs from the certified Git tree');
     const publisherJobsOkay = successfulPublicationJobs(jobs, full.producer.event === 'pull_request', true);
     assert.ok(publisherJobsOkay, 'Backend publication jobs do not prove the certified producer path');
     await verifyVerifyRun(context, full.verifyRun.id, full, token, fetchImpl);
 
-    const selected = full;
     const receiptPath =
-      selected.producer.event === 'pull_request'
+      full.producer.event === 'pull_request'
         ? path.join(scratch, 'codexia-backend-promotion.json')
         : path.join(scratch, 'codexia-backend-build.json');
-    await writeFile(receiptPath, `${JSON.stringify(selected.producer.receipt)}\n`, { mode: 0o600, flag: 'wx' });
+    await writeFile(receiptPath, `${JSON.stringify(full.producer.receipt)}\n`, { mode: 0o600, flag: 'wx' });
     const backendWorkflowEvent = payload?.workflow_run?.event;
     assert.equal(backendWorkflowEvent, 'workflow_run', 'Backend publication was not triggered by the completed Verify workflow');
     const releaseEnv = {
@@ -274,7 +242,7 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
       CODEXIA_SOURCE_SHA: sourceSha,
       CODEXIA_VERIFY_RUN_ID: String(full.verifyRun.id),
       GH_TOKEN: token,
-      ...(selected.producer.event === 'pull_request'
+      ...(full.producer.event === 'pull_request'
         ? { CODEXIA_BACKEND_PROMOTION_DIR: scratch }
         : { CODEXIA_BACKEND_ARTIFACT_MANIFEST: receiptPath }),
     };
@@ -286,21 +254,19 @@ async function verifyArtifactAndRelease({ env, context, payload, run, token, fet
 
     const compatibility = usePublishedSourceCompatibility ? publishedBackendCompatibility(sourceSha) : readBackendCompatibility();
     const migrationFingerprint = await expectedBackendMigrationFingerprint(usePublishedSourceCompatibility ? sourceSha : undefined);
-    for (const certificate of certificates) {
-      execFileSync('podman', ['pull', certificate.image], { stdio: 'ignore', timeout: 180_000 });
-      const observed = await inspectBackendImageWithoutExecution(
-        certificate.image,
-        {
-          sourceSha: certificate.identity.sourceSha,
-          version: certificate.identity.version,
-          profile: certificate.identity.profile,
-          migrationFingerprint,
-          compatibility,
-        },
-        { tempRoot: env.RUNNER_TEMP || undefined },
-      );
-      assert.deepEqual(observed, certificate.identity, 'Published OCI image differs from its handoff certificate');
-    }
+    execFileSync('podman', ['pull', full.image], { stdio: 'ignore', timeout: 180_000 });
+    const observed = await inspectBackendImageWithoutExecution(
+      full.image,
+      {
+        sourceSha: full.identity.sourceSha,
+        version: full.identity.version,
+        profile: full.identity.profile,
+        migrationFingerprint,
+        compatibility,
+      },
+      { tempRoot: env.RUNNER_TEMP || undefined },
+    );
+    assert.deepEqual(observed, full.identity, 'Published OCI image differs from its handoff certificate');
     return {
       publisherRunId: run.id,
       verifyRunId: full.verifyRun.id,
@@ -332,7 +298,7 @@ export async function verifyLifecycleBackendPublication(publisherRunId, { env = 
     context,
   );
   execFileSync('git', ['merge-base', '--is-ancestor', run.head_sha, 'HEAD'], { stdio: 'ignore' });
-  const result = await verifyArtifactAndRelease({
+  const result = await verifyCertificateAndRelease({
     env,
     context,
     payload: { workflow_run: run },
@@ -384,7 +350,7 @@ export async function verifyBackendPushHandoff(options = {}) {
     },
     context,
   );
-  const result = await verifyArtifactAndRelease({ env, context, payload, run, token, fetchImpl });
+  const result = await verifyCertificateAndRelease({ env, context, payload, run, token, fetchImpl });
   if (result.skipped) {
     if (env.GITHUB_STEP_SUMMARY)
       await writeFile(

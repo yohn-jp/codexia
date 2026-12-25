@@ -178,7 +178,7 @@ STATEMENT: >>>
 | `DLV-R8-14` | 候補起動・readiness失敗、旧Writerは健全 | 旧Digest/Quadlet/release/Ownerを復旧し、Candidateを公開しない | H | X,Y,K |
 | `DLV-R8-15` | durable pending作成後のcontroller SIGKILL、再実行 | 同じ記録と実状態に基づき再開/切戻し。pending解消、Writer/DB保持、新規更新を混入させない | I＋H | X,R,K |
 | `DLV-R8-16` | 同一source・digest・対象・intentの重複通知/並行起動 | 同じ承認済み対象への副作用は高々1回。失敗後の正規再試行は許す | L＋I＋H | P,A |
-| `DLV-R8-17` | 基準版および直近の公開版（基準版以降で、候補とAPI epoch・永続化形式が同じもの）で導入したDBから候補版へのDB更新 | 公開版imageと移行ステップで実経路を通し、データと認証状態を保持する。epoch・形式が異なる組はR0停止を確認し、この成功をepochをまたぐ更新の証明にしない。基準版の決定前と対象版がない場合は未受入とし、合成imageの更新で代替しない | H | X,K |
+| `DLV-R8-17` | 基準版および直近の公開版（基準版以降で、候補とAPI epoch・永続化形式が同じもの）で導入したDBから候補版へのDB更新 | 公開版imageと移行ステップで実経路を通し、データと認証状態を保持する。epoch・形式が異なる組はR0停止を確認し、この成功をepochをまたぐ更新の証明にしない。基準版の決定前と対象版がない場合は未受入とし、合成imageの更新で代替しない。認定証明書のRelease assetを持たないreleaseは対象版に数えない。基準版 `backend-v0.1.3983` はassetを持たず追加もできないため、基準版からの更新は未受入である | H | X,K |
 <<<
 
 [[/SECTION]]
