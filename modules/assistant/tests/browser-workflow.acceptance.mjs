@@ -219,7 +219,11 @@ try {
   await page.getByRole('textbox', { name: '質問', exact: true }).fill(tooLongQuestion);
   await page.getByRole('button', { name: 'プロンプトを表示' }).click();
   await page.getByText('質問は4000文字以内で入力してください。', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('textbox', { name: '質問', exact: true }).inputValue(), tooLongQuestion, 'the excess must stay editable');
+  assert.equal(
+    await page.getByRole('textbox', { name: '質問', exact: true }).inputValue(),
+    tooLongQuestion,
+    'the excess must stay editable',
+  );
   assert.equal(
     calls.some(({ actionId, input }) => actionId === 'assistant.context.prompt.preview' && input.question === tooLongQuestion),
     false,
