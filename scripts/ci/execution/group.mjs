@@ -8,7 +8,7 @@ import { captureCoverageInputClosure, coverageInputProof, coverageInvocation, co
 import { assertTaskProducerInventory, sanitizeProducerArguments, selectEquivalentTaskProofs } from '../evidence/input-proof.mjs';
 import { assertProfileReceipt } from '../evidence/profile-artifact.mjs';
 import { stageCertificationReceipt } from '../evidence/stage-receipt.mjs';
-import { captureTaskInputSource, isReadOnlyMergedTask, taskInputProof, taskInvocation } from '../evidence/task-inputs.mjs';
+import { captureTaskInputSource, taskInputProof, taskInvocation } from '../evidence/task-inputs.mjs';
 import { CONFORMANCE_TASKS, requiredBuildProfile, requiresWorkspacePreparation, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { runBounded } from './parallel.mjs';
@@ -129,33 +129,6 @@ async function executeTaskInContext(task, index, scope) {
   );
   if (blocked && !error) error = 'Core build prerequisite failed';
   let inputProof;
-  const previous = plan.mergedTaskReuse?.proofs.find(proof => proof.task === task);
-  if (!blocked && previous && process.env.GITHUB_ACTIONS === 'true') {
-    try {
-      const tree = execFileSync('git', ['-c', `safe.directory=${process.cwd()}`, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
-      if (tree === plan.mergedTaskReuse.receipt.tree && isReadOnlyMergedTask(process.cwd(), sha, task)) {
-        const runtime = coverageRuntime();
-        taskProofClosureFor ??= captureTaskInputSource({ root: process.cwd(), sha, runtime });
-        const closure = taskProofClosureFor(task, taskInvocation(task, runtime.execPath));
-        if (Object.keys(closure).every(key => closure[key] === previous.inputClosure[key])) {
-          inputProof = taskInputProof({
-            task,
-            closure,
-            sourceSha: sha,
-            planDigest: planDigest(plan),
-            workflowRunId: Number(process.env.GITHUB_RUN_ID),
-            workflowAttempt: Number(process.env.GITHUB_RUN_ATTEMPT),
-            workflowJob: process.env.GITHUB_JOB,
-            runtime,
-            reusedFrom: previous,
-          });
-          console.log(`Reused independently certified PR task: ${task}`);
-        }
-      }
-    } catch (caught) {
-      console.log(`Merged task proof unavailable; executing ${task}: ${String(caught).replace(/[\r\n]+/gu, ' | ')}`);
-    }
-  }
   if (!blocked && !inputProof) {
     try {
       if (task === 'biome-ci')

@@ -122,7 +122,7 @@ import {
   mapProject,
   mapRevision,
 } from './row-mappers.js';
-import { advanceTextAnchor, bodyDigest } from './text-changes.js';
+import { advanceTextAnchor, bodyDigest, narrowTextChanges } from './text-changes.js';
 
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
@@ -1298,6 +1298,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     assertNonEmpty(command.authorId, 'Author id');
     assertNonEmpty(command.title, 'Document title');
     assertNonEmpty(command.kind, 'Document kind');
+    // PostgreSQL would silently store U+FFFD for a lone surrogate; a body save rejects it as well.
+    if (/\p{Surrogate}/u.test(command.markdown)) throw validationError('Document markdown must be well-formed Unicode');
     const requestSha256 = digest({
       type: 'document.create',
       projectId: command.projectId,
@@ -1393,7 +1395,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async advanceEvidenceAnchors(
     projectId: ProjectId,
     documentId: DocumentId,
-    baseRevisionId: RevisionId,
+    base: Pick<DocumentRevision, 'id' | 'markdown'>,
     nextRevisionId: RevisionId,
     nextMarkdown: string,
     changes: readonly TextChange[],
@@ -1402,10 +1404,11 @@ export class PostgresTransaction implements PersistenceTransaction {
       `SELECT * FROM text_anchor
        WHERE project_id = $1 AND document_id = $2 AND current_revision_id = $3
        ORDER BY id FOR UPDATE`,
-      [projectId, documentId, baseRevisionId],
+      [projectId, documentId, base.id],
     );
     if (result.rows.length === 0) return;
-    const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), changes, nextMarkdown));
+    const edits = narrowTextChanges(base.markdown, changes);
+    const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), edits, nextMarkdown));
     // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new position.
     await this.query(
       `WITH advanced AS (
@@ -1479,7 +1482,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       authorId: command.authorId,
     });
     const document = await this.updateDocumentHead(command.projectId, command.documentId, base.id, revision.id);
-    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base.id, revision.id, markdown, command.changes);
+    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, markdown, command.changes);
     await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId: command.documentId,
@@ -1529,7 +1532,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     const base = await this.getRevision(command.projectId, command.documentId, command.baseRevisionId);
     if (!base) throw notFound('base document revision', command.baseRevisionId);
     const restoreChanges = textReplacementChanges(base.markdown, source.markdown);
-    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base.id, revision.id, source.markdown, restoreChanges);
+    await this.advanceEvidenceAnchors(command.projectId, command.documentId, base, revision.id, source.markdown, restoreChanges);
     await this.recordDocumentOperation({
       projectId: command.projectId,
       documentId: command.documentId,

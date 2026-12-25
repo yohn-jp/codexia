@@ -26,6 +26,7 @@ export class EventStreams {
       end: () => void;
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
+      revalidating?: boolean;
     }
   >();
 
@@ -63,6 +64,28 @@ export class EventStreams {
     }
   }
 
+  private beat(response: ServerResponse): void {
+    const stream = this.streams.get(response);
+    if (!stream) return;
+    const heartbeat = () => this.write(response, ': heartbeat\n\n');
+    const revalidate = stream.authorization?.revalidate;
+    if (!revalidate) {
+      heartbeat();
+    } else if (stream.revalidating) {
+      // An authorization that stays unresolved for a whole interval is unknown; stop delivering.
+      stream.end();
+    } else {
+      stream.revalidating = true;
+      void revalidate().then(
+        () => {
+          stream.revalidating = false;
+          heartbeat();
+        },
+        () => this.streams.get(response)?.end(),
+      );
+    }
+  }
+
   open(response: ServerResponse, cacheControl: string, initialFrame?: string, authorization?: EventStreamAuthorization): void {
     if (this.full) throw new Error('Event stream capacity exhausted');
     let stream: {
@@ -71,6 +94,7 @@ export class EventStreams {
       end: () => void;
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
+      revalidating?: boolean;
     };
     const cleanup = () => {
       this.streams.delete(response);
@@ -104,7 +128,7 @@ export class EventStreams {
       response.flushHeaders();
       if (initialFrame !== undefined) this.write(response, initialFrame);
       if (!this.streams.has(response)) return;
-      stream.heartbeat = this.clock.setInterval(() => this.write(response, ': heartbeat\n\n'), this.heartbeatMs);
+      stream.heartbeat = this.clock.setInterval(() => this.beat(response), this.heartbeatMs);
       stream.heartbeat.unref();
       if (authorization) {
         const expire = () => {

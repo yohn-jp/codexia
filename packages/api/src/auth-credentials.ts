@@ -6,6 +6,8 @@ export interface EventStreamAuthorization {
   readonly sessionId?: string;
   readonly oauthTokenId?: string;
   readonly oauthGrantId?: string;
+  /** Rejects once the credential is no longer accepted. Covers revocations made by another process. */
+  readonly revalidate?: () => Promise<void>;
 }
 
 export type CredentialRevocation =

@@ -42,6 +42,16 @@ ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e co
 
 永続的な `codexia-deploy-transaction/v2` intentだけを復旧protocolとして使う。writerを変更する前にsnapshotとintentを準備し、停止前に公開ゲートを閉じて確認し、候補を有効にする前に暗号化したVM外backupを完了する。埋め込みimage、Better Auth client/schema、systemd `Notify=healthy`、非公開API Unix socketを検証した後、releaseを公開してcommit結果をfsyncする。復旧artifactを削除するのは成功後に限る。失敗時は直前のQuadlet/imageとゲートを復元する。復元を確認できない場合はjournalを保持する。第二のrollback実装、別lock、固定時間polling、互換性迂回経路を追加しない。保護された復旧では、未完了の旧v1 transactionも元のrevisionを使ってfail-closedで拒否する。
 
+**backup・認証helperの追従。** 互換更新でも、`codexia-backup`、`codexia-backup-runner`、`codexia-backup-control`、`codexia-auth-runtime-bootstrap` を認定済みsourceの内容へ揃える。Ansibleは正規のsource fileをpush状態directoryへstageするだけで、導入済みhelperは置き換えない。差し替えはhost lockを保持した `lifecycle.mjs` がrenameで行う。実行中のprocessは旧fileを読み続けるため、executorとAPIは再起動しない。認証設定、資格情報、DB初期化、executor unitもこの経路の対象外とする。
+
+stageの実bytesは認定済みsourceに拘束する。Ansibleは、認定済みcommitをcheckoutしたcontrollerのsource fileからSHA-256を算出し、署名済み配備入力と同じ経路で `lifecycle.mjs` に渡す。`lifecycle.mjs` はlock内で読み取ったstage内容がこのdigestと一致する場合だけ使い、検査後にstage fileを読み直さない。imageとQuadletが同一でも導入済みhelperとの差分を確認する。差がある場合も、通常の `codexia-deploy-transaction/v2` intentと直前のrelease snapshotを永続化してから差し替え、`deploy-check` を行う。成功時と拒否して旧helperを復元できた時は、serviceを再起動せずにintentを削除する。中断した場合は `recover` が通常どおり公開ゲートを閉じ、旧helperと直前のreleaseを復元して再開する。
+
+intentが残る間は、backupを開始しない。定期backupのtimerはなく、常駐executorはhost lockを取得する `codexia-backup-runner` だけを通じてbackupを開始する。runnerは `deploy-transaction.json` が存在すれば終了するため、新旧helperが混在した状態ではbackupが動かない。旧helperの復元に失敗した場合は、recover、拒否、切戻し、保留中の再開のいずれの経路でも公開ゲートを閉じ、intentとsnapshotを保持する。APIを再起動せず、公開ゲートを開かない。
+
+互換更新の順序は、intentの永続化、導入済みhelperのsnapshot、差し替え、staging設定のadmission (`deploy-check`)、backupである。差し替えの前に、既存releaseの4本がすべて通常ファイルとして存在することを確認し、欠けていれば何も変更せずに停止する。復元または更新が確定した後は、intentの削除をfsyncしてからsnapshotを掃除する。掃除が中断しても、欠けたsnapshotからの復元は起こらず、残ったsnapshotは次の配備が破棄する。admissionの拒否、backup開始の拒否、候補の切戻し、中断後の `recover` は、helperを使う処理より先に旧helperを復元する。候補helperの故障で復元に到達できなくなることを防ぐためである。適用の有無を判定するschema receiptは、旧helperのsnapshotを先に使い、旧helperが回答できない場合だけ導入済みhelperを使う。
+
+schema変更の保留中は、intent、直前のrelease snapshot、旧helperのsnapshotを保持する。承認した再開は、admissionが完了するまで導入済みhelperを置き換えず、DBとbackup runの確認にはstage内容を導入せずに実行する。全admissionを通過した後に差し替える。`schema-plan.yml` のmigration計画も、候補のsourceの認証helperを標準入力で実行し、VMへ導入しない。API slotが空の場合は、従来どおりAnsibleが直接配置する。
+
 AnsibleのPython依存をpinする正本は単一のrequirements fileとする。`scripts/ci/ansible/strategy_env.py` は導入済みversionを検証し、本番・隔離CIの双方で、導入済みdistributionからstrategy pluginを解決する。CIの性能profileはApp/Auth lifecycleとlock保持中のphase所要時間を実測し、記録する。異なるGitHub runner間の差だけをVM性能の証拠としない。
 
 **収束待ちの契約。** 実際のrootless Podmanはplaybookの1回の実行につき一度だけ検証し、同じ実行内の後続stageでは `podman info` を繰り返さず、先の観測を再利用する。readiness待ちはAnsibleの `until`/`retries` と、既存設定で定めた短い `delay` および合計待機上限を用いる。各待機値の正本はAnsible設定とし、文書内で個別の値を重ねて管理しない。固定sleepを追加してはならない。性能改善はCI profileの比較可能なtask単位の証拠で判断し、runner上の壁時計時間の差だけでは認めない。

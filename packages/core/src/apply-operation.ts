@@ -74,6 +74,9 @@ type ApplyWritesState = {
   paths: Map<string, string>;
   logicalIds: Set<string>;
   logicalDocuments: Map<string, Document>;
+  currentLogicalId: (document: Document) => string;
+  lookup: Map<string, Document>;
+  operationDigest: string;
   manuscriptCreates: Set<string>;
   metadataWrites: ChangeOperation['writes'];
 };
@@ -188,6 +191,14 @@ export class ApplyOperation {
     };
   }
 
+  /** A physical or logical ID names at most one document. */
+  private assertHierarchyIdAvailable(state: ApplyWritesState, id: string, documentId: DocumentId): void {
+    const holder = state.lookup.get(id);
+    if (state.logicalIds.has(id) || (holder && holder.id !== documentId)) {
+      fail(409, 'hierarchy_id_exists', 'The hierarchy ID already belongs to an active document');
+    }
+  }
+
   private async createHierarchyDocument(
     tx: PersistenceTransaction,
     operation: ChangeOperation,
@@ -203,9 +214,8 @@ export class ApplyOperation {
       fail(409, 'hierarchy_path_reserved', 'The hierarchy path is reserved by retained document history');
     }
     const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
-    if (state.logicalIds.has(logicalId)) {
-      fail(409, 'hierarchy_id_exists', 'The hierarchy ID already belongs to an active document');
-    }
+    this.assertHierarchyIdAvailable(state, logicalId, context.id);
+    this.assertHierarchyIdAvailable(state, context.id, context.id);
     const manuscript = context.manuscriptPath ? operation.writes.find(candidate => candidate.path === context.manuscriptPath) : undefined;
     const document = (
       await tx.createDocument({
@@ -224,11 +234,13 @@ export class ApplyOperation {
         ),
         markdown: manuscript?.content ?? '',
         authorId,
-        idempotencyKey: `${operation.id}:${operation.generation}:${context.id}`,
+        // Operation IDs are chosen by clients and may repeat across proposals; the digest identifies the operation.
+        idempotencyKey: `${state.operationDigest}:${context.id}`,
       })
     ).document;
     state.logicalIds.add(logicalId);
     state.logicalDocuments.set(logicalId, document);
+    state.lookup.set(context.id, document).set(logicalId, document);
     if (context.manuscriptPath) state.manuscriptCreates.add(context.manuscriptPath);
     state.documents.push(document);
   }
@@ -284,8 +296,17 @@ export class ApplyOperation {
       return;
     }
     const context = this.resolveHierarchyWriteContext(operation, state, write, target, write.content);
-    if (context.existing) await this.updateHierarchyDocument(tx, projectId, context, context.existing);
-    else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
+    if (context.existing) {
+      // Omitting the ID, or giving a non-string one, falls back to the document ID.
+      const logicalId = typeof context.data.id === 'string' ? context.data.id : context.id;
+      // Only a changed ID is checked, so documents that already share one stay editable.
+      if (logicalId !== state.currentLogicalId(context.existing)) {
+        this.assertHierarchyIdAvailable(state, logicalId, context.id);
+        state.logicalIds.add(logicalId);
+        state.lookup.set(logicalId, context.existing);
+      }
+      await this.updateHierarchyDocument(tx, projectId, context, context.existing);
+    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
 
     state.paths.set(write.path, context.id);
     await this.saveHierarchyPathMapping(tx, projectId, write, context);
@@ -294,7 +315,6 @@ export class ApplyOperation {
   private async applyManuscriptWrite(
     tx: PersistenceTransaction,
     manifest: Manifest,
-    operation: ChangeOperation,
     authorId: string,
     projectId: ProjectId,
     state: ApplyWritesState,
@@ -321,7 +341,7 @@ export class ApplyOperation {
       resultingSha256: hash(write.content),
       authorId,
       clientId: 'core',
-      idempotencyKey: `${operation.id}:${operation.generation}:${write.path}`,
+      idempotencyKey: `${state.operationDigest}:${hash(write.path)}`,
     });
   }
 
@@ -343,7 +363,13 @@ export class ApplyOperation {
     });
   }
 
-  async applyWrites(tx: PersistenceTransaction, manifest: Manifest, operation: ChangeOperation, authorId: string): Promise<void> {
+  async applyWrites(
+    tx: PersistenceTransaction,
+    manifest: Manifest,
+    operation: ChangeOperation,
+    digest: string,
+    authorId: string,
+  ): Promise<void> {
     const projectId = pid(operation.projectId);
     const { metadataWrites, ordered } = this.orderedApplyWrites(operation);
     const documents = [...manifest.documents];
@@ -357,6 +383,9 @@ export class ApplyOperation {
       paths,
       logicalIds: new Set(snapshotIndex.logicalDocumentIds),
       logicalDocuments: new Map(documents.map(document => [this.readModel.logicalId(snapshotIndex, document), document])),
+      currentLogicalId: document => this.readModel.logicalId(snapshotIndex, document),
+      lookup: new Map(snapshotIndex.firstDocumentByLookupId),
+      operationDigest: digest,
       manuscriptCreates: new Set(),
       metadataWrites,
     };
@@ -375,7 +404,7 @@ export class ApplyOperation {
       if (state.manuscriptCreates.has(write.path)) continue;
       const known = manifest.files[write.path];
       if (known?.documentId && !known.metadata) {
-        await this.applyManuscriptWrite(tx, manifest, operation, authorId, projectId, state, write, known);
+        await this.applyManuscriptWrite(tx, manifest, authorId, projectId, state, write, known);
         continue;
       }
       await this.applyArtifactWrite(tx, projectId, write);

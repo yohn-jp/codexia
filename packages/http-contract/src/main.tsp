@@ -34,7 +34,7 @@ using TypeSpec.OpenAPI;
 ])
 @server("https://api.codexia.example", "Codexia API")
 @extension("x-codexia-contract-status", "complete")
-@extension("x-codexia-api-epoch", 10)
+@extension("x-codexia-api-epoch", 12)
 @extension("x-codexia-cors", #{
   originPolicy: "same-origin or exact configured HTTPS origin; wildcard origins are forbidden",
   credentials: false,

@@ -406,8 +406,13 @@ const handlers: Record<string, PersistenceHandler> = {
     const documentId = input.params.documentId as DocumentId;
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const { renumbered, ...document } = await persistence.transaction(transaction =>
-      transaction.updateDocument({
+    const projectVersion = body.projectVersion === undefined ? undefined : integer(body.projectVersion, 'projectVersion', 1);
+    // A sibling place is relative to the whole structure the author saw, so it cannot be applied without that version.
+    if (body.position !== undefined && projectVersion === undefined)
+      failure(400, 'INVALID_BODY', 'projectVersion is required when position is given');
+    const { renumbered, ...document } = await persistence.transaction(async transaction => {
+      if (projectVersion !== undefined) await transaction.assertProjectVersion(projectId, projectVersion);
+      return transaction.updateDocument({
         projectId,
         documentId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
@@ -417,8 +422,8 @@ const handlers: Record<string, PersistenceHandler> = {
         ...(body.parentId === undefined
           ? {}
           : { parentId: body.parentId === null ? null : (requiredString(body.parentId, 'parentId') as DocumentId) }),
-      }),
-    );
+      });
+    });
     return { status: 200, body: { document, ...(renumbered === undefined ? {} : { renumbered }) } };
   },
   persistence_document_delete: async (input, persistence) => {
@@ -795,7 +800,14 @@ const handlers: Record<string, PersistenceHandler> = {
     const assertion = await persistence.transaction(async transaction => {
       await transaction.assertProjectVersion(projectId);
       const existing = await transaction.getAssertion(projectId, assertionId);
-      if (existing?.proposition.kind === 'knowledge-statement/v1' && body.status === 'confirmed') {
+      const proposition = (
+        isRecord(body.proposition) ? body.proposition : failure(400, 'INVALID_BODY', 'proposition must be an object')
+      ) as JsonObject;
+      // The guard covers what this request stores, including a new assertion.
+      if (
+        (existing?.proposition.kind === 'knowledge-statement/v1' || proposition.kind === 'knowledge-statement/v1') &&
+        body.status === 'confirmed'
+      ) {
         const links = await transaction.listAssertionEvidence(projectId, assertionId);
         let currentEvidence = false;
         for (const link of links) {
@@ -813,8 +825,8 @@ const handlers: Record<string, PersistenceHandler> = {
         if (!currentEvidence)
           failure(409, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm a current supporting Text Anchor before confirming this assertion');
         const node =
-          typeof existing.proposition.nodeId === 'string'
-            ? await transaction.getKnowledgeNode(projectId, existing.proposition.nodeId as KnowledgeNodeId)
+          typeof proposition.nodeId === 'string'
+            ? await transaction.getKnowledgeNode(projectId, proposition.nodeId as KnowledgeNodeId)
             : undefined;
         if (node?.status !== 'confirmed' || node.deletedAt)
           failure(409, 'KNOWLEDGE_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the Knowledge node before confirming this assertion');
@@ -822,9 +834,7 @@ const handlers: Record<string, PersistenceHandler> = {
       return transaction.saveAssertion({
         projectId,
         id: assertionId,
-        proposition: (isRecord(body.proposition)
-          ? body.proposition
-          : failure(400, 'INVALID_BODY', 'proposition must be an object')) as JsonObject,
+        proposition,
         modality: requiredString(body.modality, 'modality'),
         perspective: requiredString(body.perspective, 'perspective'),
         narrativeTime: (isRecord(body.narrativeTime) ? body.narrativeTime : {}) as JsonObject,

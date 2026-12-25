@@ -2925,7 +2925,7 @@ MID: 855e8a1cfb4cdff41dc5d4c24bf1acf2
 UID: TEST-QUAL-002-003
 TITLE: identity各項目の改変の拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: main認定の再利用がidentityの各項目の改変を個別に拒否することを確認する。
+STATEMENT: merge済みPR証拠の確認がidentityの各項目の改変を個別に拒否することを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-QUAL-002

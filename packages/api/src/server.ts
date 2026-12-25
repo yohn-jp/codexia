@@ -242,6 +242,8 @@ function createApiServer(
     trustProxy,
     exposeHeadRoutes: false,
     bodyLimit: MAX_JSON_BYTES,
+    // Proposal and operation IDs may be 128 characters; the router default is 100.
+    routerOptions: { maxParamLength: 128 },
     schemaController: httpContractSchemaController,
   });
   const publishJobEvent = (event: JobEvent): void => {

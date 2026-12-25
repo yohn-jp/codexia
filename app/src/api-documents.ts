@@ -148,7 +148,15 @@ export const documentApi = {
   updatePersistenceDocument: (
     projectId: string,
     documentId: string,
-    command: { expectedVersion: number; title?: string; parentId?: string | null; orderKey?: string; position?: number },
+    command: {
+      expectedVersion: number;
+      title?: string;
+      parentId?: string | null;
+      orderKey?: string;
+      position?: number;
+      /** Required with `position`. */
+      projectVersion?: number;
+    },
   ) =>
     persistenceDocumentMetadataPatch(projectId, documentId, command satisfies PersistenceDocumentMetadataRequest) as unknown as Promise<
       PersistenceDocumentEnvelope & Pick<PersistenceDocumentMetadataResponse, 'renumbered'>

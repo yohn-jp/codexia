@@ -3,6 +3,7 @@ import { Octokit } from '../ci/evidence/github-rest-sdk.mjs';
 import { deploymentRepository } from './repository.mjs';
 
 const API_ORIGIN = 'https://api.github.com';
+const UPLOAD_ORIGIN = 'https://uploads.github.com';
 
 /** Construct the repository-scoped Octokit instance used by automation scripts. */
 export function createGitHubOctokit({
@@ -26,17 +27,24 @@ export function createGitHubOctokit({
 
   const guardedFetch = async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    assert.equal(url.origin, API_ORIGIN, 'GitHub REST requests must stay on api.github.com');
     const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
     const canonicalPath = url.pathname === repositoryPath || url.pathname.startsWith(`${repositoryPath}/`);
+    const assetUpload =
+      url.origin === UPLOAD_ORIGIN &&
+      method === 'POST' &&
+      canonicalPath &&
+      /^\/releases\/[1-9]\d*\/assets$/u.test(url.pathname.slice(repositoryPath.length));
+    assert.ok(url.origin === API_ORIGIN || assetUpload, 'GitHub REST requests must stay on api.github.com');
     const canonicalReadAlias = method === 'GET' && repositoryIdPath && url.pathname.startsWith(repositoryIdPath);
     assert.ok(canonicalPath || canonicalReadAlias, 'GitHub REST request is outside the canonical repository');
     const timeoutSignal = AbortSignal.timeout(timeout);
     const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
     const response = await fetchImpl(input, { ...init, signal, redirect: 'manual' });
-    const artifactDownload =
-      method === 'GET' && canonicalPath && /^\/actions\/artifacts\/[1-9]\d*\/zip$/u.test(url.pathname.slice(repositoryPath.length));
-    if (response.status >= 300 && response.status < 400 && !artifactDownload) {
+    const download =
+      method === 'GET' &&
+      canonicalPath &&
+      /^\/(?:actions\/artifacts\/[1-9]\d*\/zip|releases\/assets\/[1-9]\d*)$/u.test(url.pathname.slice(repositoryPath.length));
+    if (response.status >= 300 && response.status < 400 && !download) {
       throw new Error('GitHub REST redirects are forbidden');
     }
     if (!response.url) Object.defineProperty(response, 'url', { value: url.href });

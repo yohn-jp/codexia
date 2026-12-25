@@ -650,6 +650,8 @@ function isValidChangeOperationMetadata(v: ChangeOperation): boolean {
     /^[A-Za-z0-9_-]{1,128}$/.test(v.id) &&
     Number.isSafeInteger(v.generation) &&
     v.generation >= 0 &&
+    // The review feed declares generation as int32.
+    v.generation <= 2_147_483_647 &&
     typeof v.message === 'string' &&
     Boolean(v.message.trim()) &&
     v.message.length <= 1024 &&
