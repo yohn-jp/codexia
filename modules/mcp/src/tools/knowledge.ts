@@ -2,7 +2,7 @@ import { NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { byteLength, errorResult, guarded, invoke } from './shared.js';
+import { actionResult, byteLength, errorResult, guarded } from './shared.js';
 
 // `meta({ id })` publishes a shape once under `$defs`; a UUID pattern alone is a few hundred bytes per use.
 const uuid = z.string().uuid().meta({ id: 'Uuid' });
@@ -134,7 +134,9 @@ async function invokeNative(client: McpActionClient, actionId: string, input: Re
       'ACTION_UNAVAILABLE',
       `${actionId} is unavailable: this connection may lack its scope (mcp:read, or mcp:propose for proposals)`,
     );
-  return invoke(client, actionId, input);
+  const result = await client.invoke(actionId, input);
+  if (result.ok && result.data === null) return errorResult('NOT_FOUND', 'The requested record was not found in this project');
+  return actionResult(result);
 }
 
 /** Register the bounded Knowledge, Evidence and merge Action adapters. */

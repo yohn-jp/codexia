@@ -779,11 +779,17 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (transformed === body) return { ok: true, snapshot: context.reader.snapshot, data: { path, warnings, fixed: false, body } };
       const updated = prefix + transformed;
       const proposedOperationId = operationId ?? randomUUID();
+      // A retry with the same operation ID must reproduce the proposal identity instead of registering a duplicate.
+      const retryId = operationId
+        ? createHash('sha256')
+            .update(JSON.stringify([context.reader.snapshot.projectId, 'diagnostics.proposeLintFix', operationId]))
+            .digest('hex')
+        : undefined;
       const proposal = await context.propose(
         [operation(context, path, file.revision, updated, proposedOperationId)],
         [
           {
-            id: randomUUID(),
+            id: retryId ? `lint-fix-${retryId}` : randomUUID(),
             snapshot: context.reader.snapshot,
             module: 'diagnostics',
             kind: 'lint_fix',
@@ -791,6 +797,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             details: { warningCount: warnings.length, analyzerVersion: DIAGNOSTICS_MODULE_VERSION },
           },
         ],
+        retryId && `diagnostics-lint-fix-${retryId}`,
       );
       return {
         ok: true,

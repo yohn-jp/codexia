@@ -73,27 +73,17 @@ interface EpubChapterNav {
   scenes: EpubSceneDoc[];
 }
 
-function escapeXml(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
+/** Characters that XML 1.0 cannot carry, not even as character references. */
+const XML_INVALID_RE = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
 
-/**
- * 任意の文字列を XML `id`/`idref` 属性値として安全な NCName 形状にサニタイズする。
- *
- * 図鑑付録のエンティティ ID を XHTML の `id` 属性に埋め込む際、ID 生成元が
- * 将来変わっても不正な XML（数字始まり・コロン含み等の無効な `id` 属性）を
- * 生成しないための防御。EPUB パッケージング全体のライブラリ移行までの
- * 暫定措置（issue #305）。
- *
- * NCName は概ね「先頭は英字/アンダースコアのみ、以降は英数字/`.`/`-`/`_`」。
- * ここでは Unicode 文字クラス全体は追わず、ASCII の安全な部分集合のみを
- * 許可し、それ以外は `_` に置換する保守的な実装とする。
- */
-export function sanitizeNCName(value: string): string {
-  let sanitized = (value ?? '').replace(/[^A-Za-z0-9._-]/g, '_');
-  if (!sanitized) sanitized = 'id';
-  if (!/^[A-Za-z_]/.test(sanitized)) sanitized = `id-${sanitized}`;
-  return sanitized;
+function escapeXml(text: string): string {
+  return text
+    .replace(XML_INVALID_RE, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 /**
@@ -143,18 +133,6 @@ export async function loadCoverImage(reader: SnapshotReader, coverPath: string):
   };
 }
 
-/**
- * 正本原稿記法を EPUB 向けインライン HTML に変換。
- * ルビ → `<ruby>`、傍点 → `text-emphasis` 用 span。
- */
-export function manuscriptMarkupToHtml(text: string): string {
-  const withRuby = text.replace(
-    RUBY_RE,
-    (_m, base: string, reading: string) => `<ruby>${escapeXml(base)}<rt>${escapeXml(reading)}</rt></ruby>`,
-  );
-  return withRuby.replace(BOUTEN_RE, (_m, inner: string) => `<span class="bouten">${escapeXml(inner)}</span>`);
-}
-
 /** 段落分割: 空行で区切る。行内は `<br/>`。 */
 export function manuscriptBodyToXhtml(body: string): string {
   const trimmed = body.trimEnd();
@@ -168,15 +146,22 @@ export function manuscriptBodyToXhtml(body: string): string {
     .join('\n');
 }
 
-/** Escape literal text and render markup ranges without reserving any manuscript characters. */
+/**
+ * Escape literal text and render markup ranges without reserving any manuscript characters.
+ * ルビ → `<ruby>`、傍点 → `text-emphasis` 用 span。傍点の中のルビも描画する。
+ */
 function escapeXmlKeepMarkup(line: string): string {
   const markup = new RegExp(`${RUBY_RE.source}|${BOUTEN_RE.source}`, 'g');
   let cursor = 0;
   let output = '';
   for (const match of line.matchAll(markup)) {
-    const start = match.index ?? cursor;
-    output += escapeXml(line.slice(cursor, start)) + manuscriptMarkupToHtml(match[0]);
-    cursor = start + match[0].length;
+    const [whole, base, reading, emphasized] = match;
+    output += escapeXml(line.slice(cursor, match.index));
+    output +=
+      emphasized === undefined
+        ? `<ruby>${escapeXml(base ?? '')}<rt>${escapeXml(reading ?? '')}</rt></ruby>`
+        : `<span class="bouten">${escapeXmlKeepMarkup(emphasized)}</span>`;
+    cursor = match.index + whole.length;
   }
   return output + escapeXml(line.slice(cursor));
 }
@@ -412,6 +397,7 @@ function buildBibleAppendixXhtml(entries: EpubBibleEntry[]): string {
     location: '場所',
   };
   const sections: string[] = [];
+  let entryNumber = 0;
   for (const type of BIBLE_APPENDIX_TYPES) {
     const list = entries
       .filter(entry => entry.type === type)
@@ -419,15 +405,14 @@ function buildBibleAppendixXhtml(entries: EpubBibleEntry[]): string {
     if (!list.length) continue;
     const rendered = list
       .map(entry => {
+        entryNumber += 1;
         const name = entry.name.trim() || entry.id;
         const aliases = (entry.aliases ?? []).map(alias => alias.trim()).filter(Boolean);
         const notes = notesSummaryText(entry.notes);
         const aliasHtml = aliases.length ? `    <p class="aliases">別名: ${escapeXml(aliases.join('、'))}</p>\n` : '';
         const notesHtml = notes ? `    <div class="notes">${manuscriptBodyToXhtml(notes)}</div>\n` : '';
         return (
-          '  <section class="bible-entry" id="' +
-          escapeXml(sanitizeNCName(entry.id)) +
-          '">\n' +
+          `  <section class="bible-entry" id="bible-entry-${entryNumber}">\n` +
           '    <h3>' +
           escapeXml(name) +
           '</h3>\n' +

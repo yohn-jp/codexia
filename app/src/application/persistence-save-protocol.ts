@@ -73,7 +73,8 @@ export class PersistenceSaveRejectedError extends Error {
   }
 }
 
-function isDefinitiveRequestRejection(error: unknown): error is ApiError {
+/** The server rejected the request before the write handler ran, so this send committed nothing. */
+export function isDefinitiveRequestRejection(error: unknown): error is ApiError {
   return (
     error instanceof ApiError &&
     ((error.status === 400 && error.code === 'INVALID_BODY') || (error.status === 413 && error.code === 'BODY_TOO_LARGE'))

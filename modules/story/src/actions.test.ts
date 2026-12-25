@@ -654,7 +654,15 @@ test('entity updates validate source revisions and return a reviewable Core prop
     context,
   );
   assert.equal(updated.data.raw.name, 'Uma Kato');
-  assert.equal(updated.proposals?.[0]?.id, 'proposal-1');
+  assert.match(updated.proposals?.[0]?.id ?? '', /^story-proposal-[0-9a-f]{64}$/u);
+  const retried = await invoke(
+    'story.entities.update',
+    { id: 'char-uma', patch: { name: 'Uma Kato' }, base_revision: entity.revision, operation_id: 'update-uma-1' },
+    context,
+  );
+  assert.equal(retried.proposals?.[0]?.id, updated.proposals?.[0]?.id, 'a retry keeps the proposal identity');
+  assert.deepEqual(retried.proposals?.[0]?.operations, updated.proposals?.[0]?.operations);
+  proposals.pop();
   assert.equal(updated.proposals?.[0]?.operations[0]?.id, 'story-update-uma-1');
   assert.equal(updated.proposals?.[0]?.operations[0]?.writes[0]?.path, 'bible/characters/char-uma/profile.yaml');
   assert.equal(

@@ -420,3 +420,44 @@ test('discover_actions returns one action input schema only when asked for that 
   assert.match(JSON.stringify(await content({ action_id: 'story.tags.list' })), /"input_schema":null/u);
   assert.match(JSON.stringify(await content({ action_id: 'story.missing' })), /ACTION_UNAVAILABLE/u);
 });
+
+test('Story summaries name entities from stored titles and lint fixes pin the stored manuscript revision', async () => {
+  const scene = { id: 'sc-1', type: 'scene', raw: { title: '場面1' } };
+  const { tools, calls } = setup([], id => {
+    if (id === 'story.volumes.tree')
+      return { ok: true, snapshot, data: { tree: [{ volume: { id: 'vol-1', raw: { title: '第1巻' } }, chapters: [] }] } };
+    if (id === 'story.entities.list') return { ok: true, snapshot, data: [scene] };
+    if (id === 'story.scene.context')
+      return {
+        ok: true,
+        snapshot,
+        data: {
+          scene,
+          manuscript: { id: 'ms-1', body: '本文', path: 'manuscript/sc-1.md', revision: '"sha256-source"' },
+          manuscriptFileRevision: 'file-revision',
+        },
+      };
+    if (id === 'core.proposals.get')
+      return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
+    return { ok: true, snapshot, data: null };
+  });
+  const content = async (name: string, args: Record<string, unknown>) =>
+    ((await registered(tools, name).handler(args, sdkContext())) as { structuredContent: { data?: unknown; code?: string } })
+      .structuredContent;
+
+  assert.deepEqual((await content('get_volume_tree', {})).data, {
+    revision: undefined,
+    volumes: [{ id: 'vol-1', name: '第1巻', chapters: [] }],
+  });
+  const listed = await content('list_entities', { offset: 0, limit: 10, detail: false });
+  assert.deepEqual(listed.data, { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] });
+
+  await content('lint_manuscript', { scene_id: 'sc-1', fix: true, base_revision: '"sha256-source"', operation_id: 'fix-1' });
+  assert.equal((calls.at(-1)?.input as { baseRevision?: string } | undefined)?.baseRevision, 'file-revision');
+
+  const missing = await registered(tools, 'get_change_set').handler(
+    { change_set_id: '66666666-6666-4666-8666-666666666666' },
+    sdkContext(),
+  );
+  assert.match(JSON.stringify(missing), /NOT_FOUND/u);
+});

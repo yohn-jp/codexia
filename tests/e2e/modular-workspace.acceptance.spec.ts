@@ -14,6 +14,7 @@ import {
   expectServerSaveFailure,
   manuscriptEditor,
   placeEditor,
+  readManuscriptMarkdown,
   replaceManuscript,
   useLayoutControl,
 } from './postgres-fixture';
@@ -1591,6 +1592,9 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(hit).not.toContainText(fixture.scenes[1].document.id);
   await hit.getByRole('button', { name: 'この文書を開く: Scene Two', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
+  // Moving to the hit keeps what was searched for and what was found.
+  await expect(query).toHaveValue('submerged brass archive');
+  await expect(hit.locator('strong')).toHaveText('Scene Two');
 
   await openPanelMenu(page);
   const menuSearch = toolbar.getByRole('searchbox', { name: 'パネルを検索' });
@@ -1627,6 +1631,33 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(page.getByRole('heading', { name: 'Scene Two' })).toBeVisible();
   const sourceAfter = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;
   expect(sourceAfter).toBe(sourceBefore);
+});
+
+test('an approved module proposal reaches the open manuscript', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the Assistant browser panel is available only in Full.
+  test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFixtureScene(page, authorizeAuthor);
+  const sentence = '夜の駅で彼をゆっくりと見つけた。';
+  await replaceManuscript(page, sentence);
+  await expectServerSaved(page);
+  await useLayoutControl(page, '調査');
+  const show = async (title: string) => {
+    await openPanelMenu(page);
+    const toolbar = workspaceToolbar(page);
+    await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
+    await toolbar.getByRole('button', { name: `${title}を表示`, exact: true }).click();
+    await closePanelMenu(page);
+  };
+  await show('ローカル言い換え');
+  const rewrite = page.locator('[data-workspace-panel="module:assistant.rewrite"]');
+  await rewrite.getByRole('textbox').first().fill(sentence);
+  await rewrite.getByRole('button', { name: 'ローカル候補を表示' }).click();
+  await rewrite.getByRole('button', { name: 'この候補をレビューへ送る' }).nth(1).click();
+  await show('提案レビュー');
+  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+  await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
 });
 
 test('the placed local inference panel survives tab and saved revision changes, and closes on removal', async ({

@@ -154,15 +154,23 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
   };
   const onRun = async () => {
     if (needScene()) return;
+    // The rows confirm against the scene that was analysed, so the selection is pinned before the request.
+    const sceneId = scenes.value;
+    const selectionChanged = () => {
+      if (scenes.value === sceneId) return false;
+      status.textContent = 'シーンの選択が変わりました。もう一度推定してください。';
+      return true;
+    };
     run.disabled = true;
     status.textContent = '話者を推定しています…';
     results.replaceChildren();
     try {
-      const data = await invoke(context, 'speaker.attribute', { sceneId: scenes.value });
+      const data = await invoke(context, 'speaker.attribute', { sceneId });
+      if (selectionChanged()) return;
       const attrs = Array.isArray(data.attributions) ? (data.attributions as Attribution[]) : [];
       const candidates = Array.isArray(data.candidates) ? toChoices(data.candidates) : [];
       const list = form.el('div', undefined, 'list');
-      const rows = attrs.map(attribution => attributionRow(form, attribution, candidates, scenes.value, context, status));
+      const rows = attrs.map(attribution => attributionRow(form, attribution, candidates, sceneId, context, status));
       list.append(...rows);
       collectDisposers(rows, cleanups);
       const details = form.el('details');
@@ -183,7 +191,7 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
       if (Number.isSafeInteger(estimated) && estimated > 0) count.value = String(estimated);
       status.textContent = `${attrs.length} 件の台詞を推定しました。`;
     } catch (error) {
-      appendWarning(status, error);
+      if (!selectionChanged()) appendWarning(status, error);
     } finally {
       run.disabled = false;
     }
@@ -191,6 +199,7 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
   const onVoice = async () => {
     if (needScene()) return;
     voice.disabled = true;
+    results.replaceChildren();
     status.textContent = '作品全体の高信頼な台詞から文体を調べています…';
     try {
       const data = await invoke(context, 'speaker.voice.check', { sceneId: scenes.value });

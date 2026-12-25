@@ -168,7 +168,8 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const proposal = await client.invoke('diagnostics.proposeLintFix', {
         path: context.manuscriptPath,
         operationId: operation_id,
-        baseRevision: base_revision,
+        // The fix action compares the stored file revision, not the source revision checked above.
+        baseRevision: context.manuscriptFileRevision,
       });
       if (!proposal.ok) return actionResult(proposal);
       requireSameSnapshot(result.snapshot, proposal.snapshot);

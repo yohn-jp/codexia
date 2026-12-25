@@ -268,6 +268,10 @@ async function loadSceneEntities(context: ModuleActionContext): Promise<StoryEnt
   return raw as StoryEntity[];
 }
 
+function sceneTitle(scene: StoryEntity): string {
+  return typeof scene.raw.title === 'string' ? scene.raw.title : (scene.name ?? scene.id);
+}
+
 function resolveCandidates(_scene: StoryEntity, appears: StoryEntity[] | undefined, entities: StoryEntity[], text: string): StoryEntity[] {
   const appearing = (appears ?? []).filter(entity => entity.type === 'character');
   if (appearing.length > 0) return appearing;
@@ -662,7 +666,7 @@ async function speakerDialogueList(
           lines.push({
             text: attribution.text,
             sceneId: scene.scene.id,
-            sceneName: scene.scene.name ?? scene.scene.id,
+            sceneName: sceneTitle(scene.scene),
             sentenceIndex: attribution.sentenceIndex,
             confidence: attribution.confidence,
             reason: attribution.reason,
@@ -789,7 +793,7 @@ async function speakerOverrideAction(
       { path: prepared.scene.filePath, revision: sceneFile.revision, content: updatedScene },
       { path: CORRECTIONS_PATH, revision: correctionFile?.revision ?? null, content: appendedLog },
     ],
-    message: `Confirm speaker attribution in ${prepared.scene.name ?? prepared.scene.id}`,
+    message: `Confirm speaker attribution in ${sceneTitle(prepared.scene)}`,
   };
   const evidence = proposalEvidence(context, 'speaker_attribution_confirmation', reads, {
     sceneId: input.sceneId,
@@ -1173,7 +1177,13 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
     defineSpeakerAction('speaker.scenes.list', 'read', emptyInput, async (_input, context) => {
       const scenes = await loadSceneEntities(context);
       return {
-        scenes: scenes.map(({ id, name, raw, filePath }) => ({ id, name: name ?? id, filePath, volume: raw.volume, chapter: raw.chapter })),
+        scenes: scenes.map(scene => ({
+          id: scene.id,
+          name: sceneTitle(scene),
+          filePath: scene.filePath,
+          volume: scene.raw.volume,
+          chapter: scene.raw.chapter,
+        })),
       };
     }),
     defineSpeakerAction('speaker.dialogue.list', 'compute', dialogueInput, async (input, context) =>
@@ -1216,7 +1226,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
             for (const row of speakerRows)
               rows.push({
                 sceneId: prepared.scene.id,
-                sceneName: prepared.scene.name ?? prepared.scene.id,
+                sceneName: sceneTitle(prepared.scene),
                 attribution: row.attribution,
                 speakerName: row.attribution.speakerEntityId
                   ? (speakerNames.get(row.attribution.speakerEntityId) ?? row.attribution.speakerEntityId)

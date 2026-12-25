@@ -69,7 +69,9 @@ function canonicalEntity(id: string, type: string, filePath: string, raw: Record
   };
 }
 
-function parseFileEntity(path: string, file: SnapshotFile, isNativeSceneBody: boolean): CanonicalSnapshotEntity | undefined {
+/** `nativeSceneTitle` is set only for the body of a native scene, whose file carries no title of its own. */
+function parseFileEntity(path: string, file: SnapshotFile, nativeSceneTitle: string | undefined): CanonicalSnapshotEntity | undefined {
+  const isNativeSceneBody = nativeSceneTitle !== undefined;
   if (file.documentKind === 'note') return;
   const isMarkdown = /\.md$/i.test(path);
   let raw: Record<string, unknown>;
@@ -99,7 +101,8 @@ function parseFileEntity(path: string, file: SnapshotFile, isNativeSceneBody: bo
     : isMarkdown
       ? `ms-${path.slice('manuscript/'.length).replaceAll('/', '-').replace(/\.md$/i, '')}`
       : (raw.id as string);
-  return canonicalEntity(id, isNativeSceneBody ? 'scene' : inferredType(path, raw), path, raw, body);
+  const entity = canonicalEntity(id, isNativeSceneBody ? 'scene' : inferredType(path, raw), path, raw, body);
+  return nativeSceneTitle ? { ...entity, name: nativeSceneTitle } : entity;
 }
 
 /** Read the pinned hierarchy and file-backed entity inputs without activating Story. */
@@ -113,17 +116,17 @@ export async function readCanonicalSnapshotEntities(reader: SnapshotReader, sign
       .filter(document => !isModulePreservationArchivePath(document.metadataPath))
       .map(document => [document.metadataPath, document]),
   );
-  const nativeSceneBodyPaths = new Set<string>();
+  const nativeSceneTitles = new Map<string, string>();
   for (const document of hierarchy.values()) {
     if (document.kind !== 'scene') continue;
     const path = nativeSceneBodyPath(document.metadata.manuscript);
-    if (path) nativeSceneBodyPaths.add(path);
+    if (path) nativeSceneTitles.set(path, document.title);
   }
   // Native document bodies are selected by the pinned scene links, not a path inventory.
   const listedPaths = (await Promise.all(ENTITY_PREFIXES.map(prefix => reader.list(prefix)))).flat();
   assertActive();
   const listedEntities = listedPaths.filter(path => !isModulePreservationArchivePath(path) && /\.(?:ya?ml|md)$/i.test(path));
-  const paths = [...new Set([...listedEntities, ...hierarchy.keys(), ...nativeSceneBodyPaths])].sort();
+  const paths = [...new Set([...listedEntities, ...hierarchy.keys(), ...nativeSceneTitles.keys()])].sort();
   if (paths.length > MAX_ENTITY_FILES) throw new TypeError(`Project analysis exceeds ${MAX_ENTITY_FILES} canonical entity files`);
 
   const entities: CanonicalSnapshotEntity[] = [];
@@ -132,7 +135,7 @@ export async function readCanonicalSnapshotEntities(reader: SnapshotReader, sign
     assertActive();
     const batch = paths
       .slice(offset, offset + batchSize)
-      .filter(path => hierarchy.has(path) || !path.startsWith('documents/') || nativeSceneBodyPaths.has(path));
+      .filter(path => hierarchy.has(path) || !path.startsWith('documents/') || nativeSceneTitles.has(path));
     const filePaths = batch.filter(path => !hierarchy.has(path));
     const files =
       filePaths.length === 0
@@ -152,7 +155,7 @@ export async function readCanonicalSnapshotEntities(reader: SnapshotReader, sign
         continue;
       }
       const file = files[fileIndex++];
-      const entity = file && parseFileEntity(path, file, nativeSceneBodyPaths.has(path));
+      const entity = file && parseFileEntity(path, file, nativeSceneTitles.get(path));
       if (entity) entities.push(entity);
     }
   }

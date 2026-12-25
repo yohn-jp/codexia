@@ -198,6 +198,7 @@ ownerConsoleTest(
         await route.abort('connectionreset');
       });
       await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await page.getByRole('button', { name: 'パスキーで認証して無効化', exact: true }).click();
       await expect(page.getByText('応答は届きませんでしたが、操作が反映されたことを確認しました。', { exact: true })).toBeVisible();
       await expect(disabled).toBeVisible();
       await page.unroute(disablePath);
@@ -208,6 +209,7 @@ ownerConsoleTest(
 
       await page.route(disablePath, route => route.abort('connectionreset'));
       await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await page.getByRole('button', { name: 'パスキーで認証して無効化', exact: true }).click();
       await expect(page.getByText('操作の反映を確認できませんでした。状態を再取得して確認してください。', { exact: true })).toBeVisible();
       await expect(active).toBeVisible();
       await page.getByRole('button', { name: '状態を再取得', exact: true }).click();
@@ -215,7 +217,9 @@ ownerConsoleTest(
       await page.unroute(disablePath);
 
       await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await page.getByRole('button', { name: 'パスキーで認証して無効化', exact: true }).click();
       await page.getByRole('button', { name: '設定を削除', exact: true }).click();
+      await page.getByRole('button', { name: 'パスキーで認証して設定を削除', exact: true }).click();
       await expect(page.getByText('管理プロバイダーは未登録です。', { exact: true })).toBeVisible();
     } finally {
       await authenticator.send('WebAuthn.disable');

@@ -86,6 +86,46 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
 });
 
+preparedAuthorTest('a delayed document creation keeps the manuscript the author selected meanwhile', async ({ page, authorizeAuthor }) => {
+  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', '作成前から開いている原稿');
+  const outline = page.locator('[data-workspace-panel="outline"]');
+  const title = `遅延作成 ${crypto.randomUUID()}`;
+  let commit!: () => void;
+  const committed = new Promise<void>(resolve => {
+    commit = resolve;
+  });
+  let release!: () => void;
+  const delivery = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/v1/persistence/projects/*/documents', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(201);
+    commit();
+    await delivery;
+    await route.fulfill({ response });
+  });
+
+  const form = outline.locator('.pg-library-create-document');
+  await form.locator('summary').click();
+  await form.getByLabel('文書名').fill(title);
+  await form.getByRole('button', { name: '作成', exact: true }).click();
+  await committed;
+  const draft = '応答を待つ間に書き足した本文。';
+  try {
+    // Selecting the open document again is a newer decision than the pending creation.
+    await outline.getByRole('treeitem', { name: new RegExp(fixture.scene.title, 'u') }).click();
+    await replaceManuscript(page, draft);
+  } finally {
+    release();
+  }
+
+  await expect(outline.getByRole('treeitem', { name: new RegExp(title, 'u') })).toBeVisible();
+  await expect(page.getByRole('heading', { name: fixture.scene.title, exact: true })).toBeVisible();
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
+});
+
 preparedAuthorTest('preserves unsent Knowledge forms per node while switching A to B and back', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge draft isolation ${crypto.randomUUID()}`);

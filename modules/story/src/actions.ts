@@ -315,6 +315,17 @@ function scenarioSaveIdentity(projectId: string, operationId: string): { scenari
   return { scenarioId: `scenario-${digest}`, proposalId: `story-scenario-save-${digest}` };
 }
 
+// A retry with the same operation ID must resolve to the same proposal, so Core can replay it
+// (or reject a different payload) instead of registering a duplicate for author review.
+function retryProposalId(context: ModuleActionContext, kind: string, input: ObjectValue): string | undefined {
+  const operationId = requestedOperationId(input)?.trim();
+  if (!operationId) return undefined;
+  const digest = createHash('sha256')
+    .update(JSON.stringify([context.reader.snapshot.projectId, kind, operationId]))
+    .digest('hex');
+  return `story-proposal-${digest}`;
+}
+
 function entityWithRevision(
   entity: StoryEntity,
   story: LoadedStorySnapshot,
@@ -710,7 +721,7 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
     effect: 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation]);
+  await context.propose([operation], undefined, retryProposalId(context, 'scenario-adopt', input));
   return { scenarioId: saved.id, alternativeIndex, proposals };
 };
 
@@ -740,16 +751,20 @@ async function proposeStateProposalsWrite(
   message: string,
   input: ObjectValue,
 ) {
-  await context.propose([
-    buildOperation({
-      reader: context.reader,
-      reads: [{ path: STATE_PROPOSALS_PATH, revision }],
-      writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
-      message,
-      effect: 'metadata',
-      operationId: requestedOperationId(input),
-    }),
-  ]);
+  await context.propose(
+    [
+      buildOperation({
+        reader: context.reader,
+        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
+        message,
+        effect: 'metadata',
+        operationId: requestedOperationId(input),
+      }),
+    ],
+    undefined,
+    retryProposalId(context, message, input),
+  );
 }
 
 const createStateProposalAction: StoryActionHandler = async (input, context) => {
@@ -838,7 +853,7 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
     effect: 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation]);
+  await context.propose([operation], undefined, retryProposalId(context, 'state-approve', input));
   return updatedProposal;
 };
 
@@ -1036,7 +1051,7 @@ const createEntityAction: StoryActionHandler = async (input, context) => {
     effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation]);
+  await context.propose([operation], undefined, retryProposalId(context, 'entity-create', input));
   return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
 };
 
@@ -1075,7 +1090,7 @@ async function proposeEntityMetadataUpdate(
     message: `${options.messagePrefix} ${current.id}`,
     effect: 'metadata',
   });
-  await context.propose([operation]);
+  await context.propose([operation], undefined, retryProposalId(context, options.messagePrefix, input));
   return { ...current, raw: update.raw, revision: sourceEntityRevision({ ...current, raw: update.raw }) };
 }
 

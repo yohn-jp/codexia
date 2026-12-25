@@ -19,6 +19,12 @@ const scopeDescriptions: Readonly<Record<string, string>> = {
   'mcp:propose': '割り当てられた作品に対する変更提案を許可します。承認・適用は許可しません。',
 };
 
+/** Where the authorization result goes: the host for web clients, the whole URI for custom schemes. */
+function redirectDestination(redirectUri: string): string {
+  const url = URL.parse(redirectUri);
+  return url?.protocol === 'https:' || url?.protocol === 'http:' ? url.host : redirectUri;
+}
+
 export function OAuthConsentPage() {
   const titleId = useId();
   const [context, setContext] = useState<OAuthConsentContext | null>(null);
@@ -33,7 +39,7 @@ export function OAuthConsentPage() {
         if (mounted) setContext(value);
       })
       .catch(() => {
-        if (mounted) setMessage('認可内容を確認できません。サインインをやり直してください。');
+        if (mounted) setMessage('認可内容を確認できません。');
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -72,6 +78,9 @@ export function OAuthConsentPage() {
             <p>
               <strong>{context.clientName}</strong> がCodexia APIへのアクセスを求めています。
             </p>
+            <p>
+              許可後の戻り先: <strong>{redirectDestination(context.redirectUri)}</strong>
+            </p>
             <ul>
               {context.requestedScopes.map(scope => (
                 <li key={scope}>
@@ -90,6 +99,12 @@ export function OAuthConsentPage() {
         <button type="button" className="secondary" disabled={busy || loading} onClick={() => void decide(false)}>
           拒否して戻る
         </button>
+        {!loading && !context ? (
+          <>
+            <p>接続元のアプリから接続をやり直してください。</p>
+            <a href="/">トップへ戻る</a>
+          </>
+        ) : null}
       </section>
     </main>
   );

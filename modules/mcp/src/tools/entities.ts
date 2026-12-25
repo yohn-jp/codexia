@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
+import { entityName } from './context.js';
 import {
   actionResult,
   byteLength,
@@ -50,9 +51,7 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
       const page = result.data.slice(offset, offset + limit);
       const entities = detail
         ? page
-        : page
-            .filter(isRecord)
-            .map(entity => ({ id: entity.id, type: entity.type, name: entity.name ?? entity.title, revision: entity.revision }));
+        : page.filter(isRecord).map(entity => ({ id: entity.id, type: entity.type, name: entityName(entity), revision: entity.revision }));
       const next = offset + page.length;
       return outputResult(
         { total: result.data.length, entities, ...(next < result.data.length ? { next_offset: next } : {}) },

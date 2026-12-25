@@ -103,9 +103,10 @@ export async function readConfigOperation(action: PendingBackupAction, signal?: 
 }
 
 /** Remember only identities needed for reconciliation before any write can leave the browser. */
-export async function submitBackupAction(action: PendingBackupAction) {
+export async function submitBackupAction(action: PendingBackupAction, proof?: OwnerPasskeyProof) {
+  // A cancelled Passkey prompt must not leave a record: nothing was sent, so nothing needs reconciliation.
+  if (action.kind !== 'probe') await requireFreshBackupOwner(proof);
   writeBackupAction(action);
-  if (action.kind !== 'probe') await requireFreshBackupOwner();
   let resultId: string;
   try {
     if (action.kind === 'probe') {

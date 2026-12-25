@@ -167,6 +167,7 @@ function mountSearch(
         score: number;
         name?: string;
         type?: string;
+        filePath?: string;
       }>;
       for (const hit of hits) {
         const item = form.el('li', undefined, 'item');
@@ -175,6 +176,19 @@ function mountSearch(
         );
         if (hit.snippet) item.append(form.el('p', hit.snippet));
         item.append(form.el('small', `関連度 ${hit.score.toFixed(3)}`, 'help'));
+        const path = hit.filePath;
+        if (path && context.navigateDocument) {
+          const open = form.button(`この文書を開く: ${hit.name ?? '名称のない場面'}`);
+          const onOpen = async () => {
+            try {
+              await context.navigateDocument?.(path);
+            } catch (error) {
+              status.textContent = message(error);
+            }
+          };
+          listen(open, onOpen, cleanup);
+          item.append(form.actions(open));
+        }
         results.append(item);
       }
       const vectorUnavailable = data.warning === 'semantic_index_missing_or_model_unavailable';

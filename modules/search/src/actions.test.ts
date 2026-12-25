@@ -615,3 +615,41 @@ test('a Knowledge projection from another project or snapshot cannot resolve ali
   assert.equal(unavailable.ok, false);
   assert.equal(unavailable.error.code, 'snapshot_unavailable');
 });
+
+test('native documents are found by their authored title and their metadata projections are not results', async () => {
+  const body = 'documents/11111111-1111-4111-8111-111111111111.md';
+  const metadata = 'plot/scenes/11111111-1111-4111-8111-111111111111.yaml';
+  const reader: SnapshotReader = {
+    ...makeReader({ [body]: 'かもめが鳴いた。', [metadata]: 'title: 出港の朝\n' }),
+    nativeStoryDocuments: [
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        kind: 'scene',
+        title: '出港の朝',
+        orderKey: 'a',
+        documentOrder: 0,
+        metadataPath: metadata,
+        metadataRevision: revision('title: 出港の朝\n'),
+        metadataContent: 'title: 出港の朝\n',
+        metadata: { title: '出港の朝', manuscript: body },
+      },
+    ],
+  };
+  const module = createSearchDefinition(
+    moduleContext(async () => {
+      throw new Error('provider is disabled');
+    }),
+  );
+  const query = findAction(module.actions, 'search.query');
+  for (const mode of ['fulltext', 'exact', 'prefix']) {
+    const result = await query.invoke(query.inputSchema.parse({ query: '出港の朝', mode }), actionContext(reader));
+    assert.ok(result.ok);
+    const { results } = result.data as { results: Array<{ path: string; title: string }> };
+    assert.deepEqual(
+      results.map(({ path, title }) => ({ path, title })),
+      [{ path: body, title: '出港の朝' }],
+      mode,
+    );
+  }
+  await module.dispose();
+});
