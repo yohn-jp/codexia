@@ -229,6 +229,50 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
     return { result: 'protected', journalWritten: input.dirty };
   }
 
+  /** Settles a save that has nothing to write: only the recovery record of the unchanged text is removed. */
+  async function discardUnchangedDraft(
+    journal: PersistenceDraftJournal,
+    current: ActiveDocument<TEvidence>,
+    identity: PersistenceSaveIdentity,
+  ): Promise<PersistenceSaveServiceResult> {
+    const key = documentKey(identity);
+    const unchanged = {
+      baseRevisionId: current.baseRevisionId,
+      baseMarkdown: current.baseMarkdown,
+      markdown: current.markdown,
+    };
+    let remaining: PersistenceDraftEntry | undefined;
+    try {
+      // A refused removal alone does not prove that another tab's record is there: it may already be gone.
+      if (!(await journal.removePersistenceDraft(identity.projectId, identity.documentId, authorScope, current.generation, unchanged)))
+        remaining = await journal.getPersistenceDraft(identity.projectId, identity.documentId, authorScope);
+    } catch (error) {
+      if (error instanceof Error && error.message) session.reportSaveFailure(identity, error.message);
+      return { kind: 'unknown', session: sameDocument(session.read(), identity) ? 'open' : 'elsewhere', failure: 'save-failed' };
+    }
+    const owned = ownedDrafts.get(key);
+    if (
+      !remaining &&
+      owned?.generation === current.generation &&
+      owned.baseRevisionId === unchanged.baseRevisionId &&
+      owned.baseMarkdown === unchanged.baseMarkdown &&
+      owned.markdown === unchanged.markdown
+    )
+      ownedDrafts.delete(key);
+    const latest = session.read();
+    if (!sameDocument(latest, identity)) return { kind: 'confirmed', session: 'elsewhere' };
+    const typed = latest.generation !== current.generation;
+    return {
+      kind: 'confirmed',
+      session: 'open',
+      rebase: {
+        generation: latest.generation,
+        dirty: latest.markdown !== latest.baseMarkdown,
+        protection: typed ? 'pending' : remaining ? 'other-tab' : 'protected',
+      },
+    };
+  }
+
   async function saveOperation(
     operation: PersistenceSaveOperation,
     actorSignal: AbortSignal,
@@ -242,6 +286,15 @@ export function createPersistenceSaveServices<TEvidence>(ports: PersistenceSaveS
       const current = session.read();
       if (!journal || !sameDocument(current, operation.identity) || current.generation !== operation.generation) {
         return { kind: 'unknown', session: 'open', failure: 'save-failed' };
+      }
+      // Text typed and undone while a save was in flight is back at the confirmed Revision: sending it would only
+      // append an identical Revision.
+      if (
+        current.markdown === current.baseMarkdown &&
+        current.markdown === current.revision.markdown &&
+        current.revision.id === current.baseRevisionId
+      ) {
+        return discardUnchangedDraft(journal, current, operation.identity);
       }
       pending = {
         projectId: current.document.projectId,
