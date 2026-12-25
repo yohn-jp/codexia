@@ -1,5 +1,6 @@
-import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { MAX_TEXT_LENGTH } from './limits.js';
 
 type ActionData = Record<string, unknown>;
 type Cleanup = Array<() => void>;
@@ -17,12 +18,16 @@ function message(error: unknown): string {
 function mountAnalyzer(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
   const text = form.el('textarea', undefined, 'text');
   text.rows = 6;
-  text.maxLength = 1_000_000;
   text.placeholder = '解析する日本語の本文を入力';
   const run = form.button('形態素解析', 'primary');
   const status = form.status();
   const result = form.el('ol', undefined, 'list');
   const onClick = async () => {
+    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    if (excess) {
+      status.textContent = `本文は${excess}`;
+      return;
+    }
     run.disabled = true;
     status.textContent = '解析しています…';
     result.replaceChildren();

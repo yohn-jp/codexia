@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type ActionResult,
   type ChangeOperation,
+  codePointLength,
   type JobRequest,
   MAX_JOB_INPUT_BYTES,
   MAX_JOB_OUTPUT_BYTES,
@@ -289,7 +290,7 @@ async function loadScene(
   if (sceneContext.scene.type !== 'scene' || sceneContext.scene.id !== sceneId)
     throw new TypeError('Story returned an invalid scene context');
   const text = textOverride ?? sceneContext.manuscriptBody ?? '';
-  if (text.length > MAX_SCENE_CHARACTERS)
+  if (codePointLength(text) > MAX_SCENE_CHARACTERS)
     throw Object.assign(new Error(`Scene exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
   const candidates = resolveCandidates(sceneContext.scene, sceneContext.appears, entities, text);
   return { prepared: { scene: sceneContext.scene, text, candidates }, entities, sceneContext };
@@ -570,7 +571,7 @@ async function loadCorpusScenes(context: ModuleActionContext): Promise<{ entitie
     const sceneContext = raw as SceneContextDto;
     const text = typeof sceneContext.manuscriptBody === 'string' ? sceneContext.manuscriptBody : '';
     if (!text) continue;
-    if (text.length > MAX_SCENE_CHARACTERS)
+    if (codePointLength(text) > MAX_SCENE_CHARACTERS)
       throw Object.assign(new Error(`Scene ${scene.id} exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
     scenes.push({
       scene: sceneContext.scene,

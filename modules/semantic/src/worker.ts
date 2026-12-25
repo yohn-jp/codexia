@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { assertProjectPath, type JobRequest, type SnapshotId, snapshotKey } from '@codexia/contracts';
+import { assertProjectPath, codePointLength, type JobRequest, type SnapshotId, snapshotKey } from '@codexia/contracts';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { installWorkerHandler } from '@codexia/module-runtime';
 import { parseRecord } from '@codexia/module-runtime/module-actions';
@@ -16,6 +16,7 @@ import {
   type SemanticPassageHit,
 } from './contracts.js';
 import { cosineSimilarityDense } from './cosine.js';
+import { MAX_QUERY_LENGTH } from './limits.js';
 
 // A derived index must be rebuilt when its stored passage projection changes.
 const INDEX_FORMAT = 4;
@@ -721,7 +722,7 @@ async function rerank(query: string, texts: unknown, cacheDirectory: string, sig
     !Array.isArray(texts) ||
     texts.length > 30 ||
     texts.some(text => typeof text !== 'string' || text.length > MAX_PASSAGE_LENGTH) ||
-    query.length > 8192
+    codePointLength(query) > MAX_QUERY_LENGTH
   ) {
     throw errorWithCode('invalid_rerank_input', 'Rerank request is outside the configured bounds');
   }

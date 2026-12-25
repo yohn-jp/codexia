@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import AjvCompiler from '@fastify/ajv-compiler';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { httpContract, httpContractSchemaController, httpValidatorOptions } from './http-contract.js';
@@ -33,6 +34,12 @@ test('all generated HTTP route schemas resolve to compiled functions', async t =
     });
   }
   await app.ready();
+});
+
+test('the HTTP search query limit equals the limit Core enforces', () => {
+  const route = httpContract.routes.find(({ operationId }) => operationId === 'project_search_get');
+  const query = route?.schema.querystring as { properties: { q: { maxLength: number } } };
+  assert.equal(query.properties.q.maxLength, LITERAL_SEARCH_QUERY_MAX_LENGTH);
 });
 
 test('standalone wire validation and serialization match the existing Fastify compiler semantics', async t => {

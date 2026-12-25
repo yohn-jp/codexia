@@ -32,8 +32,6 @@ export interface WorkspaceLayout {
   hiddenPanelIds: string[];
 }
 
-export type LayoutIssue = 'shape' | 'version' | 'depth' | 'size' | 'duplicate' | 'identifier' | 'empty';
-
 const PANEL_ID = /^[A-Za-z][A-Za-z0-9._:-]{0,159}$/;
 const NODE_ID = /^(split|stack)-[A-Za-z0-9-]{1,80}$/;
 const MAX_DEPTH = 12;

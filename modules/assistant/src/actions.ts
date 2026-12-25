@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
+  ASSISTANT_QUESTION_MAX_LENGTH,
   assertProjectPath,
   type BrowserEditorDocument,
   type ChangeOperation,
+  codePointLength,
   type FileRevision,
   type KnowledgeProjectionRef,
   type ModuleAction,
@@ -48,7 +50,7 @@ interface SourceCitation {
   snapshot?: SnapshotId;
 }
 function parseString(value: unknown, label: string, max: number): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max)
+  if (typeof value !== 'string' || !value.trim() || codePointLength(value) > max)
     throw new TypeError(`${label} must be a non-empty string of at most ${max} characters`);
   return value;
 }
@@ -87,7 +89,7 @@ function parseEditorDraft(value: unknown): BrowserEditorDocument {
   if (typeof draft.sceneRevision !== 'string' || !draft.sceneRevision || draft.sceneRevision.length > 256) {
     throw new TypeError('editorDraft.sceneRevision must be a bounded revision string');
   }
-  if (typeof draft.text !== 'string' || draft.text.length > 256_000) {
+  if (typeof draft.text !== 'string' || codePointLength(draft.text) > 256_000) {
     throw new TypeError('editorDraft.text must be a string of at most 256000 characters');
   }
   if (!sameRemoteSnapshot(snapshot, baseSnapshot)) {
@@ -284,7 +286,7 @@ function parseContinuationInput(value: unknown): ContinuationInput {
     if (
       !Array.isArray(input.recentSentences) ||
       input.recentSentences.length > 2_000 ||
-      input.recentSentences.some(line => typeof line !== 'string' || line.length > 8_000)
+      input.recentSentences.some(line => typeof line !== 'string' || codePointLength(line) > 8_000)
     )
       throw new TypeError('recentSentences must be an array of up to 2000 bounded strings');
     recentSentences = (input.recentSentences as string[]).map(line => line.trim()).filter(Boolean);
@@ -353,7 +355,7 @@ function parseSharedContextRequest(value: unknown) {
   const purpose = raw.purpose;
   if (purpose !== 'setting-qa' && purpose !== 'continuation-options' && purpose !== 'first-read-reaction')
     throw moduleActionInputError('Invalid context purpose');
-  const question = parseString(raw.question, 'question', 4000);
+  const question = parseString(raw.question, 'question', ASSISTANT_QUESTION_MAX_LENGTH);
   const maxTokens = raw.maxTokens ?? 4096;
   if (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens < 512 || maxTokens > 32768)
     throw moduleActionInputError('Invalid token budget');

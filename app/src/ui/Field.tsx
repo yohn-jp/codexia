@@ -1,3 +1,4 @@
+import { codePointLimitMessage } from '@codexia/contracts';
 import { type ComponentPropsWithRef, type Ref, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { fieldStyle } from './field.css';
 
@@ -14,7 +15,7 @@ function useCodePointLimit<T extends HTMLInputElement | HTMLTextAreaElement>(max
   useImperativeHandle(ref, () => field.current as T, []);
   useLayoutEffect(() => {
     if (maximum === undefined) return;
-    field.current?.setCustomValidity(Array.from(String(value ?? '')).length > maximum ? `${maximum}文字以内で入力してください。` : '');
+    field.current?.setCustomValidity(codePointLimitMessage(String(value ?? ''), maximum));
   }, [maximum, value]);
   return field;
 }
