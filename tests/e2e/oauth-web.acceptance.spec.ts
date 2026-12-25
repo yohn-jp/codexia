@@ -139,7 +139,7 @@ const ownerConsoleTest = test.extend<{ authorServer: BetterAuthFixture }>({
 });
 
 ownerConsoleTest(
-  'Owner Console registers, verifies and activates a managed provider that then signs the same owner in',
+  'Owner Console manages a provider that signs the same owner in: activation, rotation, re-enable, lost response and removal',
   async ({ page, authorServer }) => {
     await authorServer.issueIosOAuthTokens();
     await authorServer.restartApi();
@@ -177,7 +177,46 @@ ownerConsoleTest(
       await page.goto(`${origin}/console/identity`);
       await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
       await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
-      await expect(page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true })).toBeVisible();
+      const active = page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true });
+      const disabled = page.getByText('無効です。このプロバイダーではサインインできません。', { exact: true });
+      await expect(active).toBeVisible();
+
+      // Rotation replaces the record only after the new one is verified and activated.
+      await page.getByLabel('Issuer URL').fill(authorServer.upstreamOidcIssuer);
+      await page.getByLabel('クライアントID').fill('codexia-fixture-client');
+      await page.getByLabel('クライアントシークレット').fill('rotated-oidc-client-secret-with-sufficient-length');
+      await page.getByRole('button', { name: '候補を登録', exact: true }).click();
+      await page.getByRole('button', { name: 'プロバイダーで本人確認', exact: true }).click();
+      await page.getByRole('button', { name: '有効化', exact: true }).click();
+      await expect(active).toBeVisible();
+      await expect(page.getByRole('button', { name: '候補を削除', exact: true })).toHaveCount(0);
+
+      // A lost response is settled by refetching: first a committed command, then one that never arrived.
+      const disablePath = '**/api/auth/codexia/owner-security/oidc/disable';
+      await page.route(disablePath, async route => {
+        expect((await route.fetch()).ok()).toBe(true);
+        await route.abort('connectionreset');
+      });
+      await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await expect(page.getByText('応答は届きませんでしたが、操作が反映されたことを確認しました。', { exact: true })).toBeVisible();
+      await expect(disabled).toBeVisible();
+      await page.unroute(disablePath);
+
+      await page.getByRole('button', { name: 'プロバイダーで本人確認', exact: true }).click();
+      await page.getByRole('button', { name: '有効化', exact: true }).click();
+      await expect(active).toBeVisible();
+
+      await page.route(disablePath, route => route.abort('connectionreset'));
+      await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await expect(page.getByText('操作の反映を確認できませんでした。状態を再取得して確認してください。', { exact: true })).toBeVisible();
+      await expect(active).toBeVisible();
+      await page.getByRole('button', { name: '状態を再取得', exact: true }).click();
+      await expect(active).toBeVisible();
+      await page.unroute(disablePath);
+
+      await page.getByRole('button', { name: '無効化', exact: true }).click();
+      await page.getByRole('button', { name: '設定を削除', exact: true }).click();
+      await expect(page.getByText('管理プロバイダーは未登録です。', { exact: true })).toBeVisible();
     } finally {
       await authenticator.send('WebAuthn.disable');
     }
