@@ -5,6 +5,8 @@ on:
     paths:
       - pnpm-lock.yaml
       - .node-version
+      - .npmrc
+      - .github/actions/setup-node-pnpm/action.yml
       - .github/actions/pnpm-dependency-cache/action.yml
       - pnpm-workspace.yaml
       - package.json
