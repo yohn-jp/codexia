@@ -1211,7 +1211,7 @@ async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typ
   const orderKey = async () =>
     ((await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { orderKey: string } }).document.orderKey;
   const dragSecondIntoChapter = () => row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
-  return { scene, author, route, headers, orderKey, dragSecondIntoChapter };
+  return { project, chapter, scene, author, route, headers, orderKey, dragSecondIntoChapter };
 }
 
 async function renameOpenDocument(page: Page, title: string) {
@@ -1222,7 +1222,35 @@ async function renameOpenDocument(page: Page, title: string) {
 
 preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const { orderKey, dragSecondIntoChapter } = await openSceneUnderChapter(page, authorizeAuthor);
+  const { project, chapter, scene, author, route, headers, orderKey, dragSecondIntoChapter } = await openSceneUnderChapter(
+    page,
+    authorizeAuthor,
+  );
+  // Another tab adds a sibling the shown list does not have: the place is not sent, and the list is read again.
+  const added = await author.fetch(route, {
+    method: 'POST',
+    headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+    data: { parentId: chapter.id, kind: 'scene', title: '別タブの場面', orderKey: 'z', markdown: '' },
+  });
+  expect(added.status()).toBe(201);
+  const sent: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'PATCH' && request.url().endsWith('/metadata')) sent.push(request.url());
+  });
+  await dragSecondIntoChapter();
+  await expect(page.getByText('順序は変更していません')).toBeVisible();
+  await expect(page.locator('.pg-outline-document', { hasText: '別タブの場面' })).toBeVisible();
+  expect(sent).toEqual([]);
+  // A place chosen on an older project version conflicts.
+  const read = await author.fetch(`/api/v1/persistence/projects/${project.id}`);
+  const { project: latest } = (await read.json()) as { project: { version: number } };
+  const { document: open } = (await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { version: number } };
+  const stale = await author.fetch(`${route}/${scene.id}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { position: 1, expectedVersion: open.version, projectVersion: latest.version - 1 },
+  });
+  expect(stale.status()).toBe(409);
   await dragSecondIntoChapter();
   // The open scene keeps its place but receives a fixed-width key, which advances its version.
   await expect.poll(orderKey).toBe('0000000001');

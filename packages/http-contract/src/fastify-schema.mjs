@@ -237,6 +237,9 @@ function mapSchema(value, location, componentNames) {
     } else if (['allOf', 'anyOf', 'oneOf'].includes(key)) {
       if (!Array.isArray(item)) fail(`invalid ${key} at ${location}`);
       output[key] = item.map((child, index) => mapSchema(child, `${location}.${key}[${index}]`, componentNames));
+    } else if (key === 'dependentRequired') {
+      // The draft-07 dialect spells a conditionally required property as `dependencies`.
+      output.dependencies = item;
     } else if (key === 'nullable') {
       // Handled above.
     } else if (key === 'contentMediaType' || key === 'contentEncoding') {
