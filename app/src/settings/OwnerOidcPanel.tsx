@@ -23,9 +23,21 @@ const STATUS_TEXT: Record<OwnerOidcSummary['status'], string> = {
 };
 
 function failureText(error: unknown): string {
-  if (outcomeWasUnconfirmed(error)) return '操作結果を確認できませんでした。表示を再取得して状態を確認してください。';
   if (error instanceof OwnerSecurityRequestError) return `操作できませんでした（${error.code ?? error.status}）。`;
-  return 'パスキー認証を完了できませんでした。変更していません。';
+  return '操作できませんでした。';
+}
+
+/** A command whose response was lost. The refetched summary names the last operation the server committed. */
+interface UnconfirmedCommand {
+  readonly type: OwnerOidcCommand['type'];
+  readonly operationId: string;
+}
+
+function unconfirmedText(command: UnconfirmedCommand, summary: OwnerOidcSummary): string {
+  if (summary.operationId !== command.operationId) return '操作の反映を確認できませんでした。状態を再取得して確認してください。';
+  // The provider URL and its state cookie travelled only in the lost response.
+  if (command.type === 'link') return '本人確認の開始は記録されましたが、移動できませんでした。もう一度本人確認を実行してください。';
+  return '応答は届きませんでしたが、操作が反映されたことを確認しました。';
 }
 
 export function OwnerOidcPanel() {
@@ -33,6 +45,7 @@ export function OwnerOidcPanel() {
   const [summary, setSummary] = useState<OwnerOidcSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedCommand | null>(null);
 
   const reload = async () => {
     try {
@@ -52,15 +65,24 @@ export function OwnerOidcPanel() {
     if (!summary || busy) return;
     setBusy(true);
     setMessage('');
+    setUnconfirmed(null);
     try {
       await requireFreshOwnerPasskey();
-      const url = await runOwnerOidcCommand(command, summary.revision);
+    } catch {
+      setMessage('パスキー認証を完了できませんでした。変更していません。');
+      setBusy(false);
+      return;
+    }
+    const operationId = crypto.randomUUID();
+    try {
+      const url = await runOwnerOidcCommand(command, { operationId, revision: summary.revision });
       if (url) {
         window.location.assign(url);
         return;
       }
     } catch (error) {
-      setMessage(failureText(error));
+      if (outcomeWasUnconfirmed(error)) setUnconfirmed({ type: command.type, operationId });
+      else setMessage(failureText(error));
     }
     await reload();
     setBusy(false);
@@ -153,6 +175,18 @@ export function OwnerOidcPanel() {
           {message}
         </p>
       )}
+      {unconfirmed ? (
+        <>
+          <p className={styles.intro} role="status">
+            {unconfirmedText(unconfirmed, summary)}
+          </p>
+          {summary.operationId !== unconfirmed.operationId && (
+            <Button tone="quiet" type="button" disabled={busy} onClick={() => void reload()}>
+              状態を再取得
+            </Button>
+          )}
+        </>
+      ) : null}
     </>
   );
 }

@@ -114,15 +114,18 @@ export async function fetchOwnerOidc(fetcher: typeof fetch = fetch, signal?: Abo
   return ownerOidcGet(ownerSecurityOptions(fetcher, signal ?? AbortSignal.timeout(5_000)));
 }
 
-/** Runs one management command. Returns the provider URL when owner verification starts. */
+/**
+ * Runs one management command. Returns the provider URL when owner verification starts.
+ * The caller keeps `operationId` to match it against the refetched summary when the response is lost.
+ */
 export async function runOwnerOidcCommand(
   command: OwnerOidcCommand,
-  revision: number,
+  { operationId, revision }: { readonly operationId: string; readonly revision: number },
   fetcher: typeof fetch = fetch,
 ): Promise<string | null> {
   // Registration performs provider discovery, which is slower than a state change.
   const options = ownerSecurityOptions(fetcher, AbortSignal.timeout(30_000));
-  const identity = { operationId: crypto.randomUUID(), revision };
+  const identity = { operationId, revision };
   switch (command.type) {
     case 'stage': {
       const { issuer, clientId, clientSecret } = command;
