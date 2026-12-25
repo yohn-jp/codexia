@@ -3,8 +3,10 @@ import { hasOnlyKeys, httpFailure, isRecord } from './http-support.js';
 
 // Request input validation with no admission or persistence dependencies.
 // The HTTP contract declares both cursor fields as int32; a larger stored value could not be serialized back.
+const INT32_MIN = -2_147_483_648;
 const INT32_MAX = 2_147_483_647;
-const isInt32 = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= INT32_MAX;
+const isInt32 = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) >= INT32_MIN && (value as number) <= INT32_MAX;
 
 export function parseRecentActivityInput(value: unknown): RecentActivityInput {
   if (!isRecord(value) || !hasOnlyKeys(value, new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']))) {

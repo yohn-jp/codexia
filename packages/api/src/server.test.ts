@@ -4220,6 +4220,12 @@ describe('Codexia HTTP boundary', () => {
       body: JSON.stringify({ sceneId: 'scene-two', sentenceOffset: 2 ** 31, deviceType: 'desktop' }),
     });
     assert.equal(beyondInt32.status, 400, 'a cursor the response contract cannot express is not stored');
+    const lowestInt32 = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
+      method: 'PUT',
+      headers: ownerJson,
+      body: JSON.stringify({ sceneId: 'scene-two', sentenceOffset: -(2 ** 31), deviceType: 'desktop' }),
+    });
+    assert.equal(lowestInt32.status, 200, 'the int32 minimum is part of the contract range');
     const mobileUpdate = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       method: 'PUT',
       headers: ownerJson,
