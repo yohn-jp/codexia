@@ -968,6 +968,7 @@ const createEntityAction: StoryActionHandler<{ type: string }> = async (input, c
     type === 'scene' && typeof data.slug === 'string' ? (data.slug.startsWith('sc-') ? data.slug : `sc-${data.slug}`) : undefined;
   const id = typeof data.id === 'string' && data.id ? data.id : (slugId ?? allocateEntityId(type, story.entities, hint));
   delete data.slug;
+  if (type === 'scene' && data.volume === undefined) data.volume = story.entities.get(String(data.chapter))?.raw.volume;
   if (story.entities.has(id) || story.duplicateIds.has(id))
     throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: 'entity_conflict' });
   data.id = id;

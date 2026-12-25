@@ -158,6 +158,10 @@ function isScenePath(path: string): boolean {
 }
 const fixInput = declaredInput(
   z.object({
+    // The revision the caller asked about, when it differs from the stored file revision in baseRevision.
+    requestRevision: z.string().max(256, 'requestRevision must be a revision string').optional(),
+    // Answer a retry from its registered proposal without reading the current manuscript.
+    replayOnly: z.boolean().optional(),
     path: z.string({ error: 'path must be a manuscript path' }).refine(isScenePath, 'path must point to a Markdown scene manuscript'),
     baseRevision: z
       .string({ error: 'baseRevision must be a revision string' })
@@ -746,13 +750,13 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings, fixed: transformed !== text, body: transformed } };
     }),
     defineModuleAction('diagnostics.proposeLintFix', 'propose', fixInput, async (value, context) => {
-      const { path, baseRevision, operationId } = value as ReturnType<typeof fixInput.parse>;
+      const { path, baseRevision, requestRevision, replayOnly, operationId } = value as ReturnType<typeof fixInput.parse>;
       // A retry with the same operation ID and request returns the proposal it already registered.
       const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
       const retry = operationId
         ? {
             id: digest([context.reader.snapshot.projectId, 'diagnostics.proposeLintFix', operationId]),
-            request: digest([path, baseRevision ?? null]),
+            request: digest([path, requestRevision ?? baseRevision ?? null]),
           }
         : undefined;
       const existing = retry ? await context.findProposal?.(`diagnostics-lint-fix-${retry.id}`) : undefined;
@@ -768,6 +772,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
           proposals: [existing],
         };
       }
+      if (replayOnly) return { ok: true, snapshot: context.reader.snapshot, data: { path, replayed: false } };
       const file = await context.reader.read(path);
       if (!file) throw Object.assign(new Error(`Manuscript not found: ${path}`), { code: 'not_found' });
       if (file.documentKind !== 'scene') {

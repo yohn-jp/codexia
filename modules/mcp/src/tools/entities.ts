@@ -108,30 +108,20 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
       if (!chapter.ok) return actionResult(chapter);
       const chapterData = isRecord(chapter.data) ? chapter.data : {};
       const raw = isRecord(chapterData.raw) ? chapterData.raw : chapterData;
-      const volumeId = typeof raw.volume === 'string' ? raw.volume : undefined;
-      if (chapterData.type !== 'chapter' || !volumeId) {
+      if (chapterData.type !== 'chapter' || typeof raw.volume !== 'string') {
         return errorResult('NOT_FOUND', `Chapter not found or has no volume reference: ${chapter_id}`);
       }
       const sceneId = slug.startsWith('sc-') ? slug : `sc-${slug}`;
-      let revision = base_revision;
-      if (revision === undefined) {
-        const current = await client.invoke('story.entities.collection-revision', {});
-        if (!current.ok) return actionResult(current);
-        requireSameSnapshot(chapter.snapshot, current.snapshot);
-        if (!isRecord(current.data) || typeof current.data.revision !== 'string')
-          return errorResult('INVALID_RESPONSE', 'Story collection revision is invalid');
-        revision = current.data.revision;
-      }
       const created = await client.invoke('story.entities.create', {
         type: 'scene',
         id: sceneId,
         title,
         chapter: chapter_id,
-        volume: volumeId,
         ...(position === undefined ? {} : { position }),
         ...(characters?.length ? { characters } : {}),
         ...(location ? { location } : {}),
-        base_revision: revision,
+        // Only the caller's request is sent: values filled from the current project would change what a retry asks for.
+        ...(base_revision === undefined ? {} : { base_revision }),
         operation_id,
       });
       if (!created.ok) return actionResult(created);
