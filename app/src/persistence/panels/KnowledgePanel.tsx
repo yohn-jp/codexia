@@ -20,6 +20,7 @@ import type { Knowledge } from '../useKnowledge';
 export interface NodeEvidenceTarget {
   anchor: Pick<PersistenceAnchorView['anchor'], 'projectId' | 'documentId' | 'revisionId' | 'fromUtf16' | 'toUtf16' | 'status'>;
   quote: string;
+  quoteSource?: PersistenceAnchorView['quoteSource'];
 }
 
 /** The landmark of the knowledge panel. The workspace places the knowledge and the evidence sections in it. */
@@ -358,6 +359,7 @@ export function KnowledgeSection({
                     <q className={knowledgeStyle.quote}>{quote || '引用なし'}</q>
                     <small className={knowledgeStyle.meta}>
                       {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
+                      {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
                     </small>
                   </button>
                 </li>

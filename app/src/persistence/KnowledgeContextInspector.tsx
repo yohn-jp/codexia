@@ -543,7 +543,7 @@ export function KnowledgeContextInspector({
                       <details className={styles.technical}>
                         <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
                         <p className={styles.technicalText}>
-                          Revision <code className={styles.inlineCode}>{item.anchor.revisionId}</code> · 根拠{' '}
+                          引用元Revision <code className={styles.inlineCode}>{item.quoteSource?.revisionId ?? '不明'}</code> · 根拠{' '}
                           <code className={styles.inlineCode}>{item.anchor.id}</code>
                         </p>
                         <section aria-label="命題の保存内容">
