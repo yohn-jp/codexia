@@ -2,6 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Page, Request } from '@playwright/test';
+import { consoleLabels } from '../../app/src/console/labels.js';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import {
   appendManuscript,
@@ -161,7 +164,7 @@ test('revision history responses and errors stay bound to the scene that request
   releaseHistory();
   await historyHandled;
   await openRevisionHistory(page);
-  const history = page.getByRole('region', { name: 'Revision履歴', exact: true });
+  const history = page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true });
   await expect(history).toBeVisible();
   await expect(history).toContainText(bPast);
   await expect(history).not.toContainText(aPast);
@@ -237,7 +240,7 @@ test('revision history responses and errors stay bound to the scene that request
   );
   releaseInitial();
   await initialHandled;
-  await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).toHaveCount(0);
   await page.unroute(historyUrl);
   // The previous history entry is B; a failed history read must preserve A.
   const failedHistoryRead = page.waitForResponse(response => failedDocumentRoute(new URL(response.url())) && response.status() === 503);
@@ -253,7 +256,7 @@ test('revision history responses and errors stay bound to the scene that request
   await page.unroute(failedDocumentRoute);
   await openManuscriptScene(page, scene);
   await openRevisionHistory(page);
-  await expect(page.getByRole('region', { name: 'Revision履歴', exact: true }).getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true }).getByRole('status')).toHaveCount(0);
 });
 
 preparedAuthorTest(
@@ -271,7 +274,7 @@ preparedAuthorTest(
     await authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, scene) });
     await expect(editor(page)).toContainText(current.markdown);
     await openRevisionHistory(page);
-    const history = page.getByRole('region', { name: 'Revision履歴', exact: true });
+    const history = page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true });
     await expect(history.locator('article')).toHaveCount(50);
 
     let releasePage!: () => void;
@@ -302,7 +305,7 @@ preparedAuthorTest(
       },
     );
     try {
-      await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
+      await history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true }).click();
       await pageStarted;
       const savedMarkdown = 'A new receipt arrives while history is loading.';
       await replaceManuscript(page, savedMarkdown);
@@ -312,7 +315,7 @@ preparedAuthorTest(
       await refreshStarted;
       await expect(history.locator('article')).toHaveCount(50);
       await expect(history).toContainText(savedMarkdown);
-      await expect(history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true })).toBeEnabled();
+      await expect(history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true })).toBeEnabled();
     } finally {
       releasePage();
     }
@@ -384,16 +387,16 @@ preparedAuthorTest(
     await tieRevisionTimes();
     await reopenScene();
     await openRevisionHistory(page);
-    const history = page.getByRole('region', { name: 'Revision履歴', exact: true });
+    const history = page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true });
     await expect(history.locator('article')).toHaveCount(50);
-    await expect(history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true })).toHaveCount(0);
+    await expect(history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true })).toHaveCount(0);
 
     await seedTo(51);
     await tieRevisionTimes();
     await reopenScene();
     await openRevisionHistory(page);
     await expect(history.locator('article')).toHaveCount(50);
-    const nextPage = history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true });
+    const nextPage = history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true });
     await expect(nextPage).toBeVisible();
     await nextPage.click();
     await expect(history.locator('article')).toHaveCount(51);
@@ -418,10 +421,10 @@ preparedAuthorTest(
       }
       await route.continue();
     });
-    await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
+    await history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true }).click();
     await expect(history.getByRole('alert')).toContainText('履歴ページ取得失敗');
     await expect(history.locator('article')).toHaveCount(50);
-    await history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
+    await history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true }).click();
     await expect(history.locator('article')).toHaveCount(100);
     const pageIds = await history
       .locator('article')
@@ -441,7 +444,7 @@ preparedAuthorTest(
     try {
       const [staleRequest] = await Promise.all([
         page.waitForRequest(request => request.method() === 'GET' && isOlderPage(new URL(request.url()))),
-        history.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click(),
+        history.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true }).click(),
       ]);
       await openManuscriptScene(page, second);
       releasePage();
@@ -453,14 +456,14 @@ preparedAuthorTest(
       await page.unroute(historyUrl);
     }
     await openRevisionHistory(page);
-    await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).not.toContainText('Stored revision');
+    await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).not.toContainText('Stored revision');
 
     await page.setViewportSize({ width: 360, height: 800 });
     await authorizeAuthor('desktop', page, { path: writingFixturePath('desktop', project, scene) });
     await expect(editor(page)).toContainText(revision.markdown);
     await openRevisionHistory(page);
-    const narrowHistory = page.getByRole('region', { name: 'Revision履歴', exact: true });
-    const narrowNextPage = narrowHistory.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true });
+    const narrowHistory = page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true });
+    const narrowNextPage = narrowHistory.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true });
     await expect(narrowNextPage).toBeVisible();
     await narrowNextPage.scrollIntoViewIfNeeded();
     const buttonBounds = await narrowNextPage.boundingBox();
@@ -469,7 +472,7 @@ preparedAuthorTest(
     expect(buttonBounds.x + buttonBounds.width).toBeLessThanOrEqual(360);
     await narrowNextPage.click();
     await expect(narrowHistory.locator('article')).toHaveCount(100);
-    await narrowHistory.getByRole('button', { name: 'さらに古いRevisionを読む', exact: true }).click();
+    await narrowHistory.getByRole('button', { name: persistenceLabels.olderRevisions, exact: true }).click();
     await expect(narrowHistory.locator('article')).toHaveCount(150);
     const narrowIds = await narrowHistory
       .locator('article')
@@ -477,10 +480,10 @@ preparedAuthorTest(
     expect(new Set(narrowIds).size).toBe(150);
     const originalRevision = narrowHistory.locator(`article[data-revision-id="${initialRevision.id}"]`);
     await expect(originalRevision).toContainText('最初の本文。');
-    await originalRevision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元', exact: true }).click();
+    await originalRevision.getByRole('button', { name: persistenceLabels.restoreRevision, exact: true }).click();
     await confirmRevisionRestore(page);
     await expect(editor(page)).toContainText('最初の本文。');
-    await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).toHaveCount(0);
     const restoredResponse = await author.fetch(documentPath);
     expect(restoredResponse.ok()).toBe(true);
     const restored = (await restoredResponse.json()) as {
@@ -554,7 +557,7 @@ preparedAuthorTest(
     await replaceManuscript(page, draft);
     await expect.poll(() => persistedMarkdown(author, project.id, document.id)).toBe(draft);
 
-    const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+    const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
     const panelMenu = toolbar.locator('details');
     if (!(await panelMenu.evaluate(element => (element as HTMLDetailsElement).open))) await panelMenu.locator('summary').click();
     await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
@@ -609,7 +612,7 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
     await route.continue();
   });
 
-  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   const panels = toolbar.locator('details');
   if (!(await panels.evaluate(element => (element as HTMLDetailsElement).open))) await panels.locator('summary').click();
   await toolbar.getByRole('button', { name: '知識と根拠を表示', exact: true }).click();
@@ -617,11 +620,11 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
   await knowledge.locator('.pg-knowledge-tools > summary').click();
   const name = knowledge.getByLabel('知識候補を追加');
   await name.fill('失敗する候補');
-  await knowledge.getByRole('button', { name: '候補を保存', exact: true }).click();
+  await knowledge.getByRole('button', { name: persistenceLabels.saveCandidate, exact: true }).click();
   await expect(knowledge.getByRole('alert')).toHaveText(failure);
   await expect(name).toHaveValue('失敗する候補');
   await page.unroute(`**/api/v1/persistence/projects/${project.id}/nodes/*`);
-  await knowledge.getByRole('button', { name: '候補を保存', exact: true }).click();
+  await knowledge.getByRole('button', { name: persistenceLabels.saveCandidate, exact: true }).click();
   await expect(knowledge.getByRole('alert')).toHaveCount(0);
   await expect(name).toHaveValue('');
 });
@@ -629,7 +632,7 @@ preparedAuthorTest('Desktop Knowledge write failures preserve the proposed name 
 test('Desktop keeps its breadcrumb and console navigation usable at 320 CSS pixels', async ({ page, authorizeAuthor }) => {
   const title = '320pxでも切れずに参照できる長い作品名'.repeat(4);
   await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', title);
-  const consoleButton = page.getByRole('button', { name: '管理コンソール', exact: true });
+  const consoleButton = page.getByRole('button', { name: consoleLabels.title, exact: true });
   for (const width of [320, 640, 1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator('.st-studio-breadcrumb strong')).toHaveText(title);
@@ -682,9 +685,9 @@ test('Desktop preserves the saved Japanese manuscript through reading, editing a
       return response.ok() ? ((await response.json()) as { revision: { markdown: string } }).revision.markdown : '';
     })
     .toBe(text);
-  await page.getByRole('button', { name: '読む', exact: true }).click();
-  await expect(page.getByRole('region', { name: '原稿の閲覧' })).toContainText('東京');
-  await page.getByRole('button', { name: '編集へ戻る' }).click();
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toContainText('東京');
+  await page.getByRole('button', { name: persistenceLabels.backToEditing }).click();
   await expectMarkdown(page, text);
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
@@ -705,9 +708,9 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
     for (let step = 0; step < anchor; step += 1) await page.keyboard.press('ArrowRight');
     for (let step = anchor; step < head; step += 1) await page.keyboard.press('Shift+ArrowRight');
     for (let step = anchor; step > head; step -= 1) await page.keyboard.press('Shift+ArrowLeft');
-    await page.getByRole('button', { name: '読む', exact: true }).click();
-    await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
-    await page.getByRole('button', { name: '編集へ戻る' }).click();
+    await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+    await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
+    await page.getByRole('button', { name: persistenceLabels.backToEditing }).click();
     await editor(page).focus();
     // CodeMirror writes its retained selection to the DOM in the same update that marks itself focused.
     await expect(page.locator('.cm-editor')).toHaveClass(/cm-focused/u);
@@ -758,7 +761,7 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
 /** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
 async function readerParagraphReadable(page: Page, needle: string): Promise<boolean> {
   return page
-    .getByRole('region', { name: '原稿の閲覧' })
+    .getByRole('region', { name: persistenceLabels.manuscriptReading })
     .locator('.ruby-line', { hasText: needle })
     .first()
     .evaluate(element => {
@@ -788,20 +791,20 @@ preparedAuthorTest(
         if (width < 760) {
           // The multi-panel Desktop workbench scrolls horizontally below 760px by design.
           // Read in one panel so the reader itself is checked for reflow.
-          const panels = page.getByRole('toolbar', { name: 'ワークスペース配置' }).locator('details');
+          const panels = page.getByRole('toolbar', { name: workspaceLabels.toolbar }).locator('details');
           await panels.locator('summary').click();
           // A confirmed hide is auto-saved, so a later narrow viewport in this loop starts with the outline already hidden.
           const hideOutline = panels.getByRole('button', { name: '作品と構成を隠す', exact: true });
           if (await hideOutline.count()) await hideOutline.click();
           await panels.locator('summary').click();
         }
-        await page.getByRole('button', { name: '読む', exact: true }).click();
+        await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
         const displayMenu = page.locator('.pg-editor-display-menu');
         if (!(await displayMenu.evaluate(element => (element as HTMLDetailsElement).open))) await displayMenu.locator('summary').click();
         await page.getByLabel('組方向').selectOption(direction);
         await displayMenu.locator('summary').click();
 
-        const reader = page.getByRole('region', { name: '原稿の閲覧' });
+        const reader = page.getByRole('region', { name: persistenceLabels.manuscriptReading });
         await expect(reader).toBeVisible();
         // Retired Mobile Web pager: no page controls, tap zones or pager hooks.
         await expect(page.getByRole('button', { name: /^(前|次)のページ$/ })).toHaveCount(0);
@@ -838,7 +841,7 @@ preparedAuthorTest(
             expect(box.x + box.width).toBeLessThanOrEqual(fit.viewport + 1);
           }
         }
-        await page.getByRole('button', { name: '編集へ戻る' }).click();
+        await page.getByRole('button', { name: persistenceLabels.backToEditing }).click();
         await expect(editor(page)).toBeVisible();
       }
     }
@@ -883,7 +886,7 @@ preparedAuthorTest(
     await expect(editor(page)).toHaveAttribute('data-original-editor', 'retained');
     await editor(page).press('Control+A');
     await page.locator('.pg-editor-command-menu > summary').click();
-    await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+    await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
     await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   },
 );
@@ -959,7 +962,7 @@ test('guarded console navigation preserves journaled text when PostgreSQL is una
   await expect
     .poll(() => readPersistenceDrafts(page).then(records => records.find(record => record.documentId === scene.id)?.markdown))
     .toBe(draft);
-  const consoleButton = page.getByRole('button', { name: '管理コンソール', exact: true });
+  const consoleButton = page.getByRole('button', { name: consoleLabels.title, exact: true });
   await editor(page).dispatchEvent('compositionstart', { data: 'にほんご' });
   await consoleButton.click();
   await expect(page.getByRole('alert').filter({ hasText: '管理コンソールへの移動を停止しました' }).first()).toBeVisible();
@@ -1096,7 +1099,7 @@ preparedAuthorTest(
       await transfer.getByRole('button', { name: '離脱用 ZIP をダウンロード' }).click();
       const request = await started;
       const cancelled = page.waitForEvent('requestfailed', candidate => candidate === request);
-      const panels = page.getByRole('toolbar', { name: 'ワークスペース配置' }).locator('details');
+      const panels = page.getByRole('toolbar', { name: workspaceLabels.toolbar }).locator('details');
       await panels.locator('summary').click();
       await panels.getByRole('button', { name: '作品と構成を隠す', exact: true }).click();
       await expect(transfer).toHaveCount(0);

@@ -13,6 +13,7 @@ import { ApiError, isVersionConflict } from '../api-error';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
+import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
 
@@ -86,7 +87,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
     },
   },
   'document.delete': {
-    label: '文書を削除',
+    label: persistenceLabels.deleteDocument,
     target: operation => operation.command.documentId,
     fields: operation => [{ label: '文書ID', value: operation.command.documentId }],
   },
@@ -571,7 +572,7 @@ export function NativeChangeSetReview({
       <header className={styles.masthead}>
         <div>
           <h2 className={styles.mastheadTitle} id={`${uniqueElementId}-native-review-title`}>
-            変更提案
+            {persistenceLabels.changeProposals}
           </h2>
           <p className={styles.intro}>承認しても本文には反映されません。適用は別の操作です。</p>
         </div>
@@ -914,9 +915,9 @@ export function NativeChangeSetReview({
                   </div>
                 </details>
                 {current.status === 'applied' && detail?.receipt && (
-                  <section className={styles.receipt} aria-label="適用receipt">
+                  <section className={styles.receipt} aria-label={persistenceLabels.applyReceipt}>
                     <div className={styles.sectionHeading}>
-                      <h4 className={styles.sectionTitle}>適用receipt</h4>
+                      <h4 className={styles.sectionTitle}>{persistenceLabels.applyReceipt}</h4>
                       <span className={styles.sectionCount}>{detail.receipt.replayed ? '再確認' : '適用結果'}</span>
                     </div>
                     <p className={styles.receiptText}>正本への適用結果をサーバーのreceiptで確認しました。</p>
@@ -940,7 +941,7 @@ export function NativeChangeSetReview({
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'approve')}
                       >
-                        {!canWrite ? '閲覧専用' : busy ? '処理中…' : '承認する'}
+                        {!canWrite ? '閲覧専用' : busy ? '処理中…' : persistenceLabels.approve}
                       </Button>
                       <button
                         type="button"
@@ -964,7 +965,7 @@ export function NativeChangeSetReview({
                         disabled={!canWrite || busy || reviewNeedsRefresh}
                         onClick={() => void updateAfterAction(current.id, 'apply')}
                       >
-                        {!canWrite ? '閲覧専用' : busy ? '適用結果を照合中…' : '承認済み提案を適用'}
+                        {!canWrite ? '閲覧専用' : busy ? '適用結果を照合中…' : persistenceLabels.applyApproved}
                       </Button>
                     </>
                   )}

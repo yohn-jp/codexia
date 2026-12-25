@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
+import { persistenceLabels } from '../labels';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -194,7 +195,7 @@ export function OutlinePanelSection({
                         })
                       }
                     >
-                      読書位置を開く
+                      {persistenceLabels.openReadingPosition}
                     </Button>
                   )}
                 </span>
@@ -342,7 +343,7 @@ export function OutlinePanelSection({
             ))}
           </Select>
           <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
-            作成
+            {persistenceLabels.create}
           </Button>
         </form>
       </details>
@@ -432,7 +433,7 @@ export function OutlinePanelSection({
                 void editStructure({}, true);
             }}
           >
-            文書を削除
+            {persistenceLabels.deleteDocument}
           </Button>
         </details>
       )}

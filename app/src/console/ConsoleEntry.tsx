@@ -5,6 +5,7 @@ import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstream
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { McpClientPanel } from '../settings/McpClientPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
+import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -14,6 +15,7 @@ import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
 import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
+import { consoleLabels } from './labels';
 
 const SECTIONS = [
   { path: '/console/security', title: 'セキュリティ' },
@@ -45,7 +47,7 @@ function routeFor(pathname: string): ConsoleRoute {
 }
 
 function routeTitle(route: ConsoleRoute): string {
-  if (route === 'home') return '管理コンソール';
+  if (route === 'home') return consoleLabels.title;
   const section = SECTIONS.find(candidate => candidate.path === `/console/${route}`);
   if (section) return section.title;
   if (route === 'setup') return '初回所有者登録';
@@ -182,7 +184,7 @@ export function ConsoleEntry() {
           <ConsoleMasthead />
           <section className={styles.panel}>
             <h1 id={`${uniqueElementId}-console-title`} className={styles.heading}>
-              管理コンソール
+              {consoleLabels.title}
             </h1>
             <p role="status" aria-live="polite" className={styles.lead}>
               所有者の認証状態を確認しています。
@@ -246,12 +248,12 @@ export function ConsoleEntry() {
               <div className={styles.actions}>
                 {Boolean(methods.passkey) && (
                   <Button type="button" disabled={busy} onClick={() => void signInWithPasskey()}>
-                    {busy ? '認証を確認しています…' : 'パスキーでサインイン'}
+                    {busy ? '認証を確認しています…' : signInLabels.passkey}
                   </Button>
                 )}
                 {Boolean(methods.upstreamOidc || methods.managedOidc) && (
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
-                    IDプロバイダーでサインイン
+                    {signInLabels.identityProvider}
                   </Button>
                 )}
               </div>
@@ -288,7 +290,7 @@ export function ConsoleEntry() {
         <ConsoleMasthead ownerConfirmed />
         <div className={styles.layout}>
           <aside className={styles.sidebar} aria-label="管理メニュー">
-            <nav className={styles.sidebarNav} aria-label="管理コンソール">
+            <nav className={styles.sidebarNav} aria-label={consoleLabels.title}>
               <a className={styles.sidebarLink} href={consoleHref('/console')} aria-current={route === 'home' ? 'page' : undefined}>
                 ホーム
               </a>

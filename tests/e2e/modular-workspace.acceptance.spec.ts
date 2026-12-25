@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { type AuthorizeAuthor, type AuthorSession, test as base, expect } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -60,7 +62,7 @@ async function openDesktopTabsFixture(
 }> {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${url}/desktop-tabs`);
-  const tabs = page.getByRole('tablist', { name: 'パネル' });
+  const tabs = page.getByRole('tablist', { name: workspaceLabels.panelTabs });
   await expect(tabs).toBeVisible();
   await expect(tabs.getByRole('tab')).toHaveCount(2);
   return { tabs };
@@ -157,7 +159,7 @@ test('[TEST-UI-003-001] desktop tab guard denial retains selection and a delayed
   await expect(tabs).toHaveCount(0);
   await page.evaluate(() => (window as DesktopTabsFixtureWindow).__desktopTabsFixture?.releaseGuard());
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expect(page.getByRole('tablist', { name: 'パネル' })).toHaveCount(0);
+  await expect(page.getByRole('tablist', { name: workspaceLabels.panelTabs })).toHaveCount(0);
   expect(await page.evaluate(() => document.activeElement?.id ?? '')).not.toBe(obsoleteTabId);
 });
 
@@ -165,7 +167,7 @@ test('placement mode uses the keyboard to detach a tab and persists only a commi
   const { tabs } = await openDesktopTabsFixture(page, transitionURL);
   await page.addStyleTag({ content: '.st-workspace {height:650px}' });
   const tab = tabs.getByRole('tab', { name: 'Inspector' });
-  await page.getByRole('button', { name: 'レイアウト', exact: true }).click();
+  await page.getByRole('button', { name: workspaceLabels.layout, exact: true }).click();
   await armDesktopTabsGuard(page, [true]);
   await tab.press('Space');
   await page.keyboard.press('ArrowDown');
@@ -192,7 +194,7 @@ test('placement mode docks a floating tab beside a different panel', async ({ pa
   await page.locator('[popover]:popover-open').getByRole('button', { name: '浮かせる' }).click();
   const handle = page.locator('[data-floating-panel="inspector"] .st-workspace-float-handle');
   await expect(handle).toBeVisible();
-  await page.getByRole('button', { name: 'レイアウト', exact: true }).click();
+  await page.getByRole('button', { name: workspaceLabels.layout, exact: true }).click();
   const editor = page.locator('[data-workspace-panel="editor"]');
   const box = await editor.boundingBox();
   assert.ok(box);
@@ -314,7 +316,7 @@ test('drag detaches and returns to the original dock without committing a cancel
   await away();
   await page.mouse.up();
   await expect.poll(() => desktopTabsGuardCalls(page)).toBe(1);
-  const newDestination = page.getByRole('button', { name: 'レイアウト', exact: true });
+  const newDestination = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await newDestination.focus();
   await page.evaluate(() => (window as DesktopTabsFixtureWindow).__desktopTabsFixture?.releaseGuard());
   await expect(floating).toBeVisible();
@@ -673,7 +675,7 @@ async function readPersistedDocument(
 }
 
 function workspaceToolbar(page: Page) {
-  return page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  return page.getByRole('toolbar', { name: workspaceLabels.toolbar });
 }
 
 async function openPanelMenu(page: Page): Promise<void> {
@@ -829,8 +831,8 @@ test('writing keeps the outline and editor visible while tools share the right t
     expect(left.x + left.width).toBeLessThanOrEqual(middle.x + 1);
     expect(middle.x + middle.width).toBeLessThanOrEqual(right.x + 1);
     await panelAction(page, '提案レビューを表示');
-    const tabs = page.getByRole('tablist', { name: 'パネル' });
-    const review = tabs.getByRole('tab', { name: '提案レビュー', exact: true });
+    const tabs = page.getByRole('tablist', { name: workspaceLabels.panelTabs });
+    const review = tabs.getByRole('tab', { name: persistenceLabels.proposalReview, exact: true });
     const knowledge = tabs.getByRole('tab', { name: '知識と根拠', exact: true });
     await expect(review).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab')).toHaveCount(2);
@@ -848,7 +850,7 @@ test('writing keeps the outline and editor visible while tools share the right t
   }
 
   const workspace = page.getByRole('region', { name: '可変ワークスペース' });
-  await workspace.getByText('レイアウト', { exact: true }).click();
+  await workspace.getByText(workspaceLabels.layout, { exact: true }).click();
   await editor.getByRole('button', { name: '原稿を最大化' }).click();
   await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
   await openPanelMenu(page);
@@ -903,7 +905,7 @@ test('editor-only writing splits on first tool but legacy custom layouts retain 
   // The auto-saved review tab is active in the editor's group, so only the manuscript tab is visible.
   await expect(page.getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
   await expect(page.locator('[data-workspace-panel="inspector"]')).toBeVisible();
-  await expect(page.getByRole('tab', { name: '提案レビュー' })).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: persistenceLabels.proposalReview })).toHaveCount(1);
 });
 
 test('AI panel restores focus from maximization and releases only explicitly authorized inference', async ({ page, authorizeAuthor }) => {
@@ -938,7 +940,7 @@ test('AI panel restores focus from maximization and releases only explicitly aut
   assert.ok(modelAddress && typeof modelAddress !== 'string');
   const entry = page.getByRole('button', { name: 'AI連携', exact: true });
   const panel = page.locator('[data-workspace-panel="module:assistant.context"]');
-  const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
+  const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await panelAction(page, '知識と根拠を表示');
   await layout.click();
   await page.getByRole('button', { name: '原稿を最大化', exact: true }).click();
@@ -1005,7 +1007,7 @@ test('desktop workspace presets, arbitrary docking, panel visibility and layout 
   await useLayoutControl(page, '執筆');
   await readWorkspace(page);
 
-  await workspace.getByRole('button', { name: 'レイアウト', exact: true }).click();
+  await workspace.getByRole('button', { name: workspaceLabels.layout, exact: true }).click();
   await placeEditor(page, 0.88);
   const splitLayout = await readWorkspace(page);
   expect(containsLayoutNode(splitLayout.root, 'split', ['editor', 'outline'])).toBe(true);
@@ -1080,7 +1082,7 @@ test('desktop preset sizing updates the live split and autosaves without replaci
   const persistedBeforePreset = await workspaceStorage(page);
   expect(persistedBeforePreset.raw).not.toBeNull();
 
-  const layoutToggle = toolbar.getByRole('button', { name: 'レイアウト', exact: true });
+  const layoutToggle = toolbar.getByRole('button', { name: workspaceLabels.layout, exact: true });
   const closedEditorPanelTop = await editorPanel.evaluate(element => element.getBoundingClientRect().top);
   await layoutToggle.press('Enter');
   await expect(layoutToggle).toBeFocused();
@@ -1603,7 +1605,9 @@ test('full profile exposes optional lexical search and terminology without chang
   await page.keyboard.press('Enter');
   const termsPanel = page.locator('[data-workspace-panel="module:search.terms"]');
   await expect(termsPanel).toBeVisible();
-  const selectedResearchTab = page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '用語辞典', exact: true });
+  const selectedResearchTab = page
+    .getByRole('tablist', { name: workspaceLabels.panelTabs })
+    .getByRole('tab', { name: '用語辞典', exact: true });
   await expect
     .poll(() =>
       selectedResearchTab.evaluate(element => {
@@ -1624,7 +1628,7 @@ test('full profile exposes optional lexical search and terminology without chang
   await expect(outline).toBeVisible();
   await outline.getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene One' })).toBeVisible();
-  await page.getByRole('button', { name: '読む', exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
   const termLink = page.getByRole('button', { name: 'Beacon Quay、用語を開く', exact: true });
   await expect(termLink).toBeVisible();
   await termLink.click();
@@ -1654,7 +1658,7 @@ test('an approved module proposal reaches the open manuscript', async ({ page, a
   await rewrite.getByRole('textbox').first().fill(sentence);
   await rewrite.getByRole('button', { name: 'ローカル候補を表示' }).click();
   await rewrite.getByRole('button', { name: 'この候補をレビューへ送る' }).nth(1).click();
-  await show('提案レビュー');
+  await show(persistenceLabels.proposalReview);
   await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
   await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
   await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
@@ -1777,7 +1781,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
-  const layoutToggle = workspace.getByRole('button', { name: 'レイアウト', exact: true });
+  const layoutToggle = workspace.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await expect(layoutToggle).toHaveAttribute('aria-expanded', 'false');
   await layoutToggle.click();
   await expect(workspace).toHaveAttribute('data-layout-editing', 'true');
@@ -1943,8 +1947,8 @@ test('desktop activity stays selected on denied navigation and narrow appearance
   await openFixtureScene(page, authorizeAuthor);
   const editor = manuscriptEditor(page);
   await editor.click();
-  const navigation = page.getByRole('toolbar', { name: 'ワークスペース配置' });
-  await navigation.getByRole('button', { name: 'レイアウト', exact: true }).click();
+  const navigation = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
+  await navigation.getByRole('button', { name: workspaceLabels.layout, exact: true }).click();
   const writing = navigation.getByRole('button', { name: '執筆', exact: true });
   const review = navigation.getByRole('button', { name: 'レビュー', exact: true });
   await expect(writing).toHaveAttribute('aria-pressed', 'true');

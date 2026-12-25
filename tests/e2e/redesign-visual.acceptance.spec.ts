@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { expect, test } from './author-oauth-fixture';
 import { manuscriptEditor, openRevisionHistory, useLayoutControl } from './postgres-fixture';
 import { buildManuscript, type CreatedDocument, createDocument } from './visual-manuscript-fixture';
@@ -143,7 +144,7 @@ test('renders and exercises the full Quiet Page authoring surfaces', async ({ pa
   await expect(displayMenu.getByLabel('原稿の文字サイズ')).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openRevisionHistory(page);
-  await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText('羅針盤');
+  await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory })).toContainText('羅針盤');
   await page.getByText('最新版との違い', { exact: true }).click();
   await expect(page.locator('.pg-revision-diff-preview')).toContainText('まだ誰にも読まれていない海図');
   await page.locator('.pg-revision-diff-preview').scrollIntoViewIfNeeded();

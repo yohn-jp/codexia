@@ -49,6 +49,7 @@ const oauthSourceFiles = new Set(
     'generated/auth-methods/schemas/authMethodsBody.zod.ts',
     'generated/auth-methods/schemas/authMethodsGet429.zod.ts',
     'generated-auth-methods-fetch.ts',
+    'sign-in-labels.ts',
   ].map(file => resolve(appRoot, 'src', file)),
 );
 

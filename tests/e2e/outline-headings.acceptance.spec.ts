@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import {
   expectDeviceDraft,
@@ -91,8 +92,8 @@ test('desktop outline keyboard navigation reaches the second duplicate heading w
   await expectSelectedDuplicatePosition(page, markdown);
   await flushDeferredHeadingEffects(page);
   expect(writes).toEqual([]);
-  await page.getByRole('button', { name: '読む', exact: true }).click();
-  await expect(page.getByRole('button', { name: '編集へ戻る', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+  await expect(page.getByRole('button', { name: persistenceLabels.backToEditing, exact: true })).toBeVisible();
   await flushDeferredHeadingEffects(page);
   const after = await currentAuthor.fetch(path);
   expect(after.ok()).toBe(true);

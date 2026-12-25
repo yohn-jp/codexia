@@ -1,6 +1,7 @@
 import { Button } from '../../ui/Button';
 import { ActiveDraftText } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { persistenceLabels } from '../labels';
 import * as conflict from '../PersistenceConflict.css';
 
 /**
@@ -22,7 +23,7 @@ export function ConflictPanel({
 }) {
   return (
     <section className={`pg-conflict ${conflict.panel}`} aria-labelledby={`${idPrefix}-pg-conflict-title`}>
-      <h3 id={`${idPrefix}-pg-conflict-title`}>Revision競合</h3>
+      <h3 id={`${idPrefix}-pg-conflict-title`}>{persistenceLabels.revisionConflict}</h3>
       <p>ブラウザーDraftのbaseとPostgreSQLの最新版が違います。本文は上書きしていません。</p>
       <div className={`pg-conflict-comparison ${conflict.comparison}`}>
         <div className={conflict.comparisonColumn}>

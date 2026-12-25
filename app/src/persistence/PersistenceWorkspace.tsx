@@ -38,6 +38,7 @@ import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '.
 import { availableModulePanels } from './AvailableModulePanels';
 import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { revealableEvidence } from './evidence-source';
+import { persistenceLabels } from './labels';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import { refreshAfterReview } from './native-review-refresh';
@@ -1123,7 +1124,7 @@ export function PersistenceWorkspace({
   panels.push(
     {
       id: 'review',
-      title: '提案レビュー',
+      title: persistenceLabels.proposalReview,
       render: () => (
         <>
           {Boolean(moduleFeature.error) && (

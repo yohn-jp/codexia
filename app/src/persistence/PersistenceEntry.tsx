@@ -6,6 +6,7 @@ import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
+import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import {
@@ -13,6 +14,7 @@ import {
   receiveSessionInvalidation,
   type WorkspaceAuthoringCoordinator,
 } from './authoring-composition';
+import { persistenceLabels } from './labels';
 import {
   brand,
   entry,
@@ -295,7 +297,7 @@ export function PersistenceEntry() {
           <main className={entry}>
             <section className={login} aria-labelledby={`${uniqueElementId}-pg-recheck-title`}>
               <h1 className={loginTitle} id={`${uniqueElementId}-pg-recheck-title`}>
-                認証・接続を再確認してください
+                {persistenceLabels.recheckSession}
               </h1>
               <p className={loginText} role="alert">
                 {message}
@@ -387,11 +389,11 @@ export function PersistenceEntry() {
         {authMethods ? (
           <>
             <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
-              {busy ? '認証を開始しています…' : 'パスキーでサインイン'}
+              {busy ? '認証を開始しています…' : signInLabels.passkey}
             </Button>
             {Boolean(authMethods.upstreamOidc || authMethods.managedOidc) && (
               <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
-                IDプロバイダーでサインイン
+                {signInLabels.identityProvider}
               </Button>
             )}
           </>

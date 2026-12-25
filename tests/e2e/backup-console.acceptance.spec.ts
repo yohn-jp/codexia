@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { BackupConsoleExecutor } from '../../packages/api/src/backup-console-executor.js';
 import type { BackupPolicy } from '../../packages/api/src/backup-console-routes.js';
 import { BackupConsoleStore } from '../../packages/api/src/backup-console-store.js';
@@ -200,7 +201,8 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
       } else if (path === '/api/console/backups/config/probes' && request.method() === 'POST') {
         expect(request.headers()['x-codexia-csrf']).toBe('1');
         expect(request.postDataJSON()).toEqual({ revision });
-        const requestId = request.headers()['idempotency-key']!;
+        const requestId = request.headers()['idempotency-key'] ?? '';
+        expect(requestId).not.toBe('');
         postedProbeIds.push(requestId);
         probe = { requestId, status: 'QUEUED' };
         // Commit the fixture operation and drop the response before the browser learns the probe ID.
@@ -534,7 +536,7 @@ realBackupTest(
     await expect(page.getByRole('heading', { name: '所有者としてサインイン', exact: true })).toBeVisible();
     await expect(nav).toHaveCount(0);
     const resumed = page.waitForResponse(response => new URL(response.url()).pathname === `${scope}/status` && response.status() === 200);
-    await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
+    await page.getByRole('button', { name: signInLabels.identityProvider, exact: true }).click();
     await resumed;
     await expect(page.getByRole('heading', { name: '保全状況', exact: true })).toBeVisible();
     expect((await admin.query('SELECT id FROM codexia_backup.operations')).rows).toEqual([]);

@@ -10,6 +10,7 @@ import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
 import { orphanedLabel } from '../evidence-source';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
 import { knowledgeStatusLabel, knowledgeTypeLabel } from '../knowledge-status-label';
+import { persistenceLabels } from '../labels';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
 import * as linkActions from '../PersistenceLinkActions.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -118,7 +119,7 @@ export function KnowledgeSection({
             type="submit"
             disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
           >
-            {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : '候補を保存'}
+            {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : persistenceLabels.saveCandidate}
           </Button>
         </form>
         <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-target`}>
@@ -284,7 +285,7 @@ export function KnowledgeSection({
       </ul>
       {Boolean(knowledge.nextCursor) && (
         <Button tone="outline" size="control" type="button" onClick={knowledge.loadMore} disabled={knowledge.pageLoading}>
-          {knowledge.pageLoading ? '読み込み中…' : '続きの知識を読み込む'}
+          {knowledge.pageLoading ? '読み込み中…' : persistenceLabels.loadMoreKnowledge}
         </Button>
       )}
       {Boolean(knowledge.writeError) && (
@@ -340,7 +341,7 @@ export function KnowledgeSection({
         />
       )}
       {selectedNode !== null && (
-        <section className={knowledgeStyle.nested} aria-label="知識の根拠">
+        <section className={knowledgeStyle.nested} aria-label={persistenceLabels.nodeEvidence}>
           <h3>{selectedNode.name}の根拠</h3>
           {Boolean(knowledge.evidenceError) && <p role="alert">{knowledge.evidenceError}</p>}
           {!knowledge.evidenceError && selectedNodeEvidence === null && <p role="status">根拠を読み込んでいます。</p>}

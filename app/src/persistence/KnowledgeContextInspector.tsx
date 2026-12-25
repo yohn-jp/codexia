@@ -24,6 +24,7 @@ import {
   knowledgeTypeLabel,
   perspectiveLabel,
 } from './knowledge-status-label';
+import { persistenceLabels } from './labels';
 import type { EvidenceRevisionIdentity } from './saved-evidence';
 
 type Modality = 'fact' | 'belief' | 'disclosure' | 'hypothesis';
@@ -232,7 +233,7 @@ export function KnowledgeContextInspector({
   const canEdit = node.status !== 'retired' && !node.deletedAt;
 
   return (
-    <section className={styles.root} aria-label="知識詳細">
+    <section className={styles.root} aria-label={persistenceLabels.nodeDetail}>
       <header className={styles.header}>
         <h3 className={styles.title}>{node.name}</h3>
         <p className={styles.kicker}>

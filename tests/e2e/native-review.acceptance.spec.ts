@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { DocumentId, ProjectId, RevisionId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Request, Route } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -122,7 +123,7 @@ async function openReview(page: Page) {
   if (await show.count()) await show.click();
   if (await panelMenu.evaluate((element: HTMLDetailsElement) => element.open)) await menu.click();
   await expect(panelMenu).not.toHaveAttribute('open', '');
-  await expect(page.getByRole('heading', { name: '変更提案', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.changeProposals, exact: true })).toBeVisible();
 }
 
 async function returnToEditor(page: Page) {
@@ -165,11 +166,11 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.id);
   await expect(page.locator('.native-changeset-card')).toContainText('"expectedVersion": null');
-  const review = page.getByRole('region', { name: '変更提案' });
+  const review = page.getByRole('region', { name: persistenceLabels.changeProposals });
   const confirmed = review.getByRole('status', { name: '提案の操作結果' });
   await expect(confirmed).toBeEmpty();
   const priorRegion = await confirmed.evaluateHandle(node => node);
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
   await expect(confirmed).toHaveText('承認を確認しました。適用は別の明示操作です。');
   expect(await confirmed.evaluate((node, prior) => node === prior, priorRegion)).toBe(true);
@@ -192,11 +193,11 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
       await route.abort();
     } else await route.continue();
   });
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
   await expect(review.getByRole('alert')).toContainText('適用receiptはまだ確認できません。再試行は同じChangeSet versionで行います。');
   await expect(confirmed).toBeEmpty();
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
   expect(applyVersions).toEqual([approvedChangeSet.version, approvedChangeSet.version]);
   const afterApply = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes?limit=100`);
   expect(afterApply.status()).toBe(200);
@@ -244,10 +245,10 @@ test('applying an approved restore refreshes the open manuscript without reloadi
 
   await openReview(page);
   await page.locator('.native-changeset-select').filter({ hasText: result.data.changeSet.id }).click();
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
   await returnToEditor(page);
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(originalMarkdown);
 });
@@ -330,7 +331,7 @@ test('native rejection leaves canonical Knowledge unchanged and stale applicatio
   expect(((await unchanged.json()) as { nodes: Array<{ id: string }> }).nodes.some(node => node.id === rejected.id)).toBe(false);
 
   await page.locator('.native-changeset-select').filter({ hasText: stale.changeSetId }).click();
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
   const conflictingWrite = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes/${stale.id}`, {
     method: 'PUT',
@@ -338,15 +339,15 @@ test('native rejection leaves canonical Knowledge unchanged and stale applicatio
     data: { type: 'person', name: '別操作で先に確定', attributes: {}, status: 'confirmed', expectedVersion: null },
   });
   expect(conflictingWrite.ok(), await conflictingWrite.text()).toBe(true);
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
   await expect(page.getByRole('alert')).toContainText('前提条件が更新されています');
   const authoritative = await author.fetch(`/api/v1/persistence/projects/${project.id}/changesets/${stale.changeSetId}`);
   const latest = (await authoritative.json()) as { changeSet: { status: string }; receipt?: unknown };
   expect(latest.changeSet.status).toBe('approved');
   expect(latest.receipt).toBeUndefined();
-  await expect(page.getByRole('button', { name: '承認済み提案を適用' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: persistenceLabels.applyApproved })).toBeDisabled();
   await page.getByRole('button', { name: '最新状態を再確認' }).click();
-  await expect(page.getByRole('button', { name: '承認済み提案を適用' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: persistenceLabels.applyApproved })).toBeEnabled();
 });
 
 test('[TEST-UI-006-004] native apply reconciles a response lost after the database committed', async ({ page, authorizeAuthor }) => {
@@ -362,7 +363,7 @@ test('[TEST-UI-006-004] native apply reconciles a response lost after the databa
   const proposal = await proposeNode(author, project.id, '応答断後に照合する候補');
   await openReview(page);
   await page.locator('.native-changeset-select').filter({ hasText: proposal.changeSetId }).click();
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
 
   let applyRequests = 0;
@@ -373,8 +374,8 @@ test('[TEST-UI-006-004] native apply reconciles a response lost after the databa
     await committedResponse.body();
     await route.abort('connectionreset');
   });
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  const receipt = page.getByRole('region', { name: '適用receipt' });
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  const receipt = page.getByRole('region', { name: persistenceLabels.applyReceipt });
   await expect(receipt).toBeVisible();
   expect(applyRequests).toBe(1);
   const [detail, nodes] = await Promise.all([
@@ -423,7 +424,7 @@ test('author review reads native ChangeSets from the unified feed and keeps one 
   const nativeCard = page.locator('.native-changeset-card');
   await expect(nativeCard).toContainText(native.changeSetId);
   await expect(nativeCard).toContainText('提案');
-  await expect(page.getByRole('button', { name: '承認する' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: persistenceLabels.approve })).toBeEnabled();
   expect(feedReads).toBe(1);
   expect(nativeListReads).toBe(0);
 });
@@ -470,10 +471,10 @@ test('interrupted review refresh keeps an approved ChangeSet read-only until a s
   const proposal = await proposeNode(author, project.id, '再読込まで適用できない候補');
   await openReview(page);
   await page.locator('.native-changeset-select').filter({ hasText: proposal.changeSetId }).click();
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
 
-  const review = page.getByRole('region', { name: '変更提案' });
-  const apply = review.getByRole('button', { name: '承認済み提案を適用' });
+  const review = page.getByRole('region', { name: persistenceLabels.changeProposals });
+  const apply = review.getByRole('button', { name: persistenceLabels.applyApproved });
   const refresh = review.getByRole('button', { name: '最新状態を再確認' });
   await expect(apply).toBeEnabled();
 
@@ -523,10 +524,10 @@ test('author review surfaces a missing feed without requesting the native Change
     if (/\/changesets$/u.test(new URL(request.url()).pathname)) listReads += 1;
   });
   await openReview(page);
-  const review = page.getByRole('region', { name: '変更提案' });
+  const review = page.getByRole('region', { name: persistenceLabels.changeProposals });
   await expect(review.getByRole('alert')).toContainText('最新状態を再確認');
   await expect(review.getByRole('heading', { name: /提案[がは]ありません/u })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: '承認する' })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: persistenceLabels.approve })).toHaveCount(0);
   await review.getByRole('button', { name: '最新状態を再確認' }).click();
   await expect(review.locator('.native-changeset-card')).toContainText(proposal.changeSetId);
   await expect(review.getByRole('alert')).toHaveCount(0);
@@ -562,13 +563,13 @@ test('desktop author review presents exact native merge effects and refreshes ca
   await expect(mergeRegion).toContainText('Preview conflicts: なし');
   await expect(mergeRegion).toContainText('実際の書き込み対象: 別名 1 件 · 関係 0 件 · 根拠リンク 0 件 · 命題 0 件');
   await expect(mergeRegion.getByText('統合計画と対象リソースを確認')).toBeVisible();
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(card).toContainText('承認済み・未適用');
   const unchanged = await author.fetch(`/api/v1/persistence/projects/${project.id}/nodes/${merge.sourceId}`);
   expect(unchanged.ok(), await unchanged.text()).toBe(true);
   expect(((await unchanged.json()) as { node: { status: string } }).node.status).toBe('confirmed');
-  await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-  const receipt = page.getByRole('region', { name: '適用receipt' });
+  await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+  const receipt = page.getByRole('region', { name: persistenceLabels.applyReceipt });
   await expect(receipt).toBeVisible();
   const [appliedSource, appliedTarget] = await Promise.all([
     author.fetch(`/api/v1/persistence/projects/${project.id}/nodes/${merge.sourceId}`),
@@ -621,15 +622,15 @@ test('project switch fences a late unified-feed response and withdrawn author sc
     await page
       .locator('[data-workspace-panel="outline"]')
       .locator('.pg-library-create')
-      .getByRole('button', { name: '作成', exact: true })
+      .getByRole('button', { name: persistenceLabels.create, exact: true })
       .click();
     await expect(page.locator('body')).toContainText(targetTitle);
   } finally {
     release();
   }
-  const reviewTab = page.getByRole('tab', { name: '提案レビュー' });
+  const reviewTab = page.getByRole('tab', { name: persistenceLabels.proposalReview });
   if (await reviewTab.isVisible()) await reviewTab.click();
-  await expect(page.getByRole('heading', { name: '変更提案', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.changeProposals, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '一括適用の提案はありません。' })).toBeVisible();
   await expect(page.locator('.native-changeset-card')).toHaveCount(0);
 
@@ -650,7 +651,7 @@ test('project switch fences a late unified-feed response and withdrawn author sc
   const missingAuthorControls = page.getByRole('alert').filter({ hasText: '原稿編集権限がありません' });
   await expect(missingAuthorControls).toBeVisible();
   await expect(workspaceHeading(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '承認する' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: persistenceLabels.approve })).toHaveCount(0);
 });
 
 test('native assertion review exposes modality in the primary change fields', async ({ page, authorizeAuthor }) => {
@@ -688,7 +689,7 @@ test('native assertion review exposes modality in the primary change fields', as
   const fields = page.locator('.native-review-fields');
   await expect(fields.getByText('種別', { exact: true })).toBeVisible();
   await expect(fields.getByText('仮説', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '承認する' })).toBeVisible();
+  await expect(page.getByRole('button', { name: persistenceLabels.approve })).toBeVisible();
 });
 
 test('a work record requested after applying a ChangeSet is not adopted once the session was lost and resumed', async ({
@@ -705,7 +706,7 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   const staleBody = JSON.stringify({ ...record, project: { ...record.project, title: 'STALE-WORK-TITLE' } });
 
   await openReview(page);
-  await page.getByRole('button', { name: '承認する' }).click();
+  await page.getByRole('button', { name: persistenceLabels.approve }).click();
   await expect(page.locator('.native-changeset-card')).toContainText('承認済み・未適用');
 
   // The record that the apply asks for is held; it will be answered late with a different title.
@@ -730,8 +731,8 @@ test('a work record requested after applying a ChangeSet is not adopted once the
   };
   await page.route(recordUrl, holdRecord);
   try {
-    await page.getByRole('button', { name: '承認済み提案を適用' }).click();
-    await expect(page.getByRole('region', { name: '適用receipt' })).toBeVisible();
+    await page.getByRole('button', { name: persistenceLabels.applyApproved }).click();
+    await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
     await expect.poll(() => Boolean(heldRequest), { message: 'Applied work record reaches its held route' }).toBe(true);
 
     // The session is lost and the same author resumes before the held answer arrives.
@@ -749,10 +750,10 @@ test('a work record requested after applying a ChangeSet is not adopted once the
         page.waitForResponse(response => sessionUrl(new URL(response.url())) && response.status() === 401, { timeout: 8_000 }),
         page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))),
       ]);
-      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
       await page.unroute(sessionUrl, expire);
       await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
-      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
+      await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeHidden();
     });
 
     await test.step('E2E phase: synchronize late record outcome', async () => {
