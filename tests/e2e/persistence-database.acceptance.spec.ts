@@ -2489,6 +2489,95 @@ for (const forceAppendFallback of [false, true]) {
   );
 }
 
+test('an assertion supported from another document can be confirmed and its open evidence follows later changes', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+  const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const root = `/api/v1/persistence/projects/${project.id}`;
+  const headers = { Origin: new URL(page.url()).origin };
+  const write = async (method: 'PUT' | 'POST', path: string, data: object) => {
+    const response = await author.fetch(`${root}${path}`, { method, headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  const nodeId = crypto.randomUUID();
+  const assertionId = crypto.randomUUID();
+  const sceneAnchor = crypto.randomUUID();
+  const otherAnchor = crypto.randomUUID();
+  await write('PUT', `/nodes/${nodeId}`, { type: 'place', name: '塔', attributes: {}, status: 'confirmed', expectedVersion: null });
+  const anchor = (id: string, revisionId: string) => ({ id, revisionId, fromUtf16: 0, toUtf16: 5, status: 'confirmed' });
+  await write('POST', `/documents/${scene.id}/anchors`, { ...anchor(sceneAnchor, present(scene.headRevisionId)), nodeId });
+  // The supporting anchor has no link to the node: only the assertion leads to it.
+  await write('POST', `/documents/${second.id}/anchors`, anchor(otherAnchor, present(second.headRevisionId)));
+  await write('PUT', `/assertions/${assertionId}`, {
+    proposition: { kind: 'knowledge-statement/v1', nodeId, statement: '塔は青い。' },
+    modality: 'fact',
+    perspective: 'author',
+    narrativeTime: {},
+    confidence: null,
+    status: 'proposed',
+    expectedVersion: null,
+  });
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: sceneAnchor, role: 'context' });
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'supports' });
+
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expect(manuscriptEditor(page)).toBeVisible();
+  await openResearchInspector(page);
+  await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
+  const statements = page.getByRole('region', { name: '保存済み命題' });
+  await statements.getByRole('button', { name: '命題を確定' }).click();
+  await expect(statements).toContainText('塔は青い。 · 世界の事実 · 作者 · 作者確定');
+  await statements.getByText('関連する根拠を確認', { exact: true }).click();
+  await expect(statements).toContainText(`支持 · ${second.title}`);
+  await expect(statements).toContainText(`文脈 · ${scene.title}`);
+
+  await statements.getByText('項目と値を編集', { exact: true }).click();
+  await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
+  await statements.getByRole('textbox', { name: '設定値' }).fill('白');
+  await statements.getByRole('button', { name: '変更の影響を確認' }).click();
+  const preview = statements.getByRole('region', { name: '見直し候補' });
+  await expect(preview).toContainText('支持 ·');
+  const save = statements.getByRole('button', { name: '変更を候補として保存' });
+  await expect(save).toBeEnabled();
+  const path = `**/assertions/${assertionId}/evidence*`;
+  let releaseEvidence!: () => void;
+  const pendingEvidence = new Promise<void>(resolve => {
+    releaseEvidence = resolve;
+  });
+  await page.route(path, async route => {
+    await pendingEvidence;
+    // A project refresh can also replace the node read and abort its earlier request.
+    if (!route.request().failure())
+      await route.continue().catch(error => {
+        if (!route.request().failure() && !String(error).includes('Route is already handled')) throw error;
+      });
+  });
+
+  // A link added elsewhere arrives with the next project version; the open list reads it.
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'contradicts' });
+  try {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(statements).toContainText('関連する本文を調べています。');
+    await expect(save).toHaveCount(0);
+  } finally {
+    releaseEvidence();
+    await page.unroute(path);
+  }
+  await expect(preview).toContainText('反証 ·');
+  await expect(save).toBeEnabled();
+  await expect(statements).toContainText(`反証 · ${second.title}`);
+
+  // Saving the manuscript changes the quoted text; the open list does not keep the old quote.
+  await expect(statements).not.toContainText('書き直した本文。');
+  await replaceManuscript(page, '書き直した本文。');
+  await expectServerSaved(page);
+  await expect(preview).toContainText('書き直した本文。');
+  await expect(statements.getByText('関連する根拠を確認', { exact: true }).locator('..')).toContainText('書き直した本文。');
+});
+
 async function openResearchInspector(page: import('@playwright/test').Page) {
   // A visible contenteditable can precede the CodeMirror EditorView being
   // connected after reload. Focusing and observing CodeMirror's focus class

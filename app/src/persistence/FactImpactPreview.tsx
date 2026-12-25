@@ -9,6 +9,9 @@ import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
 export function FactImpactPreview({
   projectId,
   assertionId,
+  active,
+  onRequest,
+  evidenceVersion,
   documentLabels,
   onOpenEvidence,
   busy,
@@ -16,19 +19,22 @@ export function FactImpactPreview({
 }: {
   projectId: string;
   assertionId: string;
+  active: boolean;
+  onRequest: () => void;
+  evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   busy: boolean;
   onSave: () => void;
 }) {
-  const { rows, active, load } = useAssertionEvidence(projectId, assertionId);
+  const { rows, retry } = useAssertionEvidence(projectId, assertionId, evidenceVersion, active);
   const result = useMemo(() => (Array.isArray(rows) ? { ...groupImpact(rows), count: rows.length } : rows), [rows]);
   if (!result && active) return <p role="status">関連する本文を調べています。</p>;
   if (!result || result === 'error')
     return (
       <>
         {result === 'error' && <p role="alert">見直し候補を取得できませんでした。</p>}
-        <Button type="button" className={styles.button} onClick={load}>
+        <Button type="button" className={styles.button} onClick={active ? retry : onRequest}>
           {result === 'error' ? '再試行' : '変更の影響を確認'}
         </Button>
       </>

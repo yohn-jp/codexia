@@ -1824,7 +1824,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapAssertion(firstRow(result));
   }
 
-  async linkAssertionEvidence(command: LinkAssertionEvidenceCommand): Promise<AssertionEvidence> {
+  async linkAssertionEvidence(command: LinkAssertionEvidenceCommand, mode: 'upsert' | 'add' = 'upsert'): Promise<AssertionEvidence> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     if (!(await this.getAssertion(command.projectId, command.assertionId))) throw notFound('assertion', command.assertionId);
@@ -1833,9 +1833,11 @@ export class PostgresTransaction implements PersistenceTransaction {
       `INSERT INTO assertion_evidence(project_id, assertion_id, evidence_id, evidence_role)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (project_id, assertion_id, evidence_id) DO UPDATE SET evidence_role = EXCLUDED.evidence_role
+       WHERE $5::boolean OR assertion_evidence.evidence_role = EXCLUDED.evidence_role
        RETURNING *`,
-      [command.projectId, command.assertionId, command.evidenceId, command.role],
+      [command.projectId, command.assertionId, command.evidenceId, command.role, mode === 'upsert'],
     );
+    if (!result.rows.length) throw conflict('assertion_evidence', `${command.assertionId}:${command.evidenceId}`, command.role, null);
     this.markChanged(command.projectId);
     return mapAssertionEvidence(firstRow(result));
   }

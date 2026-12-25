@@ -6,33 +6,42 @@ import { quoteSourceLabel, revealableEvidence } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 
 import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
+
 export function AssertionEvidenceList({
   projectId,
   assertionId,
   documentLabels,
-  onOpenEvidence,
+  version,
+  open,
+  onOpenChange,
   selected,
   busy,
   onLink,
+  onOpenEvidence,
 }: {
   projectId: string;
   assertionId: string;
   documentLabels: Record<string, string>;
   selected?: PersistenceAnchorView | undefined;
   busy: boolean;
-  onLink: (item: PersistenceAnchorView, role: EvidenceRole, refresh: () => void) => void;
+  onLink: (item: PersistenceAnchorView, role: EvidenceRole) => void;
+  /** A new value means the links or the quoted manuscript may have changed: what was read before is not shown. */
+  version: object;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
 }) {
-  const { rows, active, load, close, refresh } = useAssertionEvidence(projectId, assertionId);
+  const { rows } = useAssertionEvidence(projectId, assertionId, version, open);
+
   return (
     <details
+      open={open}
       onToggle={event => {
-        if (event.currentTarget.open) load();
-        else close();
+        onOpenChange(event.currentTarget.open);
       }}
     >
       <summary className={styles.technicalSummary}>関連する根拠を確認</summary>
-      {active === true && (
+      {open === true && (
         <>
           {rows === null && <p role="status">根拠を読み込んでいます。</p>}
           {rows === 'error' && <p role="alert">根拠を取得できませんでした。閉じて開き直すと再試行できます。</p>}
@@ -53,7 +62,7 @@ export function AssertionEvidenceList({
                     event.preventDefault();
                     const role = new FormData(event.currentTarget).get('role');
                     if (typeof role !== 'string' || !Object.hasOwn(evidenceRoles, role)) return;
-                    onLink(selected, role as EvidenceRole, refresh);
+                    onLink(selected, role as EvidenceRole);
                   }}
                 >
                   <p className={styles.guidance}>選択中の根拠「{selected.quote}」</p>

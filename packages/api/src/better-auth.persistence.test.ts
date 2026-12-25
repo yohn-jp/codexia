@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { isIP } from 'node:net';
@@ -605,6 +605,178 @@ test('Better Auth PostgreSQL restart preserves opaque grants, session and refres
     if (firstRuntime) await firstRuntime.pool.end();
     if (secondRuntime) await secondRuntime.pool.end();
     if (idpServer) await close(idpServer);
+    if (schemaCreated) await schemaPool.query('DROP SCHEMA codexia_auth CASCADE');
+    await schemaPool.end();
+  }
+});
+
+/** A `none`-attestation registration response, as a user-verifying authenticator would return it. */
+function registrationResponse(challenge: string, origin: string, rpId: string) {
+  const { x, y } = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+  assert.ok(x && y);
+  const credentialId = randomBytes(32);
+  const text = (value: string) => Buffer.concat([Buffer.from([0x60 + value.length]), Buffer.from(value)]);
+  const authData = Buffer.concat([
+    createHash('sha256').update(rpId).digest(),
+    Buffer.from([0x45]), // user present, user verified, attested credential data
+    Buffer.alloc(4 + 16), // counter and AAGUID
+    Buffer.from([0, credentialId.length]),
+    credentialId,
+    // COSE ES256 public key
+    Buffer.from('a5010203262001215820', 'hex'),
+    Buffer.from(x, 'base64url'),
+    Buffer.from('225820', 'hex'),
+    Buffer.from(y, 'base64url'),
+  ]);
+  const attestationObject = Buffer.concat([
+    Buffer.from([0xa3]),
+    text('fmt'),
+    text('none'),
+    text('attStmt'),
+    Buffer.from([0xa0]),
+    text('authData'),
+    Buffer.from([0x58, authData.length]),
+    authData,
+  ]);
+  const id = credentialId.toString('base64url');
+  return {
+    id,
+    rawId: id,
+    type: 'public-key',
+    clientExtensionResults: {},
+    response: {
+      clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge, origin })).toString('base64url'),
+      attestationObject: attestationObject.toString('base64url'),
+      transports: [],
+    },
+  };
+}
+
+test('owner recovery replaces every previous Passkey and credential only when the new one is registered', {
+  skip:
+    process.env.CI !== 'true' && (!databaseUrl || !disposableDatabaseOptIn)
+      ? 'Set explicit disposable PostgreSQL test configuration'
+      : false,
+  timeout: 60_000,
+}, async () => {
+  assert.ok(databaseUrl);
+  assertDisposableDatabaseUrl(databaseUrl, disposableDatabaseOptIn);
+  const origin = 'http://localhost:3000';
+  const ownerId = 'fixture-recovered-owner';
+  const config = {
+    databaseUrl,
+    publicOrigin: origin,
+    passkeyRpId: 'localhost',
+    authSecret: 'codexia-auth-recovery-fixture-secret-32-bytes-minimum',
+    oauthIntrospectionClientId: 'codexia-recovery-introspection-client',
+    oauthIntrospectionClientSecret: 'codexia-auth-recovery-introspection-secret',
+    ownerSubject: ownerId,
+    apiAudience: `${origin}/api`,
+    ownerClientIds: ['codexia-recovery-owner-client'],
+    allowInsecureLoopbackForTests: true,
+  } as const;
+  const schemaPool = new Pool({ connectionString: databaseUrl });
+  let schemaCreated = false;
+  let normal: ReturnType<typeof createBetterAuthRuntime> | undefined;
+  let recovery: ReturnType<typeof createBetterAuthRuntime> | undefined;
+  try {
+    await createAuthSchema(schemaPool);
+    schemaCreated = true;
+    normal = createBetterAuthRuntime(config);
+    const context = await normal.auth.$context;
+    await context.runMigrations();
+    await context.internalAdapter.createUser(
+      { id: ownerId, email: 'recovered-owner@example.test', emailVerified: false, name: 'Recovered Owner' },
+      { method: 'fixture' },
+    );
+    const addPasskey = (credentialID: string) =>
+      context.adapter.create({
+        model: 'passkey',
+        data: {
+          userId: ownerId,
+          credentialID,
+          publicKey: 'Zml4dHVyZQ==',
+          counter: 0,
+          deviceType: 'singleDevice',
+          backedUp: false,
+          createdAt: new Date(),
+        },
+      });
+    await addPasskey('bG9zdC1rZXk');
+    await addPasskey('c3BhcmUta2V5');
+    const { token } = await normal.createPasskeyOwnerRecoveryGrant();
+
+    // A previous Passkey can still sign in between the grant and the replacement.
+    await context.internalAdapter.createSession(ownerId);
+    await context.adapter.create({
+      model: 'oauthClient',
+      data: { clientId: config.ownerClientIds[0], redirectUris: [`${origin}/callback`] },
+    });
+    await context.adapter.create({
+      model: 'oauthRefreshToken',
+      data: {
+        token: 'fixture-refresh-digest',
+        clientId: config.ownerClientIds[0],
+        userId: ownerId,
+        scopes: ['offline_access'],
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const state = async () =>
+      (
+        await schemaPool.query(`SELECT
+          (SELECT count(*)::int FROM codexia_auth.passkey) AS passkeys,
+          (SELECT count(*)::int FROM codexia_auth."session") AS sessions,
+          (SELECT count(*)::int FROM codexia_auth."oauthRefreshToken") AS grants`)
+      ).rows[0];
+
+    recovery = createBetterAuthRuntime(config, { nextClientId: () => 'unused', passkeyRecoveryOwnerId: ownerId });
+    const register = async (runtime: ReturnType<typeof createBetterAuthRuntime>) => {
+      const headers = { origin, 'x-codexia-owner-recovery': token };
+      const options = await requestHandler(
+        runtime,
+        `${runtime.issuer}/passkey/generate-register-options?context=codexia-owner-recovery-v1`,
+        { headers },
+      );
+      assert.equal(options.status, 200, await options.clone().text());
+      const cookies = cookieJar();
+      cookies.remember(options);
+      const { challenge } = (await options.json()) as { challenge: string };
+      return requestHandler(runtime, `${runtime.issuer}/passkey/verify-registration`, {
+        method: 'POST',
+        headers: { ...headers, cookie: cookies.header(), 'content-type': 'application/json' },
+        body: JSON.stringify({ response: registrationResponse(challenge, origin, 'localhost'), createSession: true }),
+      });
+    };
+
+    // Fail after the previous Passkeys were deleted: the whole transaction must roll back.
+    await schemaPool.query(
+      `CREATE FUNCTION codexia_auth.refuse_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$`,
+    );
+    await schemaPool.query(
+      'CREATE TRIGGER refuse_session BEFORE INSERT ON codexia_auth."session" FOR EACH ROW EXECUTE FUNCTION codexia_auth.refuse_session()',
+    );
+    const completions = async () =>
+      (
+        await schemaPool.query(
+          'SELECT count(*)::int AS count FROM codexia_auth.passkey_recovery_audit WHERE grant_expires_at = recorded_at',
+        )
+      ).rows[0].count;
+    assert.equal((await register(recovery)).ok, false);
+    assert.deepEqual(await state(), { passkeys: 2, sessions: 1, grants: 1 });
+    assert.equal(await completions(), 0);
+    await schemaPool.query('DROP TRIGGER refuse_session ON codexia_auth."session"');
+
+    const registered = await register(recovery);
+    assert.equal(registered.status, 200, await registered.clone().text());
+    const { id } = (await registered.json()) as { id: string };
+    assert.deepEqual(await state(), { passkeys: 1, sessions: 1, grants: 0 });
+    assert.equal(await completions(), 1);
+    assert.deepEqual((await schemaPool.query('SELECT id FROM codexia_auth.passkey')).rows, [{ id }]);
+  } finally {
+    await normal?.pool.end();
+    await recovery?.pool.end();
     if (schemaCreated) await schemaPool.query('DROP SCHEMA codexia_auth CASCADE');
     await schemaPool.end();
   }
