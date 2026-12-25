@@ -109,8 +109,8 @@ const anchorSchema = z
     id,
     documentId: id,
     revisionId: id,
-    fromUtf16: z.number().int().nonnegative(),
-    toUtf16: z.number().int().nonnegative(),
+    fromUtf16: z.int32().nonnegative(),
+    toUtf16: z.int32().nonnegative(),
     quoteSha256: z.string().regex(/^[0-9a-f]{64}$/u),
     status: z.enum(EVIDENCE_STATUSES),
   })
