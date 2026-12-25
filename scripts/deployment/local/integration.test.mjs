@@ -284,7 +284,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
   }
 });
 
-test('guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
+test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
   const s = scenario('r4');
   try {
     const ids = [];

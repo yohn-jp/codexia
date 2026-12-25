@@ -81,6 +81,7 @@ UID: OBL-REQ-CORE-002-O01
 TITLE: REQ-CORE-002の成立を検証ケースで確認
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)、[モジュール](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/native-knowledge-actions.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/module-proposals.ts; packages/core/src/apply-operation.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/v1/persistence/projects/{projectId}/changesets/{changeSetId}/approve; routeId=POST /api/v1/persistence/projects/{projectId}/changesets/{changeSetId}/apply
 TEST_IDS: TEST-CORE-002-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-CORE-002, 親要求] の成立を確認する。
@@ -132,6 +133,7 @@ UID: OBL-REQ-CORE-003-O01
 TITLE: REQ-CORE-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [Core](../architecture/CORE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server.ts; packages/persistence-postgres/src/postgres-store.ts; packages/core/src/snapshot-lifecycle.ts; packages/core/src/read-model.ts; packages/api/src/server/project-access.ts; packages/api/src/server/action-host.ts; packages/api/src/server/core-actions.ts
+SURFACE_IDENTIFIERS: routeId=GET /api/projects/{projectId}/snapshot
 TEST_IDS: TEST-CORE-003-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-CORE-003, 親要求] の成立を確認する。
@@ -243,6 +245,7 @@ UID: OBL-REQ-DATA-003-O01
 TITLE: REQ-DATA-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql
+SURFACE_IDENTIFIERS: objectId=public.knowledge_relation
 TEST_IDS: TEST-DATA-003-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-DATA-003, 親要求] の成立を確認する。
@@ -440,7 +443,7 @@ UID: OBL-REQ-AUTH-004-O01
 TITLE: REQ-AUTH-004の成立を検証ケースで確認
 DESIGN_REFERENCE: [API認証・認可](../architecture/API-AUTHN-AUTHZ.sdoc)、[初回配備](../deployment/INITIAL-DEPLOYMENT-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleSetup.tsx; packages/api/src/owner-setup.ts; deploy/ansible/owner-setup.yml
-SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/prepare-owner-activation.yml
+SURFACE_IDENTIFIERS: ansibleSource=deploy/ansible/prepare-owner-activation.yml; routeId=GET /api/auth/codexia/setup/status; routeId=POST /api/auth/codexia/setup/authorize
 TEST_IDS: TEST-AUTH-004-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-004, 親要求] の成立を確認する。
@@ -484,7 +487,7 @@ UID: OBL-REQ-AUTH-005-O01
 TITLE: REQ-AUTH-005の成立を検証ケースで確認
 DESIGN_REFERENCE: [管理画面フロー](../design/ADMIN-SCREEN-FLOW.sdoc)、[経路認可](../architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/ConsoleEntry.tsx; packages/api/src/owner-security.ts; packages/http-contract/src/routes-auth.tsp
-SURFACE_IDENTIFIERS: httpOperation=GET /api/auth/codexia/owner-security/identity; httpOperation=POST /api/auth/codexia/owner-security/revoke-consent
+SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/owner-security/identity; routeId=POST /api/auth/codexia/owner-security/revoke-consent
 TEST_IDS: TEST-AUTH-005-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-005, 親要求] の成立を確認する。
@@ -503,6 +506,7 @@ UID: OBL-REQ-AUTH-005-O02
 TITLE: owner_oidc_getで秘密を返さない
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/owner-security/oidc
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_get` はownerに限りactive/candidate概要、revisionと検証状態を返し、秘密値・raw ID tokenを返さずno-storeとする。
 RELATIONS:
@@ -517,6 +521,7 @@ UID: OBL-REQ-AUTH-005-O03
 TITLE: owner_oidc_stage_postで候補変更を検証する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/auth/codexia/owner-security/oidc/stage
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_stage_post` はowner cookie・Origin・CSRF・fresh auth、revision、operation IDとOPERATOR許可issuer境界を検証し、失敗時も従来activeを保持する。
 RELATIONS:
@@ -531,6 +536,7 @@ UID: OBL-REQ-AUTH-005-O04
 TITLE: owner_oidc_link_start_postの一回限り紐付け
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/auth/codexia/owner-security/oidc/link
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_link_start_post` は正確なcandidate revisionと起動owner session・Better Auth stateに短寿命一回限りlinkを結び、callbackの消費とissuer/sub bindingを同一DBトランザクションで確定する。
 RELATIONS:
@@ -545,6 +551,7 @@ UID: OBL-REQ-AUTH-005-O05
 TITLE: owner_oidc_activate_postでactive設定を切り替える
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/auth/codexia/owner-security/oidc/activate
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_activate_post` はfresh owner承認と同一candidateのowner検証を要求し、active referenceを原子的に更新する。
 RELATIONS:
@@ -559,6 +566,7 @@ UID: OBL-REQ-AUTH-005-O06
 TITLE: owner_oidc_disable_postで安全に停止する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/auth/codexia/owner-security/oidc/disable
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_disable_post` はfresh owner承認とrevisionを検証し、active sign-inを停止して検証済み設定とPasskeyを維持する。
 RELATIONS:
@@ -573,6 +581,7 @@ UID: OBL-REQ-AUTH-005-O07
 TITLE: owner_oidc_remove_postで設定を安全に削除する
 DESIGN_REFERENCE: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/owner-oidc.ts
+SURFACE_IDENTIFIERS: routeId=POST /api/auth/codexia/owner-security/oidc/remove
 TEST_IDS: TEST-AUTH-005-002
 STATEMENT: `owner_oidc_remove_post` はdisabled/stagedの対象のみを承認付きで削除し、同じownerと独立した利用可能な認証経路を維持する。
 RELATIONS:
@@ -726,6 +735,7 @@ UID: OBL-REQ-MCP-001-O02
 TITLE: SDKのツール一覧と入力スキーマの検証
 DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#tool-schemaと追跡)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts: registerMcpTools; modules/mcp/src/tools/knowledge.ts: registerKnowledgeTools
+SURFACE_IDENTIFIERS: toolName=adopt_scenario; toolName=analyze_manuscript; toolName=check_consistency; toolName=check_continuity; toolName=check_dialogue_voice; toolName=check_plot_semantics; toolName=compare_scenarios; toolName=compute_cooccurrence; toolName=create_scene; toolName=discover_actions; toolName=format_manuscript; toolName=get_assertion; toolName=get_change_set; toolName=get_context_package; toolName=get_diagnostics; toolName=get_dialogue; toolName=get_entity; toolName=get_evidence; toolName=get_history; toolName=get_knowledge_node; toolName=get_scene_context; toolName=get_status; toolName=get_thread_status; toolName=get_volume_tree; toolName=get_world_state; toolName=get_writing_context; toolName=invoke_action; toolName=lint_manuscript; toolName=list_assertion_evidence; toolName=list_change_sets; toolName=list_document_evidence; toolName=list_entities; toolName=list_knowledge_nodes; toolName=list_node_evidence; toolName=list_projects; toolName=list_scenarios; toolName=preview_knowledge_merge; toolName=propose_knowledge; toolName=propose_knowledge_merge; toolName=review_narrative; toolName=save_scenario; toolName=search_lexical; toolName=submit_change_set; toolName=update_entity
 TEST_IDS: TEST-MCPV-001-001; TEST-MCPV-001-002
 STATEMENT: 公式SDK v2のtool登録と公開catalogを一致させ、登録したSchemaで引数を検証する。公開名、入力Schema、native KnowledgeのUUID・操作範囲を含む。
 RELATIONS:
@@ -1072,6 +1082,7 @@ UID: OBL-REQ-UI-006-O04
 TITLE: バックアップ操作結果の確定
 DESIGN_REFERENCE: [XState契約](../design/XSTATE-STATE-MACHINE-CONTRACT.sdoc)、[画面状態アトラス](../design/SCREEN-STATE-ATLAS.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/console/backup-workflow.ts: backupWorkflowMachine; app/src/console/backup-actions.ts: useBackupWorkflow
+SURFACE_IDENTIFIERS: controlId=CON-30.A; controlId=CON-32.A
 TEST_IDS: TEST-UI-006-007; TEST-UI-006-008; TEST-UI-006-009
 STATEMENT: CON-30〜34のバックアップ状態管理で、受付・検証・実行結果を区別し、接続断後は同じrun IDを再照合する。確認済みreceiptを受け取るまで成功を表示しない。
 RELATIONS:
@@ -1235,6 +1246,7 @@ MID: cb27b407c7973bbd49d24c26765176d7
 UID: OBL-REQ-OPS-001-O02
 TITLE: ローカルR4〜R6による初回配備
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+TEST_IDS: TEST-OPS-001-004
 STATEMENT: 独立SSHのVMローカルR4〜R6はGitHub App・Actions・Environment・管理Tunnel SSHを必須にせず、認定済み不変Full成果物と配備先identityを検証し、初回Frontend配備・Passkey登録・Backend activationを順に実行する。
 RELATIONS:
 - TYPE: Parent
@@ -1418,7 +1430,7 @@ UID: OBL-REQ-OPS-004-O01
 TITLE: REQ-OPS-004の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[管理フロー](../design/ADMIN-SCREEN-FLOW.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor (BKC-001〜007)
-SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable
+SURFACE_IDENTIFIERS: routeId=GET /api/console/backups/status; routeId=GET /api/console/backups/config; routeId=PUT /api/console/backups/config/draft; routeId=POST /api/console/backups/config/probes; routeId=GET /api/console/backups/config/probes/{probeId}; routeId=POST /api/console/backups/config/activate; routeId=POST /api/console/backups/config/disable; objectId=codexia_backup.state; objectId=codexia_backup.revisions; objectId=codexia_backup.credentials; objectId=codexia_backup.operations
 TEST_IDS: TEST-OPS-004-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-OPS-004, 親要求] の成立を確認する。
@@ -1432,6 +1444,18 @@ RELATIONS:
   PATH: packages/api/src/backup-console-store.ts
 - TYPE: File
   PATH: packages/api/src/backup-console-executor.ts
+
+[TEST]
+MID: 1b7f39c3866026d08e9765997083b916
+UID: TEST-OPS-001-004
+TITLE: 端末内の公開手順とOwner handoff
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: >>>
+認定資産の検証後、Owner handoffで停止し、準備と有効化を独立した承認で再開することを確認する。
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-OPS-001
 
 [TEST]
 MID: ce4e13acc7debed5ae86d232431558d1
@@ -1466,7 +1490,7 @@ UID: OBL-REQ-OPS-005-O01
 TITLE: REQ-OPS-005の成立を検証ケースで確認
 DESIGN_REFERENCE: [バックアップコンソール](../architecture/BACKUP-CONSOLE-CONTRACT.sdoc)、[バックアップ](../deployment/BACKUP.sdoc)
 IMPLEMENTATION_IDENTIFIERS: registerBackupConsole; BackupConsoleStore; BackupConsoleExecutor; deploy/backup/backup.sh (BKC-008〜010)
-SURFACE_IDENTIFIERS: routeId=POST /api/console/backups/runs; routeId=GET /api/console/backups/runs; routeId=GET /api/console/backups/runs/{runId}; routeId=GET /api/console/backups/recovery
+SURFACE_IDENTIFIERS: routeId=POST /api/console/backups/runs; routeId=GET /api/console/backups/runs; routeId=GET /api/console/backups/runs/{runId}; routeId=GET /api/console/backups/recovery; objectId=codexia_backup.runs; objectId=codexia_backup.restore_drills
 TEST_IDS: TEST-OPS-005-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-OPS-005, 親要求] の成立を確認する。
@@ -1766,7 +1790,7 @@ UID: OBL-REQ-DATA-002-O02
 TITLE: リビジョンの変更・削除拒否
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc
 IMPLEMENTATION_IDENTIFIERS: document_revision_immutable
-SURFACE_IDENTIFIERS: objectId=public.document_revision_immutable
+SURFACE_IDENTIFIERS: objectId=public.document_revision_immutable; objectId=public.reject_document_revision_mutation()
 TEST_IDS: TEST-DATA-002-001
 STATEMENT: PostgreSQLに保存済みの文書Revisionへの更新要求が拒否されることを検証する。
 RELATIONS:
@@ -1781,7 +1805,7 @@ UID: OBL-REQ-DATA-002-O03
 TITLE: 保存・復元時の新規リビジョン
 DESIGN_REFERENCE: docs/architecture/DATA-MODEL.sdoc; docs/architecture/API-CONTRACT.sdoc
 IMPLEMENTATION_IDENTIFIERS: edit_operation; API-PERSIST-007
-SURFACE_IDENTIFIERS: objectId=public.edit_operation; httpOperation=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}
+SURFACE_IDENTIFIERS: objectId=public.edit_operation; routeId=PATCH /api/v1/persistence/projects/{projectId}/documents/{documentId}; objectId=public.document_revision
 TEST_IDS: TEST-DATA-002-002
 STATEMENT: 保存または復元により、新しい不変Revisionと作者操作のDB receiptが作成されることを検証する。
 RELATIONS:
@@ -2548,7 +2572,7 @@ UID: OBL-REQ-DATA-005-O02
 TITLE: ジョブ・通知状態の原子的更新
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/job-history-store.ts
-SURFACE_IDENTIFIERS: objectId=codexia_job_history.job; objectId=codexia_job_history.job_created_idx; objectId=codexia_job_history.inbox; objectId=codexia_job_history.inbox_position_idx; httpOperation=GET /api/jobs; httpOperation=GET /api/jobs/{jobId}; httpOperation=GET /api/jobs/events; httpOperation=GET /api/inbox; httpOperation=POST /api/inbox/{inboxId}/read; httpOperation=POST /api/inbox/read-all
+SURFACE_IDENTIFIERS: objectId=codexia_job_history.job; objectId=codexia_job_history.job_created_idx; objectId=codexia_job_history.inbox; objectId=codexia_job_history.inbox_position_idx; routeId=GET /api/jobs; routeId=GET /api/jobs/{jobId}; routeId=GET /api/jobs/events; routeId=GET /api/inbox; routeId=POST /api/inbox/{inboxId}/read; routeId=POST /api/inbox/read-all
 TEST_IDS: TEST-DATA-005-001, TEST-DATA-005-002, TEST-DATA-005-003
 STATEMENT: ジョブ、結果、通知、既読と状態遷移を原子的に確定し、既存の状態・保持・中断契約を維持する。
 RELATIONS:
@@ -2563,7 +2587,7 @@ UID: OBL-REQ-DATA-005-O03
 TITLE: 最近のアクティビティの順序整合性
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/recent-activity-store.ts
-SURFACE_IDENTIFIERS: objectId=codexia_activity.cursor; objectId=codexia_activity.cursor_current_writer_fk; objectId=codexia_activity.writer; httpOperation=GET /api/projects/{projectId}/recent-activity; httpOperation=PUT /api/projects/{projectId}/recent-activity
+SURFACE_IDENTIFIERS: objectId=codexia_activity.cursor; objectId=codexia_activity.cursor_current_writer_fk; objectId=codexia_activity.writer; routeId=GET /api/projects/{projectId}/recent-activity; routeId=PUT /api/projects/{projectId}/recent-activity
 TEST_IDS: TEST-DATA-005-004, TEST-DATA-005-005
 STATEMENT: Recent Activityのcursorとwriter/page順序を同一DBトランザクションで更新し、競合と遅延応答で新しい状態を失わない。
 RELATIONS:
@@ -2660,7 +2684,7 @@ UID: OBL-REQ-DATA-006-O04
 TITLE: 離脱用出力の認可と秘匿
 DESIGN_REFERENCE: [持ち出し可能な作品](../authoring-portable.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/server/handlers/persistence.ts: openWorkExport; packages/api/src/work-archive.ts: omitPortableModuleRecord
-SURFACE_IDENTIFIERS: httpOperation=GET /api/v1/persistence/projects/{projectId}/open-export; controlId=LIB-01.E
+SURFACE_IDENTIFIERS: routeId=GET /api/v1/persistence/projects/{projectId}/open-export; controlId=LIB-01.E
 TEST_IDS: TEST-DATA-006-001, TEST-DATA-006-003
 STATEMENT: 作者認可と作品境界を強制し、非認可principal、秘密情報、内部authority、運用状態、未確定draftを排除する。安全な除外記録を返す。
 RELATIONS:
