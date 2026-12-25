@@ -138,6 +138,8 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
             if (path === '/revoke-session') {
               const token = ctx.body?.token;
               if (token === session.token) reject('FORBIDDEN', 'OWNER_SECURITY_CURRENT_SESSION');
+              // Only another session needs a fresh owner; ending one's own session is sign-out, which never does.
+              if (!isOwnerSessionFresh(session.createdAt)) reject('FORBIDDEN', 'OWNER_SECURITY_REAUTH_REQUIRED');
               const target = typeof token === 'string' && (await ctx.context.internalAdapter.findSession(token));
               if (!target || target.session.userId !== user.id) reject('NOT_FOUND', 'OWNER_SECURITY_SESSION_NOT_FOUND');
             }
