@@ -1,8 +1,18 @@
-import type { SpeakerAttribution, SpeakerOverride } from "./speakerAttribution.js";
-import { hashDialogueText } from "./speakerAttribution.js";
+import type { SpeakerAttribution, SpeakerOverride } from './speakerAttribution.js';
+import { hashDialogueText } from './speakerAttribution.js';
 
-export interface SceneEvalLine { gold: string | null; predicted: string | null; reason: string; confidence: SpeakerAttribution["confidence"] }
-export interface SceneEvalResult { sceneId: string; textHashMatchedCount: number; textHashMismatchCount: number; lines: SceneEvalLine[] }
+export interface SceneEvalLine {
+  gold: string | null;
+  predicted: string | null;
+  reason: string;
+  confidence: SpeakerAttribution['confidence'];
+}
+export interface SceneEvalResult {
+  sceneId: string;
+  textHashMatchedCount: number;
+  textHashMismatchCount: number;
+  lines: SceneEvalLine[];
+}
 export interface SpeakerEvalReport {
   generatedAt: string;
   byReason: Record<string, { fired: number; correct: number }>;
@@ -24,8 +34,8 @@ export interface SpeakerEvalReport {
 export interface MatchedEvalLine {
   gold: string | null;
   predicted: string | null;
-  reason: SpeakerAttribution["reason"];
-  confidence: SpeakerAttribution["confidence"];
+  reason: SpeakerAttribution['reason'];
+  confidence: SpeakerAttribution['confidence'];
   /** 予測側クラスタ。coverage / pairwise F1 で使用 */
   predictedGroupId: string | null;
 }
@@ -40,13 +50,9 @@ export function toSceneEvalLine(line: MatchedEvalLine): SceneEvalLine {
   };
 }
 
-function isNewFormatOverride(override: SpeakerOverride): boolean {
-  return override.sentenceIndex !== undefined && override.textHash !== undefined;
-}
-
 /**
  * ゴールド（speakerOverrides）と予測帰属を突合する。
- * 新形式は sentenceIndex + textHash（`applySpeakerOverrides` と同じ）。
+ * sentenceIndex + textHash で突合する（`applySpeakerOverrides` と同じ）。
  * textHash 不一致は mismatch に数え、`matched` / `lines` には入れない。
  */
 export function matchGoldToPredictions(
@@ -67,30 +73,11 @@ export function matchGoldToPredictions(
   let textHashMismatchCount = 0;
 
   for (const override of overrides) {
-    if (isNewFormatOverride(override)) {
-      const prediction = bySentenceIndex.get(override.sentenceIndex as number);
-      if (!prediction) {
-        textHashMismatchCount += 1;
-        continue;
-      }
-      if (override.textHash !== hashDialogueText(prediction.text)) {
-        textHashMismatchCount += 1;
-        continue;
-      }
-      textHashMatchedCount += 1;
-      matched.push({
-        gold: override.speakerEntityId,
-        predicted: prediction.speakerEntityId,
-        reason: prediction.reason,
-        confidence: prediction.confidence,
-        predictedGroupId: prediction.speakerGroupId,
-      });
+    const prediction = bySentenceIndex.get(override.sentenceIndex);
+    if (!prediction || override.textHash !== hashDialogueText(prediction.text)) {
+      textHashMismatchCount += 1;
       continue;
     }
-
-    // 旧形式: dialogueText 完全一致
-    const prediction = predictions.find((p) => p.text === override.dialogueText);
-    if (!prediction) continue;
     textHashMatchedCount += 1;
     matched.push({
       gold: override.speakerEntityId,
@@ -112,10 +99,7 @@ export function buildSceneEvalResult(
   overrides: SpeakerOverride[],
   predictions: SpeakerAttribution[],
 ): { result: SceneEvalResult; matched: MatchedEvalLine[] } {
-  const { matched, textHashMatchedCount, textHashMismatchCount } = matchGoldToPredictions(
-    overrides,
-    predictions,
-  );
+  const { matched, textHashMatchedCount, textHashMismatchCount } = matchGoldToPredictions(overrides, predictions);
   return {
     result: {
       sceneId,
@@ -131,7 +115,7 @@ export function buildSceneEvalResult(
  * 規則別の発火数（分母）と正解数（分子）を集計する。
  */
 export function aggregateByReason(
-  lines: ReadonlyArray<Pick<MatchedEvalLine, "gold" | "predicted" | "reason">>,
+  lines: ReadonlyArray<Pick<MatchedEvalLine, 'gold' | 'predicted' | 'reason'>>,
 ): Record<string, { fired: number; correct: number }> {
   const byReason: Record<string, { fired: number; correct: number }> = {};
   for (const line of lines) {
@@ -152,10 +136,12 @@ export function aggregateByReason(
 /**
  * 集計用のペアワイズ計数（シーン横断の micro-F1 用）。
  */
-export function clusteringPairwiseCounts(
-  lines: ReadonlyArray<Pick<MatchedEvalLine, "gold" | "predicted" | "predictedGroupId">>,
-): { tp: number; fp: number; fn: number } {
-  const unresolved = lines.filter((line) => line.predicted === null);
+export function clusteringPairwiseCounts(lines: ReadonlyArray<Pick<MatchedEvalLine, 'gold' | 'predicted' | 'predictedGroupId'>>): {
+  tp: number;
+  fp: number;
+  fn: number;
+} {
+  const unresolved = lines.filter(line => line.predicted === null);
   let tp = 0;
   let fp = 0;
   let fn = 0;
@@ -164,10 +150,7 @@ export function clusteringPairwiseCounts(
       const a = unresolved[i];
       const b = unresolved[j];
       const goldSame = a.gold === b.gold;
-      const predSame =
-        a.predictedGroupId !== null &&
-        b.predictedGroupId !== null &&
-        a.predictedGroupId === b.predictedGroupId;
+      const predSame = a.predictedGroupId !== null && b.predictedGroupId !== null && a.predictedGroupId === b.predictedGroupId;
       if (goldSame && predSame) tp += 1;
       else if (!goldSame && predSame) fp += 1;
       else if (goldSame && !predSame) fn += 1;
@@ -188,10 +171,8 @@ function f1FromCounts(tp: number, fp: number, fn: number): number {
  * 同クラスタ判定を gold の同話者判定（null===null 含む）と対毎比較した pairwise F1。
  * 対象行が2未満、または TP+FP / TP+FN が両方0のときは 0。
  */
-export function clusteringPairwiseF1(
-  lines: ReadonlyArray<Pick<MatchedEvalLine, "gold" | "predicted" | "predictedGroupId">>,
-): number {
-  const unresolvedCount = lines.filter((line) => line.predicted === null).length;
+export function clusteringPairwiseF1(lines: ReadonlyArray<Pick<MatchedEvalLine, 'gold' | 'predicted' | 'predictedGroupId'>>): number {
+  const unresolvedCount = lines.filter(line => line.predicted === null).length;
   if (unresolvedCount < 2) return 0;
   const { tp, fp, fn } = clusteringPairwiseCounts(lines);
   return f1FromCounts(tp, fp, fn);
@@ -224,7 +205,7 @@ export function buildSpeakerEvalReport(
 
   for (const line of allMatched) {
     if (line.predicted === line.gold) attributionCorrect += 1;
-    if (line.confidence === "high") {
+    if (line.confidence === 'high') {
       highTotal += 1;
       if (line.predicted === line.gold) highCorrect += 1;
     }
@@ -301,5 +282,5 @@ export function formatSpeakerEvalReportMarkdown(report: SpeakerEvalReport): stri
     lines.push(`| ${reason} | ${fired} | ${correct} | ${precision.toFixed(4)} |`);
   }
   lines.push(``);
-  return lines.join("\n");
+  return lines.join('\n');
 }

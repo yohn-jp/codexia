@@ -212,24 +212,3 @@ test('compact main release requires positive reuse certification and the exact s
   assert.throws(() => assertVerificationJobs([...jobs, { name: 'unknown', status: 'completed', conclusion: 'skipped' }]));
   assert.throws(() => assertVerificationJobs(jobs.map(job => (job.name === 'certification' ? { ...job, conclusion: 'failure' } : job))));
 });
-
-test('compact release reader retains the historical matrix-placeholder inventory', async () => {
-  const { LEGACY_REUSED_MAIN_SKIPPED_JOBS, REUSED_MAIN_CERT_STEP } = await import('./policy.mjs');
-  const jobs = [
-    { name: 'plan', status: 'completed', conclusion: 'success' },
-    ...LEGACY_REUSED_MAIN_SKIPPED_JOBS.map(name => ({ name, status: 'completed', conclusion: 'skipped' })),
-    {
-      name: 'certification',
-      status: 'completed',
-      conclusion: 'success',
-      steps: [
-        { name: REUSED_MAIN_CERT_STEP, status: 'completed', conclusion: 'success' },
-        { name: 'Certify every required exact-source matrix element', status: 'completed', conclusion: 'skipped' },
-      ],
-    },
-  ];
-  assert.doesNotThrow(() => assertVerificationJobs(jobs));
-  assert.doesNotThrow(() => assertVerificationJobs([...jobs, { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' }]));
-  const mixed = jobs.map(job => (job.name === `build-\${{ matrix.profile }}` ? { ...job, name: 'profile-core' } : job));
-  assert.throws(() => assertVerificationJobs(mixed));
-});

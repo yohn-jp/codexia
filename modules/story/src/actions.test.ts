@@ -1407,9 +1407,8 @@ test('series bindings use stable repository identity and preserve unknown settin
       return linkedReader;
     },
   });
-  const binding = await invoke<{ bibleProjectId: string; requiresAuthorReview: boolean }>('story.series.binding.get', {}, context);
+  const binding = await invoke<{ bibleProjectId: string }>('story.series.binding.get', {}, context);
   assert.equal(binding.data.bibleProjectId, 'repo-bible');
-  assert.equal(binding.data.requiresAuthorReview, false);
   const overlay = await invoke<{
     workSnapshot: SnapshotId;
     bibleSnapshot: SnapshotId;
@@ -1997,6 +1996,31 @@ test('NarrativeChangeSet refuses to reconstruct an incomplete recovered Core pro
   assert.equal(retry.ok, false);
   if (!retry.ok) assert.equal(retry.error.code, 'PROPOSAL_PAYLOAD_UNAVAILABLE');
   assert.equal(proposals.length, 1, "Story does not fabricate a full source proposal from Core's accepted subset");
+});
+
+test('NarrativeChangeSet text limits count code points like the MCP input', async () => {
+  const reader = makeReader(fixtureFiles());
+  const context = makeActionContext(reader, { proposals: [] });
+  const propose = (goal: string) =>
+    actionById('story.changes.propose').invoke(
+      {
+        schemaVersion: 1,
+        id: 'ncs-code-points',
+        projectId: context.projectId,
+        goal,
+        status: 'proposed',
+        assessment: { confidence: 0.8, risk: 'low' },
+        operations: [],
+        evidence: [],
+        diagnostics: { before: null, after: null },
+      },
+      context,
+    );
+  // An empty operation list is rejected after the goal, so the message names which check stopped it.
+  const fits = await propose('𠮷'.repeat(10_000));
+  assert.match(fits.ok ? '' : fits.error.message, /operations must contain/);
+  const over = await propose('𠮷'.repeat(10_001));
+  assert.match(over.ok ? '' : over.error.message, /goal is invalid/);
 });
 
 test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs to Core-safe proposal IDs', async () => {

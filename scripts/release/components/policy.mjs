@@ -104,16 +104,6 @@ export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
   'profile-full',
   `oci-\${{ matrix.profile }}`,
 ]);
-export const LEGACY_REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
-  'full-model-oci',
-  'biome',
-  `unit-\${{ matrix.group }}`,
-  `types-\${{ matrix.group }}`,
-  `build-\${{ matrix.profile }}`,
-  `oci-\${{ matrix.profile }}`,
-  `browser-\${{ matrix.group }}`,
-]);
-export const ALLOWED_SKIPPED_VERIFICATION_JOBS = Object.freeze([...REUSED_MAIN_SKIPPED_JOBS, ...LEGACY_REUSED_MAIN_SKIPPED_JOBS]);
 // Supplemental coverage is PR-only and must be skipped on a protected main push.
 // Its presence is optional for historical Verify runs; it is never a release prerequisite.
 export const ADVISORY_PR_COVERAGE_JOB = 'repowise-coverage';
@@ -131,13 +121,11 @@ export function assertVerificationJobs(jobs) {
     const normal = steps.filter(step => step.name === 'Certify every required exact-source matrix element');
     if (normal.length !== 1 || normal[0]?.status !== 'completed' || normal[0]?.conclusion !== 'skipped')
       throw new Error('Conflicting main certification modes');
-    const hasProfileCallers = jobs.some(job => record(job) && (job.name === 'profile-core' || job.name === 'profile-full'));
-    const placeholders = hasProfileCallers ? REUSED_MAIN_SKIPPED_JOBS : LEGACY_REUSED_MAIN_SKIPPED_JOBS;
-    assertNamedJobs(jobs, ['plan', 'certification'], [...placeholders, DEPLOYMENT_FIXTURE_CALLER, ADVISORY_PR_COVERAGE_JOB]);
+    assertNamedJobs(jobs, ['plan', 'certification'], [...REUSED_MAIN_SKIPPED_JOBS, DEPLOYMENT_FIXTURE_CALLER, ADVISORY_PR_COVERAGE_JOB]);
     const hasSkippedCoverage = jobs.some(job => record(job) && job.name === ADVISORY_PR_COVERAGE_JOB);
     if (
       jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !==
-      2 + placeholders.length + Number(hasSkippedCoverage)
+      2 + REUSED_MAIN_SKIPPED_JOBS.length + Number(hasSkippedCoverage)
     ) {
       throw new Error('Incomplete compact main verification inventory');
     }
