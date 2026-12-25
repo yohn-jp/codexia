@@ -44,7 +44,11 @@ ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e co
 
 **backup・認証helperの追従。** 互換更新でも、`codexia-backup`、`codexia-backup-runner`、`codexia-backup-control`、`codexia-auth-runtime-bootstrap` を認定済みsourceの内容へ揃える。Ansibleは正規のsource fileをpush状態directoryへstageするだけで、導入済みhelperは置き換えない。差し替えはhost lockを保持した `lifecycle.mjs` がrenameで行う。実行中のprocessは旧fileを読み続けるため、executorとAPIは再起動しない。認証設定、資格情報、DB初期化、executor unitもこの経路の対象外とする。
 
-順序は、intentの永続化、導入済みhelperのsnapshot、差し替え、staging設定のadmission (`deploy-check`)、backupである。admissionの拒否、候補の切戻し、中断後の `recover` は旧helperを復元する。schema変更の保留中は、変更後のDBに対応する候補のhelperと旧helperのsnapshotを保つ。承認した再開は、writerの停止を確認してから今回のsourceのhelperへ差し替え、DBを読み取る。`schema-plan.yml` のmigration計画も、導入済みの版ではなく候補のsourceの認証helperを標準入力で実行し、VMへ導入しない。API slotが空の場合は、従来どおりAnsibleが直接配置する。
+stageの実bytesは認定済みsourceに拘束する。Ansibleは、認定済みcommitをcheckoutしたcontrollerのsource fileからSHA-256を算出し、署名済み配備入力と同じ経路で `lifecycle.mjs` に渡す。`lifecycle.mjs` はlock内で読み取ったstage内容がこのdigestと一致する場合だけ使い、検査後にstage fileを読み直さない。imageとQuadletが同一でも導入済みhelperとの差分を確認し、差があればjournalやserviceの再起動を伴わずに差し替えて `deploy-check` を行う。拒否した場合は旧helperを復元し、中断で残ったsnapshotは次回の配備がlock内で復元してから収束し直す。
+
+互換更新の順序は、intentの永続化、導入済みhelperのsnapshot、差し替え、staging設定のadmission (`deploy-check`)、backupである。admissionの拒否、backup開始の拒否、候補の切戻し、中断後の `recover` は、helperを使う処理より先に旧helperを復元する。候補helperの故障で復元に到達できなくなることを防ぐためである。適用の有無を判定するschema receiptは、旧helperのsnapshotを先に使い、旧helperが回答できない場合だけ導入済みhelperを使う。
+
+schema変更の保留中は、intent、直前のrelease snapshot、旧helperのsnapshotを保持する。承認した再開は、admissionが完了するまで導入済みhelperを置き換えず、DBとbackup runの確認にはstage内容を導入せずに実行する。全admissionを通過してintentを更新した後に差し替える。`schema-plan.yml` のmigration計画も、候補のsourceの認証helperを標準入力で実行し、VMへ導入しない。API slotが空の場合は、従来どおりAnsibleが直接配置する。
 
 AnsibleのPython依存をpinする正本は単一のrequirements fileとする。`scripts/ci/ansible/strategy_env.py` は導入済みversionを検証し、本番・隔離CIの双方で、導入済みdistributionからstrategy pluginを解決する。CIの性能profileはApp/Auth lifecycleとlock保持中のphase所要時間を実測し、記録する。異なるGitHub runner間の差だけをVM性能の証拠としない。
 

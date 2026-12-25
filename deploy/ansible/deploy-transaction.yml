@@ -69,7 +69,7 @@
   when: not (codexia_api_present | bool)
 
 - name: Stage the certified source backup and auth helpers for the locked update
-  # Inert until lifecycle.mjs swaps them in under the host lock; a rollback restores the installed helpers there.
+  # Inert until lifecycle.mjs verifies them against this source's digests and swaps them in under the host lock.
   ansible.builtin.copy:
     src: "{{ repo_root }}/deploy/{{ item.src }}"
     dest: "{{ home }}/.local/state/codexia-deploy/candidate-{{ item.name }}"
@@ -455,6 +455,12 @@
       {{
         {
           'candidateUnit': home + '/.local/state/codexia-deploy/' + codexia_candidate_unit_filename,
+          'helperDigests': {
+            'codexia-backup': lookup('ansible.builtin.file', repo_root + '/deploy/backup/backup.sh', rstrip=false) | hash('sha256'),
+            'codexia-backup-runner': lookup('ansible.builtin.file', repo_root + '/deploy/backup/backup-runner.sh', rstrip=false) | hash('sha256'),
+            'codexia-backup-control': lookup('ansible.builtin.file', repo_root + '/deploy/backup/backup-control.sh', rstrip=false) | hash('sha256'),
+            'codexia-auth-runtime-bootstrap': lookup('ansible.builtin.file', repo_root + '/deploy/ansible/provision-auth-database.sh', rstrip=false) | hash('sha256')
+          },
           'image': codexia_image,
           'identity': codexia_candidate_identity_file.content | b64decode | from_json,
           'sourceSha': codexia_source_sha,
