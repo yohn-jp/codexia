@@ -13,13 +13,13 @@ import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mj
 import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
 import { assertFragment, assertInternalLinks, localTarget, readPageFile } from './pages-links.mjs';
+import { PAGES_ORIGIN } from './pages-origin.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
 import { statusBadge } from './status.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const YAML = createRequire(new URL('../../packages/http-contract/package.json', import.meta.url))('yaml');
-const CANONICAL_ORIGIN = 'https://yohn-jp.github.io/codexia';
 const PRIMARY_ROUTES = primaryNavigationGroups.flatMap(({ items }) => items.map(([id]) => primaryRoute(id)));
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
 const SHA = /^[a-f0-9]{40}$/u;
@@ -30,7 +30,7 @@ const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 function canonicalOrigin(value) {
-  assert.ok(value === CANONICAL_ORIGIN, 'Pages origin must be the canonical public repository site');
+  assert.ok(value === PAGES_ORIGIN, 'Pages origin must be the canonical public repository site');
   return value;
 }
 

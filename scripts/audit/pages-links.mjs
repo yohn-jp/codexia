@@ -3,8 +3,6 @@ import { closeSync, existsSync, constants as fsConstants, fstatSync, openSync, r
 import { relative, resolve, sep } from 'node:path';
 import { inspectHtml } from '../shared/html-document.mjs';
 
-export const PAGES_ORIGIN = 'https://yohn-jp.github.io/codexia';
-
 export function readPageFile(path, encoding, message = 'Expected a regular Pages file') {
   let fd;
   try {

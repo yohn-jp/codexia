@@ -4,8 +4,9 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { PAGES_ORIGIN } from '../../audit/pages-origin.mjs';
 
-const published = 'https://yohn-jp.github.io/codexia/';
+const published = `${PAGES_ORIGIN}/`;
 const sha = /^[a-f0-9]{40}$/u;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -49,7 +50,7 @@ export async function verifyLiveRequirements(pageUrl, sourceSha, get, publisherE
     url.searchParams.set('source', sourceSha);
     url.searchParams.set('manifest', publisherExecution.manifestSha256);
     const response = await get(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
-    assert.ok(response.ok, 'Published route did not return a successful response: ' + url.pathname);
+    assert.ok(response.ok, `Published route did not return a successful response: ${url.pathname}`);
     return response.text();
   };
   const [siteBytes, traceHtml, traceBytes, requirementsManifestBytes] = await Promise.all(
@@ -129,7 +130,7 @@ async function main() {
   for (let attempt = 1; attempt <= 18; attempt++) {
     try {
       await verifyLiveRequirements(pageUrl, sourceSha, fetch, { ...publisher, manifestSha256 });
-      process.stdout.write('Verified public requirements traceability for ' + sourceSha + '\n');
+      process.stdout.write(`Verified public requirements traceability for ${sourceSha}\n`);
       break;
     } catch (error) {
       if (attempt === 18) throw error;

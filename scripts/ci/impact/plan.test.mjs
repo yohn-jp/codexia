@@ -177,6 +177,15 @@ test('Pages inputs select scoped canonical proofs', async () => {
   }
   for (const file of ['scripts/verification/artifacts/pages-live-requirements.mjs', '.github/workflows/repository-audit.yml'])
     assert.ok(OPERATIONAL_ROOT_PATHS.includes(file), file);
+  // StrictDoc verification runs these publication modules, so changing only them must render the real documents.
+  for (const file of [
+    'scripts/audit/pages-links.mjs',
+    'scripts/audit/pages-origin.mjs',
+    'scripts/audit/specifications.mjs',
+    'scripts/pages-ui/navigation.mjs',
+    'scripts/shared/html-document.mjs',
+  ])
+    assert.ok((await plan([file])).tasks.includes('requirements-trace'), file);
   assert.equal(
     (await plan(['scripts/ci/evidence/task-inputs.mjs'])).mode,
     'full',
@@ -728,6 +737,7 @@ test('known operational inputs retain root proof and trace evidence for register
     if (file.startsWith('scripts/architecture/')) expected.push('architecture-g5');
     if (file.startsWith('deploy/ansible/') && /\.ya?ml$/u.test(file) && !expected.includes('requirements-trace'))
       expected.push('requirements-trace');
+    if (file === 'scripts/pages-ui/navigation.mjs') expected.push('requirements-trace');
     if (file === 'deploy/ansible/lifecycle.mjs' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file === 'scripts/ci/ansible/strategy_env.py' && !expected.includes('requirements-trace')) expected.push('requirements-trace');
     if (file.startsWith('deploy/cloudflare/') && file.endsWith('.json') && !expected.includes('requirements-trace'))
