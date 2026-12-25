@@ -1054,9 +1054,8 @@ test('official product-site inputs stay in independent static delivery and retai
 });
 
 // Reuse receipts are an execution optimization: each malformed field must be refused for its own reason.
-test('plan validation names the exact reason for every malformed coverage and merged task reuse receipt', async () => {
+test('plan validation names the exact reason for every malformed coverage reuse receipt', async () => {
   const { createVerificationPlan, validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact } = await import('./plan.mjs');
-  const { taskWorkflowJob } = await import('../evidence/task-inputs.mjs');
   const base = 'b'.repeat(40);
   const head = 'c'.repeat(40);
   const hash = char => char.repeat(64);
@@ -1169,67 +1168,6 @@ test('plan validation names the exact reason for every malformed coverage and me
   );
 
   const pushPlan = createVerificationPlan({ files: null, event: 'push', sha: head, base });
-  const task = 'typecheck-app';
-  assert.ok(pushPlan.tasks.includes(task));
-  const receipt = () => ({
-    sourceSha: head,
-    baseSha: base,
-    mode: 'affected',
-    headSha: 'a'.repeat(40),
-    tree: 'e'.repeat(40),
-    planDigest: hash('1'),
-    runId: 7,
-    attempt: 1,
-  });
-  const proof = (over = {}) => ({
-    task,
-    format: 'codexia-ci-task-input-proof/v2',
-    mode: 'task-execution',
-    status: 'passed',
-    sourceSha: receipt().headSha,
-    planDigest: receipt().planDigest,
-    workflowRunId: 7,
-    workflowAttempt: 1,
-    workflowJob: taskWorkflowJob(task),
-    runtime: runtime(),
-    inputClosure: closure(),
-    ...over,
-  });
-  const reuse = (over = {}) => ({ receipt: receipt(), proofs: [proof()], ...over });
-  const withReuse = value => ({ ...pushPlan, mergedTaskReuse: value });
-  assert.doesNotThrow(() => validateVerificationPlan(withReuse(reuse())));
-  const merged = [
-    ['Invalid merged task reuse boundary', withReuse(undefined) && { ...prPlan, mergedTaskReuse: reuse() }],
-    ['Invalid merged task reuse boundary', withReuse(null)],
-    ['Invalid merged task reuse boundary', withReuse(reuse({ proofs: [] }))],
-    ['Invalid merged task reuse boundary', withReuse(reuse({ proofs: 'x' }))],
-    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), sourceSha: base } }))],
-    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), baseSha: head } }))],
-    ['Invalid merged task reuse boundary', withReuse(reuse({ receipt: { ...receipt(), mode: 'full' } }))],
-    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), headSha: 'zz' } }))],
-    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), tree: 'zz' } }))],
-    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), planDigest: 'zz' } }))],
-    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), runId: 0 } }))],
-    ['Invalid merged task reuse identity', withReuse(reuse({ receipt: { ...receipt(), attempt: 1.5 } }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [null] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ task: 'unit-app' })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof(), proof()] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ format: 'x' })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ mode: 'static-coverage' })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ status: 'failed' })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ reusedFrom: {} })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ sourceSha: base })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ planDigest: hash('2') })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowRunId: 8 })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowAttempt: 2 })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ workflowJob: 'unit' })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ runtime: null })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: null })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: { ...closure(), source: 'zz' } })] }))],
-    ['Invalid merged task reuse proof', withReuse(reuse({ proofs: [proof({ inputClosure: { source: hash('d') } })] }))],
-  ];
-  for (const [reason, plan] of merged) fails(plan, reason);
-
   const files = prPlan.files;
   assert.throws(
     () => assertExactPrImpact(pushPlan, base, files),

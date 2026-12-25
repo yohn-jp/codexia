@@ -94,8 +94,7 @@ export function assertVerificationLeafJobs(jobs) {
 }
 
 // GitHub emits these literal matrix-name placeholders when entire families are skipped.
-// The compact path requires positive certification-step evidence, never skipped status alone.
-export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
+export const PR_PROOF_SKIPPED_JOBS = Object.freeze([
   'full-model-oci',
   'biome',
   `unit-\${{ matrix.group }}`,
@@ -107,30 +106,10 @@ export const REUSED_MAIN_SKIPPED_JOBS = Object.freeze([
 // Supplemental coverage is PR-only and must be skipped on a protected main push.
 // Its presence is optional for historical Verify runs; it is never a release prerequisite.
 export const ADVISORY_PR_COVERAGE_JOB = 'repowise-coverage';
-export const REUSED_MAIN_CERT_STEP = 'Certify reused merged PR proof';
 
 /** @param {unknown} jobs */
 export function assertVerificationJobs(jobs) {
   if (!Array.isArray(jobs)) throw new Error('Invalid release verification jobs response');
-  const cert = jobs.find(job => record(job) && job.name === 'certification');
-  /** @type {Record<string, unknown>[]} */
-  const steps = record(cert) && Array.isArray(cert.steps) ? cert.steps.filter(record) : [];
-  const reuseSteps = steps.filter(step => step.name === REUSED_MAIN_CERT_STEP);
-  if (reuseSteps.length > 0 && reuseSteps.some(step => step.conclusion === 'success')) {
-    if (reuseSteps.length !== 1 || reuseSteps[0]?.status !== 'completed') throw new Error('Ambiguous reused main certification');
-    const normal = steps.filter(step => step.name === 'Certify every required exact-source matrix element');
-    if (normal.length !== 1 || normal[0]?.status !== 'completed' || normal[0]?.conclusion !== 'skipped')
-      throw new Error('Conflicting main certification modes');
-    assertNamedJobs(jobs, ['plan', 'certification'], [...REUSED_MAIN_SKIPPED_JOBS, DEPLOYMENT_FIXTURE_CALLER, ADVISORY_PR_COVERAGE_JOB]);
-    const hasSkippedCoverage = jobs.some(job => record(job) && job.name === ADVISORY_PR_COVERAGE_JOB);
-    if (
-      jobs.filter(job => !record(job) || job.name !== DEPLOYMENT_FIXTURE_CALLER).length !==
-      2 + REUSED_MAIN_SKIPPED_JOBS.length + Number(hasSkippedCoverage)
-    ) {
-      throw new Error('Incomplete compact main verification inventory');
-    }
-    return;
-  }
   // Main Verify skips the PR-only call; the standalone workflow owns matching main pushes.
   const fixtureRan = jobs.some(job => record(job) && job.name === DEPLOYMENT_FIXTURE_JOB);
   const required = fixtureRan ? [...REQUIRED_VERIFICATION_JOBS, DEPLOYMENT_FIXTURE_JOB] : REQUIRED_VERIFICATION_JOBS;

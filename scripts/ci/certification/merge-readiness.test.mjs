@@ -23,10 +23,10 @@ const run = {
 const input = { pr, mainSha, mergeBase: mainSha, runs: [run], workflowId: 4 };
 const plan = files => createVerificationPlan({ files, event: 'pull_request', sha: head, base: mainSha });
 
-test('merge readiness distinguishes full proof, affected proof, stale base and latest failed or pending runs', () => {
+test('merge readiness rejects a stale base and latest failed or pending runs', () => {
   assert.equal(assessMergeReadiness(input).status, 'inspect-plan');
-  assert.equal(assessMergeReadiness({ ...input, plan: plan(['package.json']) }).status, 'compact-candidate');
-  assert.equal(assessMergeReadiness({ ...input, plan: plan(['docs/authoring.sdoc']) }).status, 'full-main-required');
+  for (const files of [['package.json'], ['docs/authoring.sdoc']])
+    assert.equal(assessMergeReadiness({ ...input, plan: plan(files) }).status, 'verified-candidate');
   assert.equal(assessMergeReadiness({ ...input, mergeBase: 'c'.repeat(40) }).status, 'not-ready');
   assert.equal(
     assessMergeReadiness({ ...input, runs: [run, { ...run, id: 3, run_number: 4, status: 'in_progress', conclusion: null }] }).status,
