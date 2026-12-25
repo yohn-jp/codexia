@@ -1246,6 +1246,7 @@ MID: cb27b407c7973bbd49d24c26765176d7
 UID: OBL-REQ-OPS-001-O02
 TITLE: ローカルR4〜R6による初回配備
 DESIGN_REFERENCE: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+IMPLEMENTATION_IDENTIFIERS: scripts/deployment/local/bootstrap.mjs; scripts/deployment/local/session.mjs; scripts/deployment/local/release.mjs; scripts/deployment/engine/run.mjs
 TEST_IDS: TEST-OPS-001-004
 STATEMENT: 独立SSHのVMローカルR4〜R6はGitHub App・Actions・Environment・管理Tunnel SSHを必須にせず、認定済み不変Full成果物と配備先identityを検証し、初回Frontend配備・Passkey登録・Backend activationを順に実行する。
 RELATIONS:
@@ -1253,6 +1254,14 @@ RELATIONS:
   VALUE: REQ-OPS-001
 - TYPE: File
   PATH: docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc
+- TYPE: File
+  PATH: scripts/deployment/local/bootstrap.mjs
+- TYPE: File
+  PATH: scripts/deployment/local/session.mjs
+- TYPE: File
+  PATH: scripts/deployment/local/release.mjs
+- TYPE: File
+  PATH: scripts/deployment/engine/run.mjs
 
 [OBLIGATION]
 MID: 1dd15d998eb7f1350b3d4d54672ba648
@@ -1451,7 +1460,7 @@ UID: TEST-OPS-001-004
 TITLE: 端末内の公開手順とOwner handoff
 EXECUTION_SCOPE: PRODUCT
 STATEMENT: >>>
-認定資産の検証後、Owner handoffで停止し、準備と有効化を独立した承認で再開することを確認する。
+Owner handoffで停止し、準備と有効化を独立した承認で再開することを確認する。証明範囲は、実際の端末内セッションとengineのAdmission・Preflight・host lock・段階順序、Ansible・lifecycle・Frontendのadapterまでとする。Release取得と認定検証、Cloudflare、ansible-playbook、Frontend upload、Passkey登録、承認操作は代替実装であり、実署名・実SSH・Passkeyの受入は認定しない。
 <<<
 RELATIONS:
 - TYPE: Parent
