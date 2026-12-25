@@ -310,12 +310,21 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
     }),
   });
   assert.equal(assertionResponse.status, 200);
-  const assertionEvidenceResponse = await fetch(`${base}/api/v1/persistence/projects/${project.id}/assertions/${assertionId}/evidence`, {
-    method: 'POST',
-    headers: ownerHeaders,
-    body: JSON.stringify({ evidenceId: anchorId, role: 'supports' }),
-  });
-  assert.equal(assertionEvidenceResponse.status, 201);
+  const linkEvidence = (role: string, addOnly?: boolean) =>
+    fetch(`${base}/api/v1/persistence/projects/${project.id}/assertions/${assertionId}/evidence`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ evidenceId: anchorId, role, addOnly }),
+    });
+  const roles = ['context', 'contradicts'];
+  const attempts = await Promise.all(roles.map(role => linkEvidence(role, true)));
+  assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
+  const winner = roles[attempts.findIndex(response => response.status === 201)];
+  assert.ok(winner);
+  assert.equal((await linkEvidence(winner, true)).status, 201);
+  // The original operation still permits an intentional role change.
+  assert.equal((await linkEvidence('supports')).status, 201);
+  assert.equal((await linkEvidence('contradicts', true)).status, 409);
   const anchorsWithAssertion = await fetch(
     `${base}/api/v1/persistence/projects/${project.id}/documents/${documentId}/anchors?revision=${saved.revision.id}`,
     { headers: ownerHeaders },

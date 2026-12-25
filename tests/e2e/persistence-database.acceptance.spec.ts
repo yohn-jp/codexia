@@ -2541,16 +2541,69 @@ test('an assertion supported from another document can be confirmed and its open
   await expect(statements).toContainText(`支持 · ${second.title}`);
   await expect(statements).toContainText(`文脈 · ${scene.title}`);
 
+  await statements.getByText('項目と値を編集', { exact: true }).click();
+  await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
+  await statements.getByRole('textbox', { name: '設定値' }).fill('白');
+  await statements.getByRole('button', { name: '変更の影響を確認' }).click();
+  const preview = statements.getByRole('region', { name: '見直し候補' });
+  await expect(preview).toContainText('支持 ·');
+  const save = statements.getByRole('button', { name: '変更を候補として保存' });
+  await expect(save).toBeEnabled();
+  const path = `**/assertions/${assertionId}/evidence*`;
+  let releaseEvidence!: () => void;
+  const pendingEvidence = new Promise<void>(resolve => {
+    releaseEvidence = resolve;
+  });
+  await page.route(path, async route => {
+    await pendingEvidence;
+    // A project refresh can also replace the node read and abort its earlier request.
+    if (!route.request().failure())
+      await route.continue().catch(error => {
+        if (!route.request().failure() && !String(error).includes('Route is already handled')) throw error;
+      });
+  });
+
   // A link added elsewhere arrives with the next project version; the open list reads it.
   await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'contradicts' });
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  try {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await expect(statements).toContainText('関連する本文を調べています。');
+    await expect(save).toHaveCount(0);
+  } finally {
+    releaseEvidence();
+    await page.unroute(path);
+  }
+  await expect(preview).toContainText('反証 ·');
+  await expect(save).toBeEnabled();
   await expect(statements).toContainText(`反証 · ${second.title}`);
 
   // Saving the manuscript changes the quoted text; the open list does not keep the old quote.
   await expect(statements).not.toContainText('書き直した本文。');
   await replaceManuscript(page, '書き直した本文。');
   await expectServerSaved(page);
-  await expect(statements).toContainText('書き直した本文。');
+  await expect(preview).toContainText('書き直した本文。');
+  await expect(statements.getByText('関連する根拠を確認', { exact: true }).locator('..')).toContainText('書き直した本文。');
+
+  // Retiring the assertion elsewhere must leave the unsaved change readable and discardable.
+  const latest = await author.fetch(`${root}/assertions/${assertionId}`);
+  expect(latest.ok()).toBe(true);
+  const { assertion } = (await latest.json()) as { assertion: { version: number } };
+  await write('PUT', `/assertions/${assertionId}`, {
+    proposition: { kind: 'knowledge-statement/v1', nodeId, statement: '塔は青い。' },
+    modality: 'fact',
+    perspective: 'author',
+    narrativeTime: {},
+    confidence: null,
+    status: 'retired',
+    expectedVersion: assertion.version,
+  });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(statements).toContainText('以前の下書きは反映していません');
+  await expect(statements).toContainText('色：白');
+  await expect(save).toHaveCount(0);
+  await statements.getByRole('button', { name: '以前の下書きを破棄' }).click();
+  await expect(statements).not.toContainText('色：白');
+  await expect(statements).toContainText('塔は青い。 · 世界の事実 · 作者 · 退役');
 });
 
 async function openResearchInspector(page: import('@playwright/test').Page) {
@@ -2888,7 +2941,22 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const statements = context.getByRole('region', { name: '保存済み命題' });
   await statements.getByText('関連する根拠を確認', { exact: true }).click();
   await expect(statements).toContainText(`支持 · ${documentTitle}`);
+  await expect(statements.getByRole('button', { name: 'この命題に根拠を追加' })).toHaveCount(0);
   await expect(statements.getByRole('button', { name: /根拠を原稿で確認/u })).toContainText(firstDraft);
+  const editFact = statements.getByText('項目と値を編集', { exact: true });
+  await editFact.click();
+  await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
+  const factValue = statements.getByRole('textbox', { name: '設定値' });
+  await factValue.fill('白');
+  await statements.getByRole('button', { name: '変更の影響を確認' }).click();
+  const impact = statements.getByRole('region', { name: '見直し候補' });
+  await expect(impact).toContainText('見直し候補 · 1文書');
+  await impact.locator('summary').filter({ hasText: documentTitle }).click();
+  await expect(impact.getByRole('button', { name: /原稿を開く/u })).toContainText(firstDraft);
+  await factValue.fill('赤');
+  await expect(impact).toHaveCount(0);
+  await expect(statements.getByRole('button', { name: '変更を候補として保存' })).toHaveCount(0);
+  await editFact.click();
   const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await expect(backlinks).toContainText(documentTitle);
   await expect(backlinks).toContainText(firstDraft);

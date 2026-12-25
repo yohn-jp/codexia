@@ -857,12 +857,15 @@ const handlers: Record<string, PersistenceHandler> = {
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const evidence = await persistence.transaction(transaction =>
-      transaction.linkAssertionEvidence({
-        projectId,
-        assertionId,
-        evidenceId: requiredString(body.evidenceId, 'evidenceId') as EvidenceId,
-        role: allowedStatus(body.role, EVIDENCE_ROLES, 'role'),
-      }),
+      transaction.linkAssertionEvidence(
+        {
+          projectId,
+          assertionId,
+          evidenceId: requiredString(body.evidenceId, 'evidenceId') as EvidenceId,
+          role: allowedStatus(body.role, EVIDENCE_ROLES, 'role'),
+        },
+        body.addOnly === true ? 'add' : 'upsert',
+      ),
     );
     return { status: 201, body: { evidence } };
   },
