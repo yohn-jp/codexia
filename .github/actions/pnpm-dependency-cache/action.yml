@@ -28,4 +28,4 @@ runs:
       uses: actions/cache/restore@v6.1.0
       with:
         path: ${{ steps.pnpm.outputs.store }}
-        key: pnpm-${{ runner.os }}-node${{ steps.pnpm.outputs.node-major }}-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml') }}
+        key: pnpm-${{ runner.os }}-node${{ steps.pnpm.outputs.node-major }}-pnpm${{ steps.pnpm.outputs.version }}-${{ hashFiles('pnpm-lock.yaml', '.npmrc') }}
