@@ -44,7 +44,9 @@ ansible-playbook -i /private/codexia-inventory.yml deploy/ansible/site.yml -e co
 
 **backup・認証helperの追従。** 互換更新でも、`codexia-backup`、`codexia-backup-runner`、`codexia-backup-control`、`codexia-auth-runtime-bootstrap` を認定済みsourceの内容へ揃える。Ansibleは正規のsource fileをpush状態directoryへstageするだけで、導入済みhelperは置き換えない。差し替えはhost lockを保持した `lifecycle.mjs` がrenameで行う。実行中のprocessは旧fileを読み続けるため、executorとAPIは再起動しない。認証設定、資格情報、DB初期化、executor unitもこの経路の対象外とする。
 
-stageの実bytesは認定済みsourceに拘束する。Ansibleは、認定済みcommitをcheckoutしたcontrollerのsource fileからSHA-256を算出し、署名済み配備入力と同じ経路で `lifecycle.mjs` に渡す。`lifecycle.mjs` はlock内で読み取ったstage内容がこのdigestと一致する場合だけ使い、検査後にstage fileを読み直さない。imageとQuadletが同一でも導入済みhelperとの差分を確認し、差があればjournalやserviceの再起動を伴わずに差し替えて `deploy-check` を行う。拒否した場合は旧helperを復元し、中断で残ったsnapshotは次回の配備がlock内で復元してから収束し直す。
+stageの実bytesは認定済みsourceに拘束する。Ansibleは、認定済みcommitをcheckoutしたcontrollerのsource fileからSHA-256を算出し、署名済み配備入力と同じ経路で `lifecycle.mjs` に渡す。`lifecycle.mjs` はlock内で読み取ったstage内容がこのdigestと一致する場合だけ使い、検査後にstage fileを読み直さない。imageとQuadletが同一でも導入済みhelperとの差分を確認する。差がある場合も、通常の `codexia-deploy-transaction/v2` intentと直前のrelease snapshotを永続化してから差し替え、`deploy-check` を行う。成功時と拒否して旧helperを復元できた時は、serviceを再起動せずにintentを削除する。中断した場合は `recover` が通常どおり公開ゲートを閉じ、旧helperと直前のreleaseを復元して再開する。
+
+intentが残る間は、backupを開始しない。定期backupのtimerはなく、常駐executorはhost lockを取得する `codexia-backup-runner` だけを通じてbackupを開始する。runnerは `deploy-transaction.json` が存在すれば終了するため、新旧helperが混在した状態ではbackupが動かない。旧helperの復元に失敗した場合は、recover、拒否、切戻し、保留中の再開のいずれの経路でも公開ゲートを閉じ、intentとsnapshotを保持する。APIを再起動せず、公開ゲートを開かない。
 
 互換更新の順序は、intentの永続化、導入済みhelperのsnapshot、差し替え、staging設定のadmission (`deploy-check`)、backupである。admissionの拒否、backup開始の拒否、候補の切戻し、中断後の `recover` は、helperを使う処理より先に旧helperを復元する。候補helperの故障で復元に到達できなくなることを防ぐためである。適用の有無を判定するschema receiptは、旧helperのsnapshotを先に使い、旧helperが回答できない場合だけ導入済みhelperを使う。
 

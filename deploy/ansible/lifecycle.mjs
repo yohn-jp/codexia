@@ -168,6 +168,16 @@ function activateHelpers(staged) {
 function restoreHelpers() {
   for (const name of runtimeHelpers) if (exists(priorHelper(name))) copyHelper(priorHelper(name), installedHelper(name));
 }
+// Mixed helpers must not serve anyone: an unrestorable set closes publication and keeps the journal, which the backup
+// runner refuses to start under.
+async function restoreHelpersOrClose() {
+  try {
+    restoreHelpers();
+  } catch (error) {
+    await gate('close');
+    throw Error(`Prior runtime helpers could not be restored; publication closed and journal retained: ${error.message}`);
+  }
+}
 // Admission of the backup staging already runs the candidate's helpers; a refusal restores the prior ones.
 async function admitHelpers(staged) {
   try {
@@ -178,7 +188,7 @@ async function admitHelpers(staged) {
       OFF_VM_BACKUP,
     );
   } catch (error) {
-    restoreHelpers();
+    await restoreHelpersOrClose();
     cleanJournal();
     throw error;
   }
@@ -1037,9 +1047,17 @@ async function restorePrevious(s) {
     s.checkpoint('failed_transition');
     return false;
   }
-  await tryStep(restoreHelpers);
+  let helpersRestored = true;
+  await restoreHelpersOrClose().catch(() => {
+    helpersRestored = false;
+  });
   if (s.hadUnit || exists(active))
     await tryStep(() => s.checkpoint.measure('rollback_stop', () => mutateSystemctl('--user', 'stop', 'codexia-api.service')));
+  if (!helpersRestored) {
+    // Publication stays closed and the writer stopped; recovery retries from the retained journal.
+    s.checkpoint('rollback');
+    return false;
+  }
   if (s.hadUnit) {
     await tryStep(async () => {
       await s.checkpoint.measure('rollback_install', () => install(path.join(state, 'rollback-api.container'), active));
@@ -1341,9 +1359,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
   if (!held) {
     clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
-    // Without a journal, a helper snapshot remains only from an interrupted refresh of an unchanged release.
-    // A first activation keeps the helpers Ansible just installed.
-    if (hadUnit) restoreHelpers();
     remove(...runtimeHelpers.map(priorHelper));
   }
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
@@ -1363,17 +1378,29 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   const installLink = () => {
     if (apiLinkCreated && !info(link)) fs.symlinkSync('../codexia-api.service', link);
   };
+  const journalHeader = { format: 'codexia-deploy-transaction/v2', phase: 'pending', ...target, hadUnit, releasePresent };
   if (unchanged) {
     // The locked identity check already read Podman's last health result. Verify the host path now,
     // before recreating the activation link for an API that may no longer respond.
     await health().catch(() => {
       throw failure('Stale deployment admission: unchanged API readiness failed', STALE);
     });
-    // The same image and Quadlet can still carry the helpers of an earlier source.
+    // The same image and Quadlet can still carry the helpers of an earlier source. The swap changes no service, but the
+    // ordinary journal protects it: no backup starts on a mixed set, and recovery restores the prior one.
     const stale = runtimeHelpers.some(name => !exists(installedHelper(name)) || read(installedHelper(name)) !== staged.get(name));
     if (stale) {
+      snapshot(active, path.join(state, 'rollback-api.container'));
+      snapshot(release, path.join(state, 'rollback-release.json'));
+      durableWrite(intent, {
+        ...journalHeader,
+        gateWasOpen: gateState === 'open',
+        apiLinkCreated: false,
+        gateHeldForActivation: false,
+      });
+      fsyncDirectory(state);
       await admitHelpers(staged);
       cleanJournal();
+      fsyncDirectory(state);
     }
     installLink();
     if (apiLinkCreated) await mutateSystemctl('--user', 'daemon-reload');
@@ -1401,14 +1428,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         schemaChange: { planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image },
       }
     : {
-        format: 'codexia-deploy-transaction/v2',
-        phase: 'pending',
-        ...target,
-        hadUnit,
+        ...journalHeader,
         gateWasOpen: s.gateWasOpen,
         apiLinkCreated,
         gateHeldForActivation: activationHold,
-        releasePresent,
         ...(cfg.schemaChange && {
           schemaChange: {
             planDigest: cfg.schemaChange.planDigest,
@@ -1441,7 +1464,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       { inheritLock: true },
     );
     if (!start.ok || start.stdout !== s.backupPendingId) {
-      restoreHelpers();
+      await restoreHelpersOrClose();
       const stop = await command(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true });
       if (stop.ok) cleanJournal();
       throw failure('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);

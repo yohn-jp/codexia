@@ -96,11 +96,11 @@ touch "$FIXTURE_ROOT/synced"
 
 function fixture({ phase = 'pending', health = 'healthy' } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'codexia-push-recovery-'));
-  const stateDir = path.join(root, 'state');
+  const stateDir = path.join(root, '.local', 'state', 'codexia-deploy');
   const quadletDir = path.join(root, 'quadlets');
   const mockBin = path.join(root, 'bin');
   const logFile = path.join(root, 'commands.log');
-  mkdirSync(stateDir, { recursive: true });
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   mkdirSync(path.join(quadletDir, 'default.target.wants'), { recursive: true });
   mkdirSync(mockBin);
   const previousImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}`;
@@ -275,10 +275,17 @@ const runtimeHelpers = ['codexia-backup', 'codexia-backup-runner', 'codexia-back
 const helperScript = release => `#!/bin/sh
 [ -e /proc/$$/fd/9 ] && locked=locked || locked=unlocked
 printf "helper ${release} %s %s %s\\n" "$(basename "$0")" "$1" "$locked" >> "$CODEXIA_TEST_LOG"
+# The prior helpers become impossible to restore: the snapshot is no longer a regular file.
+sabotage() {
+  [ "$CODEXIA_TEST_SABOTAGE" != true ] || { rm "$CODEXIA_PUSH_STATE_DIR/rollback-codexia-backup"; mkdir "$CODEXIA_PUSH_STATE_DIR/rollback-codexia-backup"; }
+}
 case "$1" in
-  deploy-check) [ "$CODEXIA_TEST_DEPLOY_CHECK_FAIL" != true ] || exit 1 ;;
-  deploy-start) printf "%s" "$2" ;;
-  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || exit 1; printf "artifact\\ndigest\\n" ;;
+  deploy-check)
+    [ "$CODEXIA_TEST_KILL_ON_CHECK" != true ] || kill -9 "$PPID"
+    [ "$CODEXIA_TEST_DEPLOY_CHECK_FAIL" != true ] || { sabotage; exit 1; } ;;
+  deploy-start) [ "$CODEXIA_TEST_DEPLOY_START_FAIL" != true ] || { sabotage; exit 1; }; printf "%s" "$2" ;;
+  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || { sabotage; exit 1; }; printf "artifact\\ndigest\\n" ;;
+  apply-maintenance) [ "$CODEXIA_TEST_APPLY_FAIL" != true ] || { sabotage; exit 1; } ;;
   schema-receipt) printf "%s\\n" "$CODEXIA_TEST_SCHEMA_RECEIPT" ;;
 esac
 `;
@@ -313,8 +320,11 @@ function runUpdate(target, { image, source = helperScript('candidate'), env = {}
   writeFileSync(
     path.join(target.mockBin, 'systemctl'),
     `#!/bin/sh
+printf "systemctl %s\\n" "$*" >> "$CODEXIA_TEST_LOG"
 case "$*" in
-  *SourcePath*) printf "%s\\n" "$CODEXIA_PUSH_QUADLET_DIR/codexia-db.container" ;;
+  *SourcePath*codexia-db.service) printf "%s\\n" "$CODEXIA_PUSH_QUADLET_DIR/codexia-db.container" ;;
+  *property=LoadState*) echo loaded ;;
+  *property=ActiveState*) echo inactive ;;
   "is-active codexia-cloudflared.service") echo active ;;
   "--user is-active --quiet codexia-api.service") [ "$CODEXIA_TEST_API_ACTIVE" != false ] || exit 3 ;;
 esac
@@ -432,6 +442,63 @@ test('an unchanged image and Quadlet still converge the certified helpers', () =
   }
 });
 
+// The installed runner is the only path from the long-running executor to a backup; there is no timer.
+function runBackupRunner(target) {
+  return spawnSync('bash', [new URL('../../../deploy/backup/backup-runner.sh', import.meta.url).pathname, backupRunId], {
+    encoding: 'utf8',
+    env: target.env,
+  });
+}
+
+test('an interrupted helper-only refresh is held by the journal until recovery restores the prior helpers', () => {
+  withUpdateFixture((target, installed) => {
+    const deploy = runUpdate(target, {
+      image: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
+      env: { CODEXIA_TEST_KILL_ON_CHECK: 'true' },
+    });
+    assert.equal(deploy.signal, 'SIGKILL', deploy.stderr);
+    assert.equal(installed('codexia-backup'), helperScript('candidate'));
+    const blocked = runBackupRunner(target);
+    assert.equal(blocked.status, 75, `no backup may start while the journal is retained: ${blocked.stderr}`);
+    const recovered = runRecovery(target);
+    assert.equal(recovered.status, 0, recovered.stderr);
+    for (const name of runtimeHelpers) assert.equal(installed(name), helperScript('prior'));
+    assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
+    assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'open\n');
+  });
+});
+
+function assertHeldClosed(target, result) {
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'closed\n');
+  assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), true);
+  const calls = readFileSync(target.logFile, 'utf8');
+  assert.doesNotMatch(calls, /codexia-api-gate open/u);
+  assert.doesNotMatch(calls.slice(calls.lastIndexOf('codexia-api-gate close')), /systemctl --user start/u);
+  assert.equal(runBackupRunner(target).status, 75);
+}
+
+test('a failed helper restore keeps publication closed and the journal retained', () => {
+  const sabotaged = { CODEXIA_TEST_SABOTAGE: 'true' };
+  for (const [failure, image] of [
+    ['CODEXIA_TEST_DEPLOY_CHECK_FAIL'],
+    ['CODEXIA_TEST_DEPLOY_CHECK_FAIL', 'unchanged'],
+    ['CODEXIA_TEST_DEPLOY_START_FAIL'],
+    ['CODEXIA_TEST_DEPLOY_BACKUP_FAIL'],
+  ]) {
+    withUpdateFixture(target => {
+      const deploy = runUpdate(target, {
+        image: image && target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
+        env: { ...sabotaged, [failure]: 'true' },
+      });
+      assertHeldClosed(target, deploy);
+      const retried = runRecovery(target);
+      assert.match(retried.stderr, /Missing regular runtime helper/u);
+      assertHeldClosed(target, retried);
+    });
+  }
+});
+
 test('staged helpers that differ from the certified source are never installed', () => {
   withUpdateFixture((target, installed) => {
     const digest = createHash('sha256').update('another source').digest('hex');
@@ -446,7 +513,8 @@ test('staged helpers that differ from the certified source are never installed',
 });
 
 test('a held resumption replaces no helper before its admission completes', () => {
-  for (const dbHealth of ['unhealthy', 'healthy']) {
+  for (const outcome of ['refused', 'resumed', 'unrestorable']) {
+    const dbHealth = outcome === 'refused' ? 'unhealthy' : 'healthy';
     const target = fixture();
     try {
       const installed = installHelpers(target, brokenHelper);
@@ -464,7 +532,11 @@ test('a held resumption replaces no helper before its admission completes', () =
       writeFileSync(path.join(stateDir, 'rollback-release.json'), JSON.stringify({ ...previous.record, identity }), { mode: 0o600 });
       const deploy = runUpdate(target, {
         dbHealth,
-        env: { CODEXIA_TEST_API_ACTIVE: 'false', CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt },
+        env: {
+          CODEXIA_TEST_API_ACTIVE: 'false',
+          CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt,
+          ...(outcome === 'unrestorable' && { CODEXIA_TEST_APPLY_FAIL: 'true', CODEXIA_TEST_SABOTAGE: 'true' }),
+        },
         config: {
           admittedContainer: '',
           schemaChange: schema,
@@ -473,7 +545,12 @@ test('a held resumption replaces no helper before its admission completes', () =
       });
       // Admission reads the database and the backup run with the staged helpers, not the defective installed ones.
       assert.match(readFileSync(target.logFile, 'utf8'), /helper candidate codexia-backup-control deploy-finished locked/u);
-      if (dbHealth === 'healthy') {
+      if (outcome === 'unrestorable') {
+        assertHeldClosed(target, deploy);
+        const retried = runRecovery({ ...target, env: { ...env, CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt } });
+        assert.match(retried.stderr, /Missing regular runtime helper/u);
+        assertHeldClosed(target, retried);
+      } else if (outcome === 'resumed') {
         assert.equal(deploy.status, 0, deploy.stderr);
         for (const name of runtimeHelpers) assert.equal(installed(name), helperScript('candidate'));
       } else {
