@@ -15,6 +15,8 @@ export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operatio
 export const MODULE_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Longest Assistant context question, shared by the action, its panels and the MCP input. */
 export const ASSISTANT_QUESTION_MAX_LENGTH = 4_000;
+/** Longest document title an author or agent may set, in Unicode code points; the HTTP contract declares the same limit. */
+export const DOCUMENT_TITLE_MAX_LENGTH = 256;
 /** Longest saved scenario label, shared by the story action, its panel and the MCP input. */
 export const SCENARIO_LABEL_MAX_LENGTH = 256;
 /** Business text length in Unicode code points, the unit TypeSpec and Zod count; `String.length` counts UTF-16 units. */
@@ -76,8 +78,6 @@ export interface ScopeRevision {
   prefix: string;
   revision: string;
 }
-/** The longest title, name or record key a portable work archive carries, in Unicode code points. */
-export const PORTABLE_TEXT_MAX_LENGTH = 512;
 /** The longest order key a portable work archive carries. */
 export const ORDER_KEY_MAX_LENGTH = 512;
 
@@ -503,10 +503,12 @@ export class ContractError extends Error {
     this.name = 'ContractError';
   }
 }
+/** Longest project path in UTF-16 units, which is also the longest record key a portable work archive carries. */
+export const PROJECT_PATH_MAX_LENGTH = 1024;
 export function assertProjectPath(value: unknown): asserts value is string {
   if (
     typeof value !== 'string' ||
-    value.length > 1024 ||
+    value.length > PROJECT_PATH_MAX_LENGTH ||
     value.includes('\\') ||
     Array.from(value).some(character => character < ' ') ||
     value.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')

@@ -27,31 +27,41 @@ import {
   hierarchyTitle,
   validateApplyPreconditions,
 } from './apply-operation.js';
-import { assertPortableText, fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
+import { assertDocumentTitle, fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
+import type { Manifest } from './snapshot-manifest.js';
 
 const AUTHORITY = 'core.authority.proposals';
+function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
+  if (content === null || !isStoryMetadataPath(path)) return null;
+  try {
+    return parseStoryEntityMetadata(path, encoding === 'base64' ? Buffer.from(content, 'base64').toString('utf8') : content);
+  } catch {
+    // Opaque artifacts that aren't valid Story metadata keep their original byte contract.
+    return null;
+  }
+}
+/** Refuses an overlong title before the author approves it; applying checks the same rule against the current document. */
+function assertHierarchyTitles(manifest: Manifest, operation: ChangeOperation): void {
+  for (const write of operation.writes) {
+    const metadata = write.path.startsWith('plot/volumes/') ? storyMetadataOf(write) : null;
+    if (!metadata) continue;
+    const documentId = manifest.files[write.path]?.documentId;
+    assertDocumentTitle(hierarchyTitle(metadata, documentId), manifest.documents.find(({ id }) => id === documentId)?.title);
+  }
+}
 function assertCurrentOperationPaths(operation: ChangeOperation): void {
-  for (const { path, content, encoding } of operation.writes) {
+  for (const write of operation.writes) {
+    const { path } = write;
     if (path === RETIRED_PROJECT_SETTINGS_PATH)
       fail(409, 'project_settings_reproposal_required', 'Submit the project settings update using the current project version');
     if (isPrivatePublishingPath(path))
       fail(409, 'publishing_reproposal_required', 'Propose this update from the Publishing panel using the current project state');
     if (path === RETIRED_NLP_FEATURE_SETTINGS_PATH)
       fail(409, 'retired_nlp_feature_settings', 'The retired NLP feature settings file is read-only');
-    if (content === null) continue;
-    assertPortableText(path, 'Path');
-    if (!isStoryMetadataPath(path)) continue;
-    const text = encoding === 'base64' ? Buffer.from(content, 'base64').toString('utf8') : content;
-    let metadata: Record<string, unknown> | null = null;
-    try {
-      metadata = parseStoryEntityMetadata(path, text);
-    } catch {
-      // Opaque artifacts that aren't valid Story metadata keep their original byte contract.
-    }
-    if (metadata && path.startsWith('plot/volumes/')) assertPortableText(hierarchyTitle(metadata, ''), 'Title');
+    const metadata = storyMetadataOf(write);
     if (metadata?.notes !== undefined && !isStructuredNotes(metadata.notes)) {
       fail(422, 'invalid_story_notes', 'Story notes must use typed blocks in lead and sections');
     }
@@ -240,6 +250,7 @@ export class ModuleProposals {
       const manifest = await constructCurrentManifest(transaction, projectId);
       for (const operation of proposal.operations) {
         assertCurrentOperationPaths(operation);
+        assertHierarchyTitles(manifest, operation);
         assertKnowledgeRevision(manifest, operation);
         assertEvidenceRevisions(manifest, proposal, operation);
       }

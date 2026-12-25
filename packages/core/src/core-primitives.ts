@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { assertProjectPath, PORTABLE_TEXT_MAX_LENGTH } from '@codexia/contracts';
+import { assertProjectPath, codePointLength, DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document, DocumentId, JsonObject, ProjectId } from '@codexia/persistence-contracts';
 
 export class CoreError extends Error {
@@ -27,10 +27,10 @@ export function fail(status: number, code: string, message: string): never {
 export function safePath(value: string): void {
   assertProjectPath(value);
 }
-/** A work that stores longer text can no longer be exported, so every write path refuses it before approval. */
-export function assertPortableText(value: string, label: string): void {
-  if (Array.from(value).length > PORTABLE_TEXT_MAX_LENGTH)
-    fail(422, 'portable_text_too_long', `${label} must be at most ${PORTABLE_TEXT_MAX_LENGTH} characters`);
+/** Refuses a title that is newly set. A longer title stored earlier stays valid until its author changes it. */
+export function assertDocumentTitle(title: string, stored?: string): void {
+  if (title !== stored && codePointLength(title) > DOCUMENT_TITLE_MAX_LENGTH)
+    fail(422, 'document_title_too_long', `Document title must be at most ${DOCUMENT_TITLE_MAX_LENGTH} characters`);
 }
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;

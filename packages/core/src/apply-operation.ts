@@ -9,7 +9,7 @@ import {
   textReplacementChanges,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
-import { ARTIFACTS, fail, hash, pid, safePath, stableId } from './core-primitives.js';
+import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, safePath, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';
@@ -93,8 +93,8 @@ type HierarchyWriteContext = HierarchyWriteTarget & {
 };
 
 /** The document title that hierarchy metadata stands for. */
-export function hierarchyTitle(data: Record<string, unknown>, fallback: string): string {
-  return typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? fallback);
+export function hierarchyTitle(data: Record<string, unknown>, documentId = ''): string {
+  return typeof data.title === 'string' ? data.title : typeof data.name === 'string' ? data.name : String(data.id ?? documentId);
 }
 
 export class ApplyOperation {
@@ -167,7 +167,8 @@ export class ApplyOperation {
     const data = this.parseHierarchyMetadata(content);
     const kind = volume ? 'volume' : chapter ? 'chapter' : 'scene';
     const parentId = this.resolveHierarchyParent(state, target);
-    const title = hierarchyTitle(data, existing?.id ?? '');
+    const title = hierarchyTitle(data, existing?.id);
+    assertDocumentTitle(title, existing?.title);
     const manuscriptPath =
       kind === 'scene' && scene
         ? typeof data.manuscript === 'string'

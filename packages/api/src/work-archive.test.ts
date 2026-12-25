@@ -15,7 +15,7 @@ import type {
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { generateOpenWorkZip } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
-import { exportWorkArchive, importWorkArchive } from './work-archive.js';
+import { exportWorkArchive, importWorkArchive, parseWorkArchive } from './work-archive.js';
 
 function required<T>(value: T): NonNullable<T> {
   assert.ok(value !== null && value !== undefined, 'fixture value is missing');
@@ -379,6 +379,29 @@ test('invalid imported references fail without creating a partial work', async (
     [projectId],
     'a rejected import creates no partial copy',
   );
+});
+
+test('an artifact at the longest accepted project path round-trips through the portable archive', async () => {
+  const source = await core.createProject({ title: `Archive path ${randomUUID()}` });
+  const key = `notes/${'a'.repeat(1015)}.md`;
+  assert.equal(key.length, 1024);
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: source.id as ProjectId,
+      moduleId: 'core.artifacts',
+      key,
+      value: { content: '長いパスの本文', encoding: 'utf8' },
+      expectedVersion: null,
+    }),
+  );
+  const archive = await exportWorkArchive(persistence, source.id);
+  const imported = await importWorkArchive(persistence, archive, 'owner');
+  const record = await persistence.read(reader => reader.getModuleRecord(imported.project.id, 'core.artifacts', key));
+  assert.equal(record?.value.content, '長いパスの本文');
+
+  const [first] = archive.moduleRecords.filter(item => item.key === key);
+  const overlong = { ...archive, moduleRecords: [{ ...required(first), key: `${key}x` }] };
+  assert.throws(() => parseWorkArchive(overlong), { code: 'INVALID_WORK_ARCHIVE' });
 });
 
 test('superseded evidence remains in an explicit unresolved archive section', async () => {

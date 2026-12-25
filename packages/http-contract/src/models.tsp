@@ -1125,7 +1125,8 @@ model PersistenceMentionLink {
   ...Record<never>;
 }
 
-@maxLength(1024)
+@doc("A module ID, a colon and a record key.")
+@maxLength(1537)
 scalar ArchiveOmittedRecord extends string;
 
 model WorkArchiveExportProject {
@@ -1263,7 +1264,8 @@ model WorkArchiveExportEvidence {
 model WorkArchiveExportModuleRecord {
   @minLength(1) @maxLength(512)
   moduleId: string;
-  @minLength(1) @maxLength(512)
+  @doc("An artifact is keyed by its project path.")
+  @minLength(1) @maxLength(1024)
   key: string;
   value: JsonObject;
   ...Record<never>;

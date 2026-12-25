@@ -3,8 +3,8 @@ import {
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
-  PORTABLE_TEXT_MAX_LENGTH,
   PRIVATE_PUBLISHING_PATHS,
+  PROJECT_PATH_MAX_LENGTH,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
 } from '@codexia/contracts';
@@ -45,7 +45,7 @@ import { httpContract } from './http-contract.js';
 export const WORK_ARCHIVE_FORMAT = 'codexia-work/v1' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
-const nonEmpty = z.string().min(1).max(PORTABLE_TEXT_MAX_LENGTH);
+const nonEmpty = z.string().min(1).max(512);
 const jsonObject = z.record(z.string(), z.unknown());
 // The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {
@@ -151,7 +151,12 @@ export const unresolvedSchema = z
     assertionEvidence: z.array(assertionEvidenceSchema).max(unresolvedLimit('assertionEvidence')),
   })
   .strict();
-const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: nonEmpty, value: jsonObject }).strict();
+// An artifact is keyed by its project path, so the key carries every path that Core accepts.
+const recordKey = z
+  .string()
+  .min(1)
+  .refine(key => key.length <= PROJECT_PATH_MAX_LENGTH);
+const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: recordKey, value: jsonObject }).strict();
 
 export const workArchiveSchema = z
   .object({
@@ -175,7 +180,7 @@ export const workArchiveSchema = z
       })
       .strict(),
     moduleRecords: z.array(moduleRecordSchema).max(archiveLimit('moduleRecords')),
-    omittedRecords: z.array(z.string().max(1024)).max(archiveLimit('omittedRecords')),
+    omittedRecords: z.array(z.string().max(1537)).max(archiveLimit('omittedRecords')),
   })
   .strict();
 
