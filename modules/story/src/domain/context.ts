@@ -7,13 +7,6 @@ import { nativeKnowledge } from './nativeKnowledge.js';
 import { temporalScene } from './temporal.js';
 
 export type ContextScope = 'author' | 'character' | 'reader';
-export interface ContextPackageRequest {
-  sceneId: string;
-  scope: ContextScope;
-  characterId?: string;
-  budget: number;
-}
-
 const budgetMessage = 'Invalid context budget';
 export const contextPackageInput = declaredInput(
   z.object({
@@ -33,14 +26,8 @@ export const contextPackageInput = declaredInput(
   'Context request',
 );
 
-/** Parse the stable Action/MCP context request without depending on Assistant DTOs. */
-export function parseContextPackageRequest(value: unknown): ContextPackageRequest {
-  return contextPackageInput.parse(value) as ContextPackageRequest;
-}
-
 /** Assemble Story context from exactly one selected PostgreSQL snapshot. */
-export async function buildStoryContextPackage(reader: SnapshotReader, input: unknown) {
-  const request = parseContextPackageRequest(input);
+export async function buildStoryContextPackage(reader: SnapshotReader, request: ReturnType<typeof contextPackageInput.parse>) {
   const story = await readStorySnapshot(reader);
   const native = await nativeKnowledge(reader, story, request.sceneId);
   const author = request.scope === 'author';

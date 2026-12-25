@@ -8,7 +8,7 @@ import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
 import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from '../snapshot.js';
-import { canonical, requestedOperationId } from './support.js';
+import { canonical, requestedOperationId, retryFields } from './support.js';
 
 const ZUKAN_SUGGESTIONS_PATH = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
 
@@ -334,6 +334,13 @@ export const zukanCreateInput = declaredInput(
   }),
 );
 
+export const zukanListInput = declaredInput(z.looseObject({ entityId: z.string().optional(), status: z.string().optional() }));
+const suggestionId = z.string().describe('Zukan suggestion ID');
+export const zukanApproveInput = declaredInput(
+  z.looseObject({ id: suggestionId, entityRevision: z.string().optional(), entity_revision: z.string().optional(), ...retryFields }),
+);
+export const zukanRejectInput = declaredInput(z.looseObject({ id: suggestionId, ...retryFields }));
+
 function defaultZukanBlockPath(notesValue: unknown): string {
   const notes = readStoryNotes(notesValue);
   if (!notes || notes.lead.length === 0) return 'lead.0';
@@ -485,12 +492,11 @@ type ZukanHandlerDependencies = {
 
 export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
   const { sourceEntityRevision, prepareEntityUpdate } = dependencies;
-  type ZukanActionHandler<T = unknown> = (input: ObjectValue & T, context: ModuleActionContext) => Promise<unknown>;
-  const list: ZukanActionHandler = async (input, context) => {
+  type ZukanActionHandler<T> = (input: T, context: ModuleActionContext) => Promise<unknown>;
+  const list: ZukanActionHandler<ReturnType<typeof zukanListInput.parse>> = async (input, context) => {
     const { rows } = await readZukanSuggestions(context);
     const story = await readStorySnapshot(context.reader);
-    const entityId = typeof input.entityId === 'string' ? input.entityId : undefined;
-    const status = typeof input.status === 'string' ? input.status : 'pending';
+    const { entityId, status = 'pending' } = input;
     if (!new Set(['pending', 'approved', 'rejected', 'stale', 'all']).has(status))
       throw moduleActionInputError('status must be pending, approved, rejected, stale, or all');
     const matching = rows.filter(row => !entityId || row.entityId === entityId);
@@ -507,25 +513,21 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       });
     return { pendingCount: matching.filter(row => row.status === 'pending').length, suggestions };
   };
-  const create: ZukanActionHandler<{ entityId: string; proposedText: string }> = async (input, context) => {
+  const create: ZukanActionHandler<ReturnType<typeof zukanCreateInput.parse>> = async (input, context) => {
     const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
     const { entityId } = input;
     const entity = story.entities.get(entityId);
     if (!entity || story.duplicateIds.has(entityId)) throw moduleActionInputError(`Zukan entity is missing or ambiguous: ${entityId}`);
     const proposedText = input.proposedText.trim();
     if (!proposedText || proposedText.length > 20_000) throw moduleActionInputError('proposedText must contain 1 to 20000 characters');
-    const source = input.source as StoredZukanSuggestion['source'];
+    const { source } = input;
     const evidence = normalizeZukanEvidence(input.evidence);
-    const blockPath =
-      typeof input.blockPath === 'string' && input.blockPath.trim() ? input.blockPath.trim() : defaultZukanBlockPath(entity.raw.notes);
+    const blockPath = input.blockPath?.trim() || defaultZukanBlockPath(entity.raw.notes);
     validateZukanBlockPath(blockPath);
-    const kind = (input.kind ?? null) as StoredZukanSuggestion['kind'];
-    const confidence = (input.confidence ?? null) as StoredZukanSuggestion['confidence'];
-    const sourceSessionId = typeof input.sourceSessionId === 'string' && input.sourceSessionId.trim() ? input.sourceSessionId.trim() : null;
-    const sourceTurnRange =
-      input.sourceTurnRange === undefined || input.sourceTurnRange === null
-        ? null
-        : { start: Number((input.sourceTurnRange as ObjectValue).start), end: Number((input.sourceTurnRange as ObjectValue).end) };
+    const kind = input.kind ?? null;
+    const confidence = input.confidence ?? null;
+    const sourceSessionId = input.sourceSessionId?.trim() || null;
+    const sourceTurnRange = input.sourceTurnRange ? { start: input.sourceTurnRange.start, end: input.sourceTurnRange.end } : null;
     const sourceReads = new Map<string, ZukanSourceRead>();
     const sourceContext: ObjectValue =
       source === 'manuscript'
@@ -640,11 +642,11 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       staledPendingCount: staleCount,
     };
   };
-  const approve: ZukanActionHandler = async (input, context) => {
+  const approve: ZukanActionHandler<ReturnType<typeof zukanApproveInput.parse>> = async (input, context) => {
     const story = await readStorySnapshot(context.reader);
     const { rows, revision } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
-    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${String(input.id)}`);
+    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${input.id}`);
     const prior = rows[index] as StoredZukanSuggestion;
     if (prior.status !== 'pending') throw moduleActionInputError(`Zukan suggestion is not pending: ${prior.id}`);
     const entity = story.entities.get(prior.entityId);
@@ -688,10 +690,10 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       entityRevision: sourceEntityRevision(nextEntity),
     };
   };
-  const reject: ZukanActionHandler = async (input, context) => {
+  const reject: ZukanActionHandler<ReturnType<typeof zukanRejectInput.parse>> = async (input, context) => {
     const { rows, revision } = await readZukanSuggestions(context);
     const index = rows.findIndex(row => row.id === input.id);
-    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${String(input.id)}`);
+    if (index < 0) throw moduleActionInputError(`Zukan suggestion not found: ${input.id}`);
     const prior = rows[index] as StoredZukanSuggestion;
     if (prior.status !== 'pending') throw moduleActionInputError(`Zukan suggestion is not pending: ${prior.id}`);
     const updated = suggestionForWrite(prior, 'rejected');

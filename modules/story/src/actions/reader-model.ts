@@ -1,4 +1,6 @@
 import type { ModuleActionContext } from '@codexia/contracts';
+import { declaredInput } from '@codexia/module-runtime/module-actions';
+import { z } from 'zod/v4';
 import {
   analyzeThreadLifecycles,
   buildSceneContext,
@@ -13,6 +15,9 @@ import {
 } from '../domain/index.js';
 import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot } from '../snapshot.js';
+import { requiredText } from './support.js';
+
+export const readerModelInput = declaredInput(z.looseObject({ chapterId: requiredText.describe('Chapter ID') }));
 
 function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
   const infos = buildSceneLocationInfos(story).data;
@@ -22,7 +27,7 @@ function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
   });
 }
 
-export async function buildReaderModel(input: { chapterId: string }, context: ModuleActionContext): Promise<unknown> {
+export async function buildReaderModel(input: ReturnType<typeof readerModelInput.parse>, context: ModuleActionContext): Promise<unknown> {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { chapterId } = input;
   const chapter = story.entities.get(chapterId);

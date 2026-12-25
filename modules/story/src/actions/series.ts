@@ -1,10 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import type { ModuleActionContext } from '@codexia/contracts';
-import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
+import { declaredInput, moduleActionInputError } from '@codexia/module-runtime/module-actions';
+import { z } from 'zod/v4';
 import { mergeSeriesOverlay } from '../domain/index.js';
 import { buildOperation, isRecord, type ObjectValue, readTextFile, stableJson } from '../operations.js';
 import { readStorySnapshot } from '../snapshot.js';
-import { assertSourceRevision, requestedOperationId, slugifyHint, stringValue } from './support.js';
+import { assertSourceRevision, requestedOperationId, requiredText, revisionFields, slugifyHint } from './support.js';
+
+const seriesId = requiredText.describe('Series ID');
+export const seriesGetInput = declaredInput(z.looseObject({ id: seriesId }));
+export const seriesCreateInput = declaredInput(
+  z.looseObject({ name: requiredText, bibleProjectId: requiredText, ownerId: requiredText.nullish(), ...revisionFields }),
+);
+export const seriesUpdateInput = declaredInput(
+  z.looseObject({
+    id: seriesId,
+    patch: z.looseObject({
+      name: z.string().optional(),
+      bibleProjectId: z.string().optional(),
+      memberProjectIds: z.unknown().optional().describe('Array of project IDs'),
+    }),
+    ...revisionFields,
+  }),
+);
+export const seriesDeleteInput = declaredInput(z.looseObject({ id: seriesId, ...revisionFields }));
+export const seriesBindingUpdateInput = declaredInput(
+  z.looseObject({ seriesId: requiredText, bibleRev: z.string().optional(), coverLabel: z.string().optional(), ...revisionFields }),
+);
+export const seriesBindingDeleteInput = declaredInput(z.looseObject({ ...revisionFields }));
 
 const SERIES_SETTINGS_PATH = 'meta/scriptorium/modules/story/v1/series.json';
 
@@ -93,22 +116,22 @@ async function proposeSeriesSettings(
   return settings;
 }
 
-type ActionHandler = (input: ObjectValue, context: ModuleActionContext) => Promise<unknown>;
+type ActionHandler<T = ObjectValue> = (input: T, context: ModuleActionContext) => Promise<unknown>;
 
 export const seriesList: ActionHandler = async (_input, context) => (await readSeriesSettings(context)).settings.series;
 
-export const seriesGet: ActionHandler = async (input, context) =>
+export const seriesGet: ActionHandler<ReturnType<typeof seriesGetInput.parse>> = async (input, context) =>
   (await readSeriesSettings(context)).settings.series.find(series => series.id === input.id) ?? null;
 
-export const seriesCreate: ActionHandler = async (input, context) => {
+export const seriesCreate: ActionHandler<ReturnType<typeof seriesCreateInput.parse>> = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
-  const name = stringValue(input.name, 'name').trim();
-  const bibleProjectId = stringValue(input.bibleProjectId, 'bibleProjectId').trim();
+  const name = input.name.trim();
+  const bibleProjectId = input.bibleProjectId.trim();
   const created: SeriesRecord = {
     id: `series-${slugifyHint(name) || 'series'}-${randomUUID().slice(0, 8)}`,
     name,
-    ownerId: stringValue(input.ownerId ?? context.projectId, 'ownerId'),
+    ownerId: input.ownerId ?? context.projectId,
     bibleProjectId,
     memberProjectIds: [],
     createdAt: new Date().toISOString(),
@@ -118,18 +141,17 @@ export const seriesCreate: ActionHandler = async (input, context) => {
   return created;
 };
 
-export const seriesUpdate: ActionHandler = async (input, context) => {
+export const seriesUpdate: ActionHandler<ReturnType<typeof seriesUpdateInput.parse>> = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const index = settings.series.findIndex(series => series.id === input.id);
-  if (index < 0) throw moduleActionInputError(`Series not found: ${String(input.id)}`);
-  const patch = parseRecord(input.patch, 'patch', 'invalid_input');
+  if (index < 0) throw moduleActionInputError(`Series not found: ${input.id}`);
+  const { patch } = input;
   const previous = settings.series[index] as SeriesRecord;
   const next: SeriesRecord = {
     ...previous,
-    name: patch.name !== undefined ? stringValue(patch.name, 'name').trim() : previous.name,
-    bibleProjectId:
-      patch.bibleProjectId !== undefined ? stringValue(patch.bibleProjectId, 'bibleProjectId').trim() : previous.bibleProjectId,
+    name: patch.name?.trim() ?? previous.name,
+    bibleProjectId: patch.bibleProjectId?.trim() ?? previous.bibleProjectId,
     memberProjectIds: Array.isArray(patch.memberProjectIds)
       ? [...new Set(patch.memberProjectIds.filter((id): id is string => typeof id === 'string'))]
       : (previous.memberProjectIds ?? []),
@@ -140,14 +162,14 @@ export const seriesUpdate: ActionHandler = async (input, context) => {
   return next;
 };
 
-export const seriesDelete: ActionHandler = async (input, context) => {
+export const seriesDelete: ActionHandler<ReturnType<typeof seriesDeleteInput.parse>> = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const before = settings.series.length;
   settings.series = settings.series.filter(series => series.id !== input.id);
-  if (settings.series.length === before) throw moduleActionInputError(`Series not found: ${String(input.id)}`);
+  if (settings.series.length === before) throw moduleActionInputError(`Series not found: ${input.id}`);
   settings.bindings = settings.bindings.filter(binding => binding.seriesId !== input.id);
-  await proposeSeriesSettings(context, settings, revision, `Delete Story series ${String(input.id)}`, requestedOperationId(input));
+  await proposeSeriesSettings(context, settings, revision, `Delete Story series ${input.id}`, requestedOperationId(input));
   return { removed: true };
 };
 
@@ -160,7 +182,7 @@ export const seriesBindingGet: ActionHandler = async (_input, context) => {
   return { binding, bibleProjectId: series.bibleProjectId, series };
 };
 
-export const seriesBindingUpdate: ActionHandler = async (input, context) => {
+export const seriesBindingUpdate: ActionHandler<ReturnType<typeof seriesBindingUpdateInput.parse>> = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const series = settings.series.find(entry => entry.id === input.seriesId);
@@ -168,8 +190,10 @@ export const seriesBindingUpdate: ActionHandler = async (input, context) => {
   const projectId = context.reader.snapshot.projectId;
   series.memberProjectIds = [...new Set([...(series.memberProjectIds ?? []), projectId])];
   const binding: WorkSeriesBinding = { projectId, seriesId: series.id };
-  if (typeof input.bibleRev === 'string' && input.bibleRev.trim()) binding.bibleRev = input.bibleRev.trim();
-  if (typeof input.coverLabel === 'string' && input.coverLabel.trim()) binding.coverLabel = input.coverLabel.trim();
+  const bibleRev = input.bibleRev?.trim();
+  const coverLabel = input.coverLabel?.trim();
+  if (bibleRev) binding.bibleRev = bibleRev;
+  if (coverLabel) binding.coverLabel = coverLabel;
   const index = settings.bindings.findIndex(item => item.projectId === projectId);
   if (index < 0) settings.bindings.push(binding);
   else settings.bindings[index] = binding;
@@ -177,7 +201,7 @@ export const seriesBindingUpdate: ActionHandler = async (input, context) => {
   return { binding, bibleProjectId: series.bibleProjectId };
 };
 
-export const seriesBindingDelete: ActionHandler = async (input, context) => {
+export const seriesBindingDelete: ActionHandler<ReturnType<typeof seriesBindingDeleteInput.parse>> = async (input, context) => {
   const { settings, revision } = await readSeriesSettings(context);
   assertSourceRevision(input, revision ?? 'missing', 'series settings revision');
   const projectId = context.reader.snapshot.projectId;

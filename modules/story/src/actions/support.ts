@@ -1,10 +1,22 @@
 import { createHash } from 'node:crypto';
 import type { SnapshotReader } from '@codexia/contracts';
+import { z } from 'zod/v4';
 import type { StoryEntity } from '../domain/types.js';
 import { isRecord, type ObjectValue, readTextFile } from '../operations.js';
 
 export const STORY_STATE_ROOT = 'meta/scriptorium/modules/story';
 export const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
+
+export const requiredText = z.string().regex(/\S/u, 'must be a non-empty string');
+export const retryFields = {
+  operationId: z.string().nullish().describe('Caller-chosen ID that makes a retry idempotent'),
+  operation_id: z.string().nullish(),
+};
+export const revisionFields = {
+  ...retryFields,
+  base_revision: z.string().nullish().describe('Revision returned by the matching read, to reject a stale update'),
+  baseRevision: z.string().nullish(),
+};
 
 export type StoredStateProposal = {
   id: string;
