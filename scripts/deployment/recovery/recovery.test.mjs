@@ -221,6 +221,7 @@ esac
     candidate,
     env: {
       ...process.env,
+      HOME: root,
       CODEXIA_TARGET_REPOSITORY: repositoryBinding.repository,
       CODEXIA_TARGET_REPOSITORY_ID: String(repositoryBinding.repositoryId),
       CODEXIA_TARGET_OWNER_ID: String(repositoryBinding.ownerId),
@@ -305,6 +306,111 @@ test('a held schema change interrupted after publication restores the prior rele
     assert.doesNotMatch(readFileSync(target.logFile, 'utf8'), /systemctl --user start codexia-api\.service/u);
   } finally {
     rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
+const runtimeHelpers = ['codexia-backup', 'codexia-backup-runner', 'codexia-backup-control', 'codexia-auth-runtime-bootstrap'];
+// Each helper records which release's copy ran, and whether the lifecycle lock was held for it.
+const helperScript = release => `#!/bin/sh
+[ -e /proc/$$/fd/9 ] && locked=locked || locked=unlocked
+printf "helper ${release} %s %s %s\\n" "$(basename "$0")" "$1" "$locked" >> "$CODEXIA_TEST_LOG"
+case "$1" in
+  deploy-check) [ "$CODEXIA_TEST_DEPLOY_CHECK_FAIL" != true ] || exit 1 ;;
+  deploy-start) printf "%s" "$2" ;;
+  deploy-backup) [ "$CODEXIA_TEST_DEPLOY_BACKUP_FAIL" != true ] || exit 1; printf "artifact\\ndigest\\n" ;;
+esac
+`;
+
+function installHelpers(target) {
+  const bin = path.join(target.root, '.local', 'bin');
+  mkdirSync(bin, { recursive: true });
+  for (const name of runtimeHelpers) writeFileSync(path.join(bin, name), helperScript('prior'), { mode: 0o700 });
+  return name => readFileSync(path.join(bin, name), 'utf8');
+}
+
+test('interrupted update restores the helpers of the previous release', () => {
+  const target = fixture();
+  try {
+    const installed = installHelpers(target);
+    for (const name of runtimeHelpers) {
+      writeFileSync(path.join(target.stateDir, `rollback-${name}`), helperScript('prior'), { mode: 0o700 });
+      writeFileSync(path.join(target.root, '.local', 'bin', name), helperScript('candidate'));
+    }
+    const result = runRecovery(target);
+    assert.equal(result.status, 0, result.stderr);
+    for (const name of runtimeHelpers) {
+      assert.equal(installed(name), helperScript('prior'));
+      assert.equal(existsSync(path.join(target.stateDir, `rollback-${name}`)), false);
+    }
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
+test('an update swaps the certified helpers under the host lock and a failed one restores them', () => {
+  for (const failing of ['', 'CODEXIA_TEST_DEPLOY_CHECK_FAIL', 'CODEXIA_TEST_DEPLOY_BACKUP_FAIL']) {
+    const target = fixture();
+    try {
+      const installed = installHelpers(target);
+      const { stateDir, quadletDir, previous, candidate, env } = target;
+      for (const name of ['deploy-transaction.json', 'rollback-api.container', 'rollback-release.json']) rmSync(path.join(stateDir, name));
+      const identity = { format: 'codexia-backend-identity/v1', profile: 'full', sourceSha: 'c'.repeat(40) };
+      const activeUnit = path.join(quadletDir, 'codexia-api.container');
+      const candidateUnit = path.join(stateDir, 'candidate.container');
+      writeFileSync(activeUnit, previous.unit, { mode: 0o600 });
+      writeFileSync(candidateUnit, candidate.unit, { mode: 0o600 });
+      writeFileSync(path.join(stateDir, 'deployed-release.json'), JSON.stringify({ ...previous.record, identity }), { mode: 0o600 });
+      for (const name of runtimeHelpers) writeFileSync(path.join(stateDir, `candidate-${name}`), helperScript('candidate'));
+      writeFileSync(
+        path.join(target.mockBin, 'systemctl'),
+        `#!/bin/sh
+case "$*" in
+  *SourcePath*) printf "%s\\n" "$CODEXIA_PUSH_QUADLET_DIR/codexia-db.container" ;;
+  "is-active codexia-cloudflared.service") echo active ;;
+esac
+`,
+      );
+      writeFileSync(
+        path.join(target.mockBin, 'podman'),
+        `#!/bin/sh
+image=$(sed -n 's/^Image=//p' "$CODEXIA_PUSH_QUADLET_DIR/codexia-api.container")
+case "$*" in
+  *ImageName*State.Running*) echo "id imageid $image true healthy" ;;
+  *State.Health.Status*ImageName*) echo "healthy $image" ;;
+  *State.Health.Status*) echo healthy ;;
+  *update-identity.json*) printf '%s\\n' '${JSON.stringify(identity)}' ;;
+esac
+`,
+      );
+      const deploy = spawnSync('node', [recoveryScript.pathname, 'deploy'], {
+        encoding: 'utf8',
+        env: { ...env, ...(failing && { [failing]: 'true' }) },
+        input: JSON.stringify({
+          image: env.CODEXIA_TEST_CANDIDATE_IMAGE,
+          identity,
+          sourceSha: 'd'.repeat(40),
+          priorSourceSha: identity.sourceSha,
+          authSettingsDigest: candidate.record.authSettingsSha256,
+          authSettingsFile: candidate.settingsFile,
+          candidateUnit,
+          admittedContainer: `id imageid ${env.CODEXIA_TEST_PREVIOUS_IMAGE} true healthy`,
+          admittedUnitSha256: createHash('sha256').update(previous.unit).digest('hex'),
+          admittedUnitImage: env.CODEXIA_TEST_PREVIOUS_IMAGE,
+        }),
+      });
+      assert.equal(deploy.status, failing ? 1 : 0, deploy.stderr);
+      const calls = readFileSync(env.CODEXIA_TEST_LOG, 'utf8');
+      assert.match(calls, /helper candidate codexia-backup-control deploy-check locked/u);
+      assert.doesNotMatch(calls, /helper prior/u);
+      for (const name of runtimeHelpers) {
+        assert.equal(installed(name), helperScript(failing ? 'prior' : 'candidate'));
+        assert.equal(existsSync(path.join(stateDir, `rollback-${name}`)), false);
+      }
+      assert.equal(readFileSync(activeUnit, 'utf8'), failing ? previous.unit : candidate.unit);
+      assert.equal(existsSync(path.join(stateDir, 'deploy-transaction.json')), false);
+    } finally {
+      rmSync(target.root, { recursive: true, force: true });
+    }
   }
 });
 

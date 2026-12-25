@@ -25,6 +25,11 @@ const backupDropinTemp = `${backupDropin}.tmp`;
 const backupAttachStaging = path.join(state, 'backup-attach-intent.tmp');
 const backupControl = path.join(HOME, '.local/bin/codexia-backup-control');
 const gateTool = '/usr/local/sbin/codexia-api-gate';
+// Backup and auth helpers follow the certified source of an update: Ansible stages them, only the lock holder swaps them.
+const runtimeHelpers = ['codexia-backup', 'codexia-backup-runner', 'codexia-backup-control', 'codexia-auth-runtime-bootstrap'];
+const installedHelper = name => path.join(HOME, '.local/bin', name);
+const stagedHelper = name => path.join(state, `candidate-${name}`);
+const priorHelper = name => path.join(state, `rollback-${name}`);
 let lockFd = null;
 const target = {
   repository: process.env.CODEXIA_TARGET_REPOSITORY,
@@ -94,11 +99,11 @@ const OFF_VM_RECEIPT_TIMEOUT_MS = (60 + 5) * 60_000;
 function remove(...files) {
   for (const file of files) fs.rmSync(file, { force: true });
 }
-function durableWrite(file, data, exclusive = true) {
+function durableWrite(file, data, exclusive = true, mode = 0o600) {
   const fd = fs.openSync(
     file,
     fs.constants.O_WRONLY | fs.constants.O_CREAT | (exclusive ? fs.constants.O_EXCL : fs.constants.O_TRUNC),
-    0o600,
+    mode,
   );
   try {
     fs.writeFileSync(fd, typeof data === 'string' ? data : `${JSON.stringify(data)}\n`);
@@ -121,7 +126,28 @@ function commitJSON(file, value, tmp = `${file}.tmp`) {
   fsyncDirectory(path.dirname(file));
 }
 function cleanJournal() {
+  // Helper snapshots go first: they must never outlive the journal that would restore them.
+  remove(...runtimeHelpers.map(priorHelper));
   remove(intent, `${intent}.tmp`, `${release}.tmp`, path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
+}
+// A rename keeps the old inode for a helper that is already executing, so no service needs a restart.
+function placeHelper(source, destination) {
+  requireState(regular(source, false), 'Missing regular runtime helper');
+  const next = `${destination}.next`;
+  remove(next);
+  durableWrite(next, read(source), true, 0o700);
+  fs.renameSync(next, destination);
+  fsyncDirectory(path.dirname(destination));
+}
+// An existing snapshot is kept: a held resumption still rolls back to the release before the interrupted update.
+function activateHelpers() {
+  for (const name of runtimeHelpers) {
+    if (!exists(priorHelper(name)) && exists(installedHelper(name))) placeHelper(installedHelper(name), priorHelper(name));
+    placeHelper(stagedHelper(name), installedHelper(name));
+  }
+}
+function restoreHelpers() {
+  for (const name of runtimeHelpers) if (exists(priorHelper(name))) placeHelper(priorHelper(name), installedHelper(name));
 }
 
 function abortPendingHostMutation(reason) {
@@ -529,6 +555,7 @@ async function recover({ backupOnly = false } = {}) {
     requireState((await gate('status')) === 'closed', 'API-less recovery must keep publication closed');
   }
   if (v.backupRunId) await checked(backupControl, ['deploy-interrupted', v.backupRunId]);
+  restoreHelpers();
   cleanJournal();
   fsyncDirectory(state);
   console.log('RECOVERED_PREVIOUS_RELEASE');
@@ -1009,6 +1036,7 @@ async function restorePrevious(s) {
           checked(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true }),
         ),
       );
+    await tryStep(restoreHelpers);
   }
   if (!failed)
     await s.checkpoint.measure('rollback_cleanup', () => {
@@ -1109,6 +1137,8 @@ async function heldJournal(cfg) {
     (await gate('status')) === 'closed' && !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'A held schema change requires publication closed and the API stopped',
   );
+  // The writer is stopped, so the resumption (possibly a fix version) reads the database with its own helpers.
+  activateHelpers();
   const [atPrior, atInterrupted, atCandidate] = await Promise.all([v.prior, v.schemaChange.image, cfg.image].map(schemaReceipt));
   // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
   // approved digest and the certification against the candidate then bind the resumption.
@@ -1146,6 +1176,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   );
   const checkpoint = profileReporter(cfg.profile === true, lockStartedAt);
   checkpoint('lock_acquire');
+  requireState(
+    !cfg.admittedUnitSha256 || runtimeHelpers.every(name => regular(stagedHelper(name), false)),
+    'The certified runtime helpers of an update are not staged',
+  );
   const held = cfg.heldSchemaChange ? await heldJournal(cfg) : null;
   requireState(
     (held || !exists(intent)) && !exists(path.join(state, 'backup-transaction')),
@@ -1275,7 +1309,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   // Only now, with the current release, running identity and Auth settings verified under the host lock, can a leftover
   // rollback copy be classified against the recorded previous image. A held resumption keeps its own retained snapshots.
-  if (!held) clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
+  if (!held) {
+    clearOrphanRollbackCopies(hadUnit && releasePresent ? json(release).previousImage : undefined);
+    remove(...runtimeHelpers.map(priorHelper));
+  }
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
   const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
   // Admission completes only after owner approval, prior-release binding,
@@ -1305,11 +1342,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     console.log((apiLinkCreated ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
   }
-  if (hadUnit && !held) {
-    const admission = await command(backupControl, ['deploy-check'], { inheritLock: true });
-    requireState(admission.ok, 'Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
-  }
-  checkpoint('backup_admission');
   const s = {
     hadUnit,
     gateWasOpen: held ? held.gateWasOpen : gateState === 'open',
@@ -1355,6 +1387,23 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     fsyncDirectory(state);
   }
   if (hadUnit && !held) {
+    // The journal is durable, so an interruption from here restores the prior helpers. Admission of the backup staging
+    // already runs the candidate's helpers; a refusal restores them before any service changes.
+    try {
+      activateHelpers();
+      requireState(
+        (await command(backupControl, ['deploy-check'], { inheritLock: true })).ok,
+        'Off-VM backup admission failed; candidate was not applied',
+        OFF_VM_BACKUP,
+      );
+    } catch (error) {
+      restoreHelpers();
+      cleanJournal();
+      throw error;
+    }
+  }
+  checkpoint('backup_admission');
+  if (hadUnit && !held) {
     const start = await command(
       backupControl,
       ['deploy-start', s.backupPendingId, cfg.priorSourceSha, currentImage.split('@').at(-1), cfg.sourceSha, cfg.image.split('@').at(-1)],
@@ -1362,7 +1411,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     );
     if (!start.ok || start.stdout !== s.backupPendingId) {
       const stop = await command(backupControl, ['deploy-interrupted', s.backupPendingId], { inheritLock: true });
-      if (stop.ok) cleanJournal();
+      if (stop.ok) {
+        restoreHelpers();
+        cleanJournal();
+      }
       throw failure('Off-VM backup admission failed; candidate was not applied', OFF_VM_BACKUP);
     }
   }

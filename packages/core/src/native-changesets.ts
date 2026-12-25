@@ -28,7 +28,7 @@ import {
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
 } from '@codexia/persistence-contracts';
-import { canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
+import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 
@@ -147,6 +147,7 @@ export class NativeChangeSets {
     ) {
       fail(400, 'invalid_hierarchy_operation', 'A path-safe identity and title are required');
     }
+    assertDocumentTitle(input.title);
     assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
     const requestDigest = hash(canonicalJson({ actorId, origin, input }));

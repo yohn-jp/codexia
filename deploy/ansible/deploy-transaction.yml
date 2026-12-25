@@ -68,6 +68,21 @@
   ansible.builtin.include_tasks: backup-helpers.yml
   when: not (codexia_api_present | bool)
 
+- name: Stage the certified source backup and auth helpers for the locked update
+  # Inert until lifecycle.mjs swaps them in under the host lock; a rollback restores the installed helpers there.
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/{{ item.src }}"
+    dest: "{{ home }}/.local/state/codexia-deploy/candidate-{{ item.name }}"
+    owner: codexia
+    group: "{{ codexia_service_group | default('codexia') }}"
+    mode: '0600'
+  loop:
+    - {src: backup/backup.sh, name: codexia-backup}
+    - {src: backup/backup-runner.sh, name: codexia-backup-runner}
+    - {src: backup/backup-control.sh, name: codexia-backup-control}
+    - {src: ansible/provision-auth-database.sh, name: codexia-auth-runtime-bootstrap}
+  when: codexia_api_present | bool
+
 - name: Inspect the canonical API Quadlet without following links
   ansible.builtin.stat:
     path: "{{ quadlet_dir }}/codexia-api.container"

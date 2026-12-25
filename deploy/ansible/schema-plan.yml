@@ -24,14 +24,16 @@
       become: true
       become_user: codexia
     - name: Resolve the migration steps and print their digest
+      # The candidate's own helper plans what lifecycle.mjs later applies with it; planning installs nothing.
       ansible.builtin.command:
         # A held schema change is planned from what its retained journal records of the interrupted release.
         argv: >-
-          {{ [ansible_facts.user_dir ~ '/.local/bin/codexia-auth-runtime-bootstrap', 'plan-maintenance',
+          {{ ['bash', '-s', '--', 'plan-maintenance',
               ansible_facts.user_dir ~ '/.local/state/codexia-deploy/host.lock',
               codexia_schema_plan_candidate_image, codexia_schema_plan_prior_image]
              + ([codexia_schema_plan_held.fingerprint, codexia_schema_plan_held.stepsDigest]
                 if codexia_schema_plan_held is defined else []) }}
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/provision-auth-database.sh') }}"
         expand_argument_vars: false
       become: true
       become_user: codexia
