@@ -7,6 +7,7 @@ import { fieldHeading } from '../../ui/field.css';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { ActiveEvidence } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { orphanedLabel } from '../evidence-source';
 import { KnowledgeContextInspector } from '../KnowledgeContextInspector';
 import { knowledgeStatusLabel, knowledgeTypeLabel } from '../knowledge-status-label';
 import * as knowledgeStyle from '../PersistenceKnowledge.css';
@@ -348,7 +349,7 @@ export function KnowledgeSection({
                 anchor.status === 'confirmed'
                   ? '確認済みの根拠'
                   : anchor.status === 'orphaned'
-                    ? '本文から削除'
+                    ? orphanedLabel(anchor.fromUtf16, anchor.toUtf16)
                     : anchor.status === 'needs_review'
                       ? '位置の再確認が必要'
                       : '確認待ち';
@@ -360,6 +361,7 @@ export function KnowledgeSection({
                     <small className={knowledgeStyle.meta}>
                       {link?.status === 'confirmed' ? '確定リンク' : '候補リンク'} · {status}
                       {item.quoteSource?.historical ? ' · 過去の版からの引用' : ''}
+                      {item.quoteSource === null ? ' · 引用の出典を確認できません' : ''}
                     </small>
                   </button>
                 </li>
@@ -432,7 +434,7 @@ export function EvidenceSection({
                               : anchor.status === 'needs_review'
                                 ? '再確認が必要'
                                 : anchor.status === 'orphaned'
-                                  ? '本文から削除'
+                                  ? orphanedLabel(anchor.from, anchor.to)
                                   : 'Revision不一致'}
                         </small>
                       </button>

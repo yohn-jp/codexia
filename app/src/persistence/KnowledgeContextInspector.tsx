@@ -11,6 +11,7 @@ import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../ap
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
+import { quoteSourceLabel, revealableEvidence } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -538,8 +539,10 @@ export function KnowledgeContextInspector({
                         className={`${styles.button} ${styles.quoteAction}`}
                         onClick={() => onOpenEvidence(item)}
                       >
-                        根拠を原稿で確認{item.quote ? ` · ${item.quote}` : ''}
+                        {revealableEvidence(item) ? '根拠を原稿で確認' : '引用と位置を確認'}
+                        {item.quote ? ` · ${item.quote}` : ''}
                       </Button>
+                      <p className={styles.technicalText}>引用元 · {quoteSourceLabel(item.quoteSource)}</p>
                       <details className={styles.technical}>
                         <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
                         <p className={styles.technicalText}>

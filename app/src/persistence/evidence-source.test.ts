@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evidencePositionLabel, quoteSourceLabel, revealableEvidence } from './evidence-source';
+import { evidencePositionLabel, evidenceRangeLabel, orphanedLabel, quoteSourceLabel, revealableEvidence } from './evidence-source';
 
 const anchor = { documentId: 'doc', revisionId: 'v2', status: 'confirmed' as const, fromUtf16: 0, toUtf16: 2 };
 const source = {
@@ -31,9 +31,19 @@ test('a quote of a past Revision is not presented or selected as the current pos
 test('an unknown source is reported and nothing is selected', () => {
   assert.equal(quoteSourceLabel(null), '出典を確認できません');
   assert.equal(revealableEvidence({ anchor, quote: '', quoteSource: null }), false);
+  assert.equal(revealableEvidence({ anchor, quote: '大阪', quoteSource: null }), false);
 });
 
 test('an anchor of another document or an earlier Revision is named as such', () => {
   assert.equal(evidencePositionLabel(anchor, 'other', 'v2', true), '別の文書の保存済みRevision');
   assert.equal(evidencePositionLabel(anchor, 'doc', 'v3', true), '過去の保存済みRevision');
+});
+
+test('an orphaned anchor that keeps a range is unresolved, not reported as removed', () => {
+  const kept = { ...anchor, status: 'orphaned' as const };
+  assert.equal(orphanedLabel(0, 2), '位置未確定');
+  assert.equal(evidencePositionLabel(kept, 'doc', 'v2', true), '位置未確定 · 保存済みの範囲は現在の位置ではありません');
+  assert.equal(evidenceRangeLabel(kept), '0–2（未確認の範囲）');
+  assert.equal(evidenceRangeLabel({ ...kept, toUtf16: 0 }), 'なし');
+  assert.equal(revealableEvidence({ anchor: kept, quote: '大阪', quoteSource: source }), false);
 });

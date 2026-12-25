@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
-import { evidencePositionLabel, quoteSourceLabel } from './evidence-source';
+import { evidencePositionLabel, evidenceRangeLabel, quoteSourceLabel } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 import { knowledgeStatusLabel } from './knowledge-status-label';
 
@@ -58,7 +58,11 @@ export function KnowledgeEvidenceList({
             const currentRevision = item.anchor.documentId === documentId && item.anchor.revisionId === revisionId;
             const source = item.quoteSource;
             const currentReference =
-              currentRevision && clean && item.anchor.status === 'confirmed' && link?.status === 'confirmed' && !source?.historical;
+              currentRevision &&
+              clean &&
+              item.anchor.status === 'confirmed' &&
+              link?.status === 'confirmed' &&
+              source?.historical === false;
             return (
               <li className={styles.evidence} data-selected={item.anchor.id === selectedEvidenceId} key={item.anchor.id}>
                 <div className={styles.evidenceSource}>
@@ -121,9 +125,7 @@ export function KnowledgeEvidenceList({
                     </div>
                     <div className={styles.factRow}>
                       <dt className={styles.factTerm}>根拠位置のUTF-16範囲</dt>
-                      <dd className={styles.factValue}>
-                        {item.anchor.status === 'orphaned' ? 'なし' : `${item.anchor.fromUtf16}–${item.anchor.toUtf16}`}
-                      </dd>
+                      <dd className={styles.factValue}>{evidenceRangeLabel(item.anchor)}</dd>
                     </div>
                     <div className={styles.factRow}>
                       <dt className={styles.factTerm}>引用元のRevision ID</dt>
