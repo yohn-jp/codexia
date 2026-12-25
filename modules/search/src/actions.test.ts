@@ -12,7 +12,7 @@ import {
 } from '@codexia/contracts';
 import { createSearchActions, createSearchDefinition } from './actions.js';
 import { SnapshotIndexCache } from './index-cache.js';
-import { TERM_REGISTRY_PATH } from './terminology.js';
+import { parseTermRegistry, TERM_REGISTRY_PATH } from './terminology.js';
 
 const snapshot: SnapshotId = {
   projectId: 'search-fixture',
@@ -215,6 +215,37 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
     evidence?.[0]?.paths.some(({ path }) => path === 'manuscript/vol-main/ch-main-1/sc-1.md'),
     true,
   );
+});
+
+test('term and query lengths count Unicode code points through proposal and registry reload', async () => {
+  const target = 'manuscript/vol-main/ch-main-1/sc-1.md';
+  let written = '';
+  const actions = createSearchActions(
+    moduleContext(async () => {
+      throw new Error('unused');
+    }),
+    new SnapshotIndexCache(),
+  );
+  const propose = findAction(actions, 'search.terms.propose');
+  // Supplementary-plane characters take two UTF-16 units each.
+  const longest = '𠮷'.repeat(256);
+  await propose.invoke(
+    propose.inputSchema.parse({ canonical: longest, aliases: [longest], targetPath: target }),
+    actionContext(makeReader({ [target]: 'A blue harbor.' }), {
+      propose: async operations => {
+        written = first(first(operations).writes).content ?? '';
+        return { id: 'proposal-1', snapshot, operations, source: 'module' };
+      },
+    }),
+  );
+  assert.deepEqual(
+    parseTermRegistry(JSON.parse(written)).terms.map(term => term.canonical),
+    [longest],
+  );
+  assert.throws(() => propose.inputSchema.parse({ canonical: `${longest}𠮷`, targetPath: target }), /256 characters/u);
+  const query = findAction(actions, 'search.query').inputSchema;
+  assert.doesNotThrow(() => query.parse({ query: '𠮷'.repeat(512) }));
+  assert.throws(() => query.parse({ query: '𠮷'.repeat(513) }), /512 characters/u);
 });
 
 test('a term registry never grows past 1 MiB and an oversized one can still be listed and shrunk', async () => {

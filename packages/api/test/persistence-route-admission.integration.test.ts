@@ -260,4 +260,15 @@ test('HTTP input bounds are those of the contract, counted in Unicode code point
   const search = async (q: string) => (await fetch(`${nodes}?q=${encodeURIComponent(q)}`, { headers: ownerHeaders })).status;
   assert.equal(await search('𠮷'.repeat(128)), 200);
   assert.equal(await search('x'.repeat(129)), 400);
+
+  const status = async (path: string) => (await fetch(`${base}/api/projects${path}`, { headers: ownerHeaders })).status;
+  for (const path of ['', '?limit=1', '?limit=200']) assert.equal(await status(path), 200, path);
+  for (const path of ['?limit=0', '?limit=201']) assert.equal(await status(path), 400, path);
+  const projectSearch = `/${project.id}/search`;
+  for (const query of ['q=a', `q=${encodeURIComponent('𠮷'.repeat(512))}`, 'q=a&limit=1', 'q=a&limit=100']) {
+    assert.equal(await status(`${projectSearch}?${query}`), 200, query);
+  }
+  for (const query of ['', 'q=%20', `q=${encodeURIComponent('字'.repeat(513))}`, 'q=a&limit=0', 'q=a&limit=101']) {
+    assert.equal(await status(`${projectSearch}?${query}`), 400, query);
+  }
 });

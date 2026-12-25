@@ -940,10 +940,10 @@ test('R5 routes every owner, writer, Frontend and grant observation to an operat
   const unknownGrant = '3:::0';
   const registered = ['0:r5-prepare-activation:prepare-activation:0', '0:r6:deploy:0', idle];
   const owner = (B, grant) => {
-    if (grant === 'none') return ['0:r5-owner-setup:owner-setup:0', '0:r5-owner-publish::0', '0:r5-owner-publish::0'];
+    if (grant === 'none') return ['0:r5-owner-setup:owner-setup:0', idle, idle];
     if (grant === 'missing') return [unknownGrant, unknownGrant, unknownGrant];
-    // An issued grant is only republished: the playbook runs just when the setup-only API is down.
-    return [`0:r5-owner-publish:${B === 'absent' ? 'owner-setup-resume' : ''}:0`, '0:r5-owner-publish::0', '0:r5-owner-publish::0'];
+    // An issued grant is republished, under its own approval, only while the setup-only API is down.
+    return B === 'absent' ? ['0:r5-owner-publish:owner-setup-resume:0', idle, idle] : [idle, idle, idle];
   };
   for (const A of ['pending', 'unprepared'])
     for (const B of ['absent', 'setup'])
@@ -1006,6 +1006,62 @@ test('R5 recovers a lost Frontend after registration and continues to activation
       ['r5', 'r5-prepare-activation', 'r6'],
     );
     assert.deepEqual(s.deps.revealed, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('R5 with the registration API already published asks nothing and says to register', async () => {
+  const s = scenario('r5');
+  try {
+    s.deps.ui.approve = async () => true;
+    // publish the Frontend, then issue the grant and open the setup-only API
+    for (let run = 0; run < 2; run++) assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    const calls = s.calls().length;
+    s.deps.ui.approve = async () => assert.fail('a published registration API is not approved again');
+    for (const command of ['plan', 'run']) {
+      s.notices.length = 0;
+      assert.equal(await runLocalBootstrap({ command, deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      const output = s.notices.join('\n');
+      assert.match(output, /登録専用 API は公開済み/u);
+      assert.match(output, /console\/setup/u);
+      assert.doesNotMatch(output, /再公開しました/u);
+    }
+    assert.equal(s.calls().length, calls);
+    assert.equal(s.deps.revealed.length, 1, 'the key is neither issued nor shown again');
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a refused update reports the service it observed running, not one that never started', async () => {
+  const s = scenario('r8');
+  try {
+    s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
+    s.deps.ui.approve = async () => false;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    const output = s.notices.join('\n');
+    assert.match(output, /利用 URL: https:\/\/example\.test（実行開始時の観測では通常 Backend が稼働中。この実行では変更していない）/u);
+    assert.match(output, /通常 Backend の更新/u);
+    assert.doesNotMatch(output, /通常利用は未開始|通常 Backend の有効化/u);
+    assert.equal(s.calls().length, 0);
+
+    // A change applied before the refusal (the staged Auth settings) is not reported as nothing changed.
+    s.notices.length = 0;
+    s.deps.stageAuthSettings = async () => 'staged';
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.match(s.notices.join('\n'), /通常 Backend が稼働中。現在の状態は再観測で確認する/u);
+    assert.doesNotMatch(s.notices.join('\n'), /この実行では変更していない/u);
+
+    // Nothing observed: neither running nor never started is claimed.
+    s.notices.length = 0;
+    delete s.deps.stageAuthSettings;
+    s.deps.observeWorld = async () => {
+      throw new Error('unobservable');
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.FAILED);
+    assert.match(s.notices.join('\n'), /稼働状態は未確認。再観測して確認する/u);
+    assert.doesNotMatch(s.notices.join('\n'), /通常利用は未開始/u);
   } finally {
     s.cleanup();
   }
@@ -1332,8 +1388,10 @@ test('public protocol: only a converged runtime may take the approved transition
     ]);
     assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
     // already enabled by observation: nothing is asked or applied again
+    s.notices.length = 0;
     s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.doesNotMatch(s.notices.join('\n'), /✓ 公開プロトコル有効化/u, 'nothing changed in this run');
     assert.equal(converge.length, 1);
     assert.ok(hostLockFree(s.state));
   } finally {

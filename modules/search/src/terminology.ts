@@ -1,4 +1,5 @@
 import { assertProjectPath } from '@codexia/contracts';
+import { codePointLength, MAX_TERM_LENGTH } from './limits.js';
 
 export const TERM_REGISTRY_PATH = 'meta/scriptorium/modules/search/terms.json';
 export const MAX_TERMS = 5_000;
@@ -64,10 +65,10 @@ export function parseTermRegistry(value: unknown): TermRegistry {
       ids.has(raw.id) ||
       typeof raw.canonical !== 'string' ||
       !raw.canonical.trim() ||
-      raw.canonical.length > 256 ||
+      codePointLength(raw.canonical) > MAX_TERM_LENGTH ||
       !Array.isArray(raw.aliases) ||
       raw.aliases.length > MAX_ALIASES_PER_TERM ||
-      raw.aliases.some(alias => typeof alias !== 'string' || !alias.trim() || alias.length > 256) ||
+      raw.aliases.some(alias => typeof alias !== 'string' || !alias.trim() || codePointLength(alias) > MAX_TERM_LENGTH) ||
       typeof raw.targetPath !== 'string'
     ) {
       throw new TypeError(`Search term registry entry ${index + 1} is invalid`);
