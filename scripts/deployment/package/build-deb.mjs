@@ -59,7 +59,6 @@ const runtimeAssets = [
     'deploy-ssh-key.yml',
     'deploy-transaction.yml',
     'deploy.yml',
-    'grant-passkey-owner-recovery.sh',
     'host-contract.py',
     'host-lock-held.py',
     'host-validate.yml',

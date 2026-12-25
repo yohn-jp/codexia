@@ -10,36 +10,32 @@ export const evidenceRoles: Record<EvidenceRole, string> = {
 
 type EvidenceRows = Awaited<ReturnType<typeof api.persistenceAssertionEvidence>>['evidence'];
 
-export function useAssertionEvidence(projectId: string, assertionId: string) {
-  const [request, setRequest] = useState<symbol | null>(null);
-  const [rows, setRows] = useState<EvidenceRows | 'error' | null>(null);
+export function useAssertionEvidence(projectId: string, assertionId: string, version: object, open: boolean) {
+  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState<{ version: object; rows: EvidenceRows | 'error' } | null>(null);
+  const rows = read?.version === version ? read.rows : null;
 
   useEffect(() => {
-    if (!request) return;
+    if (!open) {
+      setRead(null);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     void api.persistenceAssertionEvidence(projectId, assertionId, signal).then(
       result => {
-        if (!signal.aborted) setRows(result.evidence);
+        if (!signal.aborted) setRead({ version, rows: result.evidence });
       },
       () => {
-        if (!signal.aborted) setRows('error');
+        if (!signal.aborted) setRead({ version, rows: 'error' });
       },
     );
     return () => controller.abort();
-  }, [request, projectId, assertionId]);
+  }, [open, projectId, assertionId, version, attempt]);
 
-  function load() {
-    setRows(null);
-    setRequest(Symbol());
+  function retry() {
+    setRead(null);
+    setAttempt(previous => previous + 1);
   }
-  function close() {
-    setRequest(null);
-    setRows(null);
-  }
-  function refresh() {
-    setRows(null);
-    setRequest(active => active && Symbol());
-  }
-  return { rows, active: request !== null, load, close, refresh };
+  return { rows, retry };
 }

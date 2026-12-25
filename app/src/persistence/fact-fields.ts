@@ -19,7 +19,7 @@ export function reviseFact(proposition: Assertion['proposition'], name: string, 
   return { ...proposition, fieldName, fieldValue, statement };
 }
 
-export type FactDraft = { version: number; name: string; value: string };
+export type FactDraft = { preview?: boolean; version: number; name: string; value: string };
 export type FactDrafts = Readonly<Record<string, FactDraft>>;
 
 export function updateFactDraft(drafts: FactDrafts, id: string, draft: FactDraft | null): FactDrafts {

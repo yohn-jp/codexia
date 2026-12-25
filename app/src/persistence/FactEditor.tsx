@@ -1,4 +1,5 @@
 import type { Assertion } from '@codexia/persistence-contracts';
+import { useState } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
@@ -11,6 +12,8 @@ export function FactEditor({
   draft,
   onDraft,
   busy,
+  canEdit,
+  evidenceVersion,
   documentLabels,
   onOpenEvidence,
   onSave,
@@ -19,14 +22,17 @@ export function FactEditor({
   draft: FactDraft | undefined;
   onDraft: (edit: FactDraft | null) => void;
   busy: boolean;
+  canEdit: boolean;
+  evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   onSave: (proposition: Assertion['proposition']) => void;
 }) {
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
-  if (!fields || (!confirmed && assertion.status !== 'proposed')) return null;
-  if (draft && draft.version !== assertion.version)
+  const [expanded, setExpanded] = useState(Boolean(draft?.preview));
+  const editable = canEdit && fields !== null && (confirmed || assertion.status === 'proposed');
+  if (draft && (!editable || draft.version !== assertion.version))
     return (
       <div className={styles.item}>
         <p role="status">命題が更新されました。以前の下書きは反映していません。</p>
@@ -38,11 +44,15 @@ export function FactEditor({
         </Button>
       </div>
     );
+  if (!editable) return null;
   const { name, value } = draft ?? fields;
   const next = reviseFact(assertion.proposition, name, value);
   return (
-    <details className="kci__edit-disclosure">
-      <summary>項目と値を編集</summary>
+    <details className="kci__edit-disclosure" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>
+        <span>項目と値を編集</span>
+        {draft ? '（下書きあり）' : ''}
+      </summary>
       <form
         className={styles.form}
         onSubmit={event => {
@@ -88,6 +98,9 @@ export function FactEditor({
               projectId={assertion.projectId}
               assertionId={assertion.id}
               busy={busy}
+              active={Boolean(draft?.preview)}
+              onRequest={() => onDraft({ name, value, version: assertion.version, preview: true })}
+              evidenceVersion={evidenceVersion}
               documentLabels={documentLabels}
               onOpenEvidence={onOpenEvidence}
               onSave={() => onSave(next)}
