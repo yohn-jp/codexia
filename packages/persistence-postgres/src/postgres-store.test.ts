@@ -15,6 +15,7 @@ import {
   type KnowledgeProjectionBatch,
   PersistenceError,
   type PersistenceReader,
+  type PersistenceTransaction,
   type ProjectId,
   type ProjectPageCursor,
   type RevisionId,
@@ -939,6 +940,80 @@ test('native restore requires review when repeating text makes the retained anch
   assert.equal(anchor?.status, 'needs_review');
   assert.equal(anchor?.fromUtf16, 1);
   assert.equal(anchor?.toUtf16, 3);
+});
+
+test('retired nodes and deleted documents take no new confirmed links while history stays', async () => {
+  const project = await createProject(`retired-links-${randomUUID()}`);
+  const { document, revision } = await createDocument(project.id, 'ABCDEF');
+  const evidenceId = randomUUID() as EvidenceId;
+  const sourceId = randomUUID() as KnowledgeNodeId;
+  const targetId = randomUUID() as KnowledgeNodeId;
+  const aliasId = randomUUID() as KnowledgeAliasId;
+  const link = (nodeId: KnowledgeNodeId, status: 'confirmed' | 'proposed' | 'rejected') => ({
+    projectId: project.id,
+    evidenceId,
+    nodeId,
+    status,
+    source: 'author',
+    confidence: null,
+    extractorVersion: null,
+  });
+  const alias = (nodeId: KnowledgeNodeId, status: 'confirmed' | 'proposed' | 'retired') => ({
+    projectId: project.id,
+    id: aliasId,
+    nodeId,
+    surface: 'Alias',
+    normalized: 'alias',
+    scope: null,
+    status,
+  });
+  await persistence.transaction(async tx => {
+    for (const id of [sourceId, targetId])
+      await tx.saveKnowledgeNode({
+        projectId: project.id,
+        id,
+        type: 'character',
+        name: id,
+        attributes: {},
+        status: 'confirmed',
+        expectedVersion: null,
+      });
+    await tx.saveEvidenceAnchor({
+      projectId: project.id,
+      id: evidenceId,
+      documentId: document.id,
+      revisionId: revision.id,
+      fromUtf16: 1,
+      toUtf16: 3,
+      quoteSha256: sha256('BC'),
+      status: 'confirmed',
+      expectedVersion: null,
+    });
+    await tx.saveMentionLink(link(sourceId, 'confirmed'));
+    await tx.deleteDocument({ projectId: project.id, documentId: document.id, expectedVersion: document.version });
+  });
+  const rejected = (write: (tx: PersistenceTransaction) => Promise<unknown>) =>
+    assert.rejects(persistence.transaction(write), (error: unknown) => error instanceof PersistenceError && error.code === 'validation');
+  await rejected(tx => tx.saveMentionLink(link(targetId, 'confirmed')));
+
+  // The merge relocates the historical mention of the deleted document and keeps the source row.
+  await persistence.transaction(async tx => {
+    const plan = await planKnowledgeMerge(tx, project.id, sourceId, targetId);
+    await applyKnowledgeMerge(tx, project.id, sourceId, targetId, plan.projectVersion, plan.previewDigest, 'author');
+  });
+  await rejected(tx => tx.saveMentionLink(link(sourceId, 'confirmed')));
+  await rejected(tx => tx.saveKnowledgeAlias(alias(sourceId, 'confirmed')));
+  const statuses = () =>
+    persistence.read(async reader =>
+      Promise.all([sourceId, targetId].map(async id => (await reader.getMentionLink(project.id, evidenceId, id))?.status)),
+    );
+  assert.deepEqual(await statuses(), ['confirmed', 'confirmed']);
+  await persistence.transaction(async tx => {
+    await tx.saveMentionLink(link(sourceId, 'rejected'));
+    await tx.saveKnowledgeAlias(alias(sourceId, 'proposed'));
+    await tx.saveKnowledgeAlias(alias(sourceId, 'retired'));
+  });
+  assert.deepEqual(await statuses(), ['rejected', 'confirmed']);
 });
 
 test('document saves advance persistent anchors atomically and revoke stale mention confirmation', async () => {
