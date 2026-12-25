@@ -4,8 +4,10 @@ import {
   type DocumentId,
   type JsonObject,
   CORE_DOCUMENT_PATHS as PATHS,
+  PersistenceError,
   type PersistenceTransaction,
   type ProjectId,
+  replayDocumentTextChanges,
   textReplacementChanges,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
@@ -122,13 +124,18 @@ function parseHierarchyMetadata(content: string): JsonObject {
   return data as JsonObject;
 }
 
-/** Everything hierarchy metadata settles by itself, given the document currently at its path. */
-function readHierarchyMetadata(path: string, content: string, existing?: Pick<Document, 'id' | 'title'>) {
-  const { scene } = hierarchyPathTarget(path);
-  const data = parseHierarchyMetadata(content);
+/** The title depends on the document at the path: its ID is the fallback, and its title may be kept as is. */
+function readHierarchyTitle(data: JsonObject, existing?: Pick<Document, 'id' | 'title'>): string {
   const title = hierarchyTitle(data, existing?.id);
   if (!title.trim()) fail(422, 'invalid_hierarchy_metadata', 'Hierarchy metadata requires a title');
   assertDocumentTitle(title, existing?.title);
+  return title;
+}
+
+/** Everything hierarchy metadata settles by itself, whatever is currently at its path. */
+function readHierarchyMetadata(path: string, content: string) {
+  const { scene } = hierarchyPathTarget(path);
+  const data = parseHierarchyMetadata(content);
   const manuscriptPath = scene
     ? typeof data.manuscript === 'string'
       ? data.manuscript
@@ -141,7 +148,7 @@ function readHierarchyMetadata(path: string, content: string, existing?: Pick<Do
       fail(422, 'invalid_hierarchy_metadata', 'The scene manuscript path is unsafe');
     }
   }
-  return { data, title, manuscriptPath };
+  return { data, manuscriptPath };
 }
 
 /** Retained mappings reserve their old hierarchy path even under imported UUIDs. */
@@ -158,6 +165,10 @@ function assertTextChangesTarget(manifest: Manifest, operation: ChangeOperation,
   }
 }
 
+function assertUtf8Manuscript(write: ChangeOperation['writes'][number]): void {
+  if (write.encoding === 'base64') fail(422, 'invalid_manuscript_encoding', 'Manuscripts must be UTF-8');
+}
+
 /** A canonical manuscript takes UTF-8 text, and is removed only together with its scene. */
 function assertManuscriptWrite(
   manifest: Manifest,
@@ -171,7 +182,7 @@ function assertManuscriptWrite(
         isHierarchyMetadataPath(candidate.path) && candidate.content === null && manifest.files[candidate.path]?.documentId === documentId,
     );
     if (!sceneIsBeingDeleted) fail(422, 'invalid_document_delete', 'Delete a scene using its hierarchy metadata');
-  } else if (write.encoding === 'base64') fail(422, 'invalid_manuscript_encoding', 'Manuscripts must be UTF-8');
+  } else assertUtf8Manuscript(write);
 }
 
 function assertArtifactPath(path: string): void {
@@ -182,14 +193,16 @@ function assertArtifactPath(path: string): void {
 
 /**
  * Refuses, before review, a write that applying can never accept against the proposal's base snapshot.
- * Parents, hierarchy IDs and revisions that another operation or a later change can satisfy are left to apply.
+ * A write whose revision differs from the base waits for another state, such as one an earlier operation creates,
+ * so only what the operation alone settles is refused for it. Parents and hierarchy IDs are left to apply.
  */
-export function assertStaticallyApplicable(
+export async function assertStaticallyApplicable(
+  transaction: PersistenceTransaction,
+  projectId: string,
   manifest: Manifest,
   operation: ChangeOperation,
-  hierarchyMappings: readonly { value: JsonObject }[],
-): void {
-  // A write whose revision differs from the base waits for another state, so the base cannot decide it.
+  hierarchyMappings: () => Promise<readonly { value: JsonObject }[]>,
+): Promise<void> {
   const matchesBase = ({ path, revision }: ChangeOperation['writes'][number]) =>
     revision === (snapshotFile(manifest, path)?.revision ?? null);
   const createdManuscripts = new Set<string>();
@@ -199,12 +212,16 @@ export function assertStaticallyApplicable(
       hierarchyPathTarget(write.path);
       continue;
     }
+    const { data, manuscriptPath } = readHierarchyMetadata(write.path, write.content);
     const file = manifest.files[write.path];
     const existing = file?.metadata ? manifest.documents.find(({ id }) => id === file.documentId) : undefined;
-    const { manuscriptPath } = readHierarchyMetadata(write.path, write.content, existing);
+    if (!existing && manuscriptPath) createdManuscripts.add(manuscriptPath);
+    if (!matchesBase(write)) continue;
+    readHierarchyTitle(data, existing);
     if (existing) continue;
-    if (write.revision === null) assertHierarchyPathAvailable(hierarchyMappings, write.path);
-    if (manuscriptPath) createdManuscripts.add(manuscriptPath);
+    if (write.revision === null) assertHierarchyPathAvailable(await hierarchyMappings(), write.path);
+    const manuscript = operation.writes.find(candidate => candidate.path === manuscriptPath);
+    if (manuscript && manuscript.content !== null) assertUtf8Manuscript(manuscript);
   }
   for (const write of operation.writes) {
     const file = manifest.files[write.path];
@@ -214,8 +231,17 @@ export function assertStaticallyApplicable(
       assertTextChangesTarget(manifest, operation, write.path);
     }
     if (isHierarchyMetadataPath(write.path) || createdManuscripts.has(write.path) || !matchesBase(write)) continue;
-    if (documentId) assertManuscriptWrite(manifest, operation, write, documentId);
-    else assertArtifactPath(write.path);
+    if (!documentId) {
+      assertArtifactPath(write.path);
+      continue;
+    }
+    assertManuscriptWrite(manifest, operation, write, documentId);
+    const headRevisionId = manifest.documents.find(({ id }) => id === documentId)?.headRevisionId;
+    if (write.textChanges === undefined || write.content === null || !headRevisionId) continue;
+    const base = await transaction.getRevision(pid(projectId), documentId as DocumentId, headRevisionId);
+    if (base && hash(replayDocumentTextChanges(base.markdown, write.textChanges)) !== hash(write.content)) {
+      throw new PersistenceError('validation', 'The supplied changes do not produce resultingSha256');
+    }
   }
 }
 
@@ -274,10 +300,11 @@ export class ApplyOperation {
     content: string,
   ): HierarchyWriteContext {
     const { existing, volume, chapter } = target;
-    const metadata = readHierarchyMetadata(write.path, content, existing);
+    const metadata = readHierarchyMetadata(write.path, content);
     return {
       ...target,
       ...metadata,
+      title: readHierarchyTitle(metadata.data, existing),
       kind: volume ? 'volume' : chapter ? 'chapter' : 'scene',
       parentId: this.resolveHierarchyParent(state, target),
       id: existing?.id ?? stableId(operation.projectId, write.path),
@@ -306,6 +333,7 @@ export class ApplyOperation {
     this.assertHierarchyIdAvailable(state, logicalId, context.id);
     this.assertHierarchyIdAvailable(state, context.id, context.id);
     const manuscript = context.manuscriptPath ? operation.writes.find(candidate => candidate.path === context.manuscriptPath) : undefined;
+    if (manuscript && manuscript.content !== null) assertUtf8Manuscript(manuscript);
     const document = (
       await tx.createDocument({
         projectId,

@@ -259,10 +259,15 @@ export class ModuleProposals {
         throw error;
       }
       const manifest = await constructCurrentManifest(transaction, projectId);
-      const hierarchyMappings = await transaction.listModuleRecords(pid(projectId), PATHS);
+      // Read once, and only for a proposal that creates hierarchy.
+      let mappings: ReturnType<typeof transaction.listModuleRecords> | undefined;
+      const hierarchyMappings = () => {
+        mappings ??= transaction.listModuleRecords(pid(projectId), PATHS);
+        return mappings;
+      };
       for (const operation of proposal.operations) {
         assertCurrentOperation(operation);
-        assertStaticallyApplicable(manifest, operation, hierarchyMappings);
+        await assertStaticallyApplicable(transaction, projectId, manifest, operation, hierarchyMappings);
         assertKnowledgeRevision(manifest, operation);
         assertEvidenceRevisions(manifest, proposal, operation);
       }

@@ -1635,6 +1635,27 @@ test('propose refuses writes that the declared base can never apply', async () =
   for (const accepted of proposal.operations) await core.apply(p.id, accepted);
   assert.equal((await (await core.reader(p.id)).read('manuscript/v2/c2/s2.md'))?.content, 'new');
 });
+test('propose leaves writes against another revision to apply, and checks new manuscripts and text changes', async () => {
+  const p = await hierarchy();
+  const reader = await core.reader(p.id);
+  const { snapshot } = reader;
+  const encoded = operation(snapshot, 'plot/volumes/v1/chapters/c1/scenes/s2.yaml', 'id: s2\ntitle: Scene 2\n');
+  encoded.writes.push({ path: 'manuscript/v1/c1/s2.md', revision: null, content: 'bmV3', encoding: 'base64' });
+  const manuscriptPath = 'manuscript/v1/c1/s1.md';
+  const manuscript = present(await reader.read(manuscriptPath));
+  const mismatched = operation(snapshot, manuscriptPath, 'other', manuscript.revision);
+  mismatched.effect = 'manuscript';
+  present(mismatched.writes[0]).textChanges = [{ fromUtf16: 0, toUtf16: 0, insert: 'x' }];
+  await assert.rejects(approve(p.id, { snapshot, operation: encoded }), { code: 'invalid_manuscript_encoding' });
+  await assert.rejects(approve(p.id, { snapshot, operation: mismatched }), { code: 'validation' });
+  const stored = await storeApproved(p.id, { snapshot, operation: encoded });
+  await assert.rejects(core.apply(p.id, present(stored.operations[0])), { code: 'invalid_manuscript_encoding' });
+
+  // The update keeps the title of the document that the first operation creates.
+  const create = operation(snapshot, 'plot/volumes/v2/volume.yaml', 'title: Volume 2\n');
+  const update = operation(snapshot, 'plot/volumes/v2/volume.yaml', 'order: "9"\n', 'a'.repeat(64));
+  await core.propose(p.id, { id: randomUUID(), snapshot, source: 'author', operations: [create, update] });
+});
 test('independent approved proposals survive unrelated project changes', async () => {
   const projectRecord = await project();
   const reader = await core.reader(projectRecord.id);
