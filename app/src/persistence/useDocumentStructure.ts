@@ -44,6 +44,26 @@ export function useDocumentStructure(
 ): (update: DocumentStructureUpdate, remove?: boolean, requestedDocumentId?: string) => Promise<void> {
   const structureMutationRef = useRef(false);
 
+  /**
+   * The project version a sibling place is sent with. The place was chosen on the shown list, while the version also
+   * advances with every manuscript save, so it is read now and the siblings are compared with the shown ones. The
+   * version is read before the list: a later change conflicts on the server, an earlier one is found here.
+   */
+  async function readPlacementVersion(targetProjectId: string, parentId: string | null): Promise<number> {
+    const siblings = (list: readonly PersistenceDocument[]): string =>
+      list
+        .filter(document => document.projectId === targetProjectId && document.parentId === parentId)
+        .map(document => document.id)
+        .join();
+    const { project } = await api.persistenceProject(targetProjectId);
+    const latest = await api.persistenceDocuments(targetProjectId);
+    if (siblings(latest.documents) !== siblings(documents)) {
+      await outline.read(targetProjectId, { failurePrefix: '目次を再取得できませんでした。', apply: true });
+      throw new Error('構成が別の操作で変わったため、順序は変更していません。目次を確認してやり直してください。');
+    }
+    return project.version;
+  }
+
   async function editStructure(update: DocumentStructureUpdate, remove = false, requestedDocumentId?: string): Promise<void> {
     const selectedDocument = coordinator.readSession()?.document;
     const targetDocumentId = requestedDocumentId ?? selectedDocument?.id;
@@ -65,7 +85,20 @@ export function useDocumentStructure(
         let renumbered: readonly { id: string; version: number }[] = [];
         if (remove) await api.deletePersistenceDocument(targetProjectId, target.id, target.version);
         else {
-          const updated = await api.updatePersistenceDocument(targetProjectId, target.id, { ...update, expectedVersion: target.version });
+          const placement =
+            update.position === undefined
+              ? {}
+              : {
+                  projectVersion: await readPlacementVersion(
+                    targetProjectId,
+                    update.parentId === undefined ? target.parentId : update.parentId,
+                  ),
+                };
+          const updated = await api.updatePersistenceDocument(targetProjectId, target.id, {
+            ...update,
+            ...placement,
+            expectedVersion: target.version,
+          });
           renumbered = updated.renumbered ?? [];
         }
         committed = true;

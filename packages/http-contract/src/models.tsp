@@ -976,6 +976,9 @@ model PersistenceDocumentMetadataRequest {
   orderKey?: string;
   @minValue(1)
   position?: int32;
+  @doc("Project version the caller observed. Required when position is given; a move without position does not need it. A supplied version that is stale is rejected as a conflict.")
+  @minValue(1)
+  projectVersion?: int32;
   ...Record<never>;
 }
 
