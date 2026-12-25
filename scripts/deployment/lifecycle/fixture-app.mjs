@@ -130,7 +130,7 @@ async function plan(ctx, candidateImage, priorImage, held) {
       join(stateDir(ctx), 'host.lock'),
       candidateImage,
       priorImage,
-      ...(held ? [held.fingerprint, held.stepsDigest] : []),
+      ...(held ? [held.fingerprint, held.stepsDigest, held.image] : []),
     ],
     { allowFailure: true },
   );
@@ -237,7 +237,8 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
     prior: update,
     backupRunId: intent.backupRunId,
   };
-  const interruptedRecord = { fingerprint: intent.schemaChange.target, stepsDigest: intent.schemaChange.stepsDigest };
+  const { target: fingerprint, stepsDigest, image: heldImage } = intent.schemaChange;
+  const interruptedRecord = { fingerprint, stepsDigest, image: heldImage };
   // The committed steps stay; the same release has nothing left but certification.
   const residual = await plan(ctx, interrupted, update, interruptedRecord);
   assert.equal(residual.from, intent.schemaChange.from);

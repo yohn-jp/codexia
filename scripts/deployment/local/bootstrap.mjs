@@ -769,7 +769,7 @@ export async function buildDeps(
         environment: process.env,
         candidateImage: candidate.image,
         priorImage,
-        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest },
+        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
         onProgress,
       });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };

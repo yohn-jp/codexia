@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 die(){ printf '%s\n' "$1" >&2; exit 1; }
-[[ $# -ge 2 && $# -le 7 ]] || die 'An auth bootstrap operation and its protected inputs are required'
+[[ $# -ge 2 && $# -le 8 ]] || die 'An auth bootstrap operation and its protected inputs are required'
 operation="$1"
 lock_file="$2"
 image="${3:-}"
@@ -35,11 +35,13 @@ case "$operation" in
       die 'Application initialization requires a reviewed immutable Full image' ;;
   plan-maintenance)
     reviewed_image "$image" && reviewed_image "${4:-}" &&
-      [[ $# == 4 || ( $# == 6 && "$5" =~ ^sha256:[a-f0-9]{64}$ && "$6" =~ ^sha256:[a-f0-9]{64}$ ) ]] ||
+      [[ $# == 4 || ( $# == 7 && "$5" =~ ^sha256:[a-f0-9]{64}$ && "$6" =~ ^sha256:[a-f0-9]{64}$ ) ]] &&
+      { [[ $# == 4 ]] || reviewed_image "$7"; } ||
       die 'Maintenance planning requires the reviewed candidate and prior Full images' ;;
   apply-maintenance)
     reviewed_image "$image" && reviewed_image "${4:-}" && [[ "${5:-}" =~ ^sha256:[a-f0-9]{64}$ ]] &&
-      [[ $# == 5 || ( $# == 7 && "$6" =~ ^sha256:[a-f0-9]{64}$ && "$7" =~ ^sha256:[a-f0-9]{64}$ ) ]] ||
+      [[ $# == 5 || ( $# == 8 && "$6" =~ ^sha256:[a-f0-9]{64}$ && "$7" =~ ^sha256:[a-f0-9]{64}$ ) ]] &&
+      { [[ $# == 5 ]] || reviewed_image "$8"; } ||
       die 'Maintenance requires the reviewed candidate and prior Full images and the approved migration digest' ;;
   schema-receipt)
     reviewed_image "$image" && [[ $# == 3 ]] || die 'Reading the schema receipt requires a reviewed immutable Full image' ;;
@@ -117,7 +119,7 @@ admin_psql(){
   PGPASSWORD="$admin_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_admin -d codexia
 }
 
-# The certified installed release is read only from its own image: declarations, migration steps and whether the
+# A certified release (installed or interrupted) is read only from its own image: declarations, migration steps and whether the
 # database still carries the Better Auth catalog that release requires.
 installed_release(){
   podman run --rm --pull=missing --network codexia-data \
@@ -167,43 +169,47 @@ application_schema(){
       if (!/^[a-fA-F0-9]{64}$/.test(password)) throw new Error("Database application secret is invalid");
       const connection = `postgres://codexia:${password}@codexia-db:5432/codexia`;
       const [operation, fingerprint, ...rest] = process.argv.slice(1);
-      // The interrupted migration the deployment journal records, when one is being resumed.
-      const held = (target, stepsDigest) => (target ? { held: { fingerprint: target, stepsDigest } } : {});
       const adminConnection = () => {
         const adminPassword = readFileSync("/run/secrets/admin-password", "utf8").trim();
         if (!/^[a-fA-F0-9]{64}$/.test(adminPassword)) throw new Error("Database administrator secret is invalid");
         return `postgres://codexia_admin:${adminPassword}@codexia-db:5432/codexia`;
       };
-      // The installed release arrives on stdin exactly as its own image carries it.
-      const installedRelease = () => {
-        const { files, authCatalog } = JSON.parse(readFileSync(0, "utf8"));
-        const directory = mkdtempSync("/tmp/codexia-installed-");
+      // Certified releases arrive on stdin exactly as their own images carry them, one per line: the installed one, and
+      // the interrupted one when a held migration is resumed.
+      const certifiedReleases = () => readFileSync(0, "utf8").split("\n").filter(Boolean).map(line => {
+        const { files, authCatalog } = JSON.parse(line);
+        const directory = mkdtempSync("/tmp/codexia-release-");
         mkdirSync(`${directory}/migrations`);
         for (const [name, content] of Object.entries(files)) {
           if (!/^([a-z_]+\.sql|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
-            throw new Error("Unexpected installed release file");
+            throw new Error("Unexpected certified release file");
           }
           writeFileSync(`${directory}/${name}`, Buffer.from(content, "base64"));
         }
         return { directory, authCatalog };
+      });
+      const requireAuthCatalog = (release, name) => async () => {
+        if (!release.authCatalog) throw new Error(`The Better Auth catalog differs from the ${name} release`);
       };
+      // The interrupted migration the deployment journal records, when one is being resumed.
+      const held = (release, fingerprint, stepsDigest) => (fingerprint ? { held: {
+        fingerprint, stepsDigest, directory: release.directory, verify: requireAuthCatalog(release, "interrupted"),
+      } } : {});
       if (operation === "plan") {
         // Read-only for the database: resolve the steps the candidate adds and prove the database is where they start.
-        const installed = installedRelease();
+        const [installed, interrupted] = certifiedReleases();
         const migration = await schema.planPostgresMigration(adminConnection(), {
           ownerRole: "codexia_owner",
           installedDirectory: installed.directory,
-          ...held(fingerprint, rest[0]),
-          verifyInstalled: async () => {
-            if (!installed.authCatalog) throw new Error("The Better Auth catalog differs from the installed release");
-          },
+          ...held(interrupted, fingerprint, rest[0]),
+          verifyInstalled: requireAuthCatalog(installed, "installed"),
         });
         if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
         console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
           steps: migration.steps.length, auth: migration.auth, stepsDigest: migration.stepsDigest }));
       } else if (operation === "maintain") {
         // The approved steps run in one transaction; the receipt follows the schema and Better Auth certification.
-        const installed = installedRelease();
+        const [installed, interrupted] = certifiedReleases();
         const administrator = adminConnection();
         const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
         const { verifyAuthSchema } = await import(auth);
@@ -211,7 +217,7 @@ application_schema(){
         const { applied } = await schema.applyPostgresMigration(administrator, {
           installedDirectory: installed.directory,
           digest: fingerprint,
-          ...held(rest[0], rest[1]),
+          ...held(interrupted, rest[0], rest[1]),
           ownerRole: "codexia_owner",
           applicationRole: "codexia",
           authRole: "codexia_auth_runtime",
@@ -494,7 +500,9 @@ SQL
     ;;
   plan-maintenance)
     installed="$(installed_release "$4")" || die 'Cannot read the certified installed release'
-    printf '%s' "$installed" | application_schema plan "${@:5}"
+    interrupted=''
+    if [[ $# == 7 ]]; then interrupted="$(installed_release "$7")" || die 'Cannot read the interrupted release'; fi
+    printf '%s\n%s\n' "$installed" "$interrupted" | application_schema plan "${@:5:2}"
     ;;
   apply-maintenance)
     # The Deployment Engine owns approval, host lock, writer stop, the closed publication gate and the pre-change
@@ -504,7 +512,9 @@ SQL
       die 'Schema maintenance requires the API writer to be stopped'
     fi
     installed="$(installed_release "$4")" || die 'Cannot read the certified installed release'
-    printf '%s' "$installed" | application_schema maintain "${@:5}"
+    interrupted=''
+    if [[ $# == 8 ]]; then interrupted="$(installed_release "$8")" || die 'Cannot read the interrupted release'; fi
+    printf '%s\n%s\n' "$installed" "$interrupted" | application_schema maintain "${@:5:3}"
     ;;
   schema-receipt)
     application_schema receipt

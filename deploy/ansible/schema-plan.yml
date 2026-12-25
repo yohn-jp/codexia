@@ -31,7 +31,7 @@
           {{ ['bash', '-s', '--', 'plan-maintenance',
               ansible_facts.user_dir ~ '/.local/state/codexia-deploy/host.lock',
               codexia_schema_plan_candidate_image, codexia_schema_plan_prior_image]
-             + ([codexia_schema_plan_held.fingerprint, codexia_schema_plan_held.stepsDigest]
+             + ([codexia_schema_plan_held.fingerprint, codexia_schema_plan_held.stepsDigest, codexia_schema_plan_held.image]
                 if codexia_schema_plan_held is defined else []) }}
         stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/provision-auth-database.sh') }}"
         expand_argument_vars: false

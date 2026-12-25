@@ -1499,7 +1499,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
           cfg.image,
           rollbackImage,
           cfg.schemaChange.planDigest,
-          ...(held ? [held.raw.schemaChange.target, held.raw.schemaChange.stepsDigest] : []),
+          ...(held ? ['target', 'stepsDigest', 'image'].map(key => held.raw.schemaChange[key]) : []),
         ],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),

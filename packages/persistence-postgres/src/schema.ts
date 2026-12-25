@@ -517,6 +517,10 @@ export interface PostgresMigration {
 export interface HeldMigration {
   readonly fingerprint: string;
   readonly stepsDigest: string;
+  /** The declarations and step list of that release, read from its own image. */
+  readonly directory: string;
+  /** Further proof of that release (the Better Auth catalog) while the database carries its receipt. */
+  readonly verify?: () => Promise<void>;
 }
 
 interface MigrationRelease {
@@ -621,10 +625,30 @@ function migrationPosition(binding: Binding, release: MigrationRelease, held: He
   return position;
 }
 
+/**
+ * A receipt says which release was certified, not that the database still matches it. Before anything is added to a
+ * database that carries the receipt of the installed or the interrupted release, that release is what must be proven.
+ * No proof is due for the candidate's own receipt (certification compares it) or for committed, uncertified steps.
+ */
+async function certifiedRelease(
+  binding: Binding,
+  release: MigrationRelease,
+  installed: { readonly directory: string; readonly verify?: (() => Promise<void>) | undefined },
+  held: HeldMigration | undefined,
+): Promise<{ readonly directory: string; readonly verify?: (() => Promise<void>) | undefined } | undefined> {
+  if (binding.state !== 'bound' || binding.fingerprint === release.target) return undefined;
+  if (binding.fingerprint === release.from) return installed;
+  if (!held || binding.fingerprint !== held.fingerprint) return undefined;
+  if ((await packagedSchemaFingerprint(held.directory)) !== held.fingerprint) {
+    throw new Error('The interrupted release declarations do not match the journal record');
+  }
+  return held;
+}
+
 export interface PostgresMigrationPlanOptions extends SchemaRoleOptions {
   /** The declarations and step list of the certified installed release. */
   readonly installedDirectory: string;
-  /** Proof that the Better Auth catalog is the installed release's; asked only while no step has run. */
+  /** Proof that the Better Auth catalog is the installed release's; asked only while the database carries its receipt. */
   readonly verifyInstalled?: () => Promise<void>;
   /** The interrupted migration being resumed, from the retained deployment journal. */
   readonly held?: HeldMigration;
@@ -647,13 +671,15 @@ export async function planPostgresMigration(
     const client = await pool.connect();
     try {
       await client.query(lock);
-      const position = migrationPosition(await readBinding(client), release, options.held);
-      const { pending, ...migration } = migrationFrom(release, position);
-      if (position === release.installed && pending.length > 0) {
+      const binding = await readBinding(client);
+      const { pending: _, ...migration } = migrationFrom(release, migrationPosition(binding, release, options.held));
+      const installed = { directory: options.installedDirectory, verify: options.verifyInstalled };
+      const certified = await certifiedRelease(binding, release, installed, options.held);
+      if (certified) {
         if (owner) await requireSingleOwner(client, owner);
         const database = await observeDatabase(client);
-        await provePhysical(client, database, owner, options.installedDirectory, options.pgschemaContainer, temporary);
-        await options.verifyInstalled?.();
+        await provePhysical(client, database, owner, certified.directory, options.pgschemaContainer, temporary);
+        await certified.verify?.();
       }
       return migration;
     } finally {
@@ -715,10 +741,10 @@ async function runSteps(
 
 /**
  * Move an installed database to this release. The caller owns approval, the stopped writer and the pre-change backup.
- *  - installed receipt: the physical state is proven equal to the installed release, then all pending steps run in one
- *    transaction; a failure leaves the database as it was.
- *  - migrating mark, or the receipt of the interrupted release: its steps committed, so only the steps this release
- *    appends to them run, in one transaction, before certification.
+ *  - installed receipt, or the receipt of the interrupted release: the physical state is proven equal to that release,
+ *    then the steps it does not carry run in one transaction; a failure leaves the database as it was.
+ *  - migrating mark: its steps committed uncertified, so only the steps this release appends to them run, in one
+ *    transaction, before certification.
  *  - target receipt, or nothing pending: only certification.
  * Anything else, including no receipt at all, is no evidence that the steps ran and is refused unchanged. The pending
  * steps are recomputed from the database here and must be the approved ones.
@@ -737,17 +763,18 @@ export async function applyPostgresMigration(
     const client = await pool.connect();
     try {
       await client.query(lock);
-      const position = migrationPosition(await readBinding(client), release, options.held);
-      const migration = migrationFrom(release, position);
+      const binding = await readBinding(client);
+      const migration = migrationFrom(release, migrationPosition(binding, release, options.held));
       if (migration.digest !== options.digest) throw new Error('The migration does not match the approved digest');
       if (owner) await requireSingleOwner(client, owner);
       const database = await observeDatabase(client);
       const prove = (declarations: string) => provePhysical(client, database, owner, declarations, options.pgschemaContainer, temporary);
-      if (migration.pending.length > 0) {
-        // Past the installed release the committed position is the proof; certification below compares the result.
-        if (position === release.installed) await prove(options.installedDirectory);
-        await runSteps(client, migration.pending, migration.stepsDigest, options);
+      const certified = await certifiedRelease(binding, release, { directory: options.installedDirectory }, options.held);
+      if (certified) {
+        await prove(certified.directory);
+        await certified.verify?.();
       }
+      if (migration.pending.length > 0) await runSteps(client, migration.pending, migration.stepsDigest, options);
       // From here a failure keeps the migrating mark (or the receipt the database already had).
       await client.query('RESET ROLE');
       await prove(directory);

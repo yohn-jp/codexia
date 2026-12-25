@@ -309,6 +309,62 @@ test('a held schema change interrupted after publication restores the prior rele
   }
 });
 
+test('a held journal without a steps digest is refused by recovery and resumption, and everything is retained', () => {
+  const target = fixture();
+  try {
+    const fingerprint = digit => `sha256:${digit.repeat(64)}`;
+    const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
+    const record = {
+      ...JSON.parse(readFileSync(intentPath, 'utf8')),
+      backupRunId: '11111111-1111-4111-8111-111111111111',
+      schemaChange: {
+        planDigest: fingerprint('1'),
+        from: fingerprint('2'),
+        target: fingerprint('3'),
+        image: target.candidate.record.image,
+      },
+    };
+    writeFileSync(intentPath, JSON.stringify(record));
+    const files = [
+      intentPath,
+      path.join(target.stateDir, 'rollback-api.container'),
+      path.join(target.stateDir, 'rollback-release.json'),
+      path.join(target.stateDir, 'deployed-release.json'),
+      path.join(target.quadletDir, 'codexia-api.container'),
+    ];
+    const snapshot = () => files.map(file => readFileSync(file, 'utf8'));
+    const before = snapshot();
+    const recovery = runRecovery(target);
+    assert.notEqual(recovery.status, 0);
+    assert.match(recovery.stderr, /recovery state retained/u);
+    const resumption = spawnSync('node', [recoveryScript.pathname, 'deploy'], {
+      encoding: 'utf8',
+      env: target.env,
+      input: JSON.stringify({
+        image: target.candidate.record.image,
+        sourceSha: 'd'.repeat(40),
+        authSettingsDigest: target.candidate.record.authSettingsSha256,
+        authSettingsFile: target.candidate.settingsFile,
+        candidateUnit: path.join(target.stateDir, 'candidate.container'),
+        schemaChange: { planDigest: fingerprint('1'), from: fingerprint('2'), target: fingerprint('3'), stepsDigest: fingerprint('4') },
+        heldSchemaChange: {
+          from: fingerprint('2'),
+          target: fingerprint('3'),
+          prior: target.previous.record.image,
+          backupRunId: record.backupRunId,
+        },
+      }),
+    });
+    assert.notEqual(resumption.status, 0);
+    assert.match(resumption.stderr, /Held deployment journal is invalid; recovery state retained/u);
+    assert.deepEqual(snapshot(), before);
+    // Refused before the gate, the service or any helper was touched.
+    assert.equal(existsSync(target.logFile) ? readFileSync(target.logFile, 'utf8') : '', '');
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
 const runtimeHelpers = ['codexia-backup', 'codexia-backup-runner', 'codexia-backup-control', 'codexia-auth-runtime-bootstrap'];
 // Each helper records which release's copy ran, and whether the lifecycle lock was held for it.
 const helperScript = release => `#!/bin/sh
