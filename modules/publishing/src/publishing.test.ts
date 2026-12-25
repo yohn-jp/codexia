@@ -11,12 +11,15 @@ import type {
   SnapshotReader,
 } from '@codexia/contracts';
 import JSZip from 'jszip';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import YAML from 'yaml';
 import { readEpubBibleEntries } from './bible.js';
 import { buildEpubExport, manuscriptBodyToXhtml } from './epub.js';
 import { createShareGrant, type ShareGrant } from './grants.js';
 import { createPublishingHttpContributions } from './http.js';
 import { createModule } from './index.js';
+import { ManuscriptText } from './markup.js';
 import { buildPlaintextExport, stripManuscriptMarkup, toNarouDialect } from './plaintext.js';
 import { type PublishingProject, readPublishingProject, readPublishingProjectFromCore } from './project.js';
 import { composeVerticalPrintText } from './verticalPrint.js';
@@ -811,7 +814,7 @@ test('real EPUB ZIP contains EPUB3 manifest, Japanese XHTML, appendix, and binar
     project,
     { scope: 'all', coverPath: 'meta/scriptorium/modules/publishing/assets/cover.jpg', includeBibleAppendix: true },
     reader,
-    bibleEntries,
+    [...bibleEntries, ...['猫', '犬'].map(id => ({ id, type: 'character' as const, name: id }))],
   );
   assert.equal(exported.filename, 'arcadia-all.epub');
   const zip = await JSZip.loadAsync(exported.buffer);
@@ -825,6 +828,8 @@ test('real EPUB ZIP contains EPUB3 manifest, Japanese XHTML, appendix, and binar
   assert.match(scene, /<span class="bouten">彼女<\/span>/u);
   assert.match(scene, /&amp; &lt;物語&gt;/u);
   const appendix = await required(zip.file('OEBPS/bible-appendix.xhtml')).async('string');
+  const appendixIds = [...appendix.matchAll(/ id="([^"]+)"/gu)].map(match => match[1]);
+  assert.equal(new Set(appendixIds).size, 3, 'entries with non-ASCII IDs still get distinct XML IDs');
   assert.match(appendix, /アリ/u);
   assert.match(appendix, /星を読む/u);
   assert.match(appendix, /声紋の核/u);
@@ -1295,4 +1300,16 @@ test('EPUB preserves literal placeholder-shaped manuscript text alongside ruby a
     manuscriptBodyToXhtml('@@ARCADIA_MARKUP_0@@ |星《ほし》 《《彼女》》 & <'),
     '<p>@@ARCADIA_MARKUP_0@@ <ruby>星<rt>ほし</rt></ruby> <span class="bouten">彼女</span> &amp; &lt;</p>',
   );
+});
+
+test('ruby inside emphasis marks survives the narou and EPUB conversions', () => {
+  const source = '《《｜漢字《かんじ》だ》》\u000b';
+  assert.equal(toNarouDialect(source), '|漢字《かんじ》|だ《・》\u000b');
+  assert.equal(stripManuscriptMarkup(source), '漢字だ\u000b');
+  assert.equal(manuscriptBodyToXhtml(source), '<p><span class="bouten"><ruby>漢字<rt>かんじ</rt></ruby>だ</span></p>');
+});
+
+test('the reader renders ruby and emphasis like EPUB without interpreting manuscript HTML', () => {
+  const html = renderToStaticMarkup(createElement(ManuscriptText, { text: '<img src=x>\n《《|彼《かれ》も》》' }));
+  assert.match(html, /^&lt;img src=x&gt;\n<span style="[^"]*text-emphasis:filled sesame"><ruby>彼<rt>かれ<\/rt><\/ruby>も<\/span>$/u);
 });

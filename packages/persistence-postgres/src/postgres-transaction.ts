@@ -47,6 +47,7 @@ import {
   type KnowledgeAlias,
   type KnowledgeGraphBatch,
   type KnowledgeGraphBatchLimits,
+  type KnowledgeLinkWriteOptions,
   type KnowledgeMergeChangeCommand,
   type KnowledgeNode,
   type KnowledgeNodeId,
@@ -154,6 +155,10 @@ function revisionPage<T>(rows: DbRow[], limit: number, map: (row: DbRow) => T): 
     revisions: page.map(map),
     nextBefore: rows.length > limit && page.length > 0 ? encodeCursor(page[page.length - 1]?.id) : null,
   };
+}
+
+function assertLinkableKnowledgeNode(node: KnowledgeNode): void {
+  if (node.status === 'retired' || node.deletedAt) throw validationError('A retired Knowledge node cannot receive confirmed links');
 }
 
 export class PostgresTransaction implements PersistenceTransaction {
@@ -1579,12 +1584,14 @@ export class PostgresTransaction implements PersistenceTransaction {
     return mapKnowledgeNode(result.rows[0]);
   }
 
-  async saveKnowledgeAlias(command: SaveKnowledgeAliasCommand): Promise<KnowledgeAlias> {
+  async saveKnowledgeAlias(command: SaveKnowledgeAliasCommand, options?: KnowledgeLinkWriteOptions): Promise<KnowledgeAlias> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     assertNonEmpty(command.surface, 'Knowledge alias surface');
     assertNonEmpty(command.normalized, 'Knowledge alias normalized value');
-    if (!(await this.getKnowledgeNode(command.projectId, command.nodeId))) throw notFound('knowledge node', command.nodeId);
+    const node = await this.getKnowledgeNode(command.projectId, command.nodeId);
+    if (!node) throw notFound('knowledge node', command.nodeId);
+    if (command.status === 'confirmed' && !options?.preserveHistory) assertLinkableKnowledgeNode(node);
     const result = await this.query(
       `INSERT INTO knowledge_alias(project_id, id, node_id, surface, normalized, scope, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -1739,13 +1746,20 @@ export class PostgresTransaction implements PersistenceTransaction {
     return anchor;
   }
 
-  async saveMentionLink(command: SaveMentionLinkCommand): Promise<MentionLink> {
+  async saveMentionLink(command: SaveMentionLinkCommand, options?: KnowledgeLinkWriteOptions): Promise<MentionLink> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     assertNonEmpty(command.source, 'Mention source');
     assertConfidence(command.confidence);
-    if (!(await this.getEvidenceAnchor(command.projectId, command.evidenceId))) throw notFound('evidence anchor', command.evidenceId);
-    if (!(await this.getKnowledgeNode(command.projectId, command.nodeId))) throw notFound('knowledge node', command.nodeId);
+    const anchor = await this.getEvidenceAnchor(command.projectId, command.evidenceId);
+    if (!anchor) throw notFound('evidence anchor', command.evidenceId);
+    const node = await this.getKnowledgeNode(command.projectId, command.nodeId);
+    if (!node) throw notFound('knowledge node', command.nodeId);
+    if (command.status === 'confirmed' && !options?.preserveHistory) {
+      assertLinkableKnowledgeNode(node);
+      if (!(await this.getDocument(command.projectId, anchor.documentId)))
+        throw validationError('A deleted document cannot receive a confirmed mention');
+    }
     const result = await this.query(
       `INSERT INTO mention_link(project_id, evidence_id, node_id, status, source, confidence, extractor_version)
        VALUES ($1, $2, $3, $4, $5, $6, $7)

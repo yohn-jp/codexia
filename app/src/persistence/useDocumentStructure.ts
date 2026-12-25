@@ -69,7 +69,11 @@ export function useDocumentStructure(
       selectedDocument && selectedDocument.id === targetDocumentId && selectedDocument.projectId === projectId
         ? selectedDocument
         : documents.find(document => document.id === targetDocumentId && document.projectId === projectId);
-    if (!target || projectIdRef.current !== projectId || structureMutationRef.current) return;
+    if (!target || projectIdRef.current !== projectId) return;
+    if (structureMutationRef.current) {
+      setPageError('前の構成変更を実行中のため、この操作は実行していません。完了後にもう一度操作してください。');
+      return;
+    }
     structureMutationRef.current = true;
     try {
       if (!(await protectTransition()) || projectIdRef.current !== projectId) return;
@@ -161,7 +165,15 @@ export function useDocumentStructure(
             (remove ? '文書は削除済みですが、目次を再取得できませんでした。' : '構成は変更済みですが、目次を再取得できませんでした。') +
               message,
           );
-        } else setPageError(message);
+        } else {
+          setPageError(message);
+          // A conflict or a lost response leaves the list and the versions unknown: read them again.
+          const latest = await outline.read(targetProjectId, { failurePrefix: '目次を再取得できませんでした。', apply: true });
+          if (!latest?.commit() || projectIdRef.current !== targetProjectId) return;
+          const openId = coordinator.readSession()?.document.id;
+          const document = latest.documents.find(item => item.id === openId);
+          if (document) coordinator.refreshDocument(document);
+        }
       }
     } finally {
       structureMutationRef.current = false;

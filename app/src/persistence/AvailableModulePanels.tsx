@@ -10,6 +10,7 @@ export function availableModulePanels({
   projectId,
   authorScope,
   snapshot,
+  memory,
   journal,
   refresh,
   onProposalStored,
@@ -26,6 +27,8 @@ export function availableModulePanels({
   projectId: string | null;
   authorScope: string;
   snapshot: SnapshotId | null;
+  /** Held for this project and author only; see `ModuleFeature.memory`. */
+  memory: Map<string, unknown>;
   journal: BrowserJournal | null;
   refresh: () => Promise<void>;
   onProposalStored: () => void;
@@ -38,13 +41,22 @@ export function availableModulePanels({
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
-    const keepAcrossSnapshots = item.id === 'assistant.context';
+    // Search conditions and results also survive a navigation or a save; the host says when they may be old.
+    const flagStaleResults = item.id === 'search.panel';
+    const keepAcrossSnapshots = item.id === 'assistant.context' || flagStaleResults;
+    // These fill forms and lists from the work and write them back, so they act only on the version they read.
+    const writesFromRead = item.module === 'story' || ['publishing.episode-map', 'speaker.attribution', 'speaker.review'].includes(item.id);
+    const openedKey = `opened:${item.id}`;
     return {
       id: `module:${item.id}`,
       title: item.title,
-      keepMountedWhilePlaced: keepAcrossSnapshots,
-      render: () =>
-        projectId !== null && (snapshot || keepAcrossSnapshots) ? (
+      // A panel that was opened keeps its inputs and results while another tab is in front.
+      get keepMountedWhilePlaced() {
+        return keepAcrossSnapshots || memory.has(openedKey);
+      },
+      render: () => {
+        if (projectId !== null) memory.set(openedKey, true);
+        return projectId !== null ? (
           <WorkspaceContribution
             key={projectId}
             item={item}
@@ -54,6 +66,9 @@ export function availableModulePanels({
             authorScope={authorScope}
             snapshot={snapshot}
             keepAcrossSnapshots={keepAcrossSnapshots}
+            flagStaleResults={flagStaleResults}
+            writesFromRead={writesFromRead}
+            memory={memory}
             refresh={refresh}
             journal={journal}
             onProposalStored={onProposalStored}
@@ -66,7 +81,8 @@ export function availableModulePanels({
           />
         ) : (
           <p>作品を選択してください。</p>
-        ),
+        );
+      },
     };
   });
 }

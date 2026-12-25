@@ -94,6 +94,8 @@ type ActiveDocument = PersistenceActiveDocument<WorkspaceEvidence>;
 type RevisionChange = { kind: 'discard' } | { kind: 'restore'; source: DocumentRevisionSummary };
 type RevisionConfirmation = RevisionChange & { current: ActiveDocument };
 
+const EVIDENCE_POSITION_STALE = '原稿またはRevisionが変わっているため、根拠の位置は再確認してください。';
+
 function inlineVarName(variable: `var(--${string})`): `--${string}` {
   return variable.slice(4, -1) as `--${string}`;
 }
@@ -173,6 +175,13 @@ export function PersistenceWorkspace({
   const reportPositionMismatch = () => setNotice(current => current || '原稿が変わったため、再開位置を復元できません。');
   const [renameTitle, setRenameTitle] = useState('');
   const [moveParent, setMoveParent] = useState('');
+  // What was typed for one document is not applied to another one.
+  const [structureDocumentId, setStructureDocumentId] = useState(active?.document.id);
+  if (active && active.document.id !== structureDocumentId) {
+    setStructureDocumentId(active.document.id);
+    setRenameTitle('');
+    setMoveParent('');
+  }
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
   const library = useProjectLibrary(
@@ -438,8 +447,11 @@ export function PersistenceWorkspace({
         return;
       case 'document-opened': {
         const { projectId: openedProjectId, documentId: openedDocumentId, revision } = event;
-        if (!event.sameDocument) textSelectionRef.current = null;
-        setNotice('');
+        if (!event.sameDocument) {
+          textSelectionRef.current = null;
+          // A reload of the open document keeps the result the author was just told.
+          setNotice('');
+        }
         documentEvidence.documentOpened(
           { projectId: openedProjectId, documentId: openedDocumentId, revisionId: revision.id },
           event.sameDocument,
@@ -536,7 +548,7 @@ export function PersistenceWorkspace({
   );
   const creation = useWorkCreation(
     coordinator,
-    { project, canCreateDocument, projectIdRef },
+    { project, canCreateDocument, documents, projectIdRef },
     {
       protectTransition,
       setPageError,
@@ -711,9 +723,7 @@ export function PersistenceWorkspace({
   );
   const handleEvidenceRangeResult = useCallback((request: EvidenceRangeRequest, revealed: boolean) => {
     setEvidenceJump(current => (current === request ? undefined : current));
-    setNotice(
-      revealed ? '現在のRevisionの根拠箇所を選択しました。' : '原稿またはRevisionが変わっているため、根拠の位置は再確認してください。',
-    );
+    setNotice(revealed ? '現在のRevisionの根拠箇所を選択しました。' : EVIDENCE_POSITION_STALE);
   }, []);
 
   async function openNodeEvidence(item: NodeEvidenceTarget): Promise<void> {
@@ -729,6 +739,12 @@ export function PersistenceWorkspace({
     if (coordinator.selection()?.projectId !== project.id || coordinator.selection()?.documentId !== anchor.documentId) return;
     setReading(false);
     requestPanel({ id: 'editor' });
+    // A position of another Revision, or of text that is not saved, is not offered as the current one.
+    const projection = selectPersistenceSaveProjection(coordinator.getSnapshot());
+    if (coordinator.readSession()?.revision.id !== anchor.revisionId || projection.dirty || projection.conflictRevisionId !== undefined) {
+      setNotice(EVIDENCE_POSITION_STALE);
+      return;
+    }
     // An evidence whose position is not confirmed is reported here; a request is made only for one that can be revealed.
     if (!revealableEvidence(item)) {
       setNotice('現在位置が未確定の根拠です。本文の位置を再確認してください。');
@@ -1080,6 +1096,7 @@ export function PersistenceWorkspace({
     projectId,
     authorScope,
     snapshot: moduleSnapshot,
+    memory: moduleFeature.memory,
     journal,
     refresh: refreshModules,
     onProposalStored: () => {
@@ -1140,8 +1157,10 @@ export function PersistenceWorkspace({
               authorScope={authorScope}
               journal={journal}
               proposals={proposals}
-              onChange={() => {
-                void refreshModules();
+              onChange={applied => {
+                if (!applied) void refreshModules();
+                // An application may have moved the open document, the outline, Knowledge and the project.
+                else if (projectIdRef.current === projectId) revalidateAll();
               }}
               onStatus={message => setNotice(message)}
             />

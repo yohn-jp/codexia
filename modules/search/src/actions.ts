@@ -201,14 +201,18 @@ async function optionalNlpTokens(
   }
 }
 
-/** Native documents are stored under IDs, so their authored title replaces the path-derived one. */
-function withDocumentTitles<Hit extends { path: string; title: string }>(reader: SnapshotReader, hits: readonly Hit[]): Hit[] {
+/**
+ * Native documents are stored under IDs. Their body is found by the authored title, and their metadata files are
+ * internal projections that are not results of their own.
+ */
+function nativeDocumentIndex(reader: SnapshotReader): { titles: Map<string, string>; projections: Set<string> } {
   const titles = new Map<string, string>();
+  const projections = new Set<string>();
   for (const document of reader.nativeStoryDocuments ?? []) {
-    titles.set(document.metadataPath, document.title);
+    projections.add(document.metadataPath);
     if (typeof document.metadata.manuscript === 'string') titles.set(document.metadata.manuscript, document.title);
   }
-  return hits.map(hit => ({ ...hit, title: titles.get(hit.path) || hit.title }));
+  return { titles, projections };
 }
 
 export function createSearchActions(
@@ -250,12 +254,14 @@ export function createSearchActions(
         warnings.push('term_registry_unavailable');
       }
       if (index.oversizedPaths.size > 0) warnings.push(`search_documents_skipped_oversized:${index.oversizedPaths.size}`);
-      const lexical = searchDocuments(index.documents.values(), input.query, input.mode, input.limit, input.scope, queryHints);
+      const native = nativeDocumentIndex(context.reader);
+      const documents = [...index.documents.values()].filter(document => !native.projections.has(document.path));
+      const lexical = searchDocuments(documents, input.query, input.mode, input.limit, input.scope, queryHints, native.titles);
       let termHits: ReturnType<typeof searchTerms> = [];
       try {
-        const native = await nativeTerms(context.reader, registry);
-        termHits = searchTerms(searchableTerms(combineTerms(registry, native)), index.revisions, input.query, input.mode, input.scope);
-        if (native.truncated) warnings.push('knowledge_inventory_truncated');
+        const knowledge = await nativeTerms(context.reader, registry);
+        termHits = searchTerms(searchableTerms(combineTerms(registry, knowledge)), index.revisions, input.query, input.mode, input.scope);
+        if (knowledge.truncated) warnings.push('knowledge_inventory_truncated');
       } catch {
         warnings.push('knowledge_terminology_unavailable');
       }
@@ -273,7 +279,7 @@ export function createSearchActions(
           else semanticResults = Array.isArray(data.results) ? data.results : [];
         } else warnings.push(`semantic_unavailable:${result.error.code}`);
       }
-      const hits = [...withDocumentTitles(context.reader, lexical), ...termHits]
+      const hits = [...lexical, ...termHits]
         .sort((left, right) => right.score - left.score || left.path.localeCompare(right.path) || left.title.localeCompare(right.title))
         .slice(0, input.limit);
       return {
@@ -284,7 +290,7 @@ export function createSearchActions(
           results: hits,
           semanticResults,
           warnings,
-          indexedDocuments: index.documents.size,
+          indexedDocuments: documents.length,
           indexBytes: index.bytes,
         },
       } as ActionResult;

@@ -654,7 +654,17 @@ test('entity updates validate source revisions and return a reviewable Core prop
     context,
   );
   assert.equal(updated.data.raw.name, 'Uma Kato');
-  assert.equal(updated.proposals?.[0]?.id, 'proposal-1');
+  assert.match(updated.proposals?.[0]?.id ?? '', /^story-proposal-[0-9a-f]{64}$/u);
+  // The same operation ID and request returns the registered proposal; a different request is refused.
+  const registered = { ...context, findProposal: async () => updated.proposals?.[0] };
+  const request = { id: 'char-uma', base_revision: entity.revision, operation_id: 'update-uma-1' };
+  const retried = await invoke('story.entities.update', { ...request, patch: { name: 'Uma Kato' } }, registered);
+  assert.deepEqual(retried.data, { replayed: true, proposalId: updated.proposals?.[0]?.id });
+  assert.deepEqual(retried.proposals, updated.proposals);
+  const changed = await actionById('story.entities.update').invoke({ ...request, patch: { name: 'Other' } }, registered);
+  assert.equal(changed.ok, false);
+  if (!changed.ok) assert.equal(changed.error.code, 'proposal_identity_conflict');
+  assert.equal(proposals.length, 1, 'neither retry registers another proposal');
   assert.equal(updated.proposals?.[0]?.operations[0]?.id, 'story-update-uma-1');
   assert.equal(updated.proposals?.[0]?.operations[0]?.writes[0]?.path, 'bible/characters/char-uma/profile.yaml');
   assert.equal(

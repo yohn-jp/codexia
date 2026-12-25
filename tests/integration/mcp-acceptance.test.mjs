@@ -775,6 +775,14 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
   const sceneProposalId = scene.proposals?.[0]?.id;
   assert.ok(sceneProposalId, 'create_scene must return its proposal ID');
+  const sceneReplay = success(
+    await http.client.callTool({
+      name: 'create_scene',
+      arguments: { chapter_id: hierarchy.chapterId, operation_id: 'mcp-create-scene', slug: 'mcp-scene', title: 'MCP scene' },
+    }),
+    'create_scene retry without base_revision',
+  );
+  assert.equal(sceneReplay.proposals?.[0]?.id, sceneProposalId, 'a create_scene retry must return the registered proposal');
   const listedProposals = await http.client.callTool({ name: 'list_change_sets', arguments: {} });
   assert.ok(listedProposals.structuredContent.change_sets.some(item => item.change_set_id === sceneProposalId));
   const sceneProposal = await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: sceneProposalId } });

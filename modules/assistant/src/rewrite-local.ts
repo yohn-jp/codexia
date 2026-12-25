@@ -114,7 +114,7 @@ export function buildRewriteSuggestions(input: {
     },
   ];
   const seen = new Set<string>();
-  return candidates.map((candidate, index) => {
+  const suggestions = candidates.map((candidate, index) => {
     let text = candidate.text.trim() || input.sentence.trim();
     if (seen.has(text)) {
       const { body, punctuation } = stripTerminalPunctuation(text);
@@ -123,6 +123,8 @@ export function buildRewriteSuggestions(input: {
     seen.add(text);
     return { ...candidate, text };
   });
+  // A candidate equal to the source offers the author nothing to choose.
+  return suggestions.filter(suggestion => suggestion.text !== input.sentence.trim());
 }
 
 function createSentenceSplitSuggestion(sentence: string): RewriteSentenceSplitSuggestion | undefined {

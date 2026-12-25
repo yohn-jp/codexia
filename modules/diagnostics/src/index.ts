@@ -16,10 +16,11 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { displayText, splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
+  analyzeDisplayText,
   buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
@@ -158,6 +159,10 @@ function isScenePath(path: string): boolean {
 }
 const fixInput = declaredInput(
   z.object({
+    // The revision the caller asked about, when it differs from the stored file revision in baseRevision.
+    requestRevision: z.string().max(256, 'requestRevision must be a revision string').optional(),
+    // Answer a retry from its registered proposal without reading the current manuscript.
+    replayOnly: z.boolean().optional(),
     path: z.string({ error: 'path must be a manuscript path' }).refine(isScenePath, 'path must point to a Markdown scene manuscript'),
     baseRevision: z
       .string({ error: 'baseRevision must be a revision string' })
@@ -567,7 +572,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
   const input = value as ReturnType<typeof analyzeInput.parse>;
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const entities = await readSnapshotAnalysisEntities(context);
-    const morphology: MorphologyAnalysis = await tokenizer.analyze(input.text, context.reader.snapshot, context.signal);
+    const morphology: MorphologyAnalysis = await analyzeDisplayText(tokenizer, input.text, context.reader.snapshot, context.signal);
     const scene = input.sceneId ? entities.find(entity => entity.id === input.sceneId && entity.kind === 'scene') : undefined;
     const intendedTone =
       input.intendedTone ??
@@ -680,7 +685,7 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const [goal, body, plotLexicon] = await Promise.all([
       tokenizer.analyze(goalConflictText, context.reader.snapshot, context.signal),
-      tokenizer.analyze(bodyText, context.reader.snapshot, context.signal),
+      tokenizer.analyze(displayText(bodyText).text, context.reader.snapshot, context.signal),
       loadPlotLexiconConfig(context.reader),
     ]);
     const workerInput: PlotSemanticWorkerInput = { goalTokens: goal.tokens, bodyTokens: body.tokens, plotLexicon };
@@ -746,7 +751,29 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       return { ok: true, snapshot: context.reader.snapshot, data: { warnings, fixed: transformed !== text, body: transformed } };
     }),
     defineModuleAction('diagnostics.proposeLintFix', 'propose', fixInput, async (value, context) => {
-      const { path, baseRevision, operationId } = value as ReturnType<typeof fixInput.parse>;
+      const { path, baseRevision, requestRevision, replayOnly, operationId } = value as ReturnType<typeof fixInput.parse>;
+      // A retry with the same operation ID and request returns the proposal it already registered.
+      const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const retry = operationId
+        ? {
+            id: digest([context.reader.snapshot.projectId, 'diagnostics.proposeLintFix', operationId]),
+            request: digest([path, requestRevision ?? baseRevision ?? null]),
+          }
+        : undefined;
+      const existing = retry ? await context.findProposal?.(`diagnostics-lint-fix-${retry.id}`) : undefined;
+      if (existing) {
+        if (!existing.evidence?.some(item => (item.details as { request?: unknown } | null)?.request === retry?.request))
+          throw Object.assign(new Error('The operation ID was already used for a different request'), {
+            code: 'proposal_identity_conflict',
+          });
+        return {
+          ok: true,
+          snapshot: context.reader.snapshot,
+          data: { path, fixed: true, replayed: true, operationId, proposal: existing },
+          proposals: [existing],
+        };
+      }
+      if (replayOnly) return { ok: true, snapshot: context.reader.snapshot, data: { path, replayed: false } };
       const file = await context.reader.read(path);
       if (!file) throw Object.assign(new Error(`Manuscript not found: ${path}`), { code: 'not_found' });
       if (file.documentKind !== 'scene') {
@@ -783,14 +810,19 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         [operation(context, path, file.revision, updated, proposedOperationId)],
         [
           {
-            id: randomUUID(),
+            id: retry ? `lint-fix-${retry.id}` : randomUUID(),
             snapshot: context.reader.snapshot,
             module: 'diagnostics',
             kind: 'lint_fix',
             paths: [{ path, revision: file.revision }],
-            details: { warningCount: warnings.length, analyzerVersion: DIAGNOSTICS_MODULE_VERSION },
+            details: {
+              warningCount: warnings.length,
+              analyzerVersion: DIAGNOSTICS_MODULE_VERSION,
+              ...(retry ? { request: retry.request } : {}),
+            },
           },
         ],
+        retry && `diagnostics-lint-fix-${retry.id}`,
       );
       return {
         ok: true,

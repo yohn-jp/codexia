@@ -1,3 +1,4 @@
+import { displayText } from '@codexia/contracts/manuscript';
 import { extractCompoundNouns, isEligibleTerm, splitIntoSentences, suggestTermVariants } from '@codexia/module-nlp';
 import { isDialogue } from './dialogueDetection.js';
 import { extractEnding, normalizeEnding } from './sentenceEnding.js';
@@ -169,7 +170,7 @@ export async function analyzeText(
     sentenceCount: sentences.filter(sentence => sentence.text.trim().length > 0).length,
     frequentNouns,
     unknownTermCandidates,
-    rhythmWarnings: detectRhythmWarnings(text),
+    rhythmWarnings: detectRhythmWarnings(displayText(text).text),
     termVariantSuggestions: suggestTermVariants(unknownTermCandidates, knownTerms),
     frequentPhrases: mineFrequentPhrases(sentences),
     sentimentArc,

@@ -30,6 +30,8 @@ export interface ModuleFeature {
   readonly read: EditorSnapshotRead | null;
   readonly snapshot: SnapshotId | null;
   readonly proposals: JournalProposal[];
+  /** In-memory values panels keep for this project and author; replaced when either changes or the session is lost. */
+  readonly memory: Map<string, unknown>;
   readonly error: string;
   /** A retry of the failed read is waiting; `error` stays until it settles. */
   readonly retrying: boolean;
@@ -76,6 +78,9 @@ export function useModules(
   // Statuses and contributions do not follow the open document. They are kept for the project, author and
   // freshness they were read for, so that opening or saving a document reads only what depends on it.
   const catalogRef = useRef<{ key: string; statuses: ModuleStatus[]; catalog: UiContribution[] } | null>(null);
+  const memoryKey = JSON.stringify([projectId, authorScope, sessionBlocked]);
+  const [held, setHeld] = useState(() => ({ key: memoryKey, memory: new Map<string, unknown>() }));
+  if (held.key !== memoryKey) setHeld({ key: memoryKey, memory: new Map() });
   // The project this feature is bound to now. A refresh requested by a panel of another project is ignored, so it
   // cannot abandon the read that belongs to the open one.
   const liveRef = useRef({ projectId, freshness });
@@ -209,6 +214,7 @@ export function useModules(
     read: snapshotFits?.read ?? null,
     snapshot,
     proposals: current?.proposals ?? NO_PROPOSALS,
+    memory: held.memory,
     error: !sessionBlocked && errorState?.projectId === projectId ? errorState.message : '',
     retrying: errorState?.projectId === projectId && errorState.retrying === true,
     retry,

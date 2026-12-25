@@ -52,6 +52,11 @@ function fileChangeLabel(operation: ChangeOperation, path: string, content: stri
   return read ? '更新' : '変更前不明';
 }
 
+/** The retry fingerprint is bookkeeping, not grounds the author reviews. */
+function reviewEvidence(proposal: JournalProposal['proposal']) {
+  return (proposal.evidence ?? []).filter(evidence => evidence.kind !== 'retry_request');
+}
+
 function dateLabel(value: number): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.valueOf()) ? '日時を確認できません' : parsed.toLocaleString('ja-JP');
@@ -76,7 +81,8 @@ export function ProposalReview({
   journal: BrowserJournal;
   proposals: JournalProposal[];
   canWrite?: boolean;
-  onChange: () => void;
+  /** `applied` is true when an application was sent, so the project may have changed. */
+  onChange: (applied?: boolean) => void;
   onStatus: (message: string, kind?: 'normal' | 'error' | 'success') => void;
 }) {
   const uniqueElementId = useId();
@@ -87,6 +93,7 @@ export function ProposalReview({
     if (!canWrite || busyId || record.authorScope !== authorScope) return;
     setBusyId(record.proposal.id);
     setError('');
+    let applying = false;
     try {
       const pending = await journal.getProject(projectId, authorScope);
       let status = record.status;
@@ -135,7 +142,7 @@ export function ProposalReview({
       }
       if (entries.length === 0) {
         onStatus('この提案の操作はすでに PostgreSQL Revision 済みです。保存結果は確認済みです。', 'normal');
-        onChange();
+        onChange(true);
         return;
       }
       if (needsApproval.length > 0) {
@@ -145,17 +152,18 @@ export function ProposalReview({
           authorScope,
         });
       }
+      applying = true;
       for (const entry of entries) {
         const receipt = await api.apply(projectId, entry.operation);
         await journal.updateState(entry, 'applied', receipt);
       }
       onStatus('確認した操作をPostgreSQL Revision に保存しました。保存結果を確認しました。', 'success');
-      onChange();
+      onChange(true);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : '提案を処理できませんでした。';
       setError(message);
       onStatus(`提案はブラウザー回復記録に保持されています。${message}`, 'error');
-      onChange();
+      onChange(applying);
     } finally {
       setBusyId('');
     }
@@ -361,11 +369,11 @@ export function ProposalReview({
                     );
                   })}
                 </div>
-                {record.proposal.evidence?.length ? (
+                {reviewEvidence(record.proposal).length ? (
                   <details className={styles.sectionBorder}>
-                    <summary className={styles.disclosureSummary}>根拠を確認 · {record.proposal.evidence.length}件</summary>
+                    <summary className={styles.disclosureSummary}>根拠を確認 · {reviewEvidence(record.proposal).length}件</summary>
                     <ul className={styles.evidenceList}>
-                      {record.proposal.evidence.map(evidence => (
+                      {reviewEvidence(record.proposal).map(evidence => (
                         <li key={evidence.id} className={styles.evidenceItem}>
                           <p className={styles.evidenceTitle}>
                             <strong>{evidence.kind}</strong> · {evidence.module}

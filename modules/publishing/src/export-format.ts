@@ -1,7 +1,3 @@
-// Manuscript markup shared by the publishing export formats.
-export const RUBY_RE = /[|｜]([^《|\n｜]+?)《([^》]+)》/g;
-export const BOUTEN_RE = /《《([^》]+)》》/g;
-
 export function exportFilenameStem(value: string): string {
   const cleaned = value
     .replace(/[\\/:*?"<>|]/g, '_')

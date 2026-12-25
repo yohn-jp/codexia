@@ -384,14 +384,13 @@ test('list_change_sets and get_change_set cover entity proposals and Knowledge C
   assert.deepEqual((found as { structuredContent: { data: unknown } }).structuredContent.data, { changeSet: { id: knowledgeId } });
 });
 
-test('create_scene resolves the Story collection revision when the caller omits it', async () => {
+test('create_scene sends only the caller request so a retry asks for the same thing', async () => {
   const { tools, calls } = setup([], id => {
     if (id === 'story.entities.get') return { ok: true, snapshot, data: { type: 'chapter', raw: { volume: 'vol-1' } } };
-    if (id === 'story.entities.collection-revision') return { ok: true, snapshot, data: { revision: 'collection-1' } };
     return { ok: true, snapshot, data: {} };
   });
   await registered(tools, 'create_scene').handler({ chapter_id: 'ch-1', operation_id: 'op-1', slug: 'dawn', title: 'Dawn' }, sdkContext());
-  assert.equal((calls.at(-1)?.input as { base_revision?: string } | undefined)?.base_revision, 'collection-1');
+  assert.deepEqual(calls.at(-1)?.input, { type: 'scene', id: 'sc-dawn', title: 'Dawn', chapter: 'ch-1', operation_id: 'op-1' });
 });
 
 test('diagnostics omit chart series and timings unless detail is requested', async () => {
@@ -419,4 +418,55 @@ test('discover_actions returns one action input schema only when asked for that 
   assert.match(JSON.stringify(await content({ action_id: 'story.entities.backlinks' })), /"title":"story\.entities\.backlinks"/u);
   assert.match(JSON.stringify(await content({ action_id: 'story.tags.list' })), /"input_schema":null/u);
   assert.match(JSON.stringify(await content({ action_id: 'story.missing' })), /ACTION_UNAVAILABLE/u);
+});
+
+test('Story summaries name entities from stored titles and lint fixes pin the stored manuscript revision', async () => {
+  const scene = { id: 'sc-1', type: 'scene', raw: { title: '場面1' } };
+  const { tools, calls } = setup([], id => {
+    if (id === 'story.volumes.tree')
+      return { ok: true, snapshot, data: { tree: [{ volume: { id: 'vol-1', raw: { title: '第1巻' } }, chapters: [] }] } };
+    if (id === 'story.entities.list') return { ok: true, snapshot, data: [scene] };
+    if (id === 'story.scene.context')
+      return {
+        ok: true,
+        snapshot,
+        data: {
+          scene,
+          manuscript: { id: 'ms-1', body: '本文', path: 'manuscript/sc-1.md', revision: '"sha256-source"' },
+          manuscriptFileRevision: 'file-revision',
+        },
+      };
+    if (id === 'core.proposals.get')
+      return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
+    if (id === 'diagnostics.proposeLintFix')
+      return { ok: true, snapshot, data: null, proposals: [{ id: 'registered-fix', snapshot, operations: [], source: 'module' }] };
+    return { ok: true, snapshot, data: null };
+  });
+  const content = async (name: string, args: Record<string, unknown>) =>
+    ((await registered(tools, name).handler(args, sdkContext())) as { structuredContent: { data?: unknown; code?: string } })
+      .structuredContent;
+
+  assert.deepEqual((await content('get_volume_tree', {})).data, {
+    revision: undefined,
+    volumes: [{ id: 'vol-1', name: '第1巻', chapters: [] }],
+  });
+  const listed = await content('list_entities', { offset: 0, limit: 10, detail: false });
+  assert.deepEqual(listed.data, { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] });
+
+  await content('lint_manuscript', { scene_id: 'sc-1', fix: true, base_revision: '"sha256-source"', operation_id: 'fix-1' });
+  assert.equal((calls.at(-1)?.input as { baseRevision?: string } | undefined)?.baseRevision, 'file-revision');
+
+  // A retry after the fix was applied names an older revision and still reads back its proposal.
+  const retried = await registered(tools, 'lint_manuscript').handler(
+    { scene_id: 'sc-1', fix: true, base_revision: '"sha256-applied"', operation_id: 'fix-1' },
+    sdkContext(),
+  );
+  assert.match(JSON.stringify(retried), /registered-fix/u);
+  assert.equal((calls.at(-1)?.input as { replayOnly?: boolean } | undefined)?.replayOnly, true);
+
+  const missing = await registered(tools, 'get_change_set').handler(
+    { change_set_id: '66666666-6666-4666-8666-666666666666' },
+    sdkContext(),
+  );
+  assert.match(JSON.stringify(missing), /NOT_FOUND/u);
 });

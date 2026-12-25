@@ -40,19 +40,31 @@ function unconfirmedText(command: UnconfirmedCommand, summary: OwnerOidcSummary)
   return '応答は届きませんでしたが、操作が反映されたことを確認しました。';
 }
 
+/** A command that takes a provider away, confirmed against its issuer before it is sent. */
+type Removal = { type: 'disable' } | { type: 'remove'; target: 'candidate' | 'active' };
+
+function removalText(command: Removal, summary: OwnerOidcSummary): { label: string; hint: string } {
+  if (command.type === 'disable') {
+    return { label: '無効化', hint: `${summary.active?.issuer} を無効化します。このプロバイダーではサインインできなくなります。` };
+  }
+  if (command.target === 'candidate') return { label: '候補を削除', hint: `${summary.candidate?.issuer} の候補を削除します。` };
+  return { label: '設定を削除', hint: `${summary.active?.issuer} の設定を削除します。` };
+}
+
 export function OwnerOidcPanel() {
   const id = useId();
   const [summary, setSummary] = useState<OwnerOidcSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [unconfirmed, setUnconfirmed] = useState<UnconfirmedCommand | null>(null);
+  const [confirming, setConfirming] = useState<Removal | null>(null);
 
-  const reload = async () => {
+  const reload = async (failureMessage = '管理プロバイダーの状態を読み込めませんでした。') => {
     try {
       setSummary(await fetchOwnerOidc());
     } catch {
       setSummary(null);
-      setMessage('管理プロバイダーの状態を読み込めませんでした。');
+      setMessage(failureMessage);
     }
   };
 
@@ -66,6 +78,7 @@ export function OwnerOidcPanel() {
     setBusy(true);
     setMessage('');
     setUnconfirmed(null);
+    setConfirming(null);
     try {
       await requireFreshOwnerPasskey();
     } catch {
@@ -74,6 +87,7 @@ export function OwnerOidcPanel() {
       return;
     }
     const operationId = crypto.randomUUID();
+    let outcome = '操作は完了しました。';
     try {
       const url = await runOwnerOidcCommand(command, { operationId, revision: summary.revision });
       if (url) {
@@ -81,10 +95,15 @@ export function OwnerOidcPanel() {
         return;
       }
     } catch (error) {
-      if (outcomeWasUnconfirmed(error)) setUnconfirmed({ type: command.type, operationId });
-      else setMessage(failureText(error));
+      if (outcomeWasUnconfirmed(error)) {
+        outcome = '操作の応答を確認できませんでした。';
+        setUnconfirmed({ type: command.type, operationId });
+      } else {
+        outcome = failureText(error);
+        setMessage(outcome);
+      }
     }
-    await reload();
+    await reload(`${outcome}状態を更新できませんでした。`);
     setBusy(false);
   }
 
@@ -94,7 +113,14 @@ export function OwnerOidcPanel() {
         <StatusMessage tone="error" className={styles.errorBox} role="alert">
           {message}
         </StatusMessage>
-        <Button tone="quiet" type="button" onClick={() => void reload()}>
+        <Button
+          tone="quiet"
+          type="button"
+          onClick={() => {
+            setMessage('');
+            void reload();
+          }}
+        >
           再読み込み
         </Button>
       </>
@@ -107,6 +133,7 @@ export function OwnerOidcPanel() {
 
   const { active, candidate, status } = summary;
   const verificationTarget = candidate ?? (summary.disabled ? active : null);
+  const removal = confirming && removalText(confirming, summary);
 
   return (
     <>
@@ -119,33 +146,45 @@ export function OwnerOidcPanel() {
             </p>
           ),
       )}
-      <div className={styles.providerActions}>
-        {Boolean(verificationTarget && !verificationTarget.verified) && (
-          <Button type="button" disabled={busy} onClick={() => void run({ type: 'link' })}>
-            プロバイダーで本人確認
+      {confirming && removal ? (
+        <div>
+          <p className={styles.hint}>パスキーで再認証した後、{removal.hint}</p>
+          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void run(confirming)}>
+            パスキーで認証して{removal.label}
           </Button>
-        )}
-        {Boolean(verificationTarget?.verified) && (
-          <Button type="button" disabled={busy} onClick={() => void run({ type: 'activate' })}>
-            有効化
+          <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming(null)}>
+            戻る
           </Button>
-        )}
-        {Boolean(candidate) && (
-          <Button tone="quiet" type="button" disabled={busy} onClick={() => void run({ type: 'remove', target: 'candidate' })}>
-            候補を削除
-          </Button>
-        )}
-        {Boolean(active && !summary.disabled) && (
-          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void run({ type: 'disable' })}>
-            無効化
-          </Button>
-        )}
-        {Boolean(active && summary.disabled) && (
-          <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => void run({ type: 'remove', target: 'active' })}>
-            設定を削除
-          </Button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className={styles.providerActions}>
+          {Boolean(verificationTarget && !verificationTarget.verified) && (
+            <Button type="button" disabled={busy} onClick={() => void run({ type: 'link' })}>
+              プロバイダーで本人確認
+            </Button>
+          )}
+          {Boolean(verificationTarget?.verified) && (
+            <Button type="button" disabled={busy} onClick={() => void run({ type: 'activate' })}>
+              有効化
+            </Button>
+          )}
+          {Boolean(candidate) && (
+            <Button tone="quiet" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'candidate' })}>
+              候補を削除
+            </Button>
+          )}
+          {Boolean(active && !summary.disabled) && (
+            <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'disable' })}>
+              無効化
+            </Button>
+          )}
+          {Boolean(active && summary.disabled) && (
+            <Button tone="dangerOutline" type="button" disabled={busy} onClick={() => setConfirming({ type: 'remove', target: 'active' })}>
+              設定を削除
+            </Button>
+          )}
+        </div>
+      )}
       {summary.allowedOrigins.length > 0 && (
         <form
           className={styles.providerForm}
@@ -153,6 +192,9 @@ export function OwnerOidcPanel() {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
             const value = (name: string) => String(form.get(name) ?? '').trim();
+            // The write-only secret does not stay on screen once it has been read.
+            const secret = event.currentTarget.elements.namedItem('clientSecret');
+            if (secret instanceof HTMLInputElement) secret.value = '';
             void run({ type: 'stage', issuer: value('issuer'), clientId: value('clientId'), clientSecret: value('clientSecret') });
           }}
         >

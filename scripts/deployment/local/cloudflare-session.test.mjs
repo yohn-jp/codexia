@@ -30,6 +30,8 @@ const TTL = 3600_000;
 const PROD_HOST = 'codexia.example.test';
 
 /** @param {number} i */
+// The fake cf's create output. Error codes are delimited: a random token id may contain the same digits.
+const CREATE_OUTPUT_LEAK = /PRIVATE_FIXTURE_MARKER|OUTSIDE_MARKER|\b9998\b|\b123456789\b|\/accounts\/fixture/;
 const hex32 = i => i.toString(16).padStart(32, '0');
 
 /**
@@ -751,7 +753,7 @@ describe('revocation evidence and token tracking', () => {
           const e = /** @type {{ code: string, message: string }} */ (error);
           assert.equal(e.code, code);
           assert.match(e.message, message);
-          assert.doesNotMatch(e.message, /PRIVATE_FIXTURE_MARKER|OUTSIDE_MARKER|9998|123456789|\/accounts\/fixture/);
+          assert.doesNotMatch(e.message, CREATE_OUTPUT_LEAK);
           return true;
         });
         const result = await closeResult(h);
@@ -760,7 +762,7 @@ describe('revocation evidence and token tracking', () => {
         assert.equal((await h.calls('accounts tokens create')).length, 1);
         assert.equal((await h.calls('accounts tokens delete')).length, 0, 'no token is deleted by name');
         const output = h.notices.join('\n');
-        assert.doesNotMatch(output, /PRIVATE_FIXTURE_MARKER|OUTSIDE_MARKER|9998|123456789|\/accounts\/fixture/);
+        assert.doesNotMatch(output, CREATE_OUTPUT_LEAK);
         assert.match(output, found ? /残存している可能性/ : /残存は一覧で見つかりませんでした/);
       });
     }

@@ -69,8 +69,8 @@ test('upstream sign-in preserves the signed prompt on the fixed same-origin retu
     new URL(oauthConsentContinuationURL(`${search}&callbackURL=https://attacker.example`), 'https://codexia.example.test').pathname,
     '/oauth/consent',
   );
-  assert.throws(() => oauthLoginCallbackURL('?client_id=web&state=s'), /invalid/u);
-  assert.throws(() => oauthConsentContinuationURL('?client_id=web&state=s'), /invalid/u);
+  assert.throws(() => oauthLoginCallbackURL('?client_id=web&state=s'), /認証リクエストを確認できません/u);
+  assert.throws(() => oauthConsentContinuationURL('?client_id=web&state=s'), /認証リクエストを確認できません/u);
 });
 
 test('upstream sign-in errors are surfaced without exposing provider details', async () => {
@@ -82,7 +82,7 @@ test('upstream sign-in errors are surfaced without exposing provider details', a
       },
       '?sig=s&exp=1&client_id=c&redirect_uri=%2F&state=s',
     ),
-    /Sign-in could not be started/u,
+    /サインインを開始できませんでした/u,
   );
 });
 

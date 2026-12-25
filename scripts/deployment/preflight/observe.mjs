@@ -62,7 +62,7 @@ export function publicFrontendEvidence(value) {
   };
 }
 
-function stateDatabase(database, target, intent, installedFingerprint = null) {
+function stateDatabase(database, target, intent, installedFingerprints = []) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
@@ -80,9 +80,10 @@ function stateDatabase(database, target, intent, installedFingerprint = null) {
   }
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
-  // The database is compatible with the target, or is exactly the certified release the installed writer runs, so
-  // that the difference is a schema change to approve rather than an unknown database.
-  return database.schemaFingerprint === target.backend.migrationFingerprint || database.schemaFingerprint === installedFingerprint
+  // The database is compatible with the target, or is exactly the certified release the installed writer runs (for a
+  // held change also the interrupted release), so that the difference is a schema change to approve rather than an
+  // unknown database.
+  return database.schemaFingerprint === target.backend.migrationFingerprint || installedFingerprints.includes(database.schemaFingerprint)
     ? 'compatible'
     : 'incompatible';
 }
@@ -103,7 +104,7 @@ function deriveHost(host, intent, target, ctx) {
     host.database,
     target,
     intent,
-    host.backend?.state === 'running' ? (host.backend.writer?.identity?.migrationFingerprint ?? null) : held ? held.from : null,
+    host.backend?.state === 'running' ? [host.backend.writer?.identity?.migrationFingerprint] : held ? [held.from, held.target] : [],
   );
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
@@ -120,9 +121,8 @@ function deriveHost(host, intent, target, ctx) {
         : phase === 'committed'
           ? 'resume'
           : 'unknown';
-  // A held schema change is resumed on the ordinary update path, and only for the exact release it was approved for.
-  if (held && (held.target !== target.backend.migrationFingerprint || held.image !== target.image))
-    blockers.push('held-schema-change-mismatch');
+  // A held schema change is resumed on the ordinary update path, to the interrupted release or a corrected one; the
+  // re-planned residual change proves that the candidate continues it.
   if (state.T !== 'none' && state.T !== 'held') blockers.push('recovery-plan-required');
   if (state.H !== 'ready' && state.H !== 'unknown') ctx.changeAxes.push('infrastructure');
 }

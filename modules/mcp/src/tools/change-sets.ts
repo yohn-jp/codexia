@@ -420,7 +420,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       if (!z.string().uuid().safeParse(change_set_id).success) return notFound();
       const native = await baseClient.invoke('core.changeset.get', { changeSetId: change_set_id });
       if (!native.ok) return NOT_FOUND_CODES.has(native.error.code.toUpperCase()) ? notFound() : actionResult(native);
-      return outputResult(native.data, native.snapshot);
+      return native.data === null ? notFound() : outputResult(native.data, native.snapshot);
     }),
   );
 }

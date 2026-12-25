@@ -219,6 +219,65 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
   assert.equal(restored.moduleRecords[0]?.value.editorNote, '保持');
 });
 
+test('a portable work round trip keeps confirmed links of a since-retired node', async () => {
+  const projectId = randomUUID() as ProjectId;
+  const nodeId = randomUUID() as KnowledgeNodeId;
+  const evidenceId = randomUUID() as EvidenceId;
+  const documentId = randomUUID() as DocumentId;
+  await persistence.transaction(async tx => {
+    await tx.createProject({ id: projectId, title: 'Retired history', settings: {} });
+    const { revision } = await tx.createDocument({
+      projectId,
+      documentId,
+      kind: 'scene',
+      title: 'Scene',
+      orderKey: '0001',
+      markdown: 'ABC',
+      authorId: 'owner',
+      idempotencyKey: `fixture-retired-${documentId}`,
+    });
+    const node = { projectId, id: nodeId, type: 'place', name: 'Old', attributes: {} };
+    await tx.saveKnowledgeNode({ ...node, status: 'confirmed', expectedVersion: null });
+    await tx.saveKnowledgeAlias({
+      projectId,
+      id: randomUUID() as import('@codexia/persistence-contracts').KnowledgeAliasId,
+      nodeId,
+      surface: 'Older',
+      normalized: 'older',
+      scope: null,
+      status: 'confirmed',
+    });
+    await tx.saveEvidenceAnchor({
+      projectId,
+      id: evidenceId,
+      documentId,
+      revisionId: revision.id,
+      fromUtf16: 0,
+      toUtf16: 1,
+      quoteSha256: createHash('sha256').update('A').digest('hex'),
+      status: 'confirmed',
+      expectedVersion: null,
+    });
+    await tx.saveMentionLink({
+      projectId,
+      evidenceId,
+      nodeId,
+      status: 'confirmed',
+      source: 'author',
+      confidence: null,
+      extractorVersion: null,
+    });
+    await tx.saveKnowledgeNode({ ...node, status: 'retired', expectedVersion: 1 });
+  });
+  const archive = await exportWorkArchive(persistence, projectId);
+  const imported = await importWorkArchive(persistence, archive, 'owner');
+  const copy = await exportWorkArchive(persistence, imported.project.id);
+  assert.deepEqual(
+    [copy.knowledge.nodes[0]?.status, copy.knowledge.aliases[0]?.status, copy.evidence.mentions[0]?.status],
+    ['retired', 'confirmed', 'confirmed'],
+  );
+});
+
 test('portable export stops when a retired source record has no current replacement', async () => {
   for (const [path, code] of [['meta/scriptorium/modules/publishing/episodes.yaml', 'PUBLISHING_MAINTENANCE_REQUIRED']] as const) {
     const project = await core.createProject({ title: `Retired only ${randomUUID()}` });
@@ -347,8 +406,29 @@ test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQ
     message: 'Attempt reserved path',
   };
   const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [operation], source: 'author' };
-  await core.propose(imported.project.id, proposal);
-  await core.approve(imported.project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
+  await assert.rejects(
+    core.propose(imported.project.id, proposal),
+    (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',
+  );
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: imported.project.id,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${proposal.id}`,
+      value: JSON.parse(
+        JSON.stringify({
+          proposal,
+          state: 'approved',
+          approvedOperationIds: [operation.id],
+          approvedByOperationId: { [operation.id]: 'owner' },
+          applications: [],
+          appliedOperationIds: [],
+          stale: false,
+        }),
+      ),
+      expectedVersion: null,
+    }),
+  );
   await assert.rejects(
     core.apply(imported.project.id, operation),
     (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',

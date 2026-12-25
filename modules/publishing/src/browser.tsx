@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SHARE_LABEL_MAX_LENGTH } from './limits.js';
+import { ManuscriptText } from './markup.js';
 import { publicReaderOrigin, publicReaderUrl } from './share-url.js';
 
 interface SceneItem {
@@ -64,6 +65,9 @@ interface ShareInfo {
   revokedAt?: string;
   active: boolean;
 }
+
+type RevealedShare = { url: string; proposalId: string; target: string };
+const REVEALED_SHARE = 'publishing.share-links.revealed';
 
 const DEFAULT_COVER = 'meta/scriptorium/modules/publishing/assets/cover.jpg';
 
@@ -432,7 +436,7 @@ function ExportPanels({
           {preview !== null && (
             // The vertical layout is the function of this preview (a measured print format), not a theme color or size.
             <article aria-label="縦書き印刷プレビュー" style={previewLayout(preset)}>
-              {preview || '対象範囲に本文がありません'}
+              {preview ? <ManuscriptText text={preview} /> : '対象範囲に本文がありません'}
             </article>
           )}
           <Status error={error || treeError} status={status} />
@@ -676,6 +680,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                 patchSelected({
                   scope: nextScope,
                   scopeId: nextScope === 'volume' ? (nextVolume?.id ?? '') : (nextVolume?.chapters[0]?.id ?? ''),
+                  sceneIds: null,
                 });
               }}
             >
@@ -685,7 +690,10 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
           </Field>
           {selectedEpisode.scope === 'volume' ? (
             <Field label="巻">
-              <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+              <SelectInput
+                value={selectedEpisode.scopeId}
+                onChange={event => patchSelected({ scopeId: event.target.value, sceneIds: null })}
+              >
                 {availableVolumes.map(volume => (
                   <option key={volume.id} value={volume.id}>
                     {volume.title}
@@ -700,7 +708,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                   value={selectedVolume}
                   onChange={event => {
                     const volume = availableVolumes.find(item => item.id === event.target.value);
-                    patchSelected({ scopeId: volume?.chapters[0]?.id ?? '' });
+                    patchSelected({ scopeId: volume?.chapters[0]?.id ?? '', sceneIds: null });
                   }}
                 >
                   {availableVolumes.map(volume => (
@@ -711,7 +719,10 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                 </SelectInput>
               </Field>
               <Field label="章">
-                <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+                <SelectInput
+                  value={selectedEpisode.scopeId}
+                  onChange={event => patchSelected({ scopeId: event.target.value, sceneIds: null })}
+                >
                   {selectedChapters.map(chapter => (
                     <option key={chapter.id} value={chapter.id}>
                       {chapter.title}
@@ -762,7 +773,13 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const [revealed, setRevealed] = useState<{ url: string; proposalId: string; target: string } | null>(null);
+  // The URL is shown once, so it outlives this panel's mount in the host's memory for this work (never persisted).
+  const [revealed, setRevealedState] = useState(() => (context.memory?.get(REVEALED_SHARE) as RevealedShare | undefined) ?? null);
+  const setRevealed = (value: RevealedShare | null) => {
+    if (value) context.memory?.set(REVEALED_SHARE, value);
+    else context.memory?.delete(REVEALED_SHARE);
+    setRevealedState(value);
+  };
   const readerOrigin = publicReaderOrigin({ currentOrigin: window.location.origin });
   const targets = useMemo(() => {
     const volumes = tree?.volumes ?? [];
@@ -816,7 +833,13 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
     setStatus('');
     setRevealed(null);
     try {
-      const data = await invoke(context, 'publishing.shares.create', { kind, id: scopeId, label, expiresInHours: Number(hours) });
+      // A returned failure is a known outcome; only a lost response leaves the result unknown.
+      const result = await context.invoke('publishing.shares.create', { kind, id: scopeId, label, expiresInHours: Number(hours) });
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      const data = result.data as Record<string, unknown>;
       const token = String(data.token);
       const url = publicReaderUrl(readerOrigin, context.snapshot.projectId, token);
       setRevealed({ url, proposalId: String(data.proposalId), target: target.title });
@@ -896,7 +919,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
           />
         </Field>
         <Field label="提案作成からの有効時間（時間）">
-          <TextInput type="number" min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
+          <TextInput type="number" required min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
         </Field>
         <Help>
           発行予定：{tree?.title ?? '作品を確認中'}／{options.find(item => item.id === scopeId)?.title ?? '範囲未選択'}
@@ -1074,7 +1097,7 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
       {scene !== null ? (
         <article style={{ whiteSpace: 'pre-wrap' }}>
           <h2>{scene.title}</h2>
-          {scene.body}
+          <ManuscriptText text={scene.body} />
         </article>
       ) : null}
       {error !== '' ? <p role="alert">{error}</p> : null}

@@ -11,6 +11,11 @@ export async function sceneContext(client: McpActionClient, sceneId: string): Pr
   return client.invoke('story.scene.context', { sceneId });
 }
 
+/** Story entities keep their title in the stored metadata rather than beside the ID. */
+export function entityName(entity: Record<string, unknown>) {
+  return entity.name ?? entity.title ?? (isRecord(entity.raw) ? entity.raw.title : undefined);
+}
+
 export function extractSceneContext(value: unknown, requestedSceneId: string) {
   if (!isRecord(value)) throw new ToolFailure('STALE_CONTEXT', 'Saved scene context is unavailable');
   const scene = isRecord(value.scene) ? value.scene : value;
@@ -50,6 +55,7 @@ export function extractSceneContext(value: unknown, requestedSceneId: string) {
     sceneTitle,
     manuscriptId,
     manuscriptRevision,
+    manuscriptFileRevision: typeof value.manuscriptFileRevision === 'string' ? value.manuscriptFileRevision : undefined,
     manuscriptPath,
     manuscriptBody,
     goalConflictText,
@@ -67,6 +73,7 @@ function withoutRepeatedBody(data: unknown): unknown {
 export async function savedScene(client: McpActionClient, sceneId: string) {
   const result = await sceneContext(client, sceneId);
   if (!result.ok) throw new ToolFailure(result.error.code, result.error.message);
+  if (result.data === null) throw new ToolFailure('NOT_FOUND', `Scene not found: ${sceneId}`);
   const context = extractSceneContext(result.data, sceneId);
   if (!context.manuscriptId || !context.manuscriptRevision || context.manuscriptBody === undefined) {
     throw new ToolFailure('NOT_FOUND', `Scene manuscript not found: ${sceneId}`);
@@ -149,7 +156,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
 }
 
 function summary(entity: unknown) {
-  return isRecord(entity) ? { id: entity.id, name: entity.name ?? entity.title } : {};
+  return isRecord(entity) ? { id: entity.id, name: entityName(entity) } : {};
 }
 
 function volumeSummary(value: unknown) {

@@ -128,7 +128,7 @@ function mountRewrite(root: HTMLElement, context: BrowserModuleContext, form: Pa
         form,
         context,
         'assistant.rewrite',
-        { sceneId, ...(selection ? { selectedText: selection } : {}) },
+        { sceneId, ...(selection ? { selectedText: selection } : { sentenceIndex: 0 }) },
         run,
         message,
         result,

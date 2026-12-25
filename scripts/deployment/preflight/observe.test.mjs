@@ -323,7 +323,7 @@ test('a database schema change is an approved axis of an ordinary update, never 
   const same = planFromObservations(fixture()).plan;
   assert.ok(!same.requiredApprovals.includes('database-schema-change'));
 });
-test('an interrupted schema change is held and resumes only on the ordinary update path for its exact release', () => {
+test('an interrupted schema change is held and resumes only on the ordinary update path, also by a corrected release', () => {
   const f = fixture();
   const target = `sha256:${h('9')}`;
   f.candidateBackend = {
@@ -355,20 +355,20 @@ test('an interrupted schema change is held and resumes only on the ordinary upda
   const residual = structuredClone(f);
   residual.host.database.schemaPlan.digest = `sha256:${h('6')}`;
   assert.notEqual(planFromObservations(residual).planSha256, planFromObservations(f).planSha256);
-  // A different candidate release, a prior release that was not certified, or a mismatching journal never resume.
-  const other = structuredClone(f);
-  other.host.transaction.schemaChange.target = `sha256:${h('8')}`;
-  assert.ok(planFromObservations(other).plan.blockers.includes('held-schema-change-mismatch'));
-  assert.equal(planFromObservations(other).plan.route, 'R0');
+  // A corrected candidate is admitted beside the interrupted release the journal records, also when the database
+  // already carries that release's receipt; its residual plan and approval are its own.
+  const corrected = structuredClone(f);
+  corrected.host.transaction.schemaChange.target = `sha256:${h('8')}`;
+  corrected.host.transaction.schemaChange.image = image('8');
+  corrected.host.database.schemaFingerprint = `sha256:${h('8')}`;
+  assert.deepEqual(planFromObservations(corrected).plan.blockers, ['approval-required']);
+  assert.equal(planFromObservations(corrected).plan.candidateRoute, 'R8');
+  // A prior release that was not certified, or a mismatching journal, never resumes.
   const alreadyApplied = structuredClone(f);
   alreadyApplied.host.database.schemaPlan.steps = 0;
   const finish = planFromObservations(alreadyApplied).plan;
   assert.equal(finish.candidateRoute, 'R8', 'a fully applied schema still needs the held transaction finalized');
   assert.ok(finish.requiredApprovals.includes('database-schema-change'));
-  const differentImage = structuredClone(f);
-  differentImage.host.transaction.schemaChange.image = image('8');
-  assert.ok(planFromObservations(differentImage).plan.blockers.includes('held-schema-change-mismatch'));
-  assert.equal(planFromObservations(differentImage).plan.route, 'R0');
   const uncertified = structuredClone(f);
   uncertified.priorBackend = null;
   assert.equal(planFromObservations(uncertified).plan.route, 'R0');
