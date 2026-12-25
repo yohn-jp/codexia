@@ -32,6 +32,10 @@ if [[ -e "$state_dir/deploy-transaction.json" || -L "$state_dir/deploy-transacti
   echo 'Recovery requires a healthy Better Auth deployment with no pending transaction' >&2
   exit 1
 fi
+if ! command -v jq >/dev/null 2>&1 || ! command -v logger >/dev/null 2>&1; then
+  echo 'Recovery requires jq and logger to record a sanitized host audit event without the one-use grant' >&2
+  exit 1
+fi
 for file in runtime.env bootstrap.env tls.crt tls.key; do
   if [[ ! -f "$auth_dir/$file" || -L "$auth_dir/$file" || ! -O "$auth_dir/$file" ]] ||
      [[ "$(stat -c %a "$auth_dir/$file")" != 600 ]]; then
@@ -62,8 +66,9 @@ oidc_secret=()
 if grep -q '^CODEXIA_OIDC_ISSUER=' "$auth_dir/runtime.env"; then
   oidc_secret=(--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET)
 fi
-# The normal API must not admit a Passkey while the listener replaces them. It returns only after the listener is gone,
-# so no registration can commit beside it. A registration that did not complete has left the authentication data unchanged.
+# The normal API must not admit a sign-in between the grant and the replacement, so the grant is issued and used only
+# while it is stopped. It returns only after the listener is gone, so no registration can commit beside it. A
+# registration that did not complete has left the owner's Passkeys unchanged.
 # Anything unproven, including a killed launcher, leaves the gate closed.
 restore_normal_route() {
   local status=$? listener=0
@@ -98,6 +103,23 @@ if systemctl --user is-active --quiet codexia-api.service; then
   echo 'The normal API writer did not stop' >&2
   exit 1
 fi
+
+# This revokes the owner's sessions and OAuth grants. A second grant is refused until this one expires.
+result="$(podman run --rm --pull=never --network codexia-data \
+  --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
+  --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
+  "${oidc_secret[@]}" \
+  --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
+  --env-file "$auth_dir/runtime.env" --entrypoint=node "$2" \
+  /app/node_modules/@codexia/api/dist/grant-passkey-owner-recovery.js --apply)"
+if audit_event="$(jq -ce '{event:"passkey-owner-recovery",ownerId:.ownerId,recordedAt:.recordedAt,sessionsRevoked:.sessionsRevoked,accessGrantsRevoked:.accessGrantsRevoked,refreshGrantsRevoked:.refreshGrantsRevoked,expiresInSeconds:.expiresInSeconds}' <<<"$result")"; then
+  logger --tag codexia-passkey-recovery -- "$audit_event" || echo 'The recovery is durably recorded in PostgreSQL; the host journal write failed.' >&2
+else
+  echo 'The recovery is recorded in PostgreSQL, but its sanitized host event could not be formatted.' >&2
+fi
+# The database and host audit event omit the grant; display it once for the operator to transfer.
+printf '%s\n' "$result"
+unset result audit_event
 
 # Publish only on host loopback for the operator SSH forward; never route this listener through the application Tunnel.
 podman run --rm --pull=never --timeout=900 \
