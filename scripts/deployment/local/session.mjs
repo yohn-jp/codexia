@@ -144,15 +144,16 @@ const ROUTES = Object.freeze({
 /** A plan whose only blocker is the pending approval is executable: its candidate route is the route. */
 export const routeOf = plan => (plan.blockers.every(code => code === 'approval-required') ? plan.candidateRoute : 'R0');
 /**
- * R5 has three operations, told apart only by the observed axes: publish the Frontend while it is absent; with the Frontend
- * serving the certified candidate, start Owner setup while no owner is registered (A=pending); and prepare activation once the
- * owner has registered (A=unprepared). A registered owner never gets a second grant.
+ * R5 has three operations, told apart only by the observed axes: publish the certified Frontend while it is absent or an
+ * older release is served (API compatibility alone is not convergence); with it serving, start Owner setup while no owner is
+ * registered (A=pending); and prepare activation once the owner has registered (A=unprepared). A registered owner never gets
+ * a second grant.
  */
 export const shapeKey = plan => {
   if (routeOf(plan) !== 'R5') return routeOf(plan);
   const { A, F } = plan.observation.state;
-  // Owner setup opens only behind the certified candidate: an older deployed Frontend is published first.
-  if (F !== 'compatible' || (A === 'pending' && plan.observation.changeAxes.includes('frontend'))) return 'R5';
+  // The engine opens neither Owner setup nor activation preparation behind anything but the certified candidate.
+  if (F !== 'compatible' || plan.observation.changeAxes.includes('frontend')) return 'R5';
   return A === 'unprepared' ? 'R5-prepare' : 'R5-owner';
 };
 export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
@@ -160,7 +161,7 @@ export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
 // Bound continuation to the initial setup path. The engine's fresh plan still decides the actual operation.
 const continuation = {
   R4: ['R5', 'R5-owner'],
-  R5: ['R5-owner'],
+  R5: ['R5-owner', 'R5-prepare'],
   'R5-prepare': ['R6'],
 };
 
