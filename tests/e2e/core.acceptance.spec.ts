@@ -5,6 +5,8 @@ import type { ChangeOperation } from '@codexia/contracts';
 import type { ChangeSet } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page, Response } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
@@ -237,7 +239,7 @@ test('creation actions reveal and focus Outline from the Review workspace', asyn
   const title = outline.getByLabel('作品名', { exact: true });
   await expect(title).toBeFocused();
   await title.fill(`Review creation ${randomUUID()}`);
-  await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
 
   const createDocument = page.getByRole('button', { name: '最初の文書を作成' });
   await expect(createDocument).toBeVisible();
@@ -333,9 +335,9 @@ preparedAuthorTest('revision history keeps immutable content through a foregroun
   await replaceManuscript(page, text);
   await saved(page, f, text);
   await openRevisionHistory(page);
-  await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText(f.one.revision.markdown.trim());
+  await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory })).toContainText(f.one.revision.markdown.trim());
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText(text);
+  await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory })).toContainText(text);
   expect((await f.fetch(`${documentPath(f)}?revision=${f.one.revision.id}`)).ok()).toBe(true);
 });
 
@@ -349,8 +351,10 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   await expectEditor(page, latest.revision.markdown);
 
   await openRevisionHistory(page);
-  const revision = page.getByRole('region', { name: 'Revision履歴' }).locator(`article[data-revision-id="${external.revision.id}"]`);
-  await revision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元' }).click();
+  const revision = page
+    .getByRole('region', { name: persistenceLabels.revisionHistory })
+    .locator(`article[data-revision-id="${external.revision.id}"]`);
+  await revision.getByRole('button', { name: persistenceLabels.restoreRevision }).click();
   const confirmation = page.getByRole('dialog', { name: 'Revisionの復元' });
   await expect(confirmation.getByRole('button', { name: 'キャンセル' })).toBeFocused();
   await confirmation.getByRole('button', { name: 'キャンセル' }).click();
@@ -363,7 +367,7 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
     expect(receipt.ok()).toBe(true);
     await route.abort('connectionclosed');
   });
-  await revision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元' }).click();
+  await revision.getByRole('button', { name: persistenceLabels.restoreRevision }).click();
   await confirmRevisionRestore(page);
   await expect(page.getByText('選んだRevisionを新しいPostgreSQL Revisionとして復元しました。', { exact: true })).toBeVisible();
   expect(restoreKeys).toHaveLength(2);
@@ -511,7 +515,7 @@ preparedAuthorTest(
     await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
     await saved(page, f, composedText);
     await openRevisionHistory(page);
-    await expect(page.getByRole('region', { name: 'Revision履歴' })).toContainText(composedText);
+    await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory })).toContainText(composedText);
   },
 );
 
@@ -794,7 +798,7 @@ test('a newer draft stays protected when a replayed save is already superseded r
   await lostPromise;
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
-  await expect(page.getByRole('heading', { name: 'Revision競合' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible();
   await expectEditor(page, newer);
   await expect.poll(async () => (await drafts(page)).find(draft => draft.documentId === f.one.document.id)?.pendingSave).toBeUndefined();
   expect(requests).toHaveLength(2);
@@ -829,7 +833,7 @@ test('undoing an autosave draft back to the saved revision removes only that dra
   await expectNoUnsavedDeviceChanges(page);
   await editor(page).press('Control+A');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await expect(page.getByRole('button', { name: '選択範囲を本文の根拠にする' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: persistenceLabels.anchorSelection })).toBeEnabled();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene Two シーン', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scene Two', exact: true })).toBeVisible();
   await page.locator('.pg-document-list').getByRole('treeitem', { name: 'Scene One シーン', exact: true }).click();
@@ -973,13 +977,13 @@ test('new typing survives recovery against a newer PostgreSQL base revision', as
     await replace(f, 'Competing PostgreSQL revision.');
     await replaceManuscript(page, 'Newest input before conflict arrives.');
     gate.release();
-    await expect(page.getByRole('heading', { name: 'Revision競合' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible();
     await expectEditor(page, 'Newest input before conflict arrives.');
     await expect.poll(async () => (await drafts(page)).find(draft => draft.documentId === f.one.document.id)?.pendingSave).toBeUndefined();
     const writesBeforeReload = writes.length;
     await page.reload();
     await authorizeAuthor('desktop', page, { continueCurrentPage: true });
-    await expect(page.getByRole('heading', { name: 'Revision競合' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible();
     await expectEditor(page, 'Newest input before conflict arrives.');
     expect(writes).toHaveLength(writesBeforeReload);
     await page.clock.install();
@@ -1010,7 +1014,7 @@ test('discarding a conflicting recovery draft requires separate confirmation', a
     await gate.seen;
     await replace(f, 'Current PostgreSQL revision.');
     gate.release();
-    const conflict = page.getByRole('heading', { name: 'Revision競合' });
+    const conflict = page.getByRole('heading', { name: persistenceLabels.revisionConflict });
     const discard = page.getByRole('button', { name: '回復Draftを破棄してPostgreSQL最新版を開く' });
     await expect(conflict).toBeVisible();
     await discard.click();
@@ -1207,7 +1211,7 @@ test('a PostgreSQL update during author approval keeps the conflicting editor dr
     const applied = await f.fetch(`/api/projects/${f.projectId}/apply`, { method: 'POST', data: proposal.operation });
     expect(applied.status()).toBe(409);
     gate.release();
-    await expect(page.getByRole('heading', { name: 'Revision競合' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible();
     await expectEditor(page, 'Author input must survive rejected approval.');
     expect((await read(f)).revision.markdown).toBe('Another writer advanced the project.');
   } finally {
@@ -1291,7 +1295,7 @@ test('unmounting a contribution aborts its in-flight action request', async ({ p
     const request = await seen;
     const failed = page.waitForEvent('requestfailed', candidate => candidate === request);
     await page.getByRole('button', { name: 'ログアウト' }).click();
-    await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
+    await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
     expect((await failed).failure()).not.toBeNull();
   } finally {
     release();
@@ -1678,8 +1682,8 @@ test('an untouched or stale tab cannot overwrite protected scratch text and imag
     await memo(page).fill("First tab's protected text.");
     await image(page).setInputFiles(png);
     await expect.poll(async () => (await scratchRecords(page)).find(r => r.key.includes(f.one.document.id))?.text).toContain(png.name);
-    await second.getByRole('button', { name: '読む', exact: true }).click();
-    await expect(second.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
+    await second.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+    await expect(second.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
     await second.reload();
     await authorizeAuthor('desktop', second, { continueCurrentPage: true });
     await expectEditor(second, f.one.revision.markdown);

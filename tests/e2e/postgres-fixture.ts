@@ -1,4 +1,6 @@
 import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import type { AuthorizeAuthor, AuthorSession } from './author-oauth-fixture';
 
 export interface FixtureProject {
@@ -19,8 +21,8 @@ export interface WritingFixture {
 
 /** Use a layout-editing command without leaving a previously closed layout editor on screen. */
 export async function useLayoutControl(page: Page, name: '執筆' | '調査' | 'レビュー'): Promise<void> {
-  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
-  const toggle = toolbar.getByRole('button', { name: 'レイアウト', exact: true });
+  const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
+  const toggle = toolbar.getByRole('button', { name: workspaceLabels.layout, exact: true });
   const open = (await toggle.getAttribute('aria-expanded')) === 'true';
   if (!open) await toggle.click();
   await toolbar.getByRole('button', { name, exact: true }).click();
@@ -53,7 +55,7 @@ export async function expectServerSaveFailure(page: Page): Promise<void> {
 export async function openRevisionHistory(scope: Page | Locator): Promise<void> {
   const menu = scope.locator('.pg-editor-command-menu');
   if (!(await menu.evaluate(element => (element as HTMLDetailsElement).open))) await menu.locator('summary').click();
-  await scope.getByRole('button', { name: 'Revision履歴', exact: true }).click();
+  await scope.getByRole('button', { name: persistenceLabels.revisionHistory, exact: true }).click();
 }
 export async function confirmRevisionRestore(page: Page): Promise<void> {
   await page.getByRole('dialog', { name: 'Revisionの復元' }).getByRole('button', { name: '新しいRevisionとして復元' }).click();
@@ -226,7 +228,7 @@ export async function readPersistenceDrafts(
 }
 
 export async function placeEditor(page: Page, ratio: number, panel = 'outline') {
-  const layout = page.getByRole('button', { name: 'レイアウト', exact: true });
+  const layout = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   if ((await layout.getAttribute('aria-expanded')) !== 'true') await layout.click();
   const source = page.locator('[data-workspace-panel="editor"] .st-workspace-panel-heading');
   const target = page.locator(`[data-workspace-panel="${panel}"]`);

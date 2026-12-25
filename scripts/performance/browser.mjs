@@ -6,9 +6,14 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { chromium } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
-import { expectServerSaved, manuscriptEditor, openManuscriptScene, selectManuscriptProject } from '../../tests/e2e/postgres-fixture.ts';
 import { installBrowserProbes } from './browser-probes.mjs';
 import { buildIdentity, distribution, save, sourceIdentity } from './common.mjs';
+
+// The fixture imports app sources through `.js` specifiers, which only tsx resolves.
+const { expectServerSaved, manuscriptEditor, openManuscriptScene, selectManuscriptProject } = await tsImport(
+  '../../tests/e2e/postgres-fixture.ts',
+  import.meta.url,
+);
 
 const [datasetPathArg, output, repeatsArg = '20'] = process.argv.slice(2);
 const datasetPath = resolve(datasetPathArg);

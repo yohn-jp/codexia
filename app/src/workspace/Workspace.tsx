@@ -21,6 +21,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from './contracts';
 import { FrameActions } from './FrameActions';
 import type { FloatingPanelLayout } from './floating';
+import { workspaceLabels } from './labels';
 import {
   activateWorkspacePanel,
   createWorkspacePreset,
@@ -331,7 +332,7 @@ function WorkspaceTree({
   if (node.type === 'stack') {
     return (
       <div className={`${styles.stack} st-workspace-stack`}>
-        <div className={`${styles.tabs} st-workspace-tabs`} role="tablist" aria-label="パネル" ref={stackTabsRef}>
+        <div className={`${styles.tabs} st-workspace-tabs`} role="tablist" aria-label={workspaceLabels.panelTabs} ref={stackTabsRef}>
           {node.children.map(child => {
             const panel = catalog.get(child.panelId);
             const title = panel?.title ?? child.panelId;
@@ -983,7 +984,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
   }
 
   const workspaceToolbar = (
-    <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label="ワークスペース配置">
+    <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label={workspaceLabels.toolbar}>
       {layoutEditing ? (
         <div className={`${styles.presets} st-workspace-presets`}>
           <span className={`${styles.presetLabel} st-workspace-preset-label`}>初期配置</span>
@@ -1113,7 +1114,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             setLayoutEditing(!layoutEditing);
           }}
         >
-          レイアウト
+          {workspaceLabels.layout}
         </Button>
       </div>
     </div>

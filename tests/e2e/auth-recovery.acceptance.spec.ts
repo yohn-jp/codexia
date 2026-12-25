@@ -1,6 +1,9 @@
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CDPSession, Page, Route } from '@playwright/test';
+import { consoleLabels } from '../../app/src/console/labels.js';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { expect, test } from './author-oauth-fixture';
 import {
   createOAuthWritingFixture,
@@ -93,7 +96,7 @@ test('an unauthenticated standalone browser offers Cookie Session sign-in withou
   );
   await page.goto('/desktop/');
   await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
 });
 
@@ -119,7 +122,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     };
   });
   await replaceManuscript(page, '保護が失敗した場合も画面に残る原稿。');
-  await page.getByRole('button', { name: '管理コンソール', exact: true }).click();
+  await page.getByRole('button', { name: consoleLabels.title, exact: true }).click();
   await expect.poll(() => page.url()).toBe(authoringUrl);
   await expect(manuscriptEditor(page)).toHaveText('保護が失敗した場合も画面に残る原稿。');
   await expect(page.getByRole('alert').filter({ hasText: '管理コンソールへの移動' })).toBeVisible();
@@ -139,11 +142,11 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   );
 
   const ownerCheck = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session');
-  await page.getByRole('button', { name: '管理コンソール', exact: true }).click();
+  await page.getByRole('button', { name: consoleLabels.title, exact: true }).click();
   const confirmed = await ownerCheck;
   expect(confirmed.status()).toBe(200);
   expect(await confirmed.json()).toEqual({ authenticated: true });
-  await expect(page.getByRole('heading', { name: '管理コンソール', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: consoleLabels.title, exact: true })).toBeVisible();
   // Each operation group reports its own readiness; this fixture has no backup control plane.
   const groups = page.getByRole('navigation', { name: '設定項目' }).getByRole('link');
   await expect(groups).toHaveText([
@@ -152,7 +155,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
     /^アプリのアクセス.*保存したアプリ同意 \d+件/u,
     /^バックアップ.*準備状況を確認できません。/u,
   ]);
-  const backupsLink = page.getByRole('navigation', { name: '管理コンソール' }).getByRole('link', { name: 'バックアップ' });
+  const backupsLink = page.getByRole('navigation', { name: consoleLabels.title }).getByRole('link', { name: 'バックアップ' });
   await expect(backupsLink).toHaveAttribute('href', /^\/console\/backups\?return=[0-9a-f-]{36}$/u);
   await backupsLink.click();
   await expect(page.getByRole('heading', { name: 'バックアップ', exact: true })).toBeVisible();
@@ -165,7 +168,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
   const virtualAuthenticator = browserName === 'chromium' ? await attachVirtualPasskeyAuthenticator(page) : undefined;
-  const navigation = page.getByRole('navigation', { name: '管理コンソール' });
+  const navigation = page.getByRole('navigation', { name: consoleLabels.title });
   await navigation.getByRole('link', { name: 'セキュリティ' }).click();
   await expect(page.getByRole('heading', { name: 'パスキー', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'この端末', exact: true })).toBeVisible();
@@ -265,11 +268,11 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
 
   const reauthenticatedCheck = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session');
   if (virtualAuthenticator) {
-    await expect(page.getByRole('button', { name: 'パスキーでサインイン', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'パスキーでサインイン', exact: true }).click();
+    await expect(page.getByRole('button', { name: signInLabels.passkey, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: signInLabels.passkey, exact: true }).click();
   } else {
-    await expect(page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
+    await expect(page.getByRole('button', { name: signInLabels.identityProvider, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: signInLabels.identityProvider, exact: true }).click();
   }
   const reauthenticated = await reauthenticatedCheck;
   expect(reauthenticated.status()).toBe(200);
@@ -307,7 +310,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   await page.route(ownerSessionWithBearer, sendBearerToOwnerSession);
   await page.reload();
   await expect(page.getByRole('heading', { name: '管理権限がありません', exact: true })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: '管理コンソール' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: consoleLabels.title })).toHaveCount(0);
   await page.unroute(ownerSessionWithBearer, sendBearerToOwnerSession);
   await virtualAuthenticator?.detach();
 
@@ -341,12 +344,12 @@ test('a failed Cookie Session logout keeps the editor protected and lets the aut
   });
 
   await page.getByRole('button', { name: 'ログアウト', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('サーバー側セッションを終了できませんでした');
   await expect(page.locator('body > .pg-print-document')).toHaveCount(0);
   await expect(page.getByLabel('アクセス・トークン')).toHaveCount(0);
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
   expect(logoutRequests).toBe(2);
   const session = await page.request.get(new URL('/api/auth/get-session', page.url()).href);
   expect(session.ok()).toBe(true);
@@ -383,7 +386,7 @@ test('a failed pageshow session check cannot retry logout while the latest manus
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
-  await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
   expect(logoutRequests).toBe(0);
   await expect(page.getByRole('alert')).toContainText('保護できない');
@@ -436,7 +439,7 @@ test('recovery-session failure cannot discard an unjournaled manuscript through 
 
   unavailable = true;
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-  await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
   await expect(page.getByRole('alert')).toContainText('入力を保護できないためログアウトを停止しました');
   expect(logoutRequests, 'no logout request can precede durable draft protection').toBe(0);
@@ -449,7 +452,7 @@ test('recovery-session failure cannot discard an unjournaled manuscript through 
     (window as Window & { __recoveryJournalWritesDenied?: boolean }).__recoveryJournalWritesDenied = false;
   });
   await page.getByRole('button', { name: 'ログアウトを再試行' }).click();
-  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
   expect(logoutRequests, 'only the protected retry is allowed to send logout').toBe(1);
   expect((await readPersistenceDrafts(page)).some(draft => draft.documentId === scene.id && draft.markdown === currentInput)).toBe(true);
 });
@@ -541,7 +544,7 @@ test('the library shows creation guidance only after a successful empty project 
   }
   await expect(page.getByRole('alert').filter({ hasText: 'Library unavailable' })).toBeVisible();
   await expect(empty).toHaveCount(0);
-  await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
   await expect(page.getByLabel('作品', { exact: true })).not.toHaveValue('');
   await expect(page.getByLabel('作品', { exact: true }).locator(`option[value="${project.id}"]`)).toHaveCount(1);
   await expect(empty).toHaveCount(0);

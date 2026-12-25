@@ -1,6 +1,7 @@
 import type { DocumentRevision, DocumentRevisionSummary } from '@codexia/persistence-contracts';
 import { Button } from '../../ui/Button';
 import { formatDateTime } from '../../ui/date-time';
+import { persistenceLabels } from '../labels';
 import * as conflict from '../PersistenceConflict.css';
 import * as revisionPanel from '../PersistenceRevisions.css';
 import { RevisionDifference } from '../RevisionDifference';
@@ -38,8 +39,8 @@ export function RevisionHistoryPanel({
   requestRestore: (source: DocumentRevisionSummary) => void;
 }) {
   return (
-    <section className={`pg-revisions ${revisionPanel.section}`} aria-label="Revision履歴">
-      <h3>Revision履歴</h3>
+    <section className={`pg-revisions ${revisionPanel.section}`} aria-label={persistenceLabels.revisionHistory}>
+      <h3>{persistenceLabels.revisionHistory}</h3>
       {history.revisions.map(revision => (
         <article key={revision.id} className={revisionPanel.item} data-revision-id={revision.id}>
           <p>
@@ -57,7 +58,7 @@ export function RevisionHistoryPanel({
               disabled={busy || restoring || dirty}
               onClick={() => requestRestore(revision)}
             >
-              このRevisionを新しいRevisionとして復元
+              {persistenceLabels.restoreRevision}
             </Button>
           )}
         </article>
@@ -75,7 +76,7 @@ export function RevisionHistoryPanel({
           disabled={busy || restoring || history.loading || dirty || hasConflict}
           onClick={history.loadMore}
         >
-          さらに古いRevisionを読む
+          {persistenceLabels.olderRevisions}
         </Button>
       )}
       {history.error && history.revisions.length === 0 && (

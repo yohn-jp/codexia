@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { type AuthorizeAuthor, type AuthorSession, expect, test } from './author-oauth-fixture';
 import { createOAuthWritingFixture, manuscriptEditor, writingFixturePath } from './postgres-fixture';
 
@@ -226,7 +227,9 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     const originalUrl = page.url();
     const response = page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET');
     try {
-      const resumeAction = candidate.getByRole('button', { name: kind === 'writing' ? '続きを書く' : '読書位置を開く' });
+      const resumeAction = candidate.getByRole('button', {
+        name: kind === 'writing' ? '続きを書く' : persistenceLabels.openReadingPosition,
+      });
       await expect(resumeAction).toHaveAccessibleDescription(second.title);
       await resumeAction.click();
       await loadStarted;
@@ -249,7 +252,7 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     }
     await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
     if (kind === 'reading') {
-      await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
+      await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
     } else {
       await expect
         .poll(() =>
@@ -441,8 +444,8 @@ test('Desktop keeps its device identity across resize without writing a reading 
   await remotePosition(f.author, f.project.id, f.scene.id);
   const phonePosition = (await activity(f.author, f.project.id)).items.find(candidate => candidate.deviceType === 'mobile');
   expect(phonePosition).toMatchObject({ sceneId: f.scene.id, pageIndex: 2 });
-  await page.getByRole('button', { name: '読む', exact: true }).click();
-  await expect(page.getByRole('region', { name: '原稿の閲覧' })).toBeVisible();
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+  await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
   // Mobile Web paging is retired: the reader has no page controls and writes no Desktop page position.
   await expect(page.getByRole('button', { name: '次のページ' })).toHaveCount(0);
   expect(
@@ -471,7 +474,7 @@ test('Desktop keeps its device identity across resize without writing a reading 
   const secondCandidate = panel.locator('p').filter({ hasText: f.second.title });
   await expect(secondCandidate).toBeVisible();
   await expect(secondCandidate.getByRole('button', { name: '続きを書く' })).toBeVisible();
-  await expect(secondCandidate.getByRole('button', { name: '読書位置を開く' })).toHaveCount(0);
+  await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toHaveCount(0);
 });
 
 test('recent activity ignores a delayed response for a document that is no longer selected', async ({ page, authorizeAuthor }) => {
@@ -509,7 +512,7 @@ test('recent activity ignores a delayed response for a document that is no longe
     const panel = await openContinuePanel(page);
     const secondCandidate = panel.locator('p').filter({ hasText: f.second.title });
     await expect(secondCandidate).toBeVisible();
-    await expect(secondCandidate.getByRole('button', { name: '読書位置を開く' })).toBeVisible();
+    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toBeVisible();
     await page.locator(`.pg-outline-item[data-document-id="${f.second.id}"] .pg-outline-document`).click();
     await expect(page.getByRole('heading', { name: f.second.title, exact: true })).toBeVisible();
 
@@ -524,7 +527,7 @@ test('recent activity ignores a delayed response for a document that is no longe
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
     await expect(secondCandidate).toBeVisible();
-    await expect(secondCandidate.getByRole('button', { name: '読書位置を開く' })).toBeVisible();
+    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toBeVisible();
     await expect
       .poll(async () => {
         const item = (await activity(f.author, f.project.id)).items.find(candidate => candidate.deviceType === 'desktop');
@@ -581,7 +584,10 @@ test('recent activity ignores a delayed write response from an earlier visit to 
     await expect.poll(() => responseHeld).toBe(true);
     await remotePosition(f.author, f.project.id, f.second.id, 4, 4, 'desktop');
 
-    const secondCandidate = panel.locator('p').filter({ hasText: f.second.title }).getByRole('button', { name: '読書位置を開く' });
+    const secondCandidate = panel
+      .locator('p')
+      .filter({ hasText: f.second.title })
+      .getByRole('button', { name: persistenceLabels.openReadingPosition });
     await page.locator(`.pg-outline-item[data-document-id="${f.second.id}"] > .pg-outline-row > .pg-outline-document`).click();
     await expect(page).toHaveURL(f.author.origin + writingFixturePath('desktop', f.project, f.second));
     await expect(page.getByRole('heading', { name: f.second.title, exact: true })).toBeVisible();
@@ -651,7 +657,9 @@ test('an older refresh failure does not override a successful current refresh', 
     const current = refreshResponse(200);
     await refresh();
     await current;
-    await expect(panel.locator('p').filter({ hasText: f.second.title }).getByRole('button', { name: '読書位置を開く' })).toBeVisible();
+    await expect(
+      panel.locator('p').filter({ hasText: f.second.title }).getByRole('button', { name: persistenceLabels.openReadingPosition }),
+    ).toBeVisible();
 
     const outdated = refreshResponse(500);
     release();

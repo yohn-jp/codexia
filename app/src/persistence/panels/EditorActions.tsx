@@ -13,6 +13,7 @@ import { WRITING_SYMBOLS } from '../../editor/writingSymbols';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { persistenceLabels } from '../labels';
 import * as editorStyle from '../PersistenceEditor.css';
 import { ManualSaveButton } from '../SaveStateDisclosure';
 import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
@@ -65,7 +66,7 @@ export function EditorActions({
       <legend className={visuallyHidden}>原稿の操作</legend>
       <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
       <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
-        {reading ? '編集へ戻る' : '読む'}
+        {reading ? persistenceLabels.backToEditing : persistenceLabels.read}
       </button>
       <details name={menuGroup} className={`pg-editor-command-menu ${editorStyle.menu}`}>
         <summary className={editorStyle.menuSummary}>その他</summary>
@@ -80,7 +81,7 @@ export function EditorActions({
             onClick={revisionHistory.toggle}
             disabled={saveProjection.dirty || hasConflict}
           >
-            Revision履歴
+            {persistenceLabels.revisionHistory}
           </button>
           <button
             className={editorStyle.actionButton}
@@ -95,7 +96,7 @@ export function EditorActions({
               Boolean(documentEvidence.issue)
             }
           >
-            選択範囲を本文の根拠にする
+            {persistenceLabels.anchorSelection}
           </button>
         </div>
       </details>

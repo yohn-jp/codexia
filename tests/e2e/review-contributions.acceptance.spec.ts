@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { ProposalStatus } from '@codexia/contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Page } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
@@ -167,7 +169,7 @@ function actionResponse(response: { url(): string; request(): { method(): string
 }
 
 async function openWorkspaceContributionPanel(page: Page, id: string, title: string): Promise<ReturnType<Page['locator']>> {
-  const toolbar = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  const toolbar = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   await useLayoutControl(page, '調査');
   const menu = toolbar.locator('.st-workspace-panel-menu');
   await menu.locator('summary').click();
@@ -180,7 +182,10 @@ async function openWorkspaceContributionPanel(page: Page, id: string, title: str
 
 async function openWorkspaceReviewPanel(page: Page): Promise<void> {
   await useLayoutControl(page, 'レビュー');
-  await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '提案レビュー', exact: true }).click();
+  await page
+    .getByRole('tablist', { name: workspaceLabels.panelTabs })
+    .getByRole('tab', { name: persistenceLabels.proposalReview, exact: true })
+    .click();
   await expect(page.locator('[data-workspace-panel="review"]')).toBeVisible();
 }
 
@@ -234,7 +239,7 @@ coreOnlyTest('Core presents native Knowledge review without Story or Speaker con
   const contributions = (await contributionResponse.json()) as Array<{ module: string }>;
   expect(contributions.filter(({ module }) => module === 'story' || module === 'speaker')).toEqual([]);
 
-  const workspace = page.getByRole('toolbar', { name: 'ワークスペース配置' });
+  const workspace = page.getByRole('toolbar', { name: workspaceLabels.toolbar });
   const panelMenu = workspace.locator('.st-workspace-panel-menu');
   await panelMenu.locator('summary').click();
   await expect(panelMenu.getByRole('button', { name: '図鑑への提案を表示' })).toHaveCount(0);
@@ -244,7 +249,7 @@ coreOnlyTest('Core presents native Knowledge review without Story or Speaker con
   const card = page.locator('.native-changeset-card');
   await expect(card).toContainText(changeSet.id);
   await expect(card).toContainText('灯台守の候補');
-  await expect(card.getByRole('button', { name: '承認する' })).toBeEnabled();
+  await expect(card.getByRole('button', { name: persistenceLabels.approve })).toBeEnabled();
   const canonicalNode = await author.fetch(`${projectPath}/nodes/${nodeId}`);
   expect(canonicalNode.status()).toBe(404);
 });
@@ -371,7 +376,7 @@ test('full profile renders Story and Speaker review queues and turns both author
   expect(proposedFiles.get(scenePath)).not.toMatch(/^speakerOverrides:/mu);
   expect(proposedFiles.has(correctionsPath)).toBe(false);
 
-  await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '作品と構成', exact: true }).click();
+  await page.getByRole('tablist', { name: workspaceLabels.panelTabs }).getByRole('tab', { name: '作品と構成', exact: true }).click();
   await page
     .locator('.pg-document-list')
     .getByRole('treeitem', { name: /Review Scene/u })

@@ -14,9 +14,11 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { chromium } from '@playwright/test';
 import { tsImport } from 'tsx/esm/api';
-import { manuscriptEditor } from '../../tests/e2e/postgres-fixture.ts';
 import { distribution, runConditions } from './common.mjs';
 import { parseRenderProfileArgs } from './render-profile-args.mjs';
+
+// The fixture imports app sources through `.js` specifiers, which only tsx resolves.
+const { manuscriptEditor } = await tsImport('../../tests/e2e/postgres-fixture.ts', import.meta.url);
 
 const { dataset: datasetPathArg, output, runs } = parseRenderProfileArgs(process.argv.slice(2));
 const datasetPath = resolve(datasetPathArg);

@@ -1,4 +1,5 @@
 import { requestConsoleNavigation } from '../../console/console-navigation';
+import { consoleLabels } from '../../console/labels';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
 import { Button } from '../../ui/Button';
 import type { ApplicationShellProps } from '../../workspace/contracts';
@@ -47,7 +48,7 @@ export function DesktopShell({
               className={styles.consoleLink}
               onClick={requestConsoleNavigation}
             >
-              管理コンソール
+              {consoleLabels.title}
             </Button>
             <IdentityManagementPanel placement="desktop" />
             <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>

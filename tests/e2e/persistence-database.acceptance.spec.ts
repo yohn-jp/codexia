@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { KnowledgeAliasId, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence } from '@codexia/persistence-postgres';
 import type { Locator, Page, Request, Response, Route } from '@playwright/test';
+import { persistenceLabels } from '../../app/src/persistence/labels.js';
+import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { type AuthorApiFetch, type AuthorizeAuthor, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
 import {
@@ -63,12 +65,12 @@ preparedAuthorTest('a delayed work creation keeps the project the author selecte
 
   const outline = page.locator('[data-workspace-panel="outline"]');
   const projects = outline.getByLabel('作品', { exact: true });
-  await outline.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+  await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
   await expect(projects.locator(`option[value="${next.project.id}"]`)).toHaveCount(1);
   const form = outline.locator('.pg-library-create');
   await form.locator('summary').click();
   await form.getByLabel('作品名').fill(title);
-  await form.getByRole('button', { name: '作成', exact: true }).click();
+  await form.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   const createdId = await committed;
   const draft = '別の作品で編集中の原稿。';
   try {
@@ -110,7 +112,7 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
   const form = outline.locator('.pg-library-create-document');
   await form.locator('summary').click();
   await form.getByLabel('文書名').fill(title);
-  await form.getByRole('button', { name: '作成', exact: true }).click();
+  await form.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await committed;
   const draft = '応答を待つ間に書き足した本文。';
   try {
@@ -160,7 +162,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openResearchInspector(page);
   const browse = page.locator('.pg-knowledge-list');
-  const detail = page.getByRole('region', { name: '知識詳細' });
+  const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   const relationTarget = detail.locator('form.kci__form--relation select');
   const assertionStatement = detail.getByRole('textbox', { name: '命題', exact: true });
   const assertionModality = detail
@@ -321,16 +323,16 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
   await editor.press('Shift+Home');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+  await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
   const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
   expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the 本文の根拠 does.
   await openResearchInspector(page);
   await page.getByLabel('知識候補を追加').fill('Last');
-  await page.getByRole('button', { name: '候補を保存' }).click();
+  await page.getByRole('button', { name: persistenceLabels.saveCandidate }).click();
   const knowledge = page.locator('.pg-knowledge-list').getByRole('listitem').filter({ hasText: 'Last' });
-  const inspector = page.getByRole('region', { name: '知識詳細' });
+  const inspector = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   await expect(inspector.getByRole('heading', { name: '別名' })).toBeVisible();
   expect(anchorReads()).toBe(1);
   await knowledge.getByRole('button', { name: '内容を確認して確定' }).click();
@@ -341,7 +343,7 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   await refreshed;
   await expect(evidence).toContainText('確定先: Last');
   expect(anchorReads()).toBe(2);
-  const backlinks = page.getByRole('region', { name: '知識の根拠' });
+  const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await backlinks.getByRole('button', { name: /Last\.A/u }).click();
   await expect(page.locator('.pg-notice')).toContainText('現在のRevisionの根拠箇所を選択しました');
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Last.A');
@@ -399,7 +401,7 @@ preparedAuthorTest('a failed read of the selected work stays reported after the 
   await expect(workReadFailure(page)).toBeVisible();
   await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
 
-  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+  await page.getByRole('button', { name: persistenceLabels.loadProjects }).click();
   await expect(page.getByText('読み込み済みの作品:')).toBeVisible();
   await expect(workReadFailure(page)).toBeVisible();
   await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
@@ -409,7 +411,7 @@ preparedAuthorTest('a failed work list does not report a work whose own read is 
   const { release, workSelect, title } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'hold', list: 'fail' });
   try {
     await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
-    await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadProjects }).click();
     await expect(page.getByRole('alert')).not.toHaveCount(0);
     await expect(workReadFailure(page)).toHaveCount(0);
     await expect(workSelect.locator('option[disabled]')).toContainText('作品を読み込み中');
@@ -424,8 +426,8 @@ preparedAuthorTest('a failed work list does not report a work whose own read is 
 preparedAuthorTest('a failed work list and a failed read of the selected work are both reported', async ({ page, authorizeAuthor }) => {
   const { workSelect } = await openWorkWithControlledReads(page, authorizeAuthor, { work: 'fail', list: 'fail' });
   await expect(workReadFailure(page)).toBeVisible();
-  await page.getByRole('button', { name: '作品一覧を読み込む' }).click();
-  await expect(page.getByRole('button', { name: '作品一覧を読み込む' })).toBeEnabled();
+  await page.getByRole('button', { name: persistenceLabels.loadProjects }).click();
+  await expect(page.getByRole('button', { name: persistenceLabels.loadProjects })).toBeEnabled();
   await expect(workReadFailure(page)).toBeVisible();
   await expect(workSelect.locator('option[disabled]')).toContainText('指定した作品を取得できません');
 });
@@ -450,7 +452,7 @@ preparedAuthorTest(
     await expect(workSelect).toHaveValue(selected);
 
     // The list lacks the selected work: the retry still reads it, and a later failure can be retried again.
-    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
     await expect(workSelect.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
     await expect(retry).toBeVisible();
     reads.work = 'pass';
@@ -464,7 +466,7 @@ preparedAuthorTest(
     reads.work = 'fail';
     await page.reload();
     await expect(retry).toBeVisible();
-    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
     await expect(workSelect.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
     reads.work = 'hold';
     await retry.click();
@@ -505,7 +507,7 @@ preparedAuthorTest(
     });
     const projects = page.getByLabel('作品', { exact: true });
     await expect(manuscriptEditor(page)).toHaveText('A manuscript.');
-    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
     await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
     await page.route(`**/api/v1/persistence/projects/${fixture.project.id}/documents/*`, route =>
       route.request().method() === 'GET' ? route.continue() : route.abort(),
@@ -520,7 +522,10 @@ preparedAuthorTest(
     const retry = review.getByRole('button', { name: 'モジュールを再読み込み', exact: true });
     const showReview = async (): Promise<void> => {
       await useLayoutControl(page, 'レビュー');
-      await page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '提案レビュー', exact: true }).click();
+      await page
+        .getByRole('tablist', { name: workspaceLabels.panelTabs })
+        .getByRole('tab', { name: persistenceLabels.proposalReview, exact: true })
+        .click();
     };
     await showReview();
     await expect(retry).toBeVisible();
@@ -698,7 +703,7 @@ preparedAuthorTest('the manuscript opens and remains editable while its anchor r
     await expect(evidence.getByText('本文の根拠を読み込んでいます。', { exact: false })).toBeVisible();
     const commands = page.locator('.pg-editor-command-menu');
     if (!(await commands.evaluate(element => (element as HTMLDetailsElement).open))) await commands.locator('summary').click();
-    await expect(commands.getByRole('button', { name: '選択範囲を本文の根拠にする' })).toBeDisabled();
+    await expect(commands.getByRole('button', { name: persistenceLabels.anchorSelection })).toBeDisabled();
     await commands.locator('summary').click();
     await appendManuscript(page, addition);
     await expect(editor).toHaveText(original + addition);
@@ -831,8 +836,8 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await openResearchInspector(page);
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toBeVisible();
-  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
+  await expect(page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge })).toBeVisible();
+  await page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge }).click();
   await expect(page.getByRole('status').filter({ hasText: '100件取得済み' })).toBeVisible();
   await expect(page.locator('.pg-knowledge-list')).toContainText('Browse 0050');
 
@@ -856,13 +861,13 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
     } else await route.continue();
   };
   await page.route(nodeRoute, holdContinuation);
-  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
+  await page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge }).click();
   await started;
   await search.fill('Browse 0100');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
   releaseContinuation();
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge })).toHaveCount(0);
   await page.unroute(nodeRoute, holdContinuation);
 
   await search.fill('literal%_!alias');
@@ -899,7 +904,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   const selectedNode = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0000' }).getByRole('button').first();
   await selectedNode.click();
-  const detail = page.getByRole('region', { name: '知識詳細' });
+  const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   const relationDisclosure = detail.locator('details').filter({ hasText: '関係を追加' });
   await relationDisclosure.locator('summary').click();
   const targetSelect = relationDisclosure.locator('select');
@@ -957,7 +962,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await statusFilter.selectOption('proposed');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   for (const expectedCount of [100, 150]) {
-    await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge }).click();
     await expect(page.locator('.pg-knowledge-list li')).toHaveCount(expectedCount);
   }
   const mutationTarget = page.locator('.pg-knowledge-list li').filter({ hasText: 'Browse 0200' });
@@ -969,7 +974,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await mutationTarget.getByRole('button', { name: '内容を確認して確定' }).click();
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   await expect(mutationTarget).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '続きの知識を読み込む' })).toBeVisible();
+  await expect(page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge })).toBeVisible();
   await expect(anchorTarget).toHaveValue(selectedId);
   await expect(anchorTarget.locator(`option[value="${selectedId}"]`)).toContainText('選択中');
 
@@ -981,7 +986,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   await expect(page.locator('.pg-knowledge-list')).toContainText(longJapaneseName);
   await search.fill('');
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
-  await page.getByRole('button', { name: '続きの知識を読み込む' }).click();
+  await page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge }).click();
   await expect(page.getByRole('status').filter({ hasText: '100件取得済み' })).toBeVisible();
 });
 
@@ -1006,7 +1011,7 @@ preparedAuthorTest(
     try {
       page.once('dialog', dialog => dialog.accept());
       await page.getByText('選択文書の構成を変更', { exact: true }).click();
-      await page.getByRole('button', { name: '文書を削除' }).click();
+      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
       const committedDocuments = await readProjectDocuments(a.author.fetch, a.project.id);
@@ -1191,7 +1196,7 @@ preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection'
   const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
   const other = await seedWritingProject(setup.fetch, setup.origin, 'Import selection B', 'B manuscript.');
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Import selection A', 'A manuscript.');
-  await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+  await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
   const projects = page.getByLabel('作品', { exact: true });
   await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
   const archiveResponse = await fixture.author.fetch(`/api/v1/persistence/projects/${fixture.project.id}/archive`);
@@ -1323,7 +1328,7 @@ preparedAuthorTest(
     const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
     const other = await seedWritingProject(setup.fetch, setup.origin, 'Outline retry B', 'B manuscript.');
     const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Outline retry A', 'A manuscript.');
-    await page.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
+    await page.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
     const projects = page.getByLabel('作品', { exact: true });
     await expect(projects.locator(`option[value="${other.project.id}"]`)).toHaveCount(1);
 
@@ -1440,7 +1445,7 @@ preparedAuthorTest('deleting the still-selected document safely selects the firs
   try {
     page.once('dialog', dialog => dialog.accept());
     await page.getByText('選択文書の構成を変更', { exact: true }).click();
-    await page.getByRole('button', { name: '文書を削除' }).click();
+    await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
     expect(await heldDelete.committed).toBe(200);
     heldDelete.release();
 
@@ -1474,7 +1479,7 @@ preparedAuthorTest(
     try {
       page.once('dialog', dialog => dialog.accept());
       await page.getByText('選択文書の構成を変更', { exact: true }).click();
-      await page.getByRole('button', { name: '文書を削除' }).click();
+      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
       await failPersistenceDraftWrites(page);
@@ -1520,7 +1525,7 @@ preparedAuthorTest(
     try {
       page.once('dialog', dialog => dialog.accept());
       await page.getByText('選択文書の構成を変更', { exact: true }).click();
-      await page.getByRole('button', { name: '文書を削除' }).click();
+      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
       const editor = manuscriptEditor(page);
@@ -1580,7 +1585,7 @@ preparedAuthorTest(
     try {
       page.once('dialog', dialog => dialog.accept());
       await page.getByText('選択文書の構成を変更', { exact: true }).click();
-      await page.getByRole('button', { name: '文書を削除' }).click();
+      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
       await page.route(isOutlineRoute, failOutlineRefresh);
       heldDelete.release();
@@ -1622,7 +1627,7 @@ preparedAuthorTest(
     try {
       page.once('dialog', dialog => dialog.accept());
       await page.getByText('選択文書の構成を変更', { exact: true }).click();
-      await page.getByRole('button', { name: '文書を削除' }).click();
+      await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
       heldDelete.abort();
 
@@ -1656,7 +1661,7 @@ preparedAuthorTest('a Knowledge save error stays with the visible form across De
     if (!(await name.isVisible())) await page.locator('.pg-knowledge-tools > summary').click();
     await expect(name).toBeVisible();
     await name.fill('入力を保持する候補');
-    await page.getByRole('button', { name: '候補を保存', exact: true }).click();
+    await page.getByRole('button', { name: persistenceLabels.saveCandidate, exact: true }).click();
     await expect(alert).toHaveCount(1);
     await expect(alert).toBeVisible();
     await expect(page.getByLabel('知識候補を追加')).toHaveValue('入力を保持する候補');
@@ -1863,16 +1868,16 @@ preparedAuthorTest(
       const url = new URL(response.url());
       return response.request().method() === 'GET' && url.pathname === '/api/v1/persistence/projects' && !url.searchParams.has('cursor');
     });
-    await library.getByRole('button', { name: '作品一覧を読み込む' }).click();
+    await library.getByRole('button', { name: persistenceLabels.loadProjects }).click();
     const firstPage = (await (await firstPageResponse).json()) as { projects: Array<{ id: string }>; nextCursor: string | null };
     expect(firstPage.projects).toHaveLength(200);
     expect(firstPage.nextCursor).toBeTruthy();
-    await expect(library.getByRole('button', { name: 'さらに作品を読み込む' })).toBeVisible();
+    await expect(library.getByRole('button', { name: persistenceLabels.loadMoreProjects })).toBeVisible();
     const secondPageResponse = page.waitForResponse(response => {
       const url = new URL(response.url());
       return response.request().method() === 'GET' && url.pathname === '/api/v1/persistence/projects' && url.searchParams.has('cursor');
     });
-    await library.getByRole('button', { name: 'さらに作品を読み込む' }).click();
+    await library.getByRole('button', { name: persistenceLabels.loadMoreProjects }).click();
     const secondPage = (await (await secondPageResponse).json()) as { projects: Array<{ id: string }>; nextCursor: string | null };
     expect(secondPage.projects).toHaveLength(200);
     expect(secondPage.projects.some(item => !firstPage.projects.some(first => first.id === item.id))).toBe(true);
@@ -2024,11 +2029,13 @@ preparedAuthorTest(
 
 async function moveEditorIntoDesktopStack(page: Page): Promise<void> {
   await useLayoutControl(page, '調査');
-  const toggle = page.getByRole('button', { name: 'レイアウト', exact: true });
+  const toggle = page.getByRole('button', { name: workspaceLabels.layout, exact: true });
   if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   // The research preset shows the inspector; the outline is its inactive tab and has no panel element.
   await placeEditor(page, 0.5, 'inspector');
-  await expect(page.getByRole('tablist', { name: 'パネル' }).getByRole('tab', { name: '原稿', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('tablist', { name: workspaceLabels.panelTabs }).getByRole('tab', { name: '原稿', exact: true }),
+  ).toBeVisible();
 }
 
 async function holdNextDocumentSave(page: Page, projectId: string, documentId: string) {
@@ -2328,7 +2335,7 @@ for (const forceAppendFallback of [false, true]) {
       const inserted = 'X';
       const heldSave = await holdNextDocumentSave(page, project.id, scene.id);
       const changePanel = async (showEditor: boolean): Promise<void> => {
-        const tabs = page.getByRole('tablist', { name: 'パネル' });
+        const tabs = page.getByRole('tablist', { name: workspaceLabels.panelTabs });
         const tab = tabs.getByRole('tab', { name: showEditor ? '原稿' : '知識と根拠', exact: true });
         await tab.click();
         if (!showEditor) await expect(editor).toHaveCount(0);
@@ -2469,7 +2476,7 @@ for (const forceAppendFallback of [false, true]) {
         const originalRevisionIndex = revisions.findIndex(revision => revision.id === initialRevision.revisionId);
         expect(originalRevisionIndex).toBeGreaterThanOrEqual(0);
         const originalRevision = page.locator('.pg-revisions article').nth(originalRevisionIndex);
-        await originalRevision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元' }).click();
+        await originalRevision.getByRole('button', { name: persistenceLabels.restoreRevision }).click();
         await confirmRevisionRestore(page);
         await expect(page.locator('.pg-notice')).toContainText('新しいPostgreSQL Revisionとして復元しました');
         const restoredRevision = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
@@ -2686,14 +2693,14 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   const outline = page.locator('[data-workspace-panel="outline"]');
   await outline.locator('.pg-library-create > summary').click();
   await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   const editorAlert = page.getByRole('main', { name: '原稿編集' }).getByRole('alert');
   await expect(editorAlert).toHaveText('synthetic gateway timeout');
   await expect(editorAlert).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(1);
   expect(projectReadMissed).toBe(true);
   await expect(outline.getByLabel('作品名')).toHaveValue(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle, exact: true })).toBeVisible();
 
   const projectsResponse = await author.fetch('/api/v1/persistence/projects?limit=100');
@@ -2706,7 +2713,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   // A completed intent is cleared, so an independent same-title submission
   // must allocate a fresh project id rather than replaying the prior create.
   await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect.poll(() => projectBodies.length).toBe(3);
   const projectId = projectBodies[2]?.id;
   expect(projectId).toBeTruthy();
@@ -2721,12 +2728,12 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   const createDocument = outline.locator('.pg-library-create-document');
   await createDocument.locator('summary').click();
   await createDocument.getByLabel('文書名').fill(documentTitle);
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(editorAlert).toHaveText('synthetic gateway timeout');
   await expect(editorAlert).toHaveCount(1);
   expect(documentReadMissed).toBe(true);
   await expect(createDocument.getByLabel('文書名')).toHaveValue(documentTitle);
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: documentTitle, exact: true })).toBeVisible();
 
   const documentsResponse = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents`);
@@ -2737,7 +2744,7 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
   expect(documentBodies[1]).toEqual(documentBodies[0]);
 
   await createDocument.getByLabel('文書名').fill(documentTitle);
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect
     .poll(async () => {
       const response = await author.fetch(`/api/v1/persistence/projects/${projectId}/documents`);
@@ -2796,11 +2803,11 @@ preparedAuthorTest('replays ambiguous project and document creates with retained
     await route.fallback();
   });
   await createDocument.getByLabel('文書名').fill(collisionTitle);
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(editorAlert).toContainText('同じ文書IDに別の文書が存在');
   expect(collisionReadCount).toBe(1);
   expect(collidingAttempt?.documentId).toBeTruthy();
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect.poll(() => documentBodies.length).toBe(4);
   expect(documentBodies[3]?.documentId).not.toBe(collidingAttempt?.documentId);
   expect(documentBodies[3]?.idempotencyKey).not.toBe(collidingAttempt?.idempotencyKey);
@@ -2845,13 +2852,13 @@ preparedAuthorTest(
     await firstProject.click();
     await expect(projectName).toBeFocused();
     await projectName.fill(`Empty state desktop ${crypto.randomUUID()}`);
-    await page.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+    await page.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     await expect(page.getByText('編集を始める文書を作成してください。', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '最初の文書を作成' }).click();
     const documentName = page.getByLabel('文書名', { exact: true });
     await expect(documentName).toBeFocused();
     await documentName.fill('最初のシーン');
-    await page.locator('.pg-library-create-document').getByRole('button', { name: '作成', exact: true }).click();
+    await page.locator('.pg-library-create-document').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     const editor = manuscriptEditor(page);
     await expect(editor).toBeVisible();
     await editor.click();
@@ -2883,12 +2890,12 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const outline = page.locator('[data-workspace-panel="outline"]');
   await outline.locator('.pg-library-create > summary').click();
   await outline.getByLabel('作品名').fill(projectTitle);
-  await outline.locator('.pg-library-create').getByRole('button', { name: '作成', exact: true }).click();
+  await outline.locator('.pg-library-create').getByRole('button', { name: persistenceLabels.create, exact: true }).click();
   await expect(page.getByRole('heading', { name: projectTitle })).toBeVisible();
   const createDocument = outline.locator('.pg-library-create-document');
   await createDocument.locator('summary').click();
   await createDocument.getByLabel('文書名').fill(documentTitle);
-  await createDocument.getByRole('button', { name: '作成', exact: true }).click();
+  await createDocument.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
 
   const editor = manuscriptEditor(page);
   await expect(editor).toBeVisible();
@@ -2898,14 +2905,14 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
 
   await editor.press('Control+A');
   await page.locator('.pg-editor-command-menu > summary').click();
-  await page.getByRole('button', { name: '選択範囲を本文の根拠にする' }).click();
+  await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました');
   await openResearchInspector(page);
   const evidence = page.locator('.pg-evidence-list');
   await expect(evidence).toContainText(firstDraft);
 
   await page.getByLabel('知識候補を追加').fill('青い塔');
-  await page.getByRole('button', { name: '候補を保存' }).click();
+  await page.getByRole('button', { name: persistenceLabels.saveCandidate }).click();
   const knowledge = page.locator('.pg-knowledge-list').getByRole('listitem').filter({ hasText: '青い塔' });
   await expect(knowledge).toBeVisible();
   await knowledge.getByRole('button', { name: '内容を確認して確定' }).click();
@@ -2914,7 +2921,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await evidence.getByRole('button', { name: '知識リンクを確定' }).click();
   await expect(page.locator('.pg-notice')).toContainText('知識参照を作者確認済みとして保存しました');
   await expect(evidence).toContainText('確定先: 青い塔');
-  const context = page.getByRole('region', { name: '知識詳細' });
+  const context = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   await context.locator('.kci__edit-disclosure').filter({ hasText: '別名を追加' }).locator('summary').click();
   await context.getByLabel('別名候補').fill('塔');
   await context.getByRole('button', { name: '別名候補を追加' }).click();
@@ -2950,7 +2957,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await expect(impact).toHaveCount(0);
   await expect(statements.getByRole('button', { name: '変更を候補として保存' })).toHaveCount(0);
   await editFact.click();
-  const backlinks = page.getByRole('region', { name: '知識の根拠' });
+  const backlinks = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
   await expect(backlinks).toContainText(documentTitle);
   await expect(backlinks).toContainText(firstDraft);
   await expect(backlinks).toContainText('確定リンク · 確認済みの根拠');
@@ -2982,7 +2989,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const restored = page.waitForResponse(
     response => response.ok() && response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/restore'),
   );
-  await initialRevision.getByRole('button', { name: 'このRevisionを新しいRevisionとして復元' }).click();
+  await initialRevision.getByRole('button', { name: persistenceLabels.restoreRevision }).click();
   await confirmRevisionRestore(page);
   await expect(page.locator('.pg-notice')).toContainText('新しいPostgreSQL Revisionとして復元しました');
   await expect.poll(readEditor).not.toContain(firstDraft);
@@ -3021,7 +3028,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   await replaceManuscript(page, winningDraft);
   await expectServerSaved(page);
   await replaceManuscript(otherPage, recoveredDraft);
-  await expect(otherPage.getByRole('heading', { name: 'Revision競合' })).toBeVisible({ timeout: 15_000 });
+  await expect(otherPage.getByRole('heading', { name: persistenceLabels.revisionConflict })).toBeVisible({ timeout: 15_000 });
   await expect(otherPage.locator('.pg-conflict')).toContainText(winningDraft);
   await expect(otherPage.locator('.pg-conflict')).toContainText(recoveredDraft);
   await otherPage.getByRole('button', { name: '比較後、この回復Draftを最新版へ適用' }).click();
@@ -3107,7 +3114,7 @@ test('Knowledge relation pagination keeps the forty-first fetched relation actio
   await expect(page.getByRole('heading', { name: '日本語の原稿', exact: true })).toBeVisible();
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(source);
-  const context = page.getByRole('region', { name: '知識詳細' });
+  const context = page.getByRole('region', { name: persistenceLabels.nodeDetail });
   await expect(context.locator('.kci__graph-row')).toHaveCount(40);
   await context.getByRole('button', { name: '次の関係', exact: true }).click();
   const row = context.locator('.kci__graph-row');
@@ -3220,7 +3227,10 @@ preparedAuthorTest('revision comparison separates distant manuscript edits', asy
   await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${scene.id}` });
   await expect(manuscriptEditor(page)).toContainText('冒頭は改稿。');
   await openRevisionHistory(page);
-  const previous = page.getByRole('region', { name: 'Revision履歴' }).locator('article').filter({ hasText: '冒頭は旧稿。' });
+  const previous = page
+    .getByRole('region', { name: persistenceLabels.revisionHistory })
+    .locator('article')
+    .filter({ hasText: '冒頭は旧稿。' });
   const diff = previous.locator('.pg-revision-diff-preview');
   await expect(diff).toHaveCount(0);
   await previous.getByText('最新版との違い', { exact: true }).click();
@@ -3278,7 +3288,7 @@ preparedAuthorTest(
     await create.locator('summary').click();
     await create.getByLabel('文書名').fill('Large scene 502');
     await create.getByLabel('種類').selectOption('scene');
-    await create.getByRole('button', { name: '作成', exact: true }).click();
+    await create.getByRole('button', { name: persistenceLabels.create, exact: true }).click();
     await expect(outline.locator('.pg-outline-item')).toHaveCount(502);
     await expect(page.getByRole('heading', { name: 'Large scene 502', exact: true })).toBeVisible();
   },
@@ -3336,14 +3346,14 @@ test('an evidence link opens Knowledge outside the current filter and ignores a 
   await expect(results).toHaveCount(1);
   await expect(results).toContainText('一覧に表示する知識');
   const evidenceLink = page.getByRole('button', { name: '知識の根拠を表示', exact: true });
-  const detail = page.getByRole('region', { name: '知識詳細' });
+  const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
 
   const detailPath = (url: URL) => url.pathname === `${path}/nodes/${hidden}`;
   const requestedDetail = page.waitForRequest(request => detailPath(new URL(request.url())));
   await evidenceLink.click();
   await requestedDetail;
   await expect(detail.getByRole('heading', { name: '絞り込み外の知識' })).toBeVisible();
-  await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('最初の本文。');
+  await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText('最初の本文。');
   await results.getByRole('button', { name: /一覧に表示する知識/ }).click();
 
   let release!: () => void;
@@ -3586,7 +3596,7 @@ preparedAuthorTest(
     await outlineDocument(page, second.id)
       .click({ timeout: 5_000 })
       .catch(() => undefined);
-    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
     const before = writes.length;
     await test.step('E2E phase: advance blocked session timer and verify retained draft', async () => {
       await page.clock.fastForward(2500);
@@ -3595,7 +3605,7 @@ preparedAuthorTest(
     });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
+    await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeHidden();
     await expect(manuscriptEditor(page)).toHaveText('Before. Unsent edit.');
     await expectServerSaved(page);
     expect(writes.length).toBeGreaterThan(before);
@@ -3684,8 +3694,12 @@ preparedAuthorTest(
     };
     page.on('request', observe);
     await page.locator('.pg-knowledge-list li').filter({ hasText: 'Ownership A' }).getByRole('button').first().click();
-    await expect(page.getByRole('region', { name: '知識詳細' }).getByRole('heading', { name: 'Ownership A', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('この知識にリンクされた根拠はありません。');
+    await expect(
+      page.getByRole('region', { name: persistenceLabels.nodeDetail }).getByRole('heading', { name: 'Ownership A', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText(
+      'この知識にリンクされた根拠はありません。',
+    );
     page.off('request', observe);
     test.info().annotations.push({ type: 'reads-on-node-selection', description: JSON.stringify(reads) });
     console.log(`reads on node selection: ${JSON.stringify(reads)}`);
@@ -3769,8 +3783,10 @@ preparedAuthorTest(
     await list.locator('li').filter({ hasText: 'Late A' }).getByRole('button').first().click();
     await reached;
     await list.locator('li').filter({ hasText: 'Late B' }).getByRole('button').first().click();
-    await expect(page.getByRole('region', { name: '知識詳細' }).getByRole('heading', { name: 'Late B', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('Late Bの根拠');
+    await expect(
+      page.getByRole('region', { name: persistenceLabels.nodeDetail }).getByRole('heading', { name: 'Late B', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText('Late Bの根拠');
     await test.step('E2E phase: deliver stale evidence and assert selected node', async () => {
       expect(heldRequest).toBeDefined();
       release();
@@ -3783,7 +3799,7 @@ preparedAuthorTest(
         // Selection may abort the obsolete read before the deliberately delayed answer is delivered.
         expect(outcome.error).toMatch(/ABORTED/u);
       }
-      const evidence = page.getByRole('region', { name: '知識の根拠' });
+      const evidence = page.getByRole('region', { name: persistenceLabels.nodeEvidence });
       await expect(evidence).toContainText('Late Bの根拠');
       await expect(evidence).not.toContainText('STALE-QUOTE');
       page.off('response', observeStaleResponse);
@@ -3830,8 +3846,8 @@ preparedAuthorTest(
     try {
       await Promise.all([page.waitForRequest(request => matches(new URL(request.url())), { timeout: 4_000 }), openRevisionHistory(page)]);
       await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toBeVisible();
-      await page.getByRole('button', { name: 'Revision履歴', exact: true }).click();
-      await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: persistenceLabels.revisionHistory, exact: true }).click();
+      await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).toHaveCount(0);
       await expect.poll(() => abandoned.length).toBeGreaterThan(0);
       expect(abandoned[0]).toMatch(/ABORTED/u);
       await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
@@ -3856,7 +3872,7 @@ preparedAuthorTest(
     await openResearchInspector(page);
     const list = page.locator('.pg-knowledge-list');
     await expect(list.locator('li')).toHaveCount(2);
-    const detail = page.getByRole('region', { name: '知識詳細' });
+    const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
 
     await list.locator('li').filter({ hasText: 'Write A' }).getByRole('button').first().click();
     await expect(detail.getByRole('heading', { name: 'Write A', exact: true })).toBeVisible();
@@ -3920,7 +3936,9 @@ preparedAuthorTest(
     });
     releaseRead();
     await expect(page.getByRole('status').filter({ hasText: '知識詳細を読み込んでいます。' })).toHaveCount(0);
-    await expect(page.getByRole('region', { name: '知識の根拠' })).toContainText('この知識にリンクされた根拠はありません。');
+    await expect(page.getByRole('region', { name: persistenceLabels.nodeEvidence })).toContainText(
+      'この知識にリンクされた根拠はありません。',
+    );
     expect(readsOfA).toEqual([]);
   },
 );
@@ -3953,19 +3971,19 @@ preparedAuthorTest(
       await outlineDocument(page, second.id)
         .click({ timeout: 5_000 })
         .catch(() => undefined);
-      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeVisible();
       await page.unroute(apiUrl, expire);
       await page.getByRole('button', { name: '再試行', exact: true }).click({ timeout: 15_000 });
-      await expect(page.getByRole('heading', { name: '認証・接続を再確認してください' })).toBeHidden();
+      await expect(page.getByRole('heading', { name: persistenceLabels.recheckSession })).toBeHidden();
       // The same author resumed on the same document and head. The list that waited for the lost session is not
       // left open and loading; the waiting request was abandoned, so a new read can proceed.
       await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
-      await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).toHaveCount(0);
     } finally {
       await release();
     }
     await openRevisionHistory(page);
-    await expect(page.getByRole('region', { name: 'Revision履歴', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: persistenceLabels.revisionHistory, exact: true })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Revision履歴を読み込んでいます。' })).toHaveCount(0);
   },
 );
@@ -4005,8 +4023,8 @@ preparedAuthorTest(
     const outline = page.locator('[data-workspace-panel="outline"]');
     const works = outline.getByLabel('作品', { exact: true });
     const option = (id: string) => works.locator(`option[value="${id}"]`);
-    await outline.getByRole('button', { name: '作品一覧を読み込む', exact: true }).click();
-    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
+    await outline.getByRole('button', { name: persistenceLabels.loadMoreProjects, exact: true }).click();
     await expect(option(older.id)).toHaveCount(1);
     await expect(option(updated.id)).toHaveCount(0);
     await replaceManuscript(page, '未保存の下書き。');
@@ -4023,15 +4041,15 @@ preparedAuthorTest(
     held = new Promise<void>(resolve => {
       release = resolve;
     });
-    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await outline.getByRole('button', { name: persistenceLabels.loadMoreProjects, exact: true }).click();
     await expect(outline.getByRole('button', { name: '作品一覧を読み込み中', exact: true })).toBeVisible();
     await outline.getByRole('button', { name: '作品一覧を最新にする', exact: true }).click();
-    await expect(outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true })).toBeEnabled();
+    await expect(outline.getByRole('button', { name: persistenceLabels.loadMoreProjects, exact: true })).toBeEnabled();
     release();
     held = undefined;
     await expect(option(older.id)).toHaveCount(0);
 
-    await outline.getByRole('button', { name: 'さらに作品を読み込む', exact: true }).click();
+    await outline.getByRole('button', { name: persistenceLabels.loadMoreProjects, exact: true }).click();
     await expect(option(older.id)).toHaveCount(1);
     await expect(option(updated.id)).toHaveCount(1);
   },

@@ -9,6 +9,7 @@ import {
   hasSignedOAuthPrompt,
   oauthConsentContinuationURL,
 } from './oauth-login';
+import { signInLabels } from './sign-in-labels';
 
 export function OAuthLoginPage() {
   const titleId = useId();
@@ -86,11 +87,11 @@ export function OAuthLoginPage() {
           methods && (
             <>
               <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
-                {busy ? '認証を開始しています…' : 'パスキーでサインイン'}
+                {busy ? '認証を開始しています…' : signInLabels.passkey}
               </button>
               {methods.upstreamOidc || methods.managedOidc ? (
                 <button type="button" className="secondary" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
-                  IDプロバイダーでサインイン
+                  {signInLabels.identityProvider}
                 </button>
               ) : null}
             </>

@@ -2,6 +2,7 @@ import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading, fieldStyle } from '../../ui/field.css';
+import { persistenceLabels } from '../labels';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import type { Library } from '../useProjectLibrary';
 import type { WorkCreation } from '../useWorkCreation';
@@ -122,7 +123,11 @@ export function LibraryPanel({
             onClick={library.loadMore}
             disabled={library.pageLoading}
           >
-            {library.pageLoading ? '作品一覧を読み込み中' : library.pageReady ? 'さらに作品を読み込む' : '作品一覧を読み込む'}
+            {library.pageLoading
+              ? '作品一覧を読み込み中'
+              : library.pageReady
+                ? persistenceLabels.loadMoreProjects
+                : persistenceLabels.loadProjects}
           </Button>
         )}
         {Boolean(library.pageReady) && (
@@ -151,7 +156,7 @@ export function LibraryPanel({
               placeholder="作品名"
             />
             <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
-              作成
+              {persistenceLabels.create}
             </Button>
           </form>
         </details>

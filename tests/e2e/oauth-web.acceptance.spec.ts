@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { type BrowserContext, expect, test } from '@playwright/test';
+import { consoleLabels } from '../../app/src/console/labels.js';
+import { signInLabels } from '../../app/src/sign-in-labels.js';
 import type { BetterAuthFixture } from '../../packages/api/test/fixtures/better-auth-server.js';
 import { signInAuthorBrowser, startAuthorBrowserFixture } from './author-oauth-server';
 
@@ -88,7 +90,7 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
     }).toString();
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/oauth\/login/u);
-    await page.getByRole('button', { name: 'IDプロバイダーでサインイン' }).click();
+    await page.getByRole('button', { name: signInLabels.identityProvider }).click();
     await expect(page).toHaveURL(/\/oauth\/consent/u);
     await expect(page.getByText('Codexia iOS', { exact: true })).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: /^codexia:api — / })).toBeVisible();
@@ -175,7 +177,7 @@ ownerConsoleTest(
 
       await page.context().clearCookies();
       await page.goto(`${origin}/console/identity`);
-      await page.getByRole('button', { name: 'IDプロバイダーでサインイン', exact: true }).click();
+      await page.getByRole('button', { name: signInLabels.identityProvider, exact: true }).click();
       await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
       const active = page.getByText('有効です。このプロバイダーでサインインできます。', { exact: true });
       const disabled = page.getByText('無効です。このプロバイダーではサインインできません。', { exact: true });
@@ -316,7 +318,7 @@ ownerConsoleTest(
     await signInAuthorBrowser(page, authorServer, 'desktop');
     const consoleEntry = await page.goto(`${origin}/console`);
     expect(consoleEntry?.status()).toBe(200);
-    await expect(page.getByRole('heading', { name: '管理コンソール', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: consoleLabels.title, exact: true })).toBeVisible();
     await page.getByRole('link', { name: 'セキュリティ', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'セキュリティ', exact: true })).toBeVisible();
     const sessions = page.getByRole('list', { name: '有効なセッション' });

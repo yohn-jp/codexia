@@ -4,6 +4,7 @@ import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, Manu
 import type { EditorTermSpan } from '../../editor/terms';
 import { ActiveCharacterCount, ActiveManuscriptInput, ActiveReadingText } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
+import { persistenceLabels } from '../labels';
 import * as editorColumn from '../PersistenceEditorColumn.css';
 import * as readingStyle from '../PersistenceReading.css';
 import type { ActiveStructure } from '../useAuthoringProjection';
@@ -120,7 +121,7 @@ export function ManuscriptView({
       </div>
       {Boolean(reading) && (
         <section
-          aria-label="原稿の閲覧"
+          aria-label={persistenceLabels.manuscriptReading}
           ref={readingRef}
           tabIndex={-1}
           className={`scene-reading scene-reading-${readingDirection} ${readingStyle.view}`}

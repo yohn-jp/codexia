@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { signInLabels } from '../../app/src/sign-in-labels.js';
 import { expect, test } from './author-oauth-fixture';
 
 const now = '2026-10-17T00:00:00.000Z';
@@ -238,7 +239,7 @@ test('the authenticated inbox UI retains terminal jobs and marks notifications r
   });
 
   await page.goto(new URL('/desktop/', authorServer.apiOrigin).href);
-  await expect(page.getByRole('button', { name: 'パスキーでサインイン' })).toBeVisible();
+  await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
   expect(apiRequestsBeforeLogin).toEqual([]);
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   ownerSessionReady = true;
