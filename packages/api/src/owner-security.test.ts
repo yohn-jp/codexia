@@ -102,16 +102,23 @@ test('OAuth consent grant is limited to the configured owner session', async () 
   assert.notEqual(((await owner.json()) as { code?: string }).code, 'OWNER_SECURITY_OWNER_REQUIRED');
 });
 
-test('the maintained session endpoints preserve the current session and enforce freshness for bulk revoke', async () => {
+test('the maintained session endpoints require a fresh owner to revoke other sessions, not to end their own', async () => {
   const { request, current, other, foreign, context } = await fixture();
   assert.equal((await request('/revoke-session', { body: { token: current.token } })).status, 403);
   assert.equal((await request('/revoke-session', { body: { token: foreign.token } })).status, 404);
   assert.equal((await request('/revoke-sessions', { body: {} })).status, 403);
   await context.internalAdapter.updateSession(current.token, { createdAt: new Date(Date.now() - 6 * 60_000) });
   assert.equal((await request('/revoke-other-sessions', { body: {} })).status, 403);
+  const code = async (token: string) => ((await (await request('/revoke-session', { body: { token } })).json()) as { code?: string }).code;
+  assert.equal(await code(other.token), 'OWNER_SECURITY_REAUTH_REQUIRED');
+  assert.equal(await code(current.token), 'OWNER_SECURITY_CURRENT_SESSION');
+  assert.ok(await context.internalAdapter.findSession(other.token));
+  await context.internalAdapter.updateSession(current.token, { createdAt: new Date() });
   assert.equal((await request('/revoke-session', { body: { token: other.token } })).status, 200);
   assert.equal(await context.internalAdapter.findSession(other.token), null);
-  assert.ok(await context.internalAdapter.findSession(current.token));
+  await context.internalAdapter.updateSession(current.token, { createdAt: new Date(Date.now() - 6 * 60_000) });
+  assert.equal((await request('/sign-out', { body: {} })).status, 200);
+  assert.equal(await context.internalAdapter.findSession(current.token), null);
   assert.ok(await context.internalAdapter.findSession(foreign.token));
 });
 
