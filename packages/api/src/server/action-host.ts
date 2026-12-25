@@ -126,6 +126,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
         return proposal;
       },
+      findProposal: async (proposalId: string) => (await store.getProposal?.(projectId, proposalId))?.proposal,
       access,
     };
     type RecordScope = Parameters<NonNullable<ActionHostContext['readOwnModuleRecord']>>[0];

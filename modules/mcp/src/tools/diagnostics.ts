@@ -162,8 +162,9 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
           `Manuscript revision changed since it was read; current revision is ${context.manuscriptRevision}`,
         );
       }
-      if (!context.manuscriptPath) {
-        return errorResult('STALE_CONTEXT', 'Saved manuscript path is unavailable');
+      // Without the stored file revision the fix action could not detect a concurrent edit.
+      if (!context.manuscriptPath || !context.manuscriptFileRevision) {
+        return errorResult('STALE_CONTEXT', 'Saved manuscript path or file revision is unavailable');
       }
       const proposal = await client.invoke('diagnostics.proposeLintFix', {
         path: context.manuscriptPath,

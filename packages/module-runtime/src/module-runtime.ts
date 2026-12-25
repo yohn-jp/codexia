@@ -84,6 +84,7 @@ export interface ActionHostContext {
   /** Optional host capability ceiling for nested action discovery and invocation. */
   allowedEffects?: readonly ActionDescriptor['effect'][];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
+  findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
   proposeOwnModuleRecord?(
     scope: OwnModuleRecordScope,
@@ -1058,6 +1059,9 @@ export class ModuleRuntime {
         if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
         return reader;
       },
+      ...(effect === 'propose' && inheritedEffect === 'propose' && host.access !== 'public' && host.findProposal
+        ? { findProposal: (proposalId: string) => host.findProposal?.(proposalId) ?? Promise.resolve(undefined) }
+        : {}),
       propose: async (operations, evidence, proposalId, callSignal) => {
         const proposalSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
         if (proposalSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');

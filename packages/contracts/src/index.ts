@@ -372,6 +372,8 @@ export interface ModuleActionContext {
   reportProgress?(progress: number): Promise<void>;
   /** Only proposes; approval remains an authenticated author action. */
   propose(operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, signal?: AbortSignal): Promise<ChangeProposal>;
+  /** The proposal already registered under this identity, so a retry can return it. Propose actions only. */
+  findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   /** Read a record owned by this module at the enclosing snapshot. */
   readOwnModuleRecord?(key: string): Promise<OwnModuleRecord | undefined>;
   /** Propose an update to this module's own record under the existing author approval boundary. */

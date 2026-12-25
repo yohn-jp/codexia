@@ -19,12 +19,6 @@ const scopeDescriptions: Readonly<Record<string, string>> = {
   'mcp:propose': '割り当てられた作品に対する変更提案を許可します。承認・適用は許可しません。',
 };
 
-/** Where the authorization result goes: the host for web clients, the whole URI for custom schemes. */
-function redirectDestination(redirectUri: string): string {
-  const url = URL.parse(redirectUri);
-  return url?.protocol === 'https:' || url?.protocol === 'http:' ? url.host : redirectUri;
-}
-
 export function OAuthConsentPage() {
   const titleId = useId();
   const [context, setContext] = useState<OAuthConsentContext | null>(null);
@@ -79,7 +73,7 @@ export function OAuthConsentPage() {
               <strong>{context.clientName}</strong> がCodexia APIへのアクセスを求めています。
             </p>
             <p>
-              許可後の戻り先: <strong>{redirectDestination(context.redirectUri)}</strong>
+              許可後の戻り先: <strong>{context.redirectUri}</strong>
             </p>
             <ul>
               {context.requestedScopes.map(scope => (

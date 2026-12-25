@@ -41,6 +41,7 @@ import {
 import {
   assertSourceRevision,
   assertStateProposalFresh,
+  canonical,
   contentRevision,
   entityCollectionRevision,
   normalizeStoredProposal,
@@ -215,6 +216,30 @@ const alternatives = z
   )
   .length(2, alternativesMessage);
 const reviewReasonMessage = 'Provide a scoped reason (maximum 4000 characters)';
+/** The proposal identity of one operation ID, with the request it was first used for. */
+function retryIdentity(context: ModuleActionContext, actionId: string, input: unknown) {
+  const operationId = isRecord(input) ? requestedOperationId(input)?.trim() : undefined;
+  if (!operationId) return undefined;
+  const digest = (value: unknown) =>
+    createHash('sha256')
+      .update(JSON.stringify(canonical(value)))
+      .digest('hex');
+  const proposalId = `story-proposal-${digest([context.reader.snapshot.projectId, actionId, operationId])}`;
+  const request = digest(input);
+  return {
+    proposalId,
+    matches: (details: unknown) => isRecord(details) && details.request === request,
+    evidence: {
+      id: `${proposalId}-request`,
+      snapshot: context.reader.snapshot,
+      module: 'story' as const,
+      kind: 'retry_request',
+      paths: [],
+      details: { request },
+    },
+  };
+}
+
 function defineStoryAction<T>(
   id: string,
   effect: ModuleAction['effect'],
@@ -230,10 +255,29 @@ function defineStoryAction<T>(
       if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
       const input = validateModuleActionInput(() => inputSchema.parse(value));
       const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
+      const retry = effect === 'propose' ? retryIdentity(context, id, input) : undefined;
+      if (retry) {
+        const existing = await context.findProposal?.(retry.proposalId);
+        if (existing) {
+          if (!existing.evidence?.some(item => item.id === retry.evidence.id && retry.matches(item.details)))
+            throw Object.assign(new Error('The operation ID was already used for a different request'), {
+              code: 'proposal_identity_conflict',
+            });
+          return { ok: true, snapshot: context.reader.snapshot, data: { replayed: true, proposalId: existing.id }, proposals: [existing] };
+        }
+      }
+      let retryable = retry;
       const actionContext: ModuleActionContext = {
         ...context,
         async propose(operations, evidence, proposalId) {
-          const proposal = await context.propose(operations, evidence, proposalId);
+          // A handler with its own proposal identity keeps its own replay rule.
+          const identity = proposalId === undefined ? retryable : undefined;
+          if (identity) retryable = undefined;
+          const proposal = await context.propose(
+            operations,
+            identity ? [...(evidence ?? []), identity.evidence] : evidence,
+            identity?.proposalId ?? proposalId,
+          );
           proposals.push(proposal);
           return proposal;
         },
@@ -308,17 +352,6 @@ function scenarioSaveIdentity(projectId: string, operationId: string): { scenari
     .update(JSON.stringify([projectId, normalizedOperationId]))
     .digest('hex');
   return { scenarioId: `scenario-${digest}`, proposalId: `story-scenario-save-${digest}` };
-}
-
-// A retry with the same operation ID must resolve to the same proposal, so Core can replay it
-// (or reject a different payload) instead of registering a duplicate for author review.
-function retryProposalId(context: ModuleActionContext, kind: string, input: ObjectValue): string | undefined {
-  const operationId = requestedOperationId(input)?.trim();
-  if (!operationId) return undefined;
-  const digest = createHash('sha256')
-    .update(JSON.stringify([context.reader.snapshot.projectId, kind, operationId]))
-    .digest('hex');
-  return `story-proposal-${digest}`;
 }
 
 function entityWithRevision(
@@ -716,7 +749,7 @@ const adoptScenarioAction: StoryActionHandler = async (input, context) => {
     effect: 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation], undefined, retryProposalId(context, 'scenario-adopt', input));
+  await context.propose([operation]);
   return { scenarioId: saved.id, alternativeIndex, proposals };
 };
 
@@ -746,20 +779,16 @@ async function proposeStateProposalsWrite(
   message: string,
   input: ObjectValue,
 ) {
-  await context.propose(
-    [
-      buildOperation({
-        reader: context.reader,
-        reads: [{ path: STATE_PROPOSALS_PATH, revision }],
-        writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
-        message,
-        effect: 'metadata',
-        operationId: requestedOperationId(input),
-      }),
-    ],
-    undefined,
-    retryProposalId(context, message, input),
-  );
+  await context.propose([
+    buildOperation({
+      reader: context.reader,
+      reads: [{ path: STATE_PROPOSALS_PATH, revision }],
+      writes: [{ path: STATE_PROPOSALS_PATH, revision, content: stateProposalFile(rows) }],
+      message,
+      effect: 'metadata',
+      operationId: requestedOperationId(input),
+    }),
+  ]);
 }
 
 const createStateProposalAction: StoryActionHandler<{ sceneId: string }> = async (input, context) => {
@@ -848,7 +877,7 @@ const approveStateProposalAction: StoryActionHandler = async (input, context) =>
     effect: 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation], undefined, retryProposalId(context, 'state-approve', input));
+  await context.propose([operation]);
   return updatedProposal;
 };
 
@@ -1046,7 +1075,7 @@ const createEntityAction: StoryActionHandler<{ type: string }> = async (input, c
     effect: type === 'scene' || type === 'chapter' || type === 'volume' ? 'structure' : 'metadata',
     operationId: requestedOperationId(input),
   });
-  await context.propose([operation], undefined, retryProposalId(context, 'entity-create', input));
+  await context.propose([operation]);
   return { id, type, name: typeof data.name === 'string' ? data.name : undefined, tags: data.tags, filePath: path, raw: data };
 };
 
@@ -1085,7 +1114,7 @@ async function proposeEntityMetadataUpdate(
     message: `${options.messagePrefix} ${current.id}`,
     effect: 'metadata',
   });
-  await context.propose([operation], undefined, retryProposalId(context, options.messagePrefix, input));
+  await context.propose([operation]);
   return { ...current, raw: update.raw, revision: sourceEntityRevision({ ...current, raw: update.raw }) };
 }
 

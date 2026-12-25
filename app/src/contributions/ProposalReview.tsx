@@ -52,6 +52,11 @@ function fileChangeLabel(operation: ChangeOperation, path: string, content: stri
   return read ? '更新' : '変更前不明';
 }
 
+/** The retry fingerprint is bookkeeping, not grounds the author reviews. */
+function reviewEvidence(proposal: JournalProposal['proposal']) {
+  return (proposal.evidence ?? []).filter(evidence => evidence.kind !== 'retry_request');
+}
+
 function dateLabel(value: number): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.valueOf()) ? '日時を確認できません' : parsed.toLocaleString('ja-JP');
@@ -364,11 +369,11 @@ export function ProposalReview({
                     );
                   })}
                 </div>
-                {record.proposal.evidence?.length ? (
+                {reviewEvidence(record.proposal).length ? (
                   <details className={styles.sectionBorder}>
-                    <summary className={styles.disclosureSummary}>根拠を確認 · {record.proposal.evidence.length}件</summary>
+                    <summary className={styles.disclosureSummary}>根拠を確認 · {reviewEvidence(record.proposal).length}件</summary>
                     <ul className={styles.evidenceList}>
-                      {record.proposal.evidence.map(evidence => (
+                      {reviewEvidence(record.proposal).map(evidence => (
                         <li key={evidence.id} className={styles.evidenceItem}>
                           <p className={styles.evidenceTitle}>
                             <strong>{evidence.kind}</strong> · {evidence.module}

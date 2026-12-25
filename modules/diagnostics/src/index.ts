@@ -747,6 +747,27 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
     }),
     defineModuleAction('diagnostics.proposeLintFix', 'propose', fixInput, async (value, context) => {
       const { path, baseRevision, operationId } = value as ReturnType<typeof fixInput.parse>;
+      // A retry with the same operation ID and request returns the proposal it already registered.
+      const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+      const retry = operationId
+        ? {
+            id: digest([context.reader.snapshot.projectId, 'diagnostics.proposeLintFix', operationId]),
+            request: digest([path, baseRevision ?? null]),
+          }
+        : undefined;
+      const existing = retry ? await context.findProposal?.(`diagnostics-lint-fix-${retry.id}`) : undefined;
+      if (existing) {
+        if (!existing.evidence?.some(item => (item.details as { request?: unknown } | null)?.request === retry?.request))
+          throw Object.assign(new Error('The operation ID was already used for a different request'), {
+            code: 'proposal_identity_conflict',
+          });
+        return {
+          ok: true,
+          snapshot: context.reader.snapshot,
+          data: { path, fixed: true, replayed: true, operationId, proposal: existing },
+          proposals: [existing],
+        };
+      }
       const file = await context.reader.read(path);
       if (!file) throw Object.assign(new Error(`Manuscript not found: ${path}`), { code: 'not_found' });
       if (file.documentKind !== 'scene') {
@@ -779,25 +800,23 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
       if (transformed === body) return { ok: true, snapshot: context.reader.snapshot, data: { path, warnings, fixed: false, body } };
       const updated = prefix + transformed;
       const proposedOperationId = operationId ?? randomUUID();
-      // A retry with the same operation ID must reproduce the proposal identity instead of registering a duplicate.
-      const retryId = operationId
-        ? createHash('sha256')
-            .update(JSON.stringify([context.reader.snapshot.projectId, 'diagnostics.proposeLintFix', operationId]))
-            .digest('hex')
-        : undefined;
       const proposal = await context.propose(
         [operation(context, path, file.revision, updated, proposedOperationId)],
         [
           {
-            id: retryId ? `lint-fix-${retryId}` : randomUUID(),
+            id: retry ? `lint-fix-${retry.id}` : randomUUID(),
             snapshot: context.reader.snapshot,
             module: 'diagnostics',
             kind: 'lint_fix',
             paths: [{ path, revision: file.revision }],
-            details: { warningCount: warnings.length, analyzerVersion: DIAGNOSTICS_MODULE_VERSION },
+            details: {
+              warningCount: warnings.length,
+              analyzerVersion: DIAGNOSTICS_MODULE_VERSION,
+              ...(retry ? { request: retry.request } : {}),
+            },
           },
         ],
-        retryId && `diagnostics-lint-fix-${retryId}`,
+        retry && `diagnostics-lint-fix-${retry.id}`,
       );
       return {
         ok: true,
