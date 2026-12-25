@@ -2,6 +2,10 @@ import { isPrivatePublishingPath, type ProposalStatus, type RecentActivityInput,
 import { hasOnlyKeys, httpFailure, isRecord } from './http-support.js';
 
 // Request input validation with no admission or persistence dependencies.
+// The HTTP contract declares both cursor fields as int32; a larger stored value could not be serialized back.
+const INT32_MAX = 2_147_483_647;
+const isInt32 = (value: unknown): value is number => Number.isInteger(value) && Math.abs(value as number) <= INT32_MAX;
+
 export function parseRecentActivityInput(value: unknown): RecentActivityInput {
   if (!isRecord(value) || !hasOnlyKeys(value, new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']))) {
     throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity input is invalid');
@@ -11,11 +15,9 @@ export function parseRecentActivityInput(value: unknown): RecentActivityInput {
     value.sceneId.length < 1 ||
     value.sceneId.length > 512 ||
     Array.from(value.sceneId).some(character => character < ' ' || character === '\x7f') ||
-    (value.sentenceOffset !== null && !Number.isSafeInteger(value.sentenceOffset)) ||
+    (value.sentenceOffset !== null && !isInt32(value.sentenceOffset)) ||
     (value.deviceType !== 'desktop' && value.deviceType !== 'mobile') ||
-    (value.pageIndex !== undefined &&
-      value.pageIndex !== null &&
-      (!Number.isSafeInteger(value.pageIndex) || (value.pageIndex as number) < 0))
+    (value.pageIndex !== undefined && value.pageIndex !== null && (!isInt32(value.pageIndex) || value.pageIndex < 0))
   ) {
     throw httpFailure(400, 'INVALID_RECENT_ACTIVITY', 'Recent activity cursor fields are invalid');
   }

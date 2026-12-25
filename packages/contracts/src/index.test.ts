@@ -1,23 +1,38 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { assertChangeOperation, createDocumentSource, nextOrderKey, SNAPSHOT_READ_MANY_LIMIT, snapshotKey, snapshotScopeRevision, type SnapshotReader, type ChangeOperation } from "./index.js";
-test("new decimal order keys sort after padded, unpadded, and reordered siblings", () => {
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  assertChangeOperation,
+  type ChangeOperation,
+  createDocumentSource,
+  nextOrderKey,
+  SNAPSHOT_READ_MANY_LIMIT,
+  type SnapshotReader,
+  snapshotKey,
+  snapshotScopeRevision,
+} from './index.js';
+
+test('new decimal order keys sort after padded, unpadded, and reordered siblings', () => {
   const first = nextOrderKey([]);
   assert.match(first, /^\d+$/u);
-  for (const existing of [[first], ["0000000009"], ["9"], ["0000000001", "0000000000"], ["0000000000", "0000000009"]]) {
+  for (const existing of [[first], ['0000000009'], ['9'], ['0000000001', '0000000000'], ['0000000000', '0000000009']]) {
     const next = nextOrderKey(existing);
     assert.match(next, /^\d+$/u);
     for (const key of existing) assert.ok(next > key, `${next} must sort after ${key} as text`);
-    assert.equal(nextOrderKey([...existing].reverse()), next, "sibling enumeration order does not change the new key");
+    assert.equal(nextOrderKey([...existing].reverse()), next, 'sibling enumeration order does not change the new key');
   }
 });
 
 const operation: ChangeOperation = {
-  id: "op-1", generation: 2, projectId: "12",
-  baseProjectVersion: 11, effect: "manuscript", reads: [],
-  writes: [{ path: "manuscripts/一.md", revision: null, content: "日本語" }], message: "Write scene",
+  id: 'op-1',
+  generation: 2,
+  projectId: '12',
+  baseProjectVersion: 11,
+  effect: 'manuscript',
+  reads: [],
+  writes: [{ path: 'manuscripts/一.md', revision: null, content: '日本語' }],
+  message: 'Write scene',
 };
-test("a saved operation retains its exact identity and Unicode write during validation", () => {
+test('a saved operation retains its exact identity and Unicode write during validation', () => {
   const recovered: unknown = JSON.parse(`{
     "id": "offline-save-42",
     "generation": 7,
@@ -29,100 +44,163 @@ test("a saved operation retains its exact identity and Unicode write during vali
     "message": "Recover an earlier save"
   }`);
   assertChangeOperation(recovered);
-  assert.deepEqual({
-    id: recovered.id,
-    generation: recovered.generation,
-    projectId: recovered.projectId,
-    baseProjectVersion: recovered.baseProjectVersion,
-  }, { id: "offline-save-42", generation: 7, projectId: "archive-work", baseProjectVersion: 15 });
-  assert.deepEqual(recovered.writes, [{ path: "manuscript/序章.md", revision: null, content: "前文 😀" }]);
-  assert.throws(() => assertChangeOperation({ ...recovered, generation: "7" }), { name: "ContractError" });
-  assert.throws(() => assertChangeOperation({ ...recovered, baseProjectVersion: undefined }), { name: "ContractError" });
+  assert.deepEqual(
+    {
+      id: recovered.id,
+      generation: recovered.generation,
+      projectId: recovered.projectId,
+      baseProjectVersion: recovered.baseProjectVersion,
+    },
+    { id: 'offline-save-42', generation: 7, projectId: 'archive-work', baseProjectVersion: 15 },
+  );
+  assert.deepEqual(recovered.writes, [{ path: 'manuscript/序章.md', revision: null, content: '前文 😀' }]);
+  assert.throws(() => assertChangeOperation({ ...recovered, generation: '7' }), { name: 'ContractError' });
+  assert.throws(() => assertChangeOperation({ ...recovered, generation: 2 ** 31 }), { name: 'ContractError' });
+  assert.throws(() => assertChangeOperation({ ...recovered, baseProjectVersion: undefined }), { name: 'ContractError' });
 });
 
-test("snapshot keys bind project and version independently", () => {
-  const key = snapshotKey({ projectId: "archive-work", projectVersion: 15 });
-  assert.equal(snapshotKey({ projectVersion: 15, projectId: "archive-work" }), key);
-  assert.notEqual(snapshotKey({ projectId: "archive-work", projectVersion: 16 }), key);
-  assert.notEqual(snapshotKey({ projectId: "another-work", projectVersion: 15 }), key);
+test('snapshot keys bind project and version independently', () => {
+  const key = snapshotKey({ projectId: 'archive-work', projectVersion: 15 });
+  assert.equal(snapshotKey({ projectVersion: 15, projectId: 'archive-work' }), key);
+  assert.notEqual(snapshotKey({ projectId: 'archive-work', projectVersion: 16 }), key);
+  assert.notEqual(snapshotKey({ projectId: 'another-work', projectVersion: 15 }), key);
 });
 
-test("untrusted recovery rejects traversal, duplicate writes and missing preconditions", () => {
-  for (const path of ["../secret", "/absolute", "x/.GIT/config", "x\\y", "x//y"]) {
+test('untrusted recovery rejects traversal, duplicate writes and missing preconditions', () => {
+  for (const path of ['../secret', '/absolute', 'x/.GIT/config', 'x\\y', 'x//y']) {
     assert.throws(() => assertChangeOperation({ ...operation, writes: [{ ...operation.writes[0], path }] }));
   }
   assert.throws(() => assertChangeOperation({ ...operation, writes: [...operation.writes, ...operation.writes] }));
-  assert.throws(() => assertChangeOperation({ ...operation, writes: [{ path: "x", content: "x" }] }));
+  assert.throws(() => assertChangeOperation({ ...operation, writes: [{ path: 'x', content: 'x' }] }));
 });
 
-test("exact manuscript changes validate ordered UTF-16 ranges and remain optional for legacy operations", () => {
-  const ranged = { ...operation, writes: [{ ...operation.writes[0]!, textChanges: [{ fromUtf16: 1, toUtf16: 3, insert: "日本語" }] }] };
+test('exact manuscript changes validate ordered UTF-16 ranges and remain optional for legacy operations', () => {
+  const [firstWrite] = operation.writes;
+  assert.ok(firstWrite);
+  const ranged = { ...operation, writes: [{ ...firstWrite, textChanges: [{ fromUtf16: 1, toUtf16: 3, insert: '日本語' }] }] };
   assert.doesNotThrow(() => assertChangeOperation(ranged));
-  assert.doesNotThrow(() => assertChangeOperation(operation), "legacy full-document operations remain valid");
+  assert.doesNotThrow(() => assertChangeOperation(operation), 'legacy full-document operations remain valid');
   for (const textChanges of [
-    [{ fromUtf16: -1, toUtf16: 0, insert: "x" }],
-    [{ fromUtf16: 3, toUtf16: 2, insert: "x" }],
-    [{ fromUtf16: 0, toUtf16: 2, insert: "x" }, { fromUtf16: 1, toUtf16: 1, insert: "y" }],
-    [{ fromUtf16: 0.5, toUtf16: 1, insert: "x" }],
+    [{ fromUtf16: -1, toUtf16: 0, insert: 'x' }],
+    [{ fromUtf16: 3, toUtf16: 2, insert: 'x' }],
+    [
+      { fromUtf16: 0, toUtf16: 2, insert: 'x' },
+      { fromUtf16: 1, toUtf16: 1, insert: 'y' },
+    ],
+    [{ fromUtf16: 0.5, toUtf16: 1, insert: 'x' }],
   ]) {
-    assert.throws(() => assertChangeOperation({ ...operation, writes: [{ ...operation.writes[0]!, textChanges }] }));
+    assert.throws(() => assertChangeOperation({ ...operation, writes: [{ ...firstWrite, textChanges }] }));
   }
-  assert.throws(() => assertChangeOperation({ ...operation, effect: "metadata", writes: [{ ...operation.writes[0]!, textChanges: [{ fromUtf16: 0, toUtf16: 0, insert: "x" }] }] }));
+  assert.throws(() =>
+    assertChangeOperation({
+      ...operation,
+      effect: 'metadata',
+      writes: [{ ...firstWrite, textChanges: [{ fromUtf16: 0, toUtf16: 0, insert: 'x' }] }],
+    }),
+  );
 });
 
-test("document-set preconditions bind exact canonical hierarchy membership", () => {
-  const set = { kind: "scene" as const, parentId: "chapter-id", documentIds: ["scene-a", "scene-b"] };
+test('document-set preconditions bind exact canonical hierarchy membership', () => {
+  const set = { kind: 'scene' as const, parentId: 'chapter-id', documentIds: ['scene-a', 'scene-b'] };
   assert.doesNotThrow(() => assertChangeOperation({ ...operation, readDocumentSets: [set] }));
-  assert.throws(() => assertChangeOperation({ ...operation, readDocumentSets: [{ ...set, documentIds: ["scene-a", "scene-a"] }] }));
-  assert.throws(() => assertChangeOperation({ ...operation, readDocumentSets: [{ ...set, parentId: "" }] }));
+  assert.throws(() => assertChangeOperation({ ...operation, readDocumentSets: [{ ...set, documentIds: ['scene-a', 'scene-a'] }] }));
+  assert.throws(() => assertChangeOperation({ ...operation, readDocumentSets: [{ ...set, parentId: '' }] }));
 });
 
-test("scope guards bind unseen insertions, deletions and file revisions independent of listing order", async () => {
-  const files = new Map([["bible/a.yaml", "a".repeat(64)], ["bible/b.yaml", "b".repeat(64)]]);
+test('scope guards bind unseen insertions, deletions and file revisions independent of listing order', async () => {
+  const files = new Map([
+    ['bible/a.yaml', 'a'.repeat(64)],
+    ['bible/b.yaml', 'b'.repeat(64)],
+  ]);
   let reverse = false;
   const reader: SnapshotReader = {
     snapshot: { projectId: operation.projectId, projectVersion: operation.baseProjectVersion },
-    async list() { const paths = [...files.keys()]; return reverse ? paths.reverse() : paths; },
-    async read(path) { const revision = files.get(path); return revision ? { content: "", revision } : null; },
+    async list() {
+      const paths = [...files.keys()];
+      return reverse ? paths.reverse() : paths;
+    },
+    async read(path) {
+      const revision = files.get(path);
+      return revision ? { content: '', revision } : null;
+    },
   };
-  const initial = await snapshotScopeRevision(reader, "bible");
+  const initial = await snapshotScopeRevision(reader, 'bible');
   const hashOnly: SnapshotReader = {
     ...reader,
-    async list() { assert.fail("Hash-only scope enumeration should use its revision list"); },
-    async read() { assert.fail("A hash-only scope should not read manuscript contents"); },
-    async listRevisions() { return [...files].reverse().map(([path, revision]) => ({ path, revision })); },
+    async list() {
+      assert.fail('Hash-only scope enumeration should use its revision list');
+    },
+    async read() {
+      assert.fail('A hash-only scope should not read manuscript contents');
+    },
+    async listRevisions() {
+      return [...files].reverse().map(([path, revision]) => ({ path, revision }));
+    },
   };
-  assert.equal(await snapshotScopeRevision(hashOnly, "bible"), initial);
-  for (const path of ["manuscript/outside.md", "bible/../outside.md"]) {
-    await assert.rejects(snapshotScopeRevision({
-      ...hashOnly, async listRevisions() { return [{ path, revision: "a".repeat(64) }]; },
-    }, "bible"));
+  assert.equal(await snapshotScopeRevision(hashOnly, 'bible'), initial);
+  for (const path of ['manuscript/outside.md', 'bible/../outside.md']) {
+    await assert.rejects(
+      snapshotScopeRevision(
+        {
+          ...hashOnly,
+          async listRevisions() {
+            return [{ path, revision: 'a'.repeat(64) }];
+          },
+        },
+        'bible',
+      ),
+    );
   }
-  await assert.rejects(snapshotScopeRevision({
-    ...hashOnly, async listRevisions() { return [{ path: "bible/a.yaml", revision: null }]; },
-  }, "bible"));
+  await assert.rejects(
+    snapshotScopeRevision(
+      {
+        ...hashOnly,
+        async listRevisions() {
+          return [{ path: 'bible/a.yaml', revision: null }];
+        },
+      },
+      'bible',
+    ),
+  );
   reverse = true;
-  assert.equal(await snapshotScopeRevision(reader, "bible"), initial);
-  files.set("bible/new.yaml", "c".repeat(64));
-  assert.notEqual(await snapshotScopeRevision(reader, "bible"), initial);
-  files.delete("bible/new.yaml");
-  files.set("bible/a.yaml", "d".repeat(64));
-  assert.notEqual(await snapshotScopeRevision(reader, "bible"), initial);
-  files.delete("bible/a.yaml");
-  assert.notEqual(await snapshotScopeRevision(reader, "bible"), initial);
-  assert.doesNotThrow(() => assertChangeOperation({ ...operation, readScopes: [{ prefix: "bible", revision: initial }] }));
-  for (const readScopes of [[{ prefix: "../secret", revision: initial }], [{ prefix: "bible", revision: null }], [{ prefix: "bible", revision: initial }, { prefix: "bible", revision: initial }]]) {
+  assert.equal(await snapshotScopeRevision(reader, 'bible'), initial);
+  files.set('bible/new.yaml', 'c'.repeat(64));
+  assert.notEqual(await snapshotScopeRevision(reader, 'bible'), initial);
+  files.delete('bible/new.yaml');
+  files.set('bible/a.yaml', 'd'.repeat(64));
+  assert.notEqual(await snapshotScopeRevision(reader, 'bible'), initial);
+  files.delete('bible/a.yaml');
+  assert.notEqual(await snapshotScopeRevision(reader, 'bible'), initial);
+  assert.doesNotThrow(() => assertChangeOperation({ ...operation, readScopes: [{ prefix: 'bible', revision: initial }] }));
+  for (const readScopes of [
+    [{ prefix: '../secret', revision: initial }],
+    [{ prefix: 'bible', revision: null }],
+    [
+      { prefix: 'bible', revision: initial },
+      { prefix: 'bible', revision: initial },
+    ],
+  ]) {
     assert.throws(() => assertChangeOperation({ ...operation, readScopes }));
   }
-  await assert.rejects(snapshotScopeRevision({ ...reader, async list() { return ["manuscript/outside.md"]; } }, "bible"));
+  await assert.rejects(
+    snapshotScopeRevision(
+      {
+        ...reader,
+        async list() {
+          return ['manuscript/outside.md'];
+        },
+      },
+      'bible',
+    ),
+  );
 });
 
-test("document source keeps snapshot paths, uses revision metadata, and reports scoped deltas", async () => {
+test('document source keeps snapshot paths, uses revision metadata, and reports scoped deltas', async () => {
   const snapshot = { projectId: operation.projectId, projectVersion: operation.baseProjectVersion };
   const files = new Map([
-    ["manuscript/scene.md", { content: "Scene text", revision: "a".repeat(64) }],
-    ["manuscript/removed.md", { content: "Old text", revision: "b".repeat(64) }],
-    ["meta/other.md", { content: "Outside scope", revision: "c".repeat(64) }],
+    ['manuscript/scene.md', { content: 'Scene text', revision: 'a'.repeat(64) }],
+    ['manuscript/removed.md', { content: 'Old text', revision: 'b'.repeat(64) }],
+    ['meta/other.md', { content: 'Outside scope', revision: 'c'.repeat(64) }],
   ]);
   const calls: string[] = [];
   const reader: SnapshotReader = {
@@ -145,65 +223,87 @@ test("document source keeps snapshot paths, uses revision metadata, and reports 
   const source = createDocumentSource(reader);
   assert.equal(source.version, 1);
   assert.deepEqual(source.snapshot, snapshot);
-  assert.deepEqual(await source.enumerate("manuscript"), [
-    { path: "manuscript/removed.md", revision: "b".repeat(64) },
-    { path: "manuscript/scene.md", revision: "a".repeat(64) },
+  assert.deepEqual(await source.enumerate('manuscript'), [
+    { path: 'manuscript/removed.md', revision: 'b'.repeat(64) },
+    { path: 'manuscript/scene.md', revision: 'a'.repeat(64) },
   ]);
-  assert.deepEqual(calls, ["revisions:manuscript"], "metadata-backed enumeration does not read document contents");
-  assert.deepEqual(await source.readMany(["manuscript/scene.md"]), [
-    { path: "manuscript/scene.md", content: "Scene text", revision: "a".repeat(64) },
+  assert.deepEqual(calls, ['revisions:manuscript'], 'metadata-backed enumeration does not read document contents');
+  assert.deepEqual(await source.readMany(['manuscript/scene.md']), [
+    { path: 'manuscript/scene.md', content: 'Scene text', revision: 'a'.repeat(64) },
   ]);
 
-  files.set("manuscript/scene.md", { content: "Updated text", revision: "d".repeat(64) });
-  files.delete("manuscript/removed.md");
-  files.set("manuscript/new.md", { content: "New text", revision: "e".repeat(64) });
-  const delta = await source.changes([
-    { path: "manuscript/scene.md", revision: "a".repeat(64) },
-    { path: "manuscript/removed.md", revision: "b".repeat(64) },
-    { path: "manuscript/new.md", revision: null },
-    { path: "meta/other.md", revision: "c".repeat(64) },
-  ], "manuscript");
+  files.set('manuscript/scene.md', { content: 'Updated text', revision: 'd'.repeat(64) });
+  files.delete('manuscript/removed.md');
+  files.set('manuscript/new.md', { content: 'New text', revision: 'e'.repeat(64) });
+  const delta = await source.changes(
+    [
+      { path: 'manuscript/scene.md', revision: 'a'.repeat(64) },
+      { path: 'manuscript/removed.md', revision: 'b'.repeat(64) },
+      { path: 'manuscript/new.md', revision: null },
+      { path: 'meta/other.md', revision: 'c'.repeat(64) },
+    ],
+    'manuscript',
+  );
   assert.deepEqual(delta, {
     upserted: [
-      { path: "manuscript/new.md", revision: "e".repeat(64) },
-      { path: "manuscript/scene.md", revision: "d".repeat(64) },
+      { path: 'manuscript/new.md', revision: 'e'.repeat(64) },
+      { path: 'manuscript/scene.md', revision: 'd'.repeat(64) },
     ],
-    removed: ["manuscript/removed.md"],
+    removed: ['manuscript/removed.md'],
   });
 });
 
-test("document source rejects unsafe and out-of-scope snapshot paths", async () => {
+test('document source rejects unsafe and out-of-scope snapshot paths', async () => {
   const reader: SnapshotReader = {
     snapshot: { projectId: operation.projectId, projectVersion: operation.baseProjectVersion },
-    async list() { return ["manuscript/../secret.md"]; },
-    async read() { return { content: "", revision: "a".repeat(64) }; },
+    async list() {
+      return ['manuscript/../secret.md'];
+    },
+    async read() {
+      return { content: '', revision: 'a'.repeat(64) };
+    },
   };
   const source = createDocumentSource(reader);
-  await assert.rejects(source.enumerate("manuscript"));
-  await assert.rejects(source.readMany([".git/config"]));
+  await assert.rejects(source.enumerate('manuscript'));
+  await assert.rejects(source.readMany(['.git/config']));
 
   const outsideReader: SnapshotReader = {
     ...reader,
-    async listRevisions() { return [{ path: "meta/other.md", revision: "a".repeat(64) }]; },
+    async listRevisions() {
+      return [{ path: 'meta/other.md', revision: 'a'.repeat(64) }];
+    },
   };
-  await assert.rejects(createDocumentSource(outsideReader).enumerate("manuscript"));
+  await assert.rejects(createDocumentSource(outsideReader).enumerate('manuscript'));
 });
 
-test("document source uses bounded native body batches in input order", async () => {
+test('document source uses bounded native body batches in input order', async () => {
   const paths = Array.from({ length: SNAPSHOT_READ_MANY_LIMIT + 1 }, (_, index) => `documents/${index}.md`).reverse();
   const sizes: number[] = [];
   const reader: SnapshotReader = {
     snapshot: { projectId: operation.projectId, projectVersion: operation.baseProjectVersion },
-    async list() { return paths; },
-    async read() { assert.fail("Native batching must not open individual reads"); },
+    async list() {
+      return paths;
+    },
+    async read() {
+      assert.fail('Native batching must not open individual reads');
+    },
     async readMany(batch) {
       sizes.push(batch.length);
-      return batch.map(path => ({ content: path, revision: "a".repeat(64) }));
+      return batch.map(path => ({ content: path, revision: 'a'.repeat(64) }));
     },
   };
-  assert.deepEqual((await createDocumentSource(reader).readMany(paths)).map(({ path, content }) => [path, content]),
-    paths.map(path => [path, path]));
+  assert.deepEqual(
+    (await createDocumentSource(reader).readMany(paths)).map(({ path, content }) => [path, content]),
+    paths.map(path => [path, path]),
+  );
   assert.deepEqual(sizes, [SNAPSHOT_READ_MANY_LIMIT, 1]);
-  await assert.rejects(createDocumentSource({ ...reader, async readMany() { return []; } }).readMany([paths[0]!]),
-    /Invalid snapshot document batch/u);
+  await assert.rejects(
+    createDocumentSource({
+      ...reader,
+      async readMany() {
+        return [];
+      },
+    }).readMany(paths.slice(0, 1)),
+    /Invalid snapshot document batch/u,
+  );
 });

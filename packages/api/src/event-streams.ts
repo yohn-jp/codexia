@@ -63,6 +63,13 @@ export class EventStreams {
     }
   }
 
+  private beat(response: ServerResponse): void {
+    const heartbeat = () => this.write(response, ': heartbeat\n\n');
+    const revalidate = this.streams.get(response)?.authorization?.revalidate;
+    if (!revalidate) heartbeat();
+    else void revalidate().then(heartbeat, () => this.streams.get(response)?.end());
+  }
+
   open(response: ServerResponse, cacheControl: string, initialFrame?: string, authorization?: EventStreamAuthorization): void {
     if (this.full) throw new Error('Event stream capacity exhausted');
     let stream: {
@@ -104,7 +111,7 @@ export class EventStreams {
       response.flushHeaders();
       if (initialFrame !== undefined) this.write(response, initialFrame);
       if (!this.streams.has(response)) return;
-      stream.heartbeat = this.clock.setInterval(() => this.write(response, ': heartbeat\n\n'), this.heartbeatMs);
+      stream.heartbeat = this.clock.setInterval(() => this.beat(response), this.heartbeatMs);
       stream.heartbeat.unref();
       if (authorization) {
         const expire = () => {

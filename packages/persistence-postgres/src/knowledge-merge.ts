@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { codePointLength } from '@codexia/contracts';
 import {
   type JsonObject,
   type KnowledgeAliasId,
@@ -21,6 +22,8 @@ export function generatedSourceNameAlias(
   const surface = plan.source.name;
   const normalized = surface.normalize('NFKC').toLocaleLowerCase('ja');
   if (
+    // NFKC can expand a name past the alias limit, which the work archive cannot export.
+    codePointLength(normalized) > 512 ||
     surface === plan.target.name ||
     plan.targetAliases.some(alias => alias.normalized === normalized) ||
     plan.sourceAliases.some(alias => isLiveKnowledgeAlias(alias) && alias.normalized === normalized && (alias.scope ?? '') === '')

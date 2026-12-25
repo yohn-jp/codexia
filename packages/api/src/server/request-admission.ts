@@ -187,28 +187,36 @@ export function createRequestAdmission(dependencies: {
       if (policy === 'api' || policy === 'persistence') {
         const session = await admitOwnerCookieSession(betterAuth.toHeaders(request.headers), !isRead);
         sessionOwnerId = session.ownerId;
-        streamAuthorization = { expiresAt: session.expiresAt, sessionId: session.sessionId };
+        const headers = betterAuth.toHeaders(request.headers);
+        streamAuthorization = {
+          expiresAt: session.expiresAt,
+          sessionId: session.sessionId,
+          revalidate: async () => void (await admitOwnerCookieSession(headers, false)),
+        };
       }
     }
     // OAuth admission returns the verified identity and policy fields.
     let admittedMcpClient: OAuthMcpPrincipal | undefined;
-    if (standaloneMcpRoute) {
+    // The per-project Streamable HTTP route is the same MCP entrance as /mcp and admits only MCP clients.
+    if (mcpStreamableRoute) {
       if (!oauthMcpMetadataUrl) throw httpFailure(503, 'MCP_OAUTH_UNAVAILABLE', 'Standalone MCP OAuth is not configured');
       if (!bearer || !authenticateOAuthMcp) {
         challenge();
         throw httpFailure(401, 'UNAUTHORIZED', 'MCP OAuth authentication required');
       }
     }
-    const bearerAuthenticator = standaloneMcpRoute ? authenticateOAuthMcp : (authenticateOAuthOwner ?? authenticateOAuthMcp);
+    const bearerAuthenticator = mcpStreamableRoute ? authenticateOAuthMcp : (authenticateOAuthOwner ?? authenticateOAuthMcp);
     if (needsAuth && bearer && bearerAuthenticator) {
       try {
         const claims = await bearerAuthenticator.verify(bearer);
-        if (standaloneMcpRoute || !authenticateOAuthOwner) {
+        if (mcpStreamableRoute || !authenticateOAuthOwner) {
           admittedMcpClient = await authenticateOAuthMcp?.authorize(claims);
         } else {
           try {
             oauthPrincipal = authenticateOAuthOwner.authorize(claims);
+            const owner = authenticateOAuthOwner;
             streamAuthorization = {
+              revalidate: async () => void owner.authorize(await owner.verify(bearer)),
               expiresAt: oauthPrincipal.expiresAt,
               oauthTokenId: oauthPrincipal.tokenId,
               oauthGrantId: oauthPrincipal.grantId,

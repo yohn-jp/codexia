@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
+import { type ChangeOperation, type ChangeProposal, codePointLength, type ProposalEvidence, type SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
@@ -58,6 +58,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     projects_create_post: async ({ parsedBody, requireAuthorSession, json }) => {
       await requireAuthorSession();
       const { title } = parsedBody as { title: string };
+      // Same limit as the persistence project contract; a longer title could not be exported.
+      if (codePointLength(title.trim()) > 256) throw httpFailure(400, 'INVALID_BODY', 'title must be at most 256 characters');
       const project = await store.createProject({ title: title.trim() });
       json(201, project);
       return;

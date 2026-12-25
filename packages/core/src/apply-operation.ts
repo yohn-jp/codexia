@@ -10,7 +10,7 @@ import {
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import { ARTIFACTS, fail, hash, pid, safePath, stableId } from './core-primitives.js';
-import { isJsonValue } from './operation-records.js';
+import { isJsonValue, operationDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';
 import { makeSnapshotReader, snapshotFile } from './snapshot-reader.js';
@@ -74,6 +74,7 @@ type ApplyWritesState = {
   paths: Map<string, string>;
   logicalIds: Set<string>;
   logicalDocuments: Map<string, Document>;
+  currentLogicalId: (document: Document) => string;
   manuscriptCreates: Set<string>;
   metadataWrites: ChangeOperation['writes'];
 };
@@ -219,7 +220,8 @@ export class ApplyOperation {
         ),
         markdown: manuscript?.content ?? '',
         authorId,
-        idempotencyKey: `${operation.id}:${operation.generation}:${context.id}`,
+        // Operation IDs are chosen by clients and may repeat across proposals; the digest identifies the operation.
+        idempotencyKey: `${operationDigest(operation)}:${context.id}`,
       })
     ).document;
     state.logicalIds.add(logicalId);
@@ -279,8 +281,17 @@ export class ApplyOperation {
       return;
     }
     const context = this.resolveHierarchyWriteContext(operation, state, write, target, write.content);
-    if (context.existing) await this.updateHierarchyDocument(tx, projectId, context, context.existing);
-    else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
+    if (context.existing) {
+      const logicalId = context.data.id;
+      // Only a changed ID is checked, so documents that already share one stay editable.
+      if (typeof logicalId === 'string' && logicalId !== state.currentLogicalId(context.existing)) {
+        if (state.logicalIds.has(logicalId)) {
+          fail(409, 'hierarchy_id_exists', 'The hierarchy ID already belongs to an active document');
+        }
+        state.logicalIds.add(logicalId);
+      }
+      await this.updateHierarchyDocument(tx, projectId, context, context.existing);
+    } else await this.createHierarchyDocument(tx, operation, authorId, projectId, state, write, context);
 
     state.paths.set(write.path, context.id);
     await this.saveHierarchyPathMapping(tx, projectId, write, context);
@@ -316,7 +327,7 @@ export class ApplyOperation {
       resultingSha256: hash(write.content),
       authorId,
       clientId: 'core',
-      idempotencyKey: `${operation.id}:${operation.generation}:${write.path}`,
+      idempotencyKey: `${operationDigest(operation)}:${hash(write.path)}`,
     });
   }
 
@@ -352,6 +363,7 @@ export class ApplyOperation {
       paths,
       logicalIds: new Set(snapshotIndex.logicalDocumentIds),
       logicalDocuments: new Map(documents.map(document => [this.readModel.logicalId(snapshotIndex, document), document])),
+      currentLogicalId: document => this.readModel.logicalId(snapshotIndex, document),
       manuscriptCreates: new Set(),
       metadataWrites,
     };
