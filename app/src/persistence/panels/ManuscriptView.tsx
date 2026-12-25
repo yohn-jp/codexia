@@ -1,6 +1,6 @@
 import { snapshotKey } from '@codexia/contracts';
 import type { CSSProperties, RefObject } from 'react';
-import type { EvidenceRangeRequest, ManuscriptInputHandle, ManuscriptPosition } from '../../editor/ManuscriptInput';
+import type { EvidenceRangeRequest, ManuscriptCaret, ManuscriptInputHandle, ManuscriptPosition } from '../../editor/ManuscriptInput';
 import type { EditorTermSpan } from '../../editor/terms';
 import { ActiveCharacterCount, ActiveManuscriptInput, ActiveReadingText } from '../ActiveTextViews';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
@@ -57,7 +57,7 @@ export function ManuscriptView({
   resolveTerms: (text: string, signal: AbortSignal) => Promise<readonly EditorTermSpan[]>;
   moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
   onTermNavigate: (path: string) => void;
-  onCursorPositionChange: (documentId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => void;
+  onCursorPositionChange: (documentId: string, read: () => ManuscriptCaret) => void;
   writingContinue: ContinueRequest | undefined;
   consumeWritingContinue: (position: ManuscriptPosition) => boolean;
   onSelectionChange: (selection: { from: number; to: number; text: string } | null) => void;

@@ -133,7 +133,7 @@ test('local reading and writing positions are isolated by author, work, and scen
   assert.equal(loadReadingPage('owner-b', 'work-a', 'scene-1'), 0);
   assert.equal(loadReadingPage('owner-a', 'work-b', 'scene-1'), 0);
 
-  const resume = { sceneId: 'scene-1', cursorSentenceIndex: 2, scrollTop: 80 };
+  const resume = { sceneId: 'scene-1', cursorSentenceIndex: 2, scrollTop: 80, textHash: '811c9dc5' };
   saveWritingResume('owner-a', 'work-a', resume);
   assert.deepEqual(loadWritingResume('owner-a', 'work-a'), resume);
   assert.equal(loadWritingResume('owner-b', 'work-a'), null);

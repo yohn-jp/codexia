@@ -34,7 +34,7 @@ interface PendingLocal {
 interface PendingWritingRead {
   binding: Binding;
   sceneId: string;
-  read: () => { cursorSentenceIndex: number | null; scrollTop: number };
+  read: () => Omit<WritingResumePosition, 'sceneId'>;
 }
 
 interface PendingServer {
@@ -52,7 +52,7 @@ export interface RecentActivityResumeState {
   error: string;
   deviceType: RecentActivityDeviceType;
   /** The caret moved. `read` derives its position and is called when the position is flushed, not when it is reported. */
-  onWritingPosition: (sceneId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => void;
+  onWritingPosition: (sceneId: string, read: () => Omit<WritingResumePosition, 'sceneId'>) => void;
   onReadingPage: (sceneId: string, pageIndex: number) => void;
   flush: (keepalive?: boolean) => void;
 }
@@ -114,8 +114,8 @@ export function useRecentActivityResume({
     pendingReadRef.current = null;
     if (!pending) return;
     const { binding: captured, sceneId, read } = pending;
-    const { cursorSentenceIndex, scrollTop } = read();
-    const position: WritingResumePosition = { sceneId, cursorSentenceIndex, scrollTop: Math.max(0, scrollTop) };
+    const { cursorSentenceIndex, scrollTop, textHash } = read();
+    const position: WritingResumePosition = { sceneId, cursorSentenceIndex, scrollTop: Math.max(0, scrollTop), textHash };
     lastWritingRef.current = { bindingKey: captured.projectIdentityKey, position };
     pendingLocalRef.current = { ...pendingLocalRef.current, binding: captured, writing: position };
     pendingServerRef.current = { binding: captured, input: { sceneId, sentenceOffset: cursorSentenceIndex, deviceType } };
@@ -278,7 +278,7 @@ export function useRecentActivityResume({
   }, [currentBinding, flush]);
 
   const onWritingPosition = useCallback(
-    (sceneId: string, read: () => { cursorSentenceIndex: number | null; scrollTop: number }) => {
+    (sceneId: string, read: () => Omit<WritingResumePosition, 'sceneId'>) => {
       const active = bindingRef.current;
       if (!active || !enabled || active.viewTarget !== 'writing' || sceneId !== active.documentId) return;
       // A caret reported for another binding is settled with that binding before this one replaces it.

@@ -5,6 +5,7 @@ export interface WritingResumePosition {
   sceneId: string;
   cursorSentenceIndex: number | null;
   scrollTop: number;
+  textHash?: string;
 }
 
 export interface ContinueCandidate {
@@ -15,6 +16,7 @@ export interface ContinueCandidate {
   deviceType?: RecentActivityDeviceType;
   updatedAt?: string;
   scrollTop?: number;
+  textHash?: string;
 }
 
 export type ContinueSceneSource = Tree | { documents: ReadonlyArray<{ id: string }> };
@@ -80,6 +82,7 @@ export function mergeContinueCandidates(
       deviceType: previous?.deviceType,
       updatedAt: previous?.updatedAt,
       scrollTop: local.scrollTop,
+      ...(local.textHash === undefined ? {} : { textHash: local.textHash }),
     });
   }
   return [...byScene.values()].sort((left, right) => {
@@ -128,13 +131,15 @@ export function loadWritingResume(authorScope: string, repositoryKey: string): W
         (!Number.isSafeInteger(record.cursorSentenceIndex) || (record.cursorSentenceIndex as number) < 1)) ||
       typeof record.scrollTop !== 'number' ||
       !Number.isFinite(record.scrollTop) ||
-      record.scrollTop < 0
+      record.scrollTop < 0 ||
+      (record.textHash !== undefined && typeof record.textHash !== 'string')
     )
       return null;
     return {
       sceneId: record.sceneId,
       cursorSentenceIndex: record.cursorSentenceIndex as number | null,
       scrollTop: record.scrollTop,
+      ...(record.textHash === undefined ? {} : { textHash: record.textHash as string }),
     };
   } catch {
     return null;

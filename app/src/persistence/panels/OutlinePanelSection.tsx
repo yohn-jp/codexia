@@ -174,6 +174,7 @@ export function OutlinePanelSection({
                         kind: 'writing',
                         cursorSentenceIndex: candidate.sentenceOffset,
                         scrollTop: candidate.scrollTop ?? 0,
+                        textHash: candidate.textHash,
                       })
                     }
                   >

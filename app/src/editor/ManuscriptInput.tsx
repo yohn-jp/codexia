@@ -1,6 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
+import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
@@ -31,6 +32,8 @@ export interface ManuscriptInputHandle {
 export interface ManuscriptPosition {
   cursorSentenceIndex: number | null;
   scrollTop: number;
+  /** The manuscript the position was read from. A position of another text is not applied; without it the text is unknown. */
+  textHash?: string;
 }
 
 export interface EvidenceRangeRequest {
@@ -43,6 +46,7 @@ export interface EvidenceRangeRequest {
 export interface ManuscriptCaret {
   cursorSentenceIndex: number | null;
   scrollTop: number;
+  textHash?: string;
 }
 
 export interface ManuscriptInputProps {
@@ -137,6 +141,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     (position: ManuscriptPosition) => {
       const view = viewRef.current;
       if (!view) return;
+      if (position.textHash !== undefined && position.textHash !== fnv1aHash(view.state.doc.toString())) return;
       const offset =
         position.cursorSentenceIndex === null ? null : sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
       suppressPositionRef.current = true;
@@ -166,7 +171,11 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const { doc, selection } = view.state;
     const head = selection.main.head;
     const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
-    report(() => ({ cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head), scrollTop }));
+    report(() => ({
+      cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head),
+      scrollTop,
+      textHash: fnv1aHash(doc.toString()),
+    }));
   }
 
   useImperativeHandle(
