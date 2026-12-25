@@ -279,7 +279,7 @@ export function ConsoleSetup({ consoleUrl, headingId }: { readonly consoleUrl: s
               id={`${uniqueElementId}-setup-name`}
               autoComplete="name"
               required
-              maxLength={120}
+              maxCodePoints={120}
               disabled={busy}
               value={name}
               onChange={event => setName(event.target.value)}

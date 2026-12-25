@@ -1,3 +1,4 @@
+import { MODULE_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -13,7 +14,7 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
         query: z
           .string()
           .min(1)
-          .max(512)
+          .max(MODULE_SEARCH_QUERY_MAX_LENGTH)
           .refine(value => value.trim().length > 0)
           .describe('Search query'),
         limit: z.number().int().min(1).max(100).optional().describe('Maximum result count (default 20)'),

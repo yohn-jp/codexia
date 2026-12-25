@@ -5,8 +5,8 @@
  * git 履歴上も存在せず復元不可）。選定根拠の一次情報は失われている。
  */
 
-import { TokenizerBuilder } from "lindera-wasm-nodejs-ipadic";
-import type { MorphToken, Token, Tokenizer } from "./types.js";
+import { TokenizerBuilder } from 'lindera-wasm-nodejs-ipadic';
+import type { MorphToken, Token, Tokenizer } from './types.js';
 
 /** lindera-wasm-nodejs-ipadic の tokenize 1 要素（camelCase）。 */
 interface LinderaRawToken {
@@ -28,7 +28,7 @@ interface LinderaRawToken {
 let adapterPromise: Promise<Tokenizer> | null = null;
 
 function starToUndef(value: string | undefined): string | undefined {
-  if (!value || value === "*") return undefined;
+  if (!value || value === '*') return undefined;
   return value;
 }
 
@@ -44,7 +44,7 @@ function buildByteToCharMap(text: string): Map<number, number> {
     const cp = text.codePointAt(i);
     if (cp === undefined) break;
     const units = cp > 0xffff ? 2 : 1;
-    bytePos += Buffer.byteLength(text.slice(i, i + units), "utf8");
+    bytePos += Buffer.byteLength(text.slice(i, i + units), 'utf8');
     i += units;
     map.set(bytePos, i);
   }
@@ -65,15 +65,15 @@ function byteToChar(map: Map<number, number>, byteOffset: number, label: string)
  */
 export function correctUnkPos(surface: string): { pos: string; posDetail: string[] } {
   if (/^[\u30A0-\u30FFー゛゜]+$/u.test(surface)) {
-    return { pos: "名詞", posDetail: ["一般"] };
+    return { pos: '名詞', posDetail: ['一般'] };
   }
   if (/^[A-Za-z]+$/u.test(surface)) {
-    return { pos: "名詞", posDetail: ["固有名詞"] };
+    return { pos: '名詞', posDetail: ['固有名詞'] };
   }
   if (/^[0-9０-９]+$/u.test(surface)) {
-    return { pos: "名詞", posDetail: ["数"] };
+    return { pos: '名詞', posDetail: ['数'] };
   }
-  return { pos: "名詞", posDetail: ["一般"] };
+  return { pos: '名詞', posDetail: ['一般'] };
 }
 
 function mapLinderaTokens(text: string, raw: LinderaRawToken[]): MorphToken[] {
@@ -86,19 +86,17 @@ function mapLinderaTokens(text: string, raw: LinderaRawToken[]): MorphToken[] {
     const end = byteToChar(byteToCharMap, f.byteEnd, surface);
 
     let pos = f.partOfSpeech;
-    let posDetail = [
-      f.partOfSpeechSubcategory1,
-      f.partOfSpeechSubcategory2,
-      f.partOfSpeechSubcategory3,
-    ].filter((d): d is string => Boolean(d) && d !== "*");
+    let posDetail = [f.partOfSpeechSubcategory1, f.partOfSpeechSubcategory2, f.partOfSpeechSubcategory3].filter(
+      (d): d is string => Boolean(d) && d !== '*',
+    );
 
-    if (pos === "UNK") {
+    if (pos === 'UNK') {
       const corrected = correctUnkPos(surface);
       pos = corrected.pos;
       posDetail = corrected.posDetail;
     }
 
-    const baseForm = !f.baseForm || f.baseForm === "*" ? surface : f.baseForm;
+    const baseForm = !f.baseForm || f.baseForm === '*' ? surface : f.baseForm;
     const reading = starToUndef(f.reading);
 
     // Lindera は conjugationForm/Type の命名が IPADIC 活用型/形と逆。
@@ -136,15 +134,10 @@ export function getLinderaTokenizer(): Promise<Tokenizer> {
   if (!adapterPromise) {
     adapterPromise = Promise.resolve().then(() => {
       const builder = new TokenizerBuilder();
-      builder.setDictionary("embedded://ipadic");
-      builder.setMode("normal");
+      builder.setDictionary('embedded://ipadic');
+      builder.setMode('normal');
       return wrapLindera(builder.build());
     });
   }
   return adapterPromise;
-}
-
-/** テスト用: キャッシュをクリアする。 */
-export function resetLinderaTokenizerCacheForTests(): void {
-  adapterPromise = null;
 }

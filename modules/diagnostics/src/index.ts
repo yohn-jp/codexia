@@ -52,6 +52,7 @@ import {
 import { loadLintRulesConfig, loadPlotLexiconConfig, loadToneLexiconConfig } from './config.js';
 import { checkDeclaredVoiceConsistency } from './declaredVoice.js';
 import { composeSceneDiagnostics } from './fullDiagnostics.js';
+import { MAX_TEXT_LENGTH } from './limits.js';
 import { formatManuscript } from './linter/manuscriptFormat.js';
 import type { LintWarning } from './linter/types.js';
 import { checkProjectConsistency, checkProjectContinuity } from './projectDiagnostics.js';
@@ -90,7 +91,6 @@ const manifest: ModuleManifest = {
   locality: 'local',
 };
 
-const MAX_TEXT_LENGTH = 500_000;
 const MAX_DIALOGUE_TEXT_LENGTH = 5_000;
 const MAX_DIALOGUES = 500;
 const MAX_VOICE_CORPUS_CHARACTERS = 20_000;

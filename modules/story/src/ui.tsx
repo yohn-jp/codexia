@@ -1,4 +1,4 @@
-import type { BrowserModuleContext, BrowserPanelFormPart } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserPanelFormPart, codePointLimitMessage } from '@codexia/contracts';
 import {
   type ButtonHTMLAttributes,
   createContext,
@@ -38,13 +38,18 @@ export function Group({ title, label, children }: { title?: string; label?: stri
 }
 
 type Labeled = { label: string };
+/** `maxCodePoints` reports the excess through constraint validation, which blocks the form submission. */
+type Limited = { maxCodePoints?: number };
+const reportExcess = (value: unknown, maximum: number | undefined) => (control: HTMLInputElement | null) => {
+  if (maximum !== undefined) control?.setCustomValidity(codePointLimitMessage(String(value ?? ''), maximum));
+};
 
-export function TextField({ label, ...props }: Labeled & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({ label, maxCodePoints, ...props }: Labeled & Limited & InputHTMLAttributes<HTMLInputElement>) {
   const part = usePart();
   return (
     <label className={part('field')}>
       <span>{label}</span>
-      <input {...props} className={part('text')} />
+      <input {...props} ref={reportExcess(props.value, maxCodePoints)} className={part('text')} />
     </label>
   );
 }

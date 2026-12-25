@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   type ActionResult,
   type ChangeProposal,
+  codePointLength,
   type FileRevision,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
   orderKeyAt,
+  SCENARIO_LABEL_MAX_LENGTH,
   type SnapshotId,
   snapshotKey,
   snapshotScopeRevision,
@@ -636,7 +638,7 @@ const saveScenarioAction: StoryActionHandler = async (input, context) => {
   const id = typeof input.id === 'string' ? input.id : (identity?.scenarioId ?? randomUUID());
   if (!SAFE_ID.test(id)) throw moduleActionInputError('Invalid scenario id');
   const label = stringValue(input.label, 'label').trim();
-  if (!label || label.length > 256) throw moduleActionInputError('Invalid scenario label');
+  if (!label || codePointLength(label) > SCENARIO_LABEL_MAX_LENGTH) throw moduleActionInputError('Invalid scenario label');
   const saved: SavedScenario = {
     id,
     label,

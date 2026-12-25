@@ -212,5 +212,3 @@ export const narrativeChangeSetSchema = z
     diagnostics: z.object({ before: diagnosticSnapshotSchema.nullable(), after: diagnosticSnapshotSchema.nullable() }).strict(),
   })
   .strict();
-
-export type NarrativeChangeSetInput = z.infer<typeof narrativeChangeSetSchema>;

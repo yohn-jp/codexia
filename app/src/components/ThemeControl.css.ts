@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css';
-import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
+import { recipe } from '@vanilla-extract/recipes';
 import { themeVars } from '../theme.css';
 
 /**
@@ -27,8 +27,6 @@ export const themeControl = recipe({
   },
   defaultVariants: { placement: 'inline' },
 });
-
-export type ThemeControlVariants = NonNullable<RecipeVariants<typeof themeControl>>;
 
 export const themeError = style({
   position: 'absolute',

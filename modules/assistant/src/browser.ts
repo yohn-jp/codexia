@@ -1,7 +1,9 @@
 import {
+  ASSISTANT_QUESTION_MAX_LENGTH,
   type BrowserEditorDocument,
   type BrowserModuleContext,
   type BrowserModuleDefinition,
+  codePointLimitMessage,
   protectedResourceMetadataUrl,
   snapshotKey,
 } from '@codexia/contracts';
@@ -247,7 +249,6 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   root.append(formLayout);
   const question = form.el('input');
   question.placeholder = '質問や用途';
-  question.maxLength = 4000;
   const characterChoice = form.el('select');
   const scope = element('select');
   for (const [value, label] of [
@@ -552,6 +553,10 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
     question: question.value.trim(),
     maxTokens: 4096,
   });
+  const questionExcess = () => {
+    const excess = codePointLimitMessage(question.value.trim(), ASSISTANT_QUESTION_MAX_LENGTH);
+    return excess && `質問は${excess}`;
+  };
   const editorKey = (editor: BrowserEditorDocument | null | undefined) =>
     editor ? JSON.stringify([editor.sceneId, editor.documentRevision, editor.sceneRevision, snapshotKey(editor.snapshot)]) : null;
   let editorIdentity = editorKey(context.readCurrentEditor?.());
@@ -607,6 +612,11 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
         output.textContent = OPEN_SCENE_FIRST;
         return;
       }
+      const excess = action === 'assistant.context.prompt.preview' ? questionExcess() : '';
+      if (excess) {
+        output.textContent = excess;
+        return;
+      }
       const input = action === 'assistant.context.preview' ? { ...request(editor.sceneId), budget: 12000 } : promptInput(editor.sceneId);
       void runAction(form, context, action, input, trigger, output, content, undefined, guardTarget());
     };
@@ -624,6 +634,11 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
   const handleGenerate = async () => {
     const editor = readTarget();
     if (!editor || directRequest || !availableModels.includes(model.value) || !promptInputReady()) return;
+    const excess = questionExcess();
+    if (excess) {
+      inferenceStatus.textContent = excess;
+      return;
+    }
     const stillCurrent = guardTarget();
     const input = promptInput(editor.sceneId);
     const controller = new AbortController();

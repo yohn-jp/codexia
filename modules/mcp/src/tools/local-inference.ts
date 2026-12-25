@@ -1,4 +1,4 @@
-import type { LocalInference } from '@codexia/contracts';
+import { ASSISTANT_QUESTION_MAX_LENGTH, type LocalInference } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -23,7 +23,7 @@ const localInferenceInputSchema = z
     scope: scopeSchema.describe('Narrative scope for the source-bound prompt'),
     character_id: characterIdSchema.optional().describe('Required when scope is character'),
     purpose: purposeSchema.describe('Prompt purpose'),
-    question: z.string().trim().min(1).max(4_000).describe('Question to include in the prompt'),
+    question: z.string().trim().min(1).max(ASSISTANT_QUESTION_MAX_LENGTH).describe('Question to include in the prompt'),
   })
   .superRefine((input, ctx) => {
     if (input.scope === 'character' && input.character_id === undefined) {

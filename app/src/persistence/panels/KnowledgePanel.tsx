@@ -16,6 +16,7 @@ import * as noticeStyle from '../PersistenceNotice.css';
 import type { ActiveStructure, WorkspaceSaveProjection } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { Knowledge } from '../useKnowledge';
+import { KNOWLEDGE_QUERY_MAX_LENGTH } from '../useKnowledgeBrowse';
 
 /** The evidence a Knowledge item or a review shows: where it is in which Revision, and the quoted text. */
 export interface NodeEvidenceTarget {
@@ -163,7 +164,7 @@ export function KnowledgeSection({
             ref={searchInput}
             data-ux-control="KNO-01.A"
             type="search"
-            maxLength={128}
+            maxCodePoints={KNOWLEDGE_QUERY_MAX_LENGTH}
             value={knowledge.query}
             onChange={event => knowledge.setQuery(event.target.value)}
           />
