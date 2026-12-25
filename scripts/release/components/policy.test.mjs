@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { REQUIRED_VERIFICATION_JOBS } from '../../ci/impact/contract.mjs';
 import {
@@ -169,46 +167,4 @@ test('main release polling stops on terminal exact-source failure without accept
     'waiting',
   );
   assert.throws(() => verifiedSourceRun([failed, cancelled], sha));
-});
-
-test('compact main release requires positive reuse certification and the exact skipped family inventory', () => {
-  const { parse } = createRequire(new URL('../../ci/evidence/package.json', import.meta.url))('yaml');
-  const workflow = parse(readFileSync(new URL('../../../.github/workflows/verify.yml', import.meta.url), 'utf8'));
-  const { needs, steps } = workflow.jobs.certification;
-  const reuse = steps.find(step => step.run?.includes('/reuse-merged-pr.mjs') && /github\.event_name\s*==\s*'push'/u.test(step.if));
-  const normal = steps.find(step => step.run?.includes('/certification/certify.mjs'));
-  assert.ok(reuse?.name && normal?.name, 'Verify must emit separate compact-main and ordinary certification evidence');
-  const jobs = [
-    { name: 'plan', status: 'completed', conclusion: 'success' },
-    ...needs.filter(job => job !== 'plan').map(job => ({ name: workflow.jobs[job].name, status: 'completed', conclusion: 'skipped' })),
-    {
-      name: 'certification',
-      status: 'completed',
-      conclusion: 'success',
-      steps: [
-        { name: reuse.name, status: 'completed', conclusion: 'success' },
-        { name: normal.name, status: 'completed', conclusion: 'skipped' },
-      ],
-    },
-  ];
-  assert.doesNotThrow(() => assertVerificationJobs(jobs));
-  const coverage = { name: 'repowise-coverage', status: 'completed', conclusion: 'skipped' };
-  assert.doesNotThrow(() => assertVerificationJobs([...jobs, coverage]));
-  for (const outcome of ['success', 'failure', 'cancelled']) {
-    assert.throws(() => assertVerificationJobs([...jobs, { ...coverage, conclusion: outcome }]), /must be skipped/);
-  }
-  assert.throws(() => assertVerificationJobs([...jobs, coverage, coverage]), /Duplicate release verification job/);
-  assert.throws(() => assertVerificationJobs(jobs.slice(1)));
-  assert.throws(() => assertVerificationJobs(jobs.filter(job => job.name !== 'full-model-oci')));
-  assert.throws(() => assertVerificationJobs(jobs.map(job => (job.name === 'plan' ? { ...job, conclusion: 'skipped' } : job))));
-  assert.throws(() => assertVerificationJobs(jobs.map(job => (job.name === 'certification' ? { ...job, steps: [] } : job))));
-  assert.throws(() =>
-    assertVerificationJobs(
-      jobs.map(job =>
-        job.name === 'certification' ? { ...job, steps: job.steps.map(step => ({ ...step, conclusion: 'success' })) } : job,
-      ),
-    ),
-  );
-  assert.throws(() => assertVerificationJobs([...jobs, { name: 'unknown', status: 'completed', conclusion: 'skipped' }]));
-  assert.throws(() => assertVerificationJobs(jobs.map(job => (job.name === 'certification' ? { ...job, conclusion: 'failure' } : job))));
 });

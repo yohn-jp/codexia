@@ -3,13 +3,14 @@ import { execFileSync } from 'node:child_process';
 import { selectLatestPlanArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry, readArtifactFiles } from '../../ci/evidence/download-artifacts.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import { actionsRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
 import { assertFrontendConfigurationCertification } from '../../release/frontend/configuration-verification.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { selectExactMainVerifyRun } from '../../verification/artifacts/frontend.mjs';
 import { parseFrontendArtifactName } from '../../verification/artifacts/frontend-artifact-name.mjs';
+import { emittedDeploymentCertificate } from '../handoff/verify-push.mjs';
 
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
@@ -17,7 +18,7 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 // both producers, the archive, the Verify source, OCI contents and compatibility.
 export async function discoverPublication(
   component,
-  { main, history, currentSource, runs, artifacts, jobs, verify, inspectFrontend, context = actionsRepository() },
+  { main, history, currentSource, runs, releases, artifacts, jobs, verify, inspectFrontend, context = actionsRepository() },
 ) {
   for (const [dispatchIndex, workflowSha] of history.entries()) {
     if (!currentSource(component, workflowSha, main)) break;
@@ -34,14 +35,13 @@ export async function discoverPublication(
       assert.ok(matchesRunRepository(run, context), 'Release producer repository mismatch');
       assert.ok(positive(run.id) && positive(run.run_attempt));
       if (run.status !== 'completed') throw new Error('Release producer is still running');
-      const inventory = await artifacts(run.id);
       if (component === 'backend') {
-        const name = `codexia-backend-deployment-certificate-${workflowSha}-run-${run.id}-attempt-${run.run_attempt}`;
-        if (inventory.some(item => item.name === name)) {
+        if (emittedDeploymentCertificate(await releases(), run, workflowSha)) {
           assert.equal(run.conclusion, 'success');
           candidates.push(run.id);
         }
       } else {
+        const inventory = await artifacts(run.id);
         const producers = (await jobs(run.id)).filter(job => job.name === 'Build and verify UI assets');
         if (!producers.length || producers.every(job => job.conclusion === 'skipped')) continue;
         assert.equal(producers.length, 1);
@@ -107,7 +107,13 @@ export async function discoverRequest(env, fetchImpl = fetch) {
   const pages = (endpoint, parameters, key) => paginateActionsInventory(github, endpoint, { owner, repo, ...parameters }, key);
   const git = (...args) => execFileSync('git', args, { encoding: 'utf8', timeout: 60_000 });
   const main = env.GITHUB_SHA;
+  let releaseInventory;
+  const releases = () => {
+    releaseInventory ??= paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo });
+    return releaseInventory;
+  };
   const readers = {
+    releases,
     main,
     context,
     history: git('rev-list', '--first-parent', main).trim().split('\n'),

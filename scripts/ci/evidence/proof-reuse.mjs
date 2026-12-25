@@ -1,17 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { readReusableMainEvidence } from '../certification/reuse-merged-pr.mjs';
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 import { selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from './artifact-selection.mjs';
 import { captureCoverageInputClosure, coverageInvocation } from './coverage-inputs.mjs';
 import { downloadArtifact, extractJsonEntry, selectedArtifacts } from './download-artifacts.mjs';
-import {
-  assertTaskProducerInventory,
-  assertTrustedCertifiedSourceTaskInputProof,
-  assertTrustedTaskInputProof,
-  selectEquivalentTaskProofs,
-} from './input-proof.mjs';
+import { assertTaskProducerInventory, assertTrustedTaskInputProof, selectEquivalentTaskProofs } from './input-proof.mjs';
 import { createGitHubProofClient } from './proof-client.mjs';
 import { assertPlanEvidence } from './validation.mjs';
 
@@ -20,7 +13,6 @@ const COVERAGE_JOB = 'types-tests';
 const COVERAGE_WORKFLOW_JOB = 'types';
 const COVERAGE_ARTIFACT = 'ci-evidence-types-tests';
 const CERTIFICATION_STEP = 'Certify every required exact-source matrix element';
-const COMPACT_CERTIFICATION_STEP = 'Certify reused merged PR proof';
 
 const positive = value => Number.isSafeInteger(value) && value > 0;
 
@@ -34,114 +26,6 @@ function exactJob(jobs, name, run) {
   assert.equal(job.status, 'completed', `Task proof job is unfinished: ${name}`);
   assert.equal(job.conclusion, 'success', `Task proof job failed: ${name}`);
   return job;
-}
-
-async function resolveCompactMainCoverageProof({ plan, run, jobs, current, repository, token, request, read }) {
-  const certJob = exactJob(jobs, 'certification', run);
-  const certSteps = certJob.steps?.filter(step => step.name === COMPACT_CERTIFICATION_STEP) ?? [];
-  assert.equal(certSteps.length, 1, 'Missing or duplicate compact exact-main certification step');
-  assert.equal(certSteps[0].conclusion, 'success', 'Compact exact-main certification failed');
-  const before = execFileSync('git', ['rev-parse', `${plan.base}^1`], { encoding: 'utf8' }).trim();
-  const githubRequest = createGitHubProofClient({ repository, repositoryId: current.repository.id, token, request });
-  const {
-    receipt: mainProof,
-    plan: sourcePlan,
-    reports: sourceReports,
-  } = await readReusableMainEvidence({
-    sourceSha: plan.base,
-    before,
-    repository,
-    currentRun: run,
-    checkoutSha: plan.sha,
-    git: args => execFileSync('git', args, { encoding: 'utf8' }),
-    request: githubRequest.get,
-    readArtifact: read,
-  });
-  const sourceRun = await githubRequest.get(`actions/runs/${mainProof.runId}`);
-  const sourceJobs = await githubRequest.paginate(`actions/runs/${mainProof.runId}/jobs`, { filter: 'latest' }, 'jobs');
-  const sourceCoverageJob = sourceJobs.filter(job => job.name === COVERAGE_JOB);
-  assert.equal(sourceCoverageJob.length, 1, 'Merged PR proof has no unique coverage producer job');
-  const sourceJob = sourceCoverageJob[0];
-  const sourceArtifacts = await githubRequest.paginate(`actions/runs/${mainProof.runId}/artifacts`, {}, 'artifacts');
-  // Recheck live identities against the evidence just verified. Immutable bytes only need to be read once.
-  const identity = { runId: mainProof.runId, sourceSha: mainProof.headSha };
-  const inventory = { identity, artifacts: sourceArtifacts };
-  const [sourcePlanArtifact] = selectedArtifacts(inventory, [mainProof.planArtifact.id], identity, 'plan');
-  assert.equal(sourcePlanArtifact.digest, mainProof.planArtifact.digest, 'Certified PR plan artifact changed');
-  const sourceEvidence = selectedArtifacts(
-    inventory,
-    mainProof.evidence.map(ref => ref.id),
-    identity,
-    'evidence',
-  );
-  assert.deepEqual(
-    sourceEvidence.map(({ id, digest }) => ({ id, digest })),
-    mainProof.evidence,
-    'Certified PR evidence artifact changed',
-  );
-  assertPlanEvidence(sourcePlan, sourceJobs, sourceReports);
-  const report = sourceReports.find(item => item.group === COVERAGE_JOB);
-  assert.ok(report, 'Certified PR coverage report is missing');
-  assertTaskProducerInventory({ plan: sourcePlan, report, inventory: report.producerInventory });
-  const result = report.results.find(item => item.task === 'coverage');
-  assert.equal(result?.status, 'passed', 'Certified PR coverage task did not pass');
-  const proof = result.inputProof;
-  const artifact = sourceEvidence.find(item => item.name === COVERAGE_ARTIFACT);
-  assert.ok(artifact, 'Certified PR task proof artifact is missing');
-  const mainCertification = {
-    workflowRunId: run.id,
-    workflowAttempt: run.run_attempt,
-    workflowId: run.workflow_id,
-    repositoryId: run.repository.id,
-    sourceSha: plan.base,
-    jobId: certJob.id,
-    step: COMPACT_CERTIFICATION_STEP,
-  };
-  assertTrustedCertifiedSourceTaskInputProof({
-    inputProof: proof,
-    identity: {
-      sourceSha: mainProof.headSha,
-      planDigest: mainProof.planDigest,
-      workflowRunId: sourceRun.id,
-      workflowAttempt: sourceRun.run_attempt,
-    },
-    sourceRun,
-    job: sourceJob,
-    artifact,
-    mainRun: run,
-    certificationJob: certJob,
-    certificationStep: certSteps[0],
-    certification: mainCertification,
-    expected: {
-      repositoryId: current.repository.id,
-      workflowId: current.workflow_id,
-      jobId: sourceJob.id,
-      jobName: COVERAGE_JOB,
-      workflowJob: COVERAGE_WORKFLOW_JOB,
-      artifactId: artifact.id,
-      artifactName: COVERAGE_ARTIFACT,
-      artifactDigest: artifact.digest,
-    },
-  });
-  const coverage = {
-    task: 'coverage',
-    sourceSha: plan.base,
-    proofSourceSha: mainProof.headSha,
-    planDigest: proof.planDigest,
-    workflowRunId: sourceRun.id,
-    workflowAttempt: sourceRun.run_attempt,
-    workflowId: sourceRun.workflow_id,
-    repositoryId: sourceRun.repository.id,
-    jobId: sourceJob.id,
-    workflowJob: proof.workflowJob,
-    artifactId: artifact.id,
-    artifactName: artifact.name,
-    artifactDigest: artifact.digest,
-    inputClosure: proof.inputClosure,
-    runtime: proof.runtime,
-    certification: mainCertification,
-  };
-  return coverage;
 }
 
 /** Resolve optional static coverage reuse from an exact-base main certification. */
@@ -190,9 +74,6 @@ export async function resolveExactMainCoverageProof({ plan: planValue, current, 
     (async (artifact, filename) =>
       JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token, request), filename)));
   const certificationJob = exactJob(jobs, 'certification', run);
-  if (certificationJob.steps?.some(step => step.name === COMPACT_CERTIFICATION_STEP && step.conclusion === 'success')) {
-    return resolveCompactMainCoverageProof({ plan, run, jobs, current, repository, token, request, read });
-  }
   const fullCertificationSteps = certificationJob.steps?.filter(step => step.name === CERTIFICATION_STEP) ?? [];
   assert.equal(fullCertificationSteps.length, 1, 'Task proof source lacks full exact-main certification');
   assert.equal(fullCertificationSteps[0].conclusion, 'success', 'Task proof source certification failed');

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import * as releaseRecord from './record-model.mjs';
 import { readComponentVersion } from './version.mjs';
@@ -406,5 +407,111 @@ test('a denied component tag or release operation identifies the failing step wi
       message: `Cannot ${description} ${tag}: HTTP 403`,
     });
     assert.equal(calls.at(-1), operation);
+  }
+});
+
+test('a certificate is attached to a draft before the Backend release is published, and a retry keeps it', async () => {
+  const { recordComponentRelease } = await import('./record.mjs');
+  const targetSha = 'a'.repeat(40);
+  const release = { tag: 'backend-v0.1.3', title: 'backend v0.1.3', targetSha, metadata: context, body: 'certified' };
+  const certificate = { name: `codexia-backend-deployment-certificate-${targetSha}-run-7.json`, bytes: Buffer.from('{}') };
+  const calls = [];
+  const identity = {
+    tag_name: release.tag,
+    target_commitish: targetSha,
+    name: release.title,
+    body: release.body,
+    prerelease: false,
+  };
+  const releases = [{ id: 1, ...identity, draft: true, assets: [] }];
+  let failPublish = true;
+  const found = data => ({ data });
+  const github = {
+    paginate: {
+      async *iterator() {
+        yield found([...releases]);
+      },
+    },
+    rest: {
+      repos: {
+        get: async () => found({ full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } }),
+        listReleases: () => {},
+        getReleaseByTag: async () => {
+          const published = releases.find(item => !item.draft);
+          if (!published) throw Object.assign(new Error('missing'), { status: 404 });
+          return found(published);
+        },
+        deleteRelease: async ({ release_id }) => {
+          calls.push('delete');
+          releases.splice(
+            releases.findIndex(item => item.id === release_id),
+            1,
+          );
+          return found();
+        },
+        createRelease: async ({ draft, tag_name, target_commitish, name, body, prerelease }) => {
+          calls.push(draft ? 'draft' : 'create published');
+          releases.push({ id: 2 + calls.length, tag_name, target_commitish, name, body, prerelease, draft, assets: [] });
+          return found(releases.at(-1));
+        },
+        uploadReleaseAsset: async ({ release_id, name, data }) => {
+          calls.push('upload');
+          const digest = `sha256:${createHash('sha256').update(data).digest('hex')}`;
+          releases.find(item => item.id === release_id).assets.push({ name, state: 'uploaded', digest, size: data.length });
+          return found();
+        },
+        updateRelease: async ({ release_id, draft }) => {
+          calls.push('publish');
+          if (failPublish) throw Object.assign(new Error('unavailable'), { status: 502 });
+          Object.assign(
+            releases.find(item => item.id === release_id),
+            { draft, immutable: true },
+          );
+          return found();
+        },
+      },
+      git: { getRef: async () => found({ object: { type: 'commit', sha: targetSha } }) },
+    },
+  };
+  const record = value => recordComponentRelease(release, { github, context, certificate: value });
+  await assert.rejects(record(certificate), /Cannot publish release/u);
+  failPublish = false;
+  calls.length = 0;
+  await record(certificate);
+  assert.deepEqual(calls, ['delete', 'draft', 'upload', 'publish']);
+  calls.length = 0;
+  await record(certificate);
+  assert.deepEqual(calls, []);
+  await assert.rejects(record({ ...certificate, name: 'another-run.json' }), /no deployment certificate of this publication run/u);
+
+  // The publication and its retry share one postcondition: the Release is immutable and holds exactly these certificate bytes.
+  const published = releases.find(item => !item.draft);
+  const [stored] = published.assets;
+  for (const [patch, message] of [
+    [{ immutable: false }, /not immutable/u],
+    [{ assets: [stored, { ...stored, name: 'another-run.json' }] }, /exactly the deployment certificate/u],
+    [{ assets: [{ ...stored, state: 'starter' }] }, /incomplete/u],
+    [{ assets: [{ ...stored, digest: `sha256:${'0'.repeat(64)}` }] }, /digest differs/u],
+    [{ assets: [{ ...stored, size: stored.size + 1 }] }, /size differs/u],
+  ]) {
+    Object.assign(published, patch);
+    await assert.rejects(record(certificate), message);
+    Object.assign(published, { immutable: true, assets: [stored] });
+  }
+
+  // A draft of the same tag with another identity is not this publication's: nothing is deleted and the writer stops.
+  const own = { ...identity, id: 1, draft: true, assets: [{ ...stored, state: 'starter' }] };
+  for (const patch of [
+    { target_commitish: 'b'.repeat(40) },
+    { name: 'manual' },
+    { body: 'another publication' },
+    { prerelease: true },
+    { assets: [{ ...stored, name: 'another-run.json' }] },
+  ]) {
+    releases.splice(0, releases.length, own, { ...own, id: 2, ...patch });
+    calls.length = 0;
+    await assert.rejects(record(certificate), /differs from this publication/u);
+    assert.deepEqual(calls, []);
+    assert.equal(releases.length, 2);
   }
 });

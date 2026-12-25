@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -13,16 +13,10 @@ import { createGitHubOctokit } from '../../github/octokit.mjs';
 import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertBackendImageDigest, backendImageName, matchesRunRepository } from '../../github/repository.mjs';
 import { assertBackendImageIdentity, expectedBackendMigrationFingerprint } from '../../release/backend/image-inspection.mjs';
-import { successfulPublicationJobs, verifyExistingBackendRelease } from '../../release/backend/verify-existing.mjs';
-import { publicationInWorkflowWindow } from '../../release/components/record-model.mjs';
+import { assertComponentReleaseBinding } from '../../release/components/record.mjs';
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
-import {
-  emittedDeploymentCertificate,
-  readPushDeploymentCertificates,
-  selectPushDeploymentCertificateArtifact,
-} from '../handoff/verify-push.mjs';
 
 const target = () => actionsRepository();
 const imageRepository = () => backendImageName(target().repository);
@@ -462,19 +456,23 @@ export function baselineCoveredByApp(releases, identity) {
 }
 
 /**
- * Several publisher runs can succeed for one main SHA, so the run is the one bound to this release's certification evidence:
- * the recorded build run for a main build, and the run that emitted the deployment certificate of the released source.
+ * The update source of the disposable lifecycle is what an immutable Release records. No deployment certificate is read:
+ * this identifies the image to upgrade from and admits nothing into production.
  */
-export async function selectBoundPublication(metadata, runs, readArtifacts) {
-  const builtOnMain = ['push', 'workflow_run'].includes(metadata.producer.event);
-  const bound = [];
-  for (const run of runs) {
-    if (builtOnMain && run.id !== metadata.producer.workflowRunId) continue;
-    const artifacts = await readArtifacts(run);
-    if (emittedDeploymentCertificate(artifacts, run, metadata.sourceSha)) bound.push({ run, artifacts });
-  }
-  check(bound.length === 1, 'Backend release must bind one successful publication workflow');
-  return bound[0];
+export function assertReleasedUpdateSource(release, tagRef, metadata, context) {
+  check(release.immutable === true, 'The earlier release is not immutable');
+  const binding = { component: 'backend', version: metadata.version, sourceSha: metadata.sourceSha };
+  return assertComponentReleaseBinding(release, tagRef, binding, context).images.full;
+}
+
+export function assertReleasedImageIdentity(identity, metadata) {
+  validateImageIdentity(identity, metadata.producer.sourceSha);
+  check(
+    identity.version === metadata.version &&
+      identity.apiEpoch === metadata.providedApiEpoch &&
+      identity.persistenceFormat === metadata.persistenceFormat,
+    'Published image identity differs from its release record',
+  );
 }
 
 // Databases created by an earlier release are reinitialized, never migrated (DATABASE-DETAIL-CONTRACT 版間移行).
@@ -498,9 +496,9 @@ async function reportBaselineCoverage() {
   console.log(`covered=${covered}`);
 }
 
-async function certifiedCompatibleCandidate(head) {
+async function publishedCompatibleCandidate(head) {
   const context = target();
-  const { owner, repo, repository, repositoryId, ownerId } = context;
+  const { owner, repo } = context;
   const prior = selectPriorPublication(
     await publishedReleases(),
     head.identity,
@@ -510,109 +508,23 @@ async function certifiedCompatibleCandidate(head) {
   );
   if (!prior) return;
   const { release, metadata } = prior;
-  let scratch;
   try {
-    check(matchesEvidenceRepository(metadata), 'Backend release repository does not match the current repository');
-    const workflowHead = metadata.publication?.workflowHeadSha ?? metadata.sourceSha;
-    const runs = metadata.publication
-      ? [(await octokit().rest.actions.getWorkflowRun({ owner, repo, run_id: metadata.publication.workflowRunId })).data]
-      : await paginateActionsInventory(
-          octokit(),
-          octokit().rest.actions.listWorkflowRuns,
-          { owner, repo, workflow_id: 'backend-release.yml', event: 'workflow_run', branch: 'main', head_sha: workflowHead },
-          'workflow_runs',
-        );
-    const publications = runs.filter(
-      run =>
-        matchesRunRepository(run, context) &&
-        run.path === '.github/workflows/backend-release.yml' &&
-        run.event === 'workflow_run' &&
-        run.head_branch === 'main' &&
-        run.head_sha === workflowHead &&
-        run.status === 'completed' &&
-        run.conclusion === 'success' &&
-        publicationInWorkflowWindow(release, run),
-    );
-    const { run: publicationRun, artifacts } = await selectBoundPublication(metadata, publications, run =>
-      paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: run.id }, 'artifacts'),
-    );
-    const jobs = await paginateActionsInventory(
-      octokit(),
-      octokit().rest.actions.listJobsForWorkflowRun,
-      { owner, repo, run_id: publicationRun.id, filter: 'latest' },
-      'jobs',
-    );
-    const certificateArtifact = selectPushDeploymentCertificateArtifact(artifacts, publicationRun, { sourceSha: metadata.sourceSha });
-    const certificateBytes = await downloadArtifact(certificateArtifact, repository, token, fetch, {
-      maxArchive: 4 * 1024 * 1024,
-      downloadTimeoutMs: 30_000,
-    });
-    scratch = await mkdtemp(path.join(tempRoot, 'codexia-lifecycle-release-proof-'));
-    const certFiles = await extractArtifactFiles(certificateBytes, scratch, {
-      maxArchive: 4 * 1024 * 1024,
-      maxUncompressed: 4 * 1024 * 1024,
-    });
-    const [fullCertificate] = await readPushDeploymentCertificates(scratch, certFiles, metadata.sourceSha, context);
-    check(
-      successfulPublicationJobs(jobs, fullCertificate.producer.event === 'pull_request', true),
-      'Backend publication jobs do not prove a successful producer path',
-    );
-    check(fullCertificate.image === metadata.images?.full, 'Release metadata Full digest differs from its verified certificate');
-    check(fullCertificate.identity.version === metadata.version, 'Full certificate version differs from release metadata');
-    selectLifecycleTransition(head.identity, fullCertificate.identity, { incompatible: baselineScenario() });
-    const receiptPath = path.join(
-      scratch,
-      fullCertificate.producer.event === 'pull_request' ? 'codexia-backend-promotion.json' : 'codexia-backend-build.json',
-    );
-    await writeFile(receiptPath, `${JSON.stringify(fullCertificate.producer.receipt)}\n`, { mode: 0o600, flag: 'wx' });
-    const releaseEnv = {
-      GITHUB_REPOSITORY: repository,
-      GITHUB_REPOSITORY_ID: String(repositoryId),
-      GITHUB_REPOSITORY_OWNER_ID: String(ownerId),
-      GITHUB_ACTIONS: env.GITHUB_ACTIONS,
-      GITHUB_REF: 'refs/heads/main',
-      GITHUB_EVENT_NAME: 'workflow_run',
-      GITHUB_RUN_ID: String(publicationRun.id),
-      GITHUB_RUN_NUMBER: String(publicationRun.run_number),
-      GITHUB_SHA: workflowHead,
-      CODEXIA_SOURCE_SHA: metadata.sourceSha,
-      CODEXIA_VERIFY_RUN_ID: String(metadata.publication?.verifyRunId ?? ''),
-      GH_TOKEN: token,
-      RUNNER_TEMP: tempRoot,
-      ...(fullCertificate.producer.event === 'pull_request'
-        ? { CODEXIA_BACKEND_PROMOTION_DIR: scratch }
-        : { CODEXIA_BACKEND_ARTIFACT_MANIFEST: receiptPath }),
-    };
-    await verifyExistingBackendRelease({
-      env: releaseEnv,
-      usePublishedSourceCompatibility: true,
-      publicationRunId: publicationRun.id,
-      args: [
-        fullCertificate.image,
-        metadata.sourceSha,
-        fullCertificate.producer.sourceSha,
-        fullCertificate.identity.version,
-        'full',
-        fullCertificate.producer.event,
-      ],
-    });
-    rootlessPodman(['pull', fullCertificate.image], { timeout: 240_000 });
-    const observed = imageIdentity(fullCertificate.image, { expectedImage: true });
-    assert.deepEqual(observed.identity, fullCertificate.identity, 'Published compatible image identity differs from its certificate');
+    const { data: tagRef } = await octokit().rest.git.getRef({ owner, repo, ref: `tags/${release.tag_name}` });
+    const image = assertReleasedUpdateSource(release, tagRef, metadata, context);
+    rootlessPodman(['pull', image], { timeout: 240_000 });
+    const observed = imageIdentity(image, { expectedImage: true });
+    assertReleasedImageIdentity(observed.identity, metadata);
+    selectLifecycleTransition(head.identity, observed.identity, { incompatible: baselineScenario() });
     return {
-      image: fullCertificate.image,
+      image,
       identity: observed.identity,
       imageId: observed.imageId,
       sourceSha: observed.identity.sourceSha,
       releaseTag: release.tag_name,
-      publicationRunId: publicationRun.id,
-      certificateArtifactId: certificateArtifact.id,
-      certificateArtifactDigest: certificateArtifact.digest,
+      releaseId: release.id,
     };
   } catch (error) {
     throw new Error(`${release.tag_name}: ${publicError(error)}`);
-  } finally {
-    if (scratch) await rm(scratch, { recursive: true, force: true });
   }
 }
 function pushIntoDisposableRegistry(candidate, name) {
@@ -652,10 +564,9 @@ async function prepareImages() {
   validateImageIdentity(head.identity, sourceSha);
   check(digestPattern.test(head.artifactDigest || ''), 'Head candidate must bind an immutable artifact digest');
   // A published release that exists but cannot be verified fails the run; only its absence allows the synthetic transition.
-  const published = await certifiedCompatibleCandidate(head);
+  const published = await publishedCompatibleCandidate(head);
   if (published) {
     validateImageIdentity(published.identity, published.sourceSha);
-    check(digestPattern.test(published.certificateArtifactDigest || ''), 'Publication certificate must bind an immutable artifact digest');
     check(
       /^backend-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(published.releaseTag || ''),
       'Published release must use a canonical version tag',
@@ -692,9 +603,8 @@ async function prepareImages() {
       sourceSha: published.identity.sourceSha,
       identity: published.identity,
       releaseTag: published.releaseTag,
-      certificateArtifactId: published.certificateArtifactId,
-      certificateArtifactDigest: published.certificateArtifactDigest,
-      certificateResult: 'PRODUCTION_CERTIFICATE_VERIFIED_FOR_TEST_USE_ONLY',
+      releaseId: published.releaseId,
+      certificateResult: 'NOT_USED_IMMUTABLE_RELEASE_RECORD_VERIFIED',
     });
   report.status = 'IMAGES_VERIFIED_WAITING_FOR_DISPOSABLE_REGISTRY';
   // codeql[js/http-to-file-access] Verified source metadata is recorded as inert 0600 JSON, never executed.
@@ -740,17 +650,15 @@ async function mirrorPreparedImages() {
         role: 'prior',
         tag: published.releaseTag,
         sourceSha: published.sourceSha,
-        publicationRunId: published.publicationRunId,
-        certificateArtifactId: published.certificateArtifactId,
-        certificateArtifactDigest: published.certificateArtifactDigest,
-        certificateVerified: true,
+        releaseId: published.releaseId,
+        immutableRecordVerified: true,
       },
     }),
     imageChecks: {
       sourceArtifactDigest: head.artifactDigest,
       sourceArtifactIdentityVerified: true,
       sourceArtifactEvent: head.producerEvent,
-      publishedCertificateVerified: Boolean(publishedRef),
+      publishedRecordVerified: Boolean(publishedRef),
       fullProfile: true,
       platform: 'linux/amd64',
     },
@@ -783,9 +691,8 @@ async function mirrorPreparedImages() {
       sourceSha: published.identity.sourceSha,
       identity: published.identity,
       releaseTag: published.releaseTag,
-      certificateArtifactId: published.certificateArtifactId,
-      certificateArtifactDigest: published.certificateArtifactDigest,
-      certificateResult: 'PRODUCTION_CERTIFICATE_VERIFIED_FOR_TEST_USE_ONLY',
+      releaseId: published.releaseId,
+      certificateResult: 'NOT_USED_IMMUTABLE_RELEASE_RECORD_VERIFIED',
     });
   report.transition = evidence.transition;
   report.imageEvidence = { path: evidencePath, format: evidence.format, productionAdmissionUsed: false };

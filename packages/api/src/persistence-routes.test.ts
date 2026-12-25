@@ -250,3 +250,38 @@ test('mention confirmation observes an overlapping edit that holds the project l
   assert.equal((result.body as { code: string }).code, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION');
   assert.equal(linkStatus, 'proposed');
 });
+
+test('a document move with a sibling position is fenced by the project version; a parent change alone is not', async () => {
+  const projectId = randomUUID() as ProjectId;
+  const calls: string[] = [];
+  const persistence = {
+    async transaction<T>(work: (tx: unknown) => Promise<T>) {
+      return work({
+        async assertProjectVersion(_project: ProjectId, version: number) {
+          calls.push(`assert:${version}`);
+        },
+        async updateDocument() {
+          calls.push('update');
+          return {};
+        },
+      });
+    },
+  } as unknown as Persistence;
+  const patch = (body: Record<string, unknown>) =>
+    handlePersistenceOperation('persistence_document_metadata_patch', {
+      persistence,
+      params: { projectId, documentId: randomUUID() },
+      query: new URLSearchParams(),
+      body: { expectedVersion: 1, ...body },
+      requestHeaders: {},
+      async requireAuthor() {
+        return 'author';
+      },
+    });
+  const unfenced = await patch({ parentId: null, position: 1 });
+  assert.equal(unfenced?.status, 400);
+  assert.deepEqual(calls, []);
+  assert.equal((await patch({ position: 1, projectVersion: 7 }))?.status, 200);
+  assert.equal((await patch({ parentId: null }))?.status, 200);
+  assert.deepEqual(calls, ['assert:7', 'update', 'update']);
+});

@@ -95,10 +95,6 @@ test('full runtime coverage permits only unrelated static coverage proof reuse',
       ),
     /proof identity/u,
   );
-  assert.throws(
-    () => assertCompleteCoveragePlan({ ...plan, mergedTaskReuse: { proofs: [] } }, { event: 'pull_request', expectedSha: sourceSha }),
-    /Invalid merged task reuse boundary/u,
-  );
 });
 
 test('the shared Repowise OIDC context check rejects missing or mismatched identity', () => {
