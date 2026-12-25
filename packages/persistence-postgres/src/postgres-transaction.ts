@@ -1421,11 +1421,15 @@ export class PostgresTransaction implements PersistenceTransaction {
         [projectId, anchor.id, anchor.version, nextRevisionId, fromUtf16, toUtf16, quoteSha256, status],
       );
       const version = asNumber(firstRow(updated).version);
-      await this.query(
-        `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [projectId, anchor.id, documentId, version, nextRevisionId, fromUtf16, toUtf16, status],
-      );
+      // An already orphaned anchor has no new position to record. Appending empty rows would push the entry
+      // holding its original quote out of the bounded history that readers resolve the quote from.
+      if (!wasOrphaned) {
+        await this.query(
+          `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [projectId, anchor.id, documentId, version, nextRevisionId, fromUtf16, toUtf16, status],
+        );
+      }
       if (touched || status === 'orphaned') {
         await this.query(
           `UPDATE mention_link SET status = 'proposed', updated_at = clock_timestamp()

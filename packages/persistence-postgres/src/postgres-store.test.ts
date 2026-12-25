@@ -1020,6 +1020,43 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.documentAnchors[0]?.status, 'orphaned');
 });
 
+test('later saves do not record empty history for evidence that is already orphaned', async () => {
+  const project = await createProject(`orphan-history-${randomUUID()}`);
+  const initial = await createDocument(project.id, '東京。');
+  const evidenceId = randomUUID() as EvidenceId;
+  await persistence.transaction(tx =>
+    tx.saveEvidenceAnchor({
+      projectId: project.id,
+      id: evidenceId,
+      documentId: initial.document.id,
+      revisionId: initial.revision.id,
+      fromUtf16: 0,
+      toUtf16: 2,
+      quoteSha256: sha256('東京'),
+      status: 'confirmed',
+      expectedVersion: null,
+    }),
+  );
+  const deleted = await persistence.transaction(tx =>
+    tx.saveDocument(saveCommand(project.id, initial.document.id, initial.revision.id, '。', [{ fromUtf16: 0, toUtf16: 2, insert: '' }])),
+  );
+  const appended = await persistence.transaction(tx =>
+    tx.saveDocument(
+      saveCommand(project.id, initial.document.id, deleted.revision.id, '。後', [{ fromUtf16: 1, toUtf16: 1, insert: '後' }]),
+    ),
+  );
+  const state = await persistence.read(async reader => ({
+    anchor: await reader.getEvidenceAnchor(project.id, evidenceId),
+    history: await reader.listEvidenceHistory(project.id, evidenceId),
+  }));
+  assert.equal(state.anchor?.revisionId, appended.revision.id);
+  assert.equal(state.anchor?.status, 'orphaned');
+  assert.deepEqual(
+    state.history.map(item => item.revisionId),
+    [initial.revision.id, deleted.revision.id],
+  );
+});
+
 test('compound edits keep adjacent replacements outside the evidence they delete or revise', async () => {
   const project = await createProject('adjacent evidence edits');
   for (const replacement of ['', '新']) {
