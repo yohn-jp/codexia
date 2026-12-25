@@ -28,7 +28,15 @@ async function revokeOwnerCredentials<O extends BetterAuthOptions>(
     { field: 'revoked', value: null },
   ];
   const accessGrantsRevoked = await adapter.updateMany({ model: 'oauthAccessToken', where, update: { revoked: now } });
-  const refreshGrantsRevoked = await adapter.updateMany({ model: 'oauthRefreshToken', where, update: { revoked: now } });
+  const refreshGrantsRevoked = await adapter.count({ model: 'oauthRefreshToken', where });
+  // Refresh rows are deleted, not flagged: replaying a flagged row is reuse, which would
+  // revoke the whole client and owner family including grants issued after recovery.
+  const owner = { field: 'userId', value: ownerId };
+  await adapter.deleteMany({
+    model: 'oauthAccessToken',
+    where: [owner, { field: 'refreshId', operator: 'ne', value: null }],
+  });
+  await adapter.deleteMany({ model: 'oauthRefreshToken', where: [owner] });
   const sessionsRevoked = await adapter.count({ model: 'session', where: [{ field: 'userId', value: ownerId }] });
   await context.internalAdapter.deleteUserSessions(ownerId);
   return { sessionsRevoked, accessGrantsRevoked, refreshGrantsRevoked };

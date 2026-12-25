@@ -99,10 +99,18 @@ trap 'exit 1' HUP TERM
 sudo -n "$gate" close
 [[ "$(sudo -n "$gate" status)" == closed ]]
 systemctl --user stop codexia-api.service
-if systemctl --user is-active --quiet codexia-api.service; then
-  echo 'The normal API writer did not stop' >&2
-  exit 1
-fi
+# Same proof as the backup writer: an observation error is not a stopped writer.
+unit=0
+systemctl --user is-active --quiet codexia-api.service || unit=$?
+[[ "$unit" == 3 || "$unit" == 4 ]] || { echo 'The normal API unit is not proven stopped' >&2; exit 1; }
+writer=0
+podman container exists codexia-api || writer=$?
+case "$writer" in
+  0) [[ "$(podman inspect --format '{{.State.Running}}' codexia-api)" == false ]] ||
+       { echo 'The normal API writer is still running' >&2; exit 1; } ;;
+  1) ;;
+  *) echo 'Cannot inspect the normal API writer' >&2; exit 1 ;;
+esac
 
 # This revokes the owner's sessions and OAuth grants. A second grant is refused until this one expires.
 result="$(podman run --rm --pull=never --network codexia-data \

@@ -728,7 +728,7 @@ test('owner recovery replaces every previous Passkey and credential only when th
         await schemaPool.query(`SELECT
           (SELECT count(*)::int FROM codexia_auth.passkey) AS passkeys,
           (SELECT count(*)::int FROM codexia_auth."session") AS sessions,
-          (SELECT count(*)::int FROM codexia_auth."oauthRefreshToken" WHERE revoked IS NULL) AS grants`)
+          (SELECT count(*)::int FROM codexia_auth."oauthRefreshToken") AS grants`)
       ).rows[0];
 
     recovery = createBetterAuthRuntime(config, { nextClientId: () => 'unused', passkeyRecoveryOwnerId: ownerId });
