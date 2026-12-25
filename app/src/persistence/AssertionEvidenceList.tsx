@@ -18,15 +18,22 @@ export function AssertionEvidenceList({
   projectId,
   assertionId,
   documentLabels,
+  version,
+  open,
+  onOpenChange,
   onOpenEvidence,
 }: {
   projectId: string;
   assertionId: string;
   documentLabels: Record<string, string>;
+  /** A new value means the links or the quoted manuscript may have changed: what was read before is not shown. */
+  version: object;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<EvidenceRows | 'error' | null>(null);
+  const [read, setRead] = useState<{ version: object; rows: EvidenceRows | 'error' } | null>(null);
+  const rows = read?.version === version ? read.rows : null;
 
   useEffect(() => {
     if (!open) return;
@@ -34,20 +41,21 @@ export function AssertionEvidenceList({
     const { signal } = controller;
     void api.persistenceAssertionEvidence(projectId, assertionId, signal).then(
       result => {
-        if (!signal.aborted) setRows(result.evidence);
+        if (!signal.aborted) setRead({ version, rows: result.evidence });
       },
       () => {
-        if (!signal.aborted) setRows('error');
+        if (!signal.aborted) setRead({ version, rows: 'error' });
       },
     );
     return () => controller.abort();
-  }, [open, projectId, assertionId]);
+  }, [open, projectId, assertionId, version]);
 
   return (
     <details
+      open={open}
       onToggle={event => {
-        setOpen(event.currentTarget.open);
-        if (!event.currentTarget.open) setRows(null);
+        onOpenChange(event.currentTarget.open);
+        if (!event.currentTarget.open) setRead(null);
       }}
     >
       <summary className={styles.technicalSummary}>関連する根拠を確認</summary>
