@@ -23,6 +23,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SHARE_LABEL_MAX_LENGTH } from './limits.js';
+import { ManuscriptText } from './markup.js';
 import { publicReaderOrigin, publicReaderUrl } from './share-url.js';
 
 interface SceneItem {
@@ -64,6 +65,9 @@ interface ShareInfo {
   revokedAt?: string;
   active: boolean;
 }
+
+type RevealedShare = { url: string; proposalId: string; target: string };
+const REVEALED_SHARE = 'publishing.share-links.revealed';
 
 const DEFAULT_COVER = 'meta/scriptorium/modules/publishing/assets/cover.jpg';
 
@@ -432,7 +436,7 @@ function ExportPanels({
           {preview !== null && (
             // The vertical layout is the function of this preview (a measured print format), not a theme color or size.
             <article aria-label="縦書き印刷プレビュー" style={previewLayout(preset)}>
-              {preview || '対象範囲に本文がありません'}
+              {preview ? <ManuscriptText text={preview} /> : '対象範囲に本文がありません'}
             </article>
           )}
           <Status error={error || treeError} status={status} />
@@ -769,7 +773,13 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const [revealed, setRevealed] = useState<{ url: string; proposalId: string; target: string } | null>(null);
+  // The URL is shown once, so it outlives this panel's mount in the host's memory for this work (never persisted).
+  const [revealed, setRevealedState] = useState(() => (context.memory?.get(REVEALED_SHARE) as RevealedShare | undefined) ?? null);
+  const setRevealed = (value: RevealedShare | null) => {
+    if (value) context.memory?.set(REVEALED_SHARE, value);
+    else context.memory?.delete(REVEALED_SHARE);
+    setRevealedState(value);
+  };
   const readerOrigin = publicReaderOrigin({ currentOrigin: window.location.origin });
   const targets = useMemo(() => {
     const volumes = tree?.volumes ?? [];
@@ -1087,7 +1097,7 @@ function ShareReaderView({ source }: { source: PublicShareReaderSource }) {
       {scene !== null ? (
         <article style={{ whiteSpace: 'pre-wrap' }}>
           <h2>{scene.title}</h2>
-          {scene.body}
+          <ManuscriptText text={scene.body} />
         </article>
       ) : null}
       {error !== '' ? <p role="alert">{error}</p> : null}

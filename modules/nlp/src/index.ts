@@ -19,6 +19,7 @@ import {
 } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { z } from 'zod/v4';
+import { analyzeDisplayText } from './analyze/primitives.js';
 import { aggregateCandidateTerms, type CandidateEntityInput, collectEntityTexts } from './candidateDiscovery.js';
 import { readCanonicalSnapshotEntities } from './canonicalSnapshot.js';
 import {
@@ -47,7 +48,7 @@ import {
 } from './tokenCount.js';
 import type { MorphologyAnalysis } from './tokenizer/types.js';
 
-export { assignTokensToSentences, buildMorphologyAnalysis } from './analyze/primitives.js';
+export { analyzeDisplayText, assignTokensToSentences, buildMorphologyAnalysis } from './analyze/primitives.js';
 export type { CandidateTerm } from './candidateDiscovery.js';
 export { aggregateCandidateTerms, extractCompoundNouns, extractCompoundNounsWithReading, isEligibleTerm } from './candidateDiscovery.js';
 export { type CanonicalSnapshotEntity, readCanonicalSnapshotEntities } from './canonicalSnapshot.js';
@@ -304,7 +305,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         moduleContext,
         NLP_TOKENIZER_CAPABILITY,
         context.signal,
-        (tokenizer: NlpTokenizerCapability) => tokenizer.analyze(text, context.reader.snapshot, context.signal),
+        (tokenizer: NlpTokenizerCapability) => analyzeDisplayText(tokenizer, text, context.reader.snapshot, context.signal),
       );
       return {
         ok: true,

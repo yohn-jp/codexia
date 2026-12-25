@@ -9,15 +9,16 @@ import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import { BackupConsole } from './BackupConsole';
+import { ConsoleHome } from './ConsoleHome';
 import { ConsoleSetup } from './ConsoleSetup';
 import * as styles from './console.css';
 import { CONSOLE_RETURN_FALLBACK, consumeConsoleReturnLocation, resolveConsoleReturnLocation } from './console-return';
 import { checkOwnerSession, type OwnerSessionState } from './console-session';
 
 const SECTIONS = [
-  { path: '/console/security', title: 'セキュリティ', description: 'パスキーとセッションを管理します。' },
-  { path: '/console/identity', title: '連携ID', description: '外部IDプロバイダー、アプリの同意、外部AIの許可を管理します。' },
-  { path: '/console/backups', title: 'バックアップ', description: '保管先と保全状況を確認します。' },
+  { path: '/console/security', title: 'セキュリティ' },
+  { path: '/console/identity', title: '連携ID' },
+  { path: '/console/backups', title: 'バックアップ' },
 ] as const;
 
 type ConsoleRoute = 'home' | 'setup' | 'security' | 'identity' | 'backups' | 'not-found';
@@ -313,17 +314,7 @@ export function ConsoleEntry() {
               </StatusMessage>
             )}
             {route === 'home' ? (
-              <nav className={styles.cards} aria-label="設定項目">
-                {SECTIONS.map(section => (
-                  <a className={styles.card} key={section.path} href={consoleHref(section.path)}>
-                    <span className={styles.cardTitle}>{section.title}</span>
-                    <span>{section.description}</span>
-                    <span className={styles.cardChevron} aria-hidden="true">
-                      ›
-                    </span>
-                  </a>
-                ))}
-              </nav>
+              <ConsoleHome href={consoleHref} />
             ) : route === 'security' ? (
               <div className={styles.pageBody}>
                 <IdentityManagementPanel placement="console" />

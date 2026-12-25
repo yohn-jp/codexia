@@ -1,3 +1,4 @@
+import { displayText } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
 import { appendSynonymDiagnosticIssues, collectDiagnosticIssues } from './issueNormalization.js';
@@ -85,7 +86,7 @@ export async function analyzeDiagnostics(input: DiagnosticsWorkerInput): Promise
     },
     { precomputed: input.morphology },
   );
-  const proseBalance = computeProseBalance(input.text, input.morphology.tokens);
+  const proseBalance = computeProseBalance(displayText(input.text).text, input.morphology.tokens);
   const plotSemanticWarnings =
     input.goalMorphology && input.goalConflictText
       ? detectPlotSemanticWarnings(input.goalMorphology.tokens, input.morphology.tokens, input.plotLexicon)

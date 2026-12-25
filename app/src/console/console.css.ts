@@ -162,9 +162,10 @@ export const card = style({
 });
 
 export const cardTitle = style({ color: themeVars.accentStrong, fontSize: '1.1rem', fontWeight: '700' });
+export const cardStatus = style({ gridColumn: '1', color: themeVars.muted, fontSize: '0.875rem' });
 export const cardChevron = style({
   gridColumn: '2',
-  gridRow: '1 / span 2',
+  gridRow: '1 / span 3',
   alignSelf: 'center',
   color: themeVars.muted,
   fontSize: '1.5rem',

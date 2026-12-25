@@ -1,4 +1,5 @@
-import { BOUTEN_RE, exportFilenameStem, RUBY_RE } from './export-format.js';
+import { BOUTEN_PATTERN, displayText, RUBY_PATTERN } from '@codexia/contracts/manuscript';
+import { exportFilenameStem } from './export-format.js';
 import { collectPublishingScenes, type PublishingProject, type PublishingScope } from './project.js';
 
 export type PlaintextDialect = 'kakuyomu' | 'narou';
@@ -23,18 +24,18 @@ export class PlaintextExportError extends Error {
 }
 
 export function stripManuscriptMarkup(text: string): string {
-  return text.replace(RUBY_RE, '$1').replace(BOUTEN_RE, '$1');
+  return displayText(text).text;
 }
 
 export function toKakuyomuDialect(text: string): string {
-  return text.replace(RUBY_RE, (_match, base: string, reading: string) => `｜${base}《${reading}》`);
+  return text.replace(RUBY_PATTERN, (_match, base: string, reading: string) => `｜${base}《${reading}》`);
 }
 
 export function toNarouDialect(text: string): string {
-  const withRuby = text.replace(RUBY_RE, (_match, base: string, reading: string) => `|${base}《${reading}》`);
+  const withRuby = text.replace(RUBY_PATTERN, (_match, base: string, reading: string) => `|${base}《${reading}》`);
   // なろうは傍点をルビで表すため、ルビのある語はその読みを残し、他の文字だけに傍点を打つ。
-  const rubyOrCharacter = new RegExp(`(${RUBY_RE.source})|[^]`, 'gu');
-  return withRuby.replace(BOUTEN_RE, (_match, inner: string) =>
+  const rubyOrCharacter = new RegExp(`(${RUBY_PATTERN.source})|[^]`, 'gu');
+  return withRuby.replace(BOUTEN_PATTERN, (_match, inner: string) =>
     inner.replace(rubyOrCharacter, (part: string, ruby?: string) => ruby ?? `|${part}《・》`),
   );
 }

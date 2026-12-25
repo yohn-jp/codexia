@@ -11,12 +11,15 @@ import type {
   SnapshotReader,
 } from '@codexia/contracts';
 import JSZip from 'jszip';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import YAML from 'yaml';
 import { readEpubBibleEntries } from './bible.js';
 import { buildEpubExport, manuscriptBodyToXhtml } from './epub.js';
 import { createShareGrant, type ShareGrant } from './grants.js';
 import { createPublishingHttpContributions } from './http.js';
 import { createModule } from './index.js';
+import { ManuscriptText } from './markup.js';
 import { buildPlaintextExport, stripManuscriptMarkup, toNarouDialect } from './plaintext.js';
 import { type PublishingProject, readPublishingProject, readPublishingProjectFromCore } from './project.js';
 import { composeVerticalPrintText } from './verticalPrint.js';
@@ -1304,4 +1307,9 @@ test('ruby inside emphasis marks survives the narou and EPUB conversions', () =>
   assert.equal(toNarouDialect(source), '|漢字《かんじ》|だ《・》\u000b');
   assert.equal(stripManuscriptMarkup(source), '漢字だ\u000b');
   assert.equal(manuscriptBodyToXhtml(source), '<p><span class="bouten"><ruby>漢字<rt>かんじ</rt></ruby>だ</span></p>');
+});
+
+test('the reader renders ruby and emphasis like EPUB without interpreting manuscript HTML', () => {
+  const html = renderToStaticMarkup(createElement(ManuscriptText, { text: '<img src=x>\n《《|彼《かれ》も》》' }));
+  assert.match(html, /^&lt;img src=x&gt;\n<span style="[^"]*text-emphasis:filled sesame"><ruby>彼<rt>かれ<\/rt><\/ruby>も<\/span>$/u);
 });

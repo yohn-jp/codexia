@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { displayText } from '@codexia/contracts/manuscript';
 import { createSearchDocument, searchDocuments, searchTerms } from './search-ranking.js';
 
 test('lexical search ranks exact names and full text, applies scope and result bounds', () => {
@@ -29,9 +30,9 @@ test('lexical search materializes snippets only for the highest ranked documents
     const content = `Ships in the harbor: ${name}.`;
     return {
       ...createSearchDocument(path, name, content),
-      get content() {
+      get display() {
         reads.push(path);
-        return content;
+        return displayText(content);
       },
     };
   });
@@ -111,4 +112,13 @@ test('lexical snippets retain original text after Unicode normalization', () => 
     assert.ok(hit);
     assert.match(hit.snippet, /検索対象/u);
   }
+});
+
+test('search matches the display text across ruby notation and returns the manuscript range', () => {
+  const content = '朝、|吉野《よしの》家の前で待つ。';
+  const documents = [createSearchDocument('manuscript/ruby.md', 'a'.repeat(64), content)];
+  const [hit] = searchDocuments(documents, '吉野家', 'fulltext', 10);
+  assert.equal(hit?.snippet, '朝、吉野家の前で待つ。');
+  assert.equal(content.slice(hit?.range?.start, hit?.range?.end), '|吉野《よしの》家');
+  assert.deepEqual(searchDocuments(documents, 'よしの', 'fulltext', 10), []);
 });
