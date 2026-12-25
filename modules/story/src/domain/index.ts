@@ -1,5 +1,5 @@
-export type { ContextPackageRequest, ContextScope } from './context.js';
-export { buildStoryContextPackage, parseContextPackageRequest } from './context.js';
+export type { ContextScope } from './context.js';
+export { buildStoryContextPackage } from './context.js';
 export type { CooccurrenceEdge, RelationGapWarning, SceneCharacterOccurrence } from './cooccurrence.js';
 export { buildStoryCooccurrence, computeCooccurrence, detectRelationGaps } from './cooccurrence.js';
 export type {
