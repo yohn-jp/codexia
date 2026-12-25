@@ -1040,6 +1040,21 @@ test('later saves do not record empty history for evidence that is already orpha
   const deleted = await persistence.transaction(tx =>
     tx.saveDocument(saveCommand(project.id, initial.document.id, initial.revision.id, '。', [{ fromUtf16: 0, toUtf16: 2, insert: '' }])),
   );
+  // An orphaned anchor may still select text; its positions stay on record until the range becomes empty.
+  const selectingId = randomUUID() as EvidenceId;
+  await persistence.transaction(tx =>
+    tx.saveEvidenceAnchor({
+      projectId: project.id,
+      id: selectingId,
+      documentId: initial.document.id,
+      revisionId: deleted.revision.id,
+      fromUtf16: 0,
+      toUtf16: 1,
+      quoteSha256: sha256('。'),
+      status: 'orphaned',
+      expectedVersion: null,
+    }),
+  );
   const appended = await persistence.transaction(tx =>
     tx.saveDocument(
       saveCommand(project.id, initial.document.id, deleted.revision.id, '。後', [{ fromUtf16: 1, toUtf16: 1, insert: '後' }]),
@@ -1054,6 +1069,24 @@ test('later saves do not record empty history for evidence that is already orpha
   assert.deepEqual(
     state.history.map(item => item.revisionId),
     [initial.revision.id, deleted.revision.id],
+  );
+
+  const emptied = await persistence.transaction(tx =>
+    tx.saveDocument(saveCommand(project.id, initial.document.id, appended.revision.id, '後', [{ fromUtf16: 0, toUtf16: 1, insert: '' }])),
+  );
+  await persistence.transaction(tx =>
+    tx.saveDocument(
+      saveCommand(project.id, initial.document.id, emptied.revision.id, '後。', [{ fromUtf16: 1, toUtf16: 1, insert: '。' }]),
+    ),
+  );
+  const selecting = await persistence.read(reader => reader.listEvidenceHistory(project.id, selectingId));
+  assert.deepEqual(
+    selecting.map(item => [item.revisionId, item.toUtf16 - item.fromUtf16]),
+    [
+      [deleted.revision.id, 1],
+      [appended.revision.id, 1],
+      [emptied.revision.id, 0],
+    ],
   );
 });
 
