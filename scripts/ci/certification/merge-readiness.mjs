@@ -55,7 +55,7 @@ export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId,
   if (queue) {
     return result(
       'queue-candidate',
-      'Exact-head PR Verify succeeded; the queue group candidate required checks are the integration gate and no PR proof is reused',
+      'Exact-head PR Verify succeeded; the queue group candidate required checks are the integration gate (a same-tree candidate may reuse the PR proof)',
     );
   }
   const checked = validateVerificationPlan(plan);
