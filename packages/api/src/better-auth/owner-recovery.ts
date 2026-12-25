@@ -43,9 +43,12 @@ export async function completePasskeyOwnerRecovery<O extends BetterAuthOptions>(
   context: Pick<AuthContext<O>, 'adapter' | 'internalAdapter'>,
   ownerId: string,
 ): Promise<void> {
-  await revokeOwnerCredentials(context, ownerId, new Date());
+  const now = new Date();
+  const revoked = await revokeOwnerCredentials(context, ownerId, now);
   const adapter = await getCurrentAdapter(context.adapter);
   await adapter.deleteMany({ model: 'passkey', where: [{ field: 'userId', value: ownerId }] });
+  // A completion row in the grant audit: it opens no grant window, so grant_expires_at equals recorded_at.
+  await adapter.create({ model: 'passkeyRecoveryAudit', data: { ownerId, ...revoked, recordedAt: now, grantExpiresAt: now } });
 }
 
 /** Operator-granted first-owner enrollment grant for an empty authentication database. */

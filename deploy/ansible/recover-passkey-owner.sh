@@ -46,10 +46,59 @@ if ! grep -Eq '^CODEXIA_OAUTH_OWNER_SUBJECT=[a-zA-Z0-9._@:/|+-]+$' "$auth_dir/ru
   exit 1
 fi
 
+gate=/usr/local/sbin/codexia-api-gate
+if ! prior_gate="$(sudo -n "$gate" status)" || [[ "$prior_gate" != open && "$prior_gate" != closed ]]; then
+  echo 'Recovery requires a consistent publication gate' >&2
+  exit 1
+fi
+listener_state=0
+podman container exists codexia-auth-recovery || listener_state=$?
+if [[ -e "$state_dir/backup-transaction" || -L "$state_dir/backup-transaction" || "$listener_state" != 1 ]]; then
+  echo 'Recovery requires no pending backup transaction and no existing recovery listener' >&2
+  exit 1
+fi
+
 oidc_secret=()
 if grep -q '^CODEXIA_OIDC_ISSUER=' "$auth_dir/runtime.env"; then
   oidc_secret=(--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET)
 fi
+# The normal API must not admit a Passkey while the listener replaces them. It returns only after the listener is gone,
+# so no registration can commit beside it. A registration that did not complete has left the authentication data unchanged.
+# Anything unproven, including a killed launcher, leaves the gate closed.
+restore_normal_route() {
+  local status=$? listener=0
+  trap '' HUP INT TERM PIPE
+  set +e
+  podman container exists codexia-auth-recovery
+  listener=$?
+  if [[ "$listener" == 0 ]]; then
+    podman rm --force codexia-auth-recovery >/dev/null
+    podman container exists codexia-auth-recovery
+    listener=$?
+  fi
+  if [[ "$listener" == 1 ]] &&
+     systemctl --user start codexia-api.service &&
+     [[ "$(podman inspect --format '{{.State.Health.Status}}' codexia-api)" == healthy ]] &&
+     { [[ "$prior_gate" == closed ]] ||
+       { sudo -n "$gate" open && [[ "$(sudo -n "$gate" status)" == open ]]; }; }; then
+    echo "Normal API restored; publication gate is $prior_gate as before recovery" >&2
+  else
+    sudo -n "$gate" close >/dev/null
+    echo 'Normal API was not restored; keep publication closed and use the protected host recovery procedure' >&2
+    status=1
+  fi
+  exit "$status"
+}
+trap restore_normal_route EXIT
+trap 'exit 1' HUP TERM
+sudo -n "$gate" close
+[[ "$(sudo -n "$gate" status)" == closed ]]
+systemctl --user stop codexia-api.service
+if systemctl --user is-active --quiet codexia-api.service; then
+  echo 'The normal API writer did not stop' >&2
+  exit 1
+fi
+
 # Publish only on host loopback for the operator SSH forward; never route this listener through the application Tunnel.
 podman run --rm --pull=never --timeout=900 \
   --name codexia-auth-recovery --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 \

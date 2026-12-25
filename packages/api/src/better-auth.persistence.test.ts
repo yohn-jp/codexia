@@ -757,14 +757,22 @@ test('owner recovery replaces every previous Passkey and credential only when th
     await schemaPool.query(
       'CREATE TRIGGER refuse_session BEFORE INSERT ON codexia_auth."session" FOR EACH ROW EXECUTE FUNCTION codexia_auth.refuse_session()',
     );
+    const completions = async () =>
+      (
+        await schemaPool.query(
+          'SELECT count(*)::int AS count FROM codexia_auth.passkey_recovery_audit WHERE grant_expires_at = recorded_at',
+        )
+      ).rows[0].count;
     assert.equal((await register(recovery)).ok, false);
     assert.deepEqual(await state(), { passkeys: 2, sessions: 1, grants: 1 });
+    assert.equal(await completions(), 0);
     await schemaPool.query('DROP TRIGGER refuse_session ON codexia_auth."session"');
 
     const registered = await register(recovery);
     assert.equal(registered.status, 200, await registered.clone().text());
     const { id } = (await registered.json()) as { id: string };
     assert.deepEqual(await state(), { passkeys: 1, sessions: 1, grants: 0 });
+    assert.equal(await completions(), 1);
     assert.deepEqual((await schemaPool.query('SELECT id FROM codexia_auth.passkey')).rows, [{ id }]);
   } finally {
     await normal?.pool.end();
