@@ -118,7 +118,7 @@ interface NormalizedText {
 }
 
 /** Keeps offsets in the original UTF-16 string while matching normalized graphemes. */
-function normalizeWithOffsets(text: string): NormalizedText {
+export function normalizeWithOffsets(text: string): NormalizedText {
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   const decomposed: string[] = [];
   const sourceStarts: number[] = [];

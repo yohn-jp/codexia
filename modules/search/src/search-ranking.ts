@@ -1,4 +1,5 @@
 import { codePointRange, type DisplayText, displayText } from '@codexia/contracts/manuscript';
+import { normalizeWithOffsets } from './terminology.js';
 
 export type SearchMode = 'fulltext' | 'exact' | 'prefix';
 
@@ -68,32 +69,20 @@ function titleFor(path: string): string {
   return name.replace(/\.(?:md|markdown|txt|ya?ml)$/iu, '');
 }
 
-// NFKC and lowercase may expand or contract the text. Keep the index and ranking
-// in normalized coordinates, but locate the corresponding unit of the unnormalized text.
-function unnormalizedOffset(content: string, normalizedContent: string, offset: number): number {
-  if (offset <= content.length && normalizeSearchText(content.slice(0, offset)) === normalizedContent.slice(0, offset)) return offset;
-  let low = 0,
-    high = content.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (normalizeSearchText(content.slice(0, middle + 1)).length > offset) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
 function excerpt(document: SearchDocument, query: string, tokens: readonly string[]): Pick<SearchHit, 'snippet' | 'range'> {
   const { display, normalizedContent } = document;
   const content = display.text;
   const matched = [query, ...tokens].find(value => value && normalizedContent.includes(value));
   if (!matched) return { snippet: content.slice(...codePointRange(content, 0, 180)).trim() };
   const at = normalizedContent.indexOf(matched);
-  const offset = unnormalizedOffset(content, normalizedContent, at);
-  const last = unnormalizedOffset(content, normalizedContent, at + matched.length - 1);
+  // NFKC may join or expand characters; the range covers every source unit of the matched graphemes.
+  const offsets = normalizeWithOffsets(content);
+  const offset = offsets.starts[at] ?? 0;
+  const last = offsets.ends[at + matched.length - 1] ?? content.length;
   const [start, end] = codePointRange(content, offset - 70, offset + 180);
   return {
     snippet: `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`,
-    range: display.sourceRange(...codePointRange(content, offset, last + 1)),
+    range: display.sourceRange(offset, last),
   };
 }
 

@@ -18,3 +18,8 @@ test('display text drops ruby and emphasis notation and maps ranges back to the 
   assert.equal(slice('へ'), 'へ');
   assert.equal(displayText('|a《'.repeat(3)).text, '|a《'.repeat(3));
 });
+
+test('emphasis notation does not cross a line break', () => {
+  const source = '《《朝の\n庭》》';
+  assert.equal(displayText(source).text, source);
+});

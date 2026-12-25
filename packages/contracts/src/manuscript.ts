@@ -47,8 +47,11 @@ export function codePointRange(text: string, start: number, end: number): [numbe
  * どちらの走査も次の区切り文字で止まるため、閉じていない入力が続いても後戻りが増えない。
  */
 export const RUBY_PATTERN = /[|｜]([^《|\n｜]+?)《([^《》\n]+)》/g;
-/** 傍点の中身はルビを含められるため、読みの《…》は一まとまりとして扱う。二つの選択肢は先頭の文字が重ならない。 */
-export const BOUTEN_PATTERN = /《《((?:[^《》]|《[^《》]+》)+)》》/g;
+/**
+ * 傍点の中身はルビを含められるため、読みの《…》は一まとまりとして扱う。二つの選択肢は先頭の文字が重ならない。
+ * ルビと同じく行をまたがない。
+ */
+export const BOUTEN_PATTERN = /《《((?:[^《》\n]|《[^《》\n]+》)+)》》/g;
 
 /** `start` は原稿のUTF-16位置。 */
 export type ManuscriptMarkupNode =
