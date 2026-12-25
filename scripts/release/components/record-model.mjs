@@ -34,6 +34,22 @@ export function backendPublicationFromEnvironment(env, sourceSha) {
   });
 }
 
+/**
+ * The certified Full deployment certificate is an asset of the immutable backend-v* Release. The name binds the certified
+ * source and the publication run. The run attempt is not part of it: a published Release cannot gain a second asset.
+ */
+export function deploymentCertificateAssetName(sourceSha, publisherRunId) {
+  assert.match(sourceSha ?? '', sha, 'Certificate source SHA is invalid');
+  assert.ok(positive(publisherRunId), 'Certificate publisher run ID is invalid');
+  return `codexia-backend-deployment-certificate-${sourceSha}-run-${publisherRunId}.json`;
+}
+
+/** The certified source a Release asset name claims for this publication run, or undefined. */
+export function deploymentCertificateSource(assetName, publisherRunId) {
+  const match = /^codexia-backend-deployment-certificate-([a-f0-9]{40})-run-([1-9]\d*)\.json$/u.exec(assetName ?? '');
+  return match && match[2] === String(publisherRunId) ? match[1] : undefined;
+}
+
 export function publicationInWorkflowWindow(release, run) {
   const published = Date.parse(release?.published_at);
   const started = Date.parse(run?.created_at);

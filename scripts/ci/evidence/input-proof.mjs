@@ -126,79 +126,6 @@ export function assertTrustedTaskInputProof({ inputProof, identity, run, job, ar
   return inputProof;
 }
 
-/** Trust a PR task receipt only when its exact merge source passed main certification. */
-export function assertTrustedCertifiedSourceTaskInputProof({
-  inputProof,
-  identity,
-  sourceRun,
-  job,
-  artifact,
-  mainRun,
-  certificationJob,
-  certificationStep,
-  certification,
-  expected,
-}) {
-  assert.ok(identity && expected, 'Missing certified task proof context');
-  assertIdentity(identity, 'expected');
-  assertCompleteTaskInputProofSet({ tasks: [inputProof?.task], proofs: [inputProof], ...identity });
-  assert.equal(inputProof.format, 'codexia-ci-task-input-proof/v2', 'Unknown certified task input proof format');
-  assert.equal(inputProof.task, expected.task ?? 'coverage', 'Certified task proof task mismatch');
-  assert.ok(
-    inputProof.task === 'coverage' ? inputProof.mode === 'static-coverage' : inputProof.mode === 'task-execution',
-    'Unsupported certified task input proof mode',
-  );
-  assert.equal(inputProof.status, 'passed', 'Certified source task proof did not pass');
-  assert.equal(inputProof.workflowJob, expected.workflowJob, 'Certified source proof workflow job ID mismatch');
-
-  assert.equal(sourceRun?.id, identity.workflowRunId, 'Certified source proof run mismatch');
-  assert.equal(sourceRun.workflow_id, expected.workflowId, 'Certified source proof workflow mismatch');
-  assert.equal(sourceRun.path, '.github/workflows/verify.yml', 'Certified source proof workflow path mismatch');
-  assert.equal(sourceRun.repository?.id, expected.repositoryId, 'Certified source proof repository mismatch');
-  assert.equal(sourceRun.head_repository?.id, expected.repositoryId, 'Certified source proof is from a foreign repository');
-  assert.equal(sourceRun.head_sha, identity.sourceSha, 'Certified source proof SHA mismatch');
-  assert.equal(sourceRun.event, 'pull_request', 'Certified source proof is not from a pull request');
-  assert.equal(sourceRun.status, 'completed', 'Certified source proof run is unfinished');
-  assert.equal(sourceRun.conclusion, 'success', 'Certified source proof run did not succeed');
-  assert.equal(sourceRun.run_attempt, identity.workflowAttempt, 'Certified source proof attempt mismatch');
-
-  assert.equal(job?.id, expected.jobId, 'Certified task proof job ID mismatch');
-  assert.equal(job.run_id, identity.workflowRunId, 'Certified task proof job run mismatch');
-  assert.equal(job.run_attempt, identity.workflowAttempt, 'Certified task proof job attempt mismatch');
-  assert.equal(job.head_sha, identity.sourceSha, 'Certified task proof job source mismatch');
-  assert.equal(job.name, expected.jobName, 'Certified task proof job name mismatch');
-  assert.equal(job.status, 'completed', 'Certified task proof job is unfinished');
-  assert.equal(job.conclusion, 'success', 'Certified task proof job did not succeed');
-
-  assert.equal(artifact?.id, expected.artifactId, 'Certified task proof artifact ID mismatch');
-  assert.equal(artifact.name, expected.artifactName, 'Certified task proof artifact name mismatch');
-  assert.equal(artifact.digest, expected.artifactDigest, 'Certified task proof artifact digest mismatch');
-  assert.equal(artifact.expired, false, 'Certified task proof artifact is expired');
-  assert.equal(String(artifact.workflow_run?.id), String(identity.workflowRunId), 'Certified task proof artifact run mismatch');
-  assert.equal(artifact.workflow_run?.head_sha, identity.sourceSha, 'Certified task proof artifact source mismatch');
-
-  assert.ok(certification && typeof certification === 'object', 'Main certification identity missing from task proof');
-  assert.equal(mainRun?.id, certification.workflowRunId, 'Main task certification run mismatch');
-  assert.equal(mainRun.workflow_id, certification.workflowId, 'Main task certification workflow mismatch');
-  assert.equal(mainRun.repository?.id, certification.repositoryId, 'Main task certification repository mismatch');
-  assert.equal(mainRun.head_sha, certification.sourceSha, 'Main task certification source mismatch');
-  assert.equal(mainRun.event, 'push', 'Task proof certification is not from a main push');
-  assert.equal(mainRun.head_branch, 'main', 'Task proof certification branch mismatch');
-  assert.equal(mainRun.status, 'completed', 'Main task certification run is unfinished');
-  assert.equal(mainRun.conclusion, 'success', 'Main task certification run did not succeed');
-  assert.equal(mainRun.run_attempt, certification.workflowAttempt, 'Main task certification attempt mismatch');
-  assert.equal(certificationJob?.id, certification.jobId, 'Main certification job ID mismatch');
-  assert.equal(certificationJob.run_id, mainRun.id, 'Main certification job run mismatch');
-  assert.equal(certificationJob.run_attempt, mainRun.run_attempt, 'Main certification job attempt mismatch');
-  assert.equal(certificationJob.head_sha, mainRun.head_sha, 'Main certification job source mismatch');
-  assert.equal(certificationJob.name, 'certification', 'Unexpected main certification job');
-  assert.equal(certificationJob.status, 'completed', 'Main certification job is unfinished');
-  assert.equal(certificationJob.conclusion, 'success', 'Main certification job did not succeed');
-  assert.equal(certificationStep?.name, 'Certify reused merged PR proof', 'Unexpected main task certification step');
-  assert.equal(certificationStep.conclusion, 'success', 'Main task proof was not certified');
-  return inputProof;
-}
-
 function assertInvocationList(invocations, label, { required = false } = {}) {
   assert.ok(Array.isArray(invocations), `Missing ${label} invocation inventory`);
   if (required) assert.ok(invocations.length > 0, `Passed task has no ${label} invocation`);
@@ -282,16 +209,9 @@ export function assertTaskProducerInventory({ plan, report, inventory }) {
       assert.equal(proof.workflowAttempt, report.workflowAttempt, 'Task input proof attempt mismatch');
       assert.equal(proof.workflowJob, report.workflowJob, 'Task input proof job mismatch');
       if (proof.reusedFrom !== undefined) {
-        if (proof.task === 'coverage') {
-          assert.deepEqual(proof.reusedFrom, plan.coverageReuse, 'Task proof reuse receipt mismatch');
-          assert.equal(plan.base, proof.reusedFrom.sourceSha, 'Task proof base source mismatch');
-        } else {
-          assert.equal(plan.event, 'push', 'Merged task proof must belong to a main push');
-          const prior = plan.mergedTaskReuse?.proofs.find(item => item.task === proof.task);
-          assert.ok(prior, 'Missing merged task reuse candidate');
-          assert.deepEqual(proof.reusedFrom, prior, 'Merged task reuse receipt mismatch');
-          assert.deepEqual(recorded.invocations, [], 'Reused task cannot claim fresh execution');
-        }
+        assert.equal(proof.task, 'coverage', 'Only static coverage proof may be reused');
+        assert.deepEqual(proof.reusedFrom, plan.coverageReuse, 'Task proof reuse receipt mismatch');
+        assert.equal(plan.base, proof.reusedFrom.sourceSha, 'Task proof base source mismatch');
         assert.deepEqual(proof.inputClosure, proof.reusedFrom.inputClosure, 'Task proof reused input closure mismatch');
       }
       assert.ok(proof.runtime && typeof proof.runtime === 'object', 'Missing task input proof runtime');

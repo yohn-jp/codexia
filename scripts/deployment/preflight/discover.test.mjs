@@ -21,15 +21,7 @@ function fixture(component) {
     status: 'completed',
     conclusion: component === 'backend' ? 'success' : 'failure',
   };
-  const archive = {
-    id: 42,
-    expired: false,
-    digest: `sha256:${'d'.repeat(64)}`,
-    name:
-      component === 'backend'
-        ? `codexia-backend-deployment-certificate-${source}-run-41-attempt-2`
-        : `codexia-frontend-${source}-attempt-1`,
-  };
+  const archive = { id: 42, expired: false, digest: `sha256:${'d'.repeat(64)}`, name: `codexia-frontend-${source}-attempt-1` };
   const readers = {
     main: head,
     context,
@@ -37,6 +29,9 @@ function fixture(component) {
     currentSource: () => true,
     runs: async (_, sha) => (sha === head ? [] : [run]),
     artifacts: async () => [archive],
+    releases: async () => [
+      { tag_name: 'backend-v0.1.3', draft: false, assets: [{ name: `codexia-backend-deployment-certificate-${source}-run-41.json` }] },
+    ],
     jobs: async () => [{ name: 'Build and verify UI assets', run_attempt: 1, conclusion: 'success' }],
     verify: async () => 43,
   };
@@ -115,6 +110,11 @@ test('the production REST reader recovers a first-install pair even with an unav
   const fetchImpl = async (input, options) => {
     assert.equal(options.method, 'GET');
     const url = new URL(input);
+    if (url.pathname === '/repos/yohn-jp/codexia/releases') {
+      calls.push('releases');
+      const name = `codexia-backend-deployment-certificate-${sha}-run-10.json`;
+      return Response.json([{ tag_name: 'backend-v0.1.8', draft: false, assets: [{ id: 16, name }] }]);
+    }
     const endpoint = url.pathname.slice('/repos/yohn-jp/codexia/actions/'.length);
     calls.push(endpoint);
     let data;
@@ -145,9 +145,8 @@ test('the production REST reader recovers a first-install pair even with an unav
     } else if (endpoint === 'runs/11/jobs') {
       assert.equal(url.searchParams.get('filter'), 'latest');
       data = { jobs: [{ name: 'Build and verify UI assets', run_attempt: 1, conclusion: 'success' }] };
-    } else if (endpoint === 'runs/10/artifacts' || endpoint === 'runs/11/artifacts') {
-      const backend = endpoint === 'runs/10/artifacts';
-      const name = backend ? `codexia-backend-deployment-certificate-${sha}-run-10-attempt-2` : `codexia-frontend-${sha}-attempt-1`;
+    } else if (endpoint === 'runs/11/artifacts') {
+      const name = `codexia-frontend-${sha}-attempt-1`;
       data = { artifacts: [{ id: 15, name, expired: false, digest: `sha256:${'e'.repeat(64)}` }] };
     } else assert.fail(`Unexpected REST endpoint ${endpoint}`);
     return Response.json({ total_count: 1, ...data });

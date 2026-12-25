@@ -5,20 +5,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createGitHubProofClient } from '../evidence/proof-client.mjs';
-import { taskInvocation } from '../evidence/task-inputs.mjs';
 import { requiredBuildProfile, VERIFICATION_GROUPS } from '../impact/contract.mjs';
-import { createVerificationPlan, planDigest, validateVerificationPlan } from '../impact/plan.mjs';
+import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import {
   assertCandidatePlan,
   assertCompactNeeds,
   assertQueuePlan,
   DEDICATED_PROOFS,
   mergeCandidate,
-  queueCandidate,
   readReusableMainEvidence,
   readReusableQueueEvidence,
-  selectMergedTaskReuse,
   verifyReusableDedicatedProof,
   verifyReusableMainProof,
 } from './reuse-merged-pr.mjs';
@@ -37,8 +33,7 @@ const digest = `sha256:${'e'.repeat(64)}`;
 const workflowPath = '.github/workflows/verify.yml';
 const status = { status: 'completed', conclusion: 'success' };
 
-function fixture(files = ['package.json'], { queue = false } = {}) {
-  const proof = queue ? sourceSha : head;
+function fixture(files = ['package.json']) {
   const git = args => {
     if (args[0] === 'rev-list') return `${[sourceSha, base, head].join(' ')}\n`;
     if (args[0] === 'merge-base') return `${base}\n`;
@@ -67,26 +62,16 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
     head: { sha: head, ref: 'feature/example', repo },
     base: { ref: 'main', sha: base, repo },
   };
-  const prRun = queue
-    ? {
-        ...common,
-        id: 20,
-        run_number: 20,
-        head_sha: sourceSha,
-        head_branch: `gh-readonly-queue/main/pr-7-${base}`,
-        event: 'merge_group',
-        pull_requests: [],
-      }
-    : {
-        ...common,
-        id: 20,
-        run_number: 20,
-        head_sha: head,
-        head_branch: 'feature/example',
-        event: 'pull_request',
-        pull_requests: [{ number: 7, head: pr.head, base: pr.base }],
-      };
-  const plan = createVerificationPlan({ files, event: queue ? 'merge_group' : 'pull_request', sha: proof, base });
+  const prRun = {
+    ...common,
+    id: 20,
+    run_number: 20,
+    head_sha: head,
+    head_branch: 'feature/example',
+    event: 'pull_request',
+    pull_requests: [{ number: 7, head: pr.head, base: pr.base }],
+  };
+  const plan = createVerificationPlan({ files, event: 'pull_request', sha: head, base });
   const job = (name, run, extra = {}) => ({
     name,
     ...status,
@@ -117,7 +102,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
       digest,
       size_in_bytes: 100,
       created_at: '2026-11-17T10:01:00Z',
-      workflow_run: { id: prRun.id, head_sha: proof, repository_id: repo.id, head_repository_id: repo.id },
+      workflow_run: { id: prRun.id, head_sha: head, repository_id: repo.id, head_repository_id: repo.id },
     };
     artifacts.push(item);
     contents.set(item.id, content);
@@ -134,7 +119,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
       group,
       {
         group,
-        sha: proof,
+        sha: head,
         planDigest: planDigest(plan),
         results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })),
       },
@@ -146,7 +131,7 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
     if (profile) {
       report.profileArtifact = {
         profile,
-        sourceSha: proof,
+        sourceSha: head,
         planDigest: planDigest(plan),
         runId: String(prRun.id),
         producerJob: `build-${profile}`,
@@ -160,8 +145,8 @@ function fixture(files = ['package.json'], { queue = false } = {}) {
   const page = (key, values) => ({ total_count: values.length, [key]: values });
   const request = async endpoint => {
     if (endpoint.startsWith('actions/workflows/')) {
-      assert.ok(endpoint.includes(`head_sha=${proof}`));
-      assert.ok(endpoint.includes(`event=${queue ? 'merge_group' : 'pull_request'}`));
+      assert.ok(endpoint.includes(`head_sha=${head}`));
+      assert.ok(endpoint.includes('event=pull_request'));
       return page('workflow_runs', state.runs);
     }
     if (endpoint === 'pulls/7') return state.pr;
@@ -419,8 +404,8 @@ test('selected producer evidence must still be valid for full proof', async () =
   await assert.rejects(verifyReusableMainProof(next.args), /stale producer artifact/);
 });
 
-function dedicatedFixture(workflowPath, files, extraSteps = [], options = {}) {
-  const { state, args } = fixture(files, options);
+function dedicatedFixture(workflowPath, files, extraSteps = []) {
+  const { state, args } = fixture(files);
   const definition = DEDICATED_PROOFS[workflowPath];
   const model = workflowPath === '.github/workflows/full-model-oci-acceptance.yml';
   state.currentRun.path = workflowPath;
@@ -486,152 +471,10 @@ test('push backup reuse requires exact pre-merge lock and recovery proof', async
   await assert.rejects(verifyReusableDedicatedProof(args), /not successful/);
 });
 
-// Affected evidence may be inspected for task candidates but can never certify
-// the complete main graph or turn absent execution receipts into successful tasks.
-test('affected PR without original task receipts falls back to main execution', () => {
-  const evidence = {
-    receipt: { sourceSha: 'a'.repeat(40) },
-    plan: { mode: 'affected' },
-    jobs: [{ name: 'types-sources', conclusion: 'success', run_attempt: 1 }],
-    reports: [{ group: 'types-sources', workflowRunId: 1, workflowAttempt: 1, results: [] }],
-  };
-  assert.equal(
-    selectMergedTaskReuse(evidence, () => true),
-    undefined,
-  );
-});
-
-test('affected merged PR can contribute only original selected read-only task receipts', async () => {
-  // Use the canonical selector to find an affected plan with a typecheck
-  // obligation, rather than duplicating its workspace membership.
-  const selected = fixture(['modules/story/src/story.test.ts']);
-  if (selected.plan.mode !== 'affected') {
-    assert.fail('Expected a module-only affected plan');
-  }
-  const evidence = await readReusableMainEvidence({ ...selected.args, allowAffected: true });
-  const report = evidence.reports.find(item => item.group === 'types-sources');
-  assert.ok(report);
-  const runtime = {
-    platform: 'linux',
-    arch: 'x64',
-    nodeVersion: 'v24.0.0',
-    execPath: '/opt/node/bin/node',
-    cwd: '/home/runner/work/codexia/codexia',
-    imageOS: 'ubuntu24',
-    imageVersion: 'fixture',
-  };
-  const closure = Object.fromEntries(
-    ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(name => [name, 'e'.repeat(64)]),
-  );
-  Object.assign(report, {
-    workflowRunId: evidence.receipt.runId,
-    workflowAttempt: evidence.receipt.attempt,
-    workflowJob: 'types',
-    workflowRef: '.github/workflows/verify.yml',
-    workflowSha: head,
-  });
-  for (const result of report.results) {
-    const task = result.task;
-    result.invocations = [taskInvocation(task, runtime.execPath)];
-    result.inputProof = {
-      format: 'codexia-ci-task-input-proof/v2',
-      mode: 'task-execution',
-      task,
-      status: 'passed',
-      sourceSha: report.sha,
-      planDigest: report.planDigest,
-      workflowRunId: report.workflowRunId,
-      workflowAttempt: report.workflowAttempt,
-      workflowJob: report.workflowJob,
-      runtime,
-      inputClosure: closure,
-    };
-  }
-  report.producerInventory = {
-    format: 'codexia-ci-task-producer-inventory/v1',
-    group: report.group,
-    sourceSha: report.sha,
-    planDigest: report.planDigest,
-    workflowRunId: report.workflowRunId,
-    workflowAttempt: report.workflowAttempt,
-    workflowJob: report.workflowJob,
-    workflowRef: report.workflowRef,
-    workflowSha: report.workflowSha,
-    runner: { os: 'Linux', arch: 'X64', nodeVersion: runtime.nodeVersion, imageOS: runtime.imageOS, imageVersion: runtime.imageVersion },
-    selectedTasks: report.results.map(item => item.task),
-    taskInvocations: report.results.map(({ task, status, invocations, inputProof }) => ({ task, status, invocations, inputProof })),
-    groupInvocations: [],
-  };
-  const reusable = selectMergedTaskReuse(evidence, task => task.startsWith('typecheck-'));
-  assert.ok(reusable?.proofs.length > 0);
-  const main = createVerificationPlan({ files: selected.plan.files, event: 'push', sha: sourceSha, base });
-  assert.deepEqual(validateVerificationPlan({ ...main, mergedTaskReuse: reusable }).tasks, main.tasks);
-  assert.equal(planDigest({ ...main, mergedTaskReuse: reusable }), planDigest(main));
-  assert.equal(
-    selectMergedTaskReuse(evidence, () => false),
-    undefined,
-  );
-  report.workflowAttempt++;
-  assert.equal(
-    selectMergedTaskReuse(evidence, () => true),
-    undefined,
-  );
-});
-
-test('merge queue candidate proof certifies the exact main commit only when explicitly allowed', async () => {
-  const { args, plan } = fixture(['package.json'], { queue: true });
-  // Default consumers (release, coverage) keep requiring the pull request proof.
-  await assert.rejects(verifyReusableMainProof(args));
-  const receipt = await verifyReusableMainProof({ ...args, allowQueue: true });
-  assert.equal(receipt.proof, 'merge_group');
-  assert.equal(receipt.sourceSha, sourceSha);
-  assert.equal(receipt.headSha, sourceSha);
-  assert.equal(receipt.prNumber, null);
-  assert.equal(receipt.mergedAt, null);
-  assert.equal(receipt.mode, 'full');
-  assert.equal(receipt.planDigest, planDigest(plan));
-});
-
-test('without a merge group run the pull request proof is still used when queue reuse is allowed', async () => {
-  const { args } = fixture(['package.json']);
-  const request = async endpoint =>
-    endpoint.includes('event=merge_group') ? { total_count: 0, workflow_runs: [] } : args.request(endpoint);
-  request.paginate = async (endpoint, parameters = {}, key = null) =>
-    parameters.event === 'merge_group' ? [] : args.request.paginate(endpoint, parameters, key);
-  const receipt = await verifyReusableMainProof({ ...args, request, allowQueue: true });
-  assert.equal(receipt.proof, undefined);
-  assert.equal(receipt.prNumber, 7);
-});
-
-test('rejected merge queue proof never falls back to a weaker or older result', async () => {
-  // Evidence, attempt and ordering guards are shared with the PR proof path and exercised there.
-  const mutations = [
-    s => {
-      s.prRun.conclusion = 'failure';
-    },
-    s => {
-      s.prRun.head_branch = 'feature/not-a-queue-ref';
-    },
-    s => {
-      s.prRun.head_repository = { id: 999 };
-    },
-    s => {
-      s.contents.set(100, createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: sourceSha, base }));
-    },
-  ];
-  for (const mutate of mutations) {
-    const { state, args } = fixture(['package.json'], { queue: true });
-    mutate(state);
-    await assert.rejects(verifyReusableMainProof({ ...args, allowQueue: true }), undefined, String(mutate));
-  }
-  const { args, git } = fixture(['package.json'], { queue: true });
-  const octopus = command => (command[0] === 'rev-list' ? `${[sourceSha, base].join(' ')}\n` : git(command));
-  await assert.rejects(verifyReusableMainProof({ ...args, git: octopus, allowQueue: true }), /two-parent merge commit/u);
-});
-
 test('merge queue plan binds the exact commit, base and diff and the complete graph', () => {
-  const { git, plan } = fixture(['package.json'], { queue: true });
-  const candidate = queueCandidate(sourceSha, base, git);
+  const { git } = fixture(['package.json']);
+  const candidate = mergeCandidate(sourceSha, base, git);
+  const plan = createVerificationPlan({ files: ['package.json'], event: 'merge_group', sha: sourceSha, base });
   assert.doesNotThrow(() => assertQueuePlan(plan, candidate));
   const derive = overrides => createVerificationPlan({ files: ['package.json'], event: 'merge_group', sha: sourceSha, base, ...overrides });
   assert.throws(() => assertQueuePlan(derive({ sha: head }), candidate), /source mismatch/u);
@@ -640,37 +483,6 @@ test('merge queue plan binds the exact commit, base and diff and the complete gr
   assert.throws(
     () => assertQueuePlan(createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: sourceSha, base }), candidate),
     /not a merge group plan/u,
-  );
-});
-
-test('a merge group Verify never proves the supplemental Full-model lifecycle or other dedicated workflows', async () => {
-  for (const [workflow, files] of [
-    ['.github/workflows/full-model-oci-acceptance.yml', ['package.json']],
-    ['.github/workflows/push-backup.yml', ['deploy/backup/backup.sh']],
-  ]) {
-    const { args } = dedicatedFixture(workflow, files, [], { queue: true });
-    await assert.rejects(verifyReusableDedicatedProof(args), undefined, workflow);
-    await assert.rejects(verifyReusableDedicatedProof({ ...args, allowQueue: true }), undefined, workflow);
-  }
-});
-
-test('the production proof client lists merge group runs and still rejects unknown events', async () => {
-  const urls = [];
-  const client = createGitHubProofClient({
-    repository,
-    token: 'fixture-token',
-    request: async input => {
-      urls.push(new URL(String(input)));
-      return Response.json({ total_count: 0, workflow_runs: [] });
-    },
-  });
-  for (const event of ['merge_group', 'pull_request', 'push']) {
-    assert.deepEqual(await client.paginate('actions/workflows/42/runs', { head_sha: sourceSha, event }, 'workflow_runs'), []);
-  }
-  assert.ok(urls.some(url => url.searchParams.get('event') === 'merge_group'));
-  await assert.rejects(
-    client.paginate('actions/workflows/42/runs', { head_sha: sourceSha, event: 'schedule' }, 'workflow_runs'),
-    /Unexpected GitHub task proof API endpoint/u,
   );
 });
 
@@ -1140,16 +952,14 @@ test('candidate and plan helpers refuse every single malformed argument for its 
   const { git } = fixture(['package.json']);
   const rejectsReason = (fn, expected) => assert.throws(fn, error => reasons(error, expected), fn.toString());
   const MATCH = 'MATCH';
-  for (const candidate of [mergeCandidate, queueCandidate]) {
-    rejectsReason(() => candidate('zz', base, git), MATCH);
-    rejectsReason(() => candidate(sourceSha, 'zz', git), MATCH);
-    rejectsReason(() => candidate(sourceSha, base, git, 'zz'), MATCH);
-    rejectsReason(() => candidate(sourceSha, base, git, tree), 'Checkout is not the expected exact source');
-    rejectsReason(() => candidate(sourceSha, tree, git), 'Push must advance exactly one merge commit');
-    rejectsReason(() => candidate(sourceSha, base, c => (c[0] === 'rev-list' ? [head, base, head].join(' ') : git(c))), 'EQ');
-    rejectsReason(() => candidate(sourceSha, base, c => (c[0] === 'rev-list' ? [sourceSha, base, 'zz'].join(' ') : git(c))), MATCH);
-    rejectsReason(() => candidate(sourceSha, base, c => (c[1] === `${sourceSha}^{tree}` ? 'zz' : git(c))), MATCH);
-  }
+  rejectsReason(() => mergeCandidate('zz', base, git), MATCH);
+  rejectsReason(() => mergeCandidate(sourceSha, 'zz', git), MATCH);
+  rejectsReason(() => mergeCandidate(sourceSha, base, git, 'zz'), MATCH);
+  rejectsReason(() => mergeCandidate(sourceSha, base, git, tree), 'Checkout is not the expected exact source');
+  rejectsReason(() => mergeCandidate(sourceSha, tree, git), 'Push must advance exactly one merge commit');
+  rejectsReason(() => mergeCandidate(sourceSha, base, c => (c[0] === 'rev-list' ? [head, base, head].join(' ') : git(c))), 'EQ');
+  rejectsReason(() => mergeCandidate(sourceSha, base, c => (c[0] === 'rev-list' ? [sourceSha, base, 'zz'].join(' ') : git(c))), MATCH);
+  rejectsReason(() => mergeCandidate(sourceSha, base, c => (c[1] === `${sourceSha}^{tree}` ? 'zz' : git(c))), MATCH);
   const prPlan = createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base });
   const merge = mergeCandidate(sourceSha, base, git);
   assert.doesNotThrow(() => assertCandidatePlan(prPlan, merge));
@@ -1174,7 +984,6 @@ test('candidate and plan helpers refuse every single malformed argument for its 
     () => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git)),
     'Affected PR proof cannot yet replace complete main verification',
   );
-  assert.doesNotThrow(() => assertCandidatePlan(affected.plan, mergeCandidate(sourceSha, base, affected.git), { allowAffected: true }));
   const names = ['plan', 'full_model_oci', 'biome', 'unit', 'types', 'profile_core', 'profile_full', 'oci'];
   const needs = Object.fromEntries(names.map(name => [name, { result: name === 'plan' ? 'success' : 'skipped' }]));
   rejectsReason(() => assertCompactNeeds({ ...needs, extra: { result: 'skipped' } }), 'Incomplete compact DAG outcomes');
@@ -1289,7 +1098,7 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
   const script = new URL('./reuse-merged-pr.mjs', import.meta.url).pathname;
   const queueRef = `refs/heads/gh-readonly-queue/main/pr-7-${base}`;
   let counter = 0;
-  const run = async ({ command = 'plan', env = {}, payload = {} }) => {
+  const run = async ({ command = 'dedicated', env = {}, payload = {} }) => {
     const eventPath = path.join(directory, `event-${counter}.json`);
     const output = path.join(directory, `output-${counter++}.txt`);
     await writeFile(eventPath, JSON.stringify(payload));
@@ -1321,8 +1130,14 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
   const queueEnv = { GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF: queueRef };
   const refusedEarly = [
     ['unknown command', { command: 'bogus' }, /falsy value/u],
-    ['queue cannot be dedicated', { command: 'dedicated', env: queueEnv, payload: queuePayload }, /strictly unequal/u],
-    ['queue ref', { env: { ...queueEnv, GITHUB_REF: 'refs/heads/main' }, payload: queuePayload }, /Not a main merge queue ref/u],
+    ['queue cannot be dedicated', { env: queueEnv, payload: queuePayload }, /strictly equal/u],
+    ['main push cannot plan queue reuse', { command: 'plan', payload: pushPayload }, /strictly equal/u],
+    ['main push cannot certify queue reuse', { command: 'certify', payload: pushPayload }, /strictly equal/u],
+    [
+      'queue ref',
+      { command: 'plan', env: { ...queueEnv, GITHUB_REF: 'refs/heads/main' }, payload: queuePayload },
+      /Not a main merge queue ref/u,
+    ],
     ['push on a branch', { env: { GITHUB_REF: 'refs/heads/dev' }, payload: pushPayload }, /strictly equal/u],
     ['pull request event', { env: { GITHUB_EVENT_NAME: 'pull_request' }, payload: pushPayload }, /strictly equal/u],
     ['bad sha', { env: { GITHUB_SHA: 'zz' }, payload: pushPayload }, /did not match/u],
@@ -1343,25 +1158,25 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
     ['push deleted', { payload: { ...pushPayload, deleted: true } }, 'Expected values to be strictly equal:'],
     [
       'queue source',
-      { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_sha: base } } },
+      { command: 'plan', env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_sha: base } } },
       'Queue event source mismatch',
     ],
     [
       'queue head ref',
-      { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_ref: 'other' } } },
+      { command: 'plan', env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, head_ref: 'other' } } },
       'Queue event ref mismatch',
     ],
     [
       'queue base ref',
-      { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_ref: 'refs/heads/dev' } } },
+      { command: 'plan', env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_ref: 'refs/heads/dev' } } },
       'Queue event base ref mismatch',
     ],
     [
       'queue base sha',
-      { env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_sha: 'zz' } } },
+      { command: 'plan', env: queueEnv, payload: { merge_group: { ...queuePayload.merge_group, base_sha: 'zz' } } },
       'The input did not match the regular expression',
     ],
-    ['queue no merge group', { env: queueEnv, payload: {} }, 'Queue event source mismatch'],
+    ['queue no merge group', { command: 'plan', env: queueEnv, payload: {} }, 'Queue event source mismatch'],
   ];
   for (const [label, options, expected] of unavailable) {
     const result = await run(options);
@@ -1373,139 +1188,15 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
   }
 });
 
-function compactQueueFixture() {
-  const f = fixture(['package.json']);
-  const queueRun = {
-    ...f.state.prRun,
-    id: 40,
-    run_number: 40,
-    head_sha: sourceSha,
-    head_branch: `gh-readonly-queue/main/pr-7-${base}`,
-    event: 'merge_group',
-    pull_requests: [],
-    created_at: '2026-11-17T10:05:30Z',
-  };
-  const certification = {
-    name: 'certification',
-    ...status,
-    run_id: 40,
-    run_attempt: 1,
-    head_sha: sourceSha,
-    started_at: start,
-    completed_at: end,
-    steps: [
-      { name: 'Certify reused exact-tree queue proof', ...status },
-      { name: 'Certify every required exact-source matrix element', status: 'completed', conclusion: 'skipped' },
-    ],
-  };
-  const state = { queueRun, queueRuns: [queueRun], queueJobs: [certification], certification };
-  const base_request = f.args.request;
-  const request = async endpoint => {
-    if (endpoint.startsWith('actions/workflows/') && endpoint.includes('event=merge_group'))
-      return { total_count: state.queueRuns.length, workflow_runs: state.queueRuns };
-    if (endpoint.startsWith('actions/runs/40/jobs?')) return { total_count: state.queueJobs.length, jobs: state.queueJobs };
-    return base_request(endpoint);
-  };
-  request.paginate = async (endpoint, parameters = {}, key = null) => {
-    if (parameters.event === 'merge_group') return state.queueRuns;
-    if (endpoint === 'actions/runs/40/jobs') return state.queueJobs;
-    return base_request.paginate(endpoint, parameters, key);
-  };
-  return { ...f, state: { ...f.state, ...state }, args: { ...f.args, request, allowQueue: true } };
-}
-
-test('compact queue certification revalidates the merged PR proof and refuses every conflicting certification state', async () => {
-  const ok = compactQueueFixture();
-  const evidence = await readReusableMainEvidence(ok.args);
-  assert.equal(evidence.receipt.prNumber, 7);
-  const cases = [
-    [
-      'no full step',
-      'Missing full certification step',
-      ({ state }) => {
-        state.certification.steps = state.certification.steps.slice(0, 1);
-      },
-    ],
-    [
-      'duplicate full step',
-      'Missing full certification step',
-      ({ state }) => {
-        state.certification.steps.push({ ...state.certification.steps[1] });
-      },
-    ],
-    [
-      'full step unfinished',
-      'EQ',
-      ({ state }) => {
-        state.certification.steps[1] = { ...state.certification.steps[1], status: 'in_progress' };
-      },
-    ],
-    [
-      'both modes ran',
-      'Conflicting queue certification modes',
-      ({ state }) => {
-        state.certification.steps[1].conclusion = 'success';
-      },
-    ],
-    [
-      'duplicate queue step',
-      'Missing or duplicate proof step: Certify reused exact-tree queue proof',
-      ({ state }) => {
-        state.certification.steps.push({ ...state.certification.steps[0] });
-      },
-    ],
-    [
-      'queue names another PR',
-      'Merged PR differs from the compact queue candidate',
-      ({ state }) => {
-        state.queueRun.head_branch = `gh-readonly-queue/main/pr-8-${base}`;
-      },
-    ],
-    [
-      'main start invalid',
-      'Invalid main run start time',
-      ({ args }) => {
-        args.currentRun = { ...args.currentRun, run_started_at: 'never', created_at: 'never' };
-      },
-    ],
-    [
-      'queue created invalid',
-      'Invalid queue creation timestamp',
-      ({ state }) => {
-        state.queueRun.created_at = 'never';
-      },
-    ],
-    [
-      'queue created before PR proof',
-      'PR proof was completed after merge or queue creation',
-      ({ state }) => {
-        state.queueRun.created_at = '2026-11-17T10:04:59Z';
-      },
-    ],
-    [
-      'queue job after main push',
-      'Queue proof was completed after the main push',
-      ({ state }) => {
-        state.certification.completed_at = '2026-11-17T10:08:00Z';
-      },
-    ],
-  ];
-  for (const [label, expected, mutate] of cases) {
-    const f = compactQueueFixture();
-    mutate(f);
-    await expectReason(readReusableMainEvidence(f.args), expected, label);
-  }
-});
-
 test('an unselected Full-model job must be the skipped placeholder', async () => {
-  const make = () => fixture(['docs/README.md']);
+  const make = () => fixture(['packages/core/test/a.test.ts']);
   const ok = make();
   assert.equal(ok.plan.full_model_oci, false);
-  await readReusableMainEvidence({ ...ok.args, allowAffected: true });
+  await readReusableMainEvidence(ok.args);
   const renamed = make();
   renamed.state.jobs.find(j => j.name === 'full-model-oci').name = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
-  await expectReason(readReusableMainEvidence({ ...renamed.args, allowAffected: true }), 'EQ', 'unselected model renamed');
+  await expectReason(readReusableMainEvidence(renamed.args), 'EQ', 'unselected model renamed');
   const executed = make();
   executed.state.jobs.find(j => j.name === 'full-model-oci').conclusion = 'success';
-  await expectReason(readReusableMainEvidence({ ...executed.args, allowAffected: true }), 'EQ', 'unselected model executed');
+  await expectReason(readReusableMainEvidence(executed.args), 'EQ', 'unselected model executed');
 });

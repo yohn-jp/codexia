@@ -275,10 +275,7 @@ function mainEvidence({ latestConclusion = 'success' } = {}) {
     conclusion: 'success',
     started_at: start,
     completed_at: end,
-    steps: [
-      { name: 'Certify every required exact-source matrix element', conclusion: 'success' },
-      { name: 'Certify reused merged PR proof', conclusion: 'skipped' },
-    ],
+    steps: [{ name: 'Certify every required exact-source matrix element', conclusion: 'success' }],
   };
   jobs.push(certification);
   return { plan, run, jobs, artifacts, reports };
@@ -496,7 +493,7 @@ test('exact-base coverage proof reuse is refused with a reason for every single 
       'no full certification step',
       {
         change: evidence => {
-          certification(evidence).steps = [certification(evidence).steps[1]];
+          certification(evidence).steps = [];
         },
       },
       'Task proof source lacks full exact-main certification',

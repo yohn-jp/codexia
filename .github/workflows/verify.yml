@@ -46,7 +46,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          fetch-depth: 0 # checkout-history: exact-base planning and merged-PR source proof
+          fetch-depth: 0 # checkout-history: exact-base planning and merge group PR source proof
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
           sparse-checkout: |
@@ -80,9 +80,7 @@ jobs:
         run: node scripts/ci/evidence/reuse-coverage-proof.mjs plan
       - name: Resolve reusable merged PR source proof
         id: reuse
-        # Repository configuration is a separate certification dimension from
-        # source SHA. PR fixture evidence cannot certify a production config.
-        if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON(steps.select.outputs.plan).configurationIdentity == null)
+        if: github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
@@ -565,7 +563,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           # Verify the affected plan, fixture selection and compact proof against immutable Git boundaries.
-          fetch-depth: 0 # checkout-history: exact-base certification and merged-PR source proof
+          fetch-depth: 0 # checkout-history: exact-base certification and merge group PR source proof
           # Bootstrap only the shared input selector; checkout uses blobless
           # history for sparse mode. The selector expands the exact tree inputs.
           sparse-checkout: |
@@ -631,12 +629,6 @@ jobs:
           CODEXIA_CI_EVIDENCE_DIR: ${{ runner.temp }}/ci-evidence
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
         run: node scripts/ci/certification/certify.mjs
-      - name: Certify reused merged PR proof
-        if: needs.plan.outputs.reuse == 'true' && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
-        run: node scripts/ci/certification/reuse-merged-pr.mjs certify
       - name: Certify reused exact-tree queue proof
         if: needs.plan.outputs.reuse == 'true' && github.event_name == 'merge_group'
         env:

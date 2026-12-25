@@ -35,7 +35,7 @@ export function createGitHubProofClient({ repository, repositoryId, token, reque
       if (
         !allowed.has(key) ||
         (key === 'head_sha' && !/^[a-f0-9]{40}$/u.test(String(value))) ||
-        (key === 'event' && !['push', 'pull_request', 'merge_group'].includes(value)) ||
+        (key === 'event' && !['push', 'pull_request'].includes(value)) ||
         (key === 'filter' && value !== 'latest') ||
         (['per_page', 'page'].includes(key) && !/^[1-9]\d*$/u.test(String(value)))
       ) {

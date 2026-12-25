@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { ADVISORY_PR_COVERAGE_JOB, REUSED_MAIN_SKIPPED_JOBS } from '../../release/components/policy.mjs';
+import { ADVISORY_PR_COVERAGE_JOB, PR_PROOF_SKIPPED_JOBS } from '../../release/components/policy.mjs';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
-import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
 import { isSkippedProfileBrowserPlaceholder, normalizeVerificationJobs } from '../evidence/job-name.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
 import { createGitHubProofClient } from '../evidence/proof-client.mjs';
-import { isReadOnlyMergedTask } from '../evidence/task-inputs.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { CERTIFICATION_DEPENDENCIES, changedPaths } from '../impact/contract.mjs';
 import {
@@ -27,7 +25,6 @@ import {
 const WORKFLOW = '.github/workflows/verify.yml';
 const FULL_MODEL_JOB = 'full-model-oci / Run pinned Full model lifecycle on rootless Podman';
 const FULL_CERT_STEP = 'Certify every required exact-source matrix element';
-const QUEUE_CERT_STEP = 'Certify reused exact-tree queue proof';
 const shaPattern = /^[a-f0-9]{40}$/u;
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const sameRepo = (record, id) => record?.id === id;
@@ -139,7 +136,7 @@ function assertMergedPull(pr, number, candidate, repoId) {
   return mergedAt;
 }
 
-export function assertCandidatePlan(plan, candidate, { allowAffected = false } = {}) {
+export function assertCandidatePlan(plan, candidate) {
   validateVerificationPlan(plan);
   assert.equal(plan.event, 'pull_request');
   assert.equal(plan.sha, candidate.head, 'PR plan source mismatch');
@@ -147,26 +144,7 @@ export function assertCandidatePlan(plan, candidate, { allowAffected = false } =
   assert.deepEqual(plan.files, candidate.files, 'PR impact does not cover actual merge diff');
   assertExactSwiftWorkflowImpact(plan, { event: 'pull_request', base: candidate.base, sha: candidate.head });
   // Affected PR checks certify only impacted tasks; compact main reuse requires the complete graph.
-  if (!allowAffected) assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
-}
-
-/** Merge Queue (merge commit, group size 1) fast-forwards main to the tested candidate commit.
- * The candidate's tree is the actual merged tree, so no PR-head tree equivalence is required. */
-export function queueCandidate(sourceSha, before, git, checkoutSha = sourceSha) {
-  assert.match(sourceSha, shaPattern);
-  assert.match(before, shaPattern);
-  assert.match(checkoutSha, shaPattern);
-  assert.equal(git(['rev-parse', 'HEAD']).trim(), checkoutSha, 'Checkout is not the expected exact source');
-  const parents = git(['rev-list', '--parents', '-n', '1', sourceSha]).trim().split(/\s+/u);
-  assert.equal(parents.length, 3, 'Not a single two-parent merge commit');
-  const [source, base, head] = parents;
-  assert.equal(source, sourceSha);
-  assert.equal(base, before, 'Push must advance exactly one merge commit');
-  assert.match(head, shaPattern);
-  const tree = git(['rev-parse', `${sourceSha}^{tree}`]).trim();
-  assert.match(tree, shaPattern);
-  const files = changedPaths(git, base, sourceSha);
-  return { sourceSha, base, head, tree, files };
+  assert.equal(plan.mode, 'full', 'Affected PR proof cannot yet replace complete main verification');
 }
 
 /** The queue plan must be the complete graph for exactly this commit, base and diff. */
@@ -318,38 +296,6 @@ function assertQueueCoverage(plan, candidate) {
   );
 }
 
-/** The successful merge group Verify of this exact commit, or undefined when none exists (direct merge).
- * A run that exists but is unsuccessful, ambiguous or late is an error, never a silent fallback. */
-async function queueProofRun({ context, candidateSha, currentRun, request }) {
-  const runs = (
-    await apiList(request, `actions/workflows/${context.workflowId}/runs`, 'workflow_runs', {
-      head_sha: candidateSha,
-      event: 'merge_group',
-    })
-  ).filter(
-    value =>
-      value?.head_sha === candidateSha &&
-      value.event === 'merge_group' &&
-      value.workflow_id === context.workflowId &&
-      value.path === context.workflowPath &&
-      matchesRunRepository(value, context),
-  );
-  if (runs.length === 0) return undefined;
-  const run = newest(runs);
-  assertWorkflowRun(run, context, candidateSha, 'merge_group');
-  assert.ok(typeof run.head_branch === 'string' && run.head_branch.startsWith(QUEUE_REF_PREFIX), 'Not a merge queue candidate ref');
-  assert.ok(success(run), 'Latest merge group verification is not successful');
-  const pushedAt = Date.parse(currentRun.run_started_at ?? currentRun.created_at);
-  assert.ok(Number.isFinite(pushedAt), 'Invalid main run start time');
-  const jobs = normalizeVerificationJobs(await apiList(request, `actions/runs/${run.id}/jobs`, 'jobs', { filter: 'latest' }));
-  assertJobRunBindings(jobs, run);
-  for (const job of jobs.filter(success)) {
-    const completed = Date.parse(job.completed_at);
-    assert.ok(Number.isFinite(completed) && completed <= pushedAt, 'Queue proof was completed after the main push');
-  }
-  return { run, jobs };
-}
-
 function assertSuccessfulStep(job, name) {
   const steps = job.steps?.filter(step => step.name === name);
   assert.equal(steps?.length, 1, `Missing or duplicate proof step: ${name}`);
@@ -366,31 +312,11 @@ export async function readReusableMainEvidence({
   request,
   readArtifact,
   checkoutSha = sourceSha,
-  allowAffected = false,
-  allowQueue = false,
 }) {
   const context = mainContext(repository, currentRun, sourceSha, WORKFLOW);
-  // Opt-in only: release and coverage consumers keep requiring the exact PR proof.
-  const queue = allowQueue ? await queueProofRun({ context, candidateSha: sourceSha, currentRun, request }) : undefined;
-  if (queue) {
-    const cert = assertCertificationJob(queue.jobs, queue.run);
-    if (cert.steps?.some(step => step.name === QUEUE_CERT_STEP && step.conclusion === 'success')) {
-      assertSuccessfulStep(cert, QUEUE_CERT_STEP);
-      const normal = cert.steps.filter(step => step.name === FULL_CERT_STEP);
-      assert.equal(normal.length, 1, 'Missing full certification step');
-      assert.equal(normal[0].status, 'completed');
-      assert.equal(normal[0].conclusion, 'skipped', 'Conflicting queue certification modes');
-      const candidate = mergeCandidate(sourceSha, before, git, checkoutSha);
-      const proof = await mergedPrRun({ context, candidate, request, cutoff: queueCreatedAt(queue.run) });
-      assert.equal(proof.prNumber, queuePrNumber(queue.run, candidate), 'Merged PR differs from the compact queue candidate');
-      const evidence = await readSourceEvidence({ candidate, proof, request, readArtifact });
-      assertQueueCoverage(evidence.plan, candidate);
-      return evidence;
-    }
-  }
-  const candidate = queue ? queueCandidate(sourceSha, before, git, checkoutSha) : mergeCandidate(sourceSha, before, git, checkoutSha);
-  const proof = queue ?? (await mergedPrRun({ context, candidate, request }));
-  return readSourceEvidence({ candidate, proof, request, readArtifact, allowAffected, queue: Boolean(queue) });
+  const candidate = mergeCandidate(sourceSha, before, git, checkoutSha);
+  const proof = await mergedPrRun({ context, candidate, request });
+  return readSourceEvidence({ candidate, proof, request, readArtifact });
 }
 
 /** Use only original full PR evidence for a single, identical-tree queue candidate. */
@@ -403,21 +329,19 @@ export async function readReusableQueueEvidence({ sourceSha, before, repository,
   return evidence;
 }
 
-async function readSourceEvidence({ candidate, proof, request, readArtifact, allowAffected = false, queue = false }) {
+async function readSourceEvidence({ candidate, proof, request, readArtifact }) {
   const { sourceSha } = candidate;
   const { run, jobs, prNumber = null, mergedAt = null, headRef = null } = proof;
-  const proofSha = queue ? sourceSha : candidate.head;
   const cert = assertCertificationJob(jobs, run);
   assertSuccessfulStep(cert, FULL_CERT_STEP);
   const artifacts = await apiList(request, `actions/runs/${run.id}/artifacts`, 'artifacts');
-  const identity = { runId: run.id, sourceSha: proofSha };
+  const identity = { runId: run.id, sourceSha: candidate.head };
   const inventory = { identity, artifacts };
   const planArtifact = selectLatestPlanArtifact(artifacts, jobs, identity);
   const [selectedPlan] = selectedArtifacts(inventory, [planArtifact.id], identity, 'plan');
   assertArtifactRunRepository(selectedPlan, run);
   const plan = await readArtifact(selectedPlan, 'ci-plan.json');
-  if (queue) assertQueuePlan(plan, candidate);
-  else assertCandidatePlan(plan, candidate, { allowAffected });
+  assertCandidatePlan(plan, candidate);
   assertFullModelJob(plan, jobs);
   const evidence = selectLatestEvidenceArtifacts(plan, artifacts, jobs, identity);
   const selected = selectedArtifacts(
@@ -439,55 +363,25 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   assertProfileArtifactEvidence(plan, producerJobs, reports, artifacts, run.id);
   if (plan.mode === 'full')
     for (const job of jobs.filter(job => job.conclusion === 'skipped')) {
-      assert.ok(REUSED_MAIN_SKIPPED_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name), 'Unexpected skipped PR job');
+      assert.ok(PR_PROOF_SKIPPED_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name), 'Unexpected skipped PR job');
     }
   const receipt = {
     version: 1,
     sourceSha,
     tree: candidate.tree,
     baseSha: candidate.base,
-    headSha: proofSha,
+    headSha: candidate.head,
     prNumber,
     runId: run.id,
     attempt: run.run_attempt,
     mergedAt: mergedAt === null ? null : new Date(mergedAt).toISOString(),
     headRef,
-    ...(queue ? { proof: 'merge_group' } : {}),
     planDigest: planDigest(plan),
     mode: plan.mode,
     planArtifact: { id: selectedPlan.id, digest: selectedPlan.digest },
     evidence: selected.map(item => ({ id: item.id, digest: item.digest })),
   };
   return { receipt, plan, reports, jobs };
-}
-
-/** Build a candidate from independently certified PR results; never accept a
- * reused result as an original producer or omit an unproven main task. */
-export function selectMergedTaskReuse(evidence, readOnly = task => isReadOnlyMergedTask(process.cwd(), evidence.receipt.sourceSha, task)) {
-  const { receipt, plan, reports, jobs } = evidence;
-  if (plan.mode !== 'affected') return undefined;
-  const proofs = [];
-  for (const report of reports) {
-    const job = jobs.find(item => item.name === report.group);
-    if (
-      job?.conclusion !== 'success' ||
-      job.run_attempt !== receipt.attempt ||
-      report.workflowRunId !== receipt.runId ||
-      report.workflowAttempt !== receipt.attempt
-    )
-      continue;
-    try {
-      assertTaskProducerInventory({ plan, report, inventory: report.producerInventory });
-      for (const result of report.results) {
-        const proof = result.inputProof;
-        if (result.status === 'passed' && proof?.mode === 'task-execution' && proof.reusedFrom === undefined && readOnly(result.task))
-          proofs.push(proof);
-      }
-    } catch {
-      // Missing or malformed producer evidence never authorizes reuse.
-    }
-  }
-  return proofs.length ? { receipt, proofs: proofs.sort((a, b) => a.task.localeCompare(b.task)) } : undefined;
 }
 
 export async function verifyReusableMainProof(options) {
@@ -583,9 +477,10 @@ async function main() {
     GITHUB_EVENT_PATH: eventPath,
   } = process.env;
   assert.ok(['plan', 'certify', 'dedicated'].includes(command));
-  const isQueue = event === 'merge_group';
+  // plan/certify reuse a PR proof only for a Merge Queue candidate; main pushes reuse only dedicated proofs.
+  const isQueue = command !== 'dedicated';
   if (isQueue) {
-    assert.notEqual(command, 'dedicated');
+    assert.equal(event, 'merge_group');
     assert.ok(ref?.startsWith(`refs/heads/${QUEUE_REF_PREFIX}`), 'Not a main merge queue ref');
   } else {
     assert.equal(event, 'push');
@@ -614,21 +509,13 @@ async function main() {
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
     if (isQueue) assert.equal(`refs/heads/${currentRun.head_branch}`, ref, 'Queue run ref mismatch');
-    const verify = isQueue
-      ? readReusableQueueEvidence
-      : command === 'dedicated'
-        ? verifyReusableDedicatedProof
-        : command === 'plan'
-          ? readReusableMainEvidence
-          : verifyReusableMainProof;
+    const verify = isQueue ? readReusableQueueEvidence : verifyReusableDedicatedProof;
     return verify({
       sourceSha,
       before: isQueue ? payload.merge_group.base_sha : payload.before,
       repository,
       currentRun,
       request,
-      allowAffected: command === 'plan' && !isQueue,
-      allowQueue: command !== 'dedicated',
       git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
       readArtifact: async (artifact, filename) =>
         JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
@@ -636,20 +523,7 @@ async function main() {
   };
   if (command === 'plan' || command === 'dedicated') {
     try {
-      const evidence = await resolve();
-      if (command === 'plan' && evidence.plan.mode === 'affected') {
-        const mergedTaskReuse = selectMergedTaskReuse(evidence);
-        if (mergedTaskReuse) {
-          const filename = process.env.CODEXIA_CI_PLAN_PATH;
-          assert.ok(filename, 'Missing main plan path');
-          const plan = validateVerificationPlan(JSON.parse(await readFile(filename, 'utf8')));
-          const amended = validateVerificationPlan({ ...plan, mergedTaskReuse });
-          await writeFile(filename, `${JSON.stringify(amended, null, 2)}\n`);
-          console.log(`Eligible read-only PR task proof candidates: ${mergedTaskReuse.proofs.map(proof => proof.task).join(', ')}`);
-        }
-        await appendFile(process.env.GITHUB_OUTPUT, 'eligible=false\n');
-        return;
-      }
+      await resolve();
       await appendFile(process.env.GITHUB_OUTPUT, 'eligible=true\n');
       const message = `Eligible PR proof revalidated for exact ${isQueue ? 'queue' : 'main'} source ${sourceSha}`;
       console.log(message);
@@ -672,12 +546,7 @@ async function main() {
   }
   assertCompactNeeds(JSON.parse(process.env.CODEXIA_REQUIRED_RESULTS ?? 'null'));
   await resolve();
-  const message =
-    'Certified exact ' +
-    (isQueue ? 'queue' : 'main') +
-    ' source ' +
-    sourceSha +
-    ' from a freshly revalidated PR proof. No release artifact promoted.';
+  const message = `Certified exact queue source ${sourceSha} from a freshly revalidated PR proof. No release artifact promoted.`;
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
 }
