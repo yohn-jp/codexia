@@ -5,12 +5,7 @@ export function bodyDigest(markdown: string): string {
   return createHash('sha256').update(markdown, 'utf8').digest('hex');
 }
 
-export function mapTextOffset(
-  offset: number,
-  changes: readonly TextChange[],
-  boundary: 'start' | 'end',
-  insideReplacement: -1 | 1,
-): number {
+function mapTextOffset(offset: number, changes: readonly TextChange[], boundary: 'start' | 'end', insideReplacement: -1 | 1): number {
   let delta = 0;
   for (const change of changes) {
     const insertedLength = change.insert.length;
@@ -25,10 +20,30 @@ export function mapTextOffset(
   return offset + delta;
 }
 
-export function textAnchorWasTouched(anchor: Pick<EvidenceAnchor, 'fromUtf16' | 'toUtf16'>, changes: readonly TextChange[]): boolean {
+function textAnchorWasTouched(anchor: Pick<EvidenceAnchor, 'fromUtf16' | 'toUtf16'>, changes: readonly TextChange[]): boolean {
   return changes.some(change =>
     change.fromUtf16 === change.toUtf16
       ? change.fromUtf16 > anchor.fromUtf16 && change.fromUtf16 < anchor.toUtf16
       : change.fromUtf16 < anchor.toUtf16 && change.toUtf16 > anchor.fromUtf16,
   );
+}
+
+/** Carries an anchor onto the edited body and reports what that edit requires to be recorded. */
+export function advanceTextAnchor(
+  anchor: EvidenceAnchor,
+  changes: readonly TextChange[],
+  nextMarkdown: string,
+): Pick<EvidenceAnchor, 'id' | 'fromUtf16' | 'toUtf16' | 'quoteSha256' | 'status'> & { recordsHistory: boolean; revokesMentions: boolean } {
+  const wasOrphaned = anchor.status === 'orphaned';
+  const touched = !wasOrphaned && textAnchorWasTouched(anchor, changes);
+  const mappedFrom = mapTextOffset(anchor.fromUtf16, changes, 'start', touched ? -1 : 1);
+  const mappedTo = mapTextOffset(anchor.toUtf16, changes, 'end', touched ? 1 : -1);
+  const fromUtf16 = Math.min(nextMarkdown.length, Math.max(0, mappedFrom));
+  const toUtf16 = Math.min(nextMarkdown.length, Math.max(fromUtf16, mappedTo));
+  const status = wasOrphaned || fromUtf16 === toUtf16 ? 'orphaned' : touched ? 'needs_review' : anchor.status;
+  const quoteSha256 = fromUtf16 < toUtf16 ? bodyDigest(nextMarkdown.slice(fromUtf16, toUtf16)) : anchor.quoteSha256;
+  // An orphaned anchor that stays empty has no new position to record. Appending empty rows would push the
+  // entry holding its original quote out of the bounded history that readers resolve the quote from.
+  const recordsHistory = !(wasOrphaned && anchor.fromUtf16 === anchor.toUtf16 && fromUtf16 === toUtf16);
+  return { id: anchor.id, fromUtf16, toUtf16, quoteSha256, status, recordsHistory, revokesMentions: touched || status === 'orphaned' };
 }

@@ -122,7 +122,7 @@ import {
   mapProject,
   mapRevision,
 } from './row-mappers.js';
-import { bodyDigest, mapTextOffset, textAnchorWasTouched } from './text-changes.js';
+import { advanceTextAnchor, bodyDigest } from './text-changes.js';
 
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
@@ -1404,40 +1404,39 @@ export class PostgresTransaction implements PersistenceTransaction {
        ORDER BY id FOR UPDATE`,
       [projectId, documentId, baseRevisionId],
     );
-    for (const row of result.rows) {
-      const anchor = mapEvidenceAnchor(row);
-      const wasOrphaned = anchor.status === 'orphaned';
-      const touched = !wasOrphaned && textAnchorWasTouched(anchor, changes);
-      let fromUtf16 = mapTextOffset(anchor.fromUtf16, changes, 'start', touched ? -1 : 1);
-      let toUtf16 = mapTextOffset(anchor.toUtf16, changes, 'end', touched ? 1 : -1);
-      fromUtf16 = Math.min(nextMarkdown.length, Math.max(0, fromUtf16));
-      toUtf16 = Math.min(nextMarkdown.length, Math.max(fromUtf16, toUtf16));
-      const status: EvidenceAnchor['status'] = wasOrphaned || fromUtf16 === toUtf16 ? 'orphaned' : touched ? 'needs_review' : anchor.status;
-      const quoteSha256 = fromUtf16 < toUtf16 ? bodyDigest(nextMarkdown.slice(fromUtf16, toUtf16)) : anchor.quoteSha256;
-      const updated = await this.query(
-        `UPDATE text_anchor SET current_revision_id = $4, from_utf16 = $5, to_utf16 = $6,
-           quote_sha256 = $7, status = $8, version = version + 1, updated_at = clock_timestamp()
-         WHERE project_id = $1 AND id = $2 AND version = $3 RETURNING version`,
-        [projectId, anchor.id, anchor.version, nextRevisionId, fromUtf16, toUtf16, quoteSha256, status],
-      );
-      const version = asNumber(firstRow(updated).version);
-      // An orphaned anchor that stays empty has no new position to record. Appending empty rows would push the
-      // entry holding its original quote out of the bounded history that readers resolve the quote from.
-      if (!(wasOrphaned && anchor.fromUtf16 === anchor.toUtf16 && fromUtf16 === toUtf16)) {
-        await this.query(
-          `INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [projectId, anchor.id, documentId, version, nextRevisionId, fromUtf16, toUtf16, status],
-        );
-      }
-      if (touched || status === 'orphaned') {
-        await this.query(
-          `UPDATE mention_link SET status = 'proposed', updated_at = clock_timestamp()
-           WHERE project_id = $1 AND evidence_id = $2 AND status = 'confirmed'`,
-          [projectId, anchor.id],
-        );
-      }
-    }
+    if (result.rows.length === 0) return;
+    const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), changes, nextMarkdown));
+    // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new position.
+    await this.query(
+      `WITH advanced AS (
+         UPDATE text_anchor AS anchor SET current_revision_id = $2, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
+           quote_sha256 = next.quote_sha256, status = next.status, version = anchor.version + 1, updated_at = clock_timestamp()
+         FROM unnest($3::uuid[], $4::integer[], $5::integer[], $6::text[], $7::text[])
+           AS next(id, from_utf16, to_utf16, quote_sha256, status)
+         WHERE anchor.project_id = $1 AND anchor.id = next.id
+         RETURNING anchor.*
+       )
+       INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
+       SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced
+       WHERE id = ANY($8::uuid[])`,
+      [
+        projectId,
+        nextRevisionId,
+        advanced.map(anchor => anchor.id),
+        advanced.map(anchor => anchor.fromUtf16),
+        advanced.map(anchor => anchor.toUtf16),
+        advanced.map(anchor => anchor.quoteSha256),
+        advanced.map(anchor => anchor.status),
+        advanced.filter(anchor => anchor.recordsHistory).map(anchor => anchor.id),
+      ],
+    );
+    const unconfirmed = advanced.filter(anchor => anchor.revokesMentions).map(anchor => anchor.id);
+    if (unconfirmed.length === 0) return;
+    await this.query(
+      `UPDATE mention_link SET status = 'proposed', updated_at = clock_timestamp()
+       WHERE project_id = $1 AND evidence_id = ANY($2::uuid[]) AND status = 'confirmed'`,
+      [projectId, unconfirmed],
+    );
   }
 
   async saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult> {
