@@ -8,5 +8,9 @@ runs:
         node-version-file: .node-version
     - shell: bash
       run: |
+        registry="$(env -u NPM_CONFIG_REGISTRY -u npm_config_registry npm --userconfig "$GITHUB_WORKSPACE/.npmrc" config get registry)"
+        test -s "$GITHUB_WORKSPACE/.npmrc"
+        export NPM_CONFIG_REGISTRY="$registry" PNPM_CONFIG_REGISTRY="$registry"
+        printf 'NPM_CONFIG_REGISTRY=%s\nPNPM_CONFIG_REGISTRY=%s\n' "$registry" "$registry" >> "$GITHUB_ENV"
         npm install --global --prefix "$RUNNER_TEMP/pnpm" --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')"
         echo "$RUNNER_TEMP/pnpm/bin" >> "$GITHUB_PATH"
