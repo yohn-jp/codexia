@@ -64,9 +64,20 @@ export interface PersistenceAssertionEvidenceRead {
   evidence: Array<{ link: AssertionEvidence; evidence: PersistenceAnchorView }>;
 }
 
+/** The immutable Revision range that `quote` was read from. It is not the anchor's current position when `historical`. */
+export interface PersistenceQuoteSource {
+  revisionId: string;
+  fromUtf16: number;
+  toUtf16: number;
+  quoteSha256: string;
+  status: EvidenceAnchor['status'];
+  historical: boolean;
+}
+
 export interface PersistenceAnchorView {
   anchor: EvidenceAnchor;
   quote: string;
+  quoteSource: PersistenceQuoteSource | null;
   mentions: Array<{ link: MentionLink; node: KnowledgeNode | null }>;
   assertions: Array<{ link: AssertionEvidence; assertion: Assertion | null }>;
 }

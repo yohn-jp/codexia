@@ -37,6 +37,7 @@ import { visuallyHidden } from '../ui/visually-hidden.css';
 import type { WorkspaceCommands, WorkspacePanel, WorkspacePanelRequest } from '../workspace/contracts';
 import { availableModulePanels } from './AvailableModulePanels';
 import { readWorkspaceEvidence, type WorkspaceAuthoringCoordinator } from './authoring-composition';
+import { revealableEvidence } from './evidence-source';
 import { extractMarkdownHeadings } from './markdownOutline';
 import { NativeChangeSetReview } from './NativeChangeSetReview';
 import { refreshAfterReview } from './native-review-refresh';
@@ -718,7 +719,7 @@ export function PersistenceWorkspace({
     setReading(false);
     requestPanel({ id: 'editor' });
     // An evidence whose position is not confirmed is reported here; a request is made only for one that can be revealed.
-    if (!(anchor.status === 'confirmed' && anchor.toUtf16 > anchor.fromUtf16 && Boolean(quote))) {
+    if (!revealableEvidence(item)) {
       setNotice('現在位置が未確定の根拠です。本文の位置を再確認してください。');
       return;
     }
