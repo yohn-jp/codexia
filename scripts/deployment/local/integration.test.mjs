@@ -932,6 +932,85 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
   }
 });
 
+test('R5 routes every owner, writer, Frontend and grant observation to an operation the engine accepts', async () => {
+  // Registration consumes an issued grant, so A=unprepared with no or an unobserved grant does not occur on a real VM; it is
+  // fixed here anyway, because preparation must not depend on the grant.
+  const idle = '0:::0';
+  const publish = '0:r5::1';
+  const unknownGrant = '3:::0';
+  const registered = ['0:r5-prepare-activation:prepare-activation:0', '0:r6:deploy:0', idle];
+  const owner = (B, grant) => {
+    if (grant === 'none') return ['0:r5-owner-setup:owner-setup:0', '0:r5-owner-publish::0', '0:r5-owner-publish::0'];
+    if (grant === 'missing') return [unknownGrant, unknownGrant, unknownGrant];
+    // An issued grant is only republished: the playbook runs just when the setup-only API is down.
+    return [`0:r5-owner-publish:${B === 'absent' ? 'owner-setup-resume' : ''}:0`, '0:r5-owner-publish::0', '0:r5-owner-publish::0'];
+  };
+  for (const A of ['pending', 'unprepared'])
+    for (const B of ['absent', 'setup'])
+      for (const F of ['absent', 'older', 'certified'])
+        for (const grant of ['none', 'issued', 'missing']) {
+          const s = scenario('r5');
+          try {
+            const world = s.readWorld();
+            const { identity } = (await s.deps.acquireRelease()).admission.frontend;
+            world.host.database.authState = A;
+            if (grant === 'issued') world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'a'.repeat(64);
+            if (grant === 'missing') delete world.host.database.ownerSetupCheckpoint.grantBindingSha256;
+            if (B === 'absent') {
+              world.host.backend = { state: 'absent' };
+              world.host.topology.systemUnits.gateState = 'closed';
+            }
+            if (F !== 'absent')
+              Object.assign(world.edge, {
+                deployment: { versionId: 'v1' },
+                frontendState: 'running',
+                frontend: F === 'older' ? { ...identity, version: '0.1.1' } : identity,
+              });
+            fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+            const next = A === 'unprepared' ? registered : owner(B, grant);
+            for (const expected of (F === 'certified' ? next : [publish, ...next]).slice(0, 3)) {
+              const approvals = [];
+              s.deps.ui.approve = approvePlan(s, approvals);
+              const calls = s.calls().length;
+              const uploads = s.uploads.length;
+              const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+              const ran = s
+                .calls()
+                .slice(calls)
+                .map(call => call.vars.codexia_owner_setup_operation ?? call.stage);
+              assert.equal(
+                `${status}:${approvals.map(request => request.id)}:${ran}:${s.uploads.length - uploads}`,
+                expected,
+                `${A} ${B} ${F} ${grant}: ${s.notices.join('\n')}`,
+              );
+            }
+          } finally {
+            s.cleanup();
+          }
+        }
+});
+
+test('R5 recovers a lost Frontend after registration and continues to activation in the same run', async () => {
+  const s = scenario('r5');
+  try {
+    const world = s.readWorld();
+    world.host.database.authState = 'unprepared';
+    world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'a'.repeat(64);
+    fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+    const approvals = [];
+    s.deps.ui.approve = approvePlan(s, approvals);
+    s.deps.multiStage = true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(
+      approvals.map(request => request.id),
+      ['r5', 'r5-prepare-activation', 'r6'],
+    );
+    assert.deepEqual(s.deps.revealed, []);
+  } finally {
+    s.cleanup();
+  }
+});
+
 test('R5 preparation cannot verify an open gate or admit the next activation', async () => {
   const s = scenario('r5');
   try {

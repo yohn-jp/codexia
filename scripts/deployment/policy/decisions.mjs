@@ -138,8 +138,10 @@ export function bootstrapDecision({ mode, plan, initializeDatabase = false, resu
 
 // An R5 decision is separate from validating the approved immutable plan.
 export function assertOwnerSetupState(state, mode) {
-  const expected = mode === 'prepare-activation' ? 'unprepared' : 'pending';
-  assert.equal(state.A, expected, 'Observed owner state does not admit this operation');
+  // Publishing the certified Frontend touches no owner state, so it also recovers an installation whose owner has
+  // registered. Owner setup stays limited to no owner (never a second grant), preparation to a registered one.
+  const admitted = { 'publish-frontend': ['pending', 'unprepared'], 'owner-setup': ['pending'], 'prepare-activation': ['unprepared'] };
+  assert.ok(admitted[mode]?.includes(state.A), 'Observed owner state does not admit this operation');
   assert.ok(
     state.H === 'ready' && state.D === 'compatible' && ['absent', 'setup'].includes(state.B),
     'Owner operation requires a ready host, compatible database and no ordinary API writer',

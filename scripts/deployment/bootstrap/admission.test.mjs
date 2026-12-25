@@ -124,7 +124,12 @@ test('[TEST-OPS-001-001] R5 separates enrollment start from preparation, and rej
     stages: [],
     installIntent: false,
   });
-  assert.throws(() => admitBootstrap({ ...enrolled, mode: 'publish-frontend' }), /owner state/);
+  // Recovering the Frontend after registration issues nothing for the owner, so it is admitted; a second grant is not.
+  assert.deepEqual(admitBootstrap({ ...enrolled, mode: 'publish-frontend' }), {
+    route: 'R5',
+    stages: [],
+    installIntent: false,
+  });
   assert.throws(() => admitBootstrap({ ...enrolled, mode: 'owner-setup' }), /owner state/);
   assert.throws(() => admitBootstrap({ ...pending, mode: 'prepare-activation' }), /owner state/);
   assert.throws(
