@@ -26,14 +26,13 @@
     - name: Resolve the migration steps and print their digest
       # The candidate's own helper plans what lifecycle.mjs later applies with it; planning installs nothing.
       ansible.builtin.command:
-        argv:
-          - bash
-          - -s
-          - --
-          - plan-maintenance
-          - "{{ ansible_facts.user_dir }}/.local/state/codexia-deploy/host.lock"
-          - "{{ codexia_schema_plan_candidate_image }}"
-          - "{{ codexia_schema_plan_prior_image }}"
+        # A held schema change is planned from what its retained journal records of the interrupted release.
+        argv: >-
+          {{ ['bash', '-s', '--', 'plan-maintenance',
+              ansible_facts.user_dir ~ '/.local/state/codexia-deploy/host.lock',
+              codexia_schema_plan_candidate_image, codexia_schema_plan_prior_image]
+             + ([codexia_schema_plan_held.fingerprint, codexia_schema_plan_held.stepsDigest, codexia_schema_plan_held.image]
+                if codexia_schema_plan_held is defined else []) }}
         stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/provision-auth-database.sh') }}"
         expand_argument_vars: false
       become: true
@@ -48,7 +47,7 @@
       register: codexia_schema_plan
       changed_when: false
       no_log: true
-    - name: Return only the digest and the two release bindings to the controller
+    - name: Return only the digests and the two release bindings to the controller
       ansible.builtin.copy:
         content: "{{ codexia_schema_plan.stdout_lines | last }}"
         dest: "{{ codexia_schema_plan_file }}"

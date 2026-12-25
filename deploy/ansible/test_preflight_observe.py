@@ -528,14 +528,22 @@ class TransactionTests(unittest.TestCase):
                     "hadUnit": True, "releasePresent": True,
                     "backupRunId": "00000000-0000-4000-8000-000000000001",
                     "schemaChange": {"planDigest": "sha256:" + "b" * 64, "from": "sha256:" + "c" * 64,
-                                     "target": "sha256:" + "d" * 64, "image": repository + "@sha256:" + "e" * 64}}
+                                     "target": "sha256:" + "d" * 64, "stepsDigest": "sha256:" + "f" * 64,
+                                     "image": repository + "@sha256:" + "e" * 64}}
             (directory / "deploy-transaction.json").write_text(json.dumps(data))
             (directory / "rollback-api.container").write_text("[Container]\nImage=" + prior + "\n")
             observed = observer.observe_transaction(directory)
             self.assertEqual(observed["schemaChange"], {
                 "from": "sha256:" + "c" * 64, "target": "sha256:" + "d" * 64,
+                "stepsDigest": "sha256:" + "f" * 64,
                 "image": data["schemaChange"]["image"], "priorImage": prior,
                 "backupRunId": "00000000-0000-4000-8000-000000000001"})
+            # A held journal that does not record its steps is refused and left exactly as it is; nothing is inferred.
+            unrecorded = {**data, "schemaChange": {k: v for k, v in data["schemaChange"].items() if k != "stepsDigest"}}
+            (directory / "deploy-transaction.json").write_text(json.dumps(unrecorded))
+            with self.assertRaises(ValueError):
+                observer.observe_transaction(directory)
+            self.assertEqual((directory / "deploy-transaction.json").read_text(), json.dumps(unrecorded))
             data["schemaChange"]["from"] = "unproven"
             (directory / "deploy-transaction.json").write_text(json.dumps(data))
             with self.assertRaises(ValueError):

@@ -9,6 +9,7 @@ import {
   applyPostgresMigration,
   assertPostgresSchemaConverged,
   convergeApplication,
+  type HeldMigration,
   initializeFreshPostgresSchema,
   planPostgresMigration,
   resolvePostgresMigration,
@@ -81,19 +82,22 @@ async function installed(t: TestContext) {
   const receipt = async () =>
     (await pool.query("SELECT obj_description('public'::regnamespace, 'pg_namespace') AS binding")).rows[0].binding as string | null;
   const title = async () => (await pool.query('SELECT title FROM public.project WHERE id = $1', [projectId])).rows[0].title as string;
-  const migrate = async (from: string, to: string, verify?: () => Promise<void>) =>
+  const plan = (from: string, to: string, held?: HeldMigration) =>
+    planPostgresMigration(url.toString(), { installedDirectory: from, ownerRole: owner, ...(held ? { held } : {}) }, to);
+  const migrate = async (from: string, to: string, verify?: () => Promise<void>, held?: HeldMigration) =>
     applyPostgresMigration(
       url.toString(),
       {
         installedDirectory: from,
-        digest: (await resolvePostgresMigration(from, to)).digest,
+        digest: (await plan(from, to, held)).digest,
         ownerRole: owner,
         authRole,
+        ...(held ? { held } : {}),
         ...(verify ? { verify } : {}),
       },
       to,
     );
-  return { url: url.toString(), pool, owner, authRole, receipt, title, migrate };
+  return { url: url.toString(), pool, owner, authRole, receipt, title, plan, migrate };
 }
 
 const probeTable = 'CREATE TABLE migration_probe (title text NOT NULL);';
@@ -141,10 +145,91 @@ test('after a commit that was not certified only certification runs again', asyn
     db.migrate(first, second, () => Promise.reject(new Error('auth catalog differs'))),
     /auth catalog differs/,
   );
-  assert.equal(await db.receipt(), `codexia-schema-migrating:${(await resolvePostgresMigration(first, second)).digest}`);
+  assert.equal(await db.receipt(), `codexia-schema-migrating:${(await resolvePostgresMigration(first, second)).stepsDigest}`);
   assert.deepEqual(await db.migrate(first, second), { applied: [] });
   assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM migration_probe')).rows[0].n, 1);
   assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(second)}`);
+});
+
+test('a corrected release continues after the committed steps of an uncertified one', async t => {
+  const first = await release(t);
+  // The step leaves out a declared table, so certification refuses the committed result.
+  const faulty = await nextRelease(t, first, addProbe, sql => `${declareProbe(sql)}\nCREATE TABLE migration_later (value text);\n`);
+  const corrected = await nextRelease(t, faulty, { name: 'add-later', app: 'CREATE TABLE migration_later (value text);' });
+  const rewritten = await release(t, corrected);
+  await writeFile(path.join(rewritten, 'migrations/add-probe.sql'), probeTable);
+  const db = await installed(t);
+  await assert.rejects(db.migrate(first, faulty), /Physical schema drift/);
+  await assert.rejects(db.plan(first, rewritten), /neither the installed release nor this migration/);
+  assert.deepEqual(await db.migrate(first, corrected), { applied: ['add-later'] });
+  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM migration_probe')).rows[0].n, 1);
+  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(corrected)}`);
+});
+
+test('a corrected release continues from a certified but unpublished one only with the journal record', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const third = await nextRelease(t, second, { name: 'retitle', app: "UPDATE project SET title = 'converted';" });
+  const db = await installed(t);
+  await db.migrate(first, second);
+  const held = {
+    fingerprint: await packagedSchemaFingerprint(second),
+    stepsDigest: (await resolvePostgresMigration(first, second)).stepsDigest,
+    directory: second,
+  };
+  await assert.rejects(db.plan(first, third), /neither the installed release nor this migration/);
+  await assert.rejects(
+    db.plan(first, third, { ...held, stepsDigest: `sha256:${'0'.repeat(64)}` }),
+    /neither the installed release nor this migration/,
+  );
+  assert.deepEqual(await db.migrate(first, third, undefined, held), { applied: ['retitle'] });
+  assert.equal(await db.title(), 'converted');
+});
+
+test('a certified but unpublished release is proven physically before the residual steps run on it', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const third = await nextRelease(t, second, { name: 'retitle', app: "UPDATE project SET title = 'converted';" });
+  const db = await installed(t);
+  await db.migrate(first, second);
+  const certified = await db.receipt();
+  const held = {
+    fingerprint: await packagedSchemaFingerprint(second),
+    stepsDigest: (await resolvePostgresMigration(first, second)).stepsDigest,
+    directory: second,
+  };
+  const { digest } = await db.plan(first, third, held);
+  const apply = (record: HeldMigration) =>
+    applyPostgresMigration(db.url, { installedDirectory: first, ownerRole: db.owner, digest, held: record }, third);
+  await assert.rejects(apply({ ...held, directory: first }), /do not match the journal record/);
+  await assert.rejects(apply({ ...held, verify: () => Promise.reject(new Error('auth catalog differs')) }), /auth catalog differs/);
+  await db.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
+  await assert.rejects(db.plan(first, third, held), /Physical schema drift/);
+  await assert.rejects(apply(held), /Physical schema drift/);
+  assert.equal(await db.title(), 'kept');
+  assert.equal(await db.receipt(), certified);
+});
+
+test('a release without steps still has the installed release proven while planning', async t => {
+  const first = await release(t);
+  const reworded = await release(t, first);
+  const file = path.join(reworded, 'public.sql');
+  await writeFile(file, `${await readFile(file, 'utf8')}\n-- reworded\n`);
+  const db = await installed(t);
+  const plan = (verifyInstalled?: () => Promise<void>) =>
+    planPostgresMigration(
+      db.url,
+      { installedDirectory: first, ownerRole: db.owner, ...(verifyInstalled ? { verifyInstalled } : {}) },
+      reworded,
+    );
+  await assert.rejects(
+    plan(() => Promise.reject(new Error('auth catalog differs'))),
+    /auth catalog differs/,
+  );
+  assert.deepEqual((await plan()).steps, []);
+  await db.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
+  await assert.rejects(plan(), /Physical schema drift/);
+  assert.equal(await db.receipt(), `codexia-schema:${await packagedSchemaFingerprint(first)}`);
 });
 
 test('declarations returning to an earlier form still run their steps', async t => {
@@ -229,7 +314,10 @@ test('planning proves the installed release without changing it, and accepts onl
     db.migrate(first, second, () => Promise.reject(new Error('interrupted'))),
     /interrupted/,
   );
-  assert.deepEqual(await plan(), await resolvePostgresMigration(first, second));
+  // Nothing is left to run, so only certification remains to be approved.
+  const resumed = await plan();
+  assert.deepEqual(resumed.steps, []);
+  assert.equal(resumed.stepsDigest, (await resolvePostgresMigration(first, second)).stepsDigest);
   assert.equal(authChecks, 1);
 });
 

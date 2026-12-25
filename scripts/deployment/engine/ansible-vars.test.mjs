@@ -48,7 +48,13 @@ const updateBase = {
   deployedUiEpoch: 3,
   priorImage: `ghcr.io/o/codexia-backend@sha256:${'d'.repeat(64)}`,
 };
-const schemaPlan = { digest: `sha256:${'e'.repeat(64)}`, from: `sha256:${'1'.repeat(64)}`, target: `sha256:${'2'.repeat(64)}`, steps: 2 };
+const schemaPlan = {
+  digest: `sha256:${'e'.repeat(64)}`,
+  from: `sha256:${'1'.repeat(64)}`,
+  target: `sha256:${'2'.repeat(64)}`,
+  steps: 2,
+  stepsDigest: `sha256:${'f'.repeat(64)}`,
+};
 
 test('an ordinary update carries no schema change unless a saved native plan was approved', () => {
   const vars = deployAnsibleVariables({ ...updateBase, admitted: admittedFor('update') });
@@ -64,6 +70,7 @@ test('the approved saved plan digest and both release bindings reach the transac
     from: schemaPlan.from,
     target: schemaPlan.target,
     steps: 2,
+    stepsDigest: schemaPlan.stepsDigest,
   });
 });
 

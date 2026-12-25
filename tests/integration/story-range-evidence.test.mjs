@@ -249,30 +249,35 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
     };
 
     const latestText = current.content.trim();
-    const invalidResult = await makeNextProposal(
-      { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
-      'LATER',
-      'invalid-result',
-      operation => {
-        operation.writes[0].content += '!';
-      },
+    // Against the current base, registration already refuses what the save would refuse.
+    await assert.rejects(
+      makeNextProposal(
+        { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
+        'LATER',
+        'invalid-result',
+        operation => {
+          operation.writes[0].content += '!';
+        },
+      ),
+      /supplied changes do not produce resultingSha256/u,
     );
-    await assert.rejects(core.apply(project.id, invalidResult), /supplied changes do not produce resultingSha256/u);
     assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
 
-    const invalidOffset = await makeNextProposal(
-      { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
-      'LATER',
-      'invalid-offset',
-      (operation, nextContent) => {
-        operation.writes[0].textChanges[0] = {
-          fromUtf16: nextContent.length + 2,
-          toUtf16: nextContent.length + 2,
-          insert: 'LATER',
-        };
-      },
+    await assert.rejects(
+      makeNextProposal(
+        { start: latestText.indexOf('AFTER'), end: latestText.indexOf('AFTER') + 5 },
+        'LATER',
+        'invalid-offset',
+        (operation, nextContent) => {
+          operation.writes[0].textChanges[0] = {
+            fromUtf16: nextContent.length + 2,
+            toUtf16: nextContent.length + 2,
+            insert: 'LATER',
+          };
+        },
+      ),
+      /Text offset is outside the revision/u,
     );
-    await assert.rejects(core.apply(project.id, invalidOffset), /Text offset is outside the revision/u);
     assert.equal((await persistence.read(db => db.getDocument(project.id, scene.id)))?.headRevisionId, unchangedRevisionId);
 
     const legacyReader = await core.reader(project.id);
