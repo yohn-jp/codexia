@@ -10,10 +10,18 @@
 
 [文書索引](docs/README.md) から作業に関係する正本だけを読む。主な入口は次のとおり。
 
-- 製品・ドメイン：[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[データモデル](docs/architecture/DATA-MODEL.sdoc)、[内部責務境界](docs/architecture/INTERNAL-BOUNDARIES.sdoc)、[MCP-first](docs/architecture/MCP-FIRST.sdoc)。
+- 製品・ドメイン：[システム設計](docs/architecture/SYSTEM-DESIGN.sdoc)、[データモデル](docs/architecture/DATA-MODEL.sdoc)、[MCP-first](docs/architecture/MCP-FIRST.sdoc)。
 - UI：[UX契約](docs/design/UX-CONTRACT.sdoc)、[利用者画面](docs/design/USER-SCREEN-FLOW.sdoc)、[管理画面](docs/design/ADMIN-SCREEN-FLOW.sdoc)、[Webデザインシステム](app/DESIGN.md)、[iOS設計](docs/architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)。
 - 配備：[ライフサイクル](docs/deployment/DEPLOYMENT-LIFECYCLE.sdoc)、[Bootstrap/OpenTofu](docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)、[IaC](docs/deployment/IAC.sdoc)、[バックアップコンソール](docs/architecture/BACKUP-CONSOLE-CONTRACT.sdoc)。
 - 検証：[CI/CD](docs/verification/CI-CD.sdoc)、[テスト設計](docs/verification/TEST-ARCHITECTURE-OPTIMIZATION.sdoc)、[検証手順](docs/verification/VERIFICATION-REFERENCE.sdoc)、[実装契約](docs/architecture/SPECIFICATION-IMPLEMENTATION-CONTRACT.sdoc)。
+
+## 実装前とレビュー時の責務確認
+
+実装・修正・レビューでは、[内部責務境界](docs/architecture/INTERNAL-BOUNDARIES.sdoc) の「論理的な責務と実装の階層化」と対象領域の規定を確認する。
+
+- 実装前に、呼び出し元から実装までたどり、変更する判断・状態・副作用を担う既存のモジュールを特定する。依存を組み立てる入口で、委譲先の判断を重複して実装しない。
+- 差分を仕上げるときとレビュー時に、追加・変更した分岐、状態、購読、副作用、依存を変更理由と照合する。同じ判断を複数箇所で直す必要が生じていないか、独立した変更理由が一箇所に集まっていないかを確かめる。
+- 分割は行数で決めず、責務の所在、依存方向、次に同じ仕様を変えるときの修正範囲がどう改善するかで判断する。構造だけを変える場合は公開契約と信頼境界を維持し、変更前後のテストで正常時・異常時の動作、処理順序、状態と副作用の寿命が保たれることを確認する。
 
 <a name="execution"></a>
 
