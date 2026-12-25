@@ -117,7 +117,7 @@ STATEMENT: >>>
 | --- | --- | --- | --- |
 | ターミナルCLIの対話・表示 | [`@clack/prompts`](https://github.com/bombshell-dev/clack) | ローカルBootstrapの候補選択、変更確認、工程・Device Flow表示 | MIT。対応Node.js範囲はpackage metadataに従う。入出力と描画だけを担い、認可、digest拘束、状態遷移、secret管理には関与させない。既定はNoとし、取消時は既存中断契約に従う。TTY／PTYの端末復元を検証する |
 | 開発エージェントのCLI出力削減 | [RTK OSS](https://github.com/rtk-ai/rtk) | クラウド共通開発setup専用・Apache-2.0 | 公式安定版と配布checksumを固定し、原文取得・通常コマンドを維持する。更新時はcold/warm・別shell・失敗時の継続を検証する |
-| 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) | `scripts/ci/evidence/download-artifacts.mjs`の独自ZIP構文解析を置き換える | CIのNode.js環境はCI toolchainが所有する。厳格mode、stream出力・容量上限、path／link検査を必須とする |
+| 信頼境界を越えるZIP読取 | [`@zip.js/zip.js`](https://gildas-lormeau.github.io/zip.js/) | CI証拠のartifact ZIP読取（`scripts/ci/evidence/artifact-zip.mjs`） | CIのNode.js環境はCI toolchainが所有する。厳格mode、stream出力・容量上限、path／link検査を必須とする |
 | PRの参考Node行coverage生成 | [`c8`](https://github.com/bcoe/c8) | `scripts/ci/repowise-coverage`の独立した任意reporter専用 | ISC。Node.js V8実行記録からLCOV line recordを生成する。Verifyのtest runner・必須task・certificationへ依存を持ち込まず、source map・`--all` scope・artifact完全性をCodexia側で検証する |
 | API・MCP・外部データの実行時検証 | [`zod`](https://zod.dev/) | API、MCP、Assistant等の境界検証の正本。手動検査の統一対象 | 対応するTypeScript peer条件をmanifestとlockfileで照合する。`strict`設定とCore-only依存閉包を維持 |
 | Desktop WebのHTTP契約生成 | [`orval`](https://orval.dev/) | TypeSpec由来のOpenAPI 3.1からfetch clientとZod DTOを生成するappの開発依存 | 生成器をlockfileで固定し、更新時にOpenAPI照合、決定的な再生成、アプリの型検査と応答検証を確認 |

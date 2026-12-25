@@ -11,10 +11,8 @@ import {
   listRuleStateEvents,
   type SceneTextForDisclosure,
 } from '../domain/index.js';
-import type { ObjectValue } from '../operations.js';
 import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot } from '../snapshot.js';
-import { stringValue } from './support.js';
 
 function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
   const infos = buildSceneLocationInfos(story).data;
@@ -24,9 +22,9 @@ function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
   });
 }
 
-export async function buildReaderModel(input: ObjectValue, context: ModuleActionContext): Promise<unknown> {
+export async function buildReaderModel(input: { chapterId: string }, context: ModuleActionContext): Promise<unknown> {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-  const chapterId = stringValue(input.chapterId, 'chapterId');
+  const { chapterId } = input;
   const chapter = story.entities.get(chapterId);
   if (chapter?.type !== 'chapter') return null;
   const allScenes = sceneTextInputs(story);

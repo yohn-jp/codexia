@@ -11,6 +11,7 @@ export {
   alignOverrideClusters,
   applySpeakerOverrides,
   applySpeakerOverridesDetailed,
+  isSpeakerOverride,
   speakerOverrideSource,
 } from './speakerOverrides.js';
 export type { SoftSpeakerLabel } from './speakerSoftLabels.js';
