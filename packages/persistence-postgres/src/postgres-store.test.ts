@@ -1282,7 +1282,7 @@ test('replacing a range keeps the evidence on the text the replacement leaves un
     { fromUtf16: 0, toUtf16: 8, insert: '東京から神戸へ。' },
     { fromUtf16: 8, toUtf16: 16, insert: 'を経て帰る。' },
   ]);
-  await persistence.transaction(tx => tx.saveDocument(command));
+  const saved = await persistence.transaction(tx => tx.saveDocument(command));
   const outcomes = await persistence.read(async reader => {
     const result: unknown[] = [];
     for (const { id } of quotes) {
@@ -1298,6 +1298,17 @@ test('replacing a range keeps the evidence on the text the replacement leaves un
     [8, 8, sha256('京都'), 'orphaned', 'proposed'],
     [11, 13, sha256('帰る'), 'confirmed', 'confirmed'],
   ]);
+  // Replacing the whole body is not narrowed: evidence on text it repeats still needs review.
+  const rewritten = '東京から神戸へ。を経て帰った。';
+  await persistence.transaction(tx =>
+    tx.saveDocument(
+      saveCommand(project.id, initial.document.id, saved.revision.id, rewritten, [
+        { fromUtf16: 0, toUtf16: saved.revision.markdown.length, insert: rewritten },
+      ]),
+    ),
+  );
+  const kept = await persistence.read(reader => reader.getEvidenceAnchor(project.id, present(quotes[0]).id));
+  assert.equal(kept?.status, 'needs_review');
 });
 
 test('concurrent exact retries replay one document creation and one edit', async () => {
