@@ -1,20 +1,11 @@
 import type { EvidenceRole } from '@codexia/persistence-contracts';
-import { useEffect, useState } from 'react';
-import { api, type PersistenceAnchorView } from '../api';
+import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Field';
 import { quoteSourceLabel, revealableEvidence } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 
-const roles: Record<EvidenceRole, string> = {
-  supports: '支持',
-  contradicts: '反証',
-  quotes: '引用',
-  context: '文脈',
-};
-
-type EvidenceRows = Awaited<ReturnType<typeof api.persistenceAssertionEvidence>>['evidence'];
-
+import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
 export function AssertionEvidenceList({
   projectId,
   assertionId,
@@ -32,33 +23,16 @@ export function AssertionEvidenceList({
   onLink: (item: PersistenceAnchorView, role: EvidenceRole, refresh: () => void) => void;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
 }) {
-  const [request, setRequest] = useState<object | null>(null);
-  const [rows, setRows] = useState<EvidenceRows | 'error' | null>(null);
-
-  useEffect(() => {
-    if (!request) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void api.persistenceAssertionEvidence(projectId, assertionId, signal).then(
-      result => {
-        if (!signal.aborted) setRows(result.evidence);
-      },
-      () => {
-        if (!signal.aborted) setRows('error');
-      },
-    );
-    return () => controller.abort();
-  }, [request, projectId, assertionId]);
-
+  const { rows, active, load, close, refresh } = useAssertionEvidence(projectId, assertionId);
   return (
     <details
       onToggle={event => {
-        setRequest(event.currentTarget.open ? {} : null);
-        if (!event.currentTarget.open) setRows(null);
+        if (event.currentTarget.open) load();
+        else close();
       }}
     >
       <summary className={styles.technicalSummary}>関連する根拠を確認</summary>
-      {request !== null && (
+      {active === true && (
         <>
           {rows === null && <p role="status">根拠を読み込んでいます。</p>}
           {rows === 'error' && <p role="alert">根拠を取得できませんでした。閉じて開き直すと再試行できます。</p>}
@@ -78,11 +52,8 @@ export function AssertionEvidenceList({
                   onSubmit={event => {
                     event.preventDefault();
                     const role = new FormData(event.currentTarget).get('role');
-                    if (typeof role !== 'string' || !Object.hasOwn(roles, role)) return;
-                    onLink(selected, role as EvidenceRole, () => {
-                      setRows(null);
-                      setRequest(active => active && {});
-                    });
+                    if (typeof role !== 'string' || !Object.hasOwn(evidenceRoles, role)) return;
+                    onLink(selected, role as EvidenceRole, refresh);
                   }}
                 >
                   <p className={styles.guidance}>選択中の根拠「{selected.quote}」</p>
@@ -90,7 +61,7 @@ export function AssertionEvidenceList({
                     根拠の役割
                     <Select name="role" required defaultValue="">
                       <option value="">選択してください</option>
-                      {Object.entries(roles).map(([value, label]) => (
+                      {Object.entries(evidenceRoles).map(([value, label]) => (
                         <option key={value} value={value}>
                           {label}
                         </option>
@@ -106,7 +77,7 @@ export function AssertionEvidenceList({
                 evidence ? (
                   <div key={`${link.evidenceId}:${link.role}`} className={styles.item}>
                     <p className={styles.assertionSummary}>
-                      {roles[link.role]} · {documentLabels[evidence.anchor.documentId] ?? '文書名を確認できません'}
+                      {evidenceRoles[link.role]} · {documentLabels[evidence.anchor.documentId] ?? '文書名を確認できません'}
                     </p>
                     <Button
                       type="button"
@@ -129,7 +100,7 @@ export function AssertionEvidenceList({
                   </div>
                 ) : (
                   <p key={`${link.evidenceId}:${link.role}`} className={styles.guidance}>
-                    {roles[link.role]} · 参照先の根拠が見つかりません。
+                    {evidenceRoles[link.role]} · 参照先の根拠が見つかりません。
                   </p>
                 ),
               )}

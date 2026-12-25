@@ -540,6 +540,8 @@ export function KnowledgeContextInspector({
                         <FactEditor
                           key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
                           assertion={assertion}
+                          documentLabels={documentLabels}
+                          onOpenEvidence={onOpenEvidence}
                           busy={busy}
                           onSave={proposition => void assertionSave(assertion, 'proposed', proposition)}
                         />

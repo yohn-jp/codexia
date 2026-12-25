@@ -1,23 +1,30 @@
 import type { Assertion } from '@codexia/persistence-contracts';
 import { useState } from 'react';
+import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
+import { FactImpactPreview } from './FactImpactPreview';
 import { factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 
 export function FactEditor({
   assertion,
   busy,
+  documentLabels,
+  onOpenEvidence,
   onSave,
 }: {
   assertion: Assertion;
   busy: boolean;
+  documentLabels: Record<string, string>;
+  onOpenEvidence: (item: PersistenceAnchorView) => void;
   onSave: (proposition: Assertion['proposition']) => void;
 }) {
   const fields = factFields(assertion.proposition);
   const [name, setName] = useState(fields?.name ?? '');
   const [value, setValue] = useState(fields?.value ?? '');
-  if (!fields || assertion.status !== 'proposed') return null;
+  const confirmed = assertion.status === 'confirmed';
+  if (!fields || (!confirmed && assertion.status !== 'proposed')) return null;
   const next = reviseFact(assertion.proposition, name, value);
   return (
     <details className="kci__edit-disclosure">
@@ -26,7 +33,7 @@ export function FactEditor({
         className={styles.form}
         onSubmit={event => {
           event.preventDefault();
-          if (next && !busy) onSave(next);
+          if (next && !busy && !confirmed) onSave(next);
         }}
       >
         <label className={styles.field}>
@@ -43,9 +50,23 @@ export function FactEditor({
         ) : (
           <p className={styles.guidance}>項目と値を入力してください。区切りを含めて4,000文字以内で変更できます。</p>
         )}
-        <Button type="submit" className={styles.button} disabled={busy || !next}>
-          変更を候補として保存
-        </Button>
+        {confirmed ? (
+          next && (
+            <FactImpactPreview
+              key={JSON.stringify([name, value])}
+              projectId={assertion.projectId}
+              assertionId={assertion.id}
+              busy={busy}
+              documentLabels={documentLabels}
+              onOpenEvidence={onOpenEvidence}
+              onSave={() => onSave(next)}
+            />
+          )
+        ) : (
+          <Button type="submit" className={styles.button} disabled={busy || !next}>
+            変更を候補として保存
+          </Button>
+        )}
       </form>
     </details>
   );
