@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
-import { ADVISORY_PR_COVERAGE_JOB, ALLOWED_SKIPPED_VERIFICATION_JOBS } from '../../release/components/policy.mjs';
+import { ADVISORY_PR_COVERAGE_JOB, REUSED_MAIN_SKIPPED_JOBS } from '../../release/components/policy.mjs';
 import { resolveProducerJobAttempts, selectLatestEvidenceArtifacts, selectLatestPlanArtifact } from '../evidence/artifact-selection.mjs';
 import { downloadArtifact, extractJsonEntry, selectedArtifacts } from '../evidence/download-artifacts.mjs';
 import { assertTaskProducerInventory } from '../evidence/input-proof.mjs';
@@ -439,10 +439,7 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact, all
   assertProfileArtifactEvidence(plan, producerJobs, reports, artifacts, run.id);
   if (plan.mode === 'full')
     for (const job of jobs.filter(job => job.conclusion === 'skipped')) {
-      assert.ok(
-        ALLOWED_SKIPPED_VERIFICATION_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name),
-        'Unexpected skipped PR job',
-      );
+      assert.ok(REUSED_MAIN_SKIPPED_JOBS.includes(job.name) || isSkippedProfileBrowserPlaceholder(job.name), 'Unexpected skipped PR job');
     }
   const receipt = {
     version: 1,

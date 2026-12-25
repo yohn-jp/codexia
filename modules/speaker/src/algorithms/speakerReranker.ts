@@ -2,36 +2,36 @@
  * S7 / L2 — 訂正ログ教師の線形再ランカー（ロジスティック + SGD、依存追加なし）。
  * モデルファイルが無ければパイプラインは identity（非破壊）。
  */
-import { z } from "zod";
-import type { SpeakerAttribution, SpeakerOverride } from "./speakerAttribution.js";
-import { hashDialogueText } from "./speakerAttribution.js";
-import type { SpeakerCorrectionRecord } from "./speakerCorrectionLog.js";
+import { z } from 'zod';
+import type { SpeakerAttribution, SpeakerOverride } from './speakerAttribution.js';
+import { hashDialogueText } from './speakerAttribution.js';
+import type { SpeakerCorrectionRecord } from './speakerCorrectionLog.js';
 
 /** 固定長特徴量の名前（weights と順序一致）。 */
 export const SPEAKER_RERANK_FEATURE_NAMES = [
-  "is_null_candidate",
-  "matches_pipeline_entity",
-  "pipeline_has_entity",
-  "pipeline_confidence_high",
-  "pipeline_confidence_low",
-  "reason_attribution_verb",
-  "reason_attribution_verb_subject",
-  "reason_strong_hint",
-  "reason_pov_reply",
-  "reason_preceding_narration",
-  "reason_vocative_other",
-  "reason_addressed_by_next",
-  "reason_alternating_turn",
-  "reason_manual_override",
-  "reason_mob",
-  "reason_none",
-  "reason_rerank",
-  "reason_precision",
-  "candidate_is_pov",
-  "candidate_is_prev_speaker",
-  "prev_speaker_exists",
-  "cluster_has_same_entity",
-  "cluster_known_ratio",
+  'is_null_candidate',
+  'matches_pipeline_entity',
+  'pipeline_has_entity',
+  'pipeline_confidence_high',
+  'pipeline_confidence_low',
+  'reason_attribution_verb',
+  'reason_attribution_verb_subject',
+  'reason_strong_hint',
+  'reason_pov_reply',
+  'reason_preceding_narration',
+  'reason_vocative_other',
+  'reason_addressed_by_next',
+  'reason_alternating_turn',
+  'reason_manual_override',
+  'reason_mob',
+  'reason_none',
+  'reason_rerank',
+  'reason_precision',
+  'candidate_is_pov',
+  'candidate_is_prev_speaker',
+  'prev_speaker_exists',
+  'cluster_has_same_entity',
+  'cluster_known_ratio',
 ] as const;
 
 export type SpeakerRerankFeatureName = (typeof SPEAKER_RERANK_FEATURE_NAMES)[number];
@@ -76,28 +76,26 @@ export interface SpeakerRerankExample {
   weight: number;
 }
 
-const REASON_ONE_HOT_KEY: Record<SpeakerAttribution["reason"], SpeakerRerankFeatureName> = {
-  "attribution-verb": "reason_attribution_verb",
-  "attribution-verb-subject": "reason_attribution_verb_subject",
-  "strong-hint": "reason_strong_hint",
-  "pov-reply": "reason_pov_reply",
-  "preceding-narration": "reason_preceding_narration",
-  "vocative-other": "reason_vocative_other",
-  "addressed-by-next": "reason_addressed_by_next",
-  "alternating-turn": "reason_alternating_turn",
-  "manual-override": "reason_manual_override",
-  mob: "reason_mob",
-  none: "reason_none",
-  rerank: "reason_rerank",
+const REASON_ONE_HOT_KEY: Record<SpeakerAttribution['reason'], SpeakerRerankFeatureName> = {
+  'attribution-verb': 'reason_attribution_verb',
+  'attribution-verb-subject': 'reason_attribution_verb_subject',
+  'strong-hint': 'reason_strong_hint',
+  'pov-reply': 'reason_pov_reply',
+  'preceding-narration': 'reason_preceding_narration',
+  'vocative-other': 'reason_vocative_other',
+  'addressed-by-next': 'reason_addressed_by_next',
+  'alternating-turn': 'reason_alternating_turn',
+  'manual-override': 'reason_manual_override',
+  mob: 'reason_mob',
+  none: 'reason_none',
+  rerank: 'reason_rerank',
 };
 
 const REASON_ONE_HOT_ZERO: Record<SpeakerRerankFeatureName, number> = Object.fromEntries(
-  SPEAKER_RERANK_FEATURE_NAMES.map((k) => [k, 0]),
+  SPEAKER_RERANK_FEATURE_NAMES.map(k => [k, 0]),
 ) as Record<SpeakerRerankFeatureName, number>;
 
-function reasonOneHot(
-  reason: SpeakerAttribution["reason"],
-): Record<SpeakerRerankFeatureName, number> {
+function reasonOneHot(reason: SpeakerAttribution['reason']): Record<SpeakerRerankFeatureName, number> {
   const zero = { ...REASON_ONE_HOT_ZERO };
   zero[REASON_ONE_HOT_KEY[reason]] = 1;
   return zero;
@@ -110,21 +108,15 @@ interface SpeakerRerankRowContext {
 }
 
 /** `attribution` にのみ依存する前計算（候補ループの外で1回だけ求めればよい）。 */
-function computeRerankRowContext(
-  attribution: SpeakerAttribution,
-  allAttributions: readonly SpeakerAttribution[],
-): SpeakerRerankRowContext {
+function computeRerankRowContext(attribution: SpeakerAttribution, allAttributions: readonly SpeakerAttribution[]): SpeakerRerankRowContext {
   const prev = [...allAttributions]
-    .filter((a) => a.sentenceIndex < attribution.sentenceIndex)
+    .filter(a => a.sentenceIndex < attribution.sentenceIndex)
     .sort((a, b) => b.sentenceIndex - a.sentenceIndex)[0];
 
   const groupMates = allAttributions.filter(
-    (a) =>
-      a.speakerGroupId !== null &&
-      a.speakerGroupId === attribution.speakerGroupId &&
-      a.sentenceIndex !== attribution.sentenceIndex,
+    a => a.speakerGroupId !== null && a.speakerGroupId === attribution.speakerGroupId && a.sentenceIndex !== attribution.sentenceIndex,
   );
-  const knownInCluster = groupMates.filter((a) => a.speakerEntityId !== null);
+  const knownInCluster = groupMates.filter(a => a.speakerEntityId !== null);
 
   return { prevId: prev?.speakerEntityId ?? null, groupMates, knownInCluster };
 }
@@ -140,10 +132,8 @@ export function extractSpeakerRerankFeatures(
   context: SpeakerRerankContext,
   rowContext?: SpeakerRerankRowContext,
 ): number[] {
-  const { prevId, groupMates, knownInCluster } =
-    rowContext ?? computeRerankRowContext(attribution, allAttributions);
-  const clusterHasSame =
-    candidateId !== null && knownInCluster.some((a) => a.speakerEntityId === candidateId);
+  const { prevId, groupMates, knownInCluster } = rowContext ?? computeRerankRowContext(attribution, allAttributions);
+  const clusterHasSame = candidateId !== null && knownInCluster.some(a => a.speakerEntityId === candidateId);
 
   const oneHot = reasonOneHot(attribution.reason);
   const precision = context.reasonPrecision?.[attribution.reason] ?? 0.5;
@@ -152,8 +142,8 @@ export function extractSpeakerRerankFeatures(
     is_null_candidate: candidateId === null ? 1 : 0,
     matches_pipeline_entity: candidateId === attribution.speakerEntityId ? 1 : 0,
     pipeline_has_entity: attribution.speakerEntityId !== null ? 1 : 0,
-    pipeline_confidence_high: attribution.confidence === "high" ? 1 : 0,
-    pipeline_confidence_low: attribution.confidence === "low" ? 1 : 0,
+    pipeline_confidence_high: attribution.confidence === 'high' ? 1 : 0,
+    pipeline_confidence_low: attribution.confidence === 'low' ? 1 : 0,
     reason_attribution_verb: oneHot.reason_attribution_verb,
     reason_attribution_verb_subject: oneHot.reason_attribution_verb_subject,
     reason_strong_hint: oneHot.reason_strong_hint,
@@ -167,21 +157,14 @@ export function extractSpeakerRerankFeatures(
     reason_none: oneHot.reason_none,
     reason_rerank: oneHot.reason_rerank,
     reason_precision: precision,
-    candidate_is_pov:
-      candidateId !== null &&
-      context.povEntityId !== undefined &&
-      candidateId === context.povEntityId
-        ? 1
-        : 0,
-    candidate_is_prev_speaker:
-      candidateId !== null && prevId !== null && candidateId === prevId ? 1 : 0,
+    candidate_is_pov: candidateId !== null && context.povEntityId !== undefined && candidateId === context.povEntityId ? 1 : 0,
+    candidate_is_prev_speaker: candidateId !== null && prevId !== null && candidateId === prevId ? 1 : 0,
     prev_speaker_exists: prevId !== null ? 1 : 0,
     cluster_has_same_entity: clusterHasSame ? 1 : 0,
-    cluster_known_ratio:
-      groupMates.length === 0 ? 0 : knownInCluster.length / Math.max(1, groupMates.length),
+    cluster_known_ratio: groupMates.length === 0 ? 0 : knownInCluster.length / Math.max(1, groupMates.length),
   };
 
-  return SPEAKER_RERANK_FEATURE_NAMES.map((name) => values[name]);
+  return SPEAKER_RERANK_FEATURE_NAMES.map(name => values[name]);
 }
 
 export function sigmoid(x: number): number {
@@ -190,10 +173,7 @@ export function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
-export function scoreSpeakerRerank(
-  features: readonly number[],
-  model: Pick<SpeakerModel, "weights" | "bias">,
-): number {
+export function scoreSpeakerRerank(features: readonly number[], model: Pick<SpeakerModel, 'weights' | 'bias'>): number {
   let z = model.bias;
   const n = Math.min(features.length, model.weights.length);
   for (let i = 0; i < n; i++) {
@@ -215,7 +195,7 @@ export interface TrainSpeakerRerankOptions {
 export function trainSpeakerRerankModel(
   examples: readonly SpeakerRerankExample[],
   options?: TrainSpeakerRerankOptions,
-): Pick<SpeakerModel, "featureNames" | "weights" | "bias"> {
+): Pick<SpeakerModel, 'featureNames' | 'weights' | 'bias'> {
   const dim = SPEAKER_RERANK_FEATURE_NAMES.length;
   const epochs = options?.epochs ?? 40;
   const lr = options?.learningRate ?? 0.05;
@@ -267,15 +247,10 @@ export function buildSpeakerRerankExamples(input: {
   sceneId: string;
 }): SpeakerRerankExample[] {
   const { attributions, overrides, corrections, context, sceneId } = input;
-  const bySentence = new Map(attributions.map((a) => [a.sentenceIndex, a]));
+  const bySentence = new Map(attributions.map(a => [a.sentenceIndex, a]));
   const examples: SpeakerRerankExample[] = [];
 
-  const push = (
-    attr: SpeakerAttribution,
-    candidateId: string | null,
-    label: 0 | 1,
-    weight: number,
-  ) => {
+  const push = (attr: SpeakerAttribution, candidateId: string | null, label: 0 | 1, weight: number) => {
     examples.push({
       features: extractSpeakerRerankFeatures(attr, candidateId, attributions, context),
       label,
@@ -284,15 +259,9 @@ export function buildSpeakerRerankExamples(input: {
   };
 
   for (const override of overrides) {
-    let attr: SpeakerAttribution | undefined;
-    if (override.sentenceIndex !== undefined && override.textHash !== undefined) {
-      attr = bySentence.get(override.sentenceIndex);
-      if (!attr || override.textHash !== hashDialogueText(attr.text)) continue;
-    } else {
-      attr = attributions.find((a) => a.text === override.dialogueText);
-    }
-    if (!attr) continue;
-    if (attr.reason === "manual-override" || attr.reason === "mob") continue;
+    const attr = bySentence.get(override.sentenceIndex);
+    if (!attr || override.textHash !== hashDialogueText(attr.text)) continue;
+    if (attr.reason === 'manual-override' || attr.reason === 'mob') continue;
     push(attr, override.speakerEntityId, 1, 1);
   }
 
@@ -301,21 +270,18 @@ export function buildSpeakerRerankExamples(input: {
     const attr = bySentence.get(correction.sentenceIndex);
     if (!attr) continue;
     if (correction.textHash !== hashDialogueText(attr.text)) continue;
-    if (attr.reason === "manual-override" || attr.reason === "mob") continue;
-    const weight = correction.label === "propagated" ? 0.3 : 1;
+    if (attr.reason === 'manual-override' || attr.reason === 'mob') continue;
+    const weight = correction.label === 'propagated' ? 0.3 : 1;
     push(attr, correction.predictedSpeakerEntityId, 0, weight);
   }
 
   return examples;
 }
 
-function confidenceFromProbability(
-  p: number,
-  highThreshold: number,
-): SpeakerAttribution["confidence"] {
-  if (p >= highThreshold) return "high";
-  if (p >= 0.5) return "low";
-  return "none";
+function confidenceFromProbability(p: number, highThreshold: number): SpeakerAttribution['confidence'] {
+  if (p >= highThreshold) return 'high';
+  if (p >= 0.5) return 'low';
+  return 'none';
 }
 
 /**
@@ -329,20 +295,14 @@ export function applySpeakerReranker(
 ): SpeakerAttribution[] {
   const candidateIds: Array<string | null> = [...context.candidateIds, null];
 
-  return attributions.map((attr) => {
-    if (attr.reason === "manual-override" || attr.reason === "mob") return attr;
+  return attributions.map(attr => {
+    if (attr.reason === 'manual-override' || attr.reason === 'mob') return attr;
 
     const rowContext = computeRerankRowContext(attr, attributions);
     let bestId: string | null = attr.speakerEntityId;
     let bestP = -1;
     for (const candidateId of candidateIds) {
-      const features = extractSpeakerRerankFeatures(
-        attr,
-        candidateId,
-        attributions,
-        context,
-        rowContext,
-      );
+      const features = extractSpeakerRerankFeatures(attr, candidateId, attributions, context, rowContext);
       const p = scoreSpeakerRerank(features, model);
       if (p > bestP) {
         bestP = p;
@@ -353,12 +313,12 @@ export function applySpeakerReranker(
     const confidence = confidenceFromProbability(bestP, model.highProbabilityThreshold);
     if (bestId === attr.speakerEntityId) {
       // G1: confidence を変えるなら reason も rerank（旧 reason のまま high にしない）
-      return confidence === attr.confidence ? attr : { ...attr, reason: "rerank", confidence };
+      return confidence === attr.confidence ? attr : { ...attr, reason: 'rerank', confidence };
     }
     return {
       ...attr,
       speakerEntityId: bestId,
-      reason: "rerank",
+      reason: 'rerank',
       confidence,
     };
   });
@@ -390,9 +350,7 @@ export function calibrateHighProbabilityThreshold(
 /**
  * ゴールド突合行について、再ランカー適用後の正解率。
  */
-export function attributionAccuracyFromPairs(
-  pairs: ReadonlyArray<{ gold: string | null; predicted: string | null }>,
-): number {
+export function attributionAccuracyFromPairs(pairs: ReadonlyArray<{ gold: string | null; predicted: string | null }>): number {
   if (pairs.length === 0) return 0;
   let ok = 0;
   for (const p of pairs) {

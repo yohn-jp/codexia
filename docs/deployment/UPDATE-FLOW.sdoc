@@ -96,7 +96,7 @@ TITLE: 最新mainへの追随と運用上の正本
 MID: 377d307fdc89da6614584542e20ac849
 STATEMENT: >>>
 - **採用済みゲート:** 共通host lock取得後、認定候補のsource・release・証明書と対象identityを再確認し、古い認定結果、動くタグ、出所不明のartifactを拒否する。
-- **現行実装の移行参照:** `.github/workflows/backend-release.yml` と `.github/workflows/backend-deployment-handoff.yml` のexact-main検証・handoffとAnsible `deploy` の互換性拒否を共通処理へ移管する。ローカル先行の運用受入後、Actionsアダプターを復旧する。
+- **Actionsアダプター:** `.github/workflows/backend-release.yml` と `.github/workflows/backend-deployment-handoff.yml` のexact-main検証・handoffとAnsible `deploy` の互換性拒否は、共通処理を使う。Actionsアダプターの復旧は、ローカル先行の運用受入を条件とする。
 - **別のownership:** Worker Frontend公開、OpenTofuによるCloudflare固有資源構成、account ownerの共有policy、Auth schema maintenanceはBackend image-only laneと分離する。MCP配備、VM polling、旧Updaterを復活させない。
 <<<
 
