@@ -8,6 +8,7 @@ import {
   type ModuleActionContext,
   type ModuleContext,
   orderKeyAt,
+  SCENARIO_LABEL_MAX_LENGTH,
   type SnapshotId,
   snapshotKey,
   snapshotScopeRevision,
@@ -90,7 +91,6 @@ import {
 import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { temporalScene } from './domain/temporal.js';
 import type { SceneStateEvent } from './domain/worldState.js';
-import { SCENARIO_LABEL_MAX_LENGTH } from './limits.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrativeChangeSetReplay } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
 import {

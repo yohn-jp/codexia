@@ -4,13 +4,13 @@ import {
   type BrowserModuleContext,
   type BrowserModuleDefinition,
   codePointLimitMessage,
+  SCENARIO_LABEL_MAX_LENGTH,
   type SnapshotId,
 } from '@codexia/contracts';
 import type { NotesBlock, NotesSection, StructuredNotes } from '@codexia/contracts/story-notes';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { SCENARIO_LABEL_MAX_LENGTH } from './limits.js';
 import { readStoryNotes } from './notes.js';
 import {
   Actions,
