@@ -171,6 +171,8 @@ export function PersistenceWorkspace({
   const requestPanel = useCallback((request: WorkspacePanelRequest): void => workspaceCommands.current?.revealPanel(request), []);
   const [pageError, setPageError] = useState('');
   const [notice, setNotice] = useState('');
+  // A notice about a recovered draft or an unconfirmed save asks for a decision, so it is not replaced.
+  const reportPositionMismatch = () => setNotice(current => current || '原稿が変わったため、再開位置を復元できません。');
   const [renameTitle, setRenameTitle] = useState('');
   const [moveParent, setMoveParent] = useState('');
   // What was typed for one document is not applied to another one.
@@ -235,7 +237,16 @@ export function PersistenceWorkspace({
     hideEditor,
     writingContinue,
     consumeWritingContinue,
-  } = useManuscriptNavigation(coordinator, { projectId, documentId, projectIdRef, editorRef, setPageError, setEvidenceJump, requestPanel });
+  } = useManuscriptNavigation(coordinator, {
+    projectId,
+    documentId,
+    projectIdRef,
+    editorRef,
+    setPageError,
+    onPositionMismatch: reportPositionMismatch,
+    setEvidenceJump,
+    requestPanel,
+  });
   const { reflectSelection, commitSelection, selectProject } = useWorkspaceSelection({
     mode,
     authorScope,
@@ -932,6 +943,7 @@ export function PersistenceWorkspace({
             onCursorPositionChange={reportCursorPosition}
             writingContinue={writingContinue}
             consumeWritingContinue={consumeWritingContinue}
+            onPositionMismatch={reportPositionMismatch}
             onSelectionChange={selection => {
               textSelectionRef.current = selection;
             }}

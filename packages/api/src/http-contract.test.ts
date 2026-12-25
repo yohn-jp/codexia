@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import AjvCompiler from '@fastify/ajv-compiler';
 import Fastify, { type FastifyServerOptions } from 'fastify';
 import { httpContract, httpContractSchemaController, httpValidatorOptions } from './http-contract.js';
+import { ARCHIVE_RECORD_KEY_MAX_LENGTH } from './work-archive.js';
 
 const dynamicController: FastifyServerOptions['schemaController'] = {
   compilersFactory: {
@@ -40,6 +42,16 @@ test('the HTTP search query limit equals the limit Core enforces', () => {
   const route = httpContract.routes.find(({ operationId }) => operationId === 'project_search_get');
   const query = route?.schema.querystring as { properties: { q: { maxLength: number } } };
   assert.equal(query.properties.q.maxLength, LITERAL_SEARCH_QUERY_MAX_LENGTH);
+});
+
+test('the HTTP title and archive key limits equal the limits Core and the archive enforce', () => {
+  const property = (model: string, name: string) => {
+    const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
+    return (schema?.properties as Record<string, { maxLength?: number }> | undefined)?.[name]?.maxLength;
+  };
+  assert.equal(property('PersistenceDocumentCreateRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
+  assert.equal(property('PersistenceDocumentMetadataRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
+  assert.equal(property('WorkArchiveExportModuleRecord', 'key'), ARCHIVE_RECORD_KEY_MAX_LENGTH);
 });
 
 test('standalone wire validation and serialization match the existing Fastify compiler semantics', async t => {
