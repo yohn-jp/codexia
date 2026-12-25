@@ -1447,6 +1447,18 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     proposal.data.changeSet.operations.map(({ type }) => type),
     ['document.create'],
   );
+  // Core actions answer the HTTP action route without the runtime; a propose-only credential gets identities there too.
+  const limited = await apiRequest(host, `/api/projects/${encodeURIComponent(projectId)}/actions/core.hierarchy.create`, {
+    method: 'POST',
+    accessToken: host.credentials.proposer,
+    body: { input: { kind: 'volume', id: 'mcp-proposed-volume', title: 'Proposed volume', idempotencyKey: 'mcp-admission-proposal' } },
+  });
+  assert.equal(limited.status, 200);
+  assert.deepEqual((await responseJson(limited, 'propose-only Core action')).data, {
+    proposalIds: [],
+    changeSetId: proposal.data.changeSet.id,
+    replayed: true,
+  });
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });
 

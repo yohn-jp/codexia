@@ -2624,4 +2624,9 @@ test('a proposing action composes reads for itself while the propose-only client
   const payload = (await response.json()) as { read: ActionResult; submit: ActionResult };
   assert.equal(payload.read.ok, false);
   assert.deepEqual(payload.submit, identities);
+  // Disclosure does not depend on reading the module catalog again after the action ran.
+  t.mock.method(runtime, 'listActions', async () => {
+    throw new Error('module is stopping');
+  });
+  assert.deepEqual(await runtime.invokeAction('story', 'story.submit', {}, host), identities);
 });

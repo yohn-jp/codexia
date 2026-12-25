@@ -5,6 +5,7 @@ export {
   type ActionHostContext,
   type DomainJobActionExecutor,
   type DomainJobProgressSink,
+  discloseResult,
   type HttpContributionDescriptor,
   type ModuleActionRegistration,
   type ModuleLoader,

@@ -334,8 +334,12 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       if (!proposalResult.ok) return actionResult(proposalResult);
       const data = isRecord(proposalResult.data) ? proposalResult.data : {};
       // Without the read scope the host answers with the registered proposal identity alone.
-      if (Array.isArray(data.proposalIds)) return actionResult(proposalResult);
       const coreProposalId = coreProposalIdForChangeSet(change_set.id);
+      if (Array.isArray(data.proposalIds)) {
+        if (data.proposalIds.length !== 1 || data.proposalIds[0] !== coreProposalId)
+          return errorResult('INVALID_RESPONSE', 'Story proposal did not preserve the source ChangeSet identity mapping');
+        return actionResult(proposalResult);
+      }
       const returnedProposalId = proposalResult.proposals?.[0]?.id;
       const replayed = data.replayed === true;
       if (

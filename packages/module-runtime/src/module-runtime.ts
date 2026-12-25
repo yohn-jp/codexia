@@ -329,7 +329,11 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
  * A proposal result quotes stored content (proposal writes, merged entities, formatted text).
  * An external client without the read effect receives only the proposal identities.
  */
-function discloseResult(result: ActionResult, effect: ModuleAction['effect'], host: ActionHostContext): ActionResult {
+export function discloseResult(
+  result: ActionResult,
+  effect: ModuleAction['effect'],
+  host: Pick<ActionHostContext, 'allowedEffects'>,
+): ActionResult {
   if (!result.ok || effect !== 'propose' || !host.allowedEffects || host.allowedEffects.includes('read')) return result;
   // Core's native ChangeSet proposals carry their identity in the data instead of `proposals`.
   const native = result.data as { changeSet?: { id?: unknown }; replayed?: unknown } | null;
@@ -626,15 +630,23 @@ export class ModuleRuntime {
   }
 
   async invokeAction(id: string, actionId: string, input: unknown, host: ActionHostContext): Promise<ActionResult> {
-    const result = await this.invokeModuleAction(id, actionId, input, host, host.signal, 0);
-    return this.discloseToClient(actionId.startsWith(`${id}.`) ? actionId : `${id}.${actionId}`, result, host);
+    return this.answerClient(host, admit =>
+      this.invokeModuleAction(id, actionId, input, host, host.signal, 0, undefined, false, undefined, admit),
+    );
   }
 
   /** The boundary where an action result leaves for an external client; composition between actions stays complete. */
-  private async discloseToClient(actionId: string, result: ActionResult, host: ActionHostContext): Promise<ActionResult> {
-    if (!result.ok || !host.allowedEffects || host.allowedEffects.includes('read')) return result;
-    const action = (await this.listActions(host)).find(candidate => candidate.id === actionId);
-    return action ? discloseResult(result, action.effect, host) : result;
+  private async answerClient(
+    host: ActionHostContext,
+    run: (admit: (effect: ModuleAction['effect']) => void) => Promise<ActionResult>,
+  ): Promise<ActionResult> {
+    // Kept from admission: the module may be stopped by the time its result arrives.
+    let admitted: ModuleAction['effect'] | undefined;
+    const result = await run(effect => {
+      admitted = effect;
+    });
+    if (!host.allowedEffects || host.allowedEffects.includes('read')) return result;
+    return discloseResult(result, admitted ?? 'propose', host);
   }
 
   async invokeHttp(
@@ -779,6 +791,7 @@ export class ModuleRuntime {
     inheritedEffect?: ModuleAction['effect'],
     domainJobTracked = false,
     progressSink?: DomainJobProgressSink,
+    admit?: (effect: ModuleAction['effect']) => void,
   ): Promise<ActionResult> {
     const snapshot = host?.reader?.snapshot;
     let session: ModuleSession | undefined;
@@ -811,6 +824,7 @@ export class ModuleRuntime {
       const policy = preview ? 'compute' : (inheritedEffect ?? action.effect);
       if (!this.effectAllowed(policy, action.effect))
         throw new ModuleRuntimeError('action_effect_denied', `Action ${actionIdFor(manifest.id, action)} exceeds its caller's effect`);
+      admit?.(action.effect);
       const parsed = action.inputSchema.parse(input);
       const activeSession = session;
       if (session.calls === 0)
@@ -901,6 +915,7 @@ export class ModuleRuntime {
     inheritedEffect?: ModuleAction['effect'],
     domainJobTracked = false,
     progressSink?: DomainJobProgressSink,
+    admit?: (effect: ModuleAction['effect']) => void,
   ): Promise<ActionResult> {
     const snapshot = host.reader.snapshot;
     try {
@@ -927,6 +942,7 @@ export class ModuleRuntime {
       const policy = inheritedEffect ?? action.effect;
       if (!this.effectAllowed(policy, action.effect))
         throw new ModuleRuntimeError('action_effect_denied', `Core action ${requestedActionId} exceeds its caller's effect`);
+      admit?.(action.effect);
       const parsed = action.inputSchema.parse(input);
       const signal = AbortSignal.any([host.signal, parentSignal]);
       const proposals: ChangeProposal[] = [];
@@ -959,6 +975,7 @@ export class ModuleRuntime {
     inheritedEffect: ModuleAction['effect'],
     domainJobTracked: boolean,
     progressSink?: DomainJobProgressSink,
+    admit?: (effect: ModuleAction['effect']) => void,
   ): Promise<ActionResult> {
     const separator = actionId.indexOf('.');
     if (separator < 1 || separator === actionId.length - 1) {
@@ -966,10 +983,10 @@ export class ModuleRuntime {
     }
     const owner = actionId.slice(0, separator);
     if (owner === 'core')
-      return this.invokeCoreAction(actionId, input, host, signal, depth, inheritedEffect, domainJobTracked, progressSink);
+      return this.invokeCoreAction(actionId, input, host, signal, depth, inheritedEffect, domainJobTracked, progressSink, admit);
     if (!isModuleId(owner))
       return actionFailure(host.reader.snapshot, machineError('action_not_found', `Namespaced action ${actionId} is unavailable`));
-    return this.invokeModuleAction(owner, actionId, input, host, signal, depth, inheritedEffect, domainJobTracked, progressSink);
+    return this.invokeModuleAction(owner, actionId, input, host, signal, depth, inheritedEffect, domainJobTracked, progressSink, admit);
   }
 
   private effectAllowed(parent: ModuleAction['effect'], child: ModuleAction['effect']): boolean {
@@ -1070,19 +1087,24 @@ export class ModuleRuntime {
           );
         // A contribution composes for its client; an action composes for itself.
         const composedHost: ComposedHost = !servesClient && inheritedEffect === 'propose' ? { ...host, [composedByProposal]: true } : host;
-        const composed = await this.invokeComposedAction(
-          actionId,
-          input,
-          composedHost,
-          invocationSignal,
-          depth + 1,
-          inheritedEffect,
-          domainJobTracked,
-          progressSink,
-        );
-        if (invocationSignal.aborted) return actionFailure(host.reader.snapshot, machineError('action_cancelled', 'Action was cancelled'));
-        if (composed.ok && composed.proposals?.length) proposals.push(...composed.proposals);
-        return servesClient ? this.discloseToClient(actionId, composed, host) : composed;
+        const compose = async (admit?: (effect: ModuleAction['effect']) => void): Promise<ActionResult> => {
+          const composed = await this.invokeComposedAction(
+            actionId,
+            input,
+            composedHost,
+            invocationSignal,
+            depth + 1,
+            inheritedEffect,
+            domainJobTracked,
+            progressSink,
+            admit,
+          );
+          if (invocationSignal.aborted)
+            return actionFailure(host.reader.snapshot, machineError('action_cancelled', 'Action was cancelled'));
+          if (composed.ok && composed.proposals?.length) proposals.push(...composed.proposals);
+          return composed;
+        };
+        return servesClient ? this.answerClient(host, compose) : compose();
       },
       listActions: () => (host.access === 'public' ? Promise.resolve([]) : this.listActions(host)),
       describeActionInput: actionId => (host.access === 'public' ? Promise.resolve(undefined) : this.describeActionInput(actionId, host)),
