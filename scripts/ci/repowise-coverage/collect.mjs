@@ -30,7 +30,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const MAX_ARCHIVE_BYTES = MAX_ASSET_ARCHIVE;
 
 function assertCanonicalPlan(actual, expected) {
-  const canonical = ({ coverageReuse: _coverageReuse, mergedTaskReuse: _mergedTaskReuse, ...plan }) => plan;
+  const canonical = ({ coverageReuse: _coverageReuse, ...plan }) => plan;
   assert.deepEqual(
     canonical(validateVerificationPlan(actual)),
     canonical(validateVerificationPlan(expected)),

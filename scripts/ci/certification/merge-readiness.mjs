@@ -62,11 +62,7 @@ export function assessMergeReadiness({ pr, mainSha, mergeBase, runs, workflowId,
   if (checked.event !== 'pull_request' || checked.sha !== pr.head.sha || checked.base !== mainSha) {
     return result('not-ready', 'Verify plan is not bound to the current head and main base');
   }
-  if (checked.mode !== 'full') return result('full-main-required', 'Affected PR proof cannot replace full main verification');
-  return result(
-    'compact-candidate',
-    'Full exact-base PR proof candidate; main must independently certify the actual merged tree and evidence',
-  );
+  return result('verified-candidate', 'Exact-base PR Verify succeeded; the main push independently runs full verification');
 }
 
 export function isMergeObservationCurrent({ initialPr, currentPr, mainSha, currentMainSha, queue = false }) {
