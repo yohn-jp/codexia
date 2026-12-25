@@ -463,6 +463,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     if (isDesignProjectionModel(file)) add('unit-root');
     if (/^packages\/persistence-postgres\/tests\/db-contract\//u.test(file) || file.startsWith('scripts/postgres-contract/')) {
       add('db-contract', 'unit-persistence-postgres', 'typecheck-foundations');
+      // The CI task-input declaration reads the pinned toolchain.
+      if (file.endsWith('/toolchain.json')) add('unit-root');
       continue;
     }
     if (DB_CONTRACT_SOURCE_PATHS.has(file) || file.startsWith('packages/persistence-postgres/schema/')) add('db-contract');
@@ -472,6 +474,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
     }
     if (file.startsWith('scripts/strictdoc/')) {
       add('requirements-trace');
+      // The CI task-input declaration imports this module.
+      if (file === 'scripts/strictdoc/test-source-path.mjs') add('unit-root');
       continue;
     }
     if (
@@ -502,6 +506,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       file === 'packages/http-contract/.redocly.lint-ignore.yaml'
     ) {
       add('unit-http-contract', 'typecheck-http-contract', 'test-types-packages');
+      // Root packaging scripts import the generator modules.
+      if (file.endsWith('.mjs')) add('unit-root');
       // The emitted Fastify routes are packaged in both images. Web builds consume
       // Orval's operations through the app and root deployment route assertions.
       if (isFastifyGenerationInput(file)) {
@@ -514,6 +520,8 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
       continue;
     }
     if (isHttpContractRouteSource(file)) add('unit-http-contract');
+    // The unit-api integration tests import the Desktop API client and its departure hook.
+    if (/^app\/src\/(?:api[^/]*|browser\/pageDeparture)\.ts$/u.test(file) && !testOnly) add('unit-api');
     // The canonical deployment route assertion reads the API transport and Orval manifest.
     if (file === 'app/src/api-transport.ts' || file === 'app/src/generated/http/client.operations.ts') add('unit-root');
     if (file === 'packages/api/test/passkey-bootstrap.acceptance.test.ts' || file === 'packages/api/scripts/run-passkey-acceptance.mjs') {
