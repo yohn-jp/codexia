@@ -47,7 +47,6 @@ export function assertCompleteCoveragePlan(value, identity) {
     plan.coverageReuse === undefined || plan.coverageReuse.task === 'coverage',
     'Only the unrelated static coverage task may reuse proof',
   );
-  assert.equal(plan.mergedTaskReuse, undefined, 'Unit task proof reuse cannot stand in for fresh runtime coverage');
   assert.deepEqual(plan.groups, Object.keys(VERIFICATION_GROUPS), 'Full coverage requires every canonical verification group');
   assert.deepEqual(
     plan.tasks,

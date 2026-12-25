@@ -12,7 +12,6 @@ import {
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
   requiredBuildProfile,
-  TYPECHECK_TARGETS,
   testFilePattern,
   VERIFICATION_GROUPS,
   WORKSPACES,
@@ -548,26 +547,8 @@ export function captureTaskInputSource({ root, sha, runtime, source = readImmuta
   };
 }
 
-/** Only read-only validation can omit execution. Generated/build outputs stay local to main. */
-export function isReadOnlyMergedTask(root, sha, task, source) {
-  if (task === 'test-types-modules') return true;
-  if (!task.startsWith('typecheck-')) return false;
-  const target = TYPECHECK_TARGETS.find(item => `typecheck-${item.id}` === task);
-  if (!target) return false;
-  return target.workspaces.every(id => {
-    const workspace = WORKSPACES.find(item => item.id === id);
-    if (!workspace) return false;
-    const text = source?.root === root && source.sha === sha ? source.workspaceManifestText(workspace.path) : undefined;
-    const manifest = JSON.parse(text ?? readGit(root, 'show', `${sha}:${workspace.path}/package.json`));
-    const scripts = manifest.scripts ?? {};
-    // Admit the existing plain no-emit TypeScript commands, not arbitrary shell
-    // programs, lifecycle hooks, generators or build fallbacks.
-    return !scripts.pretypecheck && !scripts.posttypecheck && /^tsc(?: -p tsconfig\.json)? --noEmit$/u.test(scripts.typecheck ?? '');
-  });
-}
-
-export function taskInputProof({ task, closure, sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime, reusedFrom }) {
-  const proof = {
+export function taskInputProof({ task, closure, sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime }) {
+  return {
     format: 'codexia-ci-task-input-proof/v2',
     task,
     mode: 'task-execution',
@@ -580,5 +561,4 @@ export function taskInputProof({ task, closure, sourceSha, planDigest, workflowR
     runtime,
     inputClosure: closure,
   };
-  return reusedFrom ? { ...proof, reusedFrom } : proof;
 }

@@ -6,9 +6,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
-import { selectPushDeploymentCertificateArtifact } from '../../deployment/handoff/verify-push.mjs';
+import { selectPushDeploymentCertificateAsset } from '../../deployment/handoff/verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
-import { paginateActionsInventory } from '../../github/paginate-actions.mjs';
+import { paginateActionsInventory, paginateGitHubArray } from '../../github/paginate-actions.mjs';
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { parseFrontendArtifactName } from '../../verification/artifacts/frontend-artifact-name.mjs';
 import { componentReleaseAffected } from '../components/impact.mjs';
@@ -80,6 +80,8 @@ async function regenerationHint({ github, sources, component, context }) {
           matchesRunRepository(run, context),
       )
       .sort(newestFirst)[0];
+    if (verify?.conclusion === 'success' && component === 'Backend')
+      return `Backend source ${source} の認定証明書を持つ backend-v* Release が存在しない。backend-release.yml の完了を確認し、公開が失敗した場合はその run の失敗 job を再実行する（gh run rerun <run-id> --failed）。Verify は再実行しない。公開済みの Release に証明書が無い場合は後から追加できないため、Backend 入力を変える新しい main source を公開する`;
     if (verify?.conclusion === 'success')
       return `${component} source ${source} の認定成果物が存在しない。release workflow の完了を確認し、未生成・期限切れの場合だけ Verify run ${verify.id} を再実行する（gh run rerun ${verify.id}）`;
     if (verify)
@@ -92,7 +94,7 @@ async function regenerationHint({ github, sources, component, context }) {
  * The successful backend-release.yml publication bound to a certified Backend source. A run whose publication job did not succeed is not a
  * candidate (the change-impact gate may skip a run). `override` (the dispatch input) must be one of the candidates.
  */
-async function findBackendPublisher({ github, workflowSha, sources, context, override }) {
+async function findBackendPublisher({ github, releases, workflowSha, sources, context, override }) {
   for (const run of (await github.runs('backend-release.yml', workflowSha)).sort(newestFirst)) {
     if (
       run.path !== BACKEND_WORKFLOW ||
@@ -107,10 +109,10 @@ async function findBackendPublisher({ github, workflowSha, sources, context, ove
       continue;
     const publication = (await github.jobs(run.id)).filter(job => job?.name === 'Publish immutable GHCR image');
     if (publication.length !== 1 || publication[0].conclusion !== 'success') continue;
-    const artifacts = await github.artifacts(run.id);
+    const published = await releases();
     for (const sourceSha of sources) {
       try {
-        selectPushDeploymentCertificateArtifact(artifacts, run, { sourceSha });
+        selectPushDeploymentCertificateAsset(published, run, { sourceSha });
         return { run, sourceSha };
       } catch {
         // A candidate outside the approved first-parent prefix has no release authority.
@@ -158,10 +160,10 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
   return null;
 }
 
-async function resolveProducer(find, { github, sources, context, override, component }) {
+async function resolveProducer(find, { github, releases, sources, context, override, component }) {
   for (const [index, workflowSha] of sources.entries()) {
     // A workflow_run can be scheduled after its content was certified. Both SHAs must stay in the unchanged input range.
-    const producer = await find({ github, workflowSha, sources: sources.slice(0, index + 1), context, override });
+    const producer = await find({ github, releases, workflowSha, sources: sources.slice(0, index + 1), context, override });
     if (producer) return { source: producer.sourceSha, producer };
   }
   if (override !== undefined)
@@ -171,8 +173,14 @@ async function resolveProducer(find, { github, sources, context, override, compo
 
 export async function resolveBootstrapSources({ main, git, github, context, backendPublisherRunId, frontendArtifactId }) {
   const sources = componentSourceRanges(main, git);
+  let inventory;
+  const releases = () => {
+    inventory ??= github.releases();
+    return inventory;
+  };
   const { source: backendSource, producer: backend } = await resolveProducer(findBackendPublisher, {
     github,
+    releases,
     sources: sources.backend,
     context,
     override: backendPublisherRunId,
@@ -216,6 +224,7 @@ export function octokitPort(octokit, { owner, repo }) {
       ),
     artifacts: runId =>
       paginateActionsInventory(octokit, octokit.rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: runId }, 'artifacts'),
+    releases: () => paginateGitHubArray(octokit, octokit.rest.repos.listReleases, { owner, repo }),
   };
 }
 

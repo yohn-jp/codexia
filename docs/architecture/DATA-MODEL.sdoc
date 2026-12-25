@@ -121,7 +121,8 @@ MID: ab351bfd39a2211c4a7bbf139b075147
 STATEMENT: >>>
 | 操作 | 不変条件・失敗の意味 |
 | --- | --- |
-| 作品・構成の作成/変更 | project version と対象 resource の version を競合検査し、木構造の循環と他作品参照を禁止 |
+| 作品・構成の作成/変更 | project version と対象 resource の version を競合検査し、木構造の循環と他作品参照を禁止。構成移動の project version 照合だけは次の行を例外とする |
+| 構成移動（上の行の例外） | 兄弟内の順序位置（`position`）を指定する移動は project version を必須とし、移動と同じ transaction で照合する。順序位置を指定しない単純な親変更は project version を必須とせず、対象文書の version、親の存在、循環を検査する |
 | 本文保存 | base Revision と `idempotency_key` を照合し、原稿本文・新 Revision・編集 receipt を原子的に確定 |
 | 履歴復元 | 過去の immutable Revision は変更せず、復元結果を新 Revision として追加 |
 | Knowledge/Relation | UUID の同一性を利用し、同名・別名の文字列一致だけで統合しない。status と evidence を保存。退役した node への確定 alias・確定 mention と、削除済み文書の Anchor への確定 mention は新規に書き込まない。既存の行は保持し、作品アーカイブの取込みと統合はその履歴を引き継ぐ |

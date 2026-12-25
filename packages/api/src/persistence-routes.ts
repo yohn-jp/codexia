@@ -406,8 +406,13 @@ const handlers: Record<string, PersistenceHandler> = {
     const documentId = input.params.documentId as DocumentId;
     await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const { renumbered, ...document } = await persistence.transaction(transaction =>
-      transaction.updateDocument({
+    const projectVersion = body.projectVersion === undefined ? undefined : integer(body.projectVersion, 'projectVersion', 1);
+    // A sibling place is relative to the whole structure the author saw, so it cannot be applied without that version.
+    if (body.position !== undefined && projectVersion === undefined)
+      failure(400, 'INVALID_BODY', 'projectVersion is required when position is given');
+    const { renumbered, ...document } = await persistence.transaction(async transaction => {
+      if (projectVersion !== undefined) await transaction.assertProjectVersion(projectId, projectVersion);
+      return transaction.updateDocument({
         projectId,
         documentId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
@@ -417,8 +422,8 @@ const handlers: Record<string, PersistenceHandler> = {
         ...(body.parentId === undefined
           ? {}
           : { parentId: body.parentId === null ? null : (requiredString(body.parentId, 'parentId') as DocumentId) }),
-      }),
-    );
+      });
+    });
     return { status: 200, body: { document, ...(renumbered === undefined ? {} : { renumbered }) } };
   },
   persistence_document_delete: async (input, persistence) => {

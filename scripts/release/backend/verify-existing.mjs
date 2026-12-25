@@ -99,7 +99,6 @@ export async function verifyExistingBackendRelease({
   env = process.env,
   args = process.argv.slice(2),
   usePublishedSourceCompatibility = false,
-  publicationRunId,
 } = {}) {
   const [image, mainSha, producerSha, version, profile, event] = args;
   const context = actionsRepository(env);
@@ -183,7 +182,6 @@ export async function verifyExistingBackendRelease({
     )
       continue;
     if (publication && run.id !== publication.workflowRunId) continue;
-    if (publicationRunId !== undefined && run.id !== publicationRunId) continue;
     if (event !== 'pull_request' && (run.id !== receipt.workflowRunId || run.run_number !== receipt.workflowRunNumber)) continue;
     assert.ok(Number.isSafeInteger(run.id) && run.id > 0, 'Backend publication run ID is invalid');
     const jobs = await paginateActionsInventory(
