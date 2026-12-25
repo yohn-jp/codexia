@@ -379,6 +379,16 @@ test('native scene body formatting and lint fixes are revision-bound proposals a
     assert.deepEqual(lintReads, [nativePath, 'meta/scriptorium/modules/diagnostics/lint-rules.yaml']);
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'lint worker is released before proposing');
 
+    const retried = await runtime.invokeAction(
+      'diagnostics',
+      'diagnostics.proposeLintFix',
+      { path: nativePath, baseRevision: 'native-body-r1', operationId: 'native-lint-fix' },
+      lintHost,
+    );
+    assert.equal(retried.ok, true, JSON.stringify(retried));
+    assert.deepEqual(retried.ok && retried.proposals?.[0], lintProposal, 'a retry reproduces the whole proposal so Core can replay it');
+    proposals.pop();
+
     // A catastrophic custom regex stalls the supervised Worker, never the parent, and cannot register a proposal.
     const cancelledPath = nativePath;
     files.set(rulesPath, { content: rulesWith('(a+)+$'), revision: 'lint-rules-r2' });

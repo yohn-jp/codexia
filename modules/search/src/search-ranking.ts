@@ -87,20 +87,21 @@ function snippet(content: string, normalizedContent: string, query: string, toke
   return `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`;
 }
 
-function documentScore(document: SearchDocument, query: string, tokens: readonly string[], mode: SearchMode): number {
+function documentScore(document: SearchDocument, title: string, query: string, tokens: readonly string[], mode: SearchMode): number {
   if (mode === 'prefix') {
-    if (document.normalizedPath.startsWith(query)) return 80;
+    if (document.normalizedPath.startsWith(query) || title.startsWith(query)) return 80;
     if (document.normalizedContent.startsWith(query)) return 35;
-    if (HAS_JAPANESE.test(query)) return document.normalizedPath.includes(query) || document.normalizedContent.includes(query) ? 25 : 0;
+    if (HAS_JAPANESE.test(query))
+      return [document.normalizedPath, title, document.normalizedContent].some(value => value.includes(query)) ? 25 : 0;
     if ([...document.tokens].some(token => token.startsWith(query))) return 25;
     return 0;
   }
   if (mode === 'exact') {
-    return document.normalizedPath === query || normalizeSearchText(titleFor(document.path)) === query ? 100 : 0;
+    return document.normalizedPath === query || title === query ? 100 : 0;
   }
   if (document.normalizedPath === query) return 120;
-  if (normalizeSearchText(titleFor(document.path)) === query) return 110;
-  if (document.normalizedPath.includes(query)) return 85;
+  if (title === query) return 110;
+  if (document.normalizedPath.includes(query) || title.includes(query)) return 85;
   if (document.normalizedContent.includes(query)) return 65;
   if (tokens.length > 0 && tokens.every(token => document.tokens.has(token))) return 30 + tokens.length;
   return 0;
@@ -113,24 +114,27 @@ export function searchDocuments(
   limit: number,
   scope?: string,
   queryHints: readonly string[] = [],
+  /** Authored titles for documents whose path carries no title. */
+  titles: ReadonlyMap<string, string> = new Map(),
 ): SearchHit[] {
   const query = normalizeSearchText(rawQuery.trim());
   const tokens = lexicalTokens(rawQuery);
   const hints = queryHints.map(normalizeSearchText).filter(hint => hint.length > 1);
-  const matches: Array<{ document: SearchDocument; score: number }> = [];
+  const matches: Array<{ document: SearchDocument; title: string; score: number }> = [];
   for (const document of documents) {
     if (scope && document.path !== scope && !document.path.startsWith(`${scope}/`)) continue;
-    let score = documentScore(document, query, tokens, mode);
+    const title = titles.get(document.path) || titleFor(document.path);
+    let score = documentScore(document, normalizeSearchText(title), query, tokens, mode);
     if (mode === 'fulltext' && hints.length && hints.every(hint => document.normalizedContent.includes(hint)))
       score = Math.max(score, 45 + hints.length);
     if (!score) continue;
-    matches.push({ document, score });
+    matches.push({ document, title, score });
   }
   matches.sort((left, right) => right.score - left.score || left.document.path.localeCompare(right.document.path));
-  return matches.slice(0, limit).map(({ document, score }) => ({
+  return matches.slice(0, limit).map(({ document, title, score }) => ({
     kind: 'document',
     path: document.path,
-    title: titleFor(document.path),
+    title,
     revision: document.revision,
     score,
     snippet: snippet(document.content, document.normalizedContent, query, tokens),

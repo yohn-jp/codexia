@@ -81,6 +81,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     setBusy(true);
     setMessage('');
     let result = done;
+    let listFailure = `${done}一覧を更新できませんでした。`;
     try {
       await requireFreshOwnerPasskey();
       await runMcpClientCommand(command, loaded.list.revision);
@@ -88,8 +89,11 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       setRemoving(null);
     } catch (error) {
       result = failureText(error);
+      listFailure = outcomeWasUnconfirmed(error)
+        ? '操作結果を確認できず、一覧も更新できませんでした。'
+        : `${result}一覧を更新できませんでした。`;
     }
-    if (await reload()) setMessage(result);
+    setMessage((await reload()) ? result : listFailure);
     setBusy(false);
   }
 

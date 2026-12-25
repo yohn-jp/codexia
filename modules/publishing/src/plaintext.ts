@@ -32,7 +32,11 @@ export function toKakuyomuDialect(text: string): string {
 
 export function toNarouDialect(text: string): string {
   const withRuby = text.replace(RUBY_RE, (_match, base: string, reading: string) => `|${base}《${reading}》`);
-  return withRuby.replace(BOUTEN_RE, (_match, inner: string) => [...inner].map(character => `|${character}《・》`).join(''));
+  // なろうは傍点をルビで表すため、ルビのある語はその読みを残し、他の文字だけに傍点を打つ。
+  const rubyOrCharacter = new RegExp(`(${RUBY_RE.source})|[^]`, 'gu');
+  return withRuby.replace(BOUTEN_RE, (_match, inner: string) =>
+    inner.replace(rubyOrCharacter, (part: string, ruby?: string) => ruby ?? `|${part}《・》`),
+  );
 }
 
 export const SITE_DIALECTS: Record<PlaintextDialect, (text: string) => string> = {

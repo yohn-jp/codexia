@@ -33,7 +33,7 @@ export function OAuthConsentPage() {
         if (mounted) setContext(value);
       })
       .catch(() => {
-        if (mounted) setMessage('認可内容を確認できません。サインインをやり直してください。');
+        if (mounted) setMessage('認可内容を確認できません。');
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -72,6 +72,9 @@ export function OAuthConsentPage() {
             <p>
               <strong>{context.clientName}</strong> がCodexia APIへのアクセスを求めています。
             </p>
+            <p>
+              許可後の戻り先: <strong>{context.redirectUri}</strong>
+            </p>
             <ul>
               {context.requestedScopes.map(scope => (
                 <li key={scope}>
@@ -90,6 +93,12 @@ export function OAuthConsentPage() {
         <button type="button" className="secondary" disabled={busy || loading} onClick={() => void decide(false)}>
           拒否して戻る
         </button>
+        {!loading && !context ? (
+          <>
+            <p>接続元のアプリから接続をやり直してください。</p>
+            <a href="/">トップへ戻る</a>
+          </>
+        ) : null}
       </section>
     </main>
   );

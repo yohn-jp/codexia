@@ -467,12 +467,11 @@ export const mergeText = style({ margin: '0.25rem 0', overflowWrap: 'anywhere', 
 export const mergeAlert = style({ color: themeVars.errorText });
 
 export const evidence = style({ marginTop: '0.65rem' });
-/** Evidence buttons keep the outline tone; the hover text colour (light text on the outline hover fill) is theirs. */
+/** Evidence buttons keep the colours of the outline tone, also on hover. */
 export const evidenceAction = style({
   minHeight: '2.5rem',
   padding: '0.35rem 0.7rem',
   fontSize: '0.82rem',
-  selectors: { '&:hover:not(:disabled)': { color: themeVars.buttonForeground } },
 });
 export const quote = style({
   marginTop: '0.5rem',

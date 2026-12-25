@@ -676,6 +676,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                 patchSelected({
                   scope: nextScope,
                   scopeId: nextScope === 'volume' ? (nextVolume?.id ?? '') : (nextVolume?.chapters[0]?.id ?? ''),
+                  sceneIds: null,
                 });
               }}
             >
@@ -685,7 +686,10 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
           </Field>
           {selectedEpisode.scope === 'volume' ? (
             <Field label="巻">
-              <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+              <SelectInput
+                value={selectedEpisode.scopeId}
+                onChange={event => patchSelected({ scopeId: event.target.value, sceneIds: null })}
+              >
                 {availableVolumes.map(volume => (
                   <option key={volume.id} value={volume.id}>
                     {volume.title}
@@ -700,7 +704,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                   value={selectedVolume}
                   onChange={event => {
                     const volume = availableVolumes.find(item => item.id === event.target.value);
-                    patchSelected({ scopeId: volume?.chapters[0]?.id ?? '' });
+                    patchSelected({ scopeId: volume?.chapters[0]?.id ?? '', sceneIds: null });
                   }}
                 >
                   {availableVolumes.map(volume => (
@@ -711,7 +715,10 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
                 </SelectInput>
               </Field>
               <Field label="章">
-                <SelectInput value={selectedEpisode.scopeId} onChange={event => patchSelected({ scopeId: event.target.value })}>
+                <SelectInput
+                  value={selectedEpisode.scopeId}
+                  onChange={event => patchSelected({ scopeId: event.target.value, sceneIds: null })}
+                >
                   {selectedChapters.map(chapter => (
                     <option key={chapter.id} value={chapter.id}>
                       {chapter.title}
@@ -816,7 +823,13 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
     setStatus('');
     setRevealed(null);
     try {
-      const data = await invoke(context, 'publishing.shares.create', { kind, id: scopeId, label, expiresInHours: Number(hours) });
+      // A returned failure is a known outcome; only a lost response leaves the result unknown.
+      const result = await context.invoke('publishing.shares.create', { kind, id: scopeId, label, expiresInHours: Number(hours) });
+      if (!result.ok) {
+        setError(result.error.message);
+        return;
+      }
+      const data = result.data as Record<string, unknown>;
       const token = String(data.token);
       const url = publicReaderUrl(readerOrigin, context.snapshot.projectId, token);
       setRevealed({ url, proposalId: String(data.proposalId), target: target.title });
@@ -896,7 +909,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
           />
         </Field>
         <Field label="提案作成からの有効時間（時間）">
-          <TextInput type="number" min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
+          <TextInput type="number" required min={1} max={87600} value={hours} onChange={event => setHours(event.target.value)} />
         </Field>
         <Help>
           発行予定：{tree?.title ?? '作品を確認中'}／{options.find(item => item.id === scopeId)?.title ?? '範囲未選択'}

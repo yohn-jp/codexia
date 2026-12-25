@@ -850,7 +850,7 @@ export function NativeChangeSetReview({
                             <div className={styles.quote}>
                               <q className={styles.quoteText}>{sourceQuote.quote}</q>
                               <p className={styles.quoteMeta}>
-                                Revision: <code>{operation.command.revisionId}</code> · {operation.command.status}
+                                Revision: <code>{operation.command.revisionId}</code> · {knowledgeStatusLabel(operation.command.status)}
                               </p>
                               {onOpenSource != null && (
                                 <Button

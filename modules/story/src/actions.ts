@@ -41,6 +41,7 @@ import {
 import {
   assertSourceRevision,
   assertStateProposalFresh,
+  canonical,
   contentRevision,
   entityCollectionRevision,
   normalizeStoredProposal,
@@ -215,6 +216,30 @@ const alternatives = z
   )
   .length(2, alternativesMessage);
 const reviewReasonMessage = 'Provide a scoped reason (maximum 4000 characters)';
+/** The proposal identity of one operation ID, with the request it was first used for. */
+function retryIdentity(context: ModuleActionContext, actionId: string, input: unknown) {
+  const operationId = isRecord(input) ? requestedOperationId(input)?.trim() : undefined;
+  if (!operationId) return undefined;
+  const digest = (value: unknown) =>
+    createHash('sha256')
+      .update(JSON.stringify(canonical(value)))
+      .digest('hex');
+  const proposalId = `story-proposal-${digest([context.reader.snapshot.projectId, actionId, operationId])}`;
+  const request = digest(input);
+  return {
+    proposalId,
+    matches: (details: unknown) => isRecord(details) && details.request === request,
+    evidence: {
+      id: `${proposalId}-request`,
+      snapshot: context.reader.snapshot,
+      module: 'story' as const,
+      kind: 'retry_request',
+      paths: [],
+      details: { request },
+    },
+  };
+}
+
 function defineStoryAction<T>(
   id: string,
   effect: ModuleAction['effect'],
@@ -230,10 +255,29 @@ function defineStoryAction<T>(
       if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
       const input = validateModuleActionInput(() => inputSchema.parse(value));
       const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
+      const retry = effect === 'propose' ? retryIdentity(context, id, input) : undefined;
+      if (retry) {
+        const existing = await context.findProposal?.(retry.proposalId);
+        if (existing) {
+          if (!existing.evidence?.some(item => item.id === retry.evidence.id && retry.matches(item.details)))
+            throw Object.assign(new Error('The operation ID was already used for a different request'), {
+              code: 'proposal_identity_conflict',
+            });
+          return { ok: true, snapshot: context.reader.snapshot, data: { replayed: true, proposalId: existing.id }, proposals: [existing] };
+        }
+      }
+      let retryable = retry;
       const actionContext: ModuleActionContext = {
         ...context,
         async propose(operations, evidence, proposalId) {
-          const proposal = await context.propose(operations, evidence, proposalId);
+          // A handler with its own proposal identity keeps its own replay rule.
+          const identity = proposalId === undefined ? retryable : undefined;
+          if (identity) retryable = undefined;
+          const proposal = await context.propose(
+            operations,
+            identity ? [...(evidence ?? []), identity.evidence] : evidence,
+            identity?.proposalId ?? proposalId,
+          );
           proposals.push(proposal);
           return proposal;
         },
@@ -924,6 +968,7 @@ const createEntityAction: StoryActionHandler<{ type: string }> = async (input, c
     type === 'scene' && typeof data.slug === 'string' ? (data.slug.startsWith('sc-') ? data.slug : `sc-${data.slug}`) : undefined;
   const id = typeof data.id === 'string' && data.id ? data.id : (slugId ?? allocateEntityId(type, story.entities, hint));
   delete data.slug;
+  if (type === 'scene' && data.volume === undefined) data.volume = story.entities.get(String(data.chapter))?.raw.volume;
   if (story.entities.has(id) || story.duplicateIds.has(id))
     throw Object.assign(new Error(`Entity with id "${id}" already exists or is duplicated`), { code: 'entity_conflict' });
   data.id = id;

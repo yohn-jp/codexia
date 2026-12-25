@@ -35,6 +35,7 @@ export function MountedContribution({
   listDocuments,
   resolveDocumentPath,
   keepAcrossSnapshots = false,
+  flagStaleResults = false,
 }: {
   item: UiContribution;
   projectId: string;
@@ -50,9 +51,12 @@ export function MountedContribution({
   listDocuments?: BrowserModuleContext['listDocuments'];
   resolveDocumentPath?: BrowserModuleContext['resolveDocumentPath'];
   keepAcrossSnapshots?: boolean;
+  /** The panel keeps showing what it read; say so once the work has moved past the version of its last request. */
+  flagStaleResults?: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
+  const [resultSnapshotId, setResultSnapshotId] = useState('');
   const mountSnapshotId = !keepAcrossSnapshots && snapshot ? snapshotKey(snapshot) : null;
   const snapshotRef = useRef(snapshot);
   const editorListeners = useRef(new Set<() => void>());
@@ -109,6 +113,7 @@ export function MountedContribution({
       return current;
     };
     setError('');
+    setResultSnapshotId('');
     const loader = moduleBrowserLoaders[item.module];
     if (!loader) {
       setError('この機能は現在の構成に含まれていないため、パネルを表示できません。');
@@ -151,10 +156,12 @@ export function MountedContribution({
           invoke: async (actionId, input) => {
             const snapshot = getSnapshot();
             const snapshotId = snapshotKey(snapshot);
+            setResultSnapshotId('');
             const result = await api.action(projectId, actionId, input, controller.signal, snapshot);
             if (controller.signal.aborted) throw new DOMException('Panel closed', 'AbortError');
             if (snapshotKey(result.snapshot) !== snapshotId || snapshotKey(getSnapshot()) !== snapshotId)
               throw new Error('作品の版が変わりました。もう一度お試しください。');
+            setResultSnapshotId(snapshotId);
             const nativeReviewReference = NATIVE_REVIEW_REFERENCE_ACTIONS.has(actionId);
             if (result.ok && (nativeReviewReference || actionId === 'core.hierarchy.reorder')) {
               const changeSet = readActionChangeSet(result.data, nativeReviewReference);
@@ -271,6 +278,9 @@ export function MountedContribution({
         <StatusMessage tone="error" data-kind="error" role="status">
           {error}
         </StatusMessage>
+      )}
+      {flagStaleResults && resultSnapshotId !== '' && snapshot !== null && snapshotKey(snapshot) !== resultSnapshotId && (
+        <StatusMessage role="status">前回の検索の後に作品が更新されました。結果が古い可能性があります。再検索してください。</StatusMessage>
       )}
       <div ref={elementRef} data-contribution={item.id} />
     </article>

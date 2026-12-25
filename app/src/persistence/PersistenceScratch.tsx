@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { isDefinitiveRequestRejection } from '../application/persistence-save-protocol';
 import type { BrowserJournal, ScratchPayloadReference, ScratchPayloadWrite, ScratchSnapshot } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { TextArea } from '../ui/Field';
@@ -180,6 +181,8 @@ export function PersistenceScratch({
   const draftRef = useRef(draft);
   const [error, setError] = useState('');
   const [attachmentError, setAttachmentError] = useState('');
+  // Kept apart from `error`, which every later protection of the draft clears.
+  const [rejection, setRejection] = useState('');
   const [protectedGeneration, setProtectedGeneration] = useState(-1);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -329,10 +332,12 @@ export function PersistenceScratch({
   async function saveNote() {
     if (!canCreateNote) return;
     setSaving(true);
+    setRejection('');
     try {
       await protect();
       let current = draftRef.current;
       let request = current.pendingNoteRequest;
+      const firstSend = !request;
       if (!request) {
         request = {
           idempotencyKey: crypto.randomUUID(),
@@ -344,14 +349,23 @@ export function PersistenceScratch({
         publish(current);
         await protect();
       }
-      await api.createPersistenceDocument(projectId, {
-        parentId: documentId as never,
-        title: 'スクラッチ',
-        kind: 'note',
-        orderKey: request.orderKey,
-        markdown: request.markdown,
-        idempotencyKey: request.idempotencyKey,
-      });
+      try {
+        await api.createPersistenceDocument(projectId, {
+          parentId: documentId as never,
+          title: 'スクラッチ',
+          kind: 'note',
+          orderKey: request.orderKey,
+          markdown: request.markdown,
+          idempotencyKey: request.idempotencyKey,
+        });
+      } catch (cause) {
+        // Only a rejected first send is settled; a rejected replay leaves the earlier attempt unknown.
+        if (!firstSend || !isDefinitiveRequestRejection(cause)) throw cause;
+        setRejection('サーバーがノートを受け付けませんでした。内容と大きさを直して、もう一度保存してください。');
+        publish({ ...draftRef.current, pendingNoteRequest: undefined, generation: draftRef.current.generation + 1 });
+        await protect();
+        return;
+      }
       await onSaved();
       const latest = draftRef.current;
       if (latest.pendingNoteRequest?.idempotencyKey === request.idempotencyKey) {
@@ -444,6 +458,7 @@ export function PersistenceScratch({
           </Button>
         </div>
         {Boolean(attachmentError) && <p role="alert">{attachmentError}</p>}
+        {Boolean(rejection) && <p role="alert">{rejection}</p>}
         {Boolean(error) && <p role="alert">{error}</p>}
         {loadFailed ? (
           <Button tone="outline" size="control" type="button" onClick={() => setLoadAttempt(value => value + 1)}>

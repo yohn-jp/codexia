@@ -363,7 +363,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
           パスキー
         </SectionHeading>
         <p className={styles.intro}>追加・改名・削除には最近のサインインが必要です。</p>
-        {placement === 'console' && passkeySupported && passkeys.length > 0 && (
+        {passkeySupported && passkeys.length > 0 && (
           <Button
             tone="quiet"
             type="button"
@@ -444,6 +444,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                 passkey={passkey}
                 canDelete={passkeys.length > 1}
                 disabled={reauthenticating || busyPasskeyId !== null || addingPasskey}
+                busy={busyPasskeyId === passkey.id}
                 onRename={renamePasskey}
                 onDelete={deletePasskey}
               />
@@ -563,12 +564,14 @@ function PasskeyRow({
   passkey,
   canDelete,
   disabled,
+  busy,
   onRename,
   onDelete,
 }: {
   passkey: PasskeyRecord;
   canDelete: boolean;
   disabled: boolean;
+  busy: boolean;
   onRename(id: string, name: string): Promise<boolean>;
   onDelete(id: string): Promise<boolean>;
 }) {
@@ -718,7 +721,7 @@ function PasskeyRow({
               disabled={disabled || !canDelete}
               onClick={() => void confirmDelete()}
             >
-              {disabled ? '削除しています…' : '削除する'}
+              {busy ? '削除しています…' : '削除する'}
             </Button>
           </div>
         </div>

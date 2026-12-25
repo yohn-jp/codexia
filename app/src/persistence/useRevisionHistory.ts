@@ -1,5 +1,5 @@
 import type { DocumentRevisionSummary } from '@codexia/persistence-contracts';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../api';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 
@@ -40,6 +40,9 @@ export function useRevisionHistory(
   // Identifies the request that owns the page state. A newer request, `reset` and a key change end it.
   const sequenceRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  // The head the shown (or requested) pages belong to.
+  const pagedHeadRef = useRef('');
+  const headRevisionId = useSyncExternalStore(coordinator.subscribe, () => coordinator.readSession()?.revision.id);
 
   const abandon = useCallback(() => {
     sequenceRef.current += 1;
@@ -76,6 +79,7 @@ export function useRevisionHistory(
       if (!requested || !projectId || coordinator.isSessionBlocked() || requested.document.projectId !== projectId) return;
       const requestedDocumentId = requested.document.id;
       const requestedRevisionId = requested.revision.id;
+      pagedHeadRef.current = requestedRevisionId;
       const documentSession = coordinator.capture();
       controllerRef.current?.abort();
       const controller = new AbortController();
@@ -108,22 +112,21 @@ export function useRevisionHistory(
         if (isCurrent()) setError(cause instanceof Error ? cause.message : 'Revision履歴を読み込めませんでした。');
       } finally {
         if (controllerRef.current === controller) controllerRef.current = null;
-        if (ownsState()) {
-          if (sameDocument() && coordinator.readSession()?.revision.id !== requestedRevisionId) {
-            // The head moved while the page was in flight: the pages of the old head are not shown.
-            setRevisions([]);
-            setCursor(null);
-            setError('');
-            void loadPage(undefined, true);
-          } else {
-            // A page that is no longer shown must not leave the list waiting for it.
-            setLoading(false);
-          }
-        }
+        // A page that is no longer shown must not leave the list waiting for it.
+        if (ownsState()) setLoading(false);
       }
     },
     [coordinator, projectId],
   );
+
+  // A save moves the head while the list is open: the pages of the old head are replaced by the first page.
+  useEffect(() => {
+    if (!open || !headRevisionId || headRevisionId === pagedHeadRef.current) return;
+    setRevisions([]);
+    setCursor(null);
+    setError('');
+    void loadPage(undefined, true);
+  }, [headRevisionId, open, loadPage]);
 
   const toggle = useCallback(() => {
     if (open) {

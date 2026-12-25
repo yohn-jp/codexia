@@ -14,6 +14,8 @@ import type { Library } from './useProjectLibrary';
 export interface WorkCreationScope {
   readonly project: { readonly id: string } | null;
   readonly canCreateDocument: boolean;
+  /** The documents a new one can be added under. */
+  readonly documents: readonly { readonly id: string; readonly projectId: string }[];
   /** The project an asynchronous result is applied for, compared after an await. */
   readonly projectIdRef: RefObject<string>;
 }
@@ -44,7 +46,7 @@ export interface WorkCreation {
 
 export function useWorkCreation(
   coordinator: WorkspaceAuthoringCoordinator,
-  { project, canCreateDocument, projectIdRef }: WorkCreationScope,
+  { project, canCreateDocument, documents, projectIdRef }: WorkCreationScope,
   { protectTransition, setPageError, commitSelection, setProjectId, setDocumentId, upsertProject, readOutline }: WorkCreationCommands,
 ): WorkCreation {
   const creationInFlightRef = useRef(false);
@@ -63,7 +65,9 @@ export function useWorkCreation(
   const [projectTitle, setProjectTitle] = useState('');
   const [documentKind, setDocumentKind] = useState('scene');
   const [documentTitle, setDocumentTitle] = useState('');
-  const [newDocumentParent, setNewDocumentParent] = useState('');
+  const [chosenParent, setNewDocumentParent] = useState('');
+  // A parent chosen in another work, or removed since, is the root: what is shown is what is sent.
+  const newDocumentParent = documents.some(item => item.id === chosenParent && item.projectId === project?.id) ? chosenParent : '';
 
   async function createProject(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -129,10 +133,13 @@ export function useWorkCreation(
     if (!project) return;
     const title = documentTitle.trim();
     if (!title || creationInFlightRef.current) return;
+    const selectionIntent = coordinator.currentSelectionIntent();
+    const guard = coordinator.capture();
+    const isCurrent = () => guard.isCurrent() && coordinator.isSelectionCurrent(selectionIntent);
     creationInFlightRef.current = true;
     let creationStarted = false;
     try {
-      if (!(await protectTransition())) return;
+      if (!(await protectTransition(isCurrent, selectionIntent)) || !isCurrent()) return;
       if (!canCreateDocument) {
         setPageError('完全な目次を取得できていないか、文書数が現在の作品構成上限に達しています。');
         return;
@@ -200,7 +207,9 @@ export function useWorkCreation(
         apply: false,
       });
       if (!created) return;
-      if (projectIdRef.current !== project.id || !(await protectTransition()) || projectIdRef.current !== project.id) return;
+      // Completion adds the document to the outline, but must not override a later navigation decision.
+      const protectedSelection = isCurrent() && (await protectTransition(isCurrent, selectionIntent));
+      if (projectIdRef.current !== project.id || (isCurrent() && !protectedSelection)) return;
       // The list is adopted only if no newer read of the outline replaced this one while the manuscript was protected.
       if (!created.commit()) return;
       const createdOutline = created.documents;
@@ -208,8 +217,10 @@ export function useWorkCreation(
         setPageError('文書は作成済みですが、現在の目次取得範囲に含まれていません。');
         return;
       }
-      commitSelection({ projectId: project.id, documentId: result.document.id }, false);
-      setDocumentId(result.document.id);
+      if (isCurrent()) {
+        commitSelection({ projectId: project.id, documentId: result.document.id }, false);
+        setDocumentId(result.document.id);
+      }
       documentCreationIntentRef.current = null;
     } catch (error) {
       setPageError(error instanceof Error ? error.message : '文書を作成できませんでした。');

@@ -19,7 +19,7 @@ export function hasSignedOAuthPrompt(search: string): boolean {
 /** Returns the fixed login page with its original opaque authorization query intact. */
 export function oauthLoginCallbackURL(search: string): string {
   if (!search.startsWith('?') || !hasSignedOAuthPrompt(search)) {
-    throw new Error('The authorization request is missing or invalid.');
+    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
   }
   return `/oauth/login${search}`;
 }
@@ -27,7 +27,7 @@ export function oauthLoginCallbackURL(search: string): string {
 /** Continues only to the fixed consent route; the server verifies this opaque query before display or approval. */
 export function oauthConsentContinuationURL(search: string): string {
   if (!search.startsWith('?') || !hasSignedOAuthPrompt(search)) {
-    throw new Error('The authorization request is missing or invalid.');
+    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
   }
   return `/oauth/consent${search}`;
 }
@@ -48,9 +48,10 @@ export function startUpstreamSignIn(client: UpstreamSignInClient, managed: boole
 
 /** Starts upstream OIDC while preserving Better Auth's signed request across the provider callback. */
 export async function continueOAuthLogin(client: UpstreamSignInClient, authorizationSearch: string, managed = false): Promise<void> {
-  const result = await startUpstreamSignIn(client, managed, oauthLoginCallbackURL(authorizationSearch));
+  // A thrown transport error carries the client library's English text, so it is reported like a refusal.
+  const result = await startUpstreamSignIn(client, managed, oauthLoginCallbackURL(authorizationSearch)).catch(error => ({ error }));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
-    throw new Error('Sign-in could not be started. Retry when the identity provider is available.');
+    throw new Error('サインインを開始できませんでした。IDプロバイダーが利用可能になってから再試行してください。');
   }
 }
 
@@ -62,11 +63,11 @@ export async function continuePasskeyLogin(
   authorizationSearch: string,
 ): Promise<void> {
   if (!authorizationSearch.startsWith('?') || !hasSignedOAuthPrompt(authorizationSearch)) {
-    throw new Error('The authorization request is missing or invalid.');
+    throw new Error('認証リクエストを確認できません。Codexiaからサインインをやり直してください。');
   }
-  const result = await client.signIn.passkey();
+  const result = await client.signIn.passkey().catch(error => ({ error }));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
-    throw new Error('Passkey sign-in could not be completed. Try again or use the configured identity provider.');
+    throw new Error('パスキーでサインインできませんでした。もう一度試すか、設定されたIDプロバイダーを利用してください。');
   }
 }
 

@@ -38,7 +38,9 @@ export function availableModulePanels({
 }): WorkspacePanel[] {
   return items.map(item => {
     // Local inference belongs to the placed project panel, not to the active manuscript revision.
-    const keepAcrossSnapshots = item.id === 'assistant.context';
+    // Search conditions and results also survive a navigation or a save; the host says when they may be old.
+    const flagStaleResults = item.id === 'search.panel';
+    const keepAcrossSnapshots = item.id === 'assistant.context' || flagStaleResults;
     return {
       id: `module:${item.id}`,
       title: item.title,
@@ -54,6 +56,7 @@ export function availableModulePanels({
             authorScope={authorScope}
             snapshot={snapshot}
             keepAcrossSnapshots={keepAcrossSnapshots}
+            flagStaleResults={flagStaleResults}
             refresh={refresh}
             journal={journal}
             onProposalStored={onProposalStored}
@@ -65,7 +68,7 @@ export function availableModulePanels({
             resolveDocumentPath={resolveDocumentPath}
           />
         ) : (
-          <p>作品を選択してください。</p>
+          <p>{projectId ? '作品の保存済みの版を読み込んでいます。' : '作品を選択してください。'}</p>
         ),
     };
   });
