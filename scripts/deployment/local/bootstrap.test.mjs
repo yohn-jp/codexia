@@ -1132,6 +1132,7 @@ test('Release verification and target configuration are separate steps; prefligh
         deps.resumeCommand(),
         `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
       );
+      assert.doesNotMatch(deps.resumeCommand({ publicProtocol: false }), /--enable-public-protocol/u);
       const command = deps.resumeCommand();
       assert.doesNotMatch(command, /--approve|token|secret/u);
       const resumed = parseCli(command.split(' ').slice(2));
