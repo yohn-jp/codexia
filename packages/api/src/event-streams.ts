@@ -26,6 +26,7 @@ export class EventStreams {
       end: () => void;
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
+      revalidating?: boolean;
     }
   >();
 
@@ -64,10 +65,25 @@ export class EventStreams {
   }
 
   private beat(response: ServerResponse): void {
+    const stream = this.streams.get(response);
+    if (!stream) return;
     const heartbeat = () => this.write(response, ': heartbeat\n\n');
-    const revalidate = this.streams.get(response)?.authorization?.revalidate;
-    if (!revalidate) heartbeat();
-    else void revalidate().then(heartbeat, () => this.streams.get(response)?.end());
+    const revalidate = stream.authorization?.revalidate;
+    if (!revalidate) {
+      heartbeat();
+    } else if (stream.revalidating) {
+      // An authorization that stays unresolved for a whole interval is unknown; stop delivering.
+      stream.end();
+    } else {
+      stream.revalidating = true;
+      void revalidate().then(
+        () => {
+          stream.revalidating = false;
+          heartbeat();
+        },
+        () => this.streams.get(response)?.end(),
+      );
+    }
   }
 
   open(response: ServerResponse, cacheControl: string, initialFrame?: string, authorization?: EventStreamAuthorization): void {
@@ -78,6 +94,7 @@ export class EventStreams {
       end: () => void;
       heartbeat: ReturnType<typeof setInterval> | undefined;
       expiry: ReturnType<typeof setTimeout> | undefined;
+      revalidating?: boolean;
     };
     const cleanup = () => {
       this.streams.delete(response);

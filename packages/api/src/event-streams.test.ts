@@ -111,3 +111,28 @@ test('event streams end when the credential stops revalidating', async () => {
     streams.close();
   }
 });
+
+test('event streams end when a revalidation stays unresolved past the next heartbeat', async () => {
+  const streams = new EventStreams(1, 5);
+  const response = new ResponseDouble();
+  let calls = 0;
+  const ended = new Promise<void>(resolve => response.once('finish', resolve));
+  const authorization = {
+    expiresAt: Date.now() + 60_000,
+    revalidate: () => {
+      calls += 1;
+      return new Promise<void>(() => {});
+    },
+  };
+  const deadline = setTimeout(() => response.emit('error', new Error('revalidation deadline')), 1000);
+  try {
+    streams.open(response.asResponse(), 'no-cache', undefined, authorization);
+    await ended;
+    assert.equal(calls, 1);
+    assert.deepEqual(response.frames, []);
+    assert.equal(streams.full, false);
+  } finally {
+    clearTimeout(deadline);
+    streams.close();
+  }
+});

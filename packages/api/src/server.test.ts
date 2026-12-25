@@ -4144,6 +4144,12 @@ describe('Codexia HTTP boundary', () => {
     let owner = signedRequests.ownerHeaders();
     const ownerJson = { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' };
 
+    const longTitle = await fetch(`${apiServer.base}/api/projects`, {
+      method: 'POST',
+      headers: ownerJson,
+      body: JSON.stringify({ title: 'a'.repeat(257) }),
+    });
+    assert.equal(longTitle.status, 400, 'the contract bounds project titles to what an export can carry');
     const empty = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       headers: { Authorization: owner.Authorization },
     });

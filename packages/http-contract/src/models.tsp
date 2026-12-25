@@ -926,6 +926,7 @@ union DesktopActionResultBody {
 model CoreProjectCreateRequest {
   @pattern(".*\\S.*")
   @minLength(1)
+  @maxLength(256)
   title: string;
   ...Record<never>;
 }

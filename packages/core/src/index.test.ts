@@ -2261,4 +2261,8 @@ test('proposals cannot take over another hierarchy ID, and reused operation IDs 
   }
   const taken = await update('plot/volumes/v2/volume.yaml', 'id: v1\ntitle: Second\n', 'metadata');
   await assert.rejects(accept(p.id, taken.change, taken.reader.snapshot), { code: 'hierarchy_id_exists' });
+  // Another document's physical ID is taken too, and so is a fallback ID that a document already uses.
+  const first = present((await persistence.transaction(tx => tx.listDocuments(p.id))).find(document => document.title === 'Volume'));
+  const physical = await update('plot/volumes/v2/volume.yaml', `id: ${first.id}\ntitle: Second\n`, 'metadata');
+  await assert.rejects(accept(p.id, physical.change, physical.reader.snapshot), { code: 'hierarchy_id_exists' });
 });
