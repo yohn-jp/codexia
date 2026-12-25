@@ -237,12 +237,6 @@ describe('absence is reported only from a complete, consistent observation', () 
     );
   });
 
-  test('the version Cloudflare holds for a Service Token is observed, so that a rotation can count up from it', async () => {
-    const data = world({ tokens: [{ id: 'token-probe', name: `codexia-${REPO}-probe`, client_secret_version: 3 }] });
-    const observation = await observer(fakeApi(data), { service_token_purposes: ['probe'] }).observe(target);
-    assert.deepEqual(observation.secretVersions, { 'cloudflare_zero_trust_access_service_token.purpose["probe"]': 3 });
-  });
-
   test('a permission refusal on the Access applications throws and is never reported as absence', async () => {
     const api = fakeApi(world(), { status: { [`/accounts/${ACCOUNT}/access/apps`]: 403 } });
     await assert.rejects(observer(api).observe(target), error => error.code === 'PERMISSION_DENIED');

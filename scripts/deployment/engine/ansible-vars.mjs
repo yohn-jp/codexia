@@ -19,7 +19,7 @@ export function bootstrapAnsibleVariables({ admission, image, host, plan, candid
     codexia_owner_setup_install_intent: admission.installIntent,
     codexia_owner_setup_approved: false,
     // The approved exact plan alone authorises database initialization (fresh) or Auth continuation (resume); the reviewed
-    // immutable Full image is the certified one the Admission verified. Same meaning as prepare-production-bootstrap.py.
+    // immutable Full image is the certified one the Admission verified.
     codexia_database_initialization_approved: databaseApproved && !plan.observation.bootstrapResume,
     ...(plan.observation.bootstrapResume ? { codexia_auth_continuation_approved: databaseApproved } : {}),
     codexia_auth_bootstrap_image: image,

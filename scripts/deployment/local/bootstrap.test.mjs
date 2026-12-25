@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { withHostLock } from '../engine/lock.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -1471,6 +1472,51 @@ test('enable-backup runs the base stage from the verified deployment set with on
     assert.equal(expected.codexia_backup_expected_age_recipient, 'age1example');
     assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
+    f.cleanup();
+  }
+});
+
+test('a probe rotation takes its version only from the State and gets its own expiry, whatever an earlier rotation left there', async () => {
+  const f = fixture();
+  const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const credentials = path.join(f.home, '.config/codexia-opentofu');
+  fs.mkdirSync(credentials, { recursive: true, mode: 0o700 });
+  for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(credentials, name), 'x\n', { mode: 0o600 });
+  const outputs = path.join(f.home, 'outputs.json');
+  const tofuBinary = path.join(f.home, 'tofu');
+  fs.writeFileSync(
+    tofuBinary,
+    `#!${process.execPath}\nif (process.argv[2] === 'output') process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(outputs)}, 'utf8'));\n`,
+    { mode: 0o700 },
+  );
+  const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+  try {
+    await deps.acquireRelease();
+    await deps.cloudflare.select();
+    const config = {
+      serviceHome: f.home,
+      socketDirectory: '/run/pg',
+      cliConfigFile: tofuBinary,
+      tofuBinary,
+      workingDirectory: f.home,
+      token: 't'.repeat(40),
+    };
+    for (const current of [null, 3]) {
+      const probe = { client_id: 'id', client_secret_version: current, previous_client_secret_expires_at: '2020-01-01T00:00:00Z' };
+      fs.writeFileSync(outputs, JSON.stringify({ service_token_credentials: { value: { probe } } }));
+      const before = Date.now();
+      await withHostLock(path.join(f.home, 'lock'), lock =>
+        deps.infrastructure.reconcileProbeRotation({ lock, config, observation: { existing: { [address]: 'token' } }, rotate: [address] }),
+      );
+      const { service_token_secret_versions: versions, service_token_previous_secret_expires_at: expiresAt } =
+        deps.infrastructure.variables;
+      const { probe: version } = JSON.parse(versions);
+      if (current) assert.equal(version, current + 1);
+      else assert.ok(version >= Math.floor(before / 1000), 'an unobserved version is never counted from an assumed one');
+      assert.ok(Date.parse(expiresAt) > before, 'the earlier expiry neither suppresses nor dates this rotation');
+    }
+  } finally {
+    await deps.dispose();
     f.cleanup();
   }
 });

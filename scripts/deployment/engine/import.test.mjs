@@ -261,7 +261,7 @@ test('a failed command keeps only its class, the failing address and the Cloudfl
   assert.equal(failureDetail('already exists'), 'RESOURCE_CONFLICT');
   assert.equal(
     failureDetail('400 Bad Request {"code":12130,"message":"access.api.error.invalid_request: bad version 0123456789abcdef01234567"}'),
-    'UNCLASSIFIED cf=12130 (access.api.error.invalid_request: bad version …)',
+    'UNCLASSIFIED cf=12130 (access.api.error.invalid_request)',
   );
   assert.equal(failureDetail(undefined), 'UNCLASSIFIED');
 });

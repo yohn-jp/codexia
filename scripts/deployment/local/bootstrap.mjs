@@ -176,9 +176,8 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
-// Pinned provider 5.29.0: after a rotation the previous secret stays accepted until previous_client_secret_expires_at, which may be
-// moved later (to extend) or into the past (to retire) at any time. The grace is fixed from the one rotation version, so import,
-// saved Plan and apply agree on it, and is long enough to verify and place the new credential; the old one is retired afterwards.
+// After a rotation the previous secret stays accepted until previous_client_secret_expires_at, long enough to verify and place
+// the new credential. The expiry counts from the rotation itself, never from the version number.
 const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const protocolPaths = () =>
@@ -627,11 +626,10 @@ export async function buildDeps(
     // Rebuilding a VM closes the public paths: publication returns through its own admission and approval.
     public_protocol_enabled: String(!state.rebuilding && (state.protocolEnabled || state.protocolRequested)),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
-    ...(state.probeSecretVersion
+    ...(state.probeRotation
       ? {
-          service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
-          service_token_previous_secret_expires_at:
-            state.probeSecretExpiresAt ?? new Date((state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000).toISOString(),
+          service_token_secret_versions: JSON.stringify({ probe: state.probeRotation.version }),
+          service_token_previous_secret_expires_at: state.probeRotation.previousExpiresAt,
         }
       : {}),
   });
@@ -801,12 +799,13 @@ export async function buildDeps(
     const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
-    // A rotated token keeps its secret version in the State. Later runs must carry the same value in the configuration: omitting it
-    // plans a change back to "no version", which Cloudflare rejects (a version may never decrease).
-    if (probe?.client_secret && Number.isInteger(probe.client_secret_version) && probe.client_secret_version > 0) {
-      state.probeSecretVersion = probe.client_secret_version;
+    // A rotated token keeps its version and previous-secret expiry in the State (the API returns neither on read). Later runs
+    // must carry both in the configuration: omitting them plans a change back, which Cloudflare rejects.
+    const version = probe?.client_secret_version;
+    const previousExpiresAt = probe?.previous_client_secret_expires_at;
+    if (probe?.client_secret && Number.isInteger(version) && version > 0 && previousExpiresAt) {
+      state.probeRotation = { version, previousExpiresAt };
     }
-    state.probeSecretExpiresAt = probe?.previous_client_secret_expires_at || undefined;
     return state.probe;
   };
 
@@ -1343,11 +1342,15 @@ export async function buildDeps(
         if (probe?.client_secret) return;
         // An imported token exists in State and Cloudflare, but import does not populate the secret output.
         // The regular Cloudflare change confirmation still binds the rotation to the exact saved plan.
-        // One value per run, so the saved Plan and the apply agree.
-        if (!state.probeSecretExpiresAt) {
-          state.probeSecretVersion = (observation.secretVersions?.[PROBE_TOKEN_ADDRESS] ?? 1) + 1;
-          state.probeSecretExpiresAt = new Date(clock().getTime() + PROBE_PREVIOUS_SECRET_GRACE_SECONDS * 1000).toISOString();
-        }
+        // Cloudflare's read API does not return the version, so only the State can know it. Without it, nothing is assumed about
+        // the current number: the time in seconds is above any counted or earlier time-based version.
+        // The previous secret's expiry belongs to this rotation, whatever an earlier one left in the State.
+        const now = clock().getTime();
+        const current = probe?.client_secret_version;
+        state.probeRotation = {
+          version: Number.isInteger(current) && current > 0 ? current + 1 : Math.floor(now / 1000),
+          previousExpiresAt: new Date(now + PROBE_PREVIOUS_SECRET_GRACE_SECONDS * 1000).toISOString(),
+        };
       },
       prepare: toolchain,
       get prepared() {

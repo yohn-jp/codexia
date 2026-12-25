@@ -11,7 +11,7 @@ import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-var
 import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
 import { withHostLock } from './lock.mjs';
 import { PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
-import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
+import { withPrivateDirectory } from './tofu.mjs';
 
 const activationModes = Object.freeze({
   activation: admitBackendActivation,
@@ -28,7 +28,6 @@ const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-pa
  */
 export const PHASE_CHANGES = Object.freeze({
   'host-config': { state: ['M', 'H', 'D', 'A'], binding: ['databaseSha256', 'authSha256', 'infrastructureSha256'] },
-  cloudflare: { state: [], binding: ['infrastructureSha256', 'ingressSha256'] },
   // The Worker route declaration after the first upload moves the observed ingress digest; it belongs to this phase.
   frontend: { state: ['F'], binding: ['frontendSha256', 'ingressSha256'] },
   // The existing owner-setup operation issues the first-owner grant and opens the setup-only Backend; nothing else may move.
@@ -94,7 +93,7 @@ export const ownerSetupVerdict = (state, host) => {
  *   Admission (pure) → Preflight (fresh observation, exact-plan approval) → per phase ONE host-lock transaction:
  *   re-observe and re-admit, change, re-observe, verify the expected change, record the checkpoint → verdict.
  *
- * request: { admission (incl. mode), preflight, changes, approvals, stateDirectory, infrastructure }
+ * request: { admission (incl. mode), preflight, changes, stateDirectory }
  * ports:   { observe() → {host, edge, hostPinSha256, authSchemaQuery?}, ansible: { run(stage, {target, extraVarsFile}, lock?) },
  *            lifecycle: { journalPresent(), recover(), observeRelease() }, publishFrontend({admitted, lock}) }
  * The Frontend candidate, the Backend image, the certificate file, the Ansible stages and the activation evidence are
@@ -108,7 +107,7 @@ export const ownerSetupVerdict = (state, host) => {
 export async function runDeployment({ request, ports, clock = () => new Date() }) {
   const admitted = await admitCertifiedDeployment(request.admission);
   const { mode } = admitted;
-  const phases = selectPhases({ changes: request.changes, approvals: request.approvals });
+  const phases = selectPhases({ changes: request.changes });
   assert.ok(!phases.includes('host-config') || mode === 'bootstrap', 'Host configuration is only admitted for the bootstrap route');
   assert.ok(!phases.includes('backend') || mode !== 'bootstrap', 'The bootstrap route does not activate the ordinary Backend');
   const { preflight: input } = request;
@@ -298,9 +297,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const settle = async (phase, before) => {
     const after = await observeState();
     if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
-    // OpenTofu's own transaction already re-planned to no difference; the other phases have an observable condition.
-    if (phase !== 'cloudflare' && phaseState(phase, after) !== 'converged')
-      throw new StateUnknown(`${phase} did not reach its expected state`);
+    if (phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
     completed.add(phase);
   };
@@ -351,13 +348,6 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
             lock,
           ),
         ),
-      },
-      cloudflare: {
-        observe: kind => observedPhase('cloudflare', kind, async () => ((await look('cloudflare')) === 'unknown' ? 'unknown' : 'pending')),
-        apply: transaction('cloudflare', async ({ lock }) => {
-          const result = await changeInfrastructure(lock, request.infrastructure.config, request.infrastructure.change);
-          assert.ok(['NOOP', 'APPLIED'].includes(result.status), 'The infrastructure change did not converge');
-        }),
       },
       frontend: {
         observe: kind => observedPhase('frontend', kind, () => look('frontend')),
