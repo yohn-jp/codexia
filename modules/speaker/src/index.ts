@@ -34,7 +34,7 @@ import type { StoryEntity } from '@codexia/module-story';
 import YAML from 'yaml';
 import { z } from 'zod/v4';
 import type { SpeakerPipelineInput, SpeakerPipelineResult } from './algorithms/pipeline.js';
-import { hashDialogueText, type SpeakerAttribution, type SpeakerOverride } from './algorithms/speakerAttribution.js';
+import { hashDialogueText, isSpeakerOverride, type SpeakerAttribution, type SpeakerOverride } from './algorithms/speakerAttribution.js';
 import { parseSpeakerCorrections, type SpeakerCorrectionRecord } from './algorithms/speakerCorrectionLog.js';
 import type { SpeakerEvalReport } from './algorithms/speakerEval.js';
 import { parseSpeakerModel, type SpeakerModel } from './algorithms/speakerReranker.js';
@@ -686,11 +686,7 @@ async function speakerDialogueList(
 
 function correctionsFromScene(raw: unknown): SpeakerOverride[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((value): value is SpeakerOverride => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const row = value as Record<string, unknown>;
-    return typeof row.dialogueText === 'string' && (row.speakerEntityId === null || typeof row.speakerEntityId === 'string');
-  });
+  return raw.filter(isSpeakerOverride);
 }
 
 async function readCorrections(

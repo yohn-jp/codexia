@@ -2459,7 +2459,7 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
 
 function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
   const { invoke, busy, status, setMessage } = useAction(context);
-  const [series, setSeries] = useState<Array<{ id: string; name: string; bibleProjectId?: string; legacyBibleProjectId?: string }>>([]);
+  const [series, setSeries] = useState<Array<{ id: string; name: string; bibleProjectId: string }>>([]);
   const [repositories, setRepositories] = useState<Array<{ id: string; title: string }>>([]);
   const [name, setName] = useState('');
   const [bibleProjectId, setBibleRepositoryId] = useState('');
@@ -2537,11 +2537,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
           ))}
         </ChoiceField>
         {series.length === 0 ? <Help>シリーズはまだありません。</Help> : null}
-        {selectedSeries?.bibleProjectId ? (
-          <Help>設定資料: {projectTitle(selectedSeries.bibleProjectId)}</Help>
-        ) : selectedSeries?.legacyBibleProjectId ? (
-          <Notice role="status">このシリーズの連携先は、作者による確認が必要です。</Notice>
-        ) : null}
+        {selectedSeries ? <Help>設定資料: {projectTitle(selectedSeries.bibleProjectId)}</Help> : null}
         <Actions>
           <Button disabled={busy || !selected} onClick={() => void bind()}>
             この作品の連携を提案

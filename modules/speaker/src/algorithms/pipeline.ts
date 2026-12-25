@@ -8,6 +8,7 @@ import {
   applySpeakerOverrides,
   attributeSpeakers,
   countKnownSpeakers,
+  isSpeakerOverride,
   type SpeakerAttribution,
   type SpeakerOverride,
 } from './speakerAttribution.js';
@@ -54,11 +55,7 @@ function cachedTokenizer(cache: Record<string, Token[]>): Tokenizer {
 
 function overridesFor(scene: Entity, ignoreOverrides: boolean): SpeakerOverride[] {
   if (ignoreOverrides || !Array.isArray(scene.raw.speakerOverrides)) return [];
-  return scene.raw.speakerOverrides.filter((value): value is SpeakerOverride => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-    const row = value as Record<string, unknown>;
-    return typeof row.dialogueText === 'string' && (row.speakerEntityId === null || typeof row.speakerEntityId === 'string');
-  });
+  return scene.raw.speakerOverrides.filter(isSpeakerOverride);
 }
 
 /** Source SpeakerService pipeline, with persistence and model/tokenizer ownership at the host boundary. */

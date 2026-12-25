@@ -131,12 +131,9 @@ function trainWithScoredHoldout(input: Extract<SpeakerWorkerInput, { kind: 'trai
     const context = trainingContext(pipeline, attributions, overrides, input.corrections, input.reasonPrecision);
     const rows: (typeof preparedHoldout)[number]['rows'] = [];
     for (const override of overrides) {
-      let attr =
-        override.sentenceIndex !== undefined && override.textHash !== undefined
-          ? attributions.find(row => row.sentenceIndex === override.sentenceIndex)
-          : attributions.find(row => row.text === override.dialogueText);
-      if (attr && override.textHash !== undefined && hashDialogueText(attr.text) !== override.textHash) attr = undefined;
-      if (attr) rows.push({ gold: override.speakerEntityId, attr, context });
+      const attr = attributions.find(row => row.sentenceIndex === override.sentenceIndex);
+      if (!attr || hashDialogueText(attr.text) !== override.textHash) continue;
+      rows.push({ gold: override.speakerEntityId, attr, context });
     }
     preparedHoldout.push({ pipeline, attributions, rows });
   }
