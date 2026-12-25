@@ -19,6 +19,7 @@ import { actionFailure } from './action-result.js';
 import type { CoreActionBuilder } from './core-actions.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
+import { isVisibleProposal } from './request-input.js';
 
 const SOURCE_DOMAIN_JOB_TYPES = new Set(['speaker-eval', 'speaker-retrain', 'aspect-review', 'zukan-proposal', 'summary-refresh']);
 const MAX_ACTIVE_DOMAIN_JOBS = 32;
@@ -126,7 +127,13 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
         return proposal;
       },
-      findProposal: async (proposalId: string) => (await store.getProposal?.(projectId, proposalId))?.proposal,
+      // A retry reads back a registered proposal under the same project authorization and visibility as a new one.
+      findProposal: async (proposalId: string) => {
+        if (access === 'public') return undefined;
+        if (source === 'mcp' && authorizeProposal) await authorizeProposal();
+        const status = await store.getProposal?.(projectId, proposalId);
+        return status && isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp') ? status.proposal : undefined;
+      },
       access,
     };
     type RecordScope = Parameters<NonNullable<ActionHostContext['readOwnModuleRecord']>>[0];

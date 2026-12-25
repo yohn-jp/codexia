@@ -1060,7 +1060,16 @@ export class ModuleRuntime {
         return reader;
       },
       ...(effect === 'propose' && inheritedEffect === 'propose' && host.access !== 'public' && host.findProposal
-        ? { findProposal: (proposalId: string) => host.findProposal?.(proposalId) ?? Promise.resolve(undefined) }
+        ? {
+            // A module reads back only the proposals that carry its own evidence.
+            findProposal: async (proposalId: string) => {
+              const proposal = await host.findProposal?.(proposalId);
+              if (!proposal?.evidence?.some(item => item.module === moduleId)) return undefined;
+              // A replay answers with the registered proposal just as the first call did.
+              proposals.push(proposal);
+              return proposal;
+            },
+          }
         : {}),
       propose: async (operations, evidence, proposalId, callSignal) => {
         const proposalSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;

@@ -156,7 +156,19 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       if (!OPERATION_ID_PATTERN.test(operation_id)) {
         return errorResult('INVALID_INPUT', 'operation_id must be a stable ID of up to 128 characters');
       }
+      const request = { operationId: operation_id, requestRevision: base_revision };
       if (context.manuscriptRevision !== base_revision) {
+        // A retry of an applied fix reads a newer manuscript, so its registered proposal is looked up first.
+        if (context.manuscriptPath) {
+          const replay = await client.invoke('diagnostics.proposeLintFix', {
+            ...request,
+            path: context.manuscriptPath,
+            replayOnly: true,
+          });
+          if (!replay.ok) return actionResult(replay);
+          const data = isRecord(replay.data) ? replay.data : {};
+          if (replay.proposals?.length || (Array.isArray(data.proposalIds) && data.proposalIds.length)) return actionResult(replay);
+        }
         return errorResult(
           'STALE_PRECONDITION',
           `Manuscript revision changed since it was read; current revision is ${context.manuscriptRevision}`,
@@ -167,8 +179,8 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
         return errorResult('STALE_CONTEXT', 'Saved manuscript path or file revision is unavailable');
       }
       const proposal = await client.invoke('diagnostics.proposeLintFix', {
+        ...request,
         path: context.manuscriptPath,
-        operationId: operation_id,
         // The fix action compares the stored file revision, not the source revision checked above.
         baseRevision: context.manuscriptFileRevision,
       });
