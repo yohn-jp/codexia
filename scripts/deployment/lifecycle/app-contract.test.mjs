@@ -9,6 +9,7 @@ import {
   publicError,
   readBackendInventoryWithTimeoutRetry,
   readExactBackendProducerArtifacts,
+  selectBoundPublication,
   selectLifecycleTransition,
   selectPriorPublication,
 } from './app.mjs';
@@ -540,6 +541,30 @@ test('only the newest strictly earlier release matching API and storage metadata
   const older = version => version === '1.0.9';
   assert.equal(selectPriorPublication([release('1.0.10'), release('1.0.9')], head, older).metadata.version, '1.0.9');
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
+});
+
+test('a release binds the publisher that emitted its certificate when runs share one main SHA', async () => {
+  const sourceSha = 'a'.repeat(40);
+  const [own, later] = [
+    { id: 11, run_attempt: 1 },
+    { id: 12, run_attempt: 1 },
+  ];
+  const certificate = (run, sha) => ({ name: `codexia-backend-deployment-certificate-${sha}-run-${run.id}-attempt-${run.run_attempt}` });
+  const inventory = new Map([
+    [own.id, [certificate(own, sourceSha)]],
+    [later.id, [certificate(later, 'b'.repeat(40))]],
+  ]);
+  const read = async run => inventory.get(run.id);
+  for (const producer of [{ event: 'workflow_run', workflowRunId: own.id }, { event: 'pull_request' }]) {
+    const bound = await selectBoundPublication({ sourceSha, producer }, [later, own], read);
+    assert.equal(bound.run, own);
+  }
+  const promoted = { sourceSha, producer: { event: 'pull_request' } };
+  inventory.set(later.id, [certificate(later, sourceSha)]);
+  await assert.rejects(selectBoundPublication(promoted, [later, own], read), /must bind one successful publication/u);
+  inventory.set(own.id, []);
+  inventory.set(later.id, []);
+  await assert.rejects(selectBoundPublication(promoted, [later, own], read), /must bind one successful publication/u);
 });
 
 test('published transitions require an upwards version and matching API and persistence identities', () => {
