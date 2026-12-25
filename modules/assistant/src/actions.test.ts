@@ -445,3 +445,10 @@ test('prompt preview binds file evidence and the native Knowledge revision to th
   }
   assert.equal(tokenCalls, 1);
 });
+
+test('the prompt question is limited to 4000 code points, as the MCP input already accepts', () => {
+  const { inputSchema } = getAction(createAssistantActions(), 'assistant.context.prompt.preview');
+  const input = (question: string) => ({ sceneId: 'sc-a', scope: 'author', purpose: 'setting-qa', question });
+  assert.doesNotThrow(() => inputSchema.parse(input('𠮷'.repeat(4000))));
+  assert.throws(() => inputSchema.parse(input('𠮷'.repeat(4001))), /at most 4000 characters/u);
+});

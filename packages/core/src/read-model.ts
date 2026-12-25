@@ -1,4 +1,5 @@
 import {
+  codePointLength,
   isPublishingRecordKey,
   type NativeStoryDocument,
   type OwnModuleRecord,
@@ -22,6 +23,9 @@ import {
 } from './snapshot-index.js';
 import type { Manifest, SnapshotLifecycle, StoredFile } from './snapshot-lifecycle.js';
 import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
+
+/** Longest literal search text, shared by the store and the `core.search` action. The HTTP limit is declared in TypeSpec. */
+export const LITERAL_SEARCH_QUERY_MAX_LENGTH = 512;
 
 export interface TreeScene {
   id: string;
@@ -330,7 +334,7 @@ export class CoreReadModel {
     limit = 20,
     pinned?: SnapshotId,
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
-    if (typeof query !== 'string' || Array.from(query).length > 512 || !Number.isInteger(limit) || limit < 1)
+    if (typeof query !== 'string' || codePointLength(query) > LITERAL_SEARCH_QUERY_MAX_LENGTH || !Number.isInteger(limit) || limit < 1)
       fail(400, 'invalid_search_query', 'Invalid search query or limit');
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);

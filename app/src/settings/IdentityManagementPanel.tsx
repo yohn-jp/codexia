@@ -393,7 +393,7 @@ export function IdentityManagementPanel({ placement }: { placement: 'desktop' | 
                   name="passkeyName"
                   type="text"
                   autoComplete="off"
-                  maxLength={80}
+                  maxCodePoints={80}
                   placeholder="例：MacBook Pro、セキュリティキー"
                   disabled={reauthenticating || addingPasskey || busyPasskeyId !== null}
                   value={newPasskeyName}
@@ -668,7 +668,7 @@ function PasskeyRow({
             id={`${rowId}-name`}
             name="passkeyName"
             type="text"
-            maxLength={80}
+            maxCodePoints={80}
             required
             value={name}
             onChange={event => {

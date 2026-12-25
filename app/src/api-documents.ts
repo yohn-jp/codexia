@@ -41,12 +41,10 @@ import type {
   ProjectResponse,
   SaveDocumentRequest,
   WorkArchive,
-  WorkArchiveExport,
   WorkImportResult,
 } from './generated/http/schemas';
 
 /** Public API aliases use generated wire types, with domain brands at the edge. */
-export type PortableWorkArchive = WorkArchiveExport;
 export type PortableWorkImportResult = Omit<WorkImportResult, 'project'> & { project: PersistenceProject };
 export type PersistenceProjectEnvelope = Omit<ProjectResponse, 'project'> & { project: PersistenceProject };
 export type PersistenceProjectPage = Omit<ProjectPageResponse, 'projects'> & { projects: PersistenceProject[] };

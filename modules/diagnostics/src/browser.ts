@@ -1,7 +1,8 @@
-import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 import type { DiagnosticIssue } from './analysis.js';
+import { MAX_TEXT_LENGTH } from './limits.js';
 import type { LintWarning } from './linter/types.js';
 import type { ContinuityWarning, ValidationIssue } from './projectDiagnostics.js';
 
@@ -62,7 +63,6 @@ function issueList(form: PanelForm, issues: DiagnosticIssue[]): HTMLElement {
 function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
   const text = form.el('textarea');
   text.rows = 9;
-  text.maxLength = 500_000;
   const tone = form.el('input');
   tone.type = 'text';
   tone.placeholder = '例: 緊迫';
@@ -72,6 +72,11 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
   const status = form.status();
   const results = form.el('div', undefined, 'stack');
   const onClick = async () => {
+    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    if (excess) {
+      status.textContent = `本文は${excess}`;
+      return;
+    }
     run.disabled = true;
     status.textContent = '日本語の形態素解析と診断を実行しています…';
     results.replaceChildren();
@@ -122,7 +127,6 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
   useSaved.checked = true;
   const text = form.el('textarea');
   text.rows = 9;
-  text.maxLength = 500_000;
   text.disabled = true;
   const run = form.button('開いている場面を総合診断', 'primary');
   const status = form.status();
@@ -134,6 +138,11 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
     const sceneId = context.readCurrentEditor?.()?.sceneId;
     if (!sceneId) {
       status.textContent = '原稿で診断する場面を開いてから実行してください。';
+      return;
+    }
+    const excess = useSaved.checked ? '' : codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    if (excess) {
+      status.textContent = `本文は${excess}`;
       return;
     }
     run.disabled = true;
@@ -175,12 +184,16 @@ function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext,
 function mountLint(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
   const text = form.el('textarea');
   text.rows = 7;
-  text.maxLength = 500_000;
   const run = form.button('ルールを確認', 'primary');
   const propose = form.button('開いている場面の整形案を作成');
   const status = form.status();
   const results = form.el('div', undefined, 'result');
   const onRun = async () => {
+    const excess = codePointLimitMessage(text.value, MAX_TEXT_LENGTH);
+    if (excess) {
+      status.textContent = `本文は${excess}`;
+      return;
+    }
     run.disabled = true;
     status.textContent = 'ルールを確認しています…';
     try {

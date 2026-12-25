@@ -14,7 +14,7 @@ import JSZip from 'jszip';
 import YAML from 'yaml';
 import { readEpubBibleEntries } from './bible.js';
 import { buildEpubExport, manuscriptBodyToXhtml } from './epub.js';
-import type { ShareGrant } from './grants.js';
+import { createShareGrant, type ShareGrant } from './grants.js';
 import { createPublishingHttpContributions } from './http.js';
 import { createModule } from './index.js';
 import { buildPlaintextExport, stripManuscriptMarkup, toNarouDialect } from './plaintext.js';
@@ -976,6 +976,11 @@ test('episode edits propose a record update and preserve unknown fields and publ
   assert.ok(!Object.hasOwn(proposedEpisode, 'publishedAt'), 'explicit null clears the persisted date');
   assert.ok(!Object.hasOwn(proposedEpisode, 'sceneIds'), 'explicit null clears persisted scene annotations');
   assert.deepEqual(proposedEpisode.futureEpisodeField, { retain: 'yes' }, 'unknown episode fields remain preserved on clear');
+});
+
+test('a share label keeps 120 whole code points', () => {
+  const { grant } = createShareGrant({ scope: { kind: 'project', id: '*' }, label: `a${'𠮷'.repeat(120)}` });
+  assert.equal(grant.label, `a${'𠮷'.repeat(119)}`);
 });
 
 test('public read uses only the applied snapshot and rechecks grant revocation', async () => {

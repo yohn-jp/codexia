@@ -1,6 +1,6 @@
 import type { SnapshotId } from '@codexia/contracts';
 import { buildSceneLocationInfos } from './graph.js';
-import { type StoryEntity, type StoryGraphInput, type StorySnapshotResult, snapshotResult } from './types.js';
+import { type StoryGraphInput, type StorySnapshotResult, snapshotResult } from './types.js';
 
 export const SCENE_STATE_EVENT_KINDS = ['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'] as const;
 export type SceneStateEventKind = (typeof SCENE_STATE_EVENT_KINDS)[number];
@@ -448,5 +448,3 @@ export function findStateEventIdentityConflict(
     return `Conflicting state event identity: ${eventId}`;
   return undefined;
 }
-
-export type { StoryEntity };

@@ -27,4 +27,5 @@ export type {
   VolumeWritingStats,
   WritingStats,
 } from './read-model.js';
+export { LITERAL_SEARCH_QUERY_MAX_LENGTH } from './read-model.js';
 export { SNAPSHOT_PROJECTION_EPOCH } from './snapshot-lifecycle.js';

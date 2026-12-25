@@ -1,5 +1,5 @@
 import type { SnapshotId } from '@codexia/contracts';
-import type { MorphologyAnalysis, MorphToken, NlpTokenizerCapability, Token } from '@codexia/module-nlp';
+import type { MorphToken, NlpTokenizerCapability, Token } from '@codexia/module-nlp';
 import { isAuxiliaryVerb, isParticle, isSymbol, isTaConjunctive, isUnknown, isVerb, splitIntoSentenceOffsets } from '@codexia/module-nlp';
 import type { HabitualPhraseWarning } from './mining/types.js';
 import { candidatesFromToneLexicon, type SynonymCandidate, type SynonymSuggestion } from './synonyms/types.js';
@@ -11,10 +11,6 @@ const SKIP_POS_EXTRA = new Set(['接続詞', '感動詞']);
 
 export interface SynonymsConfig {
   groups: Array<{ words: string[]; context?: 'negative' | 'positive' }>;
-}
-
-export interface TokenizerJob {
-  analyze(text: string): Promise<MorphologyAnalysis>;
 }
 
 export interface SynonymSuggestionOptions {

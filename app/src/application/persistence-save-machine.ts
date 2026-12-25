@@ -38,7 +38,6 @@ export type {
   PersistenceExclusiveKind,
   PersistenceNavigationBlockReason,
   PersistenceNavigationProtectionResult,
-  PersistenceOperationSession,
   PersistenceSaveErrorKind,
   PersistenceSaveFailure,
   PersistenceSaveIdentity,
@@ -48,7 +47,6 @@ export type {
   PersistenceSaveServiceResult,
   PersistenceSaveWriteControl,
   PersistenceSessionRebase,
-  SessionProtection,
 } from './persistence-save-machine/types';
 
 /**

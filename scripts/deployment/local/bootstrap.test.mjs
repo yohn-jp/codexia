@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { withHostLock } from '../engine/lock.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -1471,6 +1472,58 @@ test('enable-backup runs the base stage from the verified deployment set with on
     assert.equal(expected.codexia_backup_expected_age_recipient, 'age1example');
     assert.match(expected.codexia_backup_expected_policy_sha256, /^[a-f0-9]{64}$/u);
   } finally {
+    f.cleanup();
+  }
+});
+
+test('the probe token version and previous-secret expiry come from the State resource, and only an approved rotation replaces them', async () => {
+  const f = fixture();
+  const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const credentials = path.join(f.home, '.config/codexia-opentofu');
+  fs.mkdirSync(credentials, { recursive: true, mode: 0o700 });
+  for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(credentials, name), 'x\n', { mode: 0o600 });
+  const stateFile = path.join(f.home, 'fake-state.json');
+  const tofuBinary = path.join(f.home, 'tofu');
+  fs.writeFileSync(
+    tofuBinary,
+    `#!${process.execPath}\nif (process.argv[2] === 'state') process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(stateFile)}, 'utf8'));\n`,
+    { mode: 0o700 },
+  );
+  const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+  try {
+    await deps.acquireRelease();
+    await deps.cloudflare.select();
+    const config = {
+      serviceHome: f.home,
+      socketDirectory: '/run/pg',
+      cliConfigFile: tofuBinary,
+      tofuBinary,
+      workingDirectory: f.home,
+      token: 't'.repeat(40),
+    };
+    const earlier = '2020-01-01T00:00:00Z';
+    const reconcile = async (attributes, rotate) => {
+      const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
+      fs.writeFileSync(stateFile, JSON.stringify({ resources: [{ ...resource, instances: [{ index_key: 'probe', attributes }] }] }));
+      await withHostLock(path.join(f.home, 'lock'), lock =>
+        deps.infrastructure.reconcileProbeRotation({ lock, config, observation: { existing: { [address]: 'token' } }, rotate }),
+      );
+      const { service_token_secret_versions: versions, service_token_previous_secret_expires_at: previousExpiresAt } =
+        deps.infrastructure.variables;
+      return { version: versions && JSON.parse(versions).probe, previousExpiresAt };
+    };
+    const rotated = { client_secret: 's', client_secret_version: 3, previous_client_secret_expires_at: earlier };
+    assert.deepEqual(await reconcile(rotated, []), { version: 3, previousExpiresAt: earlier });
+    await assert.rejects(reconcile({ client_secret: 's', client_secret_version: 3 }, []), { code: 'PROBE_ROTATION_UNKNOWN' });
+
+    const before = Date.now();
+    const imported = await reconcile({ client_secret_version: null }, [address]);
+    assert.ok(imported.version >= Math.floor(before / 1000), 'an unrecorded version is never counted from an assumed one');
+    const again = await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]);
+    assert.equal(again.version, 4);
+    assert.ok(Date.parse(again.previousExpiresAt) > before, 'the earlier expiry neither suppresses nor dates this rotation');
+  } finally {
+    await deps.dispose();
     f.cleanup();
   }
 });

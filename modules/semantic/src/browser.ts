@@ -1,6 +1,7 @@
-import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import type { ContradictionCandidate, ContradictionEvidence } from './contradictions.js';
+import { MAX_QUERY_LENGTH } from './limits.js';
 
 type CandidateEvidence = ContradictionEvidence & { sourceTitle?: string };
 type Data = Record<string, unknown>;
@@ -108,7 +109,6 @@ function mountSearch(
 ): void {
   const query = form.paint(form.el('input'), 'text');
   query.type = 'search';
-  query.maxLength = 8192;
   query.placeholder = '検索する文章や語句';
   const mode = form.el('select');
   for (const [value, label] of [
@@ -139,6 +139,11 @@ function mountSearch(
     }
   };
   const onSearch = async () => {
+    const excess = codePointLimitMessage(query.value, MAX_QUERY_LENGTH);
+    if (excess) {
+      status.textContent = `検索する文章は${excess}`;
+      return;
+    }
     const taskId = crypto.randomUUID();
     runningTask = taskId;
     run.disabled = true;

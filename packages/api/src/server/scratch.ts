@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ChangeOperation, ChangeProposal } from '@codexia/contracts';
+import { type ChangeOperation, type ChangeProposal, codePointLength } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import { isPersistedProposalWithinSizeLimit } from '@codexia/core/proposal-size';
 import { httpFailure, isRecord } from './http-support.js';
@@ -43,7 +43,7 @@ export async function createScratch(
   if (
     !isRecord(value) ||
     typeof value.text !== 'string' ||
-    value.text.length > 100_000 ||
+    codePointLength(value.text) > 100_000 ||
     (value.source !== undefined && !['voice', 'camera', 'text'].includes(String(value.source))) ||
     (value.sceneId !== undefined && (typeof value.sceneId !== 'string' || !value.sceneId || value.sceneId.length > 256)) ||
     (value.attachments !== undefined && (!Array.isArray(value.attachments) || value.attachments.length > 8))
@@ -63,7 +63,7 @@ export async function createScratch(
       !isRecord(item) ||
       typeof item.filename !== 'string' ||
       !item.filename.trim() ||
-      item.filename.length > 256 ||
+      codePointLength(item.filename) > 256 ||
       typeof item.mimeType !== 'string' ||
       !/^[A-Za-z0-9!#$&^_.+-]{1,128}\/[A-Za-z0-9!#$&^_.+-]{1,128}$/u.test(item.mimeType) ||
       typeof item.dataBase64 !== 'string' ||

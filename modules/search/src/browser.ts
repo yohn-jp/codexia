@@ -1,6 +1,14 @@
-import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition, SnapshotId } from '@codexia/contracts';
+import {
+  type ActionResult,
+  type BrowserModuleContext,
+  type BrowserModuleDefinition,
+  codePointLength,
+  codePointLimitMessage,
+  MODULE_SEARCH_QUERY_MAX_LENGTH,
+  type SnapshotId,
+} from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
-import { codePointLength, MAX_QUERY_LENGTH, MAX_TERM_LENGTH } from './limits.js';
+import { MAX_TERM_LENGTH } from './limits.js';
 
 type Data = Record<string, unknown>;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
@@ -102,8 +110,9 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       status.textContent = prompt;
       return;
     }
-    if (codePointLength(query.value) > MAX_QUERY_LENGTH) {
-      status.textContent = `検索語は${MAX_QUERY_LENGTH}文字以内で入力してください。`;
+    const excess = codePointLimitMessage(query.value, MODULE_SEARCH_QUERY_MAX_LENGTH);
+    if (excess) {
+      status.textContent = `検索語は${excess}`;
       return;
     }
     hasSearched = true;

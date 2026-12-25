@@ -35,6 +35,7 @@ import {
   type NlpTokenCounterCapability,
   type NlpTokenizerCapability,
 } from './contracts.js';
+import { MAX_TEXT_LENGTH } from './limits.js';
 import { suggestTermVariants } from './termVariants.js';
 import {
   isSafeHuggingFaceModelId,
@@ -107,12 +108,11 @@ const manifest: ModuleManifest = {
   locality: 'local',
 };
 
-const MAX_TEXT_LENGTH = 1_000_000;
 export const NLP_SYNONYM_DICTIONARY_PATH = 'meta/scriptorium/modules/nlp/synonyms.yaml';
 const IGNORED_PATH = 'meta/scriptorium/modules/nlp/candidate-ignore-list.yaml';
 
 type ObjectValue = Record<string, unknown>;
-const textMessage = 'text must be a string of at most 1000000 characters';
+const textMessage = `text must be a string of at most ${MAX_TEXT_LENGTH} characters`;
 const textInput = declaredInput(z.object({ text: z.string({ error: textMessage }).max(MAX_TEXT_LENGTH, textMessage) }));
 const textsMessage = `texts must contain between 1 and ${MAX_TOKEN_COUNT_TEXTS} strings`;
 const modelIdMessage = 'modelId must be a safe Hugging Face model identifier of at most 128 characters';

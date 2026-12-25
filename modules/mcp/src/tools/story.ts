@@ -1,3 +1,4 @@
+import { SCENARIO_LABEL_MAX_LENGTH } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -144,7 +145,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
       description: 'Submit a hypothetical scenario for author review; this does not apply canon changes',
       inputSchema: z.strictObject({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
-        label: z.string().min(1).max(256).describe('Scenario name shown to the author'),
+        label: z.string().min(1).max(SCENARIO_LABEL_MAX_LENGTH).describe('Scenario name shown to the author'),
         source_fingerprint: fingerprintSchema.describe('sourceFingerprint returned by compare_scenarios or list_scenarios'),
         alternatives: alternativesSchema.describe('Exactly two alternatives, each a list of hypothetical events'),
         id: z

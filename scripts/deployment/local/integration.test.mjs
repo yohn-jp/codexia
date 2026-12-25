@@ -284,7 +284,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
   }
 });
 
-test('guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
+test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
   const s = scenario('r4');
   try {
     const ids = [];
@@ -1266,7 +1266,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
       variables: {},
       prepare: async () => {},
       prepared: async () => {},
-      reconcileProbeRotation: async () => assert.fail('the migration never rotates'),
+      reconcileProbeRotation: async ({ rotate }) => assert.deepEqual(rotate, [], 'the migration never rotates'),
       observer: () => ({ observe: async () => ({ existing: {}, absent: ['cloudflare_dns_record.management'] }) }),
       config: () => ({}),
     },

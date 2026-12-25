@@ -476,7 +476,7 @@ export async function convergeCloudflareWith({
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
     const obsolete = retiredProtocolResources(observation);
-    if (!closing) await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate });
+    await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate: closing ? [] : rotate });
     const allow = closing
       ? {
           create: [],
