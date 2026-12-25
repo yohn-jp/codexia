@@ -15,6 +15,8 @@ export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operatio
 export const MODULE_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Longest Assistant context question, shared by the action, its panels and the MCP input. */
 export const ASSISTANT_QUESTION_MAX_LENGTH = 4_000;
+/** Longest document title an author or agent may set, in Unicode code points; the HTTP contract declares the same limit. */
+export const DOCUMENT_TITLE_MAX_LENGTH = 256;
 /** Longest saved scenario label, shared by the story action, its panel and the MCP input. */
 export const SCENARIO_LABEL_MAX_LENGTH = 256;
 /** Business text length in Unicode code points, the unit TypeSpec and Zod count; `String.length` counts UTF-16 units. */

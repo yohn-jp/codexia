@@ -22,17 +22,18 @@ interface ManuscriptNavigationScope {
   projectIdRef: RefObject<string>;
   editorRef: RefObject<ManuscriptInputHandle | null>;
   setPageError: (message: string) => void;
+  onPositionMismatch: () => void;
   setEvidenceJump: (value: undefined) => void;
   requestPanel: (request: WorkspacePanelRequest) => void;
 }
 
 /** Binds the reading view and the editor position to the coordinator's current selection intent. */
 export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinator, scope: ManuscriptNavigationScope) {
-  const { projectId, documentId, projectIdRef, editorRef, setPageError, setEvidenceJump, requestPanel } = scope;
+  const { projectId, documentId, projectIdRef, editorRef, setPageError, onPositionMismatch, setEvidenceJump, requestPanel } = scope;
   const { authorScope } = coordinator;
   const [reading, setReading] = useState(false);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
-  const editorPositionRef = useRef<() => ManuscriptCaret>(() => ({ cursorSentenceIndex: null, scrollTop: 0 }));
+  const editorPositionRef = useRef<() => { scrollTop: number }>(() => ({ scrollTop: 0 }));
   // A continue request travels from the selection command to the event that opens the document; it is never read while
   // rendering. Once the document is open it is applied: a reading position sets the view, a writing position waits
   // in `writingContinue` for the editor to take it.
@@ -73,9 +74,10 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
           if (
             intent === coordinator.currentSelectionIntent() &&
             open?.document.projectId === openedProjectId &&
-            open.document.id === openedDocumentId
+            open.document.id === openedDocumentId &&
+            editorRef.current?.restorePosition(resumePosition) === false
           )
-            editorRef.current?.restorePosition(resumePosition);
+            onPositionMismatch();
         });
     }
   }
@@ -100,7 +102,9 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       setReading(!reading);
       // The hidden editor still holds the author's selection; only the scroll position is restored.
       if (reading)
-        requestAnimationFrame(() => editorRef.current?.restorePosition({ ...editorPositionRef.current(), cursorSentenceIndex: null }));
+        requestAnimationFrame(() =>
+          editorRef.current?.restorePosition({ cursorSentenceIndex: null, scrollTop: editorPositionRef.current().scrollTop }),
+        );
     });
   }
 

@@ -822,6 +822,33 @@ test('generic proposal admission permits only typed Story notes without altering
   assert.equal((await (await core.reader(p.id)).read('assets/notes.yaml'))?.content, legacy);
 });
 
+test('proposals refuse a new title over the HTTP limit but keep an unchanged stored one', async () => {
+  const p = await project();
+  const longest = '𠮟'.repeat(256);
+  const refused = (error: unknown) => error instanceof CoreError && error.code === 'document_title_too_long';
+  const path = 'plot/volumes/v-title/volume.yaml';
+  const propose = async (metadata: object, revision: string | null = null) => {
+    const { snapshot } = await core.observe(p.id);
+    const write = operation(snapshot, path, YAML.stringify(metadata), revision);
+    return core.propose(p.id, { id: randomUUID(), snapshot, operations: [write], source: 'author' });
+  };
+  await assert.rejects(proposeCreate(p.id, { kind: 'volume', id: 'v-title', title: `${longest}字` }), refused);
+  await assert.rejects(propose({ title: `${longest}字` }), refused);
+  await createHierarchy(p.id, { kind: 'volume', id: 'v-title', title: longest });
+
+  // A title the import accepts may already be longer: its other metadata stays editable.
+  const stored = present((await persistence.read(reader => reader.listDocuments(p.id)))[0]);
+  const imported = '章'.repeat(512);
+  await persistence.transaction(tx =>
+    tx.updateDocument({ projectId: p.id, documentId: stored.id, title: imported, expectedVersion: stored.version }),
+  );
+  const reader = await core.reader(p.id);
+  const revision = present(await reader.read(path)).revision;
+  await assert.rejects(propose({ title: `${imported.slice(1)}字` }, revision), refused);
+  await accept(p.id, operation(reader.snapshot, path, YAML.stringify({ title: imported, summary: '要約' }), revision));
+  assert.match(present(await (await core.reader(p.id)).read(path)).content, /要約/u);
+});
+
 test('binary module artifacts preserve exact bytes and metadata-backed revisions', async () => {
   const p = await project(),
     reader = await core.reader(p.id),

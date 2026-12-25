@@ -5,6 +5,8 @@ export interface WritingResumePosition {
   sceneId: string;
   cursorSentenceIndex: number | null;
   scrollTop: number;
+  /** The manuscript the position was read from. */
+  textHash: string;
 }
 
 export interface ContinueCandidate {
@@ -15,6 +17,7 @@ export interface ContinueCandidate {
   deviceType?: RecentActivityDeviceType;
   updatedAt?: string;
   scrollTop?: number;
+  textHash?: string;
 }
 
 export type ContinueSceneSource = Tree | { documents: ReadonlyArray<{ id: string }> };
@@ -80,6 +83,7 @@ export function mergeContinueCandidates(
       deviceType: previous?.deviceType,
       updatedAt: previous?.updatedAt,
       scrollTop: local.scrollTop,
+      textHash: local.textHash,
     });
   }
   return [...byScene.values()].sort((left, right) => {
@@ -131,10 +135,16 @@ export function loadWritingResume(authorScope: string, repositoryKey: string): W
       record.scrollTop < 0
     )
       return null;
+    if (typeof record.textHash !== 'string') {
+      // Saved before positions carried their text: nothing tells whether it still fits, so it is discarded.
+      window.localStorage.removeItem(writingResumeStorageKey(authorScope, repositoryKey));
+      return null;
+    }
     return {
       sceneId: record.sceneId,
       cursorSentenceIndex: record.cursorSentenceIndex as number | null,
       scrollTop: record.scrollTop,
+      textHash: record.textHash,
     };
   } catch {
     return null;
