@@ -64,12 +64,22 @@ export const REQUIREMENTS_TRACE_SURFACE_FILES = Object.freeze([
 ]);
 const requirementsTraceSurfaces = new Set(REQUIREMENTS_TRACE_SURFACE_FILES);
 
+// Publication modules that scripts/strictdoc/verify.mjs runs to check the rendered links.
+const requirementsTracePublicationModules = new Set([
+  'scripts/audit/pages-links.mjs',
+  'scripts/audit/pages-origin.mjs',
+  'scripts/audit/specifications.mjs',
+  'scripts/pages-ui/navigation.mjs',
+  'scripts/shared/html-document.mjs',
+]);
+
 export function isRequirementsTraceInput(file) {
   return (
     isNativeSpecification(file) ||
     isDesignProjectionModel(file) ||
     file === 'app/DESIGN.md' ||
     requirementsTraceSurfaces.has(file) ||
+    requirementsTracePublicationModules.has(file) ||
     isFastifyGenerationInput(file) ||
     isTraceTestSource(file) ||
     (file.startsWith('ios/') && /\.swift$/u.test(file)) ||

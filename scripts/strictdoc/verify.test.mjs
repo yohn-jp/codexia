@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import {
+  checkPublishedLinks,
   collectTraceNodes,
   deterministicMid,
   discoverSourceInventory,
@@ -542,4 +543,17 @@ test('rejects proposal and evidence SDoc documents at the existing StrictDoc gat
   assert.equal(violations.length, 2);
   assert.ok(violations.some(message => message.includes('DRAFT-PROPOSAL.sdoc')));
   assert.ok(violations.some(message => message.includes('RUN-EVIDENCE.sdoc')));
+});
+
+test('rejects an authored link that the published Pages layout cannot resolve', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'strictdoc-links-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, 'html', 'docs'), { recursive: true });
+  await mkdir(path.join(root, 'json'), { recursive: true });
+  await writeFile(path.join(root, 'json', 'index.json'), '{}');
+  const page = path.join(root, 'html', 'docs', 'A.sdoc.html');
+  await writeFile(page, '<a href="https://yohn-jp.github.io/codexia/api/">API</a><a href="../../json/index.json">JSON</a>');
+  await checkPublishedLinks(root);
+  await writeFile(page, '<a href="../../deploy/ansible/requirements.txt">requirements</a>');
+  await assert.rejects(checkPublishedLinks(root), /Broken internal link.*requirements\.txt/u);
 });

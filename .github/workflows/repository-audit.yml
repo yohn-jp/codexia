@@ -415,7 +415,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: scripts/verification/artifacts/pages-live-requirements.mjs
+          sparse-checkout: |
+            scripts/verification/artifacts/pages-live-requirements.mjs
+            scripts/audit/pages-origin.mjs
           sparse-checkout-cone-mode: false
       - name: Verify published Pages (${{ needs.pack.outputs.manifest-sha256 }})
         id: projection
