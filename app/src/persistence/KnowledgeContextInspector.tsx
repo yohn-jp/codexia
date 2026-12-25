@@ -13,6 +13,7 @@ import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { AssertionEvidenceList } from './AssertionEvidenceList';
 import { revealableEvidence } from './evidence-source';
+import { FactEditor } from './FactEditor';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -182,11 +183,11 @@ export function KnowledgeContextInspector({
       true,
     );
 
-  const assertionSave = (assertion: Assertion, status: Assertion['status']): Promise<void> =>
+  const assertionSave = (assertion: Assertion, status: Assertion['status'], proposition = assertion.proposition): Promise<void> =>
     mutate(
       () =>
         api.savePersistenceAssertion(projectId, assertion.id, {
-          proposition: assertion.proposition,
+          proposition,
           modality: assertion.modality,
           perspective: assertion.perspective,
           narrativeTime: assertion.narrativeTime,
@@ -535,6 +536,14 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
+                      {canEdit === true && (
+                        <FactEditor
+                          key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
+                          assertion={assertion}
+                          busy={busy}
+                          onSave={proposition => void assertionSave(assertion, 'proposed', proposition)}
+                        />
+                      )}
                       <AssertionEvidenceList
                         key={`${projectId}:${assertion.id}:${assertion.version}`}
                         projectId={projectId}
