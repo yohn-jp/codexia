@@ -1,7 +1,15 @@
 import type { ChangeOperation, ProposalStatus } from '@codexia/contracts';
 import { useId, useState } from 'react';
 import { api } from '../api';
-import { type BrowserJournal, type JournalEntry, type JournalProposal, proposalOperationEntry, sameProposal } from '../storage/journal';
+import {
+  approvalStarted,
+  type BrowserJournal,
+  type JournalEntry,
+  type JournalProposal,
+  journaledOperation,
+  proposalOperationEntry,
+  sameProposal,
+} from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ProposalReview.css';
@@ -110,7 +118,7 @@ export function ProposalReview({
       const needsApproval: string[] = [];
       for (const operation of record.proposal.operations) {
         if (published.has(operation.id) || applicationFor(status, operation)) continue;
-        const current = pending.find(entry => entry.operation.id === operation.id && entry.operation.generation === operation.generation);
+        const current = journaledOperation(pending, operation);
         const entry = current ?? proposalOperationEntry(projectId, authorScope, record.proposal, operation);
         // Persist the exact operation and author scope before either approval or applicationing.
         await journal.put(entry);
@@ -168,12 +176,7 @@ export function ProposalReview({
         throw new Error('承認済みまたは PostgreSQL Revision 済みの提案は一覧から隠せません。');
       }
       const pending = await journal.getProject(projectId, authorScope);
-      const authorized = record.proposal.operations.some(operation =>
-        pending.some(
-          entry => entry.operation.id === operation.id && entry.operation.generation === operation.generation && entry.state !== 'draft',
-        ),
-      );
-      if (authorized) throw new Error('承認処理が始まった提案は一覧から隠せません。');
+      if (approvalStarted(pending, record.proposal)) throw new Error('承認処理が始まった提案は一覧から隠せません。');
       await journal.dismissProposal(projectId, authorScope, record.proposal.id);
       onStatus('提案をこのブラウザーの一覧から隠しました。PostgreSQL上の提案記録は保持しています（却下ではありません）。', 'success');
       onChange();

@@ -250,6 +250,25 @@ function sameOperation(left: ChangeOperation, right: ChangeOperation): boolean {
   return stableJson(normalizedOperation(left)) === stableJson(normalizedOperation(right));
 }
 
+/**
+ * The journal record of exactly this operation. Proposals may reuse an operation ID and generation for different
+ * content, and applying another proposal's record would report success without applying the reviewed one.
+ */
+export function journaledOperation(entries: readonly JournalEntry[], operation: ChangeOperation): JournalEntry | undefined {
+  return entries.find(entry => sameOperation(entry.operation, operation));
+}
+
+/**
+ * Whether the author started approving this proposal in this browser. Receipts are shared by identical operations,
+ * but hiding is per proposal, so another proposal's record must not keep this one listed.
+ */
+export function approvalStarted(entries: readonly JournalEntry[], proposal: ChangeProposal): boolean {
+  return proposal.operations.some(operation => {
+    const entry = journaledOperation(entries, operation);
+    return entry !== undefined && entry.proposalId === proposal.id && entry.state !== 'draft';
+  });
+}
+
 export function proposalOperationEntry(
   projectId: string,
   authorScope: string,

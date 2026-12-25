@@ -132,3 +132,27 @@ test('proposal identity ignores form-only differences and rejects changed conten
   const changed = { ...server, operations: server.operations.map(item => ({ ...item, message: 'changed payload' })) };
   await assert.rejects(journal.putProposal(projectId, 'author-1', changed), /reused/u);
 });
+
+test('a journal record is reused only for the reviewed operation, not another one with the same identity', async () => {
+  const { approvalStarted, journaledOperation, proposalOperationEntry } = await import('./storage/journal');
+  const snapshot = { projectId, projectVersion: 1 };
+  const reviewed = (path: string, content: string): ChangeOperation => ({
+    ...operation('fix-1', 0),
+    reads: [{ path, revision: null }],
+    writes: [{ path, revision: null, content }],
+  });
+  const first = reviewed('bible/a.yaml', 'A');
+  const entry = proposalOperationEntry(
+    projectId,
+    'owner',
+    { id: 'first', snapshot, operations: [first], source: 'author' },
+    first,
+    'applied',
+  );
+
+  assert.equal(journaledOperation([entry], structuredClone(first)), entry);
+  assert.equal(journaledOperation([entry], reviewed('bible/b.yaml', 'B')), undefined);
+  assert.equal(journaledOperation([entry], reviewed('bible/a.yaml', 'B')), undefined);
+  assert.equal(approvalStarted([entry], { id: 'first', snapshot, operations: [first], source: 'author' }), true);
+  assert.equal(approvalStarted([entry], { id: 'copy', snapshot, operations: [first], source: 'author' }), false);
+});

@@ -143,6 +143,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       if (offset !== null) {
         view.dispatch({
           selection: { anchor: Math.max(0, Math.min(offset, view.state.doc.length)) },
+          // The workspace panel, not the editor, scrolls a long manuscript: reveal the caret through it.
+          scrollIntoView: true,
           annotations: Transaction.addToHistory.of(false),
         });
       }
