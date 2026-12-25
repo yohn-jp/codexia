@@ -347,8 +347,29 @@ test('portable import keeps deleted mapped hierarchy paths reserved in PostgreSQ
     message: 'Attempt reserved path',
   };
   const proposal: ChangeProposal = { id: randomUUID(), snapshot, operations: [operation], source: 'author' };
-  await core.propose(imported.project.id, proposal);
-  await core.approve(imported.project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'owner' });
+  await assert.rejects(
+    core.propose(imported.project.id, proposal),
+    (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',
+  );
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId: imported.project.id,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${proposal.id}`,
+      value: JSON.parse(
+        JSON.stringify({
+          proposal,
+          state: 'approved',
+          approvedOperationIds: [operation.id],
+          approvedByOperationId: { [operation.id]: 'owner' },
+          applications: [],
+          appliedOperationIds: [],
+          stale: false,
+        }),
+      ),
+      expectedVersion: null,
+    }),
+  );
   await assert.rejects(
     core.apply(imported.project.id, operation),
     (error: unknown) => error instanceof CoreError && error.code === 'hierarchy_path_reserved',

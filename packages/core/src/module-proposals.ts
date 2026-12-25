@@ -15,6 +15,7 @@ import {
   type ChangeSet,
   type ChangeSetApplicationResult,
   type JsonObject,
+  CORE_DOCUMENT_PATHS as PATHS,
   type Persistence,
   PersistenceError,
   type PersistenceReader,
@@ -24,14 +25,13 @@ import {
   ApplyOperation,
   assertEvidenceRevisions,
   assertKnowledgeRevision,
-  hierarchyTitle,
+  assertStaticallyApplicable,
   validateApplyPreconditions,
 } from './apply-operation.js';
-import { assertDocumentTitle, fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
+import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
-import type { Manifest } from './snapshot-manifest.js';
 
 const AUTHORITY = 'core.authority.proposals';
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
@@ -43,16 +43,8 @@ function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][
     return null;
   }
 }
-/** Refuses an overlong title before the author approves it; applying checks the same rule against the current document. */
-function assertHierarchyTitles(manifest: Manifest, operation: ChangeOperation): void {
-  for (const write of operation.writes) {
-    const metadata = write.path.startsWith('plot/volumes/') ? storyMetadataOf(write) : null;
-    if (!metadata) continue;
-    const documentId = manifest.files[write.path]?.documentId;
-    assertDocumentTitle(hierarchyTitle(metadata, documentId), manifest.documents.find(({ id }) => id === documentId)?.title);
-  }
-}
-function assertCurrentOperationPaths(operation: ChangeOperation): void {
+/** Refusals that the operation alone decides, both for a new proposal and for one stored before them. */
+function assertCurrentOperation(operation: ChangeOperation): void {
   for (const write of operation.writes) {
     const { path } = write;
     if (path === RETIRED_PROJECT_SETTINGS_PATH)
@@ -65,6 +57,25 @@ function assertCurrentOperationPaths(operation: ChangeOperation): void {
     if (metadata?.notes !== undefined && !isStructuredNotes(metadata.notes)) {
       fail(422, 'invalid_story_notes', 'Story notes must use typed blocks in lead and sections');
     }
+  }
+  if (operation.writes.some(({ path }) => isModulePreservationArchivePath(path))) {
+    fail(409, 'preservation_archive_read_only', 'Module preservation archives are read-only');
+  }
+
+  // These reorders lack a sibling-membership precondition.
+  if (
+    !operation.readDocumentSets?.length &&
+    operation.effect === 'structure' &&
+    operation.message === 'Reorder hierarchy' &&
+    operation.writes.length > 0 &&
+    operation.writes.every(
+      ({ path }) =>
+        /^plot\/volumes\/[^/]+\/volume\.yaml$/.test(path) ||
+        /^plot\/volumes\/[^/]+\/chapters\/[^/]+\/chapter\.yaml$/.test(path) ||
+        /^plot\/volumes\/[^/]+\/chapters\/[^/]+\/scenes\/[^/]+\.yaml$/.test(path),
+    )
+  ) {
+    fail(409, 'hierarchy_reproposal_required', 'Submit a new hierarchy reorder using the current sibling order');
   }
 }
 /** Projects both durable proposal authorities while preserving distinct approval and receipt semantics. */
@@ -248,9 +259,15 @@ export class ModuleProposals {
         throw error;
       }
       const manifest = await constructCurrentManifest(transaction, projectId);
+      // Read once, and only for a proposal that creates hierarchy.
+      let mappings: ReturnType<typeof transaction.listModuleRecords> | undefined;
+      const hierarchyMappings = () => {
+        mappings ??= transaction.listModuleRecords(pid(projectId), PATHS);
+        return mappings;
+      };
       for (const operation of proposal.operations) {
-        assertCurrentOperationPaths(operation);
-        assertHierarchyTitles(manifest, operation);
+        assertCurrentOperation(operation);
+        await assertStaticallyApplicable(transaction, projectId, manifest, operation, hierarchyMappings);
         assertKnowledgeRevision(manifest, operation);
         assertEvidenceRevisions(manifest, proposal, operation);
       }
@@ -365,26 +382,7 @@ export class ModuleProposals {
       const replay = approved.map(({ status }) => applicationFor(status)).find(receipt => receipt !== undefined);
       if (replay) return recordApplication(replay);
 
-      assertCurrentOperationPaths(operation);
-      if (operation.writes.some(({ path }) => isModulePreservationArchivePath(path))) {
-        fail(409, 'preservation_archive_read_only', 'Module preservation archives are read-only');
-      }
-
-      // These persisted reorders lack a sibling-membership precondition.
-      if (
-        !operation.readDocumentSets?.length &&
-        operation.effect === 'structure' &&
-        operation.message === 'Reorder hierarchy' &&
-        operation.writes.length > 0 &&
-        operation.writes.every(
-          ({ path }) =>
-            /^plot\/volumes\/[^/]+\/volume\.yaml$/.test(path) ||
-            /^plot\/volumes\/[^/]+\/chapters\/[^/]+\/chapter\.yaml$/.test(path) ||
-            /^plot\/volumes\/[^/]+\/chapters\/[^/]+\/scenes\/[^/]+\.yaml$/.test(path),
-        )
-      ) {
-        fail(409, 'hierarchy_reproposal_required', 'Submit a new hierarchy reorder using the current sibling order');
-      }
+      assertCurrentOperation(operation);
 
       const state = first.status;
       const manifest = await constructCurrentManifest(transaction, projectId);
