@@ -140,10 +140,10 @@ export function createBetterAuthBootstrap(config: BetterAuthRuntimeConfig, optio
       const isRecovery = Boolean(options.passkeyRecoveryOwnerId);
       const title = isRecovery ? 'Add a replacement owner Passkey' : 'Register the first owner Passkey';
       const instructions = isRecovery
-        ? 'Enter the one-time operator recovery grant. Existing owner identity and project data are preserved. The grant expires after ten minutes and is not saved in this browser.'
+        ? 'Enter the one-time operator recovery grant. Existing owner identity and project data are preserved. Registering the replacement removes every previous owner Passkey, including spares you still have. The grant expires after ten minutes and is not saved in this browser.'
         : 'Enter the one-time operator grant. It expires after ten minutes and is not saved in this browser.';
       const success = isRecovery
-        ? 'Replacement Passkey registered. Close this setup page and sign in again at the Codexia login page.'
+        ? 'Replacement Passkey registered and previous Passkeys removed. Add any spare again after signing in. Close this setup page and sign in again at the Codexia login page.'
         : 'Passkey registered. Continue to register OAuth clients.';
       const recoveryHeader = isRecovery ? PASSKEY_RECOVERY_HEADER : PASSKEY_ENROLLMENT_HEADER;
       const ceremonyContext = isRecovery ? PASSKEY_OWNER_RECOVERY_CONTEXT : PASSKEY_BOOTSTRAP_CONTEXT;

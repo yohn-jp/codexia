@@ -14,6 +14,40 @@ export interface PasskeyOwnerRecoveryGrant {
   refreshGrantsRevoked: number;
 }
 
+/** Revoke every OAuth grant and session of the owner inside the caller's transaction. */
+async function revokeOwnerCredentials<O extends BetterAuthOptions>(
+  context: Pick<AuthContext<O>, 'adapter' | 'internalAdapter'>,
+  ownerId: string,
+  now: Date,
+) {
+  const adapter = await getCurrentAdapter(context.adapter);
+  // Better Auth's session-delete hook intentionally preserves offline_access refresh rows.
+  // Recovery revokes all OAuth grants for this owner, including those rows, before deleting sessions.
+  const where = [
+    { field: 'userId', value: ownerId },
+    { field: 'revoked', value: null },
+  ];
+  const accessGrantsRevoked = await adapter.updateMany({ model: 'oauthAccessToken', where, update: { revoked: now } });
+  const refreshGrantsRevoked = await adapter.updateMany({ model: 'oauthRefreshToken', where, update: { revoked: now } });
+  const sessionsRevoked = await adapter.count({ model: 'session', where: [{ field: 'userId', value: ownerId }] });
+  await context.internalAdapter.deleteUserSessions(ownerId);
+  return { sessionsRevoked, accessGrantsRevoked, refreshGrantsRevoked };
+}
+
+/**
+ * Retire every Passkey the owner held before the replacement, and whatever signed in with one since the grant.
+ * Call only inside the verified registration transaction, before the replacement is inserted: a failed
+ * registration then keeps the previous Passkeys.
+ */
+export async function completePasskeyOwnerRecovery<O extends BetterAuthOptions>(
+  context: Pick<AuthContext<O>, 'adapter' | 'internalAdapter'>,
+  ownerId: string,
+): Promise<void> {
+  await revokeOwnerCredentials(context, ownerId, new Date());
+  const adapter = await getCurrentAdapter(context.adapter);
+  await adapter.deleteMany({ model: 'passkey', where: [{ field: 'userId', value: ownerId }] });
+}
+
 /** Operator-granted first-owner enrollment grant for an empty authentication database. */
 export async function issuePasskeyBootstrapGrant<O extends BetterAuthOptions>(context: AuthContext<O>, pool: Pool): Promise<string> {
   const users = await context.adapter.findMany({ model: 'user', limit: 1 });
@@ -87,29 +121,7 @@ export async function issuePasskeyOwnerRecoveryGrant<O extends BetterAuthOptions
       throw new Error('An owner recovery grant is already active; wait for expiry before requesting another');
     }
 
-    // Better Auth's session-delete hook intentionally preserves offline_access refresh rows.
-    // Recovery revokes all OAuth grants for this owner, including those rows, before deleting sessions.
-    accessGrantsRevoked = await adapter.updateMany({
-      model: 'oauthAccessToken',
-      where: [
-        { field: 'userId', value: ownerId },
-        { field: 'revoked', value: null },
-      ],
-      update: { revoked: now },
-    });
-    refreshGrantsRevoked = await adapter.updateMany({
-      model: 'oauthRefreshToken',
-      where: [
-        { field: 'userId', value: ownerId },
-        { field: 'revoked', value: null },
-      ],
-      update: { revoked: now },
-    });
-    sessionsRevoked = await adapter.count({
-      model: 'session',
-      where: [{ field: 'userId', value: ownerId }],
-    });
-    await context.internalAdapter.deleteUserSessions(ownerId);
+    ({ sessionsRevoked, accessGrantsRevoked, refreshGrantsRevoked } = await revokeOwnerCredentials(context, ownerId, now));
     await context.internalAdapter.deleteVerificationByIdentifier(verificationId);
     await context.internalAdapter.createVerificationValue({ identifier: verificationId, value: digest, expiresAt });
     await adapter.create({
