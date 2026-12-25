@@ -216,14 +216,17 @@ try {
   await page.getByRole('combobox', { name: 'モデル', exact: true }).selectOption('second');
   assert.equal(await generate.isDisabled(), true, 'a model alone does not make a prompt ready');
   const tooLongQuestion = '𠮟'.repeat(4_001);
+  const promptPreviewCount = () => calls.filter(call => call.actionId === 'assistant.context.prompt.preview').length;
+  const promptPreviewsBefore = promptPreviewCount();
   await page.getByRole('textbox', { name: '質問', exact: true }).fill(tooLongQuestion);
   await page.getByRole('button', { name: 'プロンプトを表示' }).click();
   await page.getByText('質問は4000文字以内で入力してください。', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('textbox', { name: '質問', exact: true }).inputValue(), tooLongQuestion, 'the excess must stay editable');
   assert.equal(
-    calls.some(({ actionId, input }) => actionId === 'assistant.context.prompt.preview' && input.question === tooLongQuestion),
-    false,
+    await page.getByRole('textbox', { name: '質問', exact: true }).inputValue(),
+    tooLongQuestion,
+    'the excess must stay editable',
   );
+  assert.equal(promptPreviewCount(), promptPreviewsBefore, 'an over-limit question must not be sent');
   await page.getByRole('textbox', { name: '質問', exact: true }).fill('駅はどこですか？');
   await page.getByRole('button', { name: 'コンテキストを表示' }).click();
   await page.getByText('実際の原稿').waitFor();
