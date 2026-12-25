@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  assertProjectPath,
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
@@ -45,6 +46,8 @@ export const WORK_ARCHIVE_FORMAT = 'codexia-work/v1' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
 const nonEmpty = z.string().min(1).max(512);
+/** Longest module record key in Unicode code points, as TypeSpec declares it. An artifact key is also a project path. */
+export const ARCHIVE_RECORD_KEY_MAX_LENGTH = 1024;
 const jsonObject = z.record(z.string(), z.unknown());
 // The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {
@@ -150,7 +153,9 @@ export const unresolvedSchema = z
     assertionEvidence: z.array(assertionEvidenceSchema).max(unresolvedLimit('assertionEvidence')),
   })
   .strict();
-const moduleRecordSchema = z.object({ moduleId: nonEmpty, key: nonEmpty, value: jsonObject }).strict();
+const moduleRecordSchema = z
+  .object({ moduleId: nonEmpty, key: z.string().min(1).max(ARCHIVE_RECORD_KEY_MAX_LENGTH), value: jsonObject })
+  .strict();
 
 export const workArchiveSchema = z
   .object({
@@ -174,7 +179,7 @@ export const workArchiveSchema = z
       })
       .strict(),
     moduleRecords: z.array(moduleRecordSchema).max(archiveLimit('moduleRecords')),
-    omittedRecords: z.array(z.string().max(1024)).max(archiveLimit('omittedRecords')),
+    omittedRecords: z.array(z.string().max(1537)).max(archiveLimit('omittedRecords')),
   })
   .strict();
 
@@ -414,6 +419,13 @@ function validateGraph(archive: WorkArchive): void {
     }
     if (excludedRecord(record.moduleId, record.key, record.value)) {
       fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains reserved or sensitive module records');
+    }
+    if (record.moduleId === 'core.artifacts') {
+      try {
+        assertProjectPath(record.key);
+      } catch {
+        fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an artifact with an unsupported project path');
+      }
     }
     if (record.moduleId === 'publishing' && record.key === PUBLISHING_EPISODES_KEY) {
       try {

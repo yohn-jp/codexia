@@ -724,7 +724,7 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
 
 test('Desktop reveals the resumed caret of a long manuscript after reload', async ({ page, authorizeAuthor }) => {
   const manuscript = Array.from({ length: 80 }, (_, index) => `第${index + 1}段落。`).join('\n');
-  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
   await editor(page).click();
   await page.keyboard.press('ControlOrMeta+Home');
   for (let line = 1; line < 60; line += 1) await page.keyboard.press('ArrowDown');
@@ -742,6 +742,17 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(resumed).toBeInViewport();
+
+  // Another device adds a paragraph in front: the 60th sentence is now a different one, so nothing is resumed.
+  const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
+  await seedManuscriptRevisions(author, documentPath, [`追加の段落。\n${manuscript}`]);
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expect(page.locator('.cm-line', { hasText: '追加の段落。' })).toBeInViewport();
+  await expect(page.getByRole('status').filter({ hasText: '原稿が変わったため、再開位置を復元できません' })).toBeVisible();
+  await editor(page).focus();
+  await page.keyboard.insertText('冒頭。');
+  await expect(page.locator('.cm-line').first()).toHaveText('冒頭。追加の段落。');
 });
 
 /** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
