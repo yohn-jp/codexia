@@ -1,30 +1,44 @@
 import type { Assertion } from '@codexia/persistence-contracts';
-import { useState } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
 import { FactImpactPreview } from './FactImpactPreview';
-import { factFields, reviseFact } from './fact-fields';
+import { type FactDraft, factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 
 export function FactEditor({
   assertion,
+  draft,
+  onDraft,
   busy,
   documentLabels,
   onOpenEvidence,
   onSave,
 }: {
   assertion: Assertion;
+  draft: FactDraft | undefined;
+  onDraft: (edit: FactDraft | null) => void;
   busy: boolean;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   onSave: (proposition: Assertion['proposition']) => void;
 }) {
   const fields = factFields(assertion.proposition);
-  const [name, setName] = useState(fields?.name ?? '');
-  const [value, setValue] = useState(fields?.value ?? '');
   const confirmed = assertion.status === 'confirmed';
   if (!fields || (!confirmed && assertion.status !== 'proposed')) return null;
+  if (draft && draft.version !== assertion.version)
+    return (
+      <div className={styles.item}>
+        <p role="status">命題が更新されました。以前の下書きは反映していません。</p>
+        <p className={styles.assertionSummary}>
+          {draft.name}：{draft.value}
+        </p>
+        <Button type="button" disabled={busy} onClick={() => onDraft(null)}>
+          以前の下書きを破棄
+        </Button>
+      </div>
+    );
+  const { name, value } = draft ?? fields;
   const next = reviseFact(assertion.proposition, name, value);
   return (
     <details className="kci__edit-disclosure">
@@ -38,12 +52,29 @@ export function FactEditor({
       >
         <label className={styles.field}>
           設定項目
-          <TextInput value={name} placeholder="出生地" required onChange={event => setName(event.currentTarget.value)} />
+          <TextInput
+            disabled={busy}
+            value={name}
+            placeholder="出生地"
+            required
+            onChange={event => onDraft({ version: assertion.version, name: event.currentTarget.value, value })}
+          />
         </label>
         <label className={styles.field}>
           設定値
-          <TextInput value={value} placeholder="王都" required onChange={event => setValue(event.currentTarget.value)} />
+          <TextInput
+            disabled={busy}
+            value={value}
+            placeholder="王都"
+            required
+            onChange={event => onDraft({ version: assertion.version, name, value: event.currentTarget.value })}
+          />
         </label>
+        {draft ? (
+          <Button type="button" disabled={busy} tone="quiet" onClick={() => onDraft(null)}>
+            入力を元に戻す
+          </Button>
+        ) : null}
         <p className={styles.guidance}>現在の命題「{String(assertion.proposition.statement)}」</p>
         {next ? (
           <p className={styles.assertionSummary}>保存後「{next.statement}」</p>
