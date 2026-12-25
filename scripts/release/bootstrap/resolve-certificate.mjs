@@ -6,7 +6,7 @@ import { createHandoffDeploymentOutputs, verifyLifecycleBackendPublication } fro
 
 /**
  * Derives the Backend deployment certificate of the selected Backend source (resolve-sources.mjs) from the existing certified generation and verification path: the selected
- * Backend publication run, its Verify provenance, the certificate artifact digest and the immutable OCI identities are all
+ * Backend publication run, its Verify provenance, the certificate Release asset digest and the immutable OCI identities are all
  * verified by `verifyLifecycleBackendPublication` (the same verifier the handoff and first activation use). Nothing is
  * accepted as a manual input. The certificate is written exactly as the verifier re-serialised it.
  */

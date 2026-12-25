@@ -64,7 +64,7 @@ const artifact = (id, sha, runId, extra = {}) => ({
   ...extra,
 });
 
-function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts = {} }) {
+function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts = {}, releases = [] }) {
   return {
     runs: async (workflow, sha) =>
       ({ 'backend-release.yml': backend, 'frontend-release.yml': frontend, 'verify.yml': verify })[workflow].filter(
@@ -72,14 +72,24 @@ function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts =
       ),
     jobs: async id => jobs[id] ?? [],
     artifacts: async id => artifacts[id] ?? [],
+    releases: async () => releases,
   };
 }
 const published = id => ({ [id]: [{ name: 'Publish immutable GHCR image', conclusion: 'success' }] });
 const built = id => ({ [id]: [{ name: 'Build and verify UI assets', conclusion: 'success', run_attempt: 1 }] });
-const certificate = (runId, sourceSha, workflowSha = sourceSha) => ({
-  ...artifact(30, workflowSha, runId),
-  name: `codexia-backend-deployment-certificate-${sourceSha}-run-${runId}-attempt-1`,
-  size_in_bytes: 1,
+const certificate = (runId, sourceSha) => ({
+  tag_name: `backend-v0.1.${runId}`,
+  draft: false,
+  immutable: true,
+  assets: [
+    {
+      id: 30,
+      name: `codexia-backend-deployment-certificate-${sourceSha}-run-${runId}.json`,
+      state: 'uploaded',
+      digest: `sha256:${'d'.repeat(64)}`,
+      size: 1,
+    },
+  ],
 });
 
 test('the certified producers of those sources are found without any manual ID', async () => {
@@ -90,8 +100,8 @@ test('the certified producers of those sources are found without any manual ID',
     backend: [run(11, main, 'backend-release.yml')],
     frontend: [run(21, main, 'frontend-release.yml')],
     jobs: { ...published(11), ...built(21) },
+    releases: [certificate(11, h.backend)],
     artifacts: {
-      11: [certificate(11, h.backend, main)],
       21: [artifact(31, h.frontend, 21, { workflow_run: artifact(31, main, 21).workflow_run })],
     },
   });
@@ -116,7 +126,8 @@ test('a batched main push uses the actual producers after both component input c
     backend: [run(11, source, 'backend-release.yml')],
     frontend: [run(21, source, 'frontend-release.yml')],
     jobs: { ...published(11), ...built(21) },
-    artifacts: { 11: [certificate(11, source)], 21: [artifact(31, source, 21)] },
+    releases: [certificate(11, source)],
+    artifacts: { 21: [artifact(31, source, 21)] },
   });
   const resolve = (main, ids = {}) => resolveBootstrapSources({ main, git: h.git, github, context, ...ids });
   const selected = await resolve(main);
@@ -134,7 +145,7 @@ test('a batched main push uses the actual producers after both component input c
   await assert.rejects(resolve(superseded), { code: 'PRODUCER_NOT_FOUND' });
 });
 
-test('a missing, skipped, expired, foreign or other-source producer is refused with the Verify rerun that regenerates it', async () => {
+test('a missing, skipped, expired, foreign or other-source producer is refused with the step that recovers it', async () => {
   const h = history();
   const main = h.commit('docs/more.md', 'docs');
   const verify = [run(99, h.backend, 'verify.yml', { event: 'push' })];
@@ -143,7 +154,7 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
       resolveBootstrapSources({ main, git: h.git, github, context }),
       error => error instanceof SourceResolutionError && error.code === 'PRODUCER_NOT_FOUND' && message.test(error.message),
     );
-  await refused(port({ verify }), /gh run rerun 99/u);
+  await refused(port({ verify }), /backend-release\.yml の完了を確認/u);
   await refused(port({}), /Verify run が見つからない/u);
   // The gate skipped the publication job: this run certified nothing.
   await refused(
@@ -154,30 +165,31 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
     }),
     /Backend source/u,
   );
-  const common = { backend: [run(11, h.backend, 'backend-release.yml')], jobs: { ...published(11), ...built(21) }, verify };
-  const backendArtifacts = { 11: [certificate(11, h.backend)] };
+  const common = {
+    backend: [run(11, h.backend, 'backend-release.yml')],
+    jobs: { ...published(11), ...built(21) },
+    releases: [certificate(11, h.backend)],
+    verify,
+  };
   const frontendRun = (extra = {}) => [run(21, h.frontend, 'frontend-release.yml', extra)];
   await refused(
     port({
       ...common,
       frontend: frontendRun(),
-      artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21, { name: `codexia-frontend-${h.frontend}-attempt-1000000` })] },
+      artifacts: { 21: [artifact(31, h.frontend, 21, { name: `codexia-frontend-${h.frontend}-attempt-1000000` })] },
     }),
     /Frontend source/u,
   );
   await refused(
-    port({ ...common, frontend: frontendRun(), artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21, { expired: true })] } }),
+    port({ ...common, frontend: frontendRun(), artifacts: { 21: [artifact(31, h.frontend, 21, { expired: true })] } }),
     /Frontend source/u,
   );
-  await refused(
-    port({ ...common, frontend: frontendRun(), artifacts: { ...backendArtifacts, 21: [artifact(31, h.backend, 21)] } }),
-    /Frontend source/u,
-  );
+  await refused(port({ ...common, frontend: frontendRun(), artifacts: { 21: [artifact(31, h.backend, 21)] } }), /Frontend source/u);
   await refused(
     port({
       ...common,
       frontend: frontendRun({ repository: { ...repo, id: 8 } }),
-      artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21)] },
+      artifacts: { 21: [artifact(31, h.frontend, 21)] },
     }),
     /Frontend source/u,
   );
@@ -185,7 +197,7 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
     port({
       ...common,
       frontend: frontendRun({ path: '.github/workflows/other.yml' }),
-      artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21)] },
+      artifacts: { 21: [artifact(31, h.frontend, 21)] },
     }),
     /Frontend source/u,
   );
@@ -193,7 +205,7 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
     port({
       ...common,
       frontend: frontendRun({ status: 'in_progress', conclusion: null }),
-      artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21)] },
+      artifacts: { 21: [artifact(31, h.frontend, 21)] },
     }),
     /Frontend source/u,
   );
@@ -201,7 +213,7 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
     port({
       ...common,
       frontend: frontendRun(),
-      artifacts: { ...backendArtifacts, 21: [artifact(31, h.frontend, 21, { digest: 'md5:x' })] },
+      artifacts: { 21: [artifact(31, h.frontend, 21, { digest: 'md5:x' })] },
     }),
     /Frontend source/u,
   );
@@ -210,7 +222,6 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
       ...common,
       frontend: frontendRun(),
       artifacts: {
-        ...backendArtifacts,
         21: [artifact(31, h.frontend, 21, { workflow_run: { id: 21, head_sha: h.frontend, repository_id: 8, head_repository_id: 7 } })],
       },
     }),
@@ -229,7 +240,8 @@ test('a certified Frontend archive stays usable when a later production job of i
       backend: [run(11, h.backend, 'backend-release.yml')],
       frontend: [run(21, h.frontend, 'frontend-release.yml', { conclusion: 'failure' })],
       jobs: { ...published(11), ...built(21) },
-      artifacts: { 11: [certificate(11, h.backend)], 21: [artifact(31, h.frontend, 21)] },
+      releases: [certificate(11, h.backend)],
+      artifacts: { 21: [artifact(31, h.frontend, 21)] },
     }),
   });
   assert.equal(resolved.frontendArtifactId, 31);
@@ -242,7 +254,8 @@ test('an explicit override must be a valid candidate of the selected source, nev
     backend: [run(11, h.backend, 'backend-release.yml')],
     frontend: [run(21, h.frontend, 'frontend-release.yml')],
     jobs: { ...published(11), ...built(21) },
-    artifacts: { 11: [certificate(11, h.backend)], 21: [artifact(31, h.frontend, 21)] },
+    releases: [certificate(11, h.backend)],
+    artifacts: { 21: [artifact(31, h.frontend, 21)] },
   });
   const ok = await resolveBootstrapSources({ main, git: h.git, github, context, backendPublisherRunId: 11, frontendArtifactId: 31 });
   assert.equal(ok.frontendArtifactId, 31);
