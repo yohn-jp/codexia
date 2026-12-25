@@ -749,6 +749,7 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(page.locator('.cm-line', { hasText: '追加の段落。' })).toBeInViewport();
+  await expect(page.getByRole('status').filter({ hasText: '原稿が変わったため、再開位置を復元できません' })).toBeVisible();
   await editor(page).focus();
   await page.keyboard.insertText('冒頭。');
   await expect(page.locator('.cm-line').first()).toHaveText('冒頭。追加の段落。');

@@ -17,6 +17,7 @@ import {
   recentActivityIdentityKey,
   saveReadingPage,
   saveWritingResume,
+  writingResumeStorageKey,
 } from './resume/continueCandidates';
 
 const tree: Tree = {
@@ -53,10 +54,15 @@ test('continue candidates keep distinct device scenes and prefer the local curso
     documentId: 'scene-1',
     viewTarget: 'writing' as const,
   };
-  const candidates = mergeContinueCandidates({ sceneId: 'scene-1', cursorSentenceIndex: 7, scrollTop: 120 }, remote, tree, {
-    identity,
-    snapshotIdentityKey: recentActivityIdentityKey(identity),
-  });
+  const candidates = mergeContinueCandidates(
+    { sceneId: 'scene-1', cursorSentenceIndex: 7, scrollTop: 120, textHash: '811c9dc5' },
+    remote,
+    tree,
+    {
+      identity,
+      snapshotIdentityKey: recentActivityIdentityKey(identity),
+    },
+  );
   assert.deepEqual(candidates, [
     {
       sceneId: 'scene-1',
@@ -66,6 +72,7 @@ test('continue candidates keep distinct device scenes and prefer the local curso
       deviceType: 'mobile',
       updatedAt: '2026-10-17T01:01:00Z',
       scrollTop: 120,
+      textHash: '811c9dc5',
     },
     { sceneId: 'scene-2', sentenceOffset: 2, pageIndex: null, source: 'server', deviceType: 'desktop', updatedAt: '2026-10-17T01:02:00Z' },
   ]);
@@ -86,7 +93,7 @@ test('continue candidates reject a snapshot from a different work identity', () 
 
   for (const identity of identities) {
     assert.deepEqual(
-      mergeContinueCandidates({ sceneId: 'scene-1', cursorSentenceIndex: 9, scrollTop: 40 }, serverItems, tree, {
+      mergeContinueCandidates({ sceneId: 'scene-1', cursorSentenceIndex: 9, scrollTop: 40, textHash: '811c9dc5' }, serverItems, tree, {
         identity,
         snapshotIdentityKey,
       }),
@@ -118,7 +125,11 @@ test('local reading and writing positions are isolated by author, work, and scen
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      localStorage: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) },
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
     },
   });
   t.after(() => {
@@ -138,6 +149,12 @@ test('local reading and writing positions are isolated by author, work, and scen
   assert.deepEqual(loadWritingResume('owner-a', 'work-a'), resume);
   assert.equal(loadWritingResume('owner-b', 'work-a'), null);
   assert.equal(loadWritingResume('owner-a', 'work-b'), null);
+
+  // A position saved without its text can't be checked, so it is discarded.
+  const storageKey = writingResumeStorageKey('owner-a', 'work-a');
+  values.set(storageKey, JSON.stringify({ sceneId: 'scene-1', cursorSentenceIndex: 2, scrollTop: 80 }));
+  assert.equal(loadWritingResume('owner-a', 'work-a'), null);
+  assert.equal(values.has(storageKey), false);
 });
 
 test('cursor mapping uses source sentence numbering around Japanese punctuation and dialogue', () => {

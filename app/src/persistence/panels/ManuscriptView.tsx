@@ -36,6 +36,7 @@ export function ManuscriptView({
   onCursorPositionChange,
   writingContinue,
   consumeWritingContinue,
+  onPositionMismatch,
   onSelectionChange,
   editorReadOnly,
   onEditorChange,
@@ -60,6 +61,7 @@ export function ManuscriptView({
   onCursorPositionChange: (documentId: string, read: () => ManuscriptCaret) => void;
   writingContinue: ContinueRequest | undefined;
   consumeWritingContinue: (position: ManuscriptPosition) => boolean;
+  onPositionMismatch: () => void;
   onSelectionChange: (selection: { from: number; to: number; text: string } | null) => void;
   editorReadOnly: boolean;
   onEditorChange: Parameters<typeof ActiveManuscriptInput>[0]['onChange'];
@@ -92,6 +94,7 @@ export function ManuscriptView({
               : undefined
           }
           consumeRequestedPosition={consumeWritingContinue}
+          onPositionMismatch={onPositionMismatch}
           onSelectionChange={onSelectionChange}
           readOnly={editorReadOnly}
           onChange={onEditorChange}

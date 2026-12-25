@@ -24,7 +24,8 @@ export interface ManuscriptInputHandle {
   readForNavigation(): string;
   insert(symbol: WritingSymbolId): void;
   revealOffset(offset: number, focus?: boolean): boolean;
-  restorePosition(position: ManuscriptPosition): void;
+  /** Returns false when the position was read from another text, which leaves the editor where it is. */
+  restorePosition(position: ManuscriptPosition): boolean;
   getScrollTop(): number;
   getSelection(): { from: number; to: number; text: string } | null;
 }
@@ -46,7 +47,7 @@ export interface EvidenceRangeRequest {
 export interface ManuscriptCaret {
   cursorSentenceIndex: number | null;
   scrollTop: number;
-  textHash?: string;
+  textHash: string;
 }
 
 export interface ManuscriptInputProps {
@@ -60,6 +61,8 @@ export interface ManuscriptInputProps {
   onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
   requestedPosition?: ManuscriptPosition;
   consumeRequestedPosition?: (position: ManuscriptPosition) => boolean;
+  /** The requested position was read from another text and was not applied. */
+  onPositionMismatch?: () => void;
   placeholder?: string;
   labelledBy: string;
   style?: CSSProperties;
@@ -87,6 +90,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     onCursorPositionChange,
     requestedPosition,
     consumeRequestedPosition,
+    onPositionMismatch,
     placeholder,
     labelledBy,
     style,
@@ -121,7 +125,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const documentRevisionRef = useRef(documentRevision);
   const evidenceCallbackRef = useRef(onEvidenceChange);
   const lastEvidenceLoadKeyRef = useRef(evidenceLoadKey);
-  const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange });
+  const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch });
   // CodeMirror reads these through its own listeners and plugins, between renders. They follow the committed props.
   useLayoutEffect(() => {
     resolverRef.current = resolveTerms;
@@ -129,7 +133,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     evidenceRef.current = evidenceState;
     documentRevisionRef.current = documentRevision;
     evidenceCallbackRef.current = onEvidenceChange;
-    latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange };
+    latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch };
   });
 
   const sentencePositionIndex = useCallback((doc: EditorState['doc']) => {
@@ -140,8 +144,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const restorePosition = useCallback(
     (position: ManuscriptPosition) => {
       const view = viewRef.current;
-      if (!view) return;
-      if (position.textHash !== undefined && position.textHash !== fnv1aHash(view.state.doc.toString())) return;
+      if (!view) return true;
+      if (position.textHash !== undefined && position.textHash !== fnv1aHash(view.state.doc.toString())) return false;
       const offset =
         position.cursorSentenceIndex === null ? null : sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
       suppressPositionRef.current = true;
@@ -157,6 +161,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       requestAnimationFrame(() => {
         suppressPositionRef.current = false;
       });
+      return true;
     },
     [sentencePositionIndex],
   );
@@ -363,7 +368,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   useEffect(() => {
     if (!requestedPosition || !consumeRequestedPosition) return;
     const frame = requestAnimationFrame(() => {
-      if (viewRef.current && consumeRequestedPosition(requestedPosition)) restorePosition(requestedPosition);
+      if (viewRef.current && consumeRequestedPosition(requestedPosition) && !restorePosition(requestedPosition))
+        latestRef.current.onPositionMismatch?.();
     });
     return () => cancelAnimationFrame(frame);
   }, [consumeRequestedPosition, requestedPosition, restorePosition]);
