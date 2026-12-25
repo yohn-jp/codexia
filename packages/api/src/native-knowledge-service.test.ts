@@ -603,6 +603,7 @@ test('a document evidence list reuses its rows and Revision, and reads history o
     ...Array.from({ length: 500 }, (_, index) => anchor(`current-${index}`, 0, 2, '大阪')),
     { ...anchor('removed', 0, 0, '東京'), status: 'orphaned' },
     { ...anchor('lost', 0, 0, '京都'), status: 'orphaned' },
+    { ...anchor('late', 0, 0, '東京'), status: 'orphaned' },
   ];
   const reader = new Proxy(
     {
@@ -610,8 +611,11 @@ test('a document evidence list reuses its rows and Revision, and reads history o
       getDocument: async () => ({ headRevisionId: 'v2' }),
       getRevision: async (_project: string, _document: string, id: string) => ({ id, markdown: revisions[id] }),
       listDocumentEvidence: async () => anchors,
-      listEvidenceHistory: async (_project: string, id: string) =>
-        id === 'removed' ? [{ revisionId: 'v1', fromUtf16: 0, toUtf16: 2, status: 'proposed' }] : [],
+      listEvidenceHistory: async (_project: string, id: string) => {
+        // Arrives after the other past quote has been read and released.
+        if (id === 'late') await new Promise(resolve => setImmediate(resolve));
+        return id === 'lost' ? [] : [{ revisionId: 'v1', fromUtf16: 0, toUtf16: 2, status: 'proposed' }];
+      },
       async *scanEvidenceLinkPages() {},
     },
     {
@@ -634,8 +638,9 @@ test('a document evidence list reuses its rows and Revision, and reads history o
   assert.equal(result.anchors[500]?.quote, '東京');
   assert.deepEqual([result.anchors[500]?.quoteSource?.revisionId, result.anchors[500]?.quoteSource?.historical], ['v1', true]);
   assert.equal(result.anchors[501]?.quoteSource, null);
-  // v2 once for the whole list and v1 once for the past quote.
-  assert.equal(calls.getRevision, 2);
-  assert.equal(calls.listEvidenceHistory, 2);
+  assert.equal(result.anchors[502]?.quote, '東京');
+  // The selected v2 once for the whole list; the past v1 is read again because its body is not retained.
+  assert.equal(calls.getRevision, 3);
+  assert.equal(calls.listEvidenceHistory, 3);
   assert.equal(calls.getEvidenceAnchor, undefined);
 });

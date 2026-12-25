@@ -193,8 +193,12 @@ export function listNativeEvidenceForDocument(
     if (!document) return undefined;
     const selectedRevision = revisionId ?? document.headRevisionId;
     if (!selectedRevision) return { revisionId: null, anchors: [] };
-    const readRevision = revisionReader(reader, projectId);
-    if (!(await readRevision(documentId, selectedRevision))) return undefined;
+    const selected = await reader.getRevision(projectId, documentId, selectedRevision);
+    if (!selected) return undefined;
+    // Every row is anchored in this Revision; other bodies are only shared while being read.
+    const readOther = revisionReader(reader, projectId);
+    const readRevision: RevisionRead = (id, revisionId) =>
+      id === documentId && revisionId === selectedRevision ? Promise.resolve(selected) : readOther(id, revisionId);
     const anchors = await reader.listDocumentEvidence(projectId, documentId, selectedRevision, limit);
     return { revisionId: selectedRevision, anchors: await readEvidenceViews(reader, projectId, anchors, readRevision) };
   });
@@ -217,7 +221,8 @@ async function resolveNativeQuote(
     if (item.fromUtf16 < 0 || item.toUtf16 <= item.fromUtf16) continue;
     const revision = await readRevision(item.revisionId);
     if (!revision || item.toUtf16 > revision.markdown.length) continue;
-    const quote = revision.markdown.slice(item.fromUtf16, item.toUtf16);
+    // A substring can keep its whole source string alive; copy it so that the body is released.
+    const quote = Buffer.from(revision.markdown.slice(item.fromUtf16, item.toUtf16), 'utf16le').toString('utf16le');
     const quoteSha256 = createHash('sha256').update(quote, 'utf8').digest('hex');
     if (index === 0 && quoteSha256 !== anchor.quoteSha256) continue;
     return {
@@ -248,11 +253,20 @@ function once<T>(read: (id: string) => Promise<T>): (id: string) => Promise<T> {
   };
 }
 
-function revisionReader(reader: PersistenceReader, projectId: ProjectId) {
-  const documents = once(async documentId =>
-    once(revisionId => reader.getRevision(projectId, documentId as DocumentId, revisionId as RevisionId)),
-  );
-  return async (documentId: DocumentId, revisionId: RevisionId) => (await documents(documentId))(revisionId);
+type RevisionRead = (documentId: DocumentId, revisionId: RevisionId) => Promise<DocumentRevision | undefined>;
+
+/** Shares a Revision read among the rows waiting for it. A settled body is not retained for the rest of the request. */
+function revisionReader(reader: PersistenceReader, projectId: ProjectId): RevisionRead {
+  const pending = new Map<string, Promise<DocumentRevision | undefined>>();
+  return (documentId, revisionId) => {
+    const key = `${documentId}/${revisionId}`;
+    let read = pending.get(key);
+    if (!read) {
+      read = reader.getRevision(projectId, documentId, revisionId).finally(() => pending.delete(key));
+      pending.set(key, read);
+    }
+    return read;
+  };
 }
 
 /** List rows of anchors already read from this snapshot, in the given order. */
@@ -260,7 +274,7 @@ async function readEvidenceViews(
   reader: PersistenceReader,
   projectId: ProjectId,
   anchors: readonly EvidenceAnchor[],
-  readRevision = revisionReader(reader, projectId),
+  readRevision: RevisionRead = revisionReader(reader, projectId),
 ) {
   const readNode = once(async id => (await reader.getKnowledgeNode(projectId, id as KnowledgeNodeId)) ?? null);
   const readAssertion = once(async id => (await reader.getAssertion(projectId, id as AssertionId)) ?? null);
