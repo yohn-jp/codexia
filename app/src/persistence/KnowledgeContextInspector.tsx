@@ -539,6 +539,22 @@ export function KnowledgeContextInspector({
                         key={`${projectId}:${assertion.id}:${assertion.version}`}
                         projectId={projectId}
                         assertionId={assertion.id}
+                        busy={busy}
+                        selected={
+                          canEdit &&
+                          clean &&
+                          current &&
+                          revealableEvidence(current) &&
+                          (assertion.status === 'confirmed' || assertion.status === 'proposed')
+                            ? current
+                            : undefined
+                        }
+                        onLink={(item, role, refresh) =>
+                          void mutate(async () => {
+                            await api.linkPersistenceAssertionEvidence(projectId, assertion.id, { evidenceId: item.anchor.id, role });
+                            refresh();
+                          }, true)
+                        }
                         documentLabels={documentLabels}
                         onOpenEvidence={onOpenEvidence}
                       />

@@ -2824,6 +2824,7 @@ test('PostgreSQL workspace saves, recovers, detects conflicts, and links Knowled
   const statements = context.getByRole('region', { name: '保存済み命題' });
   await statements.getByText('関連する根拠を確認', { exact: true }).click();
   await expect(statements).toContainText(`支持 · ${documentTitle}`);
+  await expect(statements.getByRole('button', { name: 'この命題に根拠を追加' })).toHaveCount(0);
   await expect(statements.getByRole('button', { name: /根拠を原稿で確認/u })).toContainText(firstDraft);
   const backlinks = page.getByRole('region', { name: '知識の根拠' });
   await expect(backlinks).toContainText(documentTitle);
