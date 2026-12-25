@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -559,6 +559,36 @@ test('[TEST-DATA-002-002] UTF-16 edits, idempotency, revision restoration and st
   await assert.rejects(
     persistence.transaction(transaction => transaction.saveDocument(invalidCommand)),
     (error: unknown) => error instanceof PersistenceError && error.code === 'validation',
+  );
+  await assert.rejects(
+    persistence.transaction(transaction =>
+      transaction.createDocument({
+        projectId: project.id,
+        kind: 'scene',
+        title: 'Lone surrogate',
+        orderKey: '2',
+        markdown: 'x\ud800y',
+        authorId: 'author',
+        idempotencyKey: 'create-lone-surrogate',
+      }),
+    ),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'validation',
+  );
+  await assert.rejects(
+    persistence.transaction(transaction =>
+      transaction.saveDocument(
+        saveCommand(
+          project.id,
+          initial.document.id,
+          saved.revision.id,
+          `${editedMarkdown}!`,
+          [{ fromUtf16: editedMarkdown.length, toUtf16: editedMarkdown.length, insert: '!' }],
+          'k'.repeat(4000) + randomBytes(4000).toString('hex'),
+        ),
+      ),
+    ),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'validation',
+    'a key beyond the index row limit is a client error',
   );
 
   const restored = await persistence.transaction(transaction =>

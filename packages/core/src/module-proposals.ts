@@ -391,7 +391,7 @@ export class ModuleProposals {
       await validateApplyPreconditions(transaction, projectId, manifest, state.proposal, operation);
       const authorId = state.approvedByOperationId?.[operation.id] ?? (state as ProposalStatus & { approvedBy?: string }).approvedBy;
       if (!authorId) fail(409, 'approval_actor_missing', 'Approved operation has no durable author identity');
-      await this.applyOperation.applyWrites(transaction, manifest, operation, authorId);
+      await this.applyOperation.applyWrites(transaction, manifest, operation, digest, authorId);
       await transaction.finalizeProjectVersions(pid(projectId));
       const after = await constructCurrentManifest(transaction, projectId);
       const receipt: ApplyReceipt = {

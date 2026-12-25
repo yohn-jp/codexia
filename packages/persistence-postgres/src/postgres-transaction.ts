@@ -1298,6 +1298,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     assertNonEmpty(command.authorId, 'Author id');
     assertNonEmpty(command.title, 'Document title');
     assertNonEmpty(command.kind, 'Document kind');
+    // PostgreSQL would silently store U+FFFD for a lone surrogate; a body save rejects it as well.
+    if (/\p{Surrogate}/u.test(command.markdown)) throw validationError('Document markdown must be well-formed Unicode');
     const requestSha256 = digest({
       type: 'document.create',
       projectId: command.projectId,

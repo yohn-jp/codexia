@@ -2243,3 +2243,26 @@ test('a path deleted after proposal approval is rejected before recreating its r
   assert.deepEqual(await persistence.read(reader => reader.listDocuments(p.id)), []);
   assert.ok(await persistence.read(reader => reader.getRevision(p.id, existing.id, present(existing.headRevisionId))));
 });
+
+test('proposals cannot take over another hierarchy ID, and reused operation IDs still apply', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second' });
+  const update = async (path: string, content: string, effect: ChangeOperation['effect']) => {
+    const reader = await core.reader(p.id);
+    const file = present(await reader.read(path));
+    return {
+      reader,
+      change: { ...operation(reader.snapshot, path, content, file.revision), id: 'reused-operation', effect },
+    };
+  };
+  for (const body of ['Second body\n', 'Third body\n']) {
+    const { reader, change } = await update('manuscript/v1/c1/s1.md', body, 'manuscript');
+    await accept(p.id, change, reader.snapshot);
+  }
+  const taken = await update('plot/volumes/v2/volume.yaml', 'id: v1\ntitle: Second\n', 'metadata');
+  await assert.rejects(accept(p.id, taken.change, taken.reader.snapshot), { code: 'hierarchy_id_exists' });
+  // Another document's physical ID is taken too, and so is a fallback ID that a document already uses.
+  const first = present((await persistence.transaction(tx => tx.listDocuments(p.id))).find(document => document.title === 'Volume'));
+  const physical = await update('plot/volumes/v2/volume.yaml', `id: ${first.id}\ntitle: Second\n`, 'metadata');
+  await assert.rejects(accept(p.id, physical.change, physical.reader.snapshot), { code: 'hierarchy_id_exists' });
+});

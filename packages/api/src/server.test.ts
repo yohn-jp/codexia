@@ -2539,6 +2539,7 @@ describe('Codexia HTTP boundary', () => {
     );
     assert.equal((await send('/api/session', ownerToken)).status, 200);
     assert.equal((await send('/mcp', ownerToken, initialize)).status, 403);
+    assert.equal((await send('/api/projects/project-1/modules/mcp/streamable', ownerToken)).status, 403);
     const selectProject = await send('/mcp', readToken);
     assert.equal(selectProject.status, 400);
     assert.equal(((await selectProject.json()) as { code: string }).code, 'MCP_PROJECT_REQUIRED');
@@ -4143,6 +4144,12 @@ describe('Codexia HTTP boundary', () => {
     let owner = signedRequests.ownerHeaders();
     const ownerJson = { Authorization: owner.Authorization, Origin: apiServer.base, 'Content-Type': 'application/json' };
 
+    const longTitle = await fetch(`${apiServer.base}/api/projects`, {
+      method: 'POST',
+      headers: ownerJson,
+      body: JSON.stringify({ title: 'a'.repeat(257) }),
+    });
+    assert.equal(longTitle.status, 400, 'the contract bounds project titles to what an export can carry');
     const empty = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       headers: { Authorization: owner.Authorization },
     });
@@ -4207,6 +4214,18 @@ describe('Codexia HTTP boundary', () => {
       body: JSON.stringify({ sceneId: 'wrong', sentenceOffset: 1, deviceType: 'desktop' }),
     });
     assert.equal(invalidOrder.status, 400);
+    const beyondInt32 = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
+      method: 'PUT',
+      headers: ownerJson,
+      body: JSON.stringify({ sceneId: 'scene-two', sentenceOffset: 2 ** 31, deviceType: 'desktop' }),
+    });
+    assert.equal(beyondInt32.status, 400, 'a cursor the response contract cannot express is not stored');
+    const lowestInt32 = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
+      method: 'PUT',
+      headers: ownerJson,
+      body: JSON.stringify({ sceneId: 'scene-two', sentenceOffset: -(2 ** 31), deviceType: 'desktop' }),
+    });
+    assert.equal(lowestInt32.status, 200, 'the int32 minimum is part of the contract range');
     const mobileUpdate = await fetch(`${apiServer.base}/api/projects/${native.project.id}/recent-activity`, {
       method: 'PUT',
       headers: ownerJson,
