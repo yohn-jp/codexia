@@ -325,6 +325,25 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
   }
 }
 
+/**
+ * A proposal result quotes stored content (proposal writes, merged entities, formatted text).
+ * A host that does not admit reads receives only the proposal identities.
+ */
+function discloseResult(result: ActionResult, effect: ModuleAction['effect'], host: ActionHostContext): ActionResult {
+  if (!result.ok || effect !== 'propose' || !host.allowedEffects || host.allowedEffects.includes('read')) return result;
+  // Core's native ChangeSet proposals carry their identity in the data instead of `proposals`.
+  const native = result.data as { changeSet?: { id?: unknown }; replayed?: unknown } | null;
+  const changeSetId = native?.changeSet?.id;
+  return {
+    ok: true,
+    snapshot: result.snapshot,
+    data: {
+      proposalIds: (result.proposals ?? []).map(proposal => proposal.id),
+      ...(typeof changeSetId === 'string' ? { changeSetId, replayed: native?.replayed === true } : {}),
+    },
+  };
+}
+
 /** Metadata-first lifecycle host for trusted installed modules. */
 export class ModuleRuntime {
   private readonly manifests: ReadonlyMap<ModuleId, Readonly<ModuleManifest>>;
@@ -803,8 +822,7 @@ export class ModuleRuntime {
           const result = await action.invoke(parsed, context);
           if (actionSignal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
           const validated = this.validateActionResult(action, result, host.reader.snapshot);
-          if (validated.ok && proposals.length > 0) return { ...validated, proposals };
-          return validated;
+          return discloseResult(validated.ok && proposals.length > 0 ? { ...validated, proposals } : validated, action.effect, host);
         } catch (error) {
           return actionFailure(host.reader.snapshot, toMachineError(error));
         }
@@ -906,8 +924,7 @@ export class ModuleRuntime {
       const result = await action.invoke(parsed, context);
       if (signal.aborted) throw new ModuleRuntimeError('action_cancelled', 'Action was cancelled');
       const validated = this.validateActionResult(action, result, snapshot);
-      if (validated.ok && proposals.length > 0) return { ...validated, proposals };
-      return validated;
+      return discloseResult(validated.ok && proposals.length > 0 ? { ...validated, proposals } : validated, action.effect, host);
     } catch (error) {
       return actionFailure(snapshot, toMachineError(error));
     }

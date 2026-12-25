@@ -946,6 +946,9 @@ test('enabled idle modules import no heavy capability; proposals are host-issued
   if (result.ok) {
     assert.deepEqual(result.proposals, [{ id: 'mcp-batch-1', snapshot, operations: [operation], source: 'module' }]);
   }
+  // Without the read effect the proposal content stays behind: only its identity is disclosed.
+  const proposeOnly = await runtime.invokeAction('story', 'propose', {}, { ...host, allowedEffects: ['propose'] });
+  assert.deepEqual(proposeOnly, { ok: true, snapshot, data: { proposalIds: ['mcp-batch-1'] } });
   await runtime.shutdown();
 });
 

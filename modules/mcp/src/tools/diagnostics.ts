@@ -283,7 +283,8 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
   server.registerTool(
     'format_manuscript',
     {
-      description: 'Propose source-compatible formatting for a saved scene manuscript',
+      description:
+        'Propose formatting for a saved scene manuscript for author review; read the proposed text with get_change_set (requires mcp:read)',
       inputSchema: z.strictObject({ scene_id: sceneIdSchema.describe('Saved scene ID') }),
     },
     guarded(async ({ scene_id }) => {
@@ -292,39 +293,15 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       if (!actions.some(action => action.id === 'diagnostics.formatManuscript')) {
         return unavailableModuleAction(actions, 'diagnostics', 'format_manuscript', 'mcp:propose');
       }
-      const result = await client.invoke('diagnostics.formatManuscript', {
-        sceneId: scene_id,
-        registerProposal: false,
-      });
+      const result = await client.invoke('diagnostics.formatManuscript', { sceneId: scene_id });
       if (!result.ok) return actionResult(result);
-      if (
-        !isRecord(result.data) ||
-        result.data.actionId !== 'format-manuscript' ||
-        typeof result.data.resultId !== 'string' ||
-        !(result.data.proposalId === null || typeof result.data.proposalId === 'string') ||
-        !(result.data.sourceProposal === null || isRecord(result.data.sourceProposal))
-      ) {
-        return errorResult('INVALID_RESPONSE', 'Formatter action did not return its source-compatible result identity');
-      }
-      const proposal = result.data.sourceProposal;
-      const proposalId = result.data.proposalId;
-      if (proposal !== null && (!isRecord(proposal) || typeof proposal.id !== 'string' || proposalId !== proposal.id)) {
-        return errorResult('INVALID_RESPONSE', 'Formatter proposal identity does not match its source result');
-      }
-      if (proposal === null && proposalId !== null) {
-        return errorResult('INVALID_RESPONSE', 'Formatter returned a proposal ID without a proposal');
-      }
+      // The result carries identities only; the manuscript text stays behind the read scope.
+      const data = isRecord(result.data) ? result.data : {};
+      const proposalIds = Array.isArray(data.proposalIds) ? data.proposalIds : [data.proposalId];
+      const changeSetId = proposalIds.find(id => typeof id === 'string');
       return structuredRecord(
-        {
-          snapshot: result.snapshot,
-          data: {
-            action_id: 'format-manuscript',
-            result_id: result.data.resultId,
-            proposal_id: proposalId,
-            proposal,
-          },
-        },
-        proposalId === null ? undefined : [proposalId],
+        { snapshot: result.snapshot, data: { action_id: 'format-manuscript', change_set_id: changeSetId ?? null } },
+        changeSetId === undefined ? undefined : [changeSetId],
       );
     }),
   );
