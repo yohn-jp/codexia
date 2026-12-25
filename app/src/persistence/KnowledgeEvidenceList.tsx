@@ -1,13 +1,9 @@
 import { useId } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
+import { evidencePositionLabel, evidenceRangeLabel, quoteSourceLabel } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 import { knowledgeStatusLabel } from './knowledge-status-label';
-
-function revisionLabel(item: PersistenceAnchorView, documentId?: string, revisionId?: string, clean = false): string {
-  if (item.anchor.documentId !== documentId || item.anchor.revisionId !== revisionId) return '過去または別文書の保存済みRevision';
-  return clean ? '表示中の保存済みRevision' : '保存済みRevision · 原稿に未保存の変更あり';
-}
 
 export function KnowledgeEvidenceList({
   nodeId,
@@ -60,7 +56,13 @@ export function KnowledgeEvidenceList({
             const link = item.mentions.find(({ link: mention }) => mention.nodeId === nodeId)?.link;
             const path = documentLabels[item.anchor.documentId];
             const currentRevision = item.anchor.documentId === documentId && item.anchor.revisionId === revisionId;
-            const currentReference = currentRevision && clean && item.anchor.status === 'confirmed' && link?.status === 'confirmed';
+            const source = item.quoteSource;
+            const currentReference =
+              currentRevision &&
+              clean &&
+              item.anchor.status === 'confirmed' &&
+              link?.status === 'confirmed' &&
+              source?.historical === false;
             return (
               <li className={styles.evidence} data-selected={item.anchor.id === selectedEvidenceId} key={item.anchor.id}>
                 <div className={styles.evidenceSource}>
@@ -78,7 +80,11 @@ export function KnowledgeEvidenceList({
                 <dl className={styles.facts}>
                   <div className={styles.factRow}>
                     <dt className={styles.factTerm}>位置</dt>
-                    <dd className={styles.factValue}>{revisionLabel(item, documentId, revisionId, clean)}</dd>
+                    <dd className={styles.factValue}>{evidencePositionLabel(item.anchor, documentId, revisionId, clean)}</dd>
+                  </div>
+                  <div className={styles.factRow}>
+                    <dt className={styles.factTerm}>引用元</dt>
+                    <dd className={styles.factValue}>{quoteSourceLabel(source)}</dd>
                   </div>
                   <div className={styles.factRow}>
                     <dt className={styles.factTerm}>知識リンク</dt>
@@ -106,27 +112,35 @@ export function KnowledgeEvidenceList({
                       </dd>
                     </div>
                     <div className={styles.factRow}>
-                      <dt className={styles.factTerm}>Revision ID</dt>
-                      <dd className={styles.factValue}>
-                        <code className={styles.inlineCode}>{item.anchor.revisionId}</code>
-                      </dd>
-                    </div>
-                    <div className={styles.factRow}>
                       <dt className={styles.factTerm}>Anchor ID</dt>
                       <dd className={styles.factValue}>
                         <code className={styles.inlineCode}>{item.anchor.id}</code>
                       </dd>
                     </div>
                     <div className={styles.factRow}>
-                      <dt className={styles.factTerm}>UTF-16範囲</dt>
+                      <dt className={styles.factTerm}>根拠位置のRevision ID</dt>
                       <dd className={styles.factValue}>
-                        {item.anchor.fromUtf16}–{item.anchor.toUtf16}
+                        <code className={styles.inlineCode}>{item.anchor.revisionId}</code>
                       </dd>
+                    </div>
+                    <div className={styles.factRow}>
+                      <dt className={styles.factTerm}>根拠位置のUTF-16範囲</dt>
+                      <dd className={styles.factValue}>{evidenceRangeLabel(item.anchor)}</dd>
+                    </div>
+                    <div className={styles.factRow}>
+                      <dt className={styles.factTerm}>引用元のRevision ID</dt>
+                      <dd className={styles.factValue}>
+                        <code className={styles.inlineCode}>{source?.revisionId ?? '不明'}</code>
+                      </dd>
+                    </div>
+                    <div className={styles.factRow}>
+                      <dt className={styles.factTerm}>引用元のUTF-16範囲</dt>
+                      <dd className={styles.factValue}>{source ? `${source.fromUtf16}–${source.toUtf16}` : '不明'}</dd>
                     </div>
                     <div className={styles.factRow}>
                       <dt className={styles.factTerm}>引用hash</dt>
                       <dd className={styles.factValue}>
-                        <code className={styles.inlineCode}>{item.anchor.quoteSha256}</code>
+                        <code className={styles.inlineCode}>{source?.quoteSha256 ?? '不明'}</code>
                       </dd>
                     </div>
                   </dl>

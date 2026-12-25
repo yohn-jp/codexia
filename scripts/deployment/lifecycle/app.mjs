@@ -18,7 +18,11 @@ import { publicationInWorkflowWindow } from '../../release/components/record-mod
 import { compareComponentVersions, readComponentVersion } from '../../release/components/version.mjs';
 import { readBackendCompatibility } from '../../shared/api-epoch.mjs';
 import { assertBackendProducerAttempt, selectBackendArtifacts } from '../../verification/artifacts/backend.mjs';
-import { readPushDeploymentCertificates, selectPushDeploymentCertificateArtifact } from '../handoff/verify-push.mjs';
+import {
+  emittedDeploymentCertificate,
+  readPushDeploymentCertificates,
+  selectPushDeploymentCertificateArtifact,
+} from '../handoff/verify-push.mjs';
 
 const target = () => actionsRepository();
 const imageRepository = () => backendImageName(target().repository);
@@ -457,6 +461,22 @@ export function baselineCoveredByApp(releases, identity) {
   return newest?.metadata.version === migrationBaseline;
 }
 
+/**
+ * Several publisher runs can succeed for one main SHA, so the run is the one bound to this release's certification evidence:
+ * the recorded build run for a main build, and the run that emitted the deployment certificate of the released source.
+ */
+export async function selectBoundPublication(metadata, runs, readArtifacts) {
+  const builtOnMain = ['push', 'workflow_run'].includes(metadata.producer.event);
+  const bound = [];
+  for (const run of runs) {
+    if (builtOnMain && run.id !== metadata.producer.workflowRunId) continue;
+    const artifacts = await readArtifacts(run);
+    if (emittedDeploymentCertificate(artifacts, run, metadata.sourceSha)) bound.push({ run, artifacts });
+  }
+  check(bound.length === 1, 'Backend release must bind one successful publication workflow');
+  return bound[0];
+}
+
 // Databases created by an earlier release are reinitialized, never migrated (DATABASE-DETAIL-CONTRACT 版間移行).
 const migrationBaseline = '0.1.3983';
 
@@ -513,22 +533,15 @@ async function certifiedCompatibleCandidate(head) {
         run.conclusion === 'success' &&
         publicationInWorkflowWindow(release, run),
     );
-    check(publications.length === 1, 'Backend release must bind one successful publication workflow');
-    const [publicationRun] = publications;
-    const [jobs, artifacts] = await Promise.all([
-      paginateActionsInventory(
-        octokit(),
-        octokit().rest.actions.listJobsForWorkflowRun,
-        { owner, repo, run_id: publicationRun.id, filter: 'latest' },
-        'jobs',
-      ),
-      paginateActionsInventory(
-        octokit(),
-        octokit().rest.actions.listWorkflowRunArtifacts,
-        { owner, repo, run_id: publicationRun.id },
-        'artifacts',
-      ),
-    ]);
+    const { run: publicationRun, artifacts } = await selectBoundPublication(metadata, publications, run =>
+      paginateActionsInventory(octokit(), octokit().rest.actions.listWorkflowRunArtifacts, { owner, repo, run_id: run.id }, 'artifacts'),
+    );
+    const jobs = await paginateActionsInventory(
+      octokit(),
+      octokit().rest.actions.listJobsForWorkflowRun,
+      { owner, repo, run_id: publicationRun.id, filter: 'latest' },
+      'jobs',
+    );
     const certificateArtifact = selectPushDeploymentCertificateArtifact(artifacts, publicationRun, { sourceSha: metadata.sourceSha });
     const certificateBytes = await downloadArtifact(certificateArtifact, repository, token, fetch, {
       maxArchive: 4 * 1024 * 1024,
@@ -570,9 +583,10 @@ async function certifiedCompatibleCandidate(head) {
         ? { CODEXIA_BACKEND_PROMOTION_DIR: scratch }
         : { CODEXIA_BACKEND_ARTIFACT_MANIFEST: receiptPath }),
     };
-    const verified = await verifyExistingBackendRelease({
+    await verifyExistingBackendRelease({
       env: releaseEnv,
       usePublishedSourceCompatibility: true,
+      publicationRunId: publicationRun.id,
       args: [
         fullCertificate.image,
         metadata.sourceSha,
@@ -582,7 +596,6 @@ async function certifiedCompatibleCandidate(head) {
         fullCertificate.producer.event,
       ],
     });
-    check(verified.publicationRunId === publicationRun.id, 'Release and certificate belong to different publications');
     rootlessPodman(['pull', fullCertificate.image], { timeout: 240_000 });
     const observed = imageIdentity(fullCertificate.image, { expectedImage: true });
     assert.deepEqual(observed.identity, fullCertificate.identity, 'Published compatible image identity differs from its certificate');

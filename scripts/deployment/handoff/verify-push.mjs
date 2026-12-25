@@ -58,6 +58,12 @@ function certificateArtifactPattern(run) {
   return new RegExp(`^codexia-backend-deployment-certificate-([a-f0-9]{40})-run-${run.id}-attempt-${run.run_attempt}$`, 'u');
 }
 
+/** Whether a publication run emitted the deployment certificate of this source. Selection only; the artifact is verified separately. */
+export function emittedDeploymentCertificate(artifacts, run, sourceSha) {
+  const pattern = certificateArtifactPattern(run);
+  return artifacts.some(artifact => pattern.exec(artifact?.name ?? '')?.[1] === sourceSha);
+}
+
 export function selectPushDeploymentCertificateArtifact(artifacts, run, { sourceSha } = {}) {
   assert.ok(Array.isArray(artifacts), 'Backend publication artifact inventory is invalid');
   assert.ok(positive(run?.id) && positive(run?.run_attempt) && sha.test(run?.head_sha ?? ''), 'Backend publication identity is invalid');

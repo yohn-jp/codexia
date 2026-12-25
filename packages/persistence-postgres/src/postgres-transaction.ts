@@ -78,6 +78,7 @@ import {
   type SaveMentionLinkCommand,
   type SaveModuleRecordCommand,
   type TextChange,
+  textReplacementChanges,
   type UpdateDocumentCommand,
   type UpdatedDocument,
   type UpdateProjectCommand,
@@ -121,7 +122,7 @@ import {
   mapProject,
   mapRevision,
 } from './row-mappers.js';
-import { advanceTextAnchor, bodyDigest, restoreTextChanges } from './text-changes.js';
+import { advanceTextAnchor, bodyDigest } from './text-changes.js';
 
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
@@ -1405,7 +1406,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
     if (result.rows.length === 0) return;
     const advanced = result.rows.map(row => advanceTextAnchor(mapEvidenceAnchor(row), changes, nextMarkdown));
-    // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new version.
+    // The rows stay locked by the SELECT above, so one statement can move every anchor and record its new position.
     await this.query(
       `WITH advanced AS (
          UPDATE text_anchor AS anchor SET current_revision_id = $2, from_utf16 = next.from_utf16, to_utf16 = next.to_utf16,
@@ -1416,7 +1417,8 @@ export class PostgresTransaction implements PersistenceTransaction {
          RETURNING anchor.*
        )
        INSERT INTO anchor_history(project_id, evidence_id, document_id, version, revision_id, from_utf16, to_utf16, status)
-       SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced`,
+       SELECT project_id, id, document_id, version, current_revision_id, from_utf16, to_utf16, status FROM advanced
+       WHERE id = ANY($8::uuid[])`,
       [
         projectId,
         nextRevisionId,
@@ -1425,6 +1427,7 @@ export class PostgresTransaction implements PersistenceTransaction {
         advanced.map(anchor => anchor.toUtf16),
         advanced.map(anchor => anchor.quoteSha256),
         advanced.map(anchor => anchor.status),
+        advanced.filter(anchor => anchor.recordsHistory).map(anchor => anchor.id),
       ],
     );
     const unconfirmed = advanced.filter(anchor => anchor.revokesMentions).map(anchor => anchor.id);
@@ -1525,7 +1528,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     const document = await this.updateDocumentHead(command.projectId, command.documentId, command.baseRevisionId, revision.id);
     const base = await this.getRevision(command.projectId, command.documentId, command.baseRevisionId);
     if (!base) throw notFound('base document revision', command.baseRevisionId);
-    const restoreChanges = restoreTextChanges(base.markdown, source.markdown);
+    const restoreChanges = textReplacementChanges(base.markdown, source.markdown);
     await this.advanceEvidenceAnchors(command.projectId, command.documentId, base.id, revision.id, source.markdown, restoreChanges);
     await this.recordDocumentOperation({
       projectId: command.projectId,

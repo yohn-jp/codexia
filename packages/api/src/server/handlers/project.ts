@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
+import { httpContractQueryDefault } from '../../http-contract.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
 import {
-  boundedInt,
   httpFailure,
   isHttpFailure,
   isPostgresRevisionId,
@@ -29,6 +29,8 @@ export interface ProjectHandlerDependencies {
 export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<string, Handler> {
   const { store, access, recentActivity } = deps;
   const { findAuthorizedProject, freshReader } = access;
+  const projectListLimit = httpContractQueryDefault('projects_list_get', 'limit');
+  const projectSearchLimit = httpContractQueryDefault('project_search_get', 'limit');
   const searchSnapshot = async (projectId: string, term: string, limit: number, selected: ReturnType<typeof optionalSnapshot>) => {
     if (!store.searchSnapshot) throw httpFailure(503, 'SEARCH_UNAVAILABLE', 'Snapshot search is not available in this Core version');
     const result = await store.searchSnapshot(projectId, term, limit, selected.pinned);
@@ -40,8 +42,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     return store.writingStatsSnapshot(projectId, selected.pinned);
   };
   return {
-    projects_list_get: async ({ query, admittedMcpClient, json }) => {
-      const limit = boundedInt(query.get('limit'), 200, 1, 200);
+    projects_list_get: async ({ query, reply, admittedMcpClient, json }) => {
+      const { limit = projectListLimit } = reply.request.query as { limit?: number };
       let cursor: ProjectPageCursor | undefined;
       try {
         cursor = decodeProjectPageCursor(query.get('cursor'));
@@ -238,10 +240,9 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, result);
       return;
     },
-    project_search_get: async ({ query, projectId, json }) => {
-      const term = query.get('q') ?? '';
-      if (!term.trim() || term.length > 512) throw httpFailure(400, 'INVALID_QUERY', 'A search query from 1 to 512 characters is required');
-      const limit = boundedInt(query.get('limit'), 20, 1, 100);
+    project_search_get: async ({ query, reply, projectId, json }) => {
+      // Length, range and blank rules are enforced by the generated HTTP contract.
+      const { q: term, limit = projectSearchLimit } = reply.request.query as { q: string; limit?: number };
       const selected = optionalSnapshot(query, projectId);
       json(200, await searchSnapshot(projectId, term, limit, selected));
       return;

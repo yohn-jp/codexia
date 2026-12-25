@@ -14,6 +14,7 @@ import {
 import { declaredInput, defineModuleAction, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import { SnapshotIndexCache } from './index-cache.js';
+import { MAX_QUERY_LENGTH, MAX_TERM_LENGTH } from './limits.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
 import {
@@ -25,7 +26,6 @@ import {
   type TermRegistry,
 } from './terminology.js';
 
-const MAX_QUERY_LENGTH = 512;
 const MAX_VISIBLE_TEXT = 24_000;
 const MAX_REGISTRY_BYTES = 1024 * 1024;
 const NLP_TOKENIZER_CAPABILITY = 'nlp.tokenizer';
@@ -82,21 +82,17 @@ function isProjectPath(value: string): boolean {
   }
 }
 
-const textMessage = `text must be at most ${MAX_VISIBLE_TEXT} UTF-16 code units`;
+const textMessage = `text must be at most ${MAX_VISIBLE_TEXT} characters`;
 const resolveInput = declaredInput(
   z.object({
-    text: z
-      .string({ error: textMessage })
-      .max(MAX_VISIBLE_TEXT, textMessage)
-      // JSON Schema maxLength counts code points, so the enforced unit has to be stated in words.
-      .describe(`At most ${MAX_VISIBLE_TEXT} UTF-16 code units; a character outside the BMP counts as two`),
+    text: z.string({ error: textMessage }).max(MAX_VISIBLE_TEXT, textMessage).describe(`At most ${MAX_VISIBLE_TEXT} Unicode code points`),
   }),
 );
 const emptyInput = declaredInput(z.looseObject({}));
 
 const termId = z.string({ error: 'id is invalid' }).regex(/^[A-Za-z0-9_-]{1,96}$/u, 'id is invalid');
-const canonicalMessage = 'canonical must contain 1 to 256 characters';
-const aliasMessage = 'aliases must contain at most 32 non-empty strings of at most 256 characters';
+const canonicalMessage = `canonical must contain 1 to ${MAX_TERM_LENGTH} characters`;
+const aliasMessage = `aliases must contain at most 32 non-empty strings of at most ${MAX_TERM_LENGTH} characters`;
 const projectPath = z
   .string({ error: 'targetPath is required' })
   .refine(isProjectPath, 'Unsafe project path')
@@ -107,13 +103,13 @@ const termProposalInput = declaredInput(
       id: termId.optional(),
       canonical: z
         .string({ error: canonicalMessage })
-        .max(256, canonicalMessage)
+        .max(MAX_TERM_LENGTH, canonicalMessage)
         .refine(value => value.trim() !== '', canonicalMessage),
       aliases: z
         .array(
           z
             .string({ error: aliasMessage })
-            .max(256, aliasMessage)
+            .max(MAX_TERM_LENGTH, aliasMessage)
             .refine(value => value.trim() !== '', aliasMessage),
           { error: aliasMessage },
         )

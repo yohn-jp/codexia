@@ -135,6 +135,33 @@ export function assertRevisionUtf16Boundary(text: string, offset: number): void 
   }
 }
 
+/**
+ * The edit between two bodies whose exact changes were not recorded (restore, full-content write).
+ * Evidence outside the returned range keeps its position.
+ */
+export function textReplacementChanges(before: string, after: string): TextChange[] {
+  if (before === after) return [];
+
+  const sharedLength = Math.min(before.length, after.length);
+  let prefix = 0;
+  while (prefix < sharedLength && before.charCodeAt(prefix) === after.charCodeAt(prefix)) prefix++;
+
+  let suffix = 0;
+  while (suffix < sharedLength && before.charCodeAt(before.length - suffix - 1) === after.charCodeAt(after.length - suffix - 1)) {
+    suffix++;
+  }
+
+  // When the matches overlap, repeated text could belong to either edge of the edit.
+  // Preserve only the portions that are unchanged under both alignments.
+  let fromUtf16 = Math.min(prefix, sharedLength - suffix);
+  let retainedSuffix = Math.min(suffix, sharedLength - prefix);
+  if (splitsUtf16SurrogatePair(before, fromUtf16) || splitsUtf16SurrogatePair(after, fromUtf16)) fromUtf16--;
+  if (splitsUtf16SurrogatePair(before, before.length - retainedSuffix) || splitsUtf16SurrogatePair(after, after.length - retainedSuffix)) {
+    retainedSuffix--;
+  }
+  return [{ fromUtf16, toUtf16: before.length - retainedSuffix, insert: after.slice(fromUtf16, after.length - retainedSuffix) }];
+}
+
 /** Replay sorted, non-overlapping edits against their immutable base revision. */
 export function replayDocumentTextChanges(markdown: string, changes: readonly TextChange[]): string {
   const result: string[] = [];
