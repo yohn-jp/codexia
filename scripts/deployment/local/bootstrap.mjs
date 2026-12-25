@@ -747,7 +747,8 @@ export async function buildDeps(
     // A compatible update whose installed release has another schema fingerprint may carry migration steps: they are
     // resolved and their digest joins the observed database evidence, hence the reviewed plan and its approval.
     // A held schema change (writer stopped by an interrupted approved apply) is resolved the same way from the retained
-    // prior release to the candidate, so the operator reviews and approves the resumption.
+    // prior release and the journal's record to the candidate, which may be a corrected one; the operator reviews and
+    // approves what remains.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = backend?.state === 'running' ? backend.writer : null;
@@ -768,6 +769,7 @@ export async function buildDeps(
         environment: process.env,
         candidateImage: candidate.image,
         priorImage,
+        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest },
         onProgress,
       });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };

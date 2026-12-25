@@ -266,8 +266,8 @@
       # DDL is applied only under the explicit approval; a plan without steps is a receipt update after verification.
       - (codexia_expected_schema_change.steps > 0) == (codexia_database_schema_change_approved | default(false) | bool)
       - codexia_expected_schema_change.planDigest is match('^sha256:[a-f0-9]{64}$')
-      - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint or
-        ((codexia_held | bool) and codexia_expected_schema_change.from == codexia_expected_schema_change.target)
+      - codexia_expected_schema_change.stepsDigest is match('^sha256:[a-f0-9]{64}$')
+      - codexia_expected_schema_change.from == codexia_current_identity.migrationFingerprint
       - codexia_expected_schema_change.target == codexia_candidate_identity.migrationFingerprint
       - codexia_current_identity.migrationFingerprint != codexia_candidate_identity.migrationFingerprint
     fail_msg: The approved schema plan does not match the installed and candidate release.

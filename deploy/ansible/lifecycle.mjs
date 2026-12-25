@@ -301,6 +301,7 @@ function parseIntent() {
         (v.hadUnit &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') &&
+          /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.stepsDigest ?? '') &&
           /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))),
     'Invalid deployment transaction intent',
   );
@@ -1076,9 +1077,11 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
   return present.map(file => path.basename(file));
 }
 /**
- * Resumption of a held schema change. The retained journal, the certified prior release, the database identity (release
- * receipt of the prior or of the target image) and the verified pre-change backup run must all agree with the exact change
- * the operator just approved; otherwise nothing is adopted and only an explicit restore remains.
+ * Resumption of a held schema change, by the interrupted release or a corrected one. The retained journal, the certified
+ * prior release, the database identity (release receipt of the prior, interrupted or approved image) and the verified
+ * pre-change backup run must all agree with the residual change the operator just approved; otherwise nothing is adopted
+ * and only an explicit restore remains. Whether the approved release continues the committed steps is proven by
+ * apply-maintenance itself.
  */
 async function heldJournal(cfg) {
   const held = cfg.heldSchemaChange;
@@ -1096,10 +1099,7 @@ async function heldJournal(cfg) {
       v.backupRunId === held.backupRunId &&
       v.schemaChange.from === held.from &&
       v.schemaChange.target === held.target &&
-      v.schemaChange.image === cfg.image &&
-      // The approved migration starts at the prior release, or at the target once its receipt was written.
-      [held.from, held.target].includes(cfg.schemaChange.from) &&
-      cfg.schemaChange.target === held.target &&
+      cfg.schemaChange.from === held.from &&
       v.prior === held.prior &&
       v.prior === cfg.admittedUnitImage,
     'Held schema change does not match the approved resumption',
@@ -1109,14 +1109,16 @@ async function heldJournal(cfg) {
     (await gate('status')) === 'closed' && !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'A held schema change requires publication closed and the API stopped',
   );
-  const [atPrior, atTarget] = await Promise.all([schemaReceipt(v.prior), schemaReceipt(cfg.image)]);
+  const [atPrior, atInterrupted, atCandidate] = await Promise.all([v.prior, v.schemaChange.image, cfg.image].map(schemaReceipt));
   // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
   // approved digest and the certification against the candidate then bind the resumption.
   requireState(
     (atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
-      (atTarget?.state === 'converged' && atTarget.fingerprint === held.target) ||
-      // Only the target image is asked about an unbound database: the installed release may not know the migrating mark.
-      atTarget?.state === 'unconverged',
+      (atInterrupted?.state === 'converged' && atInterrupted.fingerprint === held.target) ||
+      // Certified by this release before the journal recorded it.
+      (atCandidate?.state === 'converged' && atCandidate.fingerprint === cfg.schemaChange.target) ||
+      // Only the approved image is asked about an unbound database: the installed release may not know the migrating mark.
+      atCandidate?.state === 'unconverged',
     'Database release identity does not match the held schema change',
   );
   await checked(backupControl, ['deploy-finished', v.backupRunId], { inheritLock: true });
@@ -1136,6 +1138,8 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
           hash64.test(cfg.image.split('@sha256:')[1] ?? ''))) &&
       /^[a-f0-9]{40}$/u.test(cfg.sourceSha) &&
       /^[a-f0-9]{64}$/u.test(cfg.authSettingsDigest) &&
+      (!cfg.schemaChange ||
+        [cfg.schemaChange.planDigest, cfg.schemaChange.stepsDigest].every(digest => /^sha256:[a-f0-9]{64}$/u.test(digest ?? ''))) &&
       cfg.candidateUnit?.startsWith(`${state}/`) &&
       cfg.authSettingsFile?.startsWith(`${HOME}/.config/codexia-auth/`),
     'Invalid signed deployment inputs',
@@ -1319,12 +1323,17 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (hadUnit && !held) snapshot(active, path.join(state, 'rollback-api.container'));
   if (releasePresent && !held) snapshot(release, path.join(state, 'rollback-release.json'));
   const activationHold = Boolean(approval);
+  const approvedChange = cfg.schemaChange && {
+    planDigest: cfg.schemaChange.planDigest,
+    from: cfg.schemaChange.from,
+    target: cfg.schemaChange.target,
+    stepsDigest: cfg.schemaChange.stepsDigest,
+    image: cfg.image,
+  };
+  // A held journal, its prior snapshot and backup run stay; it records the approved release only once that release's
+  // migration has been applied, so until then it keeps naming the steps the database actually carries.
   const journal = held
-    ? {
-        // The journal, prior snapshot and backup run of the interrupted transaction stay; only the approved residual plan changes.
-        ...held.raw,
-        schemaChange: { planDigest: cfg.schemaChange.planDigest, from: held.from, target: held.target, image: cfg.image },
-      }
+    ? held.raw
     : {
         format: 'codexia-deploy-transaction/v2',
         phase: 'pending',
@@ -1334,22 +1343,14 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         apiLinkCreated,
         gateHeldForActivation: activationHold,
         releasePresent,
-        ...(cfg.schemaChange && {
-          schemaChange: {
-            planDigest: cfg.schemaChange.planDigest,
-            from: cfg.schemaChange.from,
-            target: cfg.schemaChange.target,
-            image: cfg.image,
-          },
-        }),
+        ...(approvedChange && { schemaChange: approvedChange }),
         ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
         ...(cfg.recoveryActivation && {
           recoveryOperationId: cfg.recoveryActivation.operationId,
           recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
         }),
       };
-  if (held) commitJSON(intent, journal);
-  else {
+  if (!held) {
     durableWrite(intent, journal);
     fsyncDirectory(state);
   }
@@ -1435,16 +1436,30 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   if (cfg.schemaChange) {
     // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
     // The steps commit together; a failure after that commit keeps everything closed.
-    requireState(hadUnit && /^sha256:[a-f0-9]{64}$/u.test(cfg.schemaChange.planDigest ?? ''), 'Invalid approved schema change');
+    requireState(hadUnit, 'Invalid approved schema change');
     s.schemaApplying = true;
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
         path.join(HOME, '.local/bin/codexia-auth-runtime-bootstrap'),
-        ['apply-maintenance', lock, cfg.image, rollbackImage, cfg.schemaChange.planDigest],
+        [
+          'apply-maintenance',
+          lock,
+          cfg.image,
+          rollbackImage,
+          cfg.schemaChange.planDigest,
+          ...(held ? [held.raw.schemaChange.target, held.raw.schemaChange.stepsDigest] : []),
+        ],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
     );
     if (!applied.ok) return fail('Approved schema maintenance failed', 'approved schema maintenance');
+    if (held) {
+      try {
+        commitJSON(intent, { ...held.raw, schemaChange: approvedChange });
+      } catch {
+        return fail('Could not record the applied schema change', 'deployment record commit');
+      }
+    }
     checkpoint('schema_maintenance');
   }
   if (!(await runAuth(cfg, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok)

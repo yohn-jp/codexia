@@ -479,11 +479,13 @@ def observe_transaction(state_dir):
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
                     and re.fullmatch(full_image_pattern(), change.get("image", ""))
+                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("stepsDigest", ""))
                     and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", "")))
             snapshot = private_text(state_dir / "rollback-api.container").splitlines()
             images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
             require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
             result["schemaChange"] = {"from": change["from"], "target": change["target"],
+                                      "stepsDigest": change["stepsDigest"],
                                       "image": change["image"], "priorImage": images[0],
                                       "backupRunId": data["backupRunId"]}
         return result

@@ -283,6 +283,7 @@ test('a held schema change interrupted after publication restores the prior rele
           planDigest: fingerprint('1'),
           from: fingerprint('2'),
           target: fingerprint('3'),
+          stepsDigest: fingerprint('4'),
           image: target.candidate.record.image,
         },
       }),

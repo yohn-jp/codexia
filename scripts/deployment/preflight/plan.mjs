@@ -179,7 +179,6 @@ export function createDeploymentPlan({
     'stale-or-conflicting-frontend-candidate',
     'writer-ledger-identity-mismatch',
     'recovery-plan-required',
-    'held-schema-change-mismatch',
     'unverified-fresh-installation',
     'unverified-bootstrap-publication',
     'unconverged-tunnel-ingress',
