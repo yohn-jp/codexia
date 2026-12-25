@@ -413,3 +413,31 @@ test('the scope offers the whole work and single documents, and follows the curr
     else Reflect.deleteProperty(globalThis, 'document');
   }
 });
+
+test('the query limit counts code points, so supplementary characters are not cut at half the limit', async () => {
+  const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    const queries: string[] = [];
+    const panel = await mountSearchPanel({
+      invoke: async (_actionId, input) => {
+        queries.push((input as { query: string }).query);
+        return actionResult({ results: [] });
+      },
+    });
+
+    panel.query.value = '𠮷'.repeat(513);
+    panel.run.click();
+    await settle();
+    assert.match(panel.status.textContent, /512文字以内/u);
+    assert.equal(queries.length, 0);
+    panel.query.value = '𠮷'.repeat(512);
+    panel.run.click();
+    await settle();
+    assert.deepEqual(queries, ['𠮷'.repeat(512)]);
+    panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
