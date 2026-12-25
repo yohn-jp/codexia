@@ -450,7 +450,7 @@ STATEMENT: >>>
 - 親が未統合でも、親の確定したHEADを起点に子branchを順次作成してよい。同じファイルへの親子の並行・競合編集は避け、親を修正した場合は子へ伝播して差分と検証を更新する。
 - 親のmain統合後、子をmainへ付け替えて `git rebase --onto` で載せ替える（squash統合では親のcommitが重複するため）。最新のmainを基底にしたexact-headのVerifyと、適用される `branches: [main]` 限定のworkflow（CodeQL、security scans、Impeccable、backend/frontend releaseのPR検証など）の実行を確認してから統合する。
 - 統合の可否は、Merge Queue無効時（直接merge、およびQueueからのrollback後）は、最新のPR headがmainを基底とし、そのhead exactのVerifyが成功していることで判定する（`merge-readiness.mjs` の助言は基底がmainでないPRを不適合とする）。Merge Queue有効時はQueue投入の条件をhead exactのVerify成功とし、mainへの手動追従は要求しない。統合ゲートは生成された候補SHAの必須4checkで、`merge-readiness.mjs --queue` はこの適用範囲だけ基底要件を外す（Verify成功・repository・状態・inventoryの要件は維持）。
-- 累積変更の適合は、各段がmainへ統合される際のmain pushの全義務の計画と、載せ替え後の各段のexact-head Verifyで認定する。統合前に累積を確認する必要がある場合は、最上段の確定したHEADをmainを基底とするPRとして開き、通常の選択規則のVerifyを用いる。通常のVerifyがgreenであることだけを累積の認定とみなさない。main proofの再利用を目的とする強制的なfull planや、認定条件の緩和は行わない。
+- 累積変更の適合は、各段がmainへ統合される際のmain pushの全義務の計画と、載せ替え後の各段のexact-head Verifyで認定する。統合前に累積を確認する必要がある場合は、最上段の確定したHEADをmainを基底とするPRとして開き、通常の選択規則のVerifyを用いる。通常のVerifyがgreenであることだけを累積の認定とみなさない。main pushは常に全検証を実行し、認定条件の緩和は行わない。
 <<<
 
 [[/SECTION]]
@@ -463,7 +463,7 @@ TITLE: 証拠と信頼境界
 [TEXT]
 MID: 44325132b191a92decaca6ced3d33880
 STATEMENT: >>>
-必要に応じて、planのexact source、plan digest、producer run/job/attempt、artifact ID、profile/選択内容、toolchain、platform、lock/recipe identity、file checksum/sizeを使う。consumer receiptを正確に検証済みのproducerへ結び付ける。同じ名前、branch、cache hit、過去の成功attemptだけでは足りない。OCI manifest/configとregistry digestは既存契約に従って検証する。同一run内では正確なproducer artifactを再利用する。過去test結果を再利用できるのは、下記の明示的なmerge済みtree認定契約に従う場合だけである。証拠欠落、破損、期限切れ、profile違い、source違い、安全でないarchive path、symlink escapeを拒否する。credentialをredirect先へ送らず、author data、secret、session token、model cacheをbuild artifactに含めない。
+必要に応じて、planのexact source、plan digest、producer run/job/attempt、artifact ID、profile/選択内容、toolchain、platform、lock/recipe identity、file checksum/sizeを使う。consumer receiptを正確に検証済みのproducerへ結び付ける。同じ名前、branch、cache hit、過去の成功attemptだけでは足りない。OCI manifest/configとregistry digestは既存契約に従って検証する。同一run内では正確なproducer artifactを再利用する。過去test結果を再利用できるのは、PRの静的coverage証拠、Merge Queue候補の同一tree認定、独立workflowとrelease昇格の同一tree PR証拠の各契約に従う場合だけである。証拠欠落、破損、期限切れ、profile違い、source違い、安全でないarchive path、symlink escapeを拒否する。credentialをredirect先へ送らず、author data、secret、session token、model cacheをbuild artifactに含めない。
 
 | 状態 | 意味 |
 | --- | --- |
@@ -479,7 +479,7 @@ skip済みjobは選択taskの証明ではない。Certificationはplan、選択t
 [[SECTION]]
 MID: 7b7891fcf43d53728ad725fe04787f7b
 UID: DOC-VERIFICATION-CI-CD-merged-tree-source-certification-build-once-test-once-promote-many
-TITLE: マージ済みtreeのソース認定（ビルドとテストは一度、昇格は複数回）
+TITLE: マージ済みtreeの証拠確認と成果物昇格
 
 [TEXT]
 MID: e5121a009f181d8b3dbf5e18abf17675
@@ -488,7 +488,7 @@ source認定でも、既存Verify workflowと正本task inventoryを維持する
 
 Frontendのmain releaseは、正本resolverがfull-plan検証、正確なmerge済みtree/base、現在のbuild attempt成功を証明できる場合、同一repositoryにおける最新成功PR runの不変UI archiveを昇格してよい。selectorは最新exact-SHA main Verify push runを上限付きで一度だけ検索する。release選択はexact-main Verify eventの完了・成功後に始め、release runnerが未完了検証をpollしないようにする。PR昇格証拠が取得不能または無効なら、検証済みrelease workflow内でexact-sourceのFrontend buildを行う。保護された配備では昇格artifactの受入や配備前に、exact-SHA main push認定の成功を別途要求する。artifact名をPR番号、producer run、head SHA、attemptに束縛し、保護consumerはcodeを実行せずdigestと埋込identityを検査する。UIはproducer SHA/versionを保持し、GitHub release tagと最上位release metadataは正確なmerge済みmain SHAに束縛し、producer receiptを別に記録する。artifactが欠落、古い、別source、失敗、曖昧、tree不一致、非互換、または新しさ不足の場合はexact-source main buildへ戻る。main source認定、保護配備preflight、稼働API互換性、配備後identity検査は公開と配備のgateとして維持する。
 
-Backendのmain releaseでは、正本full-plan resolverがmerge済みPRの正確なtree/baseを証明できる場合、同一repositoryの最新成功PR backend workflowがrootless Podmanで作成したFull OCI archiveを昇格してよい。artifactは最新workflow runと成功producer attemptに属し、artifact digestが検証済みで、埋込source/version/互換性identityが一致し、公開済みbackend releaseより新しくなければならない。そうでない場合、Full profileをexact main sourceからbuildしてsmoke testする。読み取り専用promotion jobは、検証済みのFull archiveとproducer receiptを含む短命main-run handoffを作成する。publisherはmain証明、producer artifact、handoff hashを独立に再確認した後、不変GHCR digestと配備certificateを出す。読み取り専用deployment handoffはbackend公開、artifact receipt、Full imageを再確認してから配備入力を提供する。Core証明を含む既公開の読取条件は[LINK: DOC-DEPLOYMENT-BACKEND-HANDOFF-REVALIDATION, handoff再検証]の正本に従う。Backend release buildとpromotion検査はVerify完了後に開始し、release遅延を許容する代わりにrunner上で検証完了を待つ時間をなくす。imageの埋込 `sourceSha` はproducer SHAのままとする。GitHub backend release tagと最上位metadataは正確なmerge済みmain commitに束縛し、PR producer、検証、artifact identityは分けて保持する。main exact-source検証、不変registry digest検査、互換性検査は必須である。独立したinfrastructure/model workflowはそれぞれ自身の証明を所有する。main pushでは、merge済みtree/base identity、最新attempt、必須検証step成功を確認した場合に限り、merge前に成功した同一repository PR jobの証拠を再利用してよい。配備設定gateは実際のmerge diffが選択したscopeを検査する。Full-modelのmainでは、別の成功Verify PR callerとchecksum/lifecycle stepを解決する。push backup workflowはlock所有権、writer停止、配備中断後の復旧を検証するが、このCI証明は対象hostでのrestore受入の代わりにならない。手動model dispatchは常に実行する。task単位の入力fingerprintは明示的に移行し、source認定shortcutから独立証明を推定しない。immutable公開・有効化契約を弱めない範囲で、厳格なmerge governance/merge queueと最新のみの配布は別途導入できる。
+Backendのmain releaseでは、正本full-plan resolverがmerge済みPRの正確なtree/baseを証明できる場合、同一repositoryの最新成功PR backend workflowがrootless Podmanで作成したFull OCI archiveを昇格してよい。artifactは最新workflow runと成功producer attemptに属し、artifact digestが検証済みで、埋込source/version/互換性identityが一致し、公開済みbackend releaseより新しくなければならない。そうでない場合、Full profileをexact main sourceからbuildしてsmoke testする。読み取り専用promotion jobは、検証済みのFull archiveとproducer receiptを含む短命main-run handoffを作成する。publisherはmain証明、producer artifact、handoff hashを独立に再確認した後、不変GHCR digestと配備certificateを出す。読み取り専用deployment handoffはbackend公開、artifact receipt、Full imageを再確認してから配備入力を提供する。Core証明を含む既公開の読取条件は[LINK: DOC-DEPLOYMENT-BACKEND-HANDOFF-REVALIDATION, handoff再検証]の正本に従う。Backend release buildとpromotion検査はVerify完了後に開始し、release遅延を許容する代わりにrunner上で検証完了を待つ時間をなくす。imageの埋込 `sourceSha` はproducer SHAのままとする。GitHub backend release tagと最上位metadataは正確なmerge済みmain commitに束縛し、PR producer、検証、artifact identityは分けて保持する。main exact-source検証、不変registry digest検査、互換性検査は必須である。独立したinfrastructure/model workflowはそれぞれ自身の証明を所有する。独立workflow（正本Verifyを除く）のmain pushでは、merge済みtree/base identity、最新attempt、必須検証step成功を確認した場合に限り、merge前に成功した同一repository PR jobの証拠を再利用してよい。配備設定gateは実際のmerge diffが選択したscopeを検査する。Full-modelのmainでは、別の成功Verify PR callerとchecksum/lifecycle stepを解決する。push backup workflowはlock所有権、writer停止、配備中断後の復旧を検証するが、このCI証明は対象hostでのrestore受入の代わりにならない。手動model dispatchは常に実行する。immutable公開・有効化契約を弱めない範囲で、最新のみの配布は別途導入できる。
 
 Backend昇格でbuild選択前にresolverが拒否するかhandoff uploadが失敗した場合は、そのworkflow内でexact-main fallbackを実行する。昇格が選択されbuild matrixがskipされた後にpublisherのhandoff再確認が失敗した場合は公開を中止し、同一run内でfallbackしない。
 <<<
@@ -639,7 +639,7 @@ TITLE: 認定を弱めない証明処理の共通化
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1902
 STATEMENT: >>>
-助言に留めるmerge-readiness modelと、認可されたexact-head Verify手順を明示する方式を維持する。本変更では必須status checkや必須review件数の規則を採用しない。GitHubのmerge受付はartifact認定ではない。意味が同じ場合は、task単位、merge済みtree、coverage再利用で共通するproof schema、producer/input identity検証、証拠lookupを共通化する。用途別の適格性規則と独立検証はそれぞれ残す。test検出は正本実装を一つにし、identityと最新性が証明できる場合に限ってsourceに束縛したprojectionを再利用する。exact-main認定、7次元入力閉包、provenance、release昇格、独立したnegative proofをstatus check、cache hit、自己申告で置き換えない。固定LOC削減や新workflowを必須としない。簡素化を採用する前に、affected/full planの結果、古い・欠落・破損・他sourceの証明の拒否、正確なattempt選択、cold/reuse時のcritical pathとrunner利用を比較する。既存policyに定めたaction lockと明示的SHA-pin例外を維持する。
+助言に留めるmerge-readiness modelと、認可されたexact-head Verify手順を明示する方式を維持する。mainのrulesetは `certification`、`Analyze (javascript-typescript)`、`Trivy (dependencies and IaC)`、`Gitleaks (Git history)` の4つの必須status check、strict追従、Merge Queueを要求し、必須review件数は0とする。GitHubのmerge受付はartifact認定ではない。意味が同じ場合は、task単位、merge済みtree、coverage再利用で共通するproof schema、producer/input identity検証、証拠lookupを共通化する。用途別の適格性規則と独立検証はそれぞれ残す。test検出は正本実装を一つにし、identityと最新性が証明できる場合に限ってsourceに束縛したprojectionを再利用する。exact-main認定、7次元入力閉包、provenance、release昇格、独立したnegative proofをstatus check、cache hit、自己申告で置き換えない。固定LOC削減や新workflowを必須としない。簡素化を採用する前に、affected/full planの結果、古い・欠落・破損・他sourceの証明の拒否、正確なattempt選択、cold/reuse時のcritical pathとrunner利用を比較する。既存policyに定めたaction lockと明示的SHA-pin例外を維持する。
 <<<
 
 [[/SECTION]]
