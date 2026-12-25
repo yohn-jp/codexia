@@ -2342,6 +2342,33 @@ test('Desktop publishing preserves proposal, scope, expiration, reader isolation
   const issuedUrl = new URL((await panel.locator('code').textContent()) ?? '');
   expect(issuedUrl.origin).toBe(publicReaderOrigin.origin);
   expect(issuedUrl.pathname).toBe(`/r/publishing/${projectId}/${actionBody.data.token}`);
+  // The URL is shown once, so it survives the panel being closed; a newer version marks a panel and keeps its input.
+  const choosePanel = async (name: string) => {
+    if (!(await menu.evaluate(element => (element as HTMLDetailsElement).open))) await menu.locator('summary').click();
+    await menu.getByRole('button', { name, exact: true }).click();
+  };
+  await choosePanel('読み取り専用共有リンクを隠す');
+  await expect(panel).toHaveCount(0);
+  await choosePanel('読み取り専用共有リンクを表示');
+  await expect(panel.locator('code')).toHaveText(issuedUrl.toString());
+  await choosePanel('作品の設定を表示');
+  const inspector = page.locator('[data-workspace-panel="module:story.inspector"]');
+  await inspector.getByRole('button', { name: '設定項目を作る', exact: true }).click();
+  const draftName = inspector.getByRole('textbox', { name: '名前', exact: true });
+  await draftName.fill('版をまたぐ下書き');
+  await replaceManuscript(page, 'CHAPTER-ONLY BODY\n\nA newer version.\n');
+  await expectServerSaved(page);
+  await expect(inspector).toContainText('ここからの操作は実行できません');
+  await expect(draftName).toHaveValue('版をまたぐ下書き');
+  let staleWrites = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/actions/story.entities.create')) staleWrites += 1;
+  });
+  await inspector.getByRole('button', { name: '作成を提案', exact: true }).click();
+  await expect(inspector.getByRole('alert')).toContainText('作品の版が変わりました');
+  expect(staleWrites).toBe(0);
+  await page.getByRole('tab', { name: '読み取り専用共有リンク', exact: true }).click();
+  await expect(panel.locator('code')).toHaveText(issuedUrl.toString());
   const readerContext = await browser.newContext();
   const readerPage = await readerContext.newPage();
   const publicReaderRequests: string[] = [];

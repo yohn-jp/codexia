@@ -1,4 +1,5 @@
 import { assertProjectPath, codePointLength } from '@codexia/contracts';
+import { displayText } from '@codexia/contracts/manuscript';
 import { MAX_TERM_LENGTH } from './limits.js';
 
 export const TERM_REGISTRY_PATH = 'meta/scriptorium/modules/search/terms.json';
@@ -117,7 +118,7 @@ interface NormalizedText {
 }
 
 /** Keeps offsets in the original UTF-16 string while matching normalized graphemes. */
-function normalizeWithOffsets(text: string): NormalizedText {
+export function normalizeWithOffsets(text: string): NormalizedText {
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   const decomposed: string[] = [];
   const sourceStarts: number[] = [];
@@ -164,7 +165,9 @@ function hasWholeWordBoundary(text: string, start: number, end: number, alias: s
  * become links; overlapping unique aliases use longest match, then stable id ordering.
  */
 export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[], validTargetPaths?: ReadonlySet<string>): TermResolution {
-  const normalizedText = normalizeWithOffsets(text);
+  // 照合は表示本文で行い、返す位置は原稿へ戻す。
+  const display = displayText(text);
+  const normalizedText = normalizeWithOffsets(display.text);
   const aliases = new Map<string, AliasEntry[]>();
   for (const term of terms) {
     if (validTargetPaths && !validTargetPaths.has(term.targetPath) && !term.knowledgeId) continue;
@@ -227,10 +230,11 @@ export function resolveTermSpans(text: string, terms: readonly ResolutionTerm[],
   for (const match of candidates) {
     if (accepted.some(item => match.start < item.end && item.start < match.end)) continue;
     accepted.push({ start: match.start, end: match.end });
+    const range = display.sourceRange(match.start, match.end);
     const termIds = [...new Set(match.terms.map(term => term.id))].sort();
-    if (termIds.length > 1 || match.ambiguous) ambiguities.push({ start: match.start, end: match.end, alias: match.alias, termIds });
-    else if (match.primary.candidateOnly) unresolved.push({ start: match.start, end: match.end, termId: match.primary.id });
-    else spans.push({ start: match.start, end: match.end, termId: match.primary.id, targetPath: match.primary.targetPath });
+    if (termIds.length > 1 || match.ambiguous) ambiguities.push({ ...range, alias: match.alias, termIds });
+    else if (match.primary.candidateOnly) unresolved.push({ ...range, termId: match.primary.id });
+    else spans.push({ ...range, termId: match.primary.id, targetPath: match.primary.targetPath });
   }
   spans.sort((left, right) => left.start - right.start || left.end - right.end);
   ambiguities.sort((left, right) => left.start - right.start || left.end - right.end);

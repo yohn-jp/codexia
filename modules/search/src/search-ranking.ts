@@ -1,4 +1,5 @@
-import { codePointRange } from '@codexia/contracts/manuscript';
+import { codePointRange, type DisplayText, displayText } from '@codexia/contracts/manuscript';
+import { normalizeWithOffsets } from './terminology.js';
 
 export type SearchMode = 'fulltext' | 'exact' | 'prefix';
 
@@ -6,6 +7,8 @@ export interface SearchDocument {
   path: string;
   revision: string;
   content: string;
+  /** 検索対象の表示本文と、原稿位置への対応。 */
+  display: DisplayText;
   normalizedPath: string;
   normalizedContent: string;
   tokens: ReadonlySet<string>;
@@ -18,6 +21,8 @@ export interface SearchHit {
   revision: string;
   score: number;
   snippet: string;
+  /** 本文の一致箇所。`revision` の原稿内容に対するUTF-16位置。 */
+  range?: { start: number; end: number };
   termId?: string;
   aliases?: string[];
 }
@@ -47,13 +52,15 @@ export function lexicalTokens(value: string): string[] {
 }
 
 export function createSearchDocument(path: string, revision: string, content: string): SearchDocument {
+  const display = displayText(content);
   return {
     path,
     revision,
     content,
+    display,
     normalizedPath: normalizeSearchText(path),
-    normalizedContent: normalizeSearchText(content),
-    tokens: new Set(lexicalTokens(`${path}\n${content}`)),
+    normalizedContent: normalizeSearchText(display.text),
+    tokens: new Set(lexicalTokens(`${path}\n${display.text}`)),
   };
 }
 
@@ -62,29 +69,21 @@ function titleFor(path: string): string {
   return name.replace(/\.(?:md|markdown|txt|ya?ml)$/iu, '');
 }
 
-function snippet(content: string, normalizedContent: string, query: string, tokens: readonly string[]): string {
-  let offset = query ? normalizedContent.indexOf(query) : -1;
-  if (offset < 0) {
-    for (const token of tokens) {
-      offset = normalizedContent.indexOf(token);
-      if (offset >= 0) break;
-    }
-  }
-  if (offset < 0) return content.slice(...codePointRange(content, 0, 180)).trim();
-  // NFKC and lowercase may expand or contract the source. Keep the index
-  // and ranking in normalized coordinates, but locate the original snippet.
-  if (offset > content.length || normalizeSearchText(content.slice(0, offset)) !== normalizedContent.slice(0, offset)) {
-    let low = 0,
-      high = content.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (normalizeSearchText(content.slice(0, middle + 1)).length > offset) high = middle;
-      else low = middle + 1;
-    }
-    offset = low;
-  }
+function excerpt(document: SearchDocument, query: string, tokens: readonly string[]): Pick<SearchHit, 'snippet' | 'range'> {
+  const { display, normalizedContent } = document;
+  const content = display.text;
+  const matched = [query, ...tokens].find(value => value && normalizedContent.includes(value));
+  if (!matched) return { snippet: content.slice(...codePointRange(content, 0, 180)).trim() };
+  const at = normalizedContent.indexOf(matched);
+  // NFKC may join or expand characters; the range covers every source unit of the matched graphemes.
+  const offsets = normalizeWithOffsets(content);
+  const offset = offsets.starts[at] ?? 0;
+  const last = offsets.ends[at + matched.length - 1] ?? content.length;
   const [start, end] = codePointRange(content, offset - 70, offset + 180);
-  return `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`;
+  return {
+    snippet: `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`,
+    range: display.sourceRange(offset, last),
+  };
 }
 
 function documentScore(document: SearchDocument, title: string, query: string, tokens: readonly string[], mode: SearchMode): number {
@@ -117,8 +116,10 @@ export function searchDocuments(
   /** Authored titles for documents whose path carries no title. */
   titles: ReadonlyMap<string, string> = new Map(),
 ): SearchHit[] {
-  const query = normalizeSearchText(rawQuery.trim());
-  const tokens = lexicalTokens(rawQuery);
+  // ルビ記法ごと貼り付けた検索語も表示本文として扱う。
+  const visibleQuery = displayText(rawQuery).text;
+  const query = normalizeSearchText(visibleQuery.trim());
+  const tokens = lexicalTokens(visibleQuery);
   const hints = queryHints.map(normalizeSearchText).filter(hint => hint.length > 1);
   const matches: Array<{ document: SearchDocument; title: string; score: number }> = [];
   for (const document of documents) {
@@ -137,7 +138,7 @@ export function searchDocuments(
     title,
     revision: document.revision,
     score,
-    snippet: snippet(document.content, document.normalizedContent, query, tokens),
+    ...excerpt(document, query, tokens),
   }));
 }
 

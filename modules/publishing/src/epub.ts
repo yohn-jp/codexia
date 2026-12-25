@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { SnapshotReader } from '@codexia/contracts';
+import { type ManuscriptMarkupNode, parseManuscriptMarkup } from '@codexia/contracts/manuscript';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import JSZip from 'jszip';
-import { BOUTEN_RE, exportFilenameStem, RUBY_RE } from './export-format.js';
+import { exportFilenameStem } from './export-format.js';
 import type { PublishingProject, PublishingScene, PublishingScope } from './project.js';
 
 /** 既定の表紙パス（プロジェクトルート相対）。 */
@@ -140,7 +141,7 @@ export function manuscriptBodyToXhtml(body: string): string {
   const paragraphs = trimmed.split(/\n{2,}/);
   return paragraphs
     .map(para => {
-      const lines = para.split(/\n/).map(line => escapeXmlKeepMarkup(line));
+      const lines = para.split(/\n/).map(line => renderMarkup(parseManuscriptMarkup(line)));
       return `<p>${lines.join('<br/>')}</p>`;
     })
     .join('\n');
@@ -150,20 +151,14 @@ export function manuscriptBodyToXhtml(body: string): string {
  * Escape literal text and render markup ranges without reserving any manuscript characters.
  * ルビ → `<ruby>`、傍点 → `text-emphasis` 用 span。傍点の中のルビも描画する。
  */
-function escapeXmlKeepMarkup(line: string): string {
-  const markup = new RegExp(`${RUBY_RE.source}|${BOUTEN_RE.source}`, 'g');
-  let cursor = 0;
-  let output = '';
-  for (const match of line.matchAll(markup)) {
-    const [whole, base, reading, emphasized] = match;
-    output += escapeXml(line.slice(cursor, match.index));
-    output +=
-      emphasized === undefined
-        ? `<ruby>${escapeXml(base ?? '')}<rt>${escapeXml(reading ?? '')}</rt></ruby>`
-        : `<span class="bouten">${escapeXmlKeepMarkup(emphasized)}</span>`;
-    cursor = match.index + whole.length;
-  }
-  return output + escapeXml(line.slice(cursor));
+function renderMarkup(nodes: ManuscriptMarkupNode[]): string {
+  return nodes
+    .map(node => {
+      if (node.kind === 'text') return escapeXml(node.value);
+      if (node.kind === 'ruby') return `<ruby>${escapeXml(node.base)}<rt>${escapeXml(node.reading)}</rt></ruby>`;
+      return `<span class="bouten">${renderMarkup(node.children)}</span>`;
+    })
+    .join('');
 }
 
 function xhtmlDocument(title: string, bodyInner: string, cssHref = 'styles.css'): string {

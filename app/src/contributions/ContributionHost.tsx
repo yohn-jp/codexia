@@ -14,6 +14,7 @@ import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
+import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ContributionHost.css';
 import { workspaceContributions } from './catalog';
@@ -36,6 +37,8 @@ export function MountedContribution({
   resolveDocumentPath,
   keepAcrossSnapshots = false,
   flagStaleResults = false,
+  writesFromRead = false,
+  memory,
 }: {
   item: UiContribution;
   projectId: string;
@@ -53,11 +56,38 @@ export function MountedContribution({
   keepAcrossSnapshots?: boolean;
   /** The panel keeps showing what it read; say so once the work has moved past the version of its last request. */
   flagStaleResults?: boolean;
+  /** The panel writes back what it read (forms, lists): it may not act on a version other than the one it was read at. */
+  writesFromRead?: boolean;
+  memory?: BrowserModuleContext['memory'];
 }) {
   const elementRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [resultSnapshotId, setResultSnapshotId] = useState('');
-  const mountSnapshotId = !keepAcrossSnapshots && snapshot ? snapshotKey(snapshot) : null;
+  // The version the panel was mounted at. A newer version does not remount it, so inputs and results stay.
+  const [basis, setBasis] = useState(snapshot);
+  if (basis === null && snapshot !== null) setBasis(snapshot);
+  const mountSnapshotId = keepAcrossSnapshots || !basis ? null : snapshotKey(basis);
+  const outdated = mountSnapshotId !== null && snapshot !== null && snapshotKey(snapshot) !== mountSnapshotId;
+  // Set by the user's own input or click in the panel. An untouched panel has nothing to lose and is read again.
+  const touchedRef = useRef(false);
+  const basisRef = useRef(basis);
+  useLayoutEffect(() => {
+    basisRef.current = basis;
+  }, [basis]);
+  useEffect(() => {
+    if (outdated && !touchedRef.current) setBasis(snapshot);
+  }, [outdated, snapshot]);
+  useEffect(() => {
+    const element = elementRef.current;
+    const touch = () => {
+      touchedRef.current = true;
+    };
+    const events = ['input', 'change', 'click'] as const;
+    for (const type of events) element?.addEventListener(type, touch, true);
+    return () => {
+      for (const type of events) element?.removeEventListener(type, touch, true);
+    };
+  }, []);
   const snapshotRef = useRef(snapshot);
   const editorListeners = useRef(new Set<() => void>());
   useLayoutEffect(() => {
@@ -102,14 +132,18 @@ export function MountedContribution({
   }, [readCurrentEditor]);
 
   useEffect(() => {
+    // A panel bound to a version is mounted once the first snapshot has arrived.
+    if (!keepAcrossSnapshots && mountSnapshotId === null) return;
+    touchedRef.current = false;
+    const mountSnapshot = basisRef.current;
     let cancelled = false;
     let dispose: (() => void) | undefined;
     const controller = new AbortController();
     const getSnapshot = () => {
       const current = snapshotRef.current;
       if (!current || current.projectId !== projectId) throw new Error('作品の保存済みの版を読み込み中です。もう一度お試しください。');
-      if (mountSnapshotId !== null && snapshotKey(current) !== mountSnapshotId)
-        throw new Error('作品の版が変わりました。もう一度お試しください。');
+      if (writesFromRead && mountSnapshotId !== null && snapshotKey(current) !== mountSnapshotId)
+        throw new Error('作品の版が変わりました。最新の版を読み込んでから操作してください。');
       return current;
     };
     setError('');
@@ -127,9 +161,11 @@ export function MountedContribution({
         if (!element || cancelled) return;
         const context: BrowserModuleContext = {
           projectId,
+          // A panel that writes what it read renders against that version; `invoke` and `propose` refuse a newer one.
           get snapshot() {
-            return getSnapshot();
+            return writesFromRead && mountSnapshot ? mountSnapshot : getSnapshot();
           },
+          memory,
           signal: controller.signal,
           formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
@@ -270,7 +306,7 @@ export function MountedContribution({
       controller.abort();
       dispose?.();
     };
-  }, [authorScope, item.action, item.id, item.module, journal, projectId, mountSnapshotId]);
+  }, [authorScope, item.action, item.id, item.module, journal, projectId, mountSnapshotId, keepAcrossSnapshots, writesFromRead, memory]);
 
   return (
     <article className={`contribution-card ${styles.card}`} aria-label={item.title}>
@@ -282,6 +318,19 @@ export function MountedContribution({
       {flagStaleResults && resultSnapshotId !== '' && snapshot !== null && snapshotKey(snapshot) !== resultSnapshotId && (
         <StatusMessage role="status">前回の検索の後に作品が更新されました。結果が古い可能性があります。再検索してください。</StatusMessage>
       )}
+      {outdated ? (
+        <>
+          <StatusMessage role="status">
+            {writesFromRead
+              ? '作品が更新されました。このパネルは前の版の内容のため、ここからの操作は実行できません。必要な入力を控えて、最新の版を読み込んでください。'
+              : '作品が更新されました。このパネルには前の版の結果が含まれる可能性があります。操作をやり直すか、最新の版を読み込んでください。'}
+          </StatusMessage>
+          <Button type="button" tone="outline" onClick={() => setBasis(snapshot)}>
+            最新の版を読み込む（入力と結果は消えます）
+          </Button>
+        </>
+      ) : null}
+      {keepAcrossSnapshots || basis !== null ? null : <p>作品の保存済みの版を読み込んでいます。</p>}
       <div ref={elementRef} data-contribution={item.id} />
     </article>
   );

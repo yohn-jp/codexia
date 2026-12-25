@@ -144,6 +144,14 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   expect(confirmed.status()).toBe(200);
   expect(await confirmed.json()).toEqual({ authenticated: true });
   await expect(page.getByRole('heading', { name: '管理コンソール', exact: true })).toBeVisible();
+  // Each operation group reports its own readiness; this fixture has no backup control plane.
+  const groups = page.getByRole('navigation', { name: '設定項目' }).getByRole('link');
+  await expect(groups).toHaveText([
+    /^セキュリティ.*登録済みパスキー \d+件・有効なセッション [1-9]\d*件/u,
+    /^連携ID.*運用者による設定があります。所有者との連携は未確認です。/u,
+    /^アプリのアクセス.*保存したアプリ同意 \d+件/u,
+    /^バックアップ.*準備状況を確認できません。/u,
+  ]);
   const backupsLink = page.getByRole('navigation', { name: '管理コンソール' }).getByRole('link', { name: 'バックアップ' });
   await expect(backupsLink).toHaveAttribute('href', /^\/console\/backups\?return=[0-9a-f-]{36}$/u);
   await backupsLink.click();

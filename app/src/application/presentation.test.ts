@@ -40,6 +40,7 @@ test('an available panel keeps its workspace identity and explains a missing pro
     projectId: null,
     authorScope: 'author:one',
     snapshot: null,
+    memory: new Map(),
     journal: null,
     refresh: async () => undefined,
     onProposalStored: () => undefined,

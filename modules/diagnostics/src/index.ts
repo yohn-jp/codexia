@@ -16,10 +16,11 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { displayText, splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
+  analyzeDisplayText,
   buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
@@ -571,7 +572,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
   const input = value as ReturnType<typeof analyzeInput.parse>;
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const entities = await readSnapshotAnalysisEntities(context);
-    const morphology: MorphologyAnalysis = await tokenizer.analyze(input.text, context.reader.snapshot, context.signal);
+    const morphology: MorphologyAnalysis = await analyzeDisplayText(tokenizer, input.text, context.reader.snapshot, context.signal);
     const scene = input.sceneId ? entities.find(entity => entity.id === input.sceneId && entity.kind === 'scene') : undefined;
     const intendedTone =
       input.intendedTone ??
@@ -684,7 +685,7 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
     const [goal, body, plotLexicon] = await Promise.all([
       tokenizer.analyze(goalConflictText, context.reader.snapshot, context.signal),
-      tokenizer.analyze(bodyText, context.reader.snapshot, context.signal),
+      tokenizer.analyze(displayText(bodyText).text, context.reader.snapshot, context.signal),
       loadPlotLexiconConfig(context.reader),
     ]);
     const workerInput: PlotSemanticWorkerInput = { goalTokens: goal.tokens, bodyTokens: body.tokens, plotLexicon };

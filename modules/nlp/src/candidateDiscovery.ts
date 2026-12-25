@@ -1,3 +1,4 @@
+import { displayText } from '@codexia/contracts/manuscript';
 import { collectNotesPlainTexts, isStructuredNotes } from '@codexia/contracts/story-notes';
 import { isNoun } from './tokenizer/pos.js';
 import type { Token } from './tokenizer/types.js';
@@ -20,13 +21,13 @@ export interface CandidateEntityInput {
   body?: string;
 }
 
-/** Exact source candidate input: entity name/aliases plus notes and body text. */
+/** Candidate input: the display text of entity notes and body. */
 export function collectEntityTexts(entity: CandidateEntityInput): string[] {
   const texts: string[] = [];
   const notes = entity.raw?.notes;
   if (isStructuredNotes(notes)) texts.push(...collectNotesPlainTexts(notes));
   if (entity.body) texts.push(entity.body);
-  return texts;
+  return texts.map(text => displayText(text).text);
 }
 
 export function extractCompoundNouns(tokens: Token[]): string[] {

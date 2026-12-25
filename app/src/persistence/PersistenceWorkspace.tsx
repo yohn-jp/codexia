@@ -1096,6 +1096,7 @@ export function PersistenceWorkspace({
     projectId,
     authorScope,
     snapshot: moduleSnapshot,
+    memory: moduleFeature.memory,
     journal,
     refresh: refreshModules,
     onProposalStored: () => {
