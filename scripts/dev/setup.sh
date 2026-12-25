@@ -83,6 +83,9 @@ manager="$(node -p 'require("./package.json").packageManager')"
 [[ "$manager" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'SETUP_PNPM_PIN: packageManager must pin pnpm' >&2; exit 1; }
 export NODE_USE_ENV_PROXY=1
 export CODEXIA_CLOUD_STATE_DIR="$base/state/test-postgres"
+registry="$(env -u NPM_CONFIG_REGISTRY -u npm_config_registry npm --userconfig "$root/.npmrc" config get registry)"
+[[ -s "$root/.npmrc" ]]
+export NPM_CONFIG_REGISTRY="$registry" PNPM_CONFIG_REGISTRY="$registry"
 # Node 25+ no longer distributes Corepack: install the pnpm pinned by packageManager with the npm shipped with Node.
 pnpm_prefix="$base/pnpm-${manager#pnpm@}"
 if [[ "$("$pnpm_prefix/bin/pnpm" --version 2>/dev/null || true)" != "${manager#pnpm@}" ]]; then
@@ -176,6 +179,7 @@ trap 'rm -f -- "$tmp"' EXIT
 {
   printf 'case "$PATH": in %q:%q:*) ;; *) export PATH=%q:%q:"$PATH" ;; esac\n' "$pnpm_prefix/bin" "$node_bin" "$pnpm_prefix/bin" "$node_bin"
   printf 'export NODE_USE_ENV_PROXY=1\n'
+  printf 'export NPM_CONFIG_REGISTRY=%q PNPM_CONFIG_REGISTRY=%q\n' "$registry" "$registry"
   printf 'export CODEXIA_CLOUD_STATE_DIR=%q\n' "$CODEXIA_CLOUD_STATE_DIR"
   printf 'export RTK_TELEMETRY=off\n'
   printf 'export CODEXIA_GIT_NAME=%q CODEXIA_GIT_EMAIL=%q\n' "$CODEXIA_GIT_NAME" "$CODEXIA_GIT_EMAIL"
