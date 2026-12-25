@@ -722,6 +722,28 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
   }
 });
 
+test('Desktop reveals the resumed caret of a long manuscript after reload', async ({ page, authorizeAuthor }) => {
+  const manuscript = Array.from({ length: 80 }, (_, index) => `第${index + 1}段落。`).join('\n');
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  await editor(page).click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  for (let line = 1; line < 60; line += 1) await page.keyboard.press('ArrowDown');
+  const resumed = page.locator('.cm-line', { hasText: '第60段落。' });
+  await expect(resumed).toBeInViewport();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([key]) => key.startsWith('scriptorium:writing-resume:'))
+          .map(([, value]) => (JSON.parse(value) as { cursorSentenceIndex: number }).cursorSentenceIndex),
+      ),
+    )
+    .toEqual([60]);
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expect(resumed).toBeInViewport();
+});
+
 /** True when the paragraph intersects the viewport and is the topmost element at its centre, so no ancestor clips or covers it. */
 async function readerParagraphReadable(page: Page, needle: string): Promise<boolean> {
   return page
