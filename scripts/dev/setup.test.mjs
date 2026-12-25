@@ -21,6 +21,7 @@ function fixture(t) {
   pin('24.1.2');
   write(join(repo, 'package.json'), '{"packageManager":"pnpm@12.1.2"}\n');
   write(join(repo, 'pnpm-lock.yaml'), 'lockfile fixture\n');
+  write(join(repo, '.npmrc'), 'registry=https://registry.fixture.invalid/\n');
   const script = join(repo, 'scripts/dev/setup.sh');
   copyFileSync(new URL('setup.sh', import.meta.url), script);
   copyFileSync(new URL('exec.sh', import.meta.url), join(repo, 'scripts/dev/exec.sh'));
@@ -63,7 +64,7 @@ function fixture(t) {
     );
     write(
       join(target, 'npm'),
-      `#!/bin/bash\nset -eu\n[[ $1 == install && $2 == --global && $3 == --prefix && $7 == pnpm@* ]]\nmkdir -p "$4/bin"\ncat > "$4/bin/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "\${FIXTURE_INSTALL_FAIL:-}" != 1 ]]\nSH\nchmod +x "$4/bin/pnpm"\n`,
+      `#!/bin/bash\nset -eu\nif [[ $1 == --userconfig && $3 == config && $4 == get && $5 == registry ]]; then sed -n 's/^registry=//p' "$2"; exit; fi\n[[ $NPM_CONFIG_REGISTRY == https://registry.fixture.invalid/ && $PNPM_CONFIG_REGISTRY == https://registry.fixture.invalid/ ]]\n[[ $1 == install && $2 == --global && $3 == --prefix && $7 == pnpm@* ]]\nmkdir -p "$4/bin"\ncat > "$4/bin/pnpm" <<'SH'\n#!/bin/bash\nset -eu\nif [[ $1 == --version ]]; then node -p 'require("./package.json").packageManager.split("@")[1]'; exit; fi\n[[ $NPM_CONFIG_REGISTRY == https://registry.fixture.invalid/ && $PNPM_CONFIG_REGISTRY == https://registry.fixture.invalid/ ]]\nprintf 'install %s\\n' "$*" >> "$FIXTURE_TRACE"\n[[ "\${FIXTURE_INSTALL_FAIL:-}" != 1 ]]\nSH\nchmod +x "$4/bin/pnpm"\n`,
       0o755,
     );
     execFileSync('tar', ['-cJf', `${name}.tar.xz`, name], { cwd: dist });
