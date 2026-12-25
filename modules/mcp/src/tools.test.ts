@@ -293,6 +293,12 @@ test('[TEST-MCPV-001-001] native MCP schemas bound UUID reads and accept only th
   );
   const oversized = { ...ordinary, command: { ...ordinary.command, attributes: { note: 'x'.repeat(65_000) } } };
   assert.equal(proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: [oversized] }).success, false);
+  // Each object is within its own bound; only the ChangeSet total exceeds 256,000 bytes.
+  const large = { ...ordinary, command: { ...ordinary.command, attributes: { note: 'x'.repeat(60_000) } } };
+  const total = (count: number) =>
+    proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: Array.from({ length: count }, () => large) });
+  assert.equal(total(4).success, true);
+  assert.equal(total(5).success, false);
   const anchor = {
     type: 'evidence.anchor.save',
     command: {

@@ -261,6 +261,31 @@ test('native proposal action replays the original PostgreSQL record under a newe
   assert.equal(await persistence.read(reader => reader.getKnowledgeNode(p.id, operation.command.id)), undefined);
 });
 
+test('native proposals accept exactly the operation count and UTF-8 JSON byte bounds', async () => {
+  const p = await project('native-bounds');
+  const propose = (idempotencyKey: string, operations: ChangeSetOperation[]) =>
+    proposeNativeKnowledgeChange({
+      persistence,
+      projectId: p.id,
+      projectVersion: p.version,
+      actorId: 'actor',
+      idempotencyKey,
+      operations,
+    });
+  const nodes = (count: number) => Array.from({ length: count }, (_, index) => nodeOperation(p.id, `node-${index}`));
+  // Japanese is three bytes per character, so the byte bound differs from the string length.
+  const sized = (bytes: number) => {
+    const operation = nodeOperation(p.id, 'sized');
+    operation.command.attributes = { note: 'あ' };
+    operation.command.attributes.note += 'a'.repeat(bytes - Buffer.byteLength(JSON.stringify([operation]), 'utf8'));
+    return [operation];
+  };
+  await assert.doesNotReject(propose('count-limit', nodes(50)));
+  await assert.rejects(propose('count-over', nodes(51)), NativeKnowledgeServiceError);
+  await assert.doesNotReject(propose('bytes-limit', sized(256_000)));
+  await assert.rejects(propose('bytes-over', sized(256_001)), NativeKnowledgeServiceError);
+});
+
 test('native snapshot scope, rollback, rejection, and stale source fences fail closed', async () => {
   const p = await project('native-stale');
   const foreign = await project('native-foreign');

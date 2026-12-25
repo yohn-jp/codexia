@@ -227,6 +227,7 @@ MID: 1ff96426fc00ac34fbb8331bda6e5164
 STATEMENT: >>>
 - native Knowledge/Anchor/Assertionの操作はproject scope、revision・expectedVersionと状態遷移に拘束する。mergeにはpreviewDigest、projectVersionと明示confirmが必要。
 - ChangeSetの提案POSTと approve/reject/apply POSTは**異なる操作**。各承認/拒否/適用はexpectedVersionを必要とする。MCPはauthor-onlyの承認/適用へ昇格しない。
+- native Knowledge ChangeSetの提案は、operationsが50件以下、かつoperations配列をJSONに直列化したUTF-8で256,000 bytes以下とする。実行時の値はContractsの`NATIVE_CHANGE_SET_LIMITS`が所有し、serviceとMCP入力が参照する。TypeSpecは件数制約とbytes上限の説明を宣言する。
 - SOURCE: persistence-routes.ts、native-knowledge-service.ts、native-knowledge-actions.ts、postgres-store.ts。
 - 不足: 各operationとJSON型を分離した完全DTO/エラー/権限表。
 

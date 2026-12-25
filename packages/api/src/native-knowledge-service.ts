@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
 import type {
   ActorId,
   AssertionId,
@@ -330,8 +331,8 @@ export async function proposeNativeKnowledgeChange(
     input.projectVersion < 1 ||
     !Array.isArray(input.operations) ||
     input.operations.length < 1 ||
-    input.operations.length > 50 ||
-    Buffer.byteLength(JSON.stringify(input.operations), 'utf8') > 256_000
+    input.operations.length > NATIVE_CHANGE_SET_LIMITS.operations ||
+    Buffer.byteLength(JSON.stringify(input.operations), 'utf8') > NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes
   ) {
     throw new NativeKnowledgeServiceError('invalid_input', 'Native ChangeSet is empty or exceeds its bounded input limits');
   }
