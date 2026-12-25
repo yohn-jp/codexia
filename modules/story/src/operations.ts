@@ -3,15 +3,13 @@ import {
   type ChangeOperation,
   type FileChange,
   type FileRevision,
-  type ModuleActionContext,
   nextOrderKey,
   type ScopeRevision,
   type SnapshotReader,
   snapshotScopeRevision,
-  type ValueSchema,
 } from '@codexia/contracts';
 import { assertStoryNotes, type StoryEntityType } from '@codexia/contracts/story-notes';
-import { moduleActionInputError, parseRecord } from '@codexia/module-runtime/module-actions';
+import { moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { compareDocumentOrder } from './domain/graph.js';
 import { parseWorldTime } from './domain/temporal.js';
@@ -326,26 +324,6 @@ export function validateStateEventReferences<T extends RelationEndpoint>(
   return { subject, ...(object ? { object } : {}) };
 }
 
-export function recordSchema<T extends ObjectValue = ObjectValue>(parse: (value: ObjectValue) => T = value => value as T): ValueSchema<T> {
-  return {
-    parse(value) {
-      return parse(parseRecord(value));
-    },
-  };
-}
-
-export function stringField(value: unknown, label: string, required = true): string | undefined {
-  if (value === undefined && !required) return undefined;
-  if (typeof value !== 'string' || (required && !value.trim())) throw new TypeError(`${label} must be a non-empty string`);
-  return value;
-}
-
-export function readFieldRevisions(paths: Iterable<string>, known: ReadonlyMap<string, string>): FileRevision[] {
-  const result = new Map<string, string | null>();
-  for (const path of paths) result.set(path, known.get(path) ?? null);
-  return [...result].map(([path, revision]) => ({ path, revision }));
-}
-
 export interface ProposedWrite {
   path: string;
   revision: string | null;
@@ -375,13 +353,6 @@ export function buildOperation(input: {
     writes: input.writes.map((write): FileChange => ({ path: write.path, revision: write.revision, content: write.content })),
     message: input.message,
   };
-}
-
-export async function proposeOperation(
-  context: ModuleActionContext,
-  input: Omit<Parameters<typeof buildOperation>[0], 'reader'>,
-): Promise<void> {
-  await context.propose([buildOperation({ ...input, reader: context.reader })]);
 }
 
 export async function readTextFile(reader: SnapshotReader, path: string): Promise<{ content: string; revision: string | null }> {

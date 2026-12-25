@@ -1,36 +1,6 @@
 import { getLinderaTokenizer } from './linderaAdapter.js';
 import type { Tokenizer } from './types.js';
 
-export { correctUnkPos, getLinderaTokenizer, resetLinderaTokenizerCacheForTests } from './linderaAdapter.js';
-export {
-  isAdjective,
-  isAdverb,
-  isAuxiliaryVerb,
-  isComma,
-  isFinalParticle,
-  isNoun,
-  isNumeral,
-  isParticle,
-  isPronoun,
-  isProperNoun,
-  isSymbol,
-  isTaConjunctive,
-  isUnknown,
-  isVerb,
-} from './pos.js';
-export type {
-  Bunsetsu,
-  MorphologyAnalysis,
-  MorphToken,
-  SentenceParse,
-  SentenceSpan,
-  SyntaxTree,
-  Token,
-  Tokenizer,
-  TokenMorphExtras,
-} from './types.js';
-export { tokenBase, tokenPosDetail1 } from './types.js';
-
 export type TokenizerEngine = 'lindera';
 let initializedTokenizer: Tokenizer | null = null;
 

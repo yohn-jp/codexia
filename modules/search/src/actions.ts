@@ -541,5 +541,3 @@ export function createSearchDefinition(context: ModuleContext): ModuleDefinition
     },
   };
 }
-
-export type { TermResolution } from './terminology.js';

@@ -7,7 +7,6 @@ import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { PoolClient } from 'pg';
 import type { JobHistoryDatabase } from './job-history-store.js';
 
-export type { RecentActivityDeviceType, RecentActivityDeviceType as RecentActivityDevice } from '@codexia/contracts';
 export type RecentActivityInput = ContractRecentActivityInput;
 export type RecentActivityItem = ContractRecentActivityItem;
 

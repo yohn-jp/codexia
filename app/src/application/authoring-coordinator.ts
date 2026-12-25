@@ -28,23 +28,15 @@ import { createTransitionProtection } from './transition-protection';
 
 export type {
   AuthoringCoordinatorInput,
-  AuthoringDocumentRead,
   AuthoringEvent,
   AuthoringJournal,
-  AuthoringScheduler,
   AuthoringSelection,
-  AuthoringServiceContext,
   AuthoringView,
   OpenDocumentCommand,
   OpenDocumentResult,
-  RevalidateDocumentResult,
-  SelectDocumentCommand,
-  SessionGuard,
-  TransitionProtection,
   TypedEditorProjectionMode,
 } from './authoring-coordinator-contracts';
-export type { OpenedSession } from './authoring-session';
-export { deriveOpenedSession, pendingSaveKey, recoverablePendingSave } from './authoring-session';
+export { deriveOpenedSession } from './authoring-session';
 
 /**
  * INTERNAL-BOUNDARIES §12.3: one plain TypeScript coordinator per authorScope, independent of React and the DOM.

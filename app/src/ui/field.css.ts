@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css';
-import { type RecipeVariants, recipe } from '@vanilla-extract/recipes';
+import { recipe } from '@vanilla-extract/recipes';
 import { themeVars } from '../theme.css';
 
 /* A field's label can share a row with one contextual navigation action. */
@@ -77,5 +77,3 @@ export const fieldStyle = recipe({
   },
   defaultVariants: { control: 'text', density: 'regular' },
 });
-
-export type FieldVariants = NonNullable<RecipeVariants<typeof fieldStyle>>;

@@ -45,13 +45,6 @@ export function requireStoryEntity(story: LoadedStorySnapshot, id: string): Stor
   return found;
 }
 
-/** Resolve a source file that the caller has already established exists in this snapshot. */
-export function requireStoryFile(story: LoadedStorySnapshot, path: string): StoryFile {
-  const found = story.files.get(path);
-  if (!found) throw new TypeError(`Story file was not found: ${path}`);
-  return found;
-}
-
 /** Resolve the manuscript entity referenced by a scene's `manuscript` path. */
 export function findSceneManuscript(entities: Iterable<StoryEntity>, scene: Pick<StoryEntity, 'raw'>): StoryEntity | undefined {
   if (typeof scene.raw.manuscript !== 'string') return undefined;
