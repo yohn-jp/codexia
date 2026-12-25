@@ -8,7 +8,7 @@ import type { StoryEntity } from '../domain/index.js';
 import { appendProposedTextToNotes, readStoryNotes } from '../notes.js';
 import { buildOperation, isRecord, type ObjectValue, type ProposedWrite, readTextFile } from '../operations.js';
 import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from '../snapshot.js';
-import { canonical, requestedOperationId, stringValue } from './support.js';
+import { canonical, requestedOperationId } from './support.js';
 
 const ZUKAN_SUGGESTIONS_PATH = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
 
@@ -485,7 +485,7 @@ type ZukanHandlerDependencies = {
 
 export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
   const { sourceEntityRevision, prepareEntityUpdate } = dependencies;
-  type ZukanActionHandler = (input: ObjectValue, context: ModuleActionContext) => Promise<unknown>;
+  type ZukanActionHandler<T = unknown> = (input: ObjectValue & T, context: ModuleActionContext) => Promise<unknown>;
   const list: ZukanActionHandler = async (input, context) => {
     const { rows } = await readZukanSuggestions(context);
     const story = await readStorySnapshot(context.reader);
@@ -507,12 +507,12 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
       });
     return { pendingCount: matching.filter(row => row.status === 'pending').length, suggestions };
   };
-  const create: ZukanActionHandler = async (input, context) => {
+  const create: ZukanActionHandler<{ entityId: string; proposedText: string }> = async (input, context) => {
     const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-    const entityId = stringValue(input.entityId, 'entityId');
+    const { entityId } = input;
     const entity = story.entities.get(entityId);
     if (!entity || story.duplicateIds.has(entityId)) throw moduleActionInputError(`Zukan entity is missing or ambiguous: ${entityId}`);
-    const proposedText = stringValue(input.proposedText, 'proposedText').trim();
+    const proposedText = input.proposedText.trim();
     if (!proposedText || proposedText.length > 20_000) throw moduleActionInputError('proposedText must contain 1 to 20000 characters');
     const source = input.source as StoredZukanSuggestion['source'];
     const evidence = normalizeZukanEvidence(input.evidence);

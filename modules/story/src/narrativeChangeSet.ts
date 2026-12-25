@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
-import { orderKeyAt } from '@codexia/contracts';
+import { codePointLength, orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -105,7 +105,8 @@ function exactKeys(value: ObjectValue, allowed: string[], label: string): void {
   if (extra) fail(`${label} contains unsupported field: ${extra}`);
 }
 function identity(value: unknown, label: string, max = 256): string {
-  if (typeof value !== 'string' || value.length < 1 || value.length > max) fail(`${label} must be a string of 1 to ${max} characters`);
+  if (typeof value !== 'string' || value.length < 1 || codePointLength(value) > max)
+    fail(`${label} must be a string of 1 to ${max} characters`);
   return value;
 }
 function finite(value: unknown, label: string): number {
@@ -129,7 +130,7 @@ function assertJson(value: unknown, label: string): void {
     const item = current.value;
     if (item === null || typeof item === 'boolean') continue;
     if (typeof item === 'string') {
-      if (item.length > 100_000) fail(`${label} contains an oversized string`);
+      if (codePointLength(item) > 100_000) fail(`${label} contains an oversized string`);
       continue;
     }
     if (typeof item === 'number') {
@@ -214,7 +215,7 @@ function validateEvent(value: unknown, label: string): ObjectValue {
       const item = assertRecord(evidence, `${label}.evidence[${index}]`);
       exactKeys(item, ['sceneId', 'excerpt', 'startOffset', 'endOffset'], `${label}.evidence[${index}]`);
       identity(item.sceneId, `${label}.evidence[${index}].sceneId`);
-      if (item.excerpt !== undefined && (typeof item.excerpt !== 'string' || item.excerpt.length > 10_000))
+      if (item.excerpt !== undefined && (typeof item.excerpt !== 'string' || codePointLength(item.excerpt) > 10_000))
         fail(`${label}.evidence[${index}].excerpt is invalid`);
       for (const n of ['startOffset', 'endOffset'] as const)
         if (item[n] !== undefined && (!Number.isInteger(item[n]) || Number(item[n]) < 0))
@@ -253,7 +254,7 @@ function validateOperation(value: unknown, index: number): NarrativeOperation {
     identity(target.manuscriptId, `${label}.target.manuscriptId`);
     identity(target.sceneId, `${label}.target.sceneId`);
     range(row.range, `${label}.range`);
-    if (typeof row.replacement !== 'string' || row.replacement.length > 100_000) fail(`${label}.replacement is invalid`);
+    if (typeof row.replacement !== 'string' || codePointLength(row.replacement) > 100_000) fail(`${label}.replacement is invalid`);
   } else if (kind === 'entity.create') {
     exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'values'], label);
     precondition(row.precondition, `${label}.precondition`, true);
@@ -317,7 +318,7 @@ function validateOperation(value: unknown, index: number): NarrativeOperation {
     identity(target.threadId, `${label}.target.threadId`);
     identity(target.sceneId, `${label}.target.sceneId`);
     if (!['planted', 'advanced', 'payoff'].includes(String(row.relation))) fail(`${label}.relation is invalid`);
-    if (row.note !== undefined && (typeof row.note !== 'string' || row.note.length > 10_000)) fail(`${label}.note is invalid`);
+    if (row.note !== undefined && (typeof row.note !== 'string' || codePointLength(row.note) > 10_000)) fail(`${label}.note is invalid`);
   } else {
     exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'note'], label);
     precondition(row.precondition, `${label}.precondition`);
@@ -326,7 +327,7 @@ function validateOperation(value: unknown, index: number): NarrativeOperation {
     identity(target.from, `${label}.target.from`);
     identity(target.to, `${label}.target.to`);
     identity(target.kind, `${label}.target.kind`);
-    if (row.note !== undefined && (typeof row.note !== 'string' || row.note.length > 10_000)) fail(`${label}.note is invalid`);
+    if (row.note !== undefined && (typeof row.note !== 'string' || codePointLength(row.note) > 10_000)) fail(`${label}.note is invalid`);
   }
   return row as NarrativeOperation;
 }
@@ -363,7 +364,7 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
   const projectId = identity(row.projectId, 'projectId');
   if (projectId !== context.projectId)
     fail('NarrativeChangeSet projectId does not match the active project', 'operation_precondition_conflict');
-  if (typeof row.goal !== 'string' || !row.goal.length || row.goal.length > 10_000) fail('NarrativeChangeSet goal is invalid');
+  if (typeof row.goal !== 'string' || !row.goal.length || codePointLength(row.goal) > 10_000) fail('NarrativeChangeSet goal is invalid');
   if (row.status !== 'proposed') fail('Only a proposed NarrativeChangeSet can be submitted');
   assessment(row.assessment, 'assessment');
   if (!Array.isArray(row.operations) || row.operations.length < 1 || row.operations.length > 64)
