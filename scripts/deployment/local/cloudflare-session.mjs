@@ -884,14 +884,22 @@ export function createCloudflareSession({
       const name = `codexia-${repositoryId}-${zoneId.slice(0, 8)}-${role}`;
       const now = clock();
       const inventory = await listAll(['accounts', 'tokens', 'list', '--include-expired'], { accountId, ...BEFORE_USE });
-      const live = inventory.some(
+      const live = inventory.find(
         entry =>
           isObject(entry) &&
           entry.name === name &&
           entry.status !== 'expired' &&
           (typeof entry.expires_on !== 'string' || Date.parse(entry.expires_on) > now.getTime()),
       );
-      if (live) throw fail('TOKEN_EXISTS', `同名の未失効トークンが既にあります（${name}）。無断で失効せず停止します`);
+      if (live) {
+        const until = typeof live.expires_on === 'string' ? live.expires_on : '未設定';
+        throw Object.assign(
+          fail('TOKEN_EXISTS', `同名の未失効トークンが既にあります（${name}、期限 ${until}）。無断で失効せず停止します`),
+          {
+            next: 'Cloudflare の Account token 一覧で同名の Token を確認して失効するか、期限後に再実行する',
+          },
+        );
+      }
 
       const expiresOn = new Date(Math.floor((now.getTime() + ttlMs) / 1000) * 1000);
       const expiresIso = expiresOn.toISOString().replace(/\.000Z$/, 'Z');

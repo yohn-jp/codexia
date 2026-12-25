@@ -81,7 +81,7 @@ jobs:
           ref: ${{ inputs.publisher_sha }}
           path: publisher-source
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0 # checkout-history: the certified source can precede the publisher head on main
       - name: Log in to GHCR with rootless Podman
         uses: ./.github/actions/product-podman
         with:

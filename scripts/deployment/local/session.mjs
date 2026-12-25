@@ -79,7 +79,12 @@ export class UnknownState extends NeedsAction {}
 
 const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 /** The operator's sudo entry is the default: only an observation that proves the host converged (`resumePrivileged === false`) resumes as the service account. A failure before any Plan (preflight, authentication) therefore never points at a path that stops with R4_PRIVILEGE_LEASE. */
-const resumeOf = deps => deps.resumeCommand?.({ privileged: deps.resumePrivileged !== false }) ?? FALLBACK_RESUME;
+// A refused public-protocol admission is resumed without the flag: repeating it would stop at the same gate.
+const resumeOf = (deps, stopCode) =>
+  deps.resumeCommand?.({
+    privileged: deps.resumePrivileged !== false,
+    ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
+  }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
 const ROUTES = Object.freeze({
@@ -1401,5 +1406,5 @@ function summarizeRun({
   // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
   // The box above already carries the detail: the closing line is the status alone.
   ui.outro?.(status === EXIT.OK ? (activated ? '完了' : awaiting ? '一時停止: Owner の Passkey 登録待ち' : '完了') : state);
-  if (resumeShown) (ui.command ?? ui.notice)(resumeOf(deps));
+  if (resumeShown) (ui.command ?? ui.notice)(resumeOf(deps, stopCode));
 }
