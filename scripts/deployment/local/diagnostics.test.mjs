@@ -149,6 +149,12 @@ test('redaction removes credentials from free text and keeps it bounded', () => 
   assert.ok(redactText('x '.repeat(1000)).length <= 401);
 });
 
+test('the name of an issued temporary Token stays readable for its manual cleanup', () => {
+  const name = 'codexia-1450072993-0123abcd-observation';
+  assert.equal(redactText(`残存トークン ${name}`), `残存トークン ${name}`);
+  assert.match(redactText(`secret ${'k'.repeat(40)}`), /\[redacted\]/u);
+});
+
 test('redaction covers Authorization schemes, URL credentials and the target identity, yet keeps resource UUIDs readable', () => {
   assert.doesNotMatch(redactText('Authorization: Bearer shorttoken123'), /shorttoken123/u);
   assert.doesNotMatch(redactText('Authorization: Basic dXNlcjpwYXNz'), /dXNlcjpwYXNz/u);

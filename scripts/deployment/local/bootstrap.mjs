@@ -1007,13 +1007,16 @@ export async function buildDeps(
   };
 
   // The local first run needs no GitHub write access: the immutable Frontend release record is kept in the owner-only
-  // State directory (idempotent, never overwritten with different content). Recording it as a GitHub Release is a later,
-  // separately authorised step.
+  // State directory, one file per release tag (idempotent, never overwritten with different content). Recording it as a
+  // GitHub Release is a later, separately authorised step.
   const recordLocalRelease = async release => {
-    const file = path.join(stateDirectory, 'frontend-release-record.json');
+    const file = path.join(stateDirectory, `frontend-release-record-${release.tag}.json`);
     const text = `${JSON.stringify(release, null, 2)}\n`;
+    const staged = `${file}.${randomUUID()}`;
     try {
-      fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
+      // Linking the complete staged file keeps an interrupted write from leaving a partial record, without overwriting.
+      fs.writeFileSync(staged, text, { flag: 'wx', mode: 0o600 });
+      fs.linkSync(staged, file);
     } catch (error) {
       if (error?.code !== 'EEXIST') throw error;
       // Re-open without following a symlink and compare the very file that was opened.
@@ -1026,6 +1029,8 @@ export async function buildDeps(
       } finally {
         fs.closeSync(descriptor);
       }
+    } finally {
+      fs.rmSync(staged, { force: true });
     }
   };
 
@@ -1142,7 +1147,7 @@ export async function buildDeps(
         },
       }),
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true } = {}) => {
+    resumeCommand: ({ privileged = true, publicProtocol = true } = {}) => {
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
       const parts = [`${privileged ? 'sudo' : 'sudo -u codexia -H'} /usr/bin/codexia-bootstrap run`];
@@ -1159,7 +1164,7 @@ export async function buildDeps(
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
-      if (values['enable-public-protocol']) parts.push('--enable-public-protocol');
+      if (publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.

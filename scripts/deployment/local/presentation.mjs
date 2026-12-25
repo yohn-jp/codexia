@@ -315,56 +315,31 @@ export function createTerminalPresentation({
       }
       p.note(text.join('\n'), oneLine(title), opts);
     },
-    /** Progress for one bounded step. fn must not prompt. Only observed state is shown: no percentage or finish time. */
+    /**
+     * Progress for one bounded step. fn must not prompt. Only observed state is shown: no percentage or finish time.
+     * Lines only, no spinner: a clack spinner puts the terminal into raw mode and exits the process with status 0 on
+     * Ctrl+C or Esc, skipping the graceful stop. In cooked mode Ctrl+C stays SIGINT, which the command handles.
+     */
     async task(label, fn) {
       const text = oneLine(label);
-      if (plainOutput()) {
-        output.write(`… ${text}\n`);
-        let last = text;
-        const update = message => {
-          const next = oneLine(message ?? '');
-          if (next && next !== last) {
-            last = next;
-            output.write(`  ▸ ${next}\n`);
-          }
-        };
-        try {
-          const value = await fn(update);
-          output.write(`✓ ${text}\n`);
-          return value;
-        } catch (error) {
-          output.write(`✗ ${text}\n`);
-          throw error;
-        }
-      }
-      const spin = p.spinner({ output, indicator: 'timer', ...(signal ? { signal } : {}) });
-      const interrupted = (_character, key) => {
-        if (key?.ctrl && key.name === 'c') {
-          spin.clear();
-          onInterrupt?.();
-        }
-      };
-      input.prependListener?.('keypress', interrupted);
-      spin.start(text);
-      // Throttle redraws: at most one message change per 100 ms, the latest one is flushed when the step ends.
+      const plain = plainOutput();
+      const show = (styled, mark, message) => (plain ? output.write(`${mark}${message}\n`) : styled(message, opts));
+      show(p.log.step, '… ', text);
       let last = text;
-      let lastAt = 0;
       const update = message => {
         const next = oneLine(message ?? '');
-        if (!next || next === last || Date.now() - lastAt < 100) return;
-        last = next;
-        lastAt = Date.now();
-        spin.message(next);
+        if (next && next !== last) {
+          last = next;
+          show(p.log.message, '  ▸ ', next);
+        }
       };
       try {
         const value = await fn(update);
-        spin.stop(text);
+        show(p.log.success, '✓ ', text);
         return value;
       } catch (error) {
-        spin.error(text);
+        show(p.log.error, '✗ ', text);
         throw error;
-      } finally {
-        input.removeListener?.('keypress', interrupted);
       }
     },
     /** Related facts as one block (one blank gutter line instead of one per fact). */
