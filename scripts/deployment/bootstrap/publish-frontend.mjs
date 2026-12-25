@@ -46,7 +46,7 @@ export async function publishInitialFrontend({
     const staged = await edge.stage({
       previousVersionId: observed.deployment?.versionId ?? null,
       artifactDigest,
-      ...(assets === undefined ? {} : { assets }),
+      assets,
     });
     await assertCurrentSource();
     // Cloudflare accepts a route to the Worker only once its first version exists. The routes are declared after the candidate

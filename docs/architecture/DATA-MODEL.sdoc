@@ -126,7 +126,7 @@ STATEMENT: >>>
 | 履歴復元 | 過去の immutable Revision は変更せず、復元結果を新 Revision として追加 |
 | Knowledge/Relation | UUID の同一性を利用し、同名・別名の文字列一致だけで統合しない。status と evidence を保存 |
 | Text Anchor 更新 | 原稿変更で追随可能な位置のみ移す。重複・消失箇所は `needs_review`/`orphaned` として保存 |
-| ChangeSet | `proposed → approved → applied` または `proposed → rejected`。承認時・適用時に対象、read/write set、version、principal を再検証 |
+| ChangeSet | `proposed → approved → applied` または `proposed → rejected`。承認時・適用時に対象、read/write set、version、principal を再検証。適用済みの ChangeSet は製品の書込経路で変更しない（状態遷移は遷移元の状態を条件にする）。この不変性は DB の trigger・権限では強制せず、直接 SQL の禁止までは保証しない |
 | Module record | project/module/key で所属を固定し、unknown data を不正に解釈・破棄しない |
 | Read snapshot | 同一 project/version の一貫した読取り。要求された過去状態がない場合はエラーとし、現在値に置換しない |
 

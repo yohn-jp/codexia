@@ -14,7 +14,6 @@ import {
   extractJsonEntry,
   MAX_ASSET_ARCHIVE,
   MAX_ASSET_BYTES,
-  readArtifactFiles,
 } from '../../ci/evidence/download-artifacts.mjs';
 import { createGitHubProofClient } from '../../ci/evidence/proof-client.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
@@ -588,10 +587,7 @@ async function writePromotionOutputs(file, output) {
 }
 
 /** Read the independently built main archive when ordinary deployment is paused. */
-export async function verifyLifecycleFrontendArtifact(
-  input,
-  { env = process.env, fetchImpl = fetch, expectedEpoch, readPublicAssets = false } = {},
-) {
+export async function verifyLifecycleFrontendArtifact(input, { env = process.env, fetchImpl = fetch, expectedEpoch } = {}) {
   assert.ok(Number.isSafeInteger(expectedEpoch) && expectedEpoch > 0, 'Expected frontend API epoch is invalid');
   const context = actionsRepository(env);
   assert.equal(env.GITHUB_REF, 'refs/heads/main', 'Lifecycle frontend verification requires main');
@@ -661,17 +657,14 @@ export async function verifyLifecycleFrontendArtifact(
   assertArtifactRunRepository(artifact, run);
   const bytes = await downloadArtifact(artifact, context.repository, token, fetchImpl, { maxArchive: MAX_ASSET_ARCHIVE });
   const destination = fileURLToPath(new URL('../../../app/dist/', import.meta.url));
-  const assets = readPublicAssets ? await readArtifactFiles(bytes) : undefined;
-  const files = assets
-    ? [...assets.keys()]
-    : await extractArtifactFiles(bytes, destination, {
-        maxArchive: MAX_ASSET_ARCHIVE,
-        maxUncompressed: MAX_ASSET_BYTES,
-      });
+  const files = await extractArtifactFiles(bytes, destination, {
+    maxArchive: MAX_ASSET_ARCHIVE,
+    maxUncompressed: MAX_ASSET_BYTES,
+  });
   assert.ok(!files.some(file => file.startsWith('mobile/')), 'Retired Mobile Web output in lifecycle artifact');
   const identityPath = 'desktop/update-identity.json';
   assert.ok(files.includes(identityPath), 'Lifecycle frontend archive is missing its identity');
-  const identityBytes = assets ? assets.get(identityPath) : readFileSync(path.join(destination, identityPath));
+  const identityBytes = readFileSync(path.join(destination, identityPath));
   const identity = assertFrontendIdentity(JSON.parse(identityBytes.toString('utf8')));
   assert.equal(identity.version, readComponentVersion('frontend', String(run.run_number)), 'Frontend version differs from the producer');
   assert.equal(identity.sourceSha, sourceSha, 'Frontend archive source differs from the producer');
@@ -684,7 +677,6 @@ export async function verifyLifecycleFrontendArtifact(
     runId,
     verifyRunId,
     producerAttempt: attempt,
-    ...(assets && { assets }),
   };
 }
 

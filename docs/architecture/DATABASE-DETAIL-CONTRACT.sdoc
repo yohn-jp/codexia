@@ -302,7 +302,7 @@ TITLE: DB ログインとスキーマの所有
 [TEXT]
 MID: 67132af210561270f1080cbfd20d4b7a
 STATEMENT: >>>
-public のアプリドメイン表・Revisionおよびジョブ、Recent Activity、Speaker の各スキーマに、管理者が管理する `NOLOGIN` 所有者と必要最小限の DML 用権限を設ける。アプリruntimeはDB・schema・table・triggerの所有者とせず、所有者roleのmembership、SET ROLE、DDL、grant option、TRUNCATEを許さない。immutable Revision・確定receiptはINSERT/SELECTのみとし、release bindingはschema ownerだけが変更できる。schema初期化・binding更新は既存の保護された管理主体で行い、APIに初期化用資格を配布しない。既存認証・バックアップroleの境界も維持する。既存のアプリケーション DB ログインは、領域ごとの DML 権限を通じて三領域に接続する。
+public のアプリドメイン表・Revisionおよびジョブ、Recent Activity、Speaker の各スキーマに、管理者が管理する `NOLOGIN` 所有者と必要最小限の DML 用権限を設ける。アプリruntimeはDB・schema・table・triggerの所有者とせず、所有者roleのmembership、SET ROLE、DDL、grant option、TRUNCATEを許さない。immutable Revision・独立した確定receiptはINSERT/SELECTのみとし（ChangeSetの適用結果は `change_set` の列であり、この対象に含めない）、release bindingはschema ownerだけが変更できる。schema初期化・binding更新は既存の保護された管理主体で行い、APIに初期化用資格を配布しない。既存認証・バックアップroleの境界も維持する。既存のアプリケーション DB ログインは、領域ごとの DML 権限を通じて三領域に接続する。
 三領域を扱う API プロセスは既存のアプリケーション DB 資格情報を使う。
 スキーマと表の `PUBLIC` 権限を取り消し、所有者権限、DDL、ロールや grant の変更は管理および移行主体に限定する。
 新規三領域の権限を認証またはバックアップのログインに付与せず、それらの権限もアプリケーション DB ログインに追加しない。

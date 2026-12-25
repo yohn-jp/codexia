@@ -179,16 +179,10 @@ test('the neutral target variables, not GitHub ones, identify the deployment tar
   );
 });
 
-test('an ordinary update never selects OpenTofu; Cloudflare changes need their own approval', () => {
-  assert.deepEqual(selectPhases({ changes: { frontend: true, backend: true } }), ['frontend', 'backend']);
-  assert.throws(() => selectPhases({ changes: { cloudflare: true } }), /own approval/u);
-  assert.deepEqual(selectPhases({ changes: { hostConfig: true, cloudflare: true, backend: true }, approvals: ['cloudflare-change'] }), [
-    'host-config',
-    'cloudflare',
-    'backend',
-  ]);
+test('phases keep the fixed order and at least one change is required', () => {
+  assert.deepEqual(selectPhases({ changes: { backend: true, frontend: true } }), ['frontend', 'backend']);
   assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
-  assert.deepEqual([...PHASES], ['host-config', 'cloudflare', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
+  assert.deepEqual([...PHASES], ['host-config', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
 
 test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
@@ -223,7 +217,6 @@ test('phases observe first, skip converged work, stop on unknown and never retry
   });
   assert.deepEqual(done, {
     'host-config': 'VERIFIED',
-    cloudflare: 'NOT_RUN',
     frontend: 'NOT_RUN',
     'owner-setup': 'NOT_RUN',
     'prepare-activation': 'NOT_RUN',
@@ -239,11 +232,11 @@ test('phases observe first, skip converged work, stop on unknown and never retry
   });
   assert.equal(failed.frontend, 'FAILED');
   assert.equal(failed.backend, 'NOT_RUN');
-  const unknown = await runPhases(['cloudflare', 'backend'], {
-    cloudflare: handler('cloudflare', ['unknown']),
+  const unknown = await runPhases(['frontend', 'backend'], {
+    frontend: handler('frontend', ['unknown']),
     backend: handler('backend', []),
   });
-  assert.equal(unknown.cloudflare, 'UNKNOWN');
+  assert.equal(unknown.frontend, 'UNKNOWN');
   assert.equal(unknown.backend, 'NOT_RUN');
   const partial = await runPhases(['frontend'], { frontend: handler('frontend', ['pending', 'pending']) });
   assert.equal(partial.frontend, 'UNKNOWN');

@@ -297,7 +297,6 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
       approved: { plan, planSha256, approval: { planSha256, grants: [...plan.requiredApprovals] } },
     },
     changes: shape.changes,
-    approvals: [],
     previousRelease: installed?.image ?? null,
     stateDirectory: deps.stateDirectory,
   };
