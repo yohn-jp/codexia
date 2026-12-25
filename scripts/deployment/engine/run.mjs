@@ -10,7 +10,7 @@ import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
 import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
 import { withHostLock } from './lock.mjs';
-import { reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
+import { PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { changeInfrastructure, withPrivateDirectory } from './tofu.mjs';
 
 const activationModes = Object.freeze({
@@ -120,6 +120,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   let first = null;
   let approvedAuthSettings = null;
   const completed = new Set();
+  // Phases whose change was started: an unverified one of these may already be applied.
+  const applied = new Set();
 
   const observeState = async ({ skipSchemaPlan = false } = {}) => {
     const observation = await ports.observe({ skipSchemaPlan });
@@ -192,7 +194,20 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     return { ...fresh, evidence: mode === 'activation' ? evidence : { ...evidence, authSchemaQuery: fresh.authSchemaQuery } };
   };
 
-  first = await preflight();
+  try {
+    first = await preflight();
+  } catch (error) {
+    if (!(error instanceof StateUnknown)) throw error;
+    // Nothing was started: the first selected phase is the one whose state could not be observed.
+    return {
+      verdict: 'UNKNOWN',
+      selected: phases,
+      applied: [],
+      phases: { ...Object.fromEntries(PHASES.map(phase => [phase, 'NOT_RUN'])), [phases[0]]: 'UNKNOWN' },
+      errors: { [phases[0]]: error.message },
+      failures: {},
+    };
+  }
   if (first.plan.requiredApprovals.includes('auth-settings')) {
     const stagedSha256 = first.host.database?.settingsSha256;
     const priorUnit = first.host.backend?.writer?.quadletSha256;
@@ -304,6 +319,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const verdict = phaseState(phase, fresh);
       if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown under the host lock`);
       if (verdict === 'converged') throw new ExternalChange();
+      applied.add(phase);
       await mutate({ lock, fresh });
       await settle(phase, fresh);
     });
@@ -427,7 +443,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           // prior release and the mode-specific activation evidence); the rest is re-checked just before and verified after.
           const settled = await reconcileLifecycle({
             journalPresent: await ports.lifecycle.journalPresent(),
-            recover: ports.lifecycle.recover,
+            // Recovery changes the VM: from here the phase counts as started, whatever the observation after it says.
+            recover: () => {
+              applied.add('backend');
+              return ports.lifecycle.recover();
+            },
             observeRelease: ports.lifecycle.observeRelease,
             previousRelease: request.previousRelease ?? null,
             targetRelease: admitted.certificate.image,
@@ -441,6 +461,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           await withPrivateDirectory('codexia-certificate-', async directory => {
             const certificateFile = path.join(directory, 'certificate.json');
             fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
+            applied.add('backend');
             await runAnsible(
               'deploy',
               deployAnsibleVariables({
@@ -476,6 +497,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   return {
     verdict: verified ? 'VERIFIED' : phases.some(phase => results[phase] === 'FAILED') ? 'FAILED' : 'UNKNOWN',
     ...(phases.includes('owner-setup') ? { ownerGrantIssued: completed.has('owner-setup') } : {}),
+    selected: phases,
+    applied: [...applied],
     phases: results,
     errors,
     failures,

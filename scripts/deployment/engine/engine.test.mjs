@@ -8,7 +8,16 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
-import { ANSIBLE_STAGES, ansibleCommand, ansibleStages, PHASES, reconcileLifecycle, runPhases, selectPhases } from './phases.mjs';
+import {
+  ANSIBLE_STAGES,
+  ansibleCommand,
+  ansibleStages,
+  PHASES,
+  reconcileLifecycle,
+  runPhases,
+  StateUnknown,
+  selectPhases,
+} from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import {
   assertCreatesObservedAbsent,
@@ -238,6 +247,41 @@ test('phases observe first, skip converged work, stop on unknown and never retry
   assert.equal(unknown.backend, 'NOT_RUN');
   const partial = await runPhases(['frontend'], { frontend: handler('frontend', ['pending', 'pending']) });
   assert.equal(partial.frontend, 'UNKNOWN');
+});
+
+test('every phase turns an unobservable state into UNKNOWN and keeps the results before it', async () => {
+  for (const [index, phase] of PHASES.entries()) {
+    const earlier = PHASES.slice(0, index);
+    const later = PHASES.slice(index + 1);
+    for (const [before, apply, after, expected] of [
+      [new StateUnknown(), null, null, 'UNKNOWN'],
+      ['unknown', null, null, 'UNKNOWN'],
+      ['pending', new StateUnknown(), null, 'UNKNOWN'],
+      ['pending', new Error('failed'), null, 'FAILED'],
+      ['pending', null, new StateUnknown(), 'UNKNOWN'],
+      ['pending', null, 'pending', 'UNKNOWN'],
+      ['pending', null, 'converged', 'VERIFIED'],
+      ['converged', null, null, 'VERIFIED'],
+    ]) {
+      const give = value => {
+        if (value instanceof Error) throw value;
+        return value;
+      };
+      const handlers = Object.fromEntries(
+        PHASES.map(name => [
+          name,
+          {
+            observe: async kind => (name === phase ? give(kind === 'after' ? after : before) : 'converged'),
+            apply: async () => give(apply),
+          },
+        ]),
+      );
+      const results = await runPhases(PHASES, handlers);
+      assert.equal(results[phase], expected, phase);
+      for (const name of earlier) assert.equal(results[name], 'VERIFIED', `${phase}: ${name}`);
+      for (const name of later) assert.equal(results[name], expected === 'VERIFIED' ? 'VERIFIED' : 'NOT_RUN', `${phase}: ${name}`);
+    }
+  }
 });
 
 test('an interrupted lifecycle journal is recovered first and the live release must be the previous or target one', async () => {

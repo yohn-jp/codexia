@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
 import { hostLockFree } from '../engine/lock.mjs';
+import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
@@ -113,6 +114,73 @@ for (const steps of [1, 0]) {
     }
   });
 }
+
+test('R8: an unobservable state at any observation is UNKNOWN, keeps verified work and never redeploys a converged Frontend', async () => {
+  for (const [failing, uploads, verified] of [
+    [1, 0, false],
+    [2, 0, false],
+    [3, 0, false],
+    [4, 1, false],
+    [5, 1, true],
+    [6, 1, true],
+  ]) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = approvePlan(s, []);
+      const observe = s.deps.ports.observe;
+      let observations = 0;
+      s.deps.ports.observe = async options => {
+        if (++observations === failing) throw new StateUnknown();
+        return observe(options);
+      };
+      const label = `observation ${failing}: ${s.notices.join('\n')}`;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, label);
+      assert.equal(s.uploads.length, uploads, label);
+      assert.equal(s.calls().length, 0, label);
+      const output = s.notices.join('\n');
+      assert.equal(output.includes('✓ Frontend 公開'), verified, output);
+      // Observations 5 and 6 are the Backend's own; before them it never ran.
+      assert.match(output, failing < 5 ? /Backend 有効化（未実行）/u : /Backend 有効化（結果不明）/u);
+      if (!verified) continue;
+      s.uploads.length = 0;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(s.uploads.length, 0, 'a converged Frontend is not published again');
+      assert.deepEqual(
+        s.calls().map(call => call.stage),
+        ['deploy'],
+      );
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
+test('R8: a failure after journal recovery started is never reported as not run', async () => {
+  for (const [error, status, word] of [
+    [new StateUnknown(), EXIT.UNKNOWN, '結果不明'],
+    [new Error('the live release is unreadable'), EXIT.FAILED, '失敗'],
+  ]) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = approvePlan(s, []);
+      let recovered = 0;
+      s.deps.ports.lifecycle = {
+        journalPresent: async () => true,
+        recover: async () => {
+          recovered += 1;
+        },
+        observeRelease: async () => {
+          throw error;
+        },
+      };
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), status, s.notices.join('\n'));
+      assert.equal(recovered, 1);
+      assert.ok(s.notices.join('\n').includes(`Backend 有効化（適用を開始、${word}）`), s.notices.join('\n'));
+    } finally {
+      s.cleanup();
+    }
+  }
+});
 
 test('R4 runs host configuration (connector deferred), then approved Cloudflare convergence and connector install, and stops before Frontend/activation', async () => {
   const s = scenario('r4');

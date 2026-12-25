@@ -320,6 +320,8 @@ const PHASE_NAME = {
   backend: 'Backend 有効化',
 };
 
+const UNFINISHED_WORD = { UNKNOWN: '結果不明', FAILED: '失敗', NOT_RUN: '未実行' };
+
 /** Report the engine's verdict in the vocabulary of the contract: VERIFIED, FAILED, UNKNOWN, NOT_RUN. */
 function reportVerdict(ui, result, diagnostics) {
   for (const [phase, state] of Object.entries(result.phases)) {
@@ -328,7 +330,7 @@ function reportVerdict(ui, result, diagnostics) {
       // reported by the verdict
     } else if (state !== 'NOT_RUN' || !ui.step)
       (state === 'FAILED' || state === 'UNKNOWN' ? (ui.error ?? ui.notice) : ui.notice)(
-        `${PHASE_NAME[phase] ?? phase}  ${state}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`,
+        `${PHASE_NAME[phase] ?? phase}  ${state}${state !== 'VERIFIED' && result.applied?.includes(phase) ? '（適用を開始、結果未検証）' : ''}${result.errors[phase] && !result.failures?.[phase]?.diagnostic ? ` — ${redactText(result.errors[phase])}` : ''}`,
       );
     const failure = result.failures?.[phase];
     const described = failure?.diagnostic ? describeFailure({ code: failure.code, diagnostic: failure.diagnostic }) : null;
@@ -345,7 +347,7 @@ function reportVerdict(ui, result, diagnostics) {
             : reasonOf(failure, state === 'UNKNOWN' ? 'PHASE_STATE_UNKNOWN' : 'PHASE_FAILED'),
       detail: described ? described.lines.join(' / ') : (result.errors[phase] ?? ''),
       expected: 'フェーズ固有の収束条件',
-      observed: state,
+      observed: state !== 'VERIFIED' && result.applied?.includes(phase) ? `${state}（適用を開始、結果未検証）` : state,
       impact: state === 'VERIFIED' ? null : (described?.impact ?? '以降の段階は開始しない。収束済みの段は保持される'),
       next:
         state === 'VERIFIED' || state === 'NOT_RUN'
@@ -752,6 +754,7 @@ export async function runLocalBootstrap({ command, deps }) {
   let stopCode = null;
   let releaseAction;
   const completedStages = [];
+  const unfinishedStages = [];
   const execute = async () => {
     try {
       ui.intro?.('Codexia Bootstrap');
@@ -1087,7 +1090,17 @@ export async function runLocalBootstrap({ command, deps }) {
             result = await runTask(ui, `${shape.label}（実行後に結果を観測して確認）`, update => withProgress(deps, update, deploy));
           }
           const status = reportVerdict(ui, result, diagnostics);
-          if (status !== EXIT.OK) return status;
+          if (status !== EXIT.OK) {
+            // A partly finished stage keeps what it verified, and names what was started or never ran.
+            for (const phase of result.selected ?? []) {
+              if (result.phases[phase] === 'VERIFIED') completedStages.push(phase);
+              else {
+                const state = UNFINISHED_WORD[result.phases[phase]] ?? result.phases[phase];
+                unfinishedStages.push(`${PHASE_NAME[phase] ?? phase}（${result.applied?.includes(phase) ? '適用を開始、' : ''}${state}）`);
+              }
+            }
+            return status;
+          }
           if (shape.bootstrapMode === 'owner-setup' && !resumePublication && result.ownerGrantIssued !== true)
             throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
           if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
@@ -1258,7 +1271,17 @@ export async function runLocalBootstrap({ command, deps }) {
   });
   const finalStatus = unknown && (status === EXIT.OK || status === EXIT.NEEDS_ACTION) ? EXIT.UNKNOWN : status;
   if (command === 'run')
-    summarizeRun({ ui, deps, status: finalStatus, outcome, completedStages, cleanupUnknown: unknown, stopCode, releaseAction });
+    summarizeRun({
+      ui,
+      deps,
+      status: finalStatus,
+      outcome,
+      completedStages,
+      unfinishedStages,
+      cleanupUnknown: unknown,
+      stopCode,
+      releaseAction,
+    });
   return finalStatus;
 }
 
@@ -1279,7 +1302,7 @@ const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前�
  * One closing block: where the run ended, what is verified and what is not, the addresses the operator uses, and the
  * single next operation. ACTIVE is a verified observation of the running release; ACCEPTED is never claimed here.
  */
-function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnknown, stopCode, releaseAction }) {
+function summarizeRun({ ui, deps, status, outcome, completedStages, unfinishedStages, cleanupUnknown, stopCode, releaseAction }) {
   const facts = deps.summaryFacts?.() ?? {};
   let resumeShown = false;
   const resume = () => {
@@ -1302,7 +1325,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
   const lines = [
     `状態: ${state}`,
     '完了した工程（実観測で確認済み）',
-    ...(completedStages.length ? completedStages.map(stage => `✓ ${STAGE_NAME[stage] ?? stage}`) : ['なし']),
+    ...(completedStages.length ? completedStages.map(stage => `✓ ${STAGE_NAME[stage] ?? PHASE_NAME[stage] ?? stage}`) : ['なし']),
     ...(facts.origin
       ? [
           readyToWrite
@@ -1315,7 +1338,8 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, cleanupUnkno
       : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
-      activated ? null : '通常 Backend の有効化',
+      ...unfinishedStages,
+      activated || unfinishedStages.length ? null : '通常 Backend の有効化',
       '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）',
       '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null,
