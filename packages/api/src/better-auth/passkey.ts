@@ -15,6 +15,7 @@ import {
   passkeyOwnerRecoveryVerificationId,
   peekGrant,
 } from './grants.js';
+import { completePasskeyOwnerRecovery } from './owner-recovery.js';
 import { type AuthRuntimeMode, requiresRegistrationSession } from './runtime-policy.js';
 
 /**
@@ -192,6 +193,7 @@ export function createPasskeyPlugin(options: {
           if (!(await consumeGrant(ctx.context.internalAdapter, passkeyOwnerRecoveryVerificationId(ownerId), token))) {
             throw new Error('The owner recovery grant was already used or expired');
           }
+          await completePasskeyOwnerRecovery(ctx.context, ownerId);
           return { userId: ownerId };
         }
         const session = ctx.context.session;

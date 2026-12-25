@@ -19,46 +19,54 @@ export function AssertionEvidenceList({
   projectId,
   assertionId,
   documentLabels,
-  onOpenEvidence,
+  version,
+  open,
+  onOpenChange,
   selected,
   busy,
   onLink,
+  onOpenEvidence,
 }: {
   projectId: string;
   assertionId: string;
   documentLabels: Record<string, string>;
   selected?: PersistenceAnchorView | undefined;
   busy: boolean;
-  onLink: (item: PersistenceAnchorView, role: EvidenceRole, refresh: () => void) => void;
+  onLink: (item: PersistenceAnchorView, role: EvidenceRole) => void;
+  /** A new value means the links or the quoted manuscript may have changed: what was read before is not shown. */
+  version: object;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
 }) {
-  const [request, setRequest] = useState<object | null>(null);
-  const [rows, setRows] = useState<EvidenceRows | 'error' | null>(null);
+  const [read, setRead] = useState<{ version: object; rows: EvidenceRows | 'error' } | null>(null);
+  const rows = read?.version === version ? read.rows : null;
 
   useEffect(() => {
-    if (!request) return;
+    if (!open) return;
     const controller = new AbortController();
     const { signal } = controller;
     void api.persistenceAssertionEvidence(projectId, assertionId, signal).then(
       result => {
-        if (!signal.aborted) setRows(result.evidence);
+        if (!signal.aborted) setRead({ version, rows: result.evidence });
       },
       () => {
-        if (!signal.aborted) setRows('error');
+        if (!signal.aborted) setRead({ version, rows: 'error' });
       },
     );
     return () => controller.abort();
-  }, [request, projectId, assertionId]);
+  }, [open, projectId, assertionId, version]);
 
   return (
     <details
+      open={open}
       onToggle={event => {
-        setRequest(event.currentTarget.open ? {} : null);
-        if (!event.currentTarget.open) setRows(null);
+        onOpenChange(event.currentTarget.open);
+        if (!event.currentTarget.open) setRead(null);
       }}
     >
       <summary className={styles.technicalSummary}>関連する根拠を確認</summary>
-      {request !== null && (
+      {open === true && (
         <>
           {rows === null && <p role="status">根拠を読み込んでいます。</p>}
           {rows === 'error' && <p role="alert">根拠を取得できませんでした。閉じて開き直すと再試行できます。</p>}
@@ -79,10 +87,7 @@ export function AssertionEvidenceList({
                     event.preventDefault();
                     const role = new FormData(event.currentTarget).get('role');
                     if (typeof role !== 'string' || !Object.hasOwn(roles, role)) return;
-                    onLink(selected, role as EvidenceRole, () => {
-                      setRows(null);
-                      setRequest(active => active && {});
-                    });
+                    onLink(selected, role as EvidenceRole);
                   }}
                 >
                   <p className={styles.guidance}>選択中の根拠「{selected.quote}」</p>

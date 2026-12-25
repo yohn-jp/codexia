@@ -814,7 +814,7 @@ export interface PersistenceTransaction extends PersistenceReader {
   saveEvidenceAnchor(command: SaveEvidenceAnchorCommand): Promise<EvidenceAnchor>;
   saveMentionLink(command: SaveMentionLinkCommand, options?: KnowledgeLinkWriteOptions): Promise<MentionLink>;
   saveAssertion(command: SaveAssertionCommand): Promise<Assertion>;
-  linkAssertionEvidence(command: LinkAssertionEvidenceCommand): Promise<AssertionEvidence>;
+  linkAssertionEvidence(command: LinkAssertionEvidenceCommand, mode?: 'upsert' | 'add'): Promise<AssertionEvidence>;
   createChangeSet(command: CreateChangeSetCommand): Promise<ChangeSetResult>;
   /** Derive and persist one complete merge proposal under the project lock. */
   proposeKnowledgeMerge(command: ProposeKnowledgeMergeCommand): Promise<ChangeSetResult>;
