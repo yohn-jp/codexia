@@ -27,6 +27,15 @@ export const httpContract = generated as unknown as {
   routes: ContractRoute[];
 };
 
+/** Query defaults are owned by the TypeSpec source. Validators do not apply them (`useDefaults: false`). */
+export function httpContractQueryDefault(operationId: string, name: string): number {
+  const route = httpContract.routes.find(candidate => candidate.operationId === operationId);
+  const query = route?.schema.querystring as { properties?: Record<string, { default?: unknown }> } | undefined;
+  const value = query?.properties?.[name]?.default;
+  if (typeof value !== 'number') throw new Error(`HTTP contract operation ${operationId} must declare a numeric default for ${name}`);
+  return value;
+}
+
 /** Request header names are owned by the TypeSpec source; read them from its generated operation schema. */
 export function httpContractHeaderWireName(operationId: string): string {
   const route = httpContract.routes.find(candidate => candidate.operationId === operationId);

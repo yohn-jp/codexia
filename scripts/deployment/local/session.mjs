@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownerSetupVerdict } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationUnmet } from '../preflight/observe.mjs';
@@ -755,6 +756,10 @@ export async function runLocalBootstrap({ command, deps }) {
   let stopCode = null;
   let releaseAction;
   const completedStages = [];
+  // What the first plan observed, kept apart from what this run did: stopping an update does not stop the running service.
+  let servingAtStart;
+  // Set before anything that may change the VM or Cloudflare: only an unset flag proves this run changed nothing.
+  let changeStarted = false;
   const unfinishedStages = [];
   const execute = async () => {
     try {
@@ -796,6 +801,7 @@ export async function runLocalBootstrap({ command, deps }) {
       if (deps.stageAuthSettings) {
         running(deps);
         const staged = await deps.stageAuthSettings({ apply: command === 'run', approve: request => ui.approve(request) });
+        changeStarted ||= staged === 'staged';
         if (staged === 'declined')
           throw new NeedsAction(
             'NOT_APPROVED',
@@ -838,6 +844,7 @@ export async function runLocalBootstrap({ command, deps }) {
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
         if (observed.retired) {
+          changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
           observed = await deps.observeWorld();
         }
@@ -871,6 +878,7 @@ export async function runLocalBootstrap({ command, deps }) {
             }))
           )
             throw new NeedsAction('NOT_APPROVED', 'State の取り込みを中止しました', '変更はありません');
+          changeStarted = true;
           if (!observed.connectorRunning) {
             await deps.prepareStateForAdoption(binding);
             await installConnector({ deps, target, adoption: binding });
@@ -925,6 +933,14 @@ export async function runLocalBootstrap({ command, deps }) {
             'VM の登録状態を確認して同じ設定で再実行',
           );
         const resumePublication = shape?.bootstrapMode === 'owner-setup' && hasIssuedGrant;
+        // Already converged by the engine's own rule: there is nothing to republish, so nothing to approve.
+        const published = resumePublication && ownerSetupVerdict(axes, observed.host) === 'converged';
+        // Kept from the first observation only; null when it does not show whether the ordinary Backend serves.
+        if (servingAtStart === undefined) {
+          const backend = observed.host.backend?.state;
+          if (backend === 'running' && observed.host.topology?.systemUnits?.gateState === 'open') servingAtStart = true;
+          else servingAtStart = backend === 'absent' || backend === 'setup' ? false : null;
+        }
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',
@@ -995,6 +1011,7 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         if (deps.enablePublicProtocol) {
           if (!shape && interactiveRun) for (const line of detail) ui.notice(line);
+          const alreadyEnabled = deps.protocol?.enabled() === true;
           if (command === 'plan') {
             requirePublicProtocolAdmission(plan);
             ui.notice(
@@ -1004,8 +1021,9 @@ export async function runLocalBootstrap({ command, deps }) {
             );
             return EXIT.OK;
           }
+          changeStarted ||= !alreadyEnabled;
           await enablePublicProtocol({ deps, target, plan });
-          completedStages.push('public-protocol');
+          if (!alreadyEnabled) completedStages.push('public-protocol');
           outcome = 'ACTIVATED';
           return EXIT.OK;
         }
@@ -1013,6 +1031,17 @@ export async function runLocalBootstrap({ command, deps }) {
           if (interactiveRun) for (const line of detail) ui.notice(line);
           ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
           return EXIT.NEEDS_ACTION;
+        }
+        if (published) {
+          const origin = observed.edge?.origin ?? deps.summaryFacts?.().origin ?? '<公開 origin>';
+          showNote(ui, 'Owner 登録の手順', [
+            `登録専用 API は公開済みです。次の URL で Passkey の本人登録を完了してください: ${origin}/console/setup`,
+            '登録キーは再表示しません。受け取っていない場合は、登録前であることを確認し、再発行を別途承認してください（手順は scripts/deployment/local/README.md を参照）。',
+            '登録が完了したら、最後に表示するコマンドで同じ設定のまま再開します',
+          ]);
+          ui.notice('変更なし: 登録専用 API は公開済み。Owner 本人の登録待ちです');
+          outcome = 'AWAITING_OWNER';
+          return EXIT.OK;
         }
         if (plan.noOp) {
           ui.notice('変更なし: 収束済み');
@@ -1080,6 +1109,7 @@ export async function runLocalBootstrap({ command, deps }) {
             enrollmentKey = randomBytes(32).toString('base64url');
             request.ownerSetup = { ...access, digest: createHash('sha256').update(enrollmentKey).digest('hex') };
           }
+          changeStarted = true;
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
           if (planRoute === 'R4') {
@@ -1279,6 +1309,8 @@ export async function runLocalBootstrap({ command, deps }) {
       outcome,
       completedStages,
       unfinishedStages,
+      servingAtStart,
+      changeStarted,
       cleanupUnknown: unknown,
       stopCode,
       releaseAction,
@@ -1303,7 +1335,19 @@ const STATUS_WORD = { 0: '完了', 1: '失敗', 2: '停止（承認または前�
  * One closing block: where the run ended, what is verified and what is not, the addresses the operator uses, and the
  * single next operation. ACTIVE is a verified observation of the running release; ACCEPTED is never claimed here.
  */
-function summarizeRun({ ui, deps, status, outcome, completedStages, unfinishedStages, cleanupUnknown, stopCode, releaseAction }) {
+function summarizeRun({
+  ui,
+  deps,
+  status,
+  outcome,
+  completedStages,
+  unfinishedStages,
+  servingAtStart,
+  changeStarted,
+  cleanupUnknown,
+  stopCode,
+  releaseAction,
+}) {
   const facts = deps.summaryFacts?.() ?? {};
   let resumeShown = false;
   const resume = () => {
@@ -1313,6 +1357,11 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, unfinishedSt
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
   const readyToWrite = activated && status === EXIT.OK;
+  let reach = '';
+  if (!activated && servingAtStart === true)
+    reach = `（実行開始時の観測では通常 Backend が稼働中。${changeStarted ? '現在の状態は再観測で確認する' : 'この実行では変更していない'}）`;
+  else if (!activated && servingAtStart === false) reach = '（Owner 登録・有効化が済むまで通常利用は未開始）';
+  else if (!activated) reach = '（稼働状態は未確認。再観測して確認する）';
   const state =
     status === EXIT.OK
       ? activated
@@ -1331,7 +1380,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, unfinishedSt
       ? [
           readyToWrite
             ? `執筆を始める: ${new URL('/desktop/', facts.origin).href}（Passkey でサインイン）`
-            : `利用 URL: ${facts.origin}${activated ? '' : '（Owner 登録・有効化が済むまで通常利用は未開始）'}`,
+            : `利用 URL: ${facts.origin}${reach}`,
         ]
       : []),
     ...(readyToWrite && deps.protocol?.enabled() === false
@@ -1340,7 +1389,7 @@ function summarizeRun({ ui, deps, status, outcome, completedStages, unfinishedSt
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
       ...unfinishedStages,
-      activated || unfinishedStages.length ? null : '通常 Backend の有効化',
+      activated || unfinishedStages.length ? null : servingAtStart ? '通常 Backend の更新' : '通常 Backend の有効化',
       '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）',
       '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null,

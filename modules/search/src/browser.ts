@@ -1,5 +1,6 @@
 import type { ActionResult, BrowserModuleContext, BrowserModuleDefinition, SnapshotId } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { codePointLength, MAX_QUERY_LENGTH, MAX_TERM_LENGTH } from './limits.js';
 
 type Data = Record<string, unknown>;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
@@ -45,7 +46,6 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   const { el: element } = form;
   const query = element('input');
   query.type = 'search';
-  query.maxLength = 512;
   query.setAttribute('aria-label', '検索語');
   const mode = element('select');
   for (const [value, title] of [
@@ -100,6 +100,10 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     if (run.ariaDisabled === 'true' || context.signal.aborted) return;
     if (!query.value.trim()) {
       status.textContent = prompt;
+      return;
+    }
+    if (codePointLength(query.value) > MAX_QUERY_LENGTH) {
+      status.textContent = `検索語は${MAX_QUERY_LENGTH}文字以内で入力してください。`;
       return;
     }
     hasSearched = true;
@@ -249,9 +253,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
   const status = form.status();
   const list = element('ul', undefined, 'list');
   const canonical = element('input');
-  canonical.maxLength = 256;
   const aliases = element('input');
-  aliases.maxLength = 2048;
   const targetPath = element('input');
   targetPath.maxLength = 1024;
   const save = form.button('用語の提案を作成', 'primary');
@@ -350,14 +352,19 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
     if (context.signal.aborted) return;
     const draft = context.readCurrentEditor?.();
     const target = targetPath.value.trim() || draft?.documentPath || '';
+    const names = aliases.value
+      .split(/[、,]/u)
+      .map(value => value.trim())
+      .filter(Boolean);
+    if ([canonical.value, ...names].some(value => codePointLength(value) > MAX_TERM_LENGTH)) {
+      status.textContent = `用語と各別名は${MAX_TERM_LENGTH}文字以内で入力してください。`;
+      return;
+    }
     save.disabled = true;
     try {
       await invoke(context, 'search.terms.propose', {
         canonical: canonical.value,
-        aliases: aliases.value
-          .split(/[、,]/u)
-          .map(value => value.trim())
-          .filter(Boolean),
+        aliases: names,
         targetPath: target,
       });
       if (!context.signal.aborted) status.textContent = '提案を作成しました。承認後に用語辞典へ反映されます。';
