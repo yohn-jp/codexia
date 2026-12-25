@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
-import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
 import { actionsRepository, assertReleaseRepositoryBinding } from '../../github/repository.mjs';
 import {
@@ -131,48 +128,6 @@ function publicationControl(assets, name) {
   const bytes = assets.get(name);
   assert.ok(Buffer.isBuffer(bytes), 'Missing certified frontend publication control');
   return bytes;
-}
-
-async function runWranglerUpload({ accountId, workerToken, tag }) {
-  const output = await mkdtemp(join(tmpdir(), 'codexia-frontend-wrangler-'));
-  const outputFile = join(output, 'versions.ndjson');
-  try {
-    await promisify(execFile)(
-      join(root, 'edge/frontend/node_modules/.bin/wrangler'),
-      ['versions', 'upload', '--config', join(root, 'edge/frontend/wrangler.jsonc'), '--tag', tag],
-      {
-        cwd: root,
-        timeout: 5 * 60_000,
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          CI: 'true',
-          WRANGLER_SEND_METRICS: 'false',
-          WRANGLER_OUTPUT_FILE_PATH: outputFile,
-          CLOUDFLARE_ACCOUNT_ID: accountId,
-          CLOUDFLARE_API_TOKEN: workerToken,
-        },
-      },
-    );
-    const entries = (await readFile(outputFile, 'utf8'))
-      .trim()
-      .split('\n')
-      .map(line => JSON.parse(line));
-    const uploads = entries.filter(entry => entry.type === 'version-upload' && entry.version === 1);
-    assert.ok(
-      uploads.length === 1 &&
-        uploads[0].worker_name === worker &&
-        !uploads[0].preview_url &&
-        !uploads[0].preview_alias_url &&
-        uuid.test(uploads[0].version_id),
-      'Invalid Wrangler upload receipt',
-    );
-    return uploads[0].version_id;
-  } catch {
-    throw new Error('Wrangler candidate upload could not be verified');
-  } finally {
-    await rm(output, { recursive: true, force: true });
-  }
 }
 
 // The first version must be created without a deployment, even when no
@@ -364,9 +319,7 @@ export function createDeploymentEdge({
   workerToken,
   accessEnv = process.env,
   fetchImpl = fetch,
-  uploadVersion = runWranglerUpload,
   uploadInitialVersion = runInitialWorkerUpload,
-  readInitialWorkerAssets,
 }) {
   const target = parseOrigin(origin);
   const managementHost = parseOrigin(`https://${sshHostname}`).hostname;
@@ -504,10 +457,11 @@ export function createDeploymentEdge({
     return staged;
   }
 
-  // `assets` (the verified archive's files) is the only upload input when supplied: Cloudflare receives exactly those
-  // bytes through the direct asset upload, never the repository's local static directory.
-  async function stage({ previousVersionId, artifactDigest, assets: certifiedAssets }) {
+  // `assets` (the verified archive's files) is the only upload input: Cloudflare receives exactly those bytes through
+  // the direct asset upload, never the repository's local static directory.
+  async function stage({ previousVersionId, artifactDigest, assets }) {
     const tag = candidateTag(artifactDigest);
+    assert.ok(assets instanceof Map, 'Worker upload requires the certified frontend archive');
     const initial = previousVersionId === null ? await observeIngress({ lifecycle: true }) : null;
     if (initial) {
       assert.ok(
@@ -523,17 +477,17 @@ export function createDeploymentEdge({
       typeof workerToken === 'string' && workerToken.length > 0 && workerToken.trim() === workerToken,
       'Missing Cloudflare credential for candidate upload',
     );
-    const assets = certifiedAssets ?? (initial ? await readInitialWorkerAssets?.(artifactDigest) : undefined);
-    if (initial || certifiedAssets) assert.ok(assets instanceof Map, 'Worker upload requires the certified frontend archive');
-    const direct = Boolean(initial || certifiedAssets);
-    const normalWorkerId = !initial && certifiedAssets ? (await readWorkerInventory()).find(item => item.name === worker)?.id : undefined;
-    assert.ok(initial || !certifiedAssets || normalWorkerId, 'Normal Worker resource is missing');
-    const initialControls = direct
-      ? Object.fromEntries(publicationControls.map(name => [name, sha256(publicationControl(assets, name))]))
-      : undefined;
-    const versionId = direct
-      ? await uploadInitialVersion({ accountId, workerId: initial?.workerId ?? normalWorkerId, workerToken, tag, assets, fetchImpl })
-      : await uploadVersion({ accountId, workerToken, tag });
+    const normalWorkerId = initial ? undefined : (await readWorkerInventory()).find(item => item.name === worker)?.id;
+    assert.ok(initial || normalWorkerId, 'Normal Worker resource is missing');
+    const initialControls = Object.fromEntries(publicationControls.map(name => [name, sha256(publicationControl(assets, name))]));
+    const versionId = await uploadInitialVersion({
+      accountId,
+      workerId: initial?.workerId ?? normalWorkerId,
+      workerToken,
+      tag,
+      assets,
+      fetchImpl,
+    });
     const [staged, after] = await Promise.all([
       assertStaged({ versionId, artifactDigest, initialWorkerId: initial?.workerId ?? normalWorkerId, initialControls }),
       observeDeployment({ allowAbsent: true }),
@@ -546,7 +500,7 @@ export function createDeploymentEdge({
         'Initial Worker or ingress changed during candidate upload',
       );
     }
-    return direct ? { ...staged, initialControls } : staged;
+    return { ...staged, initialControls };
   }
 
   async function promoteVersion({ fromVersionId, toVersionId }, assertBoundary) {

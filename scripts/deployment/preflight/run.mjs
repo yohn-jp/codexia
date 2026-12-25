@@ -110,14 +110,13 @@ export async function readLifecycleHost({ inventory, targetHost, sshDirectory = 
   });
 }
 
-async function hostObservation({ bootstrap = false } = {}) {
+async function hostObservation() {
   const binding = runBinding();
   const { host, hostPinSha256 } = await readLifecycleHost({
-    inventory: join(env.RUNNER_TEMP, bootstrap ? 'codexia-bootstrap/control/inventory.yml' : 'codexia-preflight-inventory.yml'),
+    inventory: join(env.RUNNER_TEMP, 'codexia-preflight-inventory.yml'),
     targetHost: env.CODEXIA_PREFLIGHT_TARGET_HOST,
-    sshDirectory: bootstrap ? 'codexia-bootstrap/ssh' : 'codexia-ssh',
-    recovery: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'restore',
-    adoption: !bootstrap && env.CODEXIA_PREFLIGHT_INTENT === 'adopt',
+    recovery: env.CODEXIA_PREFLIGHT_INTENT === 'restore',
+    adoption: env.CODEXIA_PREFLIGHT_INTENT === 'adopt',
   });
   await writeFile(join(env.RUNNER_TEMP, 'codexia-lifecycle-host.json'), `${JSON.stringify({ ...binding, host, hostPinSha256 })}\n`, {
     mode: 0o600,
@@ -213,7 +212,7 @@ async function candidateObservation() {
   );
 }
 
-async function planObservation({ bootstrapMode } = {}) {
+async function planObservation() {
   const binding = runBinding();
   const context = actionsRepository(env);
   let stage = 'request';
@@ -232,31 +231,8 @@ async function planObservation({ bootstrapMode } = {}) {
     const host = receipt.host;
     assert.equal(host.format, 'codexia-lifecycle-host/v1');
     stage = 'edge-observation';
-    const { createDeploymentEdge, deploymentEdgeFromEnvironment, protectedCloudflareTarget } = await import(
-      '../../release/frontend/initial-publication.mjs'
-    );
-    const config = protectedCloudflareTarget(env);
-    const edgeReader =
-      bootstrapMode === 'publish-frontend'
-        ? createDeploymentEdge({
-            ...config,
-            origin: env.CODEXIA_PUBLIC_ORIGIN,
-            accessEnv: env,
-            readToken: env.CODEXIA_DEPLOYMENT_CLOUDFLARE_READ_TOKEN,
-            workerToken: env.CLOUDFLARE_API_TOKEN,
-            // Called only when the approved R5 operation stages the first Worker version.
-            async readInitialWorkerAssets(artifactDigest) {
-              assert.equal(artifactDigest, `sha256:${candidateFrontend.artifactDigest}`);
-              const { verifyLifecycleFrontendArtifact } = await import('../../verification/artifacts/frontend.mjs');
-              const { assets, ...receipt } = await verifyLifecycleFrontendArtifact(request.frontend, {
-                expectedEpoch: candidateBackend.identity.apiEpoch,
-                readPublicAssets: true,
-              });
-              assert.deepEqual(receipt, candidateFrontend, 'The certified frontend artifact receipt changed before upload');
-              return assets;
-            },
-          })
-        : deploymentEdgeFromEnvironment(env);
+    const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
+    const edgeReader = deploymentEdgeFromEnvironment(env);
     const { planFromObservations, backendExpectedByHost } = await import('./observe.mjs');
     let edge = null;
     let edgeFailure = null;
@@ -272,16 +248,7 @@ async function planObservation({ bootstrapMode } = {}) {
     stage = 'plan';
     const edgeDiagnostics =
       edgeFailure || edge?.probeFailures ? { ...(edgeFailure ? { observation: edgeFailure } : {}), ...edge?.probeFailures } : null;
-    // The reviewed, exact-source Preflight artifact carries only redacted proof.
-    // For bootstrap adoption, bind that proof again to this live host and DB.
-    const reviewed = bootstrapMode
-      ? JSON.parse(await readFile(join(env.RUNNER_TEMP, 'reviewed-preflight/codexia-lifecycle-preflight.json'), 'utf8'))
-      : null;
-    const preservationReceipt = readPreservationEvidence(
-      reviewed ? JSON.stringify(reviewed.evidence?.preservationReceipt ?? null) : env.CODEXIA_DEPLOYMENT_PRESERVATION,
-      host,
-      context,
-    );
+    const preservationReceipt = readPreservationEvidence(env.CODEXIA_DEPLOYMENT_PRESERVATION, host, context);
     const result = planFromObservations({
       host,
       edge,
@@ -296,29 +263,6 @@ async function planObservation({ bootstrapMode } = {}) {
       context: { ...context, configIdentity: binding.configIdentity },
     });
     await mainSource();
-    if (bootstrapMode) {
-      const { runProtectedBootstrap } = await import('../bootstrap/protected-admission.mjs');
-      await runProtectedBootstrap({
-        bootstrapMode,
-        env,
-        binding,
-        context,
-        request,
-        host,
-        edge,
-        edgeReader,
-        config,
-        candidateBackend,
-        candidateFrontend,
-        reviewed,
-        result,
-        mainSource,
-        onStage: value => {
-          stage = value;
-        },
-      });
-      return;
-    }
     await writeFile(
       output(),
       `${JSON.stringify(
@@ -372,12 +316,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (process.argv[2] === 'candidate') await candidateObservation();
     else if (process.argv[2] === 'host') await hostObservation();
     else if (process.argv[2] === 'plan') await planObservation();
-    else if (process.argv[2] === 'bootstrap-host') await hostObservation({ bootstrap: true });
-    else if (process.argv[2] === 'initial-frontend') await planObservation({ bootstrapMode: 'publish-frontend' });
-    else if (process.argv[2] === 'bootstrap-admission')
-      await planObservation({
-        bootstrapMode: env.CODEXIA_BOOTSTRAP_MODE,
-      });
     else throw new Error('Unknown lifecycle preflight operation');
   } catch (error) {
     console.error(`Protected lifecycle operation failed (${classifyPreflightFailure(error)})`);

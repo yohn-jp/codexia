@@ -14,7 +14,7 @@ MID: 12f0d31e9e43198819376eae71605c19
 STATEMENT: >>>
 初回導入の運用手順は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] を正本とする。R4・R5・R6 は専用VM内で完結する。GitHub App、保護Environment、管理Tunnel経由のSSH、配備Actionsは初回の前提としない。CIによる exact-source 認定と不変成果物の取得・検証は維持する。R8も同じローカル配備を先行し、後続のActionsは同一入口を呼び出す。
 
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が経路選択と公開ゲートを、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回導入] が入力と復旧を所有する。R6の到達状態はACTIVEであり、通常バックアップを構成し独立復元を実証して初めてACCEPTEDとなる。設計採用は実サービス受入済みを意味しない。旧Go CLIと初回専用Workflowを新規運用に使用しない。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 配備ライフサイクル] が経路選択と公開ゲートを、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初回導入] が入力と復旧を所有する。R6の到達状態はACTIVEであり、通常バックアップを構成し独立復元を実証して初めてACCEPTEDとなる。設計採用は実サービス受入済みを意味しない。旧Go CLIと初回専用Workflowを新規運用に使用しない。GitHub ActionsはR4・R5の実行modeを持たない。`production-bootstrap.yml` が提供するのは読取り専用のSSH PreflightとACTIVE後のバックアップ保守だけである。
 <<<
 
 [[SECTION]]

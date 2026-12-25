@@ -96,15 +96,6 @@ function fixture() {
     readToken: 'read-secret',
     workerToken: 'worker-secret',
     accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
-    uploadVersion: async ({ tag }) => {
-      state.uploadCount++;
-      state.uploadTag = tag;
-      return newVersion;
-    },
-    readInitialWorkerAssets: async digest => {
-      assert.equal(digest, state.expectedDigest ?? artifactDigest);
-      return certifiedAssets();
-    },
     uploadInitialVersion: async ({ workerId: targetWorker, tag, assets }) => {
       state.uploadCount++;
       state.initialUpload = { targetWorker, tag, assets };
@@ -349,7 +340,7 @@ test('owner enrollment uses the normal Worker routes and rejects a distinct setu
 
 test('upload binds archive digest to a version while the old version stays the only deployment', async () => {
   const { client, state, writes } = fixture();
-  const staged = await client.stage({ previousVersionId: oldVersion, artifactDigest });
+  const staged = await client.stage({ previousVersionId: oldVersion, artifactDigest, assets: certifiedAssets() });
   assert.equal(staged.versionId, newVersion);
   assert.match(staged.tag, /e{64}/u);
   assert.equal(state.activeVersion, oldVersion);
@@ -366,7 +357,7 @@ test('first activation stages a version with no deployment and promotes under ca
   const missing = await client.observeLifecycle({ backendExpected: false });
   assert.equal(missing.workerId, null);
   assert.equal(missing.routesReady, false);
-  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /unused private Worker/u);
+  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() }), /unused private Worker/u);
   assert.equal(state.initialUpload, null);
   state.scriptAbsent = false; // A separately approved infrastructure apply creates the worker and its canonical routes.
   const pending = await client.observeLifecycle({ backendExpected: false });
@@ -386,13 +377,13 @@ test('first activation stages a version with no deployment and promotes under ca
   state.alias = false;
   state.workerRouteMissing = false;
   state.previousDeploymentEvidence = true;
-  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /unused private Worker/u);
+  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() }), /unused private Worker/u);
   assert.equal(state.initialUpload, null);
   state.previousDeploymentEvidence = false;
   state.controlsChanged = true;
-  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /certified archive/u);
+  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() }), /certified archive/u);
   state.controlsChanged = false;
-  const staged = await client.stage({ previousVersionId: null, artifactDigest });
+  const staged = await client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() });
   assert.equal(staged.versionId, newVersion);
   assert.deepEqual(staged.initialControls, controlsSha256);
   assert.deepEqual(state.initialUpload, { targetWorker: workerId, tag: `frontend-${artifactDigest.slice(7)}`, assets: certifiedAssets() });
@@ -417,12 +408,12 @@ test('a lost first-version response leaves traffic unchanged and retry promotes 
   state.backendAbsent = true;
   state.initialUploadReplyLost = true;
   const observed = await client.observeLifecycle({ backendExpected: false });
-  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest }), /response lost/u);
+  await assert.rejects(client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() }), /response lost/u);
   assert.equal(state.activeVersion, null);
   assert.deepEqual(writes, []);
   state.initialUploadReplyLost = false;
   state.initialVersionId = retriedVersion;
-  const staged = await client.stage({ previousVersionId: null, artifactDigest });
+  const staged = await client.stage({ previousVersionId: null, artifactDigest, assets: certifiedAssets() });
   assert.equal(staged.versionId, retriedVersion);
   assert.deepEqual(state.uploadedInitialVersions, new Set([newVersion, retriedVersion]));
   assert.equal(state.activeVersion, null);
@@ -438,7 +429,7 @@ test('a lost first-version response leaves traffic unchanged and retry promotes 
 test('candidate upload fails before using the upload credential when previews are enabled', async () => {
   const { client, state } = fixture();
   state.preview = true;
-  await assert.rejects(client.stage({ previousVersionId: oldVersion, artifactDigest }), /preview/u);
+  await assert.rejects(client.stage({ previousVersionId: oldVersion, artifactDigest, assets: certifiedAssets() }), /preview/u);
   assert.equal(state.uploadTag, null);
 });
 
@@ -518,6 +509,7 @@ async function enrollmentFixture({ empty = false } = {}) {
       context: { repository: 'example-org/codexia', repositoryId: 321, ownerId: 123 },
       assertCurrentSource: async () => {},
       recordRelease: async record => records.push(record),
+      assets: certifiedAssets(),
       ...overrides,
     });
   return { ...f, records, observe, publish };
@@ -571,7 +563,7 @@ test('R5 replaces only the observed older Worker version and reconciles a lost p
   const f = await enrollmentFixture();
   f.state.replyLost = true;
   assert.equal((await f.publish()).deployed, true);
-  assert.equal(f.state.initialUpload, null);
+  assert.equal(f.state.initialUpload.targetWorker, workerId);
   assert.equal(f.state.uploadCount, 1);
   assert.equal(f.state.activeVersion, newVersion);
   assert.equal(f.records.length, 1);
@@ -892,7 +884,6 @@ test('engine adapter R8: the verified archive is the only upload input and promo
 
 test('engine adapter R5: the verified archive reaches the first-version upload and the release is recorded', async () => {
   const f = await enrollmentFixture({ empty: true });
-  f.state.expectedDigest = `sha256:${'f'.repeat(64)}`; // the edge callback would refuse any other digest: the adapter bypasses it with the verified files
   const records = [];
   const publish = initialFrontendPublisher({
     edge: f.client,
