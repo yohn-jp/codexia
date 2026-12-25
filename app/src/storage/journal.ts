@@ -258,6 +258,17 @@ export function journaledOperation(entries: readonly JournalEntry[], operation: 
   return entries.find(entry => sameOperation(entry.operation, operation));
 }
 
+/**
+ * Whether the author started approving this proposal in this browser. Receipts are shared by identical operations,
+ * but hiding is per proposal, so another proposal's record must not keep this one listed.
+ */
+export function approvalStarted(entries: readonly JournalEntry[], proposal: ChangeProposal): boolean {
+  return proposal.operations.some(operation => {
+    const entry = journaledOperation(entries, operation);
+    return entry !== undefined && entry.proposalId === proposal.id && entry.state !== 'draft';
+  });
+}
+
 export function proposalOperationEntry(
   projectId: string,
   authorScope: string,

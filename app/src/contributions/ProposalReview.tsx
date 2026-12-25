@@ -2,6 +2,7 @@ import type { ChangeOperation, ProposalStatus } from '@codexia/contracts';
 import { useId, useState } from 'react';
 import { api } from '../api';
 import {
+  approvalStarted,
   type BrowserJournal,
   type JournalEntry,
   type JournalProposal,
@@ -175,11 +176,7 @@ export function ProposalReview({
         throw new Error('承認済みまたは PostgreSQL Revision 済みの提案は一覧から隠せません。');
       }
       const pending = await journal.getProject(projectId, authorScope);
-      const authorized = record.proposal.operations.some(operation => {
-        const entry = journaledOperation(pending, operation);
-        return entry !== undefined && entry.state !== 'draft';
-      });
-      if (authorized) throw new Error('承認処理が始まった提案は一覧から隠せません。');
+      if (approvalStarted(pending, record.proposal)) throw new Error('承認処理が始まった提案は一覧から隠せません。');
       await journal.dismissProposal(projectId, authorScope, record.proposal.id);
       onStatus('提案をこのブラウザーの一覧から隠しました。PostgreSQL上の提案記録は保持しています（却下ではありません）。', 'success');
       onChange();
