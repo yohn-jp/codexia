@@ -6,6 +6,7 @@ import {
   CORE_DOCUMENT_PATHS as PATHS,
   type PersistenceTransaction,
   type ProjectId,
+  textReplacementChanges,
 } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import { ARTIFACTS, fail, hash, pid, safePath, stableId } from './core-primitives.js';
@@ -311,9 +312,7 @@ export class ApplyOperation {
       projectId,
       documentId: document.id,
       baseRevisionId: revision.id,
-      changes:
-        write.textChanges ??
-        (write.content === revision.markdown ? [] : [{ fromUtf16: 0, toUtf16: revision.markdown.length, insert: write.content }]),
+      changes: write.textChanges ?? textReplacementChanges(revision.markdown, write.content),
       resultingSha256: hash(write.content),
       authorId,
       clientId: 'core',

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
-import { type ChangeSet, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
+import { type ChangeSet, type EvidenceId, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';
@@ -1589,6 +1589,44 @@ test('scope membership changes reject the entire approved operation', async () =
 
   await assert.rejects(core.apply(projectRecord.id, currentOperation), /scope changed/);
   assert.equal(await (await core.reader(projectRecord.id)).read('meta/result.yaml'), null);
+});
+test('a manuscript write without exact changes keeps evidence outside the edited text confirmed', async () => {
+  const p = await hierarchy();
+  const path = 'manuscript/v1/c1/s1.md';
+  const before = await core.reader(p.id);
+  const source = present(await before.read(path));
+  const documentId = present((await persistence.read(reader => reader.listDocuments(p.id))).find(item => item.kind === 'scene')).id;
+  const document = present(await persistence.read(reader => reader.getDocument(p.id, documentId)));
+  const head = present(document.headRevisionId);
+  await accept(p.id, {
+    ...operation(before.snapshot, path, '東京の朝。\n大阪の夜。\n', source.revision),
+    effect: 'manuscript',
+  });
+  const saved = present((await persistence.read(reader => reader.getDocument(p.id, documentId)))?.headRevisionId);
+  assert.notEqual(saved, head);
+  const evidenceId = randomUUID() as EvidenceId;
+  await persistence.transaction(tx =>
+    tx.saveEvidenceAnchor({
+      projectId: p.id,
+      id: evidenceId,
+      documentId,
+      revisionId: saved,
+      fromUtf16: 0,
+      toUtf16: 2,
+      quoteSha256: createHash('sha256').update('東京').digest('hex'),
+      status: 'confirmed',
+      expectedVersion: null,
+    }),
+  );
+
+  const current = await core.reader(p.id);
+  await accept(p.id, {
+    ...operation(current.snapshot, path, '東京の朝。\n京都の夜。\n', present(await current.read(path)).revision),
+    effect: 'manuscript',
+  });
+
+  const anchor = present(await persistence.read(reader => reader.getEvidenceAnchor(p.id, evidenceId)));
+  assert.deepEqual([anchor.fromUtf16, anchor.toUtf16, anchor.status], [0, 2, 'confirmed']);
 });
 test('scope-bound evidence revisions are checked when proposing and applying', async () => {
   const { snapshotScopeRevision } = await import('@codexia/contracts');
