@@ -20,7 +20,7 @@ import {
   type RevisionId,
   type SaveDocumentCommand,
 } from '@codexia/persistence-contracts';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import {
   createHostDatabasePool,
   createPostgresPersistence,
@@ -1018,6 +1018,89 @@ test('document saves advance persistent anchors atomically and revoke stale ment
   assert.equal(evidence.anchor?.fromUtf16, evidence.anchor?.toUtf16);
   assert.equal(evidence.history.length, 4);
   assert.equal(evidence.documentAnchors[0]?.status, 'orphaned');
+});
+
+test('one save advances every anchor by its own outcome without a statement per anchor', async t => {
+  const project = await createProject('batched evidence advance');
+  const nodeId = randomUUID() as KnowledgeNodeId;
+  await persistence.transaction(tx =>
+    tx.saveKnowledgeNode({
+      projectId: project.id,
+      id: nodeId,
+      type: 'character',
+      name: '人物',
+      attributes: {},
+      status: 'confirmed',
+      expectedVersion: null,
+    }),
+  );
+  const query = t.mock.method(Client.prototype, 'query');
+  const saveWithAnchors = async (starts: readonly number[]) => {
+    const initial = await createDocument(project.id, 'abcdefgh');
+    const ids = starts.map(() => randomUUID() as EvidenceId);
+    await persistence.transaction(async tx => {
+      for (const [index, evidenceId] of ids.entries()) {
+        const fromUtf16 = present(starts[index]);
+        await tx.saveEvidenceAnchor({
+          projectId: project.id,
+          id: evidenceId,
+          documentId: initial.document.id,
+          revisionId: initial.revision.id,
+          fromUtf16,
+          toUtf16: fromUtf16 + 2,
+          quoteSha256: sha256('abcdefgh'.slice(fromUtf16, fromUtf16 + 2)),
+          status: 'confirmed',
+          expectedVersion: null,
+        });
+        await tx.saveMentionLink({
+          projectId: project.id,
+          evidenceId,
+          nodeId,
+          status: 'confirmed',
+          source: 'author',
+          confidence: 1,
+          extractorVersion: null,
+        });
+      }
+    });
+    const command = saveCommand(project.id, initial.document.id, initial.revision.id, 'abXfgh新', [
+      { fromUtf16: 2, toUtf16: 4, insert: '' },
+      { fromUtf16: 4, toUtf16: 5, insert: 'X' },
+      { fromUtf16: 8, toUtf16: 8, insert: '新' },
+    ]);
+    const before = query.mock.callCount();
+    const saved = await persistence.transaction(tx => tx.saveDocument(command));
+    const statements = query.mock.callCount() - before;
+    const outcomes = await persistence.read(async reader => {
+      const result: unknown[] = [];
+      for (const id of ids) {
+        const anchor = present(await reader.getEvidenceAnchor(project.id, id));
+        const history = await reader.listEvidenceHistory(project.id, id);
+        const latest = present(history.at(-1));
+        assert.equal(anchor.revisionId, saved.revision.id);
+        assert.equal(anchor.version, 2);
+        assert.deepEqual(
+          history.map(item => item.revisionId),
+          [initial.revision.id, saved.revision.id],
+        );
+        assert.deepEqual([latest.fromUtf16, latest.toUtf16, latest.status], [anchor.fromUtf16, anchor.toUtf16, anchor.status]);
+        const mention = await reader.getMentionLink(project.id, id, nodeId);
+        result.push([anchor.fromUtf16, anchor.toUtf16, anchor.quoteSha256, anchor.status, mention?.status]);
+      }
+      return result;
+    });
+    return { statements, outcomes };
+  };
+
+  const touchedOnly = await saveWithAnchors([4]);
+  const mixed = await saveWithAnchors([6, 4, 0, 2]);
+  assert.deepEqual(mixed.outcomes, [
+    [4, 6, sha256('gh'), 'confirmed', 'confirmed'],
+    [2, 4, sha256('Xf'), 'needs_review', 'proposed'],
+    [0, 2, sha256('ab'), 'confirmed', 'confirmed'],
+    [2, 2, sha256('cd'), 'orphaned', 'proposed'],
+  ]);
+  assert.equal(mixed.statements, touchedOnly.statements);
 });
 
 test('compound edits keep adjacent replacements outside the evidence they delete or revise', async () => {
