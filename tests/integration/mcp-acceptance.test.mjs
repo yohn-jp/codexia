@@ -146,6 +146,7 @@ async function startAdmissionHost({ cacheDirectory, usageDirectory, assignedProj
     owner: tokens.issue(IOS_CLIENT, 'codexia:api'),
     mcp: tokens.issue(MCP_CLIENT, 'mcp:read mcp:compute mcp:propose'),
     reader: tokens.issue(MCP_CLIENT, 'mcp:read'),
+    proposer: tokens.issue(MCP_CLIENT, 'mcp:propose'),
     expired: tokens.issue(MCP_CLIENT, 'mcp:read', { expired: true }),
     revocable: tokens.issue(MCP_CLIENT, 'mcp:read'),
     other: tokens.issue(OTHER_MCP_CLIENT, 'mcp:read mcp:compute mcp:propose'),
@@ -780,6 +781,43 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   const sceneProposal = await http.client.callTool({ name: 'get_change_set', arguments: { change_set_id: sceneProposalId } });
   assert.equal(sceneProposal.structuredContent.id, sceneProposalId);
   assert.equal(sceneProposal.structuredContent.status, 'proposed');
+
+  // A propose-only client registers a ChangeSet and reads back nothing but its identity, also on retry.
+  const proposer = await startHttpClient(host, projectId, host.credentials.proposer);
+  try {
+    const assessment = { confidence: 0.9, risk: 'low' };
+    const changeSet = {
+      schemaVersion: 1,
+      id: 'mcp-propose-only',
+      projectId,
+      goal: 'Register without reading',
+      status: 'proposed',
+      assessment,
+      operations: [
+        {
+          id: 'create-location',
+          kind: 'entity.create',
+          precondition: { kind: 'absent' },
+          target: { entityId: 'loc-propose-only', entityType: 'location' },
+          values: { id: 'loc-propose-only', name: 'Propose-only location' },
+          evidenceIds: ['evidence-one'],
+          assessment,
+        },
+      ],
+      evidence: [{ id: 'evidence-one', sourceKind: 'external', sourceId: 'acceptance', revision: '1' }],
+      diagnostics: { before: null, after: null },
+    };
+    for (const attempt of ['first', 'retried']) {
+      const submitted = success(
+        await proposer.client.callTool({ name: 'submit_change_set', arguments: { change_set: changeSet } }),
+        `${attempt} propose-only submit_change_set`,
+      );
+      assert.deepEqual(submitted.data, { proposalIds: ['mcp-propose-only'] });
+      assert.equal(submitted.proposals, undefined);
+    }
+  } finally {
+    await closeMcpClient(proposer);
+  }
 
   const scenarioAlternatives = [
     { label: 'A', events: [] },

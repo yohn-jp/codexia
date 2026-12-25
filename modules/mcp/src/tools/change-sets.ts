@@ -333,6 +333,8 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       const proposalResult = await client.invoke('story.changes.propose', change_set);
       if (!proposalResult.ok) return actionResult(proposalResult);
       const data = isRecord(proposalResult.data) ? proposalResult.data : {};
+      // Without the read scope the host answers with the registered proposal identity alone.
+      if (Array.isArray(data.proposalIds)) return actionResult(proposalResult);
       const coreProposalId = coreProposalIdForChangeSet(change_set.id);
       const returnedProposalId = proposalResult.proposals?.[0]?.id;
       const replayed = data.replayed === true;
