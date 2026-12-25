@@ -2,21 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  closeSync,
-  existsSync,
-  constants as fsConstants,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,9 +10,9 @@ import { readApprovedOpenapi } from '../../packages/http-contract/scripts/approv
 import { LIKEC4_OPERATIONS_VIEW_ID, LIKEC4_SOURCE_PATH, LIKEC4_VERSION, LIKEC4_VIEW_ID } from '../architecture/contract.mjs';
 import { LIKEC4_PUBLIC_BUNDLE, LIKEC4_PUBLIC_LICENSE } from '../architecture/webcomponent.mjs';
 import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
-import { inspectHtml } from '../shared/html-document.mjs';
 import { verifyDocsMarkdown } from './export.mjs';
 import { generateManualActions } from './manual-actions.mjs';
+import { assertFragment, assertInternalLinks, localTarget, readPageFile } from './pages-links.mjs';
 import { containsCredentialPattern } from './publication-policy.mjs';
 import { verifySpecifications } from './specifications.mjs';
 import { statusBadge } from './status.mjs';
@@ -42,20 +28,6 @@ const REVIEW_OUTPUTS = new Set(['gemini-review.md', 'gemini-diff.md', 'preview.j
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 const esc = value => String(value).replace(/[&<>"']/gu, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-function readPageFile(path, encoding, message = 'Expected a regular Pages file') {
-  let fd;
-  try {
-    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-    assert.ok(fstatSync(fd).isFile(), message);
-    return readFileSync(fd, encoding);
-  } catch (error) {
-    if (['ENOENT', 'ELOOP', 'EMLINK'].includes(error.code)) throw new Error(message, { cause: error });
-    throw error;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-  }
-}
 
 function canonicalOrigin(value) {
   assert.ok(value === CANONICAL_ORIGIN, 'Pages origin must be the canonical public repository site');
@@ -453,26 +425,6 @@ function inspectSecrets(files) {
   }
 }
 
-function localTarget(site, htmlPath, href, origin) {
-  if (!href || /^(?:mailto:|tel:|data:|javascript:)/iu.test(href)) return null;
-  const pageRel = relative(site, htmlPath).split(sep).join('/');
-  const pageDir = pageRel;
-  let targetUrl;
-  try {
-    targetUrl = new URL(href, `${origin}/${pageDir}`);
-  } catch {
-    throw new Error('Invalid local HTML link');
-  }
-  if (targetUrl.origin !== new URL(origin).origin) return null;
-  const prefix = new URL(`${origin}/`).pathname;
-  assert.ok(targetUrl.pathname.startsWith(prefix), 'Same-origin link escapes the project base path');
-  let relPath = decodeURIComponent(targetUrl.pathname.slice(prefix.length));
-  if (!relPath || targetUrl.pathname.endsWith('/')) relPath += 'index.html';
-  const normalized = resolve(site, relPath);
-  assert.ok(normalized === site || normalized.startsWith(site + sep), 'Link escapes the Pages artifact');
-  return { path: normalized, fragment: targetUrl.hash ? decodeURIComponent(targetUrl.hash.slice(1)) : '' };
-}
-
 function allowedOutputs(outputs, allowed) {
   assert.ok(Array.isArray(outputs), 'Output manifest missing');
   const names = new Set();
@@ -507,17 +459,6 @@ function verifyOutputs(directory, outputs, allowed, extra = []) {
   const expected = [...names, 'manifest.json', ...extra].sort();
   assert.ok(JSON.stringify(actual) === JSON.stringify(expected), 'Undeclared output in SHA directory');
   return names;
-}
-
-function inspectPage(path, pagesByPath) {
-  if (!pagesByPath.has(path)) pagesByPath.set(path, inspectHtml(readPageFile(path, 'utf8')));
-  return pagesByPath.get(path);
-}
-
-function assertFragment(target, pagesByPath) {
-  if (target.fragment) {
-    assert.ok(inspectPage(target.path, pagesByPath).anchors.has(target.fragment), 'Internal HTML fragment target is missing');
-  }
 }
 
 export function generate(siteDir, sourceSha, originValue) {
@@ -1029,16 +970,7 @@ export function verify(siteDir, originValue) {
   verifyAuditArtifacts(site, audit);
   const pagesByPath = new Map();
   validateRegistry(site, manifest, audit, origin, pagesByPath);
-  for (const { absolute, rel } of files) {
-    if (!/\.html?$/iu.test(rel)) continue;
-    for (const href of inspectPage(absolute, pagesByPath).references) {
-      const target = localTarget(site, absolute, href, origin);
-      if (target) {
-        assert.ok(existsSync(target.path), `Broken internal link in generated HTML: ${rel} ${href}`);
-        assertFragment(target, pagesByPath);
-      }
-    }
-  }
+  assertInternalLinks(site, files, origin, pagesByPath);
   return { files: files.length, routes: manifest.routes.length, sourceSha: manifest.sourceSha };
 }
 

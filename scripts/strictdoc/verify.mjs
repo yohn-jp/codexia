@@ -1,10 +1,13 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { assertInternalLinks, PAGES_ORIGIN } from '../audit/pages-links.mjs';
+import { rewriteStrictDocViewLinks } from '../audit/specifications.mjs';
+import { primaryNavigationGroups, primaryRoute } from '../pages-ui/navigation.mjs';
 import { readRegularFile } from '../shared/read-regular-file.mjs';
 import { discoverAnsibleSourceGraph } from './ansible-source-graph.mjs';
 import { associateTraceCases } from './case-results.mjs';
@@ -734,6 +737,26 @@ async function findHtmlDocument(root, sourceRel) {
   return path.join(root, candidates[0]);
 }
 
+// Same link check as the Pages publication, at the published layout, so authored links fail before merge.
+export async function checkPublishedLinks(outputDir) {
+  const site = await mkdtemp(path.join(os.tmpdir(), 'codexia-strictdoc-links-'));
+  try {
+    const requirements = path.join(site, 'requirements');
+    for (const folder of ['html', 'json']) await cp(path.join(outputDir, folder), path.join(requirements, folder), { recursive: true });
+    rewriteStrictDocViewLinks(path.join(requirements, 'html'));
+    // Publication adds every portal route page; authored links may point at them.
+    for (const route of ['/', ...primaryNavigationGroups.flatMap(({ items }) => items.map(([id]) => primaryRoute(id)))]) {
+      const page = path.join(site, route, 'index.html');
+      await mkdir(path.dirname(page), { recursive: true });
+      await writeFile(page, '', { flag: 'a' });
+    }
+    const files = (await walkFiles(site)).map(rel => ({ rel: rel.split(path.sep).join('/'), absolute: path.join(site, rel) }));
+    assertInternalLinks(site, files, PAGES_ORIGIN);
+  } finally {
+    await rm(site, { recursive: true, force: true });
+  }
+}
+
 export async function findTraceHtmlDocuments(outputDir, nodeIds) {
   const expected = new Set(nodeIds);
   const byFile = new Map();
@@ -875,7 +898,6 @@ async function runVerifier(args) {
       if (error?.code !== 'ENOENT') throw error;
     }
     await mkdir(finalOutput, { recursive: true });
-    const { cp } = await import('node:fs/promises');
     await cp(path.join(run1, 'html'), path.join(finalOutput, 'html'), { recursive: true });
     await cp(path.join(run1, 'json'), path.join(finalOutput, 'json'), { recursive: true });
     // StrictDoc's project dashboard can render the absolute checkout path. Redact
@@ -888,6 +910,7 @@ async function runVerifier(args) {
     }
     const allNodeIds = [...exportedIds, ...exportedObligationIds, ...scenarioNodes.map(node => node.UID)];
     const staticOutput = await checkStaticOutput(finalOutput, allNodeIds, sourceRel, root);
+    if (publicOnly) await checkPublishedLinks(finalOutput);
     const nodeTraceTests = [
       'scripts/strictdoc/verify.test.mjs',
       'scripts/strictdoc/case-results.test.mjs',

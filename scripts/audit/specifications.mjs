@@ -1029,7 +1029,8 @@ function localizeStrictDoc(html, name, sourceSha) {
   });
 }
 
-function publishStrictDocLinks(htmlRoot, sourceSha) {
+// StrictDoc emits anchor links to table/trace views that only exist in the document view.
+export function rewriteStrictDocViewLinks(htmlRoot) {
   const paths = files(htmlRoot).filter(name => /\.sdoc(?:-DEEP-TRACE|-TRACE|-TABLE)?\.html$/u.test(name));
   const anchors = new Map(
     paths.map(name => {
@@ -1040,10 +1041,8 @@ function publishStrictDocLinks(htmlRoot, sourceSha) {
   for (const name of paths) {
     const file = join(htmlRoot, name);
     const source = readFileSync(file, 'utf8');
-    // Published design references resolve against the same source as the export.
-    const sourceLinks = source.replace(/(href="https:\/\/github\.com\/yohn-jp\/codexia\/(?:blob|tree)\/)main(?=\/)/gu, `$1${sourceSha}`);
     const viewSuffix = /-(?:DEEP-TRACE|TRACE|TABLE)\.html$/u;
-    const updated = sourceLinks.replace(
+    const updated = source.replace(
       /\bhref="((?:\.\.?\/)*[^"#?:]*?\.sdoc-(?:DEEP-TRACE|TRACE|TABLE)\.html)?#([^"]+)"/gu,
       (link, reference, fragment) => {
         const view = reference ?? basename(file);
@@ -1055,7 +1054,20 @@ function publishStrictDocLinks(htmlRoot, sourceSha) {
         return `href="${document}#${fragment}"`;
       },
     );
-    writeFileSync(file, localizeStrictDoc(updated, name, sourceSha));
+    writeFileSync(file, updated);
+  }
+  return paths;
+}
+
+function publishStrictDocLinks(htmlRoot, sourceSha) {
+  for (const name of rewriteStrictDocViewLinks(htmlRoot)) {
+    const file = join(htmlRoot, name);
+    // Published design references resolve against the same source as the export.
+    const source = readFileSync(file, 'utf8').replace(
+      /(href="https:\/\/github\.com\/yohn-jp\/codexia\/(?:blob|tree)\/)main(?=\/)/gu,
+      `$1${sourceSha}`,
+    );
+    writeFileSync(file, localizeStrictDoc(source, name, sourceSha));
   }
 }
 
