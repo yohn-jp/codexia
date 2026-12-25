@@ -7,6 +7,7 @@ import type {
   ChangeSet,
   DocumentId,
   EvidenceId,
+  JsonObject,
   KnowledgeNodeId,
   Persistence,
   PersistenceTransaction,
@@ -15,7 +16,7 @@ import type {
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { generateOpenWorkZip } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
-import { exportWorkArchive, importWorkArchive } from './work-archive.js';
+import { exportWorkArchive, importWorkArchive, parseWorkArchive } from './work-archive.js';
 
 function required<T>(value: T): NonNullable<T> {
   assert.ok(value !== null && value !== undefined, 'fixture value is missing');
@@ -379,6 +380,28 @@ test('invalid imported references fail without creating a partial work', async (
     [projectId],
     'a rejected import creates no partial copy',
   );
+});
+
+test('the longest module key and artifact path round-trip, counted in code points and in UTF-16 units', async () => {
+  const source = await core.createProject({ title: `Archive keys ${randomUUID()}` });
+  const path = `notes/a${'𠮟'.repeat(507)}.md`;
+  assert.equal(path.length, 1024);
+  const records: { moduleId: string; key: string; value: JsonObject }[] = [
+    { moduleId: 'core.artifacts', key: path, value: { content: '長いパスの本文', encoding: 'utf8' } },
+    { moduleId: 'story', key: '𠮟'.repeat(1024), value: { note: '長いキーの記録' } },
+  ];
+  await persistence.transaction(async tx => {
+    for (const record of records) await tx.saveModuleRecord({ projectId: source.id as ProjectId, ...record, expectedVersion: null });
+  });
+  const archive = await exportWorkArchive(persistence, source.id);
+  const imported = await importWorkArchive(persistence, archive, 'owner');
+  for (const { moduleId, key, value } of records) {
+    const record = await persistence.read(reader => reader.getModuleRecord(imported.project.id, moduleId, key));
+    assert.deepEqual(record?.value, value);
+    // One more character is over either limit, although the path stays far below 1024 code points.
+    const moduleRecords = [{ moduleId, key: `${key}𠮟`, value }];
+    assert.throws(() => parseWorkArchive({ ...archive, moduleRecords }), { code: 'INVALID_WORK_ARCHIVE' });
+  }
 });
 
 test('superseded evidence remains in an explicit unresolved archive section', async () => {

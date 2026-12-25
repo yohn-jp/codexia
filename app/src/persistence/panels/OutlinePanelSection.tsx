@@ -1,3 +1,4 @@
+import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
 import { type Ref, useImperativeHandle, useRef } from 'react';
 import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
@@ -306,7 +307,7 @@ export function OutlinePanelSection({
             ref={creationInput}
             value={documentTitle}
             onChange={event => setDocumentTitle(event.target.value)}
-            maxCodePoints={256}
+            maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
             required
             placeholder="章・シーン名"
           />
@@ -364,7 +365,7 @@ export function OutlinePanelSection({
               value={renameTitle}
               onChange={event => setRenameTitle(event.target.value)}
               required
-              maxCodePoints={256}
+              maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
             />
             <Button tone="outline" size="control" type="submit">
               文書名を変更
