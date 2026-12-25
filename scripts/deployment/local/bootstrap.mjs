@@ -17,6 +17,7 @@ import {
   changeInfrastructure,
   importObservedResources,
   readSensitiveOutputs,
+  readStateAttributes,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
@@ -176,9 +177,8 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
-// Pinned provider 5.29.0: after a rotation the previous secret stays accepted until previous_client_secret_expires_at, which may be
-// moved later (to extend) or into the past (to retire) at any time. The grace is fixed from the one rotation version, so import,
-// saved Plan and apply agree on it, and is long enough to verify and place the new credential; the old one is retired afterwards.
+// After a rotation the previous secret stays accepted until previous_client_secret_expires_at, long enough to verify and place
+// the new credential. The expiry counts from the rotation itself, never from the version number.
 const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const protocolPaths = () =>
@@ -627,12 +627,10 @@ export async function buildDeps(
     // Rebuilding a VM closes the public paths: publication returns through its own admission and approval.
     public_protocol_enabled: String(!state.rebuilding && (state.protocolEnabled || state.protocolRequested)),
     worker_routes_enabled: String(!state.workerNeverDeployed || state.workerRoutesRequested),
-    ...(state.probeSecretVersion
+    ...(state.probeRotation
       ? {
-          service_token_secret_versions: JSON.stringify({ probe: state.probeSecretVersion }),
-          service_token_previous_secret_expires_at: new Date(
-            (state.probeSecretVersion + PROBE_PREVIOUS_SECRET_GRACE_SECONDS) * 1000,
-          ).toISOString(),
+          service_token_secret_versions: JSON.stringify({ probe: state.probeRotation.version }),
+          service_token_previous_secret_expires_at: state.probeRotation.previousExpiresAt,
         }
       : {}),
   });
@@ -802,16 +800,6 @@ export async function buildDeps(
     const outputs = await readStateOutputs(['service_token_credentials']);
     const probe = outputs.service_token_credentials?.probe;
     state.probe = probe?.client_id && probe?.client_secret ? { clientId: probe.client_id, clientSecret: probe.client_secret } : null;
-    // A rotated token keeps its secret version in the State. Later runs must carry the same value in the configuration: omitting it
-    // plans a change back to "no version", which Cloudflare rejects (a version may never decrease).
-    if (probe?.client_secret && Number.isInteger(probe.client_secret_version) && probe.client_secret_version > 0) {
-      state.probeSecretVersion = probe.client_secret_version;
-    }
-    // An imported Service Token never restores its secret. Only with the explicit per-token rotation grant is a new secret version
-    // requested (one value per run, so the import, the saved Plan and the apply agree); without the grant the guard stops the run.
-    if (probe?.client_id && !probe.client_secret && (values['allow-rotate'] ?? []).includes(PROBE_TOKEN_ADDRESS)) {
-      state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
-    }
     return state.probe;
   };
 
@@ -1340,15 +1328,31 @@ export async function buildDeps(
         };
       },
       reconcileProbeRotation: async ({ lock, config, observation, rotate }) => {
-        if (!rotate.includes(PROBE_TOKEN_ADDRESS) || !observation.existing[PROBE_TOKEN_ADDRESS]) return;
-        const { service_token_credentials: credentials } = await readSensitiveOutputs(lock, config, {
-          names: ['service_token_credentials'],
-        });
-        const probe = credentials?.probe;
-        if (probe?.client_secret) return;
-        // An imported token exists in State and Cloudflare, but import does not populate the secret output.
-        // The regular Cloudflare change confirmation still binds the rotation to the exact saved plan.
-        state.probeSecretVersion ??= Math.floor(clock().getTime() / 1000);
+        if (!observation.existing[PROBE_TOKEN_ADDRESS]) return;
+        // The API returns neither the version nor the previous secret's expiry: the State's resource is their only record, and
+        // the configuration must carry both or the Provider default (version 1) replaces a rotated token's version.
+        const recorded = await readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS);
+        const current = Number.isInteger(recorded?.client_secret_version) ? recorded.client_secret_version : 0;
+        const previousExpiresAt = recorded?.previous_client_secret_expires_at;
+        const incomplete = current > 1 && !previousExpiresAt;
+        if (rotate.includes(PROBE_TOKEN_ADDRESS) && (!recorded?.client_secret || incomplete)) {
+          // An imported token has no secret in the State. The regular Cloudflare change confirmation still binds the rotation to
+          // the exact saved plan. Without a recorded version nothing is assumed about the current number: the time in seconds is
+          // above any counted or earlier time-based version. The expiry belongs to this rotation, never to an earlier one.
+          const now = clock().getTime();
+          state.probeRotation = {
+            version: current > 0 ? current + 1 : Math.floor(now / 1000),
+            previousExpiresAt: new Date(now + PROBE_PREVIOUS_SECRET_GRACE_SECONDS * 1000).toISOString(),
+          };
+          return;
+        }
+        if (incomplete)
+          throw new NeedsAction(
+            'PROBE_ROTATION_UNKNOWN',
+            `State の観測用 Service Token に旧秘密の失効日時がなく、回転済みの版を維持できないため停止しました。対象: ${PROBE_TOKEN_ADDRESS}`,
+            `この Token の資格更新を承認する場合だけ、--allow-rotate '${PROBE_TOKEN_ADDRESS}' を付けて再実行し、変更計画を確認してください`,
+          );
+        state.probeRotation = current > 0 && previousExpiresAt ? { version: current, previousExpiresAt } : undefined;
       },
       prepare: toolchain,
       get prepared() {
