@@ -3,13 +3,22 @@ import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ModuleActionContext } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
-import type { ChangeSet, ChangeSetOperation, KnowledgeNodeId, ProjectId } from '@codexia/persistence-contracts';
+import type {
+  ChangeSet,
+  ChangeSetOperation,
+  DocumentId,
+  KnowledgeNodeId,
+  Persistence,
+  PersistenceReader,
+  ProjectId,
+} from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { createNativeKnowledgeActions } from './native-knowledge-actions.js';
 import {
   applyNativeChangeSet,
   approveNativeChangeSet,
   getNativeChangeSet,
+  listNativeEvidenceForDocument,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
   readNativeKnowledge,
@@ -573,4 +582,60 @@ test('author review feed joins both durable proposal authorities and keeps their
   assert.equal(native.applicationModel, 'transaction');
   assert.equal(native.receipt, null);
   assert.equal((native.changeSet as { id: string }).id, created.changeSet.id);
+});
+
+const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+
+test('a document evidence list reuses its rows and Revision, and reads history only for a quote it cannot verify', async () => {
+  const documentId = 'document';
+  const calls: Record<string, number> = {};
+  const revisions: Record<string, string> = { v1: '東京へ行く。', v2: '大阪へ行く。' };
+  const anchor = (id: string, fromUtf16: number, toUtf16: number, quote: string) => ({
+    id,
+    documentId,
+    revisionId: 'v2',
+    fromUtf16,
+    toUtf16,
+    quoteSha256: sha(quote),
+    status: 'confirmed',
+  });
+  const anchors = [
+    ...Array.from({ length: 500 }, (_, index) => anchor(`current-${index}`, 0, 2, '大阪')),
+    { ...anchor('removed', 0, 0, '東京'), status: 'orphaned' },
+    { ...anchor('lost', 0, 0, '京都'), status: 'orphaned' },
+  ];
+  const reader = new Proxy(
+    {
+      getProject: async () => ({ version: 1 }),
+      getDocument: async () => ({ headRevisionId: 'v2' }),
+      getRevision: async (_project: string, _document: string, id: string) => ({ id, markdown: revisions[id] }),
+      listDocumentEvidence: async () => anchors,
+      listEvidenceHistory: async (_project: string, id: string) =>
+        id === 'removed' ? [{ revisionId: 'v1', fromUtf16: 0, toUtf16: 2, status: 'proposed' }] : [],
+      async *scanEvidenceLinkPages() {},
+    },
+    {
+      get(target, name, receiver) {
+        calls[String(name)] = (calls[String(name)] ?? 0) + 1;
+        return Reflect.get(target, name, receiver);
+      },
+    },
+  ) as unknown as PersistenceReader;
+  const counted = { read: (read: (value: PersistenceReader) => unknown) => read(reader) } as unknown as Persistence;
+
+  const result = await listNativeEvidenceForDocument(counted, 'project' as ProjectId, 'document' as DocumentId, undefined, 500);
+  assert.ok(result);
+  assert.deepEqual(
+    result.anchors.map(view => view.anchor.id),
+    anchors.map(item => item.id),
+  );
+  assert.equal(result.anchors[0]?.quote, '大阪');
+  assert.equal(result.anchors[0]?.quoteSource?.historical, false);
+  assert.equal(result.anchors[500]?.quote, '東京');
+  assert.deepEqual([result.anchors[500]?.quoteSource?.revisionId, result.anchors[500]?.quoteSource?.historical], ['v1', true]);
+  assert.equal(result.anchors[501]?.quoteSource, null);
+  // v2 once for the whole list and v1 once for the past quote.
+  assert.equal(calls.getRevision, 2);
+  assert.equal(calls.listEvidenceHistory, 2);
+  assert.equal(calls.getEvidenceAnchor, undefined);
 });
