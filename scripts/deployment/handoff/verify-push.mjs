@@ -85,10 +85,7 @@ export function selectPushDeploymentCertificateAsset(releases, run, { sourceSha 
 }
 
 /** Download and validate the Full deployment certificate of a selected Release asset. */
-export async function readPushDeploymentCertificate(
-  { release, asset, sourceSha },
-  { token, fetchImpl = fetch, context = actionsRepository() },
-) {
+async function readPushDeploymentCertificate({ release, asset, sourceSha }, { token, fetchImpl = fetch, context = actionsRepository() }) {
   const bytes = await downloadReleaseAsset(asset, context.repository, token, fetchImpl, { maxBytes: CERTIFICATE_MAX_BYTES });
   const certificate = validatePushDeploymentCertificate(JSON.parse(bytes.toString('utf8')), sourceSha, context);
   assert.equal(certificate.identity.profile, 'full', 'Expected the Full deployment certificate');

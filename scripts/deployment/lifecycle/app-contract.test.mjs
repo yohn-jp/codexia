@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
+  assertReleasedImageIdentity,
+  assertReleasedUpdateSource,
   baselineCoveredByApp,
   publicError,
   readBackendInventoryWithTimeoutRetry,
   readExactBackendProducerArtifacts,
-  selectBoundPublication,
   selectLifecycleTransition,
   selectPriorPublication,
 } from './app.mjs';
@@ -513,7 +514,6 @@ test('only the newest strictly earlier release matching API and storage metadata
       draft: false,
       prerelease: false,
       body: ['```json', JSON.stringify(metadata), '```'].join('\n'),
-      assets: [{ name: `codexia-backend-deployment-certificate-${metadata.sourceSha}-run-1.json` }],
     };
   }
   const rejected = [
@@ -523,8 +523,6 @@ test('only the newest strictly earlier release matching API and storage metadata
     release('1.0.97', { persistenceFormat: 1 }),
     release('1.0.98', { producer: { sourceSha: head.sourceSha } }),
     { ...release('1.0.99'), draft: true },
-    // Published before certificates were Release assets: not a certified publication.
-    { ...release('1.0.103'), assets: [] },
   ];
   assert.equal(selectPriorPublication(rejected, head), undefined);
   assert.equal(selectPriorPublication([release('1.0.10'), ...rejected, release('1.0.9')], head).metadata.version, '1.0.10');
@@ -546,20 +544,44 @@ test('only the newest strictly earlier release matching API and storage metadata
   assert.equal(selectPriorPublication([release('1.0.10')], head, older), undefined);
 });
 
-test('a release binds the publisher that emitted its certificate when runs share one main SHA', () => {
-  const sourceSha = 'a'.repeat(40);
-  const [own, later] = [
-    { id: 11, run_attempt: 1 },
-    { id: 12, run_attempt: 1 },
-  ];
-  const asset = (run, sha) => ({ name: `codexia-backend-deployment-certificate-${sha}-run-${run.id}.json` });
-  const release = (...assets) => ({ tag_name: 'backend-v1.0.1', draft: false, assets });
-  const bound = release(asset(own, sourceSha), asset(later, 'b'.repeat(40)));
-  for (const producer of [{ event: 'workflow_run', workflowRunId: own.id }, { event: 'pull_request' }])
-    assert.equal(selectBoundPublication({ sourceSha, producer }, bound, [later, own]), own);
-  const promoted = { sourceSha, producer: { event: 'pull_request' } };
-  for (const rejected of [release(asset(own, sourceSha), asset(later, sourceSha)), release()])
-    assert.throws(() => selectBoundPublication(promoted, rejected, [later, own]), /must bind one successful publication/u);
+test('the earlier update source comes from the immutable release record without a certificate', () => {
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 7, ownerId: 9 };
+  const sourceSha = 'b'.repeat(40);
+  const metadata = {
+    component: 'backend',
+    version: '0.1.3983',
+    sourceSha,
+    providedApiEpoch: 8,
+    persistenceFormat: 2,
+    images: { full: `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}` },
+    producer: { sourceSha: 'c'.repeat(40) },
+    ...context,
+  };
+  const release = {
+    tag_name: 'backend-v0.1.3983',
+    draft: false,
+    prerelease: false,
+    immutable: true,
+    assets: [],
+    body: ['```json', JSON.stringify(metadata), '```'].join('\n'),
+  };
+  const tagRef = { object: { type: 'commit', sha: sourceSha } };
+  assert.equal(assertReleasedUpdateSource(release, tagRef, metadata, context), metadata.images.full);
+  assert.throws(() => assertReleasedUpdateSource({ ...release, immutable: false }, tagRef, metadata, context), /not immutable/u);
+  const moved = { object: { type: 'commit', sha: 'd'.repeat(40) } };
+  assert.throws(() => assertReleasedUpdateSource(release, moved, metadata, context), /source mismatch/u);
+  const identity = {
+    sourceSha: metadata.producer.sourceSha,
+    version: metadata.version,
+    profile: 'full',
+    platform: 'linux/amd64',
+    migrationFingerprint: `sha256:${'e'.repeat(64)}`,
+    apiEpoch: 8,
+    persistenceFormat: 2,
+  };
+  assertReleasedImageIdentity(identity, metadata);
+  for (const patch of [{ sourceSha }, { version: '0.1.3984' }, { apiEpoch: 9 }, { persistenceFormat: 1 }])
+    assert.throws(() => assertReleasedImageIdentity({ ...identity, ...patch }, metadata));
 });
 
 test('published transitions require an upwards version and matching API and persistence identities', () => {
