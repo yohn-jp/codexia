@@ -8,10 +8,12 @@ import type {
 } from '@codexia/persistence-contracts';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
+import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
-import { quoteSourceLabel, revealableEvidence } from './evidence-source';
+import { AssertionEvidenceList } from './AssertionEvidenceList';
+import { revealableEvidence } from './evidence-source';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -86,6 +88,7 @@ export function KnowledgeContextInspector({
   onChanged,
   detail,
   linked,
+  projectVersion,
   readError,
   documents,
   documentsError,
@@ -110,6 +113,7 @@ export function KnowledgeContextInspector({
   /** The detail and the evidence of the node are read by the Knowledge feature, once for the selected node. */
   detail: PersistenceNodeRead | null;
   linked: PersistenceAnchorView[];
+  projectVersion: number | undefined;
   readError: string;
   /** The documents of the project as the outline holds them; null until they are read. */
   documents: PersistenceDocuments | null;
@@ -182,9 +186,9 @@ export function KnowledgeContextInspector({
     );
 
   const assertionSave = (assertion: Assertion, status: Assertion['status']): Promise<void> =>
-    mutate(
-      () =>
-        api.savePersistenceAssertion(projectId, assertion.id, {
+    mutate(async () => {
+      try {
+        await api.savePersistenceAssertion(projectId, assertion.id, {
           proposition: assertion.proposition,
           modality: assertion.modality,
           perspective: assertion.perspective,
@@ -192,9 +196,13 @@ export function KnowledgeContextInspector({
           confidence: assertion.confidence,
           status,
           expectedVersion: assertion.version,
-        }),
-      true,
-    );
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION')
+          throw new Error('現在の本文を支持する根拠を確認してから、命題を確定してください。');
+        throw error;
+      }
+    }, true);
 
   const current = anchors.find(
     item =>
@@ -209,13 +217,14 @@ export function KnowledgeContextInspector({
     for (const item of [...linked, ...anchors]) byId.set(item.anchor.id, item);
     return [...byId.values()];
   }, [linked, anchors]);
+  // The evidence of an assertion can sit in another document: it is read again with the project and the node evidence.
+  const evidenceVersion = useMemo(() => ({ projectVersion, evidence }), [projectVersion, evidence]);
+  const [openEvidence, setOpenEvidence] = useState<ReadonlySet<string>>(() => new Set());
   const assertions = useMemo(() => {
-    const byId = new Map<string, { assertion: Assertion; item: PersistenceAnchorView }>();
+    const byId = new Map<string, Assertion>();
     for (const item of evidence) {
-      for (const linkedAssertion of item.assertions) {
-        if (linkedAssertion.assertion?.proposition.nodeId === node.id) {
-          byId.set(linkedAssertion.assertion.id, { assertion: linkedAssertion.assertion, item });
-        }
+      for (const { assertion } of item.assertions) {
+        if (assertion?.proposition.nodeId === node.id) byId.set(assertion.id, assertion);
       }
     }
     return [...byId.values()];
@@ -513,7 +522,7 @@ export function KnowledgeContextInspector({
           <section className={styles.section} aria-labelledby={`${uniqueElementId}-kci-assertions-heading`}>
             <div className={styles.sectionHeading}>
               <div className={styles.headingCopy}>
-                <p className={styles.kicker}>根拠と視点</p>
+                <p className={styles.kicker}>作中事実と視点</p>
                 <h4 id={`${uniqueElementId}-kci-assertions-heading`} className={styles.headingTitle}>
                   保存済み命題
                 </h4>
@@ -524,7 +533,7 @@ export function KnowledgeContextInspector({
               <p className={styles.empty}>この知識に結び付いた命題はありません。</p>
             ) : (
               <ul className={styles.list}>
-                {assertions.map(({ assertion, item }) => {
+                {assertions.map(assertion => {
                   const statementText = String(assertion.proposition.statement ?? '');
                   return (
                     <li className={styles.item} key={assertion.id}>
@@ -532,23 +541,24 @@ export function KnowledgeContextInspector({
                         {statementText} · {assertionModalityLabel(assertion.modality)} · {perspectiveLabel(assertion.perspective)} ·{' '}
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
-                      <Button
-                        type="button"
-                        tone="quiet"
-                        size="compact"
-                        className={`${styles.button} ${styles.quoteAction}`}
-                        onClick={() => onOpenEvidence(item)}
-                      >
-                        {revealableEvidence(item) ? '根拠を原稿で確認' : '引用と位置を確認'}
-                        {item.quote ? ` · ${item.quote}` : ''}
-                      </Button>
-                      <p className={styles.technicalText}>引用元 · {quoteSourceLabel(item.quoteSource)}</p>
+                      <AssertionEvidenceList
+                        projectId={projectId}
+                        assertionId={assertion.id}
+                        documentLabels={documentLabels}
+                        version={evidenceVersion}
+                        open={openEvidence.has(assertion.id)}
+                        onOpenChange={open =>
+                          setOpenEvidence(current => {
+                            const next = new Set(current);
+                            if (open) next.add(assertion.id);
+                            else next.delete(assertion.id);
+                            return next;
+                          })
+                        }
+                        onOpenEvidence={onOpenEvidence}
+                      />
                       <details className={styles.technical}>
-                        <summary className={styles.technicalSummary}>命題の保存内容と根拠</summary>
-                        <p className={styles.technicalText}>
-                          引用元Revision <code className={styles.inlineCode}>{item.quoteSource?.revisionId ?? '不明'}</code> · 根拠{' '}
-                          <code className={styles.inlineCode}>{item.anchor.id}</code>
-                        </p>
+                        <summary className={styles.technicalSummary}>命題の保存内容</summary>
                         <section aria-label="命題の保存内容">
                           <pre className={styles.codeBlock}>{JSON.stringify(assertion.proposition, null, 2)}</pre>
                         </section>
@@ -559,7 +569,7 @@ export function KnowledgeContextInspector({
                             type="button"
                             size="compact"
                             className={actionClass}
-                            disabled={busy || !canEdit || node.status !== 'confirmed' || item.anchor.status !== 'confirmed'}
+                            disabled={busy || !canEdit || node.status !== 'confirmed'}
                             onClick={() => void assertionSave(assertion, 'confirmed')}
                           >
                             命題を確定
@@ -626,6 +636,24 @@ export function KnowledgeContextInspector({
                   }, true);
                 }}
               >
+                {current && clean && revealableEvidence(current) && (
+                  <>
+                    <p className={styles.guidance}>選択中の根拠「{current.quote}」</p>
+                    {Array.from(current.quote).length <= 4000 ? (
+                      <Button
+                        type="button"
+                        tone="quiet"
+                        className={actionClass}
+                        disabled={busy || !canEdit || Boolean(statement)}
+                        onClick={() => onDraftChange(draft => (draft.statement ? draft : { ...draft, statement: current.quote }))}
+                      >
+                        引用を命題の下書きに使う
+                      </Button>
+                    ) : (
+                      <p className={styles.guidance}>引用が4,000文字を超えるため、命題を要約して入力してください。</p>
+                    )}
+                  </>
+                )}
                 <label className={styles.field}>
                   命題
                   <TextArea

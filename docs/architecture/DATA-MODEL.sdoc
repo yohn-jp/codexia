@@ -107,6 +107,8 @@ STATEMENT: >>>
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/data-1.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=data-1)
 
 文書の親は同じ作品の別文書に限る。文書のheadと親Revisionは同じ文書に属し、確定済みRevisionの更新・削除を認めない。保存receiptは作品内の操作の同一性に束縛する。Knowledgeのalias・relation、Evidenceの文書・Revision・node、Assertionと根拠の関係、ChangeSetの対象は作品境界を越えない。Text AnchorはUTF-16範囲、引用のhash、対応Revisionによって根拠の同一性を確認する。
+
+作中事実を表す命題（Assertion）は作品内のIDで識別する。本文に記述があること、命題の種別と視点、作者の確定状態を区別する。命題と本文の根拠は多対多で結び、各リンクの役割（支持・反証・引用・文脈）を保持する。反証があっても命題の確定状態を自動で変更しない。
 <<<
 
 [[/SECTION]]
