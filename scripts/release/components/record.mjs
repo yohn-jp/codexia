@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -138,7 +139,7 @@ export function assertComponentReleaseBinding(release, tagRef, { component, vers
   return metadata;
 }
 
-export async function assertComponentReleaseRecorded(release, { github, context }) {
+export async function assertComponentReleaseRecorded(release, { github, context, certificate }) {
   assertReleaseRepositoryBinding(release.metadata, context);
   const { owner, repo } = deploymentRepository(context.repository);
   const { data: current } = await github.rest.repos.get({ owner, repo });
@@ -150,6 +151,33 @@ export async function assertComponentReleaseRecorded(release, { github, context 
   assert.equal(existing.tag_name, release.tag);
   assert.equal(existing.body, release.body, 'Existing component release binds different metadata');
   assert.equal(existing.draft, false);
+  if (certificate) assertReleasedCertificate(existing, certificate);
+}
+
+// The publication and every retry of it end in the same state: an immutable Release that holds exactly these certificate bytes.
+function assertReleasedCertificate(release, { name, bytes }) {
+  assert.equal(release.immutable, true, `Published ${release.tag_name} is not immutable`);
+  const assets = release.assets ?? [];
+  assert.ok(
+    assets.some(asset => asset.name === name),
+    `Published ${release.tag_name} has no deployment certificate of this publication run and cannot gain assets`,
+  );
+  assert.equal(assets.length, 1, `Published ${release.tag_name} must hold exactly the deployment certificate`);
+  const [asset] = assets;
+  assert.equal(asset.state, 'uploaded', 'Deployment certificate asset is incomplete');
+  assert.equal(asset.digest, `sha256:${createHash('sha256').update(bytes).digest('hex')}`, 'Deployment certificate asset digest differs');
+  assert.equal(asset.size, bytes.length, 'Deployment certificate asset size differs');
+}
+
+// A draft may be rebuilt only when it is what an interrupted attempt of this publication left behind.
+function isInterruptedDraft(draft, release, certificate) {
+  return (
+    draft.target_commitish === release.targetSha &&
+    draft.name === release.title &&
+    draft.body === release.body &&
+    draft.prerelease === false &&
+    (draft.assets ?? []).every(asset => asset.name === certificate.name)
+  );
 }
 
 // Shared immutable tag and release writer. The caller must first certify the
@@ -195,17 +223,17 @@ export async function recordComponentRelease(release, { github, context, certifi
     assert.equal(existing.tag_name, release.tag);
     assert.equal(existing.body, release.body, 'Existing component release binds different metadata');
     assert.equal(existing.draft, false);
-    if (certificate)
-      assert.ok(
-        existing.assets?.some(asset => asset.name === certificate.name && asset.state === 'uploaded'),
-        `Published ${expectedTag} has no deployment certificate of this publication run and cannot gain assets`,
-      );
   } else if (certificate) {
-    // A draft of this tag is what an interrupted attempt left behind. It was never published, so it is rebuilt.
     const releases = await request('list releases', async () => ({
       data: await paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo }),
     }));
-    for (const stale of releases.filter(item => item.draft && item.tag_name === release.tag))
+    const drafts = releases.filter(item => item.draft && item.tag_name === release.tag);
+    // Every draft is checked before any is deleted.
+    assert.ok(
+      drafts.every(item => isInterruptedDraft(item, release, certificate)),
+      `A draft of ${expectedTag} differs from this publication; it is not deleted`,
+    );
+    for (const stale of drafts)
       await request('delete draft release', () => github.rest.repos.deleteRelease({ owner, repo, release_id: stale.id }));
     const draft = await request('create release', () => github.rest.repos.createRelease({ ...fields, draft: true }));
     await request('upload deployment certificate to', () =>
@@ -222,7 +250,7 @@ export async function recordComponentRelease(release, { github, context, certifi
   } else {
     await request('create release', () => github.rest.repos.createRelease({ ...fields, draft: false }));
   }
-  await assertComponentReleaseRecorded(release, { github, context });
+  await assertComponentReleaseRecorded(release, { github, context, certificate });
   console.log(`Recorded ${release.title} from ${release.targetSha}`);
 }
 

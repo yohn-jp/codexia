@@ -259,7 +259,8 @@ test('handoff validates the certified ancestor and its own Verify run from the R
     GH_TOKEN: 'fixture-read',
     RUNNER_TEMP: root,
   };
-  const run = async (head, verifySha, verifyJobs = [], stored = bytes) => {
+  // The certificate binds attempt 1. `latestAttempt` models a later re-run of the same Verify run.
+  const run = async (head, verifySha, verifyJobs = [], stored = bytes, { latestAttempt = 1, bound = {} } = {}) => {
     const publicationRun = { ...buildRun(), head_sha: head };
     const fetchImpl = async input => {
       const url = new URL(input);
@@ -274,8 +275,10 @@ test('handoff validates the certified ancestor and its own Verify run from the R
         case '/repos/yohn-jp/codexia/releases/assets/303':
           return new Response(null, { status: 302, headers: { location: 'https://asset.example.invalid/certificate.json' } });
         case '/repos/yohn-jp/codexia/actions/runs/90':
-          return Response.json({ ...verify, head_sha: verifySha });
-        case '/repos/yohn-jp/codexia/actions/runs/90/jobs':
+          return Response.json({ ...verify, head_sha: verifySha, run_attempt: latestAttempt });
+        case '/repos/yohn-jp/codexia/actions/runs/90/attempts/1':
+          return Response.json({ ...verify, head_sha: verifySha, ...bound });
+        case '/repos/yohn-jp/codexia/actions/runs/90/attempts/1/jobs':
           return Response.json({ total_count: verifyJobs.length, jobs: verifyJobs });
         default:
           assert.fail(`Unexpected external I/O: ${url.pathname}`);
@@ -306,8 +309,17 @@ test('handoff validates the certified ancestor and its own Verify run from the R
     return Response.json({ ref: `refs/tags/${tag}`, object: { type: 'commit', sha: certifiedSha } });
   });
   await assert.rejects(run(workflowSha, certifiedSha, completedJobs), { status: 404 });
+  // A later re-run (Frontend re-certification) does not replace the attempt that the certificate binds.
+  const rerun = { latestAttempt: 2 };
+  await assert.rejects(run(workflowSha, certifiedSha, completedJobs, bytes, rerun), { status: 404 });
+  for (const [bound, message] of [
+    [{ conclusion: 'failure' }, /Certificate Verify run failed/u],
+    [{ status: 'in_progress' }, /incomplete/u],
+    [{ run_attempt: 2 }, /attempt mismatch/u],
+  ])
+    await assert.rejects(run(workflowSha, certifiedSha, completedJobs, bytes, { ...rerun, bound }), message);
   const changed = await commit('packages/api/src/server.ts', 'newer backend change');
-  await assert.rejects(run(changed, certifiedSha), /newer backend change superseded/u);
+  await assert.rejects(run(changed, certifiedSha, completedJobs, bytes, rerun), /newer backend change superseded/u);
 });
 
 test('a successful freshness gate that skipped every publication step emits no deployment handoff', async t => {

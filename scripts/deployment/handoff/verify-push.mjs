@@ -115,20 +115,26 @@ export function createHandoffDeploymentOutputs({ fullImage, producerSha, fullCer
 async function githubJson(context, resource, token, fetchImpl = fetch) {
   const github = createGitHubOctokit({ token, ...context, fetchImpl, timeout: 20_000 });
   const { owner, repo } = context;
-  const run = /^actions\/runs\/([1-9]\d{0,15})$/u.exec(resource);
+  const run = /^actions\/runs\/([1-9]\d{0,15})(?:\/attempts\/([1-9]\d{0,15}))?$/u.exec(resource);
   assert.ok(run, 'Unapproved backend deployment run lookup');
-  return (await github.rest.actions.getWorkflowRun({ owner, repo, run_id: Number(run[1]) })).data;
+  const target = { owner, repo, run_id: Number(run[1]) };
+  const { actions } = github.rest;
+  const response = run[2]
+    ? await actions.getWorkflowRunAttempt({ ...target, attempt_number: Number(run[2]) })
+    : await actions.getWorkflowRun(target);
+  return response.data;
 }
 
 async function githubPages(context, resource, token, fetchImpl, key, parameters = {}) {
   const github = createGitHubOctokit({ token, ...context, fetchImpl, timeout: 20_000 });
   const { owner, repo } = context;
-  const run = /^actions\/runs\/([1-9]\d{0,15})\/jobs$/u.exec(resource);
+  const run = /^actions\/runs\/([1-9]\d{0,15})(?:\/attempts\/([1-9]\d{0,15}))?\/jobs$/u.exec(resource);
   assert.ok(run, 'Unapproved backend deployment pagination endpoint');
+  const { actions } = github.rest;
   return paginateActionsInventory(
     github,
-    github.rest.actions.listJobsForWorkflowRun,
-    { owner, repo, run_id: Number(run[1]), ...parameters },
+    run[2] ? actions.listJobsForWorkflowRunAttempt : actions.listJobsForWorkflowRun,
+    { owner, repo, run_id: Number(run[1]), ...(run[2] ? { attempt_number: Number(run[2]) } : {}), ...parameters },
     key,
   );
 }
@@ -139,8 +145,14 @@ function githubReleases(context, token, fetchImpl) {
   return paginateGitHubArray(github, github.rest.repos.listReleases, { owner, repo });
 }
 
-async function verifyVerifyRun(context, runId, certificate, token, fetchImpl) {
-  const run = await githubJson(context, `actions/runs/${runId}`, token, fetchImpl);
+/**
+ * Verifies the exact Verify attempt that the certificate binds; a later re-run of the same run does not replace it.
+ * Whether the certified source is still current is decided separately, from the Git history.
+ */
+async function verifyVerifyRun(context, certificate, token, fetchImpl) {
+  const { id, attempt } = certificate.verifyRun;
+  const resource = `actions/runs/${id}/attempts/${attempt}`;
+  const run = await githubJson(context, resource, token, fetchImpl);
   assert.equal(run.path, VERIFY_PATH, 'Certificate Verify workflow mismatch');
   assert.equal(run.event, 'push', 'PR Verify runs cannot authorize deployment');
   assert.equal(run.head_branch, 'main', 'Certificate Verify run is not on main');
@@ -150,7 +162,7 @@ async function verifyVerifyRun(context, runId, certificate, token, fetchImpl) {
   assert.equal(run.head_sha, certificate.verifiedMainSha, 'Certificate Verify source SHA mismatch');
   assert.equal(run.id, certificate.verifyRun.id, 'Certificate Verify run ID mismatch');
   assert.equal(run.run_attempt, certificate.verifyRun.attempt, 'Certificate Verify run attempt mismatch');
-  const jobs = await githubPages(context, `actions/runs/${runId}/jobs`, token, fetchImpl, 'jobs', { filter: 'latest' });
+  const jobs = await githubPages(context, `${resource}/jobs`, token, fetchImpl, 'jobs');
   assertVerificationRunJobs(jobs, run);
 }
 
@@ -221,7 +233,7 @@ async function verifyCertificateAndRelease({
     assert.equal(full.verifiedMainTree, sourceTree, 'Deployment certificate source tree differs from the certified Git tree');
     const publisherJobsOkay = successfulPublicationJobs(jobs, full.producer.event === 'pull_request', true);
     assert.ok(publisherJobsOkay, 'Backend publication jobs do not prove the certified producer path');
-    await verifyVerifyRun(context, full.verifyRun.id, full, token, fetchImpl);
+    await verifyVerifyRun(context, full, token, fetchImpl);
 
     const receiptPath =
       full.producer.event === 'pull_request'
