@@ -122,7 +122,7 @@ async function findBackendPublisher({ github, releases, workflowSha, sources, co
   return null;
 }
 
-/** The unexpired Frontend artifact of a successful frontend-release.yml build. */
+/** The unexpired Frontend artifact of a successful build. A later production job failure does not revoke the certified archive. */
 async function findFrontendArtifact({ github, workflowSha, sources, context, override }) {
   for (const run of (await github.runs('frontend-release.yml', workflowSha)).sort(newestFirst)) {
     if (
@@ -131,7 +131,6 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       run.head_branch !== 'main' ||
       run.head_sha !== workflowSha ||
       run.status !== 'completed' ||
-      run.conclusion !== 'success' ||
       !matchesRunRepository(run, context)
     )
       continue;

@@ -28,6 +28,7 @@ on:
       - profiles/**
       - scripts/build/packaging/profile-build.mjs
       - scripts/shared/read-regular-file.mjs
+      - scripts/shared/api-epoch.mjs
       - scripts/build/packaging/profile-package.mjs
       - scripts/verification/dependencies/runtime-package-closure.mjs
       - scripts/verification/dependencies/audit-runtime.mjs

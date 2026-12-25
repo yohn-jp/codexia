@@ -347,6 +347,21 @@ test('task prints plain progress lines without cursor control under NO_COLOR, TE
   output.destroy();
 });
 
+test('a running task leaves the terminal in cooked mode, so Ctrl+C stays SIGINT for the graceful stop', async () => {
+  await withEnv({ NO_COLOR: '', TERM: 'xterm' }, async () => {
+    const input = new PassThrough();
+    const output = Object.assign(new PassThrough(), { isTTY: true, columns: 80 });
+    const raw = [];
+    Object.assign(input, { isTTY: true, setRawMode: value => raw.push(value) });
+    await createTerminalPresentation({ input, output, isTTY: true }).task('観測', async () => {
+      assert.deepEqual(raw, []);
+      assert.equal(input.listenerCount('keypress'), 0);
+    });
+    input.destroy();
+    output.destroy();
+  });
+});
+
 test('note prints a plain title and lines without a terminal and boxes them on one', async () => {
   const input = new PassThrough();
   const output = new PassThrough();

@@ -204,7 +204,7 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
   await refused(
     port({
       ...common,
-      frontend: frontendRun({ conclusion: 'failure' }),
+      frontend: frontendRun({ status: 'in_progress', conclusion: null }),
       artifacts: { 21: [artifact(31, h.frontend, 21)] },
     }),
     /Frontend source/u,
@@ -227,6 +227,24 @@ test('a missing, skipped, expired, foreign or other-source producer is refused w
     }),
     /Frontend source/u,
   );
+});
+
+test('a certified Frontend archive stays usable when a later production job of its run failed', async () => {
+  const h = history();
+  const main = h.commit('docs/more.md', 'docs');
+  const resolved = await resolveBootstrapSources({
+    main,
+    git: h.git,
+    context,
+    github: port({
+      backend: [run(11, h.backend, 'backend-release.yml')],
+      frontend: [run(21, h.frontend, 'frontend-release.yml', { conclusion: 'failure' })],
+      jobs: { ...published(11), ...built(21) },
+      releases: [certificate(11, h.backend)],
+      artifacts: { 21: [artifact(31, h.frontend, 21)] },
+    }),
+  });
+  assert.equal(resolved.frontendArtifactId, 31);
 });
 
 test('an explicit override must be a valid candidate of the selected source, never a free choice', async () => {
