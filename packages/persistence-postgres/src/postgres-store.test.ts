@@ -1238,6 +1238,68 @@ test('compound edits keep adjacent replacements outside the evidence they delete
   }
 });
 
+test('replacing a range keeps the evidence on the text the replacement leaves unchanged', async () => {
+  const project = await createProject('narrowed evidence edits');
+  const initial = await createDocument(project.id, '東京から大阪へ。京都を経て帰る。');
+  const nodeId = randomUUID() as KnowledgeNodeId;
+  const quotes = ['東京', '大阪', '京都', '帰る'].map(quote => ({ id: randomUUID() as EvidenceId, quote }));
+  await persistence.transaction(async tx => {
+    await tx.saveKnowledgeNode({
+      projectId: project.id,
+      id: nodeId,
+      type: 'character',
+      name: '人物',
+      attributes: {},
+      status: 'confirmed',
+      expectedVersion: null,
+    });
+    for (const { id, quote } of quotes) {
+      const fromUtf16 = initial.revision.markdown.indexOf(quote);
+      await tx.saveEvidenceAnchor({
+        projectId: project.id,
+        id,
+        documentId: initial.document.id,
+        revisionId: initial.revision.id,
+        fromUtf16,
+        toUtf16: fromUtf16 + quote.length,
+        quoteSha256: sha256(quote),
+        status: 'confirmed',
+        expectedVersion: null,
+      });
+      await tx.saveMentionLink({
+        projectId: project.id,
+        evidenceId: id,
+        nodeId,
+        status: 'confirmed',
+        source: 'author',
+        confidence: 1,
+        extractorVersion: null,
+      });
+    }
+  });
+  // Both sentences are sent as whole replacements, although only a name changes and another is deleted.
+  const command = saveCommand(project.id, initial.document.id, initial.revision.id, '東京から神戸へ。を経て帰る。', [
+    { fromUtf16: 0, toUtf16: 8, insert: '東京から神戸へ。' },
+    { fromUtf16: 8, toUtf16: 16, insert: 'を経て帰る。' },
+  ]);
+  await persistence.transaction(tx => tx.saveDocument(command));
+  const outcomes = await persistence.read(async reader => {
+    const result: unknown[] = [];
+    for (const { id } of quotes) {
+      const anchor = present(await reader.getEvidenceAnchor(project.id, id));
+      const mention = await reader.getMentionLink(project.id, id, nodeId);
+      result.push([anchor.fromUtf16, anchor.toUtf16, anchor.quoteSha256, anchor.status, mention?.status]);
+    }
+    return result;
+  });
+  assert.deepEqual(outcomes, [
+    [0, 2, sha256('東京'), 'confirmed', 'confirmed'],
+    [4, 6, sha256('神戸'), 'needs_review', 'proposed'],
+    [8, 8, sha256('京都'), 'orphaned', 'proposed'],
+    [11, 13, sha256('帰る'), 'confirmed', 'confirmed'],
+  ]);
+});
+
 test('concurrent exact retries replay one document creation and one edit', async () => {
   const project = await createProject(`retry-${randomUUID()}`);
   const creation: CreateDocumentCommand = {

@@ -1,8 +1,22 @@
 import { createHash } from 'node:crypto';
-import type { EvidenceAnchor, TextChange } from '@codexia/persistence-contracts';
+import { type EvidenceAnchor, type TextChange, textReplacementChanges } from '@codexia/persistence-contracts';
 
 export function bodyDigest(markdown: string): string {
   return createHash('sha256').update(markdown, 'utf8').digest('hex');
+}
+
+/**
+ * Drops the text each change leaves as it was, so that replacing a range with a mostly identical one only
+ * affects evidence on what differs. This is for mapping anchors; the recorded changes stay as supplied.
+ */
+export function narrowTextChanges(baseMarkdown: string, changes: readonly TextChange[]): TextChange[] {
+  return changes.flatMap(change =>
+    textReplacementChanges(baseMarkdown.slice(change.fromUtf16, change.toUtf16), change.insert).map(edit => ({
+      fromUtf16: change.fromUtf16 + edit.fromUtf16,
+      toUtf16: change.fromUtf16 + edit.toUtf16,
+      insert: edit.insert,
+    })),
+  );
 }
 
 function mapTextOffset(offset: number, changes: readonly TextChange[], boundary: 'start' | 'end', insideReplacement: -1 | 1): number {
