@@ -127,9 +127,11 @@ function commitJSON(file, value, tmp = `${file}.tmp`) {
   fsyncDirectory(path.dirname(file));
 }
 function cleanJournal() {
-  // Helper snapshots go first: they must never outlive the journal that would restore them.
-  remove(...runtimeHelpers.map(priorHelper));
-  remove(intent, `${intent}.tmp`, `${release}.tmp`, path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
+  // The journal goes durably first: recovery restores whatever snapshots it finds, so a half-deleted set must never be
+  // read. Leftover snapshots without a journal are discarded by the next deployment.
+  remove(intent, `${intent}.tmp`, `${release}.tmp`);
+  fsyncDirectory(state);
+  remove(...runtimeHelpers.map(priorHelper), path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'));
 }
 // Staging happens outside the host lock, so only bytes matching the digests of this run's certified source are used,
 // and exactly those bytes are kept for the whole transaction.
@@ -160,7 +162,7 @@ function copyHelper(source, destination) {
 // An existing snapshot is kept: a held resumption still rolls back to the release before the interrupted update.
 function activateHelpers(staged) {
   for (const name of runtimeHelpers) {
-    if (!exists(priorHelper(name)) && exists(installedHelper(name))) copyHelper(installedHelper(name), priorHelper(name));
+    if (!exists(priorHelper(name))) copyHelper(installedHelper(name), priorHelper(name));
     placeHelper(staged.get(name), installedHelper(name));
   }
 }
@@ -1362,6 +1364,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     remove(...runtimeHelpers.map(priorHelper));
   }
   requireState(regular(cfg.candidateUnit), 'Staged candidate Quadlet is not protected');
+  // A swap snapshots what is installed; a missing one could not be restored.
+  requireState(
+    !hadUnit || runtimeHelpers.every(name => regular(installedHelper(name), false)),
+    'The installed runtime helpers of the existing release are missing or irregular',
+  );
   const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
   // Admission completes only after owner approval, prior-release binding,
   // Better Auth verification and candidate snapshot checks. This is the
@@ -1387,7 +1394,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     });
     // The same image and Quadlet can still carry the helpers of an earlier source. The swap changes no service, but the
     // ordinary journal protects it: no backup starts on a mixed set, and recovery restores the prior one.
-    const stale = runtimeHelpers.some(name => !exists(installedHelper(name)) || read(installedHelper(name)) !== staged.get(name));
+    const stale = runtimeHelpers.some(name => read(installedHelper(name)) !== staged.get(name));
     if (stale) {
       snapshot(active, path.join(state, 'rollback-api.container'));
       snapshot(release, path.join(state, 'rollback-release.json'));

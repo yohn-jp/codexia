@@ -468,6 +468,40 @@ test('an interrupted helper-only refresh is held by the journal until recovery r
   });
 });
 
+// Kills the lifecycle as it is about to delete the second helper snapshot.
+const killInSnapshotCleanup = `--import=data:text/javascript,${encodeURIComponent(`
+import fs from 'node:fs';
+const rm = fs.rmSync;
+fs.rmSync = (file, options) => {
+  if (String(file).endsWith('rollback-codexia-backup-runner') && fs.existsSync(file)) process.kill(process.pid, 'SIGKILL');
+  rm(file, options);
+};
+`)}`;
+
+test('an interrupted snapshot cleanup never leaves recovery with a mixed helper set', () => {
+  withUpdateFixture((target, installed) => {
+    const deploy = runUpdate(target, {
+      image: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
+      env: { NODE_OPTIONS: killInSnapshotCleanup },
+    });
+    assert.equal(deploy.signal, 'SIGKILL', deploy.stderr);
+    const recovered = runRecovery(target);
+    assert.equal(recovered.status, 0, recovered.stderr);
+    for (const name of runtimeHelpers) assert.equal(installed(name), helperScript('candidate'));
+  });
+});
+
+test('an existing release without all of its installed helpers is refused before any swap', () => {
+  withUpdateFixture((target, installed) => {
+    rmSync(installedPath(target, 'codexia-backup-runner'));
+    const deploy = runUpdate(target);
+    assert.equal(deploy.status, 1, deploy.stderr);
+    assert.match(deploy.stderr, /installed runtime helpers/u);
+    assert.equal(installed('codexia-backup'), helperScript('prior'));
+    assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
+  });
+});
+
 function assertHeldClosed(target, result) {
   assert.equal(result.status, 1, result.stderr);
   assert.equal(readFileSync(target.env.CODEXIA_TEST_GATE_STATE_FILE, 'utf8'), 'closed\n');
