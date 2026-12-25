@@ -426,24 +426,17 @@
     mode: '0600'
     force: "{{ not owner_setup_requested }}"
 
-- name: Remove retired first-owner launchers and staged enrollment inputs
+- name: Remove retired enrollment and recovery launchers and staged enrollment inputs
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
     - "{{ home }}/.local/bin/codexia-register-auth"
     - "{{ home }}/.local/bin/codexia-grant-passkey-owner"
+    - "{{ home }}/.local/bin/codexia-grant-passkey-recovery"
     - "{{ home }}/.config/codexia-auth/bootstrap.env"
     - "{{ home }}/.config/codexia-auth/tls.crt"
     - "{{ home }}/.config/codexia-auth/tls.key"
-
-- name: Install the operator-mediated Passkey recovery grant launcher
-  ansible.builtin.copy:
-    src: "{{ repo_root }}/deploy/ansible/grant-passkey-owner-recovery.sh"
-    dest: "{{ home }}/.local/bin/codexia-grant-passkey-recovery"
-    owner: "{{ codexia_service_user }}"
-    group: "{{ codexia_service_group | default(codexia_service_user) }}"
-    mode: '0700'
 
 - name: Install the isolated Passkey recovery listener launcher
   ansible.builtin.copy:

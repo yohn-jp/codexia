@@ -1087,6 +1087,8 @@ model PersistenceAssertionUpdateRequest {
 }
 
 model PersistenceAssertionEvidenceCreateRequest {
+  /** Reject a different role on an existing link instead of replacing it. */
+  addOnly?: boolean;
   evidenceId: PersistenceId;
   role: "supports" | "contradicts" | "quotes" | "context";
   ...Record<never>;

@@ -25,6 +25,9 @@ export interface NodeEvidenceTarget {
   quoteSource?: PersistenceAnchorView['quoteSource'];
 }
 
+/** One identity for "not read", so that the reads derived from the evidence are not repeated on each render. */
+const noEvidence: PersistenceAnchorView[] = [];
+
 /** The landmark of the knowledge panel. The workspace places the knowledge and the evidence sections in it. */
 export function KnowledgePanel({ children }: { children: ReactNode }) {
   return (
@@ -56,7 +59,7 @@ export function KnowledgeSection({
   onReturnToManuscript,
 }: {
   idPrefix: string;
-  project: { id: string } | null;
+  project: { id: string; version: number } | null;
   projectId: string;
   knowledge: Knowledge;
   selectedNodeEvidence: PersistenceAnchorView[] | null;
@@ -317,7 +320,7 @@ export function KnowledgeSection({
           revisionId={document ? active?.revision.id : undefined}
           clean={Boolean(active && !saveProjection.dirty && !hasConflict && saveProjection.save === 'saved')}
           selectedEvidenceId={selectedEvidenceId ?? ''}
-          anchors={document ? documentEvidence.savedAnchors : []}
+          anchors={document ? documentEvidence.savedAnchors : noEvidence}
           anchorsError={document ? (documentEvidence.issue?.message ?? '') : ''}
           ensureRevision={documentEvidence.ensureRevision}
           onOpenEvidence={item => void openNodeEvidence(item)}
@@ -327,7 +330,8 @@ export function KnowledgeSection({
             void documentEvidence.reload({ projectId: selectedNode.projectId });
           }}
           detail={knowledge.detail}
-          linked={knowledge.linkedEvidence ?? []}
+          linked={knowledge.linkedEvidence ?? noEvidence}
+          projectVersion={project?.version}
           readError={knowledge.detailError || knowledge.evidenceError}
           documents={outlineReadyProject === projectId ? documents : null}
           documentsError={outlineError}

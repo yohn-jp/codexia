@@ -462,7 +462,7 @@ export const knowledgeApi = {
   linkPersistenceAssertionEvidence: async (
     projectId: string,
     assertionId: string,
-    command: Pick<AssertionEvidence, 'evidenceId' | 'role'>,
+    command: Pick<AssertionEvidence, 'evidenceId' | 'role'> & { addOnly?: boolean },
     signal?: AbortSignal,
   ): Promise<{ evidence: AssertionEvidence }> =>
     (await persistenceAssertionEvidencePost(projectId, assertionId, command, options(signal))) as unknown as {

@@ -193,7 +193,8 @@ apply_stage > "$tmp/auth-finalize.log" 2>&1 || { cat "$tmp/auth-finalize.log"; e
 # The retired registration launchers are absent on a fresh host and removed from an upgraded one.
 as_service test ! -e "$registration_launcher"
 as_service test ! -e "$service_home/.local/bin/codexia-grant-passkey-owner"
-as_service test -x "$service_home/.local/bin/codexia-grant-passkey-recovery"
+as_service test ! -e "$service_home/.local/bin/codexia-grant-passkey-recovery"
+as_service test -x "$service_home/.local/bin/codexia-recover-passkey"
 as_service grep -Fxq 'CODEXIA_OAUTH_OWNER_SUBJECT=fixture-provider|stable-owner-subject' "$runtime_env"
 
 apply_stage > "$tmp/auth-repeat.log" 2>&1 || { cat "$tmp/auth-repeat.log"; exit 1; }

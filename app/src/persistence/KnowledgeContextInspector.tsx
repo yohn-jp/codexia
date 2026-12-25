@@ -8,6 +8,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { api, type PersistenceAnchorView, type PersistenceNodeRead } from '../api';
+import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
 import { CheckInput, Select, TextArea, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -87,6 +88,7 @@ export function KnowledgeContextInspector({
   onChanged,
   detail,
   linked,
+  projectVersion,
   readError,
   documents,
   documentsError,
@@ -111,6 +113,7 @@ export function KnowledgeContextInspector({
   /** The detail and the evidence of the node are read by the Knowledge feature, once for the selected node. */
   detail: PersistenceNodeRead | null;
   linked: PersistenceAnchorView[];
+  projectVersion: number | undefined;
   readError: string;
   /** The documents of the project as the outline holds them; null until they are read. */
   documents: PersistenceDocuments | null;
@@ -183,9 +186,9 @@ export function KnowledgeContextInspector({
     );
 
   const assertionSave = (assertion: Assertion, status: Assertion['status']): Promise<void> =>
-    mutate(
-      () =>
-        api.savePersistenceAssertion(projectId, assertion.id, {
+    mutate(async () => {
+      try {
+        await api.savePersistenceAssertion(projectId, assertion.id, {
           proposition: assertion.proposition,
           modality: assertion.modality,
           perspective: assertion.perspective,
@@ -193,9 +196,13 @@ export function KnowledgeContextInspector({
           confidence: assertion.confidence,
           status,
           expectedVersion: assertion.version,
-        }),
-      true,
-    );
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION')
+          throw new Error('現在の本文を支持する根拠を確認してから、命題を確定してください。');
+        throw error;
+      }
+    }, true);
 
   const current = anchors.find(
     item =>
@@ -210,15 +217,14 @@ export function KnowledgeContextInspector({
     for (const item of [...linked, ...anchors]) byId.set(item.anchor.id, item);
     return [...byId.values()];
   }, [linked, anchors]);
+  // The evidence of an assertion can sit in another document: it is read again with the project and the node evidence.
+  const evidenceVersion = useMemo(() => ({ projectVersion, evidence }), [projectVersion, evidence]);
+  const [openEvidence, setOpenEvidence] = useState<ReadonlySet<string>>(() => new Set());
   const assertions = useMemo(() => {
-    const byId = new Map<string, { assertion: Assertion; supported: boolean }>();
+    const byId = new Map<string, Assertion>();
     for (const item of evidence) {
-      for (const linkedAssertion of item.assertions) {
-        if (linkedAssertion.assertion?.proposition.nodeId === node.id) {
-          const { assertion, link } = linkedAssertion;
-          const supported = link.role === 'supports' && revealableEvidence(item);
-          byId.set(assertion.id, { assertion, supported: supported || Boolean(byId.get(assertion.id)?.supported) });
-        }
+      for (const { assertion } of item.assertions) {
+        if (assertion?.proposition.nodeId === node.id) byId.set(assertion.id, assertion);
       }
     }
     return [...byId.values()];
@@ -527,7 +533,7 @@ export function KnowledgeContextInspector({
               <p className={styles.empty}>この知識に結び付いた命題はありません。</p>
             ) : (
               <ul className={styles.list}>
-                {assertions.map(({ assertion, supported }) => {
+                {assertions.map(assertion => {
                   const statementText = String(assertion.proposition.statement ?? '');
                   return (
                     <li className={styles.item} key={assertion.id}>
@@ -536,7 +542,6 @@ export function KnowledgeContextInspector({
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
                       <AssertionEvidenceList
-                        key={`${projectId}:${assertion.id}:${assertion.version}`}
                         projectId={projectId}
                         assertionId={assertion.id}
                         busy={busy}
@@ -549,13 +554,32 @@ export function KnowledgeContextInspector({
                             ? current
                             : undefined
                         }
-                        onLink={(item, role, refresh) =>
+                        onLink={(item, role) =>
                           void mutate(async () => {
-                            await api.linkPersistenceAssertionEvidence(projectId, assertion.id, { evidenceId: item.anchor.id, role });
-                            refresh();
+                            try {
+                              await api.linkPersistenceAssertionEvidence(projectId, assertion.id, {
+                                evidenceId: item.anchor.id,
+                                role,
+                                addOnly: true,
+                              });
+                            } catch (error) {
+                              if (!(error instanceof ApiError) || error.status !== 409) throw error;
+                              onChanged();
+                              throw new Error('別の役割で登録済みです。根拠を再取得します。');
+                            }
                           }, true)
                         }
                         documentLabels={documentLabels}
+                        version={evidenceVersion}
+                        open={openEvidence.has(assertion.id)}
+                        onOpenChange={open =>
+                          setOpenEvidence(current => {
+                            const next = new Set(current);
+                            if (open) next.add(assertion.id);
+                            else next.delete(assertion.id);
+                            return next;
+                          })
+                        }
                         onOpenEvidence={onOpenEvidence}
                       />
                       <details className={styles.technical}>
@@ -570,7 +594,7 @@ export function KnowledgeContextInspector({
                             type="button"
                             size="compact"
                             className={actionClass}
-                            disabled={busy || !canEdit || node.status !== 'confirmed' || !supported}
+                            disabled={busy || !canEdit || node.status !== 'confirmed'}
                             onClick={() => void assertionSave(assertion, 'confirmed')}
                           >
                             命題を確定
