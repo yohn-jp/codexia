@@ -330,7 +330,7 @@ export class CoreReadModel {
     limit = 20,
     pinned?: SnapshotId,
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
-    if (typeof query !== 'string' || query.length > 512 || !Number.isInteger(limit) || limit < 1)
+    if (typeof query !== 'string' || Array.from(query).length > 512 || !Number.isInteger(limit) || limit < 1)
       fail(400, 'invalid_search_query', 'Invalid search query or limit');
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);
