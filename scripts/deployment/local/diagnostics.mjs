@@ -15,11 +15,13 @@ const MAX_TEXT = 400;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 // A Cloudflare resource UUID is an identifier the operator needs to read (candidate lists); it is not a credential.
-const keepUuid = match => (UUID.test(match) ? match : '[redacted]');
+// The same holds for the name of a temporary Token this command issues: the operator needs it to find and revoke it.
+const TOKEN_NAME = /^codexia-[0-9]+-[0-9a-f]{8}-[a-z]+$/u;
+const keepIdentifier = match => (UUID.test(match) || TOKEN_NAME.test(match) ? match : '[redacted]');
 const SECRET_PATTERNS = [
   /age1[0-9a-z]{20,}/gu,
   /AGE-SECRET-KEY-[0-9A-Z]+/giu,
-  [/[A-Za-z0-9_-]{32,}/gu, keepUuid],
+  [/[A-Za-z0-9_-]{32,}/gu, keepIdentifier],
   /(?<=authorization["']?\s*[:=]\s*["']?(?:bearer|basic)\s+)[^\s"',}]+/giu,
   /(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^/\s@]+(?=@)/giu,
   /(?<=(?:token|secret|password|passphrase|grant|code|authorization|api[_-]?key|cookie)["']?\s*[:=]\s*["']?)[^\s"',}]+/giu,

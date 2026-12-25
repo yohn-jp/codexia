@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withHostLock } from '../engine/lock.mjs';
+import { zipOf } from '../engine/zip-fixture.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
@@ -900,21 +902,23 @@ test('the publication port obtains its write credential only after read-only obs
     observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
   });
   const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
-  f.seams.createDeploymentEdge = options => ({
-    observeLifecycle: async () => observed,
-    stage: async input => {
-      assert.equal(options.workerToken, 'token-publication');
-      assert.equal(input.previousVersionId, 'previous');
-      assert.equal(input.assets.get('index.html').toString(), 'x');
-      published.push(input.artifactDigest);
-      return { versionId: 'candidate' };
-    },
-    deployNormalVersion: async ({ staged }) => {
-      assert.equal(options.workerToken, 'token-publication');
-      assert.equal(staged.versionId, 'candidate');
-      published.push('deployed');
-    },
-  });
+  let initialEdge = null;
+  f.seams.createDeploymentEdge = options =>
+    initialEdge ?? {
+      observeLifecycle: async () => observed,
+      stage: async input => {
+        assert.equal(options.workerToken, 'token-publication');
+        assert.equal(input.previousVersionId, 'previous');
+        assert.equal(input.assets.get('index.html').toString(), 'x');
+        published.push(input.artifactDigest);
+        return { versionId: 'candidate' };
+      },
+      deployNormalVersion: async ({ staged }) => {
+        assert.equal(options.workerToken, 'token-publication');
+        assert.equal(staged.versionId, 'candidate');
+        published.push('deployed');
+      },
+    };
   try {
     const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
     try {
@@ -937,6 +941,59 @@ test('the publication port obtains its write credential only after read-only obs
       });
       assert.deepEqual(roles, ['observation', 'publication']);
       assert.deepEqual(published, [`sha256:${frontend.certifiedArchiveSha256}`, 'deployed']);
+
+      // Initial publication keeps one immutable record per release tag: a newer version and a rerun both succeed.
+      // Worker route convergence (OpenTofu) is outside this case.
+      deps.infrastructure.prepare = async () => {};
+      Object.defineProperty(deps.infrastructure, 'prepared', { get: () => true });
+      deps.infrastructure.observer = () => ({ observe: async () => ({ existing: {}, absent: [] }), plannedImports: () => [] });
+      deps.infrastructure.config = () => ({});
+      deps.infrastructure.reconcileProbeRotation = async () => {};
+      deps.engine.importObservedResources = async () => ({ status: 'NOOP' });
+      deps.engine.changeInfrastructure = async () => ({ status: 'NOOP' });
+      let live = null;
+      let next = null;
+      initialEdge = {
+        observeLifecycle: async () => ({
+          routesReady: true,
+          publicProtocolEnabled: false,
+          backend: null,
+          ingressDigest: 'ingress',
+          frontendState: live ? 'running' : 'absent',
+          frontend: live,
+          deployment: live ? { versionId: 'live' } : null,
+        }),
+        stage: async () => ({ versionId: 'candidate' }),
+        deployForOwnerEnrollment: async () => {
+          live = next;
+        },
+      };
+      const publishInitial = version => {
+        next = { ...frontend.identity, version };
+        const archive = zipOf({
+          'index.html': version,
+          _headers: 'x',
+          _redirects: 'x',
+          'desktop/update-identity.json': JSON.stringify(next),
+        });
+        const archiveSha256 = createHash('sha256').update(archive).digest('hex');
+        const producer = { artifactDigest: archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 };
+        return deps.ports.publishFrontend({
+          admitted: { mode: 'bootstrap', target: deps.target, frontend: { archive, archiveSha256, identity: next, producer } },
+          lock: { stdio: [] },
+        });
+      };
+      fs.mkdirSync(deps.stateDirectory, { recursive: true, mode: 0o700 });
+      const first = await publishInitial('0.1.2');
+      const second = await publishInitial('0.1.3');
+      assert.deepEqual(await publishInitial('0.1.3'), { deployed: false, releaseTag: second.releaseTag });
+      assert.deepEqual(
+        fs
+          .readdirSync(deps.stateDirectory)
+          .filter(name => name.startsWith('frontend-release-record'))
+          .sort(),
+        [first, second].map(result => `frontend-release-record-${result.releaseTag}.json`).sort(),
+      );
     } finally {
       await deps.dispose();
     }
@@ -1132,6 +1189,7 @@ test('Release verification and target configuration are separate steps; prefligh
         deps.resumeCommand(),
         `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
       );
+      assert.doesNotMatch(deps.resumeCommand({ publicProtocol: false }), /--enable-public-protocol/u);
       const command = deps.resumeCommand();
       assert.doesNotMatch(command, /--approve|token|secret/u);
       const resumed = parseCli(command.split(' ').slice(2));

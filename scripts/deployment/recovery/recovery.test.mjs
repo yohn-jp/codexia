@@ -491,6 +491,44 @@ test('a held resumption replaces no helper before its admission completes', () =
   }
 });
 
+test('a held schema change interrupted after publication restores the prior release record for resumption', () => {
+  const target = fixture();
+  try {
+    const intentPath = path.join(target.stateDir, 'deploy-transaction.json');
+    const fingerprint = digit => `sha256:${digit.repeat(64)}`;
+    writeFileSync(
+      intentPath,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(intentPath, 'utf8')),
+        backupRunId: '11111111-1111-4111-8111-111111111111',
+        schemaChange: {
+          planDigest: fingerprint('1'),
+          from: fingerprint('2'),
+          target: fingerprint('3'),
+          image: target.candidate.record.image,
+        },
+      }),
+    );
+    const binDir = path.join(target.root, '.local/bin');
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(
+      path.join(binDir, 'codexia-auth-runtime-bootstrap'),
+      `#!/bin/sh\nprintf '{"state":"converged","fingerprint":"${fingerprint('3')}","physical":true}\\n'\n`,
+      { mode: 0o755 },
+    );
+    target.env.HOME = target.root;
+    const result = runRecovery(target);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /HELD_SCHEMA_CHANGE/u);
+    assert.equal(readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8'), target.previous.unit);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8')), target.previous.record);
+    assert.ok(existsSync(intentPath), 'held journal is retained');
+    assert.doesNotMatch(readFileSync(target.logFile, 'utf8'), /systemctl --user start codexia-api\.service/u);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
+  }
+});
+
 test('legacy v1 Tunnel transaction fails closed with owner recovery instructions', () => {
   const target = fixture();
   try {

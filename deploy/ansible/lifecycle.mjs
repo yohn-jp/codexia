@@ -445,8 +445,9 @@ async function schemaUntouched(change, priorImage) {
   return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
 // A held DDL change keeps the prior unit definition, not a running prior API. The candidate may already have replaced
-// the Quadlet before failing, but it must never be restarted against the changed database.
-async function parkPriorQuadlet(priorImage) {
+// the Quadlet before failing, but it must never be restarted against the changed database. The candidate may also have
+// published its release record; the approved resumption is admitted against the prior one.
+async function parkPriorRelease(priorImage, releasePresent) {
   const snapshot = path.join(state, 'rollback-api.container');
   requireState(
     regular(snapshot, false) && (!exists(active) || regular(active, false)),
@@ -461,6 +462,7 @@ async function parkPriorQuadlet(priorImage) {
     !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'The prior API must remain stopped while the schema change is held',
   );
+  if (releasePresent) install(path.join(state, 'rollback-release.json'), release);
 }
 async function recover({ backupOnly = false } = {}) {
   assertClosed();
@@ -501,7 +503,7 @@ async function recover({ backupOnly = false } = {}) {
     // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
     // pre-change backup run stay as they are. The regular update path resolves the same steps, asks for approval again
     // and resumes; an explicit restore remains the only other way out.
-    await parkPriorQuadlet(v.prior);
+    await parkPriorRelease(v.prior, v.releasePresent);
     console.log('HELD_SCHEMA_CHANGE');
     return;
   }
@@ -1472,9 +1474,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       closed = closed && gateNow === 'closed' && !activeNow.ok;
       if (closed) {
         try {
-          await parkPriorQuadlet(rollbackImage);
+          await parkPriorRelease(rollbackImage, s.releasePresent);
         } catch {
-          throw failure(`${error}; prior Quadlet could not be parked safely; publication remains closed and journal retained`, stage);
+          throw failure(`${error}; prior release could not be parked safely; publication remains closed and journal retained`, stage);
         }
       }
       throw failure(
