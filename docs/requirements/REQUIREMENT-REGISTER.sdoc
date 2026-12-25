@@ -715,6 +715,7 @@ UID: OBL-REQ-MCP-001-O01
 TITLE: REQ-MCP-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [MCP優先](../architecture/MCP-FIRST.sdoc)、[モジュール](../architecture/MODULES.sdoc)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/http.ts; modules/mcp/src/tools.ts
+SURFACE_IDENTIFIERS: toolName=create_scene; toolName=discover_actions; toolName=get_change_set; toolName=invoke_action; toolName=list_change_sets; toolName=list_entities; toolName=list_knowledge_nodes; toolName=list_projects; toolName=preview_knowledge_merge; toolName=propose_knowledge; toolName=propose_knowledge_merge
 TEST_IDS: TEST-MCPV-004-001; TEST-MCPV-004-002; TEST-MCPV-004-003
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-MCP-001, 親要求] の成立を確認する。
@@ -735,7 +736,6 @@ UID: OBL-REQ-MCP-001-O02
 TITLE: SDKのツール一覧と入力スキーマの検証
 DESIGN_REFERENCE: [MCP v2移行](../architecture/MCP-V2-MIGRATION.sdoc#tool-schemaと追跡)
 IMPLEMENTATION_IDENTIFIERS: modules/mcp/src/tools.ts: registerMcpTools; modules/mcp/src/tools/knowledge.ts: registerKnowledgeTools
-SURFACE_IDENTIFIERS: toolName=adopt_scenario; toolName=analyze_manuscript; toolName=check_consistency; toolName=check_continuity; toolName=check_dialogue_voice; toolName=check_plot_semantics; toolName=compare_scenarios; toolName=compute_cooccurrence; toolName=create_scene; toolName=discover_actions; toolName=format_manuscript; toolName=get_assertion; toolName=get_change_set; toolName=get_context_package; toolName=get_diagnostics; toolName=get_dialogue; toolName=get_entity; toolName=get_evidence; toolName=get_history; toolName=get_knowledge_node; toolName=get_scene_context; toolName=get_status; toolName=get_thread_status; toolName=get_volume_tree; toolName=get_world_state; toolName=get_writing_context; toolName=invoke_action; toolName=lint_manuscript; toolName=list_assertion_evidence; toolName=list_change_sets; toolName=list_document_evidence; toolName=list_entities; toolName=list_knowledge_nodes; toolName=list_node_evidence; toolName=list_projects; toolName=list_scenarios; toolName=preview_knowledge_merge; toolName=propose_knowledge; toolName=propose_knowledge_merge; toolName=review_narrative; toolName=save_scenario; toolName=search_lexical; toolName=submit_change_set; toolName=update_entity
 TEST_IDS: TEST-MCPV-001-001; TEST-MCPV-001-002
 STATEMENT: 公式SDK v2のtool登録と公開catalogを一致させ、登録したSchemaで引数を検証する。公開名、入力Schema、native KnowledgeのUUID・操作範囲を含む。
 RELATIONS:
