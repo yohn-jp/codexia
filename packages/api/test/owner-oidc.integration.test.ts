@@ -139,7 +139,7 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
     const send = async (url: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
       headers.set('cookie', [...jar].map(([name, value]) => `${name}=${value}`).join('; '));
-      headers.set('origin', ORIGIN);
+      if (!headers.has('origin')) headers.set('origin', ORIGIN);
       const response = await serving.handler(new Request(url, { ...init, headers, redirect: 'manual' }));
       for (const line of response.headers.getSetCookie()) {
         const [pair = ''] = line.split(';', 1);
@@ -148,7 +148,7 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
       }
       return response;
     };
-    return { send, jar };
+    return { send, jar, token: session.token };
   }
   const browser = await ownerBrowser();
   const status = async () => (await (await browser.send(MANAGEMENT)).json()) as Record<string, unknown>;
@@ -279,6 +279,48 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
   idp.subject = 'upstream-owner';
   assert.equal(await context.adapter.count({ model: 'user' }), 1);
   assert.equal(await context.adapter.count({ model: 'account' }), 1);
+
+  // Refused management calls and direct SSO plugin routes leave the provider and accounts untouched.
+  const protectedState = async () => [
+    await status(),
+    await context.adapter.count({ model: 'ssoProvider' }),
+    await context.adapter.count({ model: 'account' }),
+  ];
+  const untouched = await protectedState();
+  const refuses = async (response: Promise<Response>, expected: number, code: string) => {
+    const result = await response;
+    assert.deepEqual([result.status, ((await result.json()) as { code: string }).code], [expected, code]);
+  };
+  await context.adapter.create({
+    model: 'user',
+    forceAllowId: true,
+    data: { id: 'not-the-owner', name: 'Other', email: 'other@example.test', createdAt: new Date(), updatedAt: new Date() },
+  });
+  const foreign = await ownerBrowser();
+  // The runtime never issues a non-owner session, so reassign a stored one to reach the management guard.
+  await context.adapter.update({
+    model: 'session',
+    where: [{ field: 'token', value: foreign.token }],
+    update: { userId: 'not-the-owner' },
+  });
+  const lapsed = await ownerBrowser();
+  await context.internalAdapter.updateSession(lapsed.token, { expiresAt: new Date(Date.now() - 60_000) });
+  const aged = await ownerBrowser();
+  await context.internalAdapter.updateSession(aged.token, { createdAt: new Date(Date.now() - 6 * 60_000) });
+  const change = JSON.stringify({ operationId: randomUUID(), revision: (await status()).revision });
+  const post = { method: 'POST', headers: { 'content-type': 'application/json' }, body: change };
+  // The provider origin is trusted for server requests, so only the owner guard stands between it and management.
+  const crossOrigin = { ...post, headers: { ...post.headers, origin: idp.issuer } };
+  await refuses(browser.send(`${MANAGEMENT}/disable`, crossOrigin), 403, 'OWNER_SECURITY_ORIGIN_DENIED');
+  await refuses(browser.send(MANAGEMENT, { headers: { origin: idp.issuer } }), 403, 'OWNER_SECURITY_ORIGIN_DENIED');
+  await refuses(foreign.send(`${MANAGEMENT}/disable`, post), 403, 'OWNER_SECURITY_OWNER_REQUIRED');
+  await refuses(foreign.send(MANAGEMENT), 403, 'OWNER_SECURITY_OWNER_REQUIRED');
+  await refuses(lapsed.send(`${MANAGEMENT}/disable`, post), 401, 'OWNER_SECURITY_SESSION_REQUIRED');
+  await refuses(aged.send(`${MANAGEMENT}/disable`, post), 403, 'OWNER_SECURITY_REAUTH_REQUIRED');
+  for (const route of ['register', 'update-provider', 'delete-provider']) {
+    await refuses(browser.send(`${ORIGIN}/api/auth/sso/${route}`, post), 404, 'OWNER_OIDC_UNAVAILABLE');
+  }
+  assert.deepEqual(await protectedState(), untouched);
 
   const identity = async (from = browser) =>
     ((await (await from.send(`${ORIGIN}/api/auth/codexia/owner-security/identity`)).json()) as { provider: { managed: string } }).provider
