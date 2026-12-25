@@ -946,6 +946,9 @@ test('enabled idle modules import no heavy capability; proposals are host-issued
   if (result.ok) {
     assert.deepEqual(result.proposals, [{ id: 'mcp-batch-1', snapshot, operations: [operation], source: 'module' }]);
   }
+  // Without the read effect the proposal content stays behind: only its identity is disclosed.
+  const proposeOnly = await runtime.invokeAction('story', 'propose', {}, { ...host, allowedEffects: ['propose'] });
+  assert.deepEqual(proposeOnly, { ok: true, snapshot, data: { proposalIds: ['mcp-batch-1'] } });
   await runtime.shutdown();
 });
 
@@ -2542,4 +2545,88 @@ test('host action-effect ceilings filter discovery and independently deny nested
   assert.equal(payload.proposalError, 'action_effect_denied');
   assert.equal(computeExecutions, 0);
   assert.equal(proposalExecutions, 0);
+});
+
+test('a proposing action composes reads for itself while the propose-only client receives identities alone', async t => {
+  const metadata = manifest('story', { http: [{ id: 'stream', path: 'stream', methods: ['POST'], access: 'owner', effect: 'propose' }] });
+  const schema: ValueSchema = { parse: value => value };
+  const runtime = new ModuleRuntime({
+    manifests: [metadata],
+    enabled: ['story'],
+    cacheDirectory: '/tmp/codexia-runtime-test',
+    loaders: {
+      story: async () => ({
+        manifest: metadata,
+        actions: [
+          {
+            id: 'read',
+            effect: 'read',
+            inputSchema: schema,
+            outputSchema: schema,
+            async invoke(_input, context) {
+              return { ok: true, snapshot: context.reader.snapshot, data: 'stored text' };
+            },
+          },
+          {
+            id: 'submit',
+            effect: 'propose',
+            inputSchema: schema,
+            outputSchema: schema,
+            async invoke(_input, context) {
+              const stored = await context.invoke('story.read', {});
+              if (!stored.ok) return stored;
+              await context.propose([proposalOperation()]);
+              return { ok: true, snapshot: context.reader.snapshot, data: stored.data };
+            },
+          },
+        ],
+        ui: [],
+        http: [
+          {
+            id: 'stream',
+            path: 'stream',
+            methods: ['POST'],
+            access: 'owner',
+            effect: 'propose',
+            async handle(_request, context) {
+              return Response.json({ read: await context.invoke('story.read', {}), submit: await context.invoke('story.submit', {}) });
+            },
+          },
+        ],
+        async dispose() {},
+      }),
+    },
+  });
+  const host: ActionHostContext = {
+    projectId: snapshot.projectId,
+    reader: {
+      snapshot,
+      async read() {
+        return null;
+      },
+      async list() {
+        return [];
+      },
+    },
+    signal: new AbortController().signal,
+    access: 'owner',
+    caller: 'external-agent',
+    allowedEffects: ['propose'],
+    async propose() {
+      return { id: 'registered', snapshot, operations: [proposalOperation()], source: 'mcp' };
+    },
+  };
+  t.after(() => runtime.shutdown());
+
+  const identities = { ok: true, snapshot, data: { proposalIds: ['registered'] } };
+  assert.deepEqual(await runtime.invokeAction('story', 'story.submit', {}, host), identities);
+  const response = await runtime.invokeHttp('story', 'stream', new Request('https://api.example.test/stream', { method: 'POST' }), host);
+  const payload = (await response.json()) as { read: ActionResult; submit: ActionResult };
+  assert.equal(payload.read.ok, false);
+  assert.deepEqual(payload.submit, identities);
+  // Disclosure does not depend on reading the module catalog again after the action ran.
+  t.mock.method(runtime, 'listActions', async () => {
+    throw new Error('module is stopping');
+  });
+  assert.deepEqual(await runtime.invokeAction('story', 'story.submit', {}, host), identities);
 });

@@ -1,4 +1,5 @@
 import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContext, SnapshotId } from '@codexia/contracts';
+import { discloseResult } from '@codexia/module-runtime';
 import type { JobHistoryStore } from '../../job-history-store.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
@@ -230,7 +231,8 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           }
         }
         await requireCurrentMcpAssignment();
-        json(200, result);
+        // Core actions answer here without the runtime, so this route is their client boundary.
+        json(200, discloseResult(result, coreAction.effect, host));
         return;
       }
       const invocation = runtime.invokeAction(descriptor.module, actionId, body.input, host);
