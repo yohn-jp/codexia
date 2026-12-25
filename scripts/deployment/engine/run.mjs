@@ -75,6 +75,19 @@ const retained = ({ observation, host }, phase) => {
   });
 };
 
+/** Whether the Owner setup handoff is already in effect. The one rule for the engine and for what the session asks to approve. */
+export const ownerSetupVerdict = (state, host) => {
+  if (axisUnknown(state, ['A', 'B'])) return 'unknown';
+  const checkpoint = host.database?.ownerSetupCheckpoint;
+  const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
+  if (!(state.A === 'pending' && state.B === 'setup' && issued)) return 'pending';
+  const gate = host.topology?.systemUnits?.gateState;
+  // A unit without its container (e.g. after a VM reboot) is not running even though the gate stayed open.
+  if (gate === 'open') return host.backend?.containerSha256 ? 'converged' : 'pending';
+  // A grant whose setup-only API is not published yet is the publication-only resume.
+  return gate === 'closed' ? 'pending' : 'unknown';
+};
+
 /**
  * The canonical deployment entry point, independent of the execution origin.
  *
@@ -249,18 +262,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
         ? 'converged'
         : 'pending';
     }
-    if (phase === 'owner-setup') {
-      if (axisUnknown(state, ['A', 'B'])) return 'unknown';
-      const checkpoint = fresh.host.database?.ownerSetupCheckpoint;
-      const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
-      if (state.A === 'pending' && state.B === 'setup' && issued) {
-        // A unit without its container (e.g. after a VM reboot) is not running even though the gate stayed open.
-        if (gate === 'open') return fresh.host.backend?.containerSha256 ? 'converged' : 'pending';
-        // A grant whose setup-only API is not published yet is the publication-only resume.
-        return gate === 'closed' ? 'pending' : 'unknown';
-      }
-      return 'pending';
-    }
+    if (phase === 'owner-setup') return ownerSetupVerdict(state, fresh.host);
     if (phase === 'prepare-activation') {
       if (axisUnknown(state, ['A', 'B'])) return 'unknown';
       // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.

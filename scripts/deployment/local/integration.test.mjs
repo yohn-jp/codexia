@@ -1045,6 +1045,23 @@ test('a refused update reports the service it observed running, not one that nev
     assert.match(output, /通常 Backend の更新/u);
     assert.doesNotMatch(output, /通常利用は未開始|通常 Backend の有効化/u);
     assert.equal(s.calls().length, 0);
+
+    // A change applied before the refusal (the staged Auth settings) is not reported as nothing changed.
+    s.notices.length = 0;
+    s.deps.stageAuthSettings = async () => 'staged';
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.match(s.notices.join('\n'), /通常 Backend が稼働中。現在の状態は再観測で確認する/u);
+    assert.doesNotMatch(s.notices.join('\n'), /この実行では変更していない/u);
+
+    // Nothing observed: neither running nor never started is claimed.
+    s.notices.length = 0;
+    delete s.deps.stageAuthSettings;
+    s.deps.observeWorld = async () => {
+      throw new Error('unobservable');
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.FAILED);
+    assert.match(s.notices.join('\n'), /稼働状態は未確認。再観測して確認する/u);
+    assert.doesNotMatch(s.notices.join('\n'), /通常利用は未開始/u);
   } finally {
     s.cleanup();
   }
