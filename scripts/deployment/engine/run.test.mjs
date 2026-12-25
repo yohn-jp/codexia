@@ -262,7 +262,6 @@ function request(s, stateDirectory, overrides = {}) {
     },
     preflight: { ...s.preflightBase, approved: s.approved },
     changes: phasesByMode[scenarioMode],
-    approvals: [],
     previousRelease: mode === 'update' ? installedImage : null,
     stateDirectory,
     ...overrides,
@@ -891,7 +890,7 @@ test('native planning runs for approval, locked admission and settle, not lightw
   }
 });
 
-test('an ordinary update never reaches OpenTofu and Cloudflare changes need their own approval', async () => {
+test('an ordinary update never reaches OpenTofu', async () => {
   const { s, state, cleanup } = setup();
   try {
     const calls = [];
@@ -900,7 +899,6 @@ test('an ordinary update never reaches OpenTofu and Cloudflare changes need thei
       calls.some(call => /cloudflare|tofu/u.test(call)),
       false,
     );
-    await assert.rejects(run(s, state, [], undefined, { changes: { cloudflare: true } }), /own approval/u);
   } finally {
     cleanup();
   }

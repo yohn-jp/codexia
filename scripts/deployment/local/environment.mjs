@@ -606,8 +606,7 @@ export function serviceIdentity({
 }
 
 /**
- * The approved R4 run's Ansible inputs, the local counterpart of the protected Actions inputs
- * (`prepare-production-bootstrap.py`): run-scoped approvals plus public identity taken from the signed Frontend origin and
+ * The approved R4 run's Ansible inputs: run-scoped approvals plus public identity taken from the signed Frontend origin and
  * the product contract. The approvals exist only in the inventory written for the run the operator already approved.
  */
 export function bootstrapInventoryInputs({
