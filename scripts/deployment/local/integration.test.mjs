@@ -1266,7 +1266,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
       variables: {},
       prepare: async () => {},
       prepared: async () => {},
-      reconcileProbeRotation: async () => assert.fail('the migration never rotates'),
+      reconcileProbeRotation: async ({ rotate }) => assert.deepEqual(rotate, [], 'the migration never rotates'),
       observer: () => ({ observe: async () => ({ existing: {}, absent: ['cloudflare_dns_record.management'] }) }),
       config: () => ({}),
     },

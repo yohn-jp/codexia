@@ -468,26 +468,44 @@ const OUTPUT_NAMES = Object.freeze(['tunnel_token', 'service_token_credentials',
  * An output the State does not hold is absent from the result (never guessed or re-issued).
  */
 export async function readSensitiveOutputs(lock, config, { names } = {}) {
-  assert.ok(lock?.held?.(), 'Reading State outputs requires the host lock');
   assert.ok(
     Array.isArray(names) && names.length > 0 && names.every(name => OUTPUT_NAMES.includes(name)),
     'Only the declared outputs may be read',
   );
+  const stdout = await readState(lock, config, ['output', '-json'], 'State outputs are unreadable (missing database, key or credentials)');
+  const all = JSON.parse(stdout.trim() || '{}');
+  return Object.fromEntries(names.filter(name => all[name] && 'value' in all[name]).map(name => [name, all[name].value]));
+}
+
+/** The attributes the State records for one managed instance, or null. They can carry its Secret: never log or persist them. */
+export async function readStateAttributes(lock, config, address) {
+  const stdout = await readState(lock, config, ['state', 'pull'], 'State is unreadable (missing database, key or credentials)');
+  for (const resource of stdout.trim() ? (JSON.parse(stdout).resources ?? []) : []) {
+    if (resource.mode !== 'managed') continue;
+    for (const instance of resource.instances ?? []) {
+      const key = instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`;
+      if (`${resource.type}.${resource.name}${key}` === address) return instance.attributes ?? null;
+    }
+  }
+  return null;
+}
+
+async function readState(lock, config, args, unreadable) {
+  assert.ok(lock?.held?.(), 'Reading the State requires the host lock');
   assertStateCredentials(config.serviceHome);
   assertNoErroredState(config.workingDirectory);
   return withPrivateDirectory('codexia-tofu-', async directory => {
     const { env } = openSession(config, path.join(directory, 'data'));
-    const run = async args => {
-      const result = await execTofu({ lock, config, args, env });
+    const run = async command => {
+      const result = await execTofu({ lock, config, args: command, env });
       assertNoErroredState(config.workingDirectory);
       return result;
     };
     const init = await run(['init', '-input=false', '-lockfile=readonly']);
     if (init.code !== 0) throw new Error(`OpenTofu initialisation failed: ${init.stderr.split('\n')[0]}`);
-    const read = await run(['output', '-json']);
-    if (read.code !== 0) throw new Error('State outputs are unreadable (missing database, key or credentials)');
-    const all = JSON.parse(read.stdout.trim() || '{}');
-    return Object.fromEntries(names.filter(name => all[name] && 'value' in all[name]).map(name => [name, all[name].value]));
+    const read = await run(args);
+    if (read.code !== 0) throw new Error(unreadable);
+    return read.stdout;
   });
 }
 
