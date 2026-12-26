@@ -296,22 +296,22 @@ results["socket"] = [
     peer("192.0.2.1 50000 127.0.0.1 22")[0],
 ]
 # Linux process data and the tmux read-only client query are independently joined.
-def tmux_lookup(tty_match=True, owner_match=True):
+def tmux_lookup(tty_match=True, owner_match=True, pipe=False):
     commands = []
     fake_path = lambda value: SimpleNamespace(
-        stat=lambda: SimpleNamespace(st_uid=1001),
+        stat=lambda: SimpleNamespace(st_uid=1001, st_mode=0o20600, st_rdev=7),
         lstat=lambda: SimpleNamespace(st_uid=1001 if owner_match else 1002, st_mode=0o140600))
     def run(argv, **kwargs):
         commands.append(argv)
-        return SimpleNamespace(returncode=0, stdout=chr(10).join(["101", "102", ""]))
+        return SimpleNamespace(returncode=0, stdout=chr(10).join(["pane 5 $8 /dev/pts/7", "pane 5 $9 /dev/pts/7", "pane 10 $0 /dev/pts/8", "client 101 $8", "client 102 $9", "client 103 $0", ""]))
     chain = [(2, "python"), (3, "sudo"), (4, "bash"), (5, "claude"), (6, "tmux: server")]
-    with patch.object(module, "Path", fake_path), patch.object(module, "process_tty", lambda p: b"7" if tty_match or p == 4 else b"8"), \
+    with patch.object(module, "Path", fake_path), patch.object(module, "process_input_device", lambda p: None if pipe and p == 4 else (7 if tty_match or p == 4 else 8)), \
          patch.object(module, "process_variables", lambda p: {b"TMUX": b"/tmp/tmux-1001/default,6,0"}), \
          patch.object(module.pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=1001, pw_gid=1001, pw_name="operator")), \
          patch.dict(module.os.environ, {"SUDO_USER": "operator"}):
         found = module.tmux_clients(chain, run=run)
     return [found, commands]
-results["tmuxLookup"] = [tmux_lookup(), tmux_lookup(tty_match=False), tmux_lookup(owner_match=False)]
+results["tmuxLookup"] = [tmux_lookup(), tmux_lookup(tty_match=False), tmux_lookup(owner_match=False), tmux_lookup(pipe=True)]
 print(json.dumps(results))
 `;
 
@@ -373,14 +373,18 @@ test('the VM side is removed only after an approved completion, proven stops and
           '/usr/bin/tmux',
           '-S',
           '/tmp/tmux-1001/default',
-          'list-clients',
-          '-t',
-          '$0',
+          'list-panes',
+          '-a',
           '-F',
-          '#{client_pid}',
+          'pane #{pane_pid} #{session_id} #{pane_tty}',
+          ';',
+          'list-clients',
+          '-F',
+          'client #{client_pid} #{session_id}',
         ],
       ],
     ],
+    [[], []],
     [[], []],
     [[], []],
   ]);

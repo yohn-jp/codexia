@@ -219,16 +219,19 @@ def cloudflare_ssh_peer(connection, run=subprocess.run):
         if connector.returncode != 0 or int(connector.stdout.strip()) <= 1:
             return False
         pid = int(connector.stdout.strip())
+        source = f"[{client}]" if client.version == 6 else str(client)
+        destination = f"[{server}]" if server.version == 6 else str(server)
         peer = run(["/usr/bin/ss", "-Htnp", "state", "established",
-                    f"src {client} and sport = :{client_port} and dst {server} and dport = :{server_port}"],
+                    f"src {source} and sport = :{client_port} and dst {destination} and dport = :{server_port}"],
                    capture_output=True, text=True, timeout=5, check=False)
         return peer.returncode == 0 and re.search(rf"pid={pid},", peer.stdout) is not None
     except (OSError, subprocess.SubprocessError, ValueError):
         return False
 
 
-def process_tty(pid):
-    return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[4]
+def process_input_device(pid):
+    info = Path(f"/proc/{pid}/fd/0").stat()
+    return info.st_rdev if stat.S_ISCHR(info.st_mode) else None
 
 
 def tmux_clients(chain, run=subprocess.run):
@@ -239,19 +242,34 @@ def tmux_clients(chain, run=subprocess.run):
             return []
         server, pane = chain[index][0], chain[index - 1][0]
         # sudo can allocate a separate PTY. Inspect its invoking process, not its terminal proxy.
-        caller = next(pid for pid, name in chain[1:index] if name != "sudo")
-        if process_tty(caller) == b"0" or process_tty(caller) != process_tty(pane):
+        caller = next((pid for pid, name in chain[1:index] if name != "sudo"), pane)
+        device = process_input_device(caller)
+        if device is None or device != process_input_device(pane):
             return []  # e.g. Claude Remote Control's own process/PTY inside a tmux-hosted agent
-        socket, server_id, session = process_variables(pane)[b"TMUX"].decode().rsplit(",", 2)
+        socket, server_id, _ = process_variables(pane)[b"TMUX"].decode().rsplit(",", 2)
         account = pwd.getpwuid(Path(f"/proc/{server}").stat().st_uid)
         info = Path(socket).lstat()
-        if (int(server_id) != server or not session.isdecimal() or account.pw_name != os.environ.get("SUDO_USER")
+        if (int(server_id) != server or account.pw_name != os.environ.get("SUDO_USER")
                 or not stat.S_ISSOCK(info.st_mode) or info.st_uid != account.pw_uid):
             return []
+        # A pane may have moved to another session or be linked into several. Query current membership,
+        # not the session ID inherited when the shell was started.
         result = run(["/usr/bin/setpriv", f"--reuid={account.pw_uid}", f"--regid={account.pw_gid}", "--init-groups",
-                      "/usr/bin/tmux", "-S", socket, "list-clients", "-t", f"${session}", "-F", "#{client_pid}"],
+                      "/usr/bin/tmux", "-S", socket, "list-panes", "-a",
+                      "-F", "pane #{pane_pid} #{session_id} #{pane_tty}", ";", "list-clients",
+                      "-F", "client #{client_pid} #{session_id}"],
                      capture_output=True, text=True, timeout=5, check=False)
-        return [int(line) for line in result.stdout.splitlines() if line.isdecimal()] if result.returncode == 0 else []
+        if result.returncode != 0:
+            return []
+        rows = [line.split() for line in result.stdout.splitlines()]
+        sessions = set()
+        for row in rows:
+            if len(row) == 4 and row[:2] == ["pane", str(pane)]:
+                tty = Path(row[3]).stat()
+                if stat.S_ISCHR(tty.st_mode) and tty.st_rdev == device:
+                    sessions.add(row[2])
+        return [int(row[1]) for row in rows if len(row) == 3 and row[0] == "client"
+                and row[1].isdecimal() and row[2] in sessions]
     except (KeyError, OSError, StopIteration, ValueError, subprocess.SubprocessError):
         return []
 

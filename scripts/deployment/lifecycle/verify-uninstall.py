@@ -28,22 +28,23 @@ if not proven:
     sys.exit("verify-uninstall.py は使い捨ての lifecycle fixture 専用です。何も変更していません")
 # The live kernel socket lookup must identify only the matching endpoint and connector PID.
 # This uses an ordinary disposable loopback connection, not a Cloudflare resource or an SSH service.
-with socket.create_server(("127.0.0.1", 0)) as listener:
-    with socket.create_connection(listener.getsockname()) as client:
-        with listener.accept()[0]:
-            source, destination = client.getsockname(), client.getpeername()
-            connection = f"{source[0]} {source[1]} {destination[0]} {destination[1]}"
-            def observed_connector(argv, **kwargs):
-                if argv[0] == "/usr/bin/systemctl":
-                    return SimpleNamespace(returncode=0, stdout=str(os.getpid()))
-                return subprocess.run(argv, **kwargs)
-            def other_process(argv, **kwargs):
-                if argv[0] == "/usr/bin/systemctl":
-                    return SimpleNamespace(returncode=0, stdout=str(os.getppid()))
-                return subprocess.run(argv, **kwargs)
-            assert uninstall.cloudflare_ssh_peer(connection, run=observed_connector), "the live connector peer was not identified"
-            assert not uninstall.cloudflare_ssh_peer(connection, run=other_process), "an unrelated local SSH peer was refused"
-            assert not uninstall.cloudflare_ssh_peer(f"127.0.0.1 1 {destination[0]} {destination[1]}", run=observed_connector)
+for address, family in (("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)):
+    with socket.create_server((address, 0), family=family) as listener:
+        with socket.create_connection(listener.getsockname()) as client:
+            with listener.accept()[0]:
+                source, destination = client.getsockname(), client.getpeername()
+                connection = f"{source[0]} {source[1]} {destination[0]} {destination[1]}"
+                def observed_connector(argv, **kwargs):
+                    if argv[0] == "/usr/bin/systemctl":
+                        return SimpleNamespace(returncode=0, stdout=str(os.getpid()))
+                    return subprocess.run(argv, **kwargs)
+                def other_process(argv, **kwargs):
+                    if argv[0] == "/usr/bin/systemctl":
+                        return SimpleNamespace(returncode=0, stdout=str(os.getppid()))
+                    return subprocess.run(argv, **kwargs)
+                assert uninstall.cloudflare_ssh_peer(connection, run=observed_connector), "the live connector peer was not identified"
+                assert not uninstall.cloudflare_ssh_peer(connection, run=other_process), "an unrelated local SSH peer was refused"
+                assert not uninstall.cloudflare_ssh_peer(f"{source[0]} 1 {destination[0]} {destination[1]}", run=observed_connector)
 print("uninstall connection ownership acceptance passed")
 
 identity = (int(sys.argv[1]), int(sys.argv[2]))
