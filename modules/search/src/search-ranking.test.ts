@@ -71,6 +71,16 @@ test('Japanese lexical search finds an unspaced prefix and uses explicit word hi
   );
 });
 
+test('fulltext search matches separated words in Japanese runs containing supplementary ideographs', () => {
+  const documents = ['𠮷田は京都の駅前だ', '吉田は京都の駅前だ', '京都 駅前', '𠮷田は京都にいる'].map((content, index) =>
+    createSearchDocument(`manuscript/${index}.md`, 'revision', content),
+  );
+  assert.deepEqual(
+    searchDocuments(documents, '京都 駅前', 'fulltext', 10).map(hit => hit.path),
+    ['manuscript/2.md', 'manuscript/0.md', 'manuscript/1.md'],
+  );
+});
+
 test('Japanese prefix search keeps a match while the query is extended', () => {
   const paths = (content: string, query: string) =>
     searchDocuments([createSearchDocument('manuscript/a.md', 'a', content)], query, 'prefix', 10).map(hit => hit.path);

@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./fact-review": {
+      "types": "./dist/fact-review.d.ts",
+      "import": "./dist/fact-review.js"
+    },
     "./manuscript": {
       "types": "./dist/manuscript.d.ts",
       "import": "./dist/manuscript.js"

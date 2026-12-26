@@ -166,6 +166,14 @@ op listPersistenceAssertionEvidence(@path projectId: PersistenceId, @path assert
 op createPersistenceAssertionEvidence(@path projectId: PersistenceId, @path assertionId: PersistenceId, @body body: PersistenceAssertionEvidenceCreateRequest): { @statusCode _: 201; @body body: PersistenceEvidenceEnvelope; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnavailableUnconfirmed | PersistenceUnauthorized;
 
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
+@route("/api/v1/persistence/projects/{projectId}/assertions/{assertionId}/reviews") @get @operationId("persistence_assertion_reviews_get")
+op getPersistenceAssertionReviews(@path projectId: PersistenceId, @path assertionId: PersistenceId): PersistenceFactReviewHistory | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
+
+@tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" }) @extension("x-codexia-postgres-nul-free-input", true)
+@route("/api/v1/persistence/projects/{projectId}/assertions/{assertionId}/reviews") @post @operationId("persistence_assertion_reviews_post")
+op createPersistenceAssertionReview(@path projectId: PersistenceId, @path assertionId: PersistenceId, @body body: PersistenceFactReviewCreateRequest): { @statusCode _: 201; @body body: PersistenceFactReviewHistory; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 415; @body body: ApiError; } | PersistenceUnavailableUnconfirmed | PersistenceUnauthorized;
+
+@tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
 @route("/api/v1/persistence/projects/{projectId}/changesets") @get @operationId("persistence_changesets_get")
 op listPersistenceChangeSets(@path projectId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32): PersistenceChangeSetDesktopListBody | { @statusCode _: 400; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
 

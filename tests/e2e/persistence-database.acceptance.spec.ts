@@ -2542,11 +2542,37 @@ test('an assertion supported from another document can be confirmed and its open
   await expect(statements).toContainText(`文脈 · ${scene.title}`);
 
   await statements.getByText('項目と値を編集', { exact: true }).click();
-  await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
-  await statements.getByRole('textbox', { name: '設定値' }).fill('白');
-  await statements.getByRole('button', { name: '変更の影響を確認' }).click();
   const preview = statements.getByRole('region', { name: '見直し候補' });
+  const other = preview.locator('details').filter({ hasText: second.title });
+  const first = preview.locator('details').filter({ hasText: scene.title });
+  const fillDraft = async (value: string) => {
+    await statements.getByRole('textbox', { name: '設定項目' }).fill('色');
+    await statements.getByRole('textbox', { name: '設定値' }).fill(value);
+    await statements.getByRole('button', { name: '変更の影響を確認' }).click();
+    await expect(preview).toContainText('変更案への判断は、変更を保存すると記録します。');
+  };
+  // A decision on the saved value stays as it was when a discarded change was judged differently.
+  await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('keep');
+  await expect(other).toContainText('未確認・要修正 0件');
+  await fillDraft('赤');
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('revise');
+  await expect(other).toContainText('未確認・要修正 1件');
+  await statements.getByRole('button', { name: '入力を元に戻す' }).click();
+  await other.locator('summary').first().click();
+  await expect(other.getByLabel('見直しの判断')).toHaveValue('keep');
+  await expect(other).not.toContainText('再確認が必要です。');
+
+  await fillDraft('白');
   await expect(preview).toContainText('支持 ·');
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('checked');
+  await expect(other).toContainText('未確認・要修正 0件');
+  await first.locator('summary').first().click();
+  await first.getByLabel('見直しの判断').selectOption('keep');
+  await expect(first).toContainText('未確認・要修正 0件');
   const save = statements.getByRole('button', { name: '変更を候補として保存' });
   await expect(save).toBeEnabled();
   const path = `**/assertions/${assertionId}/evidence*`;
@@ -2574,14 +2600,46 @@ test('an assertion supported from another document can be confirmed and its open
     await page.unroute(path);
   }
   await expect(preview).toContainText('反証 ·');
+  await expect(other).toContainText('前回の判断は「確認済み」');
+  await expect(first).toContainText('未確認・要修正 0件');
   await expect(save).toBeEnabled();
   await expect(statements).toContainText(`反証 · ${second.title}`);
+
+  // Saving the change records its decisions; reopening the work restores what remains.
+  await other.locator('summary').first().click();
+  await other.getByLabel('見直しの判断').selectOption('revise');
+  await save.click();
+  await expect(statements).toContainText('色：白 · 世界の事実 · 作者 · 候補');
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await openResearchInspector(page);
+  await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);
+  await statements.getByText('項目と値を編集', { exact: true }).click();
+  await statements.getByRole('button', { name: '保存済みの設定を見直す' }).click();
+  await other.locator('summary').first().click();
+  await expect(other.getByLabel('見直しの判断')).toHaveValue('revise');
+  await expect(other).toContainText('未確認・要修正 1件');
+  await first.locator('summary').first().click();
+  await expect(first.getByLabel('見直しの判断')).toHaveValue('keep');
+  await expect(first).toContainText('未確認・要修正 0件');
+
+  await statements.getByText('関連する根拠を確認', { exact: true }).click();
+  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'supports' });
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(statements).toContainText(`支持 · ${second.title}`);
+  await statements.getByRole('button', { name: '命題を確定' }).click();
+  await expect(statements).toContainText('色：白 · 世界の事実 · 作者 · 作者確定');
+  await statements.getByText('項目と値を編集', { exact: true }).click();
+  await fillDraft('黒');
+  await first.locator('summary').first().click();
+  await expect(first).toContainText('前回の判断は「意図的に維持」');
 
   // Saving the manuscript changes the quoted text; the open list does not keep the old quote.
   await expect(statements).not.toContainText('書き直した本文。');
   await replaceManuscript(page, '書き直した本文。');
   await expectServerSaved(page);
   await expect(preview).toContainText('書き直した本文。');
+  await expect(first).toContainText('前回の判断は「意図的に維持」');
   await expect(statements.getByText('関連する根拠を確認', { exact: true }).locator('..')).toContainText('書き直した本文。');
 
   // Retiring the assertion elsewhere must leave the unsaved change readable and discardable.
@@ -2599,10 +2657,10 @@ test('an assertion supported from another document can be confirmed and its open
   });
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(statements).toContainText('以前の下書きは反映していません');
-  await expect(statements).toContainText('色：白');
+  await expect(statements).toContainText('色：黒');
   await expect(save).toHaveCount(0);
   await statements.getByRole('button', { name: '以前の下書きを破棄' }).click();
-  await expect(statements).not.toContainText('色：白');
+  await expect(statements).not.toContainText('色：黒');
   await expect(statements).toContainText('塔は青い。 · 世界の事実 · 作者 · 退役');
 });
 
