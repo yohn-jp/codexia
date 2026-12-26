@@ -1853,6 +1853,12 @@ test('scratch retry restores editing without replacing the original', async ({ p
   await expectEditor(page, f.one.revision.markdown);
   await scratch(page);
   await expect(retry).toBeVisible();
+  const missingRevision = { key: original.key, text: original.text };
+  await writeRecords(page, [missingRevision], 'pgScratch');
+  await retry.click();
+  await expect(panel.getByRole('alert')).toContainText('スクラッチメモをブラウザーに記録・確認できませんでした');
+  await expect(memo(page)).toBeDisabled();
+  expect(await record()).toEqual(missingRevision);
   await writeRecords(page, [original], 'pgScratch');
   await expect(retry).toBeVisible();
   await retry.click();
