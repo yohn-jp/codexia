@@ -559,25 +559,32 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
+  const [readState, setReadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const selectedEpisode = episodes.find(episode => episode.id === selected) ?? null;
   useEffect(() => {
+    if (readState !== 'loading') return;
     let alive = true;
     void invoke(context, 'publishing.episodes.read', {})
       .then(data => {
         if (!alive) return;
-        const loaded = Array.isArray(data.episodes) ? (data.episodes as Episode[]) : [];
+        if (!Array.isArray(data.episodes)) throw new Error('公開回を読み込めませんでした。');
+        const loaded = data.episodes as Episode[];
         setEpisodes(loaded);
         setSelected(loaded[0]?.id ?? '');
+        setReadState('ready');
       })
       .catch(cause => {
-        if (alive) setError(messageOf(cause));
+        if (alive) {
+          setError(messageOf(cause));
+          setReadState('error');
+        }
       });
     return () => {
       alive = false;
     };
-  }, [context]);
+  }, [context, readState]);
 
   function patchSelected(patch: Partial<Episode>) {
     setEpisodes(items => items.map(item => (item.id === selected ? { ...item, ...patch } : item)));
@@ -585,7 +592,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
   }
   function addEpisode() {
     const defaultChapter = tree?.volumes[0]?.chapters[0];
-    if (!defaultChapter) return;
+    if (readState !== 'ready' || !defaultChapter) return;
     const episode = {
       id: `pe-${crypto.randomUUID().slice(0, 8)}`,
       number: Math.max(0, ...episodes.map(item => item.number)) + 1,
@@ -597,6 +604,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
     setSelected(episode.id);
   }
   async function save() {
+    if (readState !== 'ready' || busy) return;
     setBusy(true);
     setError('');
     setStatus('');
@@ -621,7 +629,22 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
     <Section title="話数と巻・章の対応">
       <Help>投稿サイトの話数と巻・章の対応を保存します。公開日は原稿メタデータとして保持されます。</Help>
       <Section title="公開回">
-        {episodes.length ? (
+        {readState !== 'ready' ? (
+          readState === 'loading' ? (
+            <Help>公開回を読み込んでいます。</Help>
+          ) : (
+            <Actions>
+              <Button
+                onClick={() => {
+                  setError('');
+                  setReadState('loading');
+                }}
+              >
+                再試行
+              </Button>
+            </Actions>
+          )
+        ) : episodes.length ? (
           <ul className={part('list')}>
             {episodes.map(episode => (
               <li key={episode.id} className={part('item')}>
@@ -635,11 +658,11 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
           <Help>公開回はまだありません。「追加」から作成できます。</Help>
         )}
         <Actions>
-          <Button disabled={busy || !tree?.volumes.some(volume => volume.chapters.length)} onClick={addEpisode}>
+          <Button disabled={readState !== 'ready' || busy || !tree?.volumes.some(volume => volume.chapters.length)} onClick={addEpisode}>
             追加
           </Button>
           <Button
-            disabled={busy || !selected}
+            disabled={readState !== 'ready' || busy || !selected}
             onClick={() => {
               const next = episodes.filter(episode => episode.id !== selected);
               setEpisodes(next);
@@ -651,7 +674,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Actions>
         {tree !== null && !tree.volumes.some(volume => volume.chapters.length) ? <Help>章がないため追加できません。</Help> : null}
       </Section>
-      {selectedEpisode !== null ? (
+      {readState === 'ready' && selectedEpisode !== null ? (
         <Section title="選択中の公開回">
           <Field label="話数">
             <TextInput
@@ -754,7 +777,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Section>
       ) : null}
       <Actions>
-        <Button tone="primary" disabled={busy} onClick={() => void save()}>
+        <Button tone="primary" disabled={readState !== 'ready' || busy} onClick={() => void save()}>
           {busy ? '保存中…' : 'レビューに保存'}
         </Button>
       </Actions>
