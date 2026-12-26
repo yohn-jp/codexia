@@ -668,6 +668,143 @@ test('R5 end to end: initial Frontend publication, re-observation, separate gran
   }
 });
 
+test('R5 only confirms the expected protected publication and the same installation and grant', async t => {
+  const edgeFaults = {
+    'ordinary backend appeared': world => {
+      world.edge.backend = { name: 'codexia', version: '0.1.2', profile: 'full', apiEpoch: 1, standaloneOAuth: true };
+    },
+    'missing routes': world => {
+      world.edge.routesReady = false;
+    },
+    'public protocol opened': world => {
+      world.edge.publicProtocolEnabled = true;
+    },
+    'unconverged ingress': world => {
+      world.edge.ingressConverged = false;
+    },
+  };
+  const databaseFaults = {
+    'different owner': world => {
+      world.host.database.ownerBindingSha256 = `sha256:${h('f')}`;
+    },
+    'different Auth catalog under schema plan': world => {
+      world.host.database.authSchemaSha256 = `sha256:${h('f')}`;
+      world.host.database.schemaPlan = { auth: true, steps: 1 };
+    },
+    'different DB OID': world => {
+      world.host.database.databaseOid = '789';
+    },
+    'different setup image': world => {
+      world.host.database.setupImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('b')}`;
+    },
+  };
+  const grantFaults = {
+    'grant replaced': world => {
+      world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('f');
+    },
+    'grant missing': world => {
+      delete world.host.database.ownerSetupCheckpoint.grantBindingSha256;
+    },
+    'marker missing': world => {
+      world.host.database.ownerSetupCheckpoint.setupMarkerPresent = false;
+    },
+  };
+  for (const phase of ['frontend', 'issue', 'resume', 'prepare']) {
+    const faults = {
+      ...edgeFaults,
+      ...(phase !== 'frontend' ? databaseFaults : {}),
+      ...(phase === 'resume' || phase === 'prepare' ? grantFaults : {}),
+    };
+    for (const [label, fault] of Object.entries(faults)) {
+      await t.test(`${phase}: ${label}`, async () => {
+        const s = scenario('r5');
+        try {
+          s.deps.ui.approve = async () => true;
+          const release = await s.deps.acquireRelease();
+          const world = s.readWorld();
+          if (phase !== 'frontend')
+            Object.assign(world.edge, {
+              deployment: { versionId: 'v2' },
+              frontendState: 'running',
+              frontend: release.admission.frontend.identity,
+            });
+          if (phase === 'resume') {
+            world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('a');
+            world.host.backend = { state: 'absent' };
+            world.host.topology.systemUnits.gateState = 'closed';
+          }
+          if (phase === 'prepare') {
+            world.host.database.authState = 'unprepared';
+            world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('a');
+          }
+          fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+          const observe = s.deps.ports.observe;
+          s.deps.ports.observe = async options => {
+            const observed = await observe(options);
+            if (phase === 'frontend' ? s.uploads.length : s.calls().length) fault(observed);
+            return observed;
+          };
+          assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+          assert.equal(s.uploads.length, phase === 'frontend' ? 1 : 0);
+          assert.equal(s.calls().length, phase === 'frontend' ? 0 : 1);
+          assert.deepEqual(s.deps.revealed, []);
+          assert.ok(hostLockFree(s.state));
+        } finally {
+          s.cleanup();
+        }
+      });
+    }
+  }
+});
+
+test('R5 does not reuse an issued-grant publication when its protection or certified installation cannot be verified', async t => {
+  const faults = {
+    'missing routes': world => {
+      world.edge.routesReady = false;
+    },
+    'public protocol opened': world => {
+      world.edge.publicProtocolEnabled = true;
+    },
+    'malformed grant binding': world => {
+      world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'unknown';
+    },
+    'missing marker': world => {
+      world.host.database.ownerSetupCheckpoint.setupMarkerPresent = false;
+    },
+    'wrong setup image': world => {
+      world.host.database.setupImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('b')}`;
+    },
+    'unknown DB OID': world => {
+      delete world.host.database.databaseOid;
+    },
+  };
+  for (const [label, fault] of Object.entries(faults)) {
+    await t.test(label, async () => {
+      const s = scenario('r5');
+      try {
+        const release = await s.deps.acquireRelease();
+        const world = s.readWorld();
+        Object.assign(world.edge, {
+          deployment: { versionId: 'v2' },
+          frontendState: 'running',
+          frontend: release.admission.frontend.identity,
+        });
+        world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('a');
+        fault(world);
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+        s.deps.ui.approve = () => assert.fail('unverified handoff needs reobservation, not a new grant approval');
+        assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        assert.deepEqual(s.readWorld(), world);
+        assert.equal(s.calls().length, 0);
+        assert.equal(s.uploads.length, 0);
+        assert.deepEqual(s.deps.revealed, []);
+      } finally {
+        s.cleanup();
+      }
+    });
+  }
+});
+
 test('R5 resumes only the setup-only API publication after an interrupted issuance and never reveals the key again', async () => {
   const s = scenario('r5');
   try {
@@ -1000,8 +1137,8 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
 });
 
 test('R5 routes every owner, writer, Frontend and grant observation to an operation the engine accepts', async () => {
-  // Registration consumes an issued grant, so A=unprepared with no or an unobserved grant does not occur on a real VM; it is
-  // fixed here anyway, because preparation must not depend on the grant.
+  // The Auth schema requires an issued grant ID for every consumed grant. A=unprepared with a missing binding is
+  // inconsistent evidence: it must not authorize publication, preparation or activation.
   const idle = '0:::0';
   const publish = '0:r5::1';
   const unknownGrant = '3:::0';
@@ -1034,8 +1171,14 @@ test('R5 routes every owner, writer, Frontend and grant observation to an operat
                 frontend: F === 'older' ? { ...identity, version: '0.1.1' } : identity,
               });
             fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+            const inconsistent = A === 'unprepared' && grant !== 'issued';
             const next = A === 'unprepared' ? registered : owner(B, grant);
-            for (const expected of (F === 'certified' ? next : [publish, ...next]).slice(0, 3)) {
+            for (const expected of (inconsistent
+              ? [unknownGrant, unknownGrant, unknownGrant]
+              : F === 'certified'
+                ? next
+                : [publish, ...next]
+            ).slice(0, 3)) {
               const approvals = [];
               s.deps.ui.approve = approvePlan(s, approvals);
               const calls = s.calls().length;
