@@ -560,14 +560,12 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [readState, setReadState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const selectedEpisode = episodes.find(episode => episode.id === selected) ?? null;
   useEffect(() => {
+    if (readState !== 'loading') return;
     let alive = true;
-    setReadState('loading');
-    setError('');
     void invoke(context, 'publishing.episodes.read', {})
       .then(data => {
         if (!alive) return;
@@ -586,7 +584,7 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
     return () => {
       alive = false;
     };
-  }, [context, attempt]);
+  }, [context, readState]);
 
   function patchSelected(patch: Partial<Episode>) {
     setEpisodes(items => items.map(item => (item.id === selected ? { ...item, ...patch } : item)));
@@ -636,7 +634,14 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
             <Help>公開回を読み込んでいます。</Help>
           ) : (
             <Actions>
-              <Button onClick={() => setAttempt(value => value + 1)}>再試行</Button>
+              <Button
+                onClick={() => {
+                  setError('');
+                  setReadState('loading');
+                }}
+              >
+                再試行
+              </Button>
             </Actions>
           )
         ) : episodes.length ? (
