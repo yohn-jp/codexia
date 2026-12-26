@@ -28,3 +28,17 @@ test('emphasis keeps ruby whole and refuses nesting or a split notation', () => 
   assert.equal(planBouten('鉤《か》', 0, 2), null);
   assert.equal(planBouten('本文', 1, 1), null);
 });
+
+test('ruby stays inside emphasis or outside it and never splits its notation', () => {
+  const line = '前《《重要》》後';
+  for (const [from, to] of [
+    [0, 4],
+    [4, 7],
+    [2, 2],
+    [0, 9],
+  ] as const) {
+    assert.equal(rubyDraft(line, from, to), null, `${from}-${to}`);
+  }
+  const inside = rubyDraft(line, 3, 5);
+  assert.equal(inside && apply(line, planRuby(line, inside, '重要', 'じゅうよう')), '前《《｜重要《じゅうよう》》》後');
+});

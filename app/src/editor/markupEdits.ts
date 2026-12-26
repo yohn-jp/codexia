@@ -36,6 +36,13 @@ function coverRuby(line: string, from: number, to: number) {
   };
 }
 
+/** ルビは傍点の外か、傍点の記号の内側に収まる範囲にだけ指定できる。 */
+function crossesBouten(line: string, from: number, to: number): boolean {
+  return parseManuscriptMarkup(line).some(
+    node => node.kind === 'bouten' && node.start < to && node.end > from && (from < node.start + 2 || to > node.end - 2),
+  );
+}
+
 function producesNode(line: string, edit: MarkupEdit, kind: 'ruby' | 'bouten'): boolean {
   const next = line.slice(0, edit.from) + edit.insert + line.slice(edit.to);
   return flatten(parseManuscriptMarkup(next)).some(
@@ -46,6 +53,7 @@ function producesNode(line: string, edit: MarkupEdit, kind: 'ruby' | 'bouten'): 
 /** 選択範囲からルビの入力欄の初期値を作る。ルビを含む長い範囲には重ねて振れないため null。 */
 export function rubyDraft(line: string, from: number, to: number): RubyDraft | null {
   const range = coverRuby(line, from, to);
+  if (crossesBouten(line, range.from, range.to)) return null;
   const [ruby] = range.touched;
   if (!ruby) return { from, to, base: line.slice(from, to), reading: '' };
   if (ruby.start !== range.from || ruby.end !== range.to) return null;
