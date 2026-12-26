@@ -253,7 +253,10 @@ def session(chain, address="192.0.2.1"):
 results["sessions"] = [session("python sudo bash sshd-session sshd"), session("python sudo bash sshd", "::1"),
                        session("python sudo bash sshd-session", "127.0.0.1"), session("python sudo bash login"),
                        # A multiplexer keeps the variables of a connection that may be long gone.
-                       session("python sudo bash tmux:server")]
+                       session("python sudo bash tmux:server"),
+                       # Refused even with a login or sshd ancestor on either side of the multiplexer.
+                       session("python sudo bash tmux:server bash sshd-session"), session("python sudo bash SCREEN sshd"),
+                       session("python sudo bash login screen")]
 print(json.dumps(results))
 `;
 
@@ -284,5 +287,5 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
-  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed', 'refused']);
+  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed', 'refused', 'refused', 'refused', 'refused']);
 });

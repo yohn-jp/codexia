@@ -190,25 +190,29 @@ def process_stat(pid):
 def require_independent_path(start=None, environment=process_environment, stat_of=process_stat):
     """The removal stops the connector, so the current connection must be proven not to use it. Only the process ancestry
     proves it: under `login` this is a console; under sshd the session it started names the client, and a loopback client
-    came through the Tunnel. A multiplexer (tmux, screen) is detached from both and its variables are stale."""
-    pid, child = start or os.getpid(), None
+    came through the Tunnel. A multiplexer (tmux, screen) anywhere above outlives its connection, so it is refused."""
+    pid, chain = start or os.getpid(), []
     try:
         while pid > 1:
             name, parent = stat_of(pid)
+            chain.append((pid, name))
+            pid = parent
+        if any(name.startswith("tmux") or name.lower() == "screen" for _, name in chain):
+            refuse("tmux や screen の中からは撤去できない。独立した SSH かコンソールで直接実行する")
+        for index, (_, name) in enumerate(chain):
             if name == "login":
                 return
-            if name in ("sshd", "sshd-session") and child is not None:
-                for entry in environment(child).split(b"\0"):
+            if name in ("sshd", "sshd-session") and index > 0:
+                for entry in environment(chain[index - 1][0]).split(b"\0"):
                     if entry.startswith(b"SSH_CONNECTION="):
                         client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
                         if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
                             refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
                         return
                 break
-            pid, child = parent, pid
     except (OSError, ValueError, IndexError):
         pass
-    refuse("現在の接続経路を確認できない。tmux や screen を使わず、独立した SSH かコンソールで直接実行する")
+    refuse("現在の接続経路を確認できない。独立した SSH かコンソールで直接実行する")
 
 
 def hold_host_lock(account, run):
