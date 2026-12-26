@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { assertOwnerSetupState, bootstrapDecision } from '../policy/decisions.mjs';
+import { initialPublicationBoundaryReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertFreshObservationTime } from '../preflight/plan.mjs';
 
 const stages = ['host', 'secrets', 'base', 'auth-runtime'];
@@ -53,10 +54,6 @@ export function ownerSetupFrontendBindings(identity, origin) {
     codexia_owner_setup_expected_ios_client_id: iosClientId,
   };
 }
-
-/** Enrollment uses only the protected product routes; the ordinary Backend must not be publicly visible. */
-export const initialPublicationBoundaryReady = edge =>
-  edge?.routesReady === true && edge.publicProtocolEnabled === false && edge.backend === null && edge.ingressConverged !== false;
 
 /** R5 has its own exact-plan admission; the ordinary release gate is unchanged. */
 export function initialFrontendNeedsPublication(edge, candidate) {

@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  admitBootstrap,
-  assertInitialFrontendReady,
-  initialPublicationBoundaryReady,
-  ownerSetupFrontendBindings,
-} from '../bootstrap/admission.mjs';
+import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { planFromObservations, publicFrontendEvidence, r4PublicationReady } from '../preflight/observe.mjs';
+import {
+  initialPublicationBoundaryReady,
+  planFromObservations,
+  publicFrontendEvidence,
+  r4PublicationReady,
+} from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
@@ -79,10 +79,14 @@ const retained = ({ observation, host }, phase) => {
   });
 };
 
-// The observed R5 installation must identify the same initialized database as the certified setup image.
-const enrollmentDatabaseReady = (host, { image, authSchemas }) => {
+// Every R5 completion requires the same protected ingress, gate, and certified installation.
+const protectedEnrollmentReady = (state, host, edge, { image, authSchemas }) => {
   const database = host.database;
+  const gate = host.topology?.systemUnits?.gateState;
   return (
+    initialPublicationBoundaryReady(edge) &&
+    ['open', 'closed'].includes(gate) &&
+    (state.B !== 'absent' || gate === 'closed') &&
     typeof database?.clusterId === 'string' &&
     /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
     typeof database.databaseOid === 'string' &&
@@ -100,23 +104,17 @@ export const registeredOwnerCheckpointReady = host =>
 
 /** Whether the Owner setup handoff is already in effect. The one rule for the engine and for what the session asks to approve. */
 export const ownerSetupVerdict = (state, host, edge, enrollment) => {
-  if (axisUnknown(state, ['A', 'B']) || !initialPublicationBoundaryReady(edge) || !enrollmentDatabaseReady(host, enrollment))
-    return 'unknown';
+  if (axisUnknown(state, ['A', 'B']) || !protectedEnrollmentReady(state, host, edge, enrollment)) return 'unknown';
   const checkpoint = host.database?.ownerSetupCheckpoint;
   const binding = checkpoint?.grantBindingSha256;
   const issued = typeof binding === 'string' && /^[a-f0-9]{64}$/u.test(binding);
   const gate = host.topology?.systemUnits?.gateState;
-  if (
-    (binding !== null && (!issued || checkpoint.setupMarkerPresent !== true)) ||
-    !['open', 'closed'].includes(gate) ||
-    (state.B === 'absent' && gate !== 'closed')
-  )
-    return 'unknown';
+  if (binding !== null && (!issued || checkpoint.setupMarkerPresent !== true)) return 'unknown';
   if (!(state.A === 'pending' && state.B === 'setup' && issued)) return 'pending';
   // A unit without its container (e.g. after a VM reboot) is not running even though the gate stayed open.
   if (gate === 'open') return host.backend?.containerSha256 ? 'converged' : 'pending';
   // A grant whose setup-only API is not published yet is the publication-only resume.
-  return gate === 'closed' ? 'pending' : 'unknown';
+  return 'pending';
 };
 
 /**
@@ -305,11 +303,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       if (axisUnknown(state, ['F'])) return 'unknown';
       if (
         mode === 'bootstrap' &&
-        (!initialPublicationBoundaryReady(edge) ||
-          !enrollmentDatabaseReady(fresh.host, enrollment) ||
-          (['ready', 'unprepared'].includes(state.A) && !registeredOwnerCheckpointReady(fresh.host)) ||
-          !['open', 'closed'].includes(gate) ||
-          (state.B === 'absent' && gate !== 'closed'))
+        (!protectedEnrollmentReady(state, fresh.host, edge, enrollment) ||
+          (['ready', 'unprepared'].includes(state.A) && !registeredOwnerCheckpointReady(fresh.host)))
       )
         return 'unknown';
       if (
@@ -324,16 +319,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     if (phase === 'prepare-activation') {
       if (
         axisUnknown(state, ['A', 'B']) ||
-        !initialPublicationBoundaryReady(edge) ||
-        !enrollmentDatabaseReady(fresh.host, enrollment) ||
-        !registeredOwnerCheckpointReady(fresh.host) ||
-        !['open', 'closed'].includes(gate) ||
-        (state.B === 'absent' && gate !== 'closed')
+        !protectedEnrollmentReady(state, fresh.host, edge, enrollment) ||
+        !registeredOwnerCheckpointReady(fresh.host)
       )
         return 'unknown';
       // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.
       if (state.A === 'ready' && state.B === 'absent')
-        return gate === 'closed' && /^[a-f0-9]{64}$/u.test(fresh.host.database?.settingsSha256 ?? '') ? 'converged' : 'unknown';
+        return /^[a-f0-9]{64}$/u.test(fresh.host.database?.settingsSha256 ?? '') ? 'converged' : 'unknown';
       return 'pending';
     }
     if (phase === 'backend') {

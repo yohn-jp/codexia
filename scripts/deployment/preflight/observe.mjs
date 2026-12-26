@@ -248,6 +248,15 @@ function deriveFrontend(edge, target, ctx) {
   return 'unknown';
 }
 
+// R4 and R5 share this edge boundary, but only R4 requires a completely closed host.
+const initialPublicationBoundary = edge => [
+  ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
+  ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
+  ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
+  ['公開経路にBackendが応答している', edge?.backend === null],
+];
+export const initialPublicationBoundaryReady = edge => initialPublicationBoundary(edge).every(([, ready]) => ready);
+
 // The local R4 connector completion and the next preflight must use the same publication evidence.
 // Each unmet condition is named by the same owner that decides readiness, so a diagnosis never drifts from the decision.
 export const r4PublicationUnmet = (host, edge) =>
@@ -255,10 +264,7 @@ export const r4PublicationUnmet = (host, edge) =>
     ['VM基盤が収束していない', host?.H === 'ready'],
     ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
     ['Backendが未配備ではない', host?.backend?.state === 'absent'],
-    ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
-    ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
-    ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
-    ['公開経路にBackendが応答している', edge?.backend === null],
+    ...initialPublicationBoundary(edge),
   ]
     .filter(([, ok]) => !ok)
     .map(([label]) => label);
@@ -286,8 +292,9 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   );
   const installation = freshInstallation(database, target.image);
   const matchesFreshInstallation = installation !== null;
-  if (intent === 'install' && state.B === 'absent' && state.A === 'ready' && state.F === 'compatible' && !matchesFreshInstallation) {
-    blockers.push('unverified-fresh-installation');
+  if (intent === 'install' && state.B === 'absent' && state.A === 'ready') {
+    if (!matchesFreshInstallation) blockers.push('unverified-fresh-installation');
+    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) blockers.push('unverified-bootstrap-publication');
   }
   if (
     host?.database?.state === 'initialized' &&
