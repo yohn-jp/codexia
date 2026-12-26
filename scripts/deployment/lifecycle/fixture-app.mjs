@@ -538,7 +538,11 @@ export async function runApplicationLifecycle(ctx) {
 
   await ctx.setState('production_restore', 'IN_PROGRESS');
   await ctx.verifyProductionRestore(to);
-  await ctx.setState('production_restore', 'PASS', 'restore point restored into the production database and the API became ready');
+  await ctx.setState(
+    'production_restore',
+    'PASS',
+    'same restore point passed independent receipt, protected R3 denial and publication, and bound healthy writer verification',
+  );
 
   await candidate(ctx, 'failed', updateImage, { failed: true });
   const releaseChecksum = () => output(ctx.rootless('sha256sum', [releaseFile(ctx)]));

@@ -62,6 +62,45 @@ export function publicFrontendEvidence(value) {
   };
 }
 
+// The protected handoff binds the candidate archive. An older deployed Frontend is allowed only if its
+// separate signed Release was verified and its immutable Worker version is observed with that archive tag.
+function recoveryFrontendCandidate(edge, candidate, prior = null) {
+  const deployed = edge?.frontend;
+  const desired = candidate.identity;
+  if (
+    edge?.routesReady !== true ||
+    edge.ingressConverged === false ||
+    edge.frontendState !== 'running' ||
+    !edge.deployment?.versionId ||
+    !deployed ||
+    !rawHash.test(desired.deploymentConfigIdentity ?? '') ||
+    !['candidate', 'repository'].includes(desired.deploymentConfigMode) ||
+    deployed.deploymentConfigIdentity !== desired.deploymentConfigIdentity ||
+    !['candidate', 'repository'].includes(deployed.deploymentConfigMode) ||
+    deployed.apiEpoch !== desired.apiEpoch
+  )
+    return null;
+  return (
+    [candidate, prior].find(
+      item =>
+        item &&
+        rawHash.test(item.artifactDigest ?? '') &&
+        isDeepStrictEqual(publicFrontendEvidence(deployed), publicFrontendEvidence(item.identity)),
+    ) ?? null
+  );
+}
+
+export async function observeRecoveryFrontend(reader, edge, candidate, prior = null) {
+  const matched = recoveryFrontendCandidate(edge, candidate, prior);
+  if (!matched) return edge;
+  await reader.assertWorkerArtifact({
+    versionId: edge.deployment.versionId,
+    artifactDigest: `sha256:${matched.artifactDigest}`,
+    initialWorkerId: edge.workerId,
+  });
+  return { ...edge, recoveryFrontendArtifactSha256: matched.artifactDigest };
+}
+
 function stateDatabase(database, target, intent, installedFingerprints = []) {
   if (!database) return 'unknown';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
@@ -284,15 +323,20 @@ export const r4PublicationReady = (host, edge) => r4PublicationUnmet(host, edge)
 
 // Continuations that must be proven against the live database and recovery record:
 // a protected restoration and an interrupted fresh installation. Neither is inferred from state alone.
-function deriveContinuations(host, edge, intent, window, target, candidateFrontend, ctx) {
+function deriveContinuations(host, edge, intent, window, target, candidateFrontend, priorFrontend, ctx) {
   const { state, blockers } = ctx;
   const database = host?.database;
   const recovery = host?.recovery;
+  const recoveryFrontend = intent === 'restore' && recovery ? recoveryFrontendCandidate(edge, candidateFrontend, priorFrontend) : null;
   const restored = Boolean(
     intent === 'restore' &&
       recovery &&
+      recoveryFrontend &&
+      edge.recoveryFrontendArtifactSha256 === recoveryFrontend.artifactDigest &&
       state.D === 'compatible' &&
       state.A === 'ready' &&
+      ((state.B === 'absent' && host.topology?.systemUnits?.gateState === 'closed' && edge?.backend === null) ||
+        (state.B === 'compatible' && host.backend?.writer?.image === target.image && host.topology?.systemUnits?.gateState === 'open')) &&
       rawHash.test(recovery.evidenceSha256 ?? '') &&
       isDeepStrictEqual(recovery.release, {
         image: target.image,
@@ -437,7 +481,16 @@ function bindEvidence({ host, edge, hostPinSha256, installedCertificate, backupS
     ),
     backendSha256: hash(host ? { observed: host.backend, publication: hash(installedCertificate) } : null),
     frontendSha256: hash(
-      edge ? { state: edge.frontendState, deployment: edge.deployment, identity: publicFrontendEvidence(edge.frontend) } : null,
+      edge
+        ? {
+            state: edge.frontendState,
+            deployment: edge.deployment,
+            identity: publicFrontendEvidence(edge.frontend),
+            ...(edge.recoveryFrontendArtifactSha256 === undefined
+              ? {}
+              : { recoveryFrontendArtifactSha256: edge.recoveryFrontendArtifactSha256 }),
+          }
+        : null,
     ),
     ingressSha256: hash(edge ? { origin: edge.origin, ingressDigest: edge.ingressDigest } : null),
     transactionSha256: host ? digestEvidence(host.transaction) : null,
@@ -459,6 +512,9 @@ function planEvidence({ host, edge, installedCertificate, target, candidateBacke
           routesReady: edge.routesReady,
           publicProtocolEnabled: edge.publicProtocolEnabled,
           frontend: publicFrontendEvidence(edge.frontend),
+          ...(edge.recoveryFrontendArtifactSha256 === undefined
+            ? {}
+            : { recoveryFrontendArtifactSha256: edge.recoveryFrontendArtifactSha256 }),
           backend: edge.backend,
         }
       : null,
@@ -487,6 +543,7 @@ export function planFromObservations({
   candidateFrontend,
   authSchemas,
   priorBackend = null,
+  priorFrontend = null,
   intent,
   window = null,
   preservationReceipt = null,
@@ -519,7 +576,7 @@ export function planFromObservations({
   const frontendAdmission = deriveFrontend(edge, targetIdentity, ctx);
   const times = [host, edge].filter(value => value != null).map(value => assertFreshObservationTime(value.observedAt, { now }));
   const observedAt = times.length ? new Date(Math.min(...times)).toISOString() : now.toISOString();
-  const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, ctx);
+  const continuation = deriveContinuations(host, edge, intent, window, targetIdentity, candidateFrontend, priorFrontend, ctx);
   // A read-only observation may report Tunnel ingress drift as unconverged. Only the R4 repair (an approved infrastructure change,
   // or its own blocker) may proceed on it; any other plan must not treat a serving Backend/Frontend as a converged edge.
   if (

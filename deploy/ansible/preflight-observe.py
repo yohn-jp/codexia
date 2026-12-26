@@ -215,9 +215,11 @@ def read_protected_record(path):
         info = os.fstat(stream.fileno())
         parent = path.parent.stat(follow_symlinks=False)
         require(stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.getuid() and
-                stat.S_IMODE(parent.st_mode) == 0o700 and stat.S_ISREG(info.st_mode) and
-                info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600 and
-                info.st_nlink == 1 and 0 < info.st_size <= 16 * 1024)
+                stat.S_IMODE(parent.st_mode) == 0o700)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid())
+        require(stat.S_IMODE(info.st_mode) == 0o600)
+        require(info.st_nlink == 1)
+        require(0 < info.st_size <= 16 * 1024)
         raw = stream.read(16 * 1024 + 1)
         require(len(raw) == info.st_size and
                 os.path.samestat(info, path.stat(follow_symlinks=False)) and
@@ -348,6 +350,23 @@ def assert_restored_target(record, database, host_id):
     require(target["authSchemaSha256"] == database["authSchemaSha256"])
 
 
+def assert_published_recovery(state_dir, record, evidence_digest, backend, system_evidence):
+    """An already committed recovery is read-only evidence, not another clean restore."""
+    published = read_protected_record(state_dir / "deployed-release.json")
+    require(published is not None and backend["state"] == "running" and system_evidence["gateState"] == "open")
+    value = published[0]
+    writer = backend["writer"]
+    require(matches_repository(value) and value["format"] == "codexia-push-deployment/v1" and
+            value["recoveryOperationId"] == record["operationId"] and
+            value["recoveryEvidenceSha256"] == evidence_digest and
+            value["image"] == writer["image"] == record["release"]["image"] and
+            value["identity"] == writer["identity"] and writer["identity"]["sourceSha"] == record["release"]["sourceSha"] and
+            value["authMode"] == writer["authMode"] == "better-auth" and
+            value["authSettingsSha256"] == record["target"]["settingsSha256"] and
+            writer["settingsSha256"] == "sha256:" + record["target"]["settingsSha256"] and
+            writer["ownerBindingSha256"] == record["target"]["ownerBindingSha256"])
+
+
 # The rows backup.sh deletes before a restored database may be published.
 REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'sessions', (SELECT count(*) FROM codexia_auth.session),
@@ -363,7 +382,7 @@ REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant));"""
 
 
-def require_revocation_complete(state_dir, record):
+def require_revocation_complete(state_dir, record, observe_live=True):
     """Publication needs the restore evidence of this operation, database and release, and no revoked row left."""
     found = read_protected_record(state_dir / f"restore-{record['operationId']}.json")
     require(found is not None)
@@ -381,8 +400,9 @@ def require_revocation_complete(state_dir, record):
     require(digest(evidence["releaseLedger"]) == record["target"]["ledgerSha256"])
     retained = evidence["retainedFingerprint"]
     require(isinstance(retained, str) and re.fullmatch(RAW_HASH, retained))
-    remaining = json_sql("codexia", REVOCABLE_ROWS_QUERY)
-    require(remaining.keys() == evidence["revoked"].keys() and all(count == 0 for count in remaining.values()))
+    if observe_live:
+        remaining = json_sql("codexia", REVOCABLE_ROWS_QUERY)
+        require(remaining.keys() == evidence["revoked"].keys() and all(count == 0 for count in remaining.values()))
     return retained
 
 
@@ -872,9 +892,13 @@ def observe():
             require(clean_restore and not observe_restore)
             publication_gate_closed()
         if recovery is not None:
-            require(clean_restore)
-            require_recovery_worker_stopped()
-            publication_gate_closed()
+            if clean_restore:
+                require_recovery_worker_stopped()
+                publication_gate_closed()
+            else:
+                # Re-observation after a successful publication uses its durable operation binding.
+                # The protected handoff remains immutable; a running writer without that exact binding is not admitted.
+                assert_published_recovery(state_dir, *recovery, backend, system_evidence)
             require(set(BASE_SECRETS + AUTH_SECRETS).issubset(secret_hashes) and
                     digest(secret_hashes) == recovery[0]["target"]["secretSetSha256"])
         database = observe_database(volumes, containers, state_dir, auth_dir, full,
@@ -916,10 +940,14 @@ def observe():
                   "transaction": transaction, "topology": topology}
         if recovery is not None:
             record, evidence_digest = recovery
-            require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready" and
-                    datetime.now(timezone.utc) <= datetime.fromisoformat(record["window"]["notAfter"]))
+            require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready")
             assert_restored_target(record, database, host_id)
-            require_revocation_complete(state_dir, record)
+            if clean_restore:
+                # Only the unpublished path may authorize a new operation. A committed operation does not
+                # revoke legitimate post-publication sessions or require a still-open approval window.
+                require(datetime.fromisoformat(record["window"]["notBefore"]) <= datetime.now(timezone.utc) <=
+                        datetime.fromisoformat(record["window"]["notAfter"]))
+            require_revocation_complete(state_dir, record, observe_live=clean_restore)
             result["recovery"] = {"operationId": record["operationId"], "evidenceSha256": evidence_digest,
                                   "release": record["release"], "window": record["window"]}
         return result

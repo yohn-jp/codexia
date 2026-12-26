@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { backendExpectedByHost, planFromObservations as observeWithContext, r4PublicationReady, r4PublicationUnmet } from './observe.mjs';
+import {
+  backendExpectedByHost,
+  observeRecoveryFrontend,
+  planFromObservations as observeWithContext,
+  r4PublicationReady,
+  r4PublicationUnmet,
+} from './observe.mjs';
 import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -138,6 +144,11 @@ test('a verified R2 restoration can only continue through an explicitly approved
   const f = fixture();
   absentBackend(f);
   f.intent = 'restore';
+  f.host.topology.systemUnits = { gateState: 'closed' };
+  f.candidateFrontend.identity = { ...f.candidateFrontend.identity, deploymentConfigIdentity: h('8'), deploymentConfigMode: 'candidate' };
+  f.edge.frontend = { ...f.candidateFrontend.identity };
+  f.edge.routesReady = true;
+  f.edge.recoveryFrontendArtifactSha256 = f.candidateFrontend.artifactDigest;
   Object.assign(f.host.database, { databaseOid: '456', settingsSha256: h('e') });
   const ready = {
     operationId: 'restore-20261124-01',
@@ -167,9 +178,61 @@ test('a verified R2 restoration can only continue through an explicitly approved
     assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
   }
   f.host.recovery = ready;
+  const originalFrontend = f.edge.frontend;
+  for (const changed of [
+    { version: '0.9.0', deploymentConfigMode: 'fixture' },
+    { version: '0.9.0', deploymentConfigIdentity: h('9') },
+    { version: '0.9.0' },
+  ]) {
+    f.edge.frontend = { ...originalFrontend, ...changed };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  }
+  f.edge.frontend = { ...originalFrontend, version: '0.9.0' };
+  f.priorFrontend = { identity: f.edge.frontend, artifactDigest: h('7') };
+  f.edge.recoveryFrontendArtifactSha256 = h('7');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R3');
+  f.edge.recoveryFrontendArtifactSha256 = h('6');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.edge.frontend = originalFrontend;
+  f.edge.recoveryFrontendArtifactSha256 = f.candidateFrontend.artifactDigest;
   f.intent = 'install';
   assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
 });
+test('R3 observes the immutable live Worker artifact only for an exact ordinary signed candidate or prior Frontend', async () => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidateFrontend,
+    identity: { ...f.candidateFrontend.identity, deploymentConfigMode: 'candidate', deploymentConfigIdentity: h('8') },
+  };
+  const prior = { artifactDigest: h('7'), identity: { ...candidate.identity, version: '0.9.0' } };
+  const edge = { ...f.edge, routesReady: true, workerId: 'worker', frontend: prior.identity };
+  const calls = [];
+  const reader = { assertWorkerArtifact: async request => calls.push(request) };
+  assert.equal(await observeRecoveryFrontend(reader, edge, candidate), edge);
+  assert.deepEqual(calls, []);
+  const proved = await observeRecoveryFrontend(reader, edge, candidate, prior);
+  assert.equal(proved.recoveryFrontendArtifactSha256, prior.artifactDigest);
+  assert.deepEqual(calls, [
+    { versionId: edge.deployment.versionId, artifactDigest: `sha256:${prior.artifactDigest}`, initialWorkerId: edge.workerId },
+  ]);
+  const wrong = { ...edge, frontend: { ...prior.identity, deploymentConfigMode: 'fixture' } };
+  assert.equal(await observeRecoveryFrontend(reader, wrong, candidate, { ...prior, identity: wrong.frontend }), wrong);
+  assert.equal(calls.length, 1);
+  await assert.rejects(
+    observeRecoveryFrontend(
+      {
+        assertWorkerArtifact: async () => {
+          throw Error('Worker archive tag mismatch');
+        },
+      },
+      edge,
+      candidate,
+      prior,
+    ),
+    /archive tag mismatch/u,
+  );
+});
+
 test('observed pair: exact no-op, backend-only and frontend-only updates', () => {
   const f = fixture();
   const exact = planFromObservations(f);
