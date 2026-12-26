@@ -275,22 +275,36 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
     await expect(page.getByLabel('クライアントURL')).toHaveValue('https://chatgpt.com/oauth/client.json');
     await page.getByLabel('クライアントURL').fill(clientId);
-    await page.getByLabel(first).check();
+    await page.getByLabel(first, { exact: true }).check();
+    await expect(page.getByLabel(`共同執筆を許可: ${first}`, { exact: true })).not.toBeChecked();
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await expect(page.getByText(`${host} に次の作品を許可します: ${first}`)).toBeVisible();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
 
     await page.reload();
-    await expect(permitted).toContainText(`作品: ${first}`);
-    await permitted.getByRole('button', { name: '作品を変更', exact: true }).click();
-    await page.getByLabel(second).check();
-    await page.getByLabel(first).uncheck();
+    await expect(permitted).toContainText(`作品: ${first}（提案モード）`);
+    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
+    await page.getByLabel(second, { exact: true }).check();
+    await page.getByLabel(`共同執筆を許可: ${second}`, { exact: true }).check();
+    await page.getByRole('button', { name: '内容を確認', exact: true }).click();
+    await expect(page.getByText(`${second}（共同執筆モード）`, { exact: true })).toBeVisible();
+    await expect(page.getByText('モードの変更により既存の接続は失効します。外部AIで再接続してください。', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
+    await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(permitted).toContainText(`作品: ${first}（提案モード）`);
+    await expect(permitted).toContainText(`作品: ${second}（共同執筆モード）`);
+
+    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
+    await expect(page.getByLabel(`共同執筆を許可: ${second}`, { exact: true })).toBeChecked();
+    await page.getByLabel(`共同執筆を許可: ${second}`, { exact: true }).uncheck();
+    await page.getByLabel(first, { exact: true }).uncheck();
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(permitted).toContainText(`作品: ${second}`);
+    await expect(permitted).toContainText(`作品: ${second}（提案モード）`);
     await expect(permitted).not.toContainText(first);
 
     await permitted.getByRole('button', { name: '許可を削除', exact: true }).click();

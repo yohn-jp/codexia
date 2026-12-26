@@ -164,7 +164,12 @@ export function confirmAuthMutation(result: unknown, matches: (data: unknown) =>
 export type McpClientList = Awaited<ReturnType<typeof mcpClientsGet>>;
 
 export type McpClientCommand =
-  | { readonly type: 'set'; readonly clientId: string; readonly projectIds: readonly string[] }
+  | {
+      readonly type: 'set';
+      readonly clientId: string;
+      readonly projectIds: readonly string[];
+      readonly coauthorProjectIds: readonly string[];
+    }
   | { readonly type: 'remove'; readonly clientId: string };
 
 export async function fetchMcpClients(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<McpClientList> {
@@ -178,6 +183,9 @@ export async function runMcpClientCommand(
 ): Promise<McpClientList> {
   const options = ownerSecurityOptions(fetcher, AbortSignal.timeout(10_000));
   return command.type === 'set'
-    ? mcpClientsSetPost({ clientId: command.clientId, projectIds: [...command.projectIds], revision }, options)
+    ? mcpClientsSetPost(
+        { clientId: command.clientId, projectIds: [...command.projectIds], coauthorProjectIds: [...command.coauthorProjectIds], revision },
+        options,
+      )
     : mcpClientsRemovePost({ clientId: command.clientId, revision }, options);
 }

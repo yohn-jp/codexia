@@ -127,6 +127,7 @@ import {
   persistenceNodePut,
   persistenceNodeRelationsPost,
   persistenceNodesGet,
+  persistenceProjectAuditGet,
   persistenceReviewFeedGet,
 } from './generated/http/client';
 import type { PersistenceFactReview, PersistenceFactReviewCreateRequest } from './generated/http/schemas';
@@ -192,6 +193,9 @@ function checkedProjectChangeSet<T extends { changeSet: ChangeSet }>(envelope: T
  * identity checks.
  */
 export const knowledgeApi = {
+  persistenceProjectAudit: (projectId: string, limit = 50, cursor?: string, signal?: AbortSignal) =>
+    persistenceProjectAuditGet(projectId, { limit, ...(cursor ? { cursor } : {}) }, options(signal)),
+
   nativeChangeSets: async (projectId: string, limit = 50, signal?: AbortSignal): Promise<{ changeSets: ChangeSet[] }> => {
     const result = await persistenceChangesetsGet(projectId, { limit }, options(signal));
     if (!Array.isArray(result.changeSets)) return invalidResponse();
