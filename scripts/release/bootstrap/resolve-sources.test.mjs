@@ -70,7 +70,15 @@ function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts =
       ({ 'backend-release.yml': backend, 'frontend-release.yml': frontend, 'verify.yml': verify })[workflow].filter(
         candidate => candidate.head_sha === sha,
       ),
-    jobs: async id => jobs[id] ?? [],
+    jobs: async id =>
+      (jobs[id] ?? []).map(job => ({
+        run_id: id,
+        head_sha: [...backend, ...frontend].find(run => run.id === id)?.head_sha,
+        status: 'completed',
+        started_at: '2026-12-01T00:00:00Z',
+        completed_at: '2026-12-01T01:00:00Z',
+        ...job,
+      })),
     artifacts: async id => artifacts[id] ?? [],
     releases: async () => releases,
   };
@@ -245,6 +253,39 @@ test('a certified Frontend archive stays usable when a later production job of i
     }),
   });
   assert.equal(resolved.frontendArtifactId, 31);
+});
+
+test('Frontend artifact must come from the successful build attempt, not a failed earlier attempt', async () => {
+  const h = history();
+  const main = h.commit('docs/more.md', 'docs');
+  const failedAttempt = artifact(31, h.frontend, 21);
+  const succeededAttempt = artifact(32, h.frontend, 21, {
+    name: `codexia-frontend-${h.frontend}-attempt-2`,
+    created_at: '2026-12-02T00:00:00Z',
+  });
+  const outsideWindow = { ...succeededAttempt, id: 33, created_at: '2026-12-03T00:00:00Z' };
+  const github = port({
+    backend: [run(11, h.backend, 'backend-release.yml')],
+    frontend: [run(21, h.frontend, 'frontend-release.yml', { run_attempt: 3 })],
+    jobs: {
+      ...published(11),
+      21: [
+        {
+          name: 'Build and verify UI assets',
+          conclusion: 'success',
+          run_attempt: 2,
+          started_at: '2026-12-02T00:00:00Z',
+          completed_at: '2026-12-02T01:00:00Z',
+        },
+      ],
+    },
+    releases: [certificate(11, h.backend)],
+    artifacts: { 21: [failedAttempt, succeededAttempt, outsideWindow] },
+  });
+  const input = { main, git: h.git, github, context };
+  assert.equal((await resolveBootstrapSources(input)).frontendArtifactId, 32);
+  await assert.rejects(resolveBootstrapSources({ ...input, frontendArtifactId: 31 }), { code: 'PRODUCER_MISMATCH' });
+  await assert.rejects(resolveBootstrapSources({ ...input, frontendArtifactId: 33 }), { code: 'PRODUCER_MISMATCH' });
 });
 
 test('an explicit override must be a valid candidate of the selected source, never a free choice', async () => {

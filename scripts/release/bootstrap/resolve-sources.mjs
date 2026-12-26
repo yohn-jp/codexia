@@ -5,6 +5,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import { selectPushDeploymentCertificateAsset } from '../../deployment/handoff/verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
@@ -134,14 +135,18 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       !matchesRunRepository(run, context)
     )
       continue;
-    const build = (await github.jobs(run.id)).filter(job => job?.name === 'Build and verify UI assets');
+    const jobs = await github.jobs(run.id);
+    const build = jobs.filter(job => job?.name === 'Build and verify UI assets');
     if (build.length !== 1 || build[0].conclusion !== 'success') continue;
-    for (const artifact of (await github.artifacts(run.id)).sort(newestFirst)) {
+    const artifacts = (await github.artifacts(run.id)).sort(newestFirst);
+    for (const artifact of artifacts) {
       const identity = parseFrontendArtifactName(artifact.name);
       if (
         !identity ||
         !sources.includes(identity.sourceSha) ||
         identity.attempt > 999_999 ||
+        identity.attempt !== build[0].run_attempt ||
+        identity.attempt > run.run_attempt ||
         (override !== undefined && artifact.id !== override) ||
         artifact.expired !== false ||
         !/^sha256:[a-f0-9]{64}$/u.test(artifact.digest ?? '') ||
@@ -150,6 +155,13 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       )
         continue;
       try {
+        if (
+          selectLatestJobArtifact(artifact.name, 'Build and verify UI assets', artifacts, jobs, {
+            runId: run.id,
+            sourceSha: workflowSha,
+          }).id !== artifact.id
+        )
+          continue;
         assertArtifactRunRepository(artifact, run);
       } catch {
         continue;
