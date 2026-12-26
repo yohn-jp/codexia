@@ -72,10 +72,10 @@ test('listing reaches every stored subscription, and drops expired rows', async 
   assert.equal(rows.size, count);
 });
 
-test('an unassignment and reassignment during a permission read does not pass for the earlier subscription', async () => {
+function permissionFixture() {
   const audience = 'https://codexia.example/api';
   const consent = { id: 'consent', clientId: 'client', scopes: ['mcp:read'], updatedAt: new Date(1_000) };
-  const credential = { expiresAt: new Date(Date.now() + 60_000), scopes: ['mcp:read'], resources: [audience] };
+  const credential = { id: 'last', expiresAt: new Date(Date.now() + 60_000), scopes: ['mcp:read'], resources: [audience] };
   let duringRead = () => {};
   const models: Record<string, unknown[]> = {
     oauthConsent: [consent],
@@ -96,21 +96,75 @@ test('an unassignment and reassignment during a permission read does not pass fo
   const context = {
     adapter: {
       findOne: async ({ model }: { model: string }) => models[model]?.[0] ?? null,
-      findMany: async ({ model }: { model: string }) => {
+      findMany: async ({ model, where = [], limit = 100 }: { model: string; where?: Where; limit?: number }) => {
         if (model === 'oauthRefreshToken') duringRead();
-        return structuredClone(models[model] ?? []);
+        const rows = models[model] ?? [];
+        // Only the credential pagination has relevant query fields in this fixture.
+        const after = where.find(field => field.field === 'id' && field.operator === 'gt')?.value;
+        return structuredClone(
+          (after === undefined ? rows : rows.filter(row => String((row as { id: string }).id) > String(after))).slice(0, limit),
+        );
       },
     },
   } as unknown as McpEventAuthContext;
   const access = createMcpEventAccess({ context: async () => context, secretKey: 'test-only', audience, ownerSubject: 'owner' });
+  return {
+    access,
+    consent,
+    credential,
+    models,
+    setDuringRead: (operation: () => void) => {
+      duringRead = operation;
+    },
+  };
+}
+
+test('a valid read credential remains usable after earlier pages contain only revoked or unrelated credentials', async () => {
+  const { access, credential, models } = permissionFixture();
+  const unusable = Array.from({ length: 200 }, (_, index) => ({
+    ...credential,
+    id: String(index).padStart(4, '0'),
+    expiresAt: new Date(credential.expiresAt.getTime() + 60_000),
+    ...(index % 2 === 0 ? { revoked: new Date() } : { scopes: ['mcp:propose'] }),
+  }));
+  models.oauthRefreshToken = [...unusable, credential];
+  const principal = await access.principal('client', 'owner', 'project');
+  assert.ok(principal);
+  assert.equal(await access.projectFor(principal), 'project');
+  models.oauthRefreshToken = unusable;
+  assert.equal(await access.projectFor(principal), undefined);
+});
+
+test('a session-bound credential is inactive after the session expires, unlike offline refresh credentials', async () => {
+  const { access, credential, models } = permissionFixture();
+  const session = { id: 'session', expiresAt: new Date(Date.now() + 60_000) };
+  models.session = [session];
+  models.oauthRefreshToken = [];
+  models.oauthAccessToken = [{ ...credential, sessionId: session.id }];
+  const principal = await access.principal('client', 'owner', 'project');
+  assert.ok(principal);
+  session.expiresAt = new Date(Date.now() - 1_000);
+  assert.equal(await access.projectFor(principal), undefined);
+
+  models.oauthAccessToken = [];
+  models.oauthRefreshToken = [{ ...credential, sessionId: session.id, authorizationCodeId: 'code' }];
+  assert.equal(await access.projectFor(principal), undefined);
+  models.oauthRefreshToken = [{ ...credential, sessionId: null, authorizationCodeId: 'code' }];
+  assert.equal(await access.projectFor(principal), undefined);
+  models.oauthRefreshToken = [{ ...credential, sessionId: session.id, scopes: ['mcp:read', 'offline_access'] }];
+  assert.equal(await access.projectFor(principal), 'project');
+});
+
+test('an unassignment and reassignment during a permission read does not pass for the earlier subscription', async () => {
+  const { access, consent, setDuringRead } = permissionFixture();
   const principal = await access.principal('client', 'owner', 'project');
   assert.ok(principal);
   assert.equal(await access.projectFor(principal), 'project');
 
-  duringRead = () => {
+  setDuringRead(() => {
     consent.updatedAt = new Date(consent.updatedAt.getTime() + 1);
-  };
+  });
   assert.equal(await access.projectFor(principal), undefined);
-  duringRead = () => {};
+  setDuringRead(() => {});
   assert.equal(await access.projectFor(principal), undefined);
 });

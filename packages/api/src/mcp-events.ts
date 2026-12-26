@@ -1,4 +1,4 @@
-import type { McpEventSubscription } from '@codexia/contracts';
+import { type McpEventSubscription, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ChangeSet, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
@@ -47,6 +47,9 @@ export interface McpEventAccessOptions {
 }
 
 interface LiveCredential {
+  readonly id: string;
+  readonly sessionId?: string | null;
+  readonly authorizationCodeId?: string | null;
   readonly expiresAt: Date;
   readonly revoked?: Date | null;
   readonly scopes?: string[];
@@ -79,22 +82,48 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
     if (!revision) return undefined;
     if (!(await readMcpClientProjects(adapter, clientId, options.audience))?.includes(projectId)) return undefined;
     for (const model of ['oauthRefreshToken', 'oauthAccessToken']) {
-      // Newest first: rotated and expired tokens accumulate past the adapter's default page.
-      const credentials = await adapter.findMany<LiveCredential>({
-        model,
-        where: [...holder, { field: 'expiresAt', operator: 'gt', value: new Date(now()) }],
-        sortBy: { field: 'expiresAt', direction: 'desc' },
-        limit: PAGE_SIZE,
-      });
-      const usable = credentials.some(
-        item =>
-          !item.revoked &&
-          new Date(item.expiresAt).getTime() > now() &&
-          item.scopes?.includes('mcp:read') &&
-          item.resources?.includes(options.audience),
-      );
-      // Read again: a withdrawal and reassignment during the reads above must not pass for an earlier revision.
-      if (usable) return (await revisionInForce()) === revision ? revision : undefined;
+      let after: string | undefined;
+      for (;;) {
+        // Rotated and unrelated credentials can occupy an entire page; absence is proved only after the last page.
+        const credentials = await adapter.findMany<LiveCredential>({
+          model,
+          where: [
+            ...holder,
+            { field: 'expiresAt', operator: 'gt', value: new Date(now()) },
+            ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : []),
+          ],
+          sortBy: { field: 'id', direction: 'asc' },
+          limit: PAGE_SIZE,
+        });
+        for (const item of credentials) {
+          if (
+            item.revoked ||
+            new Date(item.expiresAt).getTime() <= now() ||
+            !item.scopes?.includes('mcp:read') ||
+            !item.resources?.includes(options.audience)
+          )
+            continue;
+          // The fixed OAuth Provider requires a live session for session-bound opaque ATs and non-offline RTs.
+          // The raw tokens are not retained by Events, so read the same authoritative session record.
+          const sessionBound =
+            model === 'oauthAccessToken'
+              ? Boolean(item.sessionId)
+              : !item.scopes.includes(OFFLINE_ACCESS_SCOPE) && Boolean(item.sessionId || item.authorizationCodeId);
+          if (sessionBound) {
+            const session =
+              item.sessionId &&
+              (await adapter.findOne<{ expiresAt: Date }>({
+                model: 'session',
+                where: [{ field: 'id', value: item.sessionId }],
+              }));
+            if (!session || new Date(session.expiresAt).getTime() < now()) continue;
+          }
+          // Read again: a withdrawal and reassignment during the reads above must not pass for an earlier revision.
+          return (await revisionInForce()) === revision ? revision : undefined;
+        }
+        if (credentials.length < PAGE_SIZE) break;
+        after = credentials.at(-1)?.id;
+      }
     }
     return undefined;
   }
