@@ -22,6 +22,8 @@ catalogs:
     yaml: ^2.9.1
     zod: 4.6.7
 allowBuilds:
+  # Zvec ships its platform addon as an optional dependency; no install script is needed.
+  "@zvec/zvec": false
   esbuild: true
   onnxruntime-node: false
   sharp: false
