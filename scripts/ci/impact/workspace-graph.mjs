@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { CONFORMANCE_TASKS, ROOT_INTEGRATION_WORKSPACES, TEST_TYPECHECK_WORKSPACES, TYPECHECK_TARGETS, WORKSPACES } from './contract.mjs';
+import {
+  CONFORMANCE_TASKS,
+  PREBUILT_UNITS,
+  ROOT_INTEGRATION_WORKSPACES,
+  TEST_TYPECHECK_WORKSPACES,
+  TYPECHECK_TARGETS,
+  WORKSPACES,
+} from './contract.mjs';
 
 const requireEvidence = createRequire(new URL('../evidence/package.json', import.meta.url));
 const sections = ['dependencies', 'optionalDependencies', 'devDependencies', 'peerDependencies'];
@@ -59,7 +66,10 @@ export function createWorkspaceGraph(manifests, workspaces = WORKSPACES) {
     if (task === 'db-contract' || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'safety') {
       return { roots: ['api'], buildRoots: ['api'] };
     }
-    if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) return { roots: [task.slice(5)], buildRoots: [] };
+    if (task.startsWith('unit-') && graph.hasNode(task.slice(5))) {
+      const id = task.slice(5);
+      return { roots: [id], buildRoots: PREBUILT_UNITS.has(id) ? [id] : [] };
+    }
     const target = TYPECHECK_TARGETS.find(item => task === `typecheck-${item.id}`);
     if (target) return { roots: target.workspaces, buildRoots: [] };
     const scope = task.startsWith('test-types-') ? task.slice(11) : null;
