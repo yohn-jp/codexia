@@ -172,7 +172,7 @@ test('changing the query while a response is pending cannot display results for 
   }
 });
 
-test('repeated submissions keep the latest empty response and report freshness without snapshot identifiers', async () => {
+test('repeated submissions keep the latest semantic-only response and report freshness without snapshot identifiers', async () => {
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
@@ -180,7 +180,12 @@ test('repeated submissions keep the latest empty response and report freshness w
     const second = deferred<unknown>();
     const inputs: Array<{ actionId: string; input: Record<string, unknown> }> = [];
     let proposals = 0;
+    const opened: string[] = [];
     const panel = await mountSearchPanel({
+      readDocumentTitle: path => (path === 'documents/volume-one.md' ? '関連する場面' : undefined),
+      navigateDocument: async path => {
+        opened.push(path);
+      },
       listDocuments: () => [{ id: 'volume-one', label: '第一巻（巻の本文のみ）' }],
       resolveDocumentPath: async id => `documents/${id}.md`,
       invoke: (actionId, input) => {
@@ -225,13 +230,34 @@ test('repeated submissions keep the latest empty response and report freshness w
       actionResult({
         results: [],
         indexedDocuments: 15,
-        semanticResults: [{ title: '関連する場面' }],
+        semanticResults: [
+          { sceneId: 'internal-scene-id', name: '古い題名', filePath: 'documents/volume-one.md', snippet: '意味の近い本文' },
+        ],
         warnings: [],
         indexSnapshot: { projectId: 'project-one', projectVersion: 10 },
       }),
     );
     await settle();
-    assert.equal(panel.results.children.length, 0);
+    assert.equal(panel.results.children.length, 1, 'semantic-only results are visible');
+    const semanticRow = panel.results.children[0];
+    assert.ok(semanticRow);
+    assert.equal(find(semanticRow, node => node.tagName === 'strong').textContent, '関連する場面');
+    assert.equal(find(semanticRow, node => node.tagName === 'p').textContent, '意味の近い本文');
+    assert.match(
+      walk(semanticRow)
+        .map(node => node.textContent)
+        .join(' '),
+      /意味検索/u,
+    );
+    assert.doesNotMatch(
+      walk(semanticRow)
+        .map(node => node.textContent)
+        .join(' '),
+      /internal-scene-id|documents\//u,
+    );
+    find(semanticRow, node => node.tagName === 'button').click();
+    await settle();
+    assert.deepEqual(opened, ['documents/volume-one.md']);
     assert.match(panel.status.textContent, /0 件/u);
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /完全一致/u);
@@ -247,7 +273,7 @@ test('repeated submissions keep the latest empty response and report freshness w
       actionResult({ results: [{ title: 'Stale result from A', path: 'manuscript/a.md', kind: 'document' }], indexedDocuments: 1 }),
     );
     await settle();
-    assert.equal(panel.results.children.length, 0, 'an older response must not replace the latest empty response');
+    assert.deepEqual(panel.results.children, [semanticRow], 'an older response must not replace the latest semantic-only response');
     assert.match(panel.status.textContent, /query B/u);
     assert.match(panel.status.textContent, /0 件/u);
     assert.equal(proposals, 0, 'search must not create manuscript proposals');
@@ -300,11 +326,21 @@ test('a failed search can retry the same conditions and open a recovered result'
       invoke: async (_actionId, input) => {
         submitted.push(input);
         if (submitted.length === 1) throw new Error('Request failed (503)');
+        if (submitted.length === 3)
+          return actionResult({
+            results: [{ title: '残る語句候補', path: reference(ids[0]), kind: 'document' }],
+            semanticResults: [{ sceneId: 'unavailable', name: '表示してはいけない候補', filePath: 'documents/unknown.md' }],
+            warnings: ['semantic_unavailable:semantic_index_missing_or_model_unavailable'],
+          });
         return actionResult({
           results: [
             ...ids.map(id => ({ title: id, path: reference(id), kind: 'document' })),
             { title: '港の用語', path: reference(ids[0]), kind: 'term' },
             { title: ids[2], path: `manuscript/${ids[2]}.md`, kind: 'document' },
+          ],
+          semanticResults: [
+            { sceneId: 'duplicate', name: '同じ候補', filePath: reference(ids[0]), snippet: '意味検索でも一致' },
+            { sceneId: 'other', name: '意味だけの候補', filePath: 'documents/semantic-only.md', snippet: '異なる本文' },
           ],
         });
       },
@@ -318,6 +354,7 @@ test('a failed search can retry the same conditions and open a recovered result'
     });
     assert.match(panel.status.textContent, /検索語を入力/u);
     panel.query.value = 'scene';
+    findField(panel.root, '意味の近さも使う').checked = true;
     panel.run.click();
     assert.match(panel.status.textContent, /検索しています/u);
     await settle();
@@ -330,9 +367,11 @@ test('a failed search can retry the same conditions and open a recovered result'
     const rows = panel.results.children.map(row => walk(row));
     assert.deepEqual(
       rows.map(row => row.find(node => node.tagName === 'strong')?.textContent),
-      ['同じ題名', '同じ題名', '題名を確認できない文書', '港の用語', ids[2]],
+      ['同じ題名', '同じ題名', '題名を確認できない文書', '港の用語', ids[2], '意味だけの候補'],
     );
     for (const row of rows.slice(0, 4)) assert.doesNotMatch(row.map(node => node.textContent).join(' '), /documents\/|00000000-/u);
+    assert.match(rows[0]?.map(node => node.textContent).join(' ') ?? '', /意味検索/u);
+    assert.match(rows[5]?.map(node => node.textContent).join(' ') ?? '', /意味検索/u);
     const sameTitle = rows[1]?.find(node => node.tagName === 'button');
     const term = rows[3]?.find(node => node.tagName === 'button');
     assert.ok(sameTitle && term);
@@ -340,6 +379,12 @@ test('a failed search can retry the same conditions and open a recovered result'
     term.click();
     await settle();
     assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
+
+    panel.run.click();
+    await settle();
+    assert.equal(panel.results.children.length, 1, 'unavailable semantic results must not appear alongside the lexical fallback');
+    assert.match(panel.status.textContent, /意味検索の結果は取得できませんでした/u);
+    assert.doesNotMatch(panel.status.textContent, /意味検索 \d+ 件/u);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

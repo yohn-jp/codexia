@@ -340,6 +340,19 @@ class ObserveDatabaseTests(unittest.TestCase):
                 self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
                 self.assertEqual(result["databaseOid"], "456")
 
+    def test_untouched_database_reports_the_recorded_installation_image(self):
+        cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
+        row = {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            intent = Path(tmp) / "owner-setup.intent"
+            intent.write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
+            intent.chmod(0o600)
+            with patch.object(observer, "command", return_value=(0, "true")), \
+                    patch.object(observer, "json_sql", side_effect=[cluster, row]):
+                result = self.observe(directory=Path(tmp))
+        self.assertEqual((result["state"], result["intentImage"]), ("pristine", image))
+
     def test_unbound_application_objects_are_unconverged_never_pristine(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64

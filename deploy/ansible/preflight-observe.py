@@ -565,7 +565,14 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not db["schemaBindingExists"] and not interrupted:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
-            return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+            pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+            intent = state_dir / "owner-setup.intent"
+            if metadata(intent) is not None:
+                # A first installation that stopped before creating any object still binds the next one to its image.
+                image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
+                require(re.fullmatch(full_image_pattern(), image))
+                pristine.update({"intentImage": image, "authoringEmpty": True})
+            return pristine
         # An unbound database holding application objects is an interrupted first initialization, never a
         # normal state. It is reported as such; only the recorded installation intent can resume it.
         require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
@@ -936,6 +943,9 @@ def observe():
                           and set(unit_hashes) == set(facts["quadlets"]))
         h = "drift" if drift or system_evidence["unitsDrift"] else "unknown" if base_unknown else "ready" if core_ready and connector_ready else "partial"
         topology["hostReadyExceptConnector"] = core_ready and not drift and not system_evidence["unitsDrift"] and not base_unknown
+        # An installation that once served keeps its release record.
+        if metadata(deployed_release) is not None:
+            topology["releaseRecord"] = True
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
         if recovery is not None:

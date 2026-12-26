@@ -621,6 +621,56 @@ print(json.dumps(dict(
       }),
       { mode: 0o600 },
     );
+  // A restored PostgreSQL history can reuse a version even though the persistent API volume still holds its old derived index.
+  const cacheFixture = `
+    import assert from 'node:assert/strict';
+    import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+    import path from 'node:path';
+    const root = '/data/module-cache';
+    const indexes = path.join(root, 'semantic', 'semantic', 'indexes');
+    const oldIndex = path.join(indexes, 'discarded-v10.json');
+    const model = path.join(root, 'semantic', 'semantic', 'models', 'keep-fixture');
+    const other = path.join(root, 'nlp', 'keep-fixture');
+    for (const [file, value] of [[model, 'model'], [other, 'other module']]) {
+      if (process.argv[1] === 'seed') {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, value);
+      } else assert.equal(readFileSync(file, 'utf8'), value);
+    }
+    if (process.argv[1] === 'seed') {
+      mkdirSync(indexes, { recursive: true });
+      writeFileSync(oldIndex, 'discarded v10');
+      mkdirSync(path.join(indexes, 'discarded-v10.zvec'));
+    } else if (process.argv[1] === 'denied') {
+      assert.equal(readFileSync(oldIndex, 'utf8'), 'discarded v10');
+      assert.equal(existsSync(path.join(indexes, 'discarded-v10.zvec')), true);
+    } else {
+      assert.equal(existsSync(indexes), false, 'no stale native index may survive restored publication');
+    }
+  `;
+  const checkUnpublishedCache = mode =>
+    ctx.podman([
+      'run',
+      '--rm',
+      '--pull=never',
+      '--network',
+      'none',
+      '--read-only',
+      '--cap-drop',
+      'all',
+      '--security-opt',
+      'no-new-privileges',
+      '--volume',
+      'codexia-data:/data:rw,nocopy',
+      '--entrypoint',
+      'node',
+      image,
+      '--input-type=module',
+      '-e',
+      cacheFixture,
+      mode,
+    ]);
+  await checkUnpublishedCache('seed');
   await writeApproval('0'.repeat(64));
   const denied = await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-denied', allowFailure: true });
   assert.ok(Number.isInteger(denied.code) && denied.code > 0);
@@ -662,8 +712,10 @@ actual="$("$HOME/.local/bin/codexia-backup" fingerprint-restored-target --lock-f
   const guard = lockedProof.stderr.match(/^R3_GUARD=[A-Za-z0-9_-]+(?::[0-9]+)?$/mu)?.[0] ?? 'R3_GUARD=unknown';
   assert.equal(lockedProof.code, 0, guard);
   assert.match(denied.stdout, /restored R3 handoff admission/u);
+  await checkUnpublishedCache('denied');
   await writeApproval(handoffDigest);
   await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-publication' });
+  await ctx.podman(['exec', 'codexia-api', 'node', '--input-type=module', '-e', cacheFixture, 'published']);
   // The normal recovery deploy prepares the installed observer. Before that phase the fixture reads the
   // checked-out source, not a helper that an ordinary first/update deployment does not install.
   const [sourceSha256, installedSha256] = (await output(ctx.rootless('sha256sum', [sourceObserver, installedObserver])))

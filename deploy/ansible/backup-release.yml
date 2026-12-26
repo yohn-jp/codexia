@@ -40,6 +40,7 @@
     [[ -f "$state/host.lock" && ! -L "$state/host.lock" ]]
     exec 9<"$state/host.lock"
     flock -xn 9
+    [[ ! -e /var/lib/codexia-bootstrap/uninstall.started ]] # an interrupted removal
     [[ -f "$record" && -O "$record" && ! -L "$record" && "$(stat -c %a "$record")" == 600 ]]
     [[ "$(sha256sum < "$record")" == "$BACKUP_RECORD_SHA  -" ]]
     for pending in deploy-transaction.json cutover-transaction.json backup-transaction; do
