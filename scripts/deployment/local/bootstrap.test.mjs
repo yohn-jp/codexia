@@ -1534,7 +1534,7 @@ test('enable-backup runs the base stage from the verified deployment set with on
   }
 });
 
-test('the probe token version and previous-secret expiry come from the State resource, and only an approved rotation replaces them', async () => {
+test('the probe token version and previous-secret expiry come from the State resource, and an approved rotation reissues the token', async () => {
   const f = fixture();
   const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
   const credentials = path.join(f.home, '.config/codexia-opentofu');
@@ -1563,23 +1563,20 @@ test('the probe token version and previous-secret expiry come from the State res
     const reconcile = async (attributes, rotate) => {
       const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
       fs.writeFileSync(stateFile, JSON.stringify({ resources: [{ ...resource, instances: [{ index_key: 'probe', attributes }] }] }));
-      await withHostLock(path.join(f.home, 'lock'), lock =>
+      const replace = await withHostLock(path.join(f.home, 'lock'), lock =>
         deps.infrastructure.reconcileProbeRotation({ lock, config, observation: { existing: { [address]: 'token' } }, rotate }),
       );
       const { service_token_secret_versions: versions, service_token_previous_secret_expires_at: previousExpiresAt } =
         deps.infrastructure.variables;
-      return { version: versions && JSON.parse(versions).probe, previousExpiresAt };
+      return { replace, version: versions && JSON.parse(versions).probe, previousExpiresAt };
     };
     const rotated = { client_secret: 's', client_secret_version: 3, previous_client_secret_expires_at: earlier };
-    assert.deepEqual(await reconcile(rotated, []), { version: 3, previousExpiresAt: earlier });
+    assert.deepEqual(await reconcile(rotated, []), { replace: [], version: 3, previousExpiresAt: earlier });
     await assert.rejects(reconcile({ client_secret: 's', client_secret_version: 3 }, []), { code: 'PROBE_ROTATION_UNKNOWN' });
-
-    const before = Date.now();
-    const imported = await reconcile({ client_secret_version: null }, [address]);
-    assert.ok(imported.version >= Math.floor(before / 1000), 'an unrecorded version is never counted from an assumed one');
-    const again = await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]);
-    assert.equal(again.version, 4);
-    assert.ok(Date.parse(again.previousExpiresAt) > before, 'the earlier expiry neither suppresses nor dates this rotation');
+    // No version is sent for the reissued token: the import records none, and any number Bootstrap chose would be invented.
+    const reissued = { replace: [address], version: undefined, previousExpiresAt: undefined };
+    assert.deepEqual(await reconcile({ client_secret_version: null }, [address]), reissued);
+    assert.deepEqual(await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]), reissued);
   } finally {
     await deps.dispose();
     f.cleanup();

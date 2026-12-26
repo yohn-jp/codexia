@@ -35,6 +35,21 @@ test('replacement is never admitted and deletion only for declared transition re
   assert.equal(result.verdict, 'STOP');
 });
 
+test('only a requested replacement of an unrestorable Secret passes, and only under its rotation grant', () => {
+  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const tunnel = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
+  const requested = address => {
+    const made = plan([address, ['delete', 'create']]);
+    made.resource_changes[0].action_reason = 'replace_by_request';
+    return made;
+  };
+  const allowRotate = new Set([token, tunnel]);
+  assert.equal(run(requested(token), { allowRotate }).verdict, 'PASS');
+  assert.deepEqual(codes(run(requested(token), { allowUpdate: allowRotate })), [`replacement:${token}`]);
+  assert.deepEqual(codes(run(plan([token, ['delete', 'create']]), { allowRotate })), [`replacement:${token}`]);
+  assert.deepEqual(codes(run(requested(tunnel), { allowRotate })), [`replacement:${tunnel}`]);
+});
+
 test('enabling the public protocol creates the count-indexed policy only when observed absent', () => {
   const policy = 'cloudflare_zero_trust_access_policy.public_protocol[0]';
   const app = 'cloudflare_zero_trust_access_application.public_protocol["mcp"]';

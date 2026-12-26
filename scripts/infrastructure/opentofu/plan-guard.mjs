@@ -7,7 +7,8 @@
 //                                                      [--allow-rotate ADDR,...] [--allow-delete ADDR,...] [--contract FILE]
 //
 // STOP (exit 3) when the plan would
-//   - replace any resource, or delete one that is not a declared transition resource approved with --allow-delete
+//   - replace any resource (except a requested reissue of an unrestorable Secret approved with --allow-rotate), or delete one
+//     that is not a declared transition resource approved with --allow-delete
 //     (a dedicated optional resource such as the public-protocol Bypass when its input goes true -> false);
 //   - touch a resource outside the import contract (including a shared policy body);
 //   - create a resource the caller did not attest as observed-absent (a lost State must never duplicate resources);
@@ -61,7 +62,12 @@ export function guard(
     if (actions.includes('delete')) {
       if (actions.includes('create')) {
         summary.replace += 1;
-        note('replacement', address, 'replacing a resource is never admitted by this guard');
+        // Only a replacement asked for by address, of a Secret that import cannot restore, under that Secret's own rotation grant.
+        const reissue =
+          change.action_reason === 'replace_by_request' &&
+          contract.resources[baseAddress(address)]?.secretNotRestored &&
+          allowRotate.has(address);
+        if (!reissue) note('replacement', address, 'replacing a resource is never admitted by this guard');
       } else {
         summary.delete += 1;
         const entry = contract.resources[baseAddress(address)];

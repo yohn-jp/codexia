@@ -1464,4 +1464,23 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   await assert.rejects(resume([]), /承認していない資源/u);
   await assert.rejects(resume(recorded('dns-other')), /承認していない資源/u);
   assert.equal(await resume(recorded('dns-1')), 'NOOP');
+
+  // A Service Token the approved plan replaced has a new id on resume; without that record the change is refused.
+  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const instance = { index_key: 'probe', attributes: { id: 'token-new' } };
+  const reissued = created =>
+    run(
+      { [app]: 'app-1', [token]: 'token-new' },
+      {
+        importObservedResources: async (_lock, _config, input) => {
+          const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
+          input.imports(input.observation, state([{ ...resource, instances: [instance] }]));
+          return { status: 'NOOP' };
+        },
+        changeInfrastructure: async () => ({ status: 'NOOP' }),
+      },
+      { resume: true, created, adoption: { ...adoption, existing: { ...adoption.existing, [token]: 'token-old' } } },
+    );
+  await assert.rejects(reissued({}), /承認/u);
+  assert.equal(await reissued({ [token]: null }), 'NOOP');
 });
