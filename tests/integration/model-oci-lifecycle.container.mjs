@@ -898,15 +898,17 @@ async function runLifecycle() {
     const modelKey = createHash('sha256').update(`${MODEL_IDS.embedding.id}@${MODEL_IDS.embedding.revision}`).digest('hex').slice(0, 24);
     const candidateIndex = `/data/module-cache/semantic/semantic/indexes/${repositoryKey}-${modelKey}.json`;
     const fs = await import('node:fs/promises');
-    await fs.stat(candidateIndex);
+    const collection = `${candidateIndex}.${JSON.parse(await fs.readFile(candidateIndex, 'utf8')).generation}.zvec`;
+    assert.ok((await fs.stat(collection)).isDirectory());
 
     sampler.setPhase('delete-derived-index-and-rebuild-from-postgres');
-    await fs.unlink(candidateIndex);
+    await fs.rm(collection, { recursive: true });
     const missingStatus = actionData(await invoke('semantic.index.status', {}), 'semantic.index.status');
     assert.equal(missingStatus.indexAvailable, false, 'the worker must report a deleted derived cache as missing');
     const recovered = actionData(await invoke('semantic.index.rebuild', { taskId: 'p13-oci-cache-recovery' }), 'semantic.index.rebuild');
     assert.ok(recovered.embedded > 0, 'the actual CPU model must rebuild a deleted derived cache');
-    assert.ok((await fs.stat(candidateIndex)).isFile());
+    const replacementCollection = `${candidateIndex}.${JSON.parse(await fs.readFile(candidateIndex, 'utf8')).generation}.zvec`;
+    assert.ok((await fs.stat(replacementCollection)).isDirectory());
     outcome.phases.push(await sampler.mark());
     outcome.assertions.derivedCacheDeletionAndRebuild = { deletedPath: candidateIndex, recovered: true };
 
