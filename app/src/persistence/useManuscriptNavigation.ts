@@ -120,29 +120,30 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   );
 
   function toggleReading(): void {
+    // The offset is read from what the reader shows when the author asks, so the document, Revision and text it was
+    // rendered from are taken with it. The transition check can let a newer version arrive before the editor shows.
+    const source = reading ? coordinator.getSessionProjection() : null;
+    const reader = readingRef.current;
+    const offset = source && reader && visibleReadingOffset(reader, readingDirection);
     void protectTransition().then(allowed => {
       if (!allowed) return;
-      const session = coordinator.readSession();
-      const reader = readingRef.current;
-      const offset = reader && visibleReadingOffset(reader, readingDirection);
       setReading(!reading);
-      if (!reading || !session) return;
-      const { document, generation, markdown } = session;
+      if (!source) return;
       const intent = coordinator.currentSelectionIntent();
       requestAnimationFrame(() => {
         const current = coordinator.readSession();
         if (
           readingRef.current ||
           coordinator.currentSelectionIntent() !== intent ||
-          current?.document.id !== document.id ||
-          current.document.projectId !== document.projectId
+          current?.document.id !== source.document.id ||
+          current.document.projectId !== source.document.projectId
         )
           return;
         if (
-          current.generation !== generation ||
-          current.markdown !== markdown ||
+          current.revision.id !== source.revision.id ||
+          current.markdown !== source.markdown ||
           offset === null ||
-          !editorRef.current?.revealReadingOffset(markdown, offset)
+          !editorRef.current?.revealReadingOffset(source.markdown, offset)
         ) {
           setPageError('読んでいた段落を編集画面に表示できませんでした。');
         }
