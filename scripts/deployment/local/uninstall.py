@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Root entry of `sudo codexia-bootstrap uninstall`. Cloudflare resources are deleted by the unprivileged Bootstrap
 (uninstall.mjs); the VM side is removed here only after that process reports an approved completion. Anything that cannot
-be proven (ownership, a stopped unit, a mount boundary, the management path) stops the removal."""
+be proven (ownership, a stopped unit, a mount boundary) stops the removal."""
 import fcntl
 import importlib.util
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -24,7 +23,7 @@ _spec.loader.exec_module(supervisor)
 
 USAGE = """使い方: sudo codexia-bootstrap uninstall [run と同じ対象指定オプション]
 Cloudflare の専用資源と、VM 内の Codexia（DB・原稿・秘密・State・VM 内バックアップ）を削除します。元に戻せません。
-独立した SSH かコンソールから実行してください。"""
+撤去対象の Cloudflare SSH 経由では接続が切断されます。完了を確認できなければ別経路から再実行してください。"""
 CONNECTOR = "codexia-cloudflared.service"
 UNITS = (CONNECTOR, "codexia-api.socket", "codexia-api-gate.service")
 # Product-named, root-owned paths. /usr/bin/cloudflared is not here: an OS package or another service may share it.
@@ -178,44 +177,6 @@ def remaining(root, lookup=pwd.getpwnam):
     return find(lookup, "codexia") is not None or any(os.path.lexists(root / name) for name in (HOME, *PATHS))
 
 
-def process_environment(pid):
-    return Path(f"/proc/{pid}/environ").read_bytes()
-
-
-def process_stat(pid):
-    """(command name, parent pid) as the kernel reports them."""
-    head, tail = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)
-    return head.split(b"(", 1)[1].decode(errors="replace"), int(tail.split()[1])
-
-
-def require_independent_path(start=None, environment=process_environment, stat_of=process_stat):
-    """The removal stops the connector, so the current connection must be proven not to use it. Only the process ancestry
-    proves it: under `login` this is a console; under sshd the session it started names the client, and a loopback client
-    came through the Tunnel. A multiplexer (tmux, screen) anywhere above outlives its connection, so it is refused."""
-    pid, chain = start or os.getpid(), []
-    try:
-        while pid > 1:
-            name, parent = stat_of(pid)
-            chain.append((pid, name))
-            pid = parent
-        if any(name.startswith("tmux") or name.lower() == "screen" for _, name in chain):
-            refuse("tmux や screen の中からは撤去できない。独立した SSH かコンソールで直接実行する")
-        for index, (_, name) in enumerate(chain):
-            if name == "login":
-                return
-            if name in ("sshd", "sshd-session") and index > 0:
-                for entry in environment(chain[index - 1][0]).split(b"\0"):
-                    if entry.startswith(b"SSH_CONNECTION="):
-                        client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
-                        if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
-                            refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
-                        return
-                break
-    except (OSError, ValueError, IndexError):
-        pass
-    refuse("現在の接続経路を確認できない。独立した SSH かコンソールで直接実行する")
-
-
 def hold_host_lock(account, run):
     """The deployment's own host lock, held by this parent for the whole removal and shared with the child."""
     directory = Path(account.pw_dir) / ".local/state/codexia-deploy"
@@ -283,7 +244,7 @@ def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Po
 
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
-              cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
+              cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None,
               remove=remove_vm, inspect=inspect_vm, owner=0, group=grp.getgrnam, everyone=pwd.getpwall):
     if "-h" in args or "--help" in args:
         print(USAGE)
@@ -294,7 +255,6 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
         return 0
     identity = identity or contract_identity()
     account = owned_account(root, run, lookup, identity, group, everyone)
-    path_check()
     target = {"uid": identity[0], "gid": identity[1]}
     # The record of an interrupted removal is trusted only under the same rules as the account creation record.
     interrupted = supervisor.account_intent(marker, target, owner)
@@ -316,7 +276,8 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
         # Without a completed Cloudflare half in this run, the operator approves the VM removal here.
         elif not ask(("中断した撤去を続けます。" if interrupted else
                       "サービスアカウントがないため Cloudflare は確認しません（専用資源が残っている場合があります）。")
-                     + "VM に残る Codexia のデータ・ファイル・アカウントを削除します。", "uninstall"):
+                     + "VM に残る Codexia のデータ・ファイル・アカウントを削除します。"
+                     + "Cloudflare SSH 経由では接続が切断されます。完了を確認できなければ別経路から再実行してください。", "uninstall"):
             refuse("承認されなかった")
         supervisor.write_record(marker, target, owner)
         remove(root, run, lookup, identity=identity)
