@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ActionDescriptor, ActionResult, SnapshotId } from '@codexia/contracts';
+import { type ActionDescriptor, type ActionResult, MODULE_SEARCH_QUERY_MAX_LENGTH, type SnapshotId } from '@codexia/contracts';
 import type { McpServer, ServerContext } from '@modelcontextprotocol/server';
 import type { z } from 'zod/v4';
 import type { McpActionClient } from './api-client.js';
@@ -110,8 +110,11 @@ test('search_lexical works without Semantic and delegates bounded non-semantic s
     snapshot,
     data: { results: [], semanticResults: [], warnings: [] },
   }));
-  assert(tools.has('search_lexical'));
-  const result = await registered(tools, 'search_lexical').handler({ query: 'river', mode: 'prefix', limit: 4 }, sdkContext());
+  const tool = registered(tools, 'search_lexical');
+  const longestQuery = '𠮷'.repeat(MODULE_SEARCH_QUERY_MAX_LENGTH);
+  assert.equal(tool.schema.safeParse({ query: longestQuery }).success, true);
+  assert.equal(tool.schema.safeParse({ query: `${longestQuery}𠮷` }).success, false);
+  const result = await tool.handler({ query: 'river', mode: 'prefix', limit: 4 }, sdkContext());
   assert.deepEqual(calls, [{ id: 'search.query', input: { query: 'river', limit: 4, mode: 'prefix', includeSemantic: false } }]);
   assert.deepEqual((result as { structuredContent: { data: unknown } }).structuredContent.data, {
     results: [],
