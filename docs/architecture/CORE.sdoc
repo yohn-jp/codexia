@@ -113,6 +113,8 @@ Precondition検証・書込処理・Receipt処理を内部単位へ分けても�
 
 Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替え・構成更新は、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。構成更新（改名・親移動・配置）は、作者が観測したProject Versionと対象の正規所属を前提とする。配置の位置は同じ親に属する同種の階層ノード（巻・章・場面）の中で指定する。ノート等の別種類の文書には書き込まない。配置による兄弟の順序変更は型付き操作とRead/Write Setに明示し、承認・適用時もそのProject Versionを検証する。本文Revisionを作り直さない。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
 
+Coreのcore.documentsは固定Snapshotの正規文書一覧を返す。巻・章・場面の論理ツリーとは別に、ノートを含む全ての文書の物理IDと親・Revision・Versionを観測できる。ノートの作成・改名・移動・配置・削除はcore.note.changeから既存Native ChangeSetへ接続する。配置はDesktopと同じく全兄弟を対象とし、変更する文書は一つずつ宣言する。子が残るノートの削除や循環は拒否する。
+
 正規化、Digest、Fingerprintは永続データと承認・再実行の互換性を担う。意味・入力領域・エラー・生成バイト列が等価な処理のみ共有し、異なる正規化規則を同名という理由だけで統合しない。
 <<<
 

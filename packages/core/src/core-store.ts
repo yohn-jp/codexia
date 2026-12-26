@@ -26,6 +26,7 @@ import {
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,
+  type NoteChangeInput,
   type ProposeHierarchyOptions,
   type ProposeHierarchyReorderOptions,
   type ProposeManuscriptRestoreInput,
@@ -113,6 +114,10 @@ export class CoreStore implements MutationCoordinator {
     return this.reads.readTreeSnapshot(projectId, pinned);
   }
 
+  async readDocumentsSnapshot(projectId: string, pinned?: SnapshotId) {
+    return this.reads.readDocumentsSnapshot(projectId, pinned);
+  }
+
   async tree(projectId: string): Promise<Tree> {
     return (await this.readTreeSnapshot(projectId)).tree;
   }
@@ -198,6 +203,10 @@ export class CoreStore implements MutationCoordinator {
 
   async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeHierarchyUpdate(project, input, options);
+  }
+
+  async proposeNoteChange(project: string, input: NoteChangeInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeNoteChange(project, input, options);
   }
 
   async proposeManuscriptRestore(

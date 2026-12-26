@@ -59,6 +59,7 @@ import {
   type LinkAssertionEvidenceCommand,
   type MentionLink,
   type ModuleRecord,
+  NOTE_CHANGESET_SOURCE,
   type OpenWorkExportRows,
   PersistenceError,
   type PersistenceTransaction,
@@ -1901,6 +1902,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_DELETE_SOURCE ||
       command.provenance.source === HIERARCHY_CREATE_SOURCE ||
       command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
+      command.provenance.source === NOTE_CHANGESET_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -2015,7 +2017,11 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   private async assertChangeSetApplicable(changeSet: ChangeSet): Promise<void> {
-    if (changeSet.provenance.source === 'native-knowledge-service' || changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE) {
+    if (
+      changeSet.provenance.source === 'native-knowledge-service' ||
+      changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE ||
+      changeSet.provenance.source === NOTE_CHANGESET_SOURCE
+    ) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
         throw validationError('Native ChangeSet is missing its project snapshot fence');

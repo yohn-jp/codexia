@@ -1560,6 +1560,87 @@ test('legacy reorders without sibling preconditions require a new proposal and p
     });
   }
 });
+test('native note operations use the document list, mixed sibling placement and existing ChangeSet lifecycle', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      title: '親',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const sibling = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      parentId: parent.document.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const options = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent' as const,
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = { operation: 'create' as const, parentId: parent.document.id, title: 'ノート', markdown: '原稿 😀\n' };
+  const createOptions = await options();
+  const proposed = await core.proposeNoteChange(p.id, create, createOptions);
+  assert.equal(proposed.changeSet.status, 'proposed');
+  assert.equal((await core.readDocumentsSnapshot(p.id)).documents.length, 2);
+  const created = await apply(proposed.changeSet);
+  const note = created.results[0];
+  assert.ok(note && 'revision' in note);
+  assert.equal(note.revision.markdown, create.markdown);
+  const noteId = note.document.id;
+  assert.deepEqual(await core.proposeNoteChange(p.id, create, createOptions), { changeSet: created.changeSet, replayed: true });
+  const selected = await core.readDocumentsSnapshot(p.id);
+  assert.ok(selected.documents.some(document => document.id === noteId && document.headRevisionId === note.revision.id));
+  const update = await core.proposeNoteChange(
+    p.id,
+    { operation: 'update', documentId: noteId, title: '改名', position: 1 },
+    await options(),
+  );
+  await apply(update.changeSet);
+  const children = (await core.readDocumentsSnapshot(p.id)).documents.filter(document => document.parentId === parent.document.id);
+  assert.deepEqual(
+    children.map(document => document.id),
+    [noteId, sibling.document.id],
+  );
+  assert.equal(children[0]?.title, '改名');
+  assert.equal(children[0]?.headRevisionId, note.revision.id);
+  const cycleOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: noteId }, cycleOptions), {
+    code: 'invalid_note_parent',
+  });
+  const wrongKindOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'delete', documentId: sibling.document.id }, wrongKindOptions), {
+    code: 'note_not_found',
+  });
+  const moved = await core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: null }, await options());
+  await apply(moved.changeSet);
+  const removed = await core.proposeNoteChange(p.id, { operation: 'delete', documentId: noteId }, await options());
+  await apply(removed.changeSet);
+  assert.ok(!(await core.readDocumentsSnapshot(p.id)).documents.some(document => document.id === noteId));
+  assert.ok((await core.readDocumentsSnapshot(p.id, selected.snapshot)).documents.some(document => document.id === noteId));
+});
+
 test('native manuscript restore requires approval, appends an attributed revision, and replays exactly', async () => {
   const p = await project();
   const originalText = '元の本文 😀\n';

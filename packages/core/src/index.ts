@@ -6,6 +6,7 @@ export type { AuthorReviewItem } from './module-proposals.js';
 export type {
   CreateHierarchyInput,
   HierarchyTarget,
+  NoteChangeInput,
   ProposeHierarchyOptions,
   ProposeHierarchyReorderOptions,
   ProposeManuscriptRestoreInput,

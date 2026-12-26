@@ -496,6 +496,7 @@ export const HIERARCHY_REORDER_SOURCE = 'native-hierarchy-reorder';
 export const HIERARCHY_UPDATE_SOURCE = 'native-hierarchy-update';
 export const HIERARCHY_DELETE_SOURCE = 'native-hierarchy-delete';
 export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
+export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
 
