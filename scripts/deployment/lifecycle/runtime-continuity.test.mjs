@@ -55,6 +55,7 @@ const golden = {
   'incompatible-refused': { previous: snapshot(), current: same() },
   'compatible-update': { previous: snapshot(), current: updated() },
   'better-auth-compatible-update': { previous: snapshot(), current: updated() },
+  'protected-restore-publication': { previous: snapshot(), current: snapshot({ apiContainer: 'api-b', releaseSha: 'release-b' }) },
   'failed-candidate-rollback': { previous: snapshot(), current: recovered() },
   'better-auth-rollback': { previous: snapshot(), current: recovered() },
   'interrupted-recovery': { previous: snapshot(), current: recovered() },

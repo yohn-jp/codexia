@@ -80,7 +80,7 @@ async function main(stage, env) {
 
   assert.equal(stage, 'admit');
   const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
-  const { planFromObservations, backendExpectedByHost } = await import('../preflight/observe.mjs');
+  const { planFromObservations, backendExpectedByHost, observeRecoveryFrontend } = await import('../preflight/observe.mjs');
   const releases = await readLifecycleCandidate(request);
   assert.deepEqual(
     releases.candidateBackend,
@@ -93,7 +93,9 @@ async function main(stage, env) {
     recovery,
     adoption,
   });
-  const edge = await deploymentEdgeFromEnvironment(env).observeLifecycle({ backendExpected: backendExpectedByHost(host) });
+  const edgeReader = deploymentEdgeFromEnvironment(env);
+  let edge = await edgeReader.observeLifecycle({ backendExpected: backendExpectedByHost(host) });
+  if (recovery) edge = await observeRecoveryFrontend(edgeReader, edge, releases.candidateFrontend);
   const { readPreservationEvidence } = await import('../preflight/preservation.mjs');
   const preservationReceipt = adoption
     ? readPreservationEvidence(JSON.stringify(receipt.evidence?.preservationReceipt ?? null), host, { repository, repositoryId, ownerId })

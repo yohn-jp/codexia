@@ -507,6 +507,8 @@ restore_database(){
   local -a fields
   revocation=''
   require_commands jq
+  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && -O "$STATE_DIR" && "$(stat -c '%a' -- "$STATE_DIR")" == 700 ]] ||
+    die 'Restore evidence requires the protected deployment state directory'
   journal="$STATE_DIR/deploy-transaction.json"
   quarantine="codexia_before_${operation_id//-/_}"
   require_restore_quiesced
@@ -608,16 +610,19 @@ SQL
   [[ "$(revocable_counts | jq '[.[]] | add')" == 0 ]] || die 'Restored credentials remain; publication stays closed'
   require_restored_data 'Credential revocation changed other restored data'
   require_restore_quiesced
-  local evidence="$STATE_DIR/restore-$operation_id.json"
+  local evidence="$STATE_DIR/restore-$operation_id.json" evidence_temp
+  evidence_temp="$(mktemp -- "$STATE_DIR/.restore-$operation_id.XXXXXX")" || die 'Could not create private restore evidence'
+  chmod 0600 -- "$evidence_temp"
   jq -cn --arg operationId "$operation_id" --arg backupId "$(basename -- "$dir")" --arg artifactSha256 "$artifact_hash" \
     --arg clusterId "$cluster_id" --arg databaseOid "$target_oid" --arg quarantinedOid "$source_oid" \
     --arg databaseFingerprint "$expected" --arg writerStoppedEvidenceSha256 "$writer_evidence" \
     --arg releaseImage "$release_image" --arg releaseLedger "$release_ledger" \
     --argjson revocation "$revocation" \
     '{format: "codexia-restore-evidence/v1", $operationId, $backupId, $artifactSha256, $clusterId, $databaseOid,
-      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger} + $revocation' > "$evidence.tmp"
-  sync -f "$evidence.tmp"
-  mv -T -- "$evidence.tmp" "$evidence"
+      $quarantinedOid, $databaseFingerprint, $writerStoppedEvidenceSha256, $releaseImage, $releaseLedger} + $revocation' > "$evidence_temp"
+  [[ "$(stat -c '%u:%a:%h' -- "$evidence_temp")" == "$EUID:600:1" ]] || die 'Restore evidence metadata is not protected'
+  sync -f "$evidence_temp"
+  mv -T -- "$evidence_temp" "$evidence"
   rm -- "$journal"
   sync -f "$STATE_DIR"
   printf 'Production database restored and left unpublished; evidence: %s\n' "$evidence"

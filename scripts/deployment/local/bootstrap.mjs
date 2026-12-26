@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+import { deploymentConfigIdentity } from '../bootstrap/public-env.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -22,7 +23,13 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
+import {
+  authResumeCheckpoint,
+  backendExpectedByHost,
+  observeRecoveryFrontend,
+  planFromObservations,
+  r4PublicationUnmet,
+} from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -80,6 +87,7 @@ const optionSpec = {
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
   'enable-public-protocol': { type: 'boolean' },
+  'recover-restored': { type: 'boolean' },
   'oidc-allowed-origins': { type: 'string' },
   'diagnostics-file': { type: 'string' },
   'window-minutes': { type: 'string' },
@@ -103,6 +111,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
+R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
@@ -154,6 +163,20 @@ export function parseCli(argv, env = {}) {
     ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
     '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
   );
+  if (values['recover-restored']) {
+    assert.ok(
+      ['plan', 'run'].includes(command) &&
+        !values['auto-approve'] &&
+        !values['non-interactive'] &&
+        !values.approve &&
+        !values['allow-update'] &&
+        !values['allow-rotate'] &&
+        !values['allow-delete'] &&
+        !values['enable-public-protocol'] &&
+        values['oidc-allowed-origins'] === undefined,
+      'R3 --recover-restored は plan/run の対話・個別承認専用です。他の変更や自動承認とは組み合わせられません',
+    );
+  }
   return { command, values, env };
 }
 
@@ -673,6 +696,11 @@ export async function buildDeps(
       });
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
+      if (values['recover-restored'])
+        state.priorFrontend = {
+          identity: prior.admission.frontend.identity,
+          artifactDigest: prior.admission.frontend.certifiedArchiveSha256,
+        };
     }
     return state.release;
   };
@@ -741,6 +769,7 @@ export async function buildDeps(
         inventory,
         scratchRoot: scratch,
         authSchemaQuery: await seam.readAuthSchemaQuery(),
+        recovery: values['recover-restored'] === true,
         onProgress,
       })
       .observe({ onProgress });
@@ -1085,7 +1114,9 @@ export async function buildDeps(
       throw new NeedsAction(
         readable ? 'PROBE_REPAIR_REQUIRED' : 'PROBE_CREDENTIAL',
         '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
-        readable ? probeRepairGuide(PROBE_TOKEN_ADDRESS) : 'State復旧後にCloudflare収束（承認）からやり直す',
+        readable
+          ? `${probeRepairGuide(PROBE_TOKEN_ADDRESS)}${values['recover-restored'] ? ' 資格修復後は --recover-restored を再度指定し、保護復旧を別承認してください。' : ''}`
+          : 'State復旧後にCloudflare収束（承認）からやり直す',
       );
     }
     const edgeOptions = {
@@ -1125,7 +1156,22 @@ export async function buildDeps(
       probeRepairSettled = true;
       return { ...host, edge: observedEdge, probeRepair: null, probeReachability: reachable };
     }
-    return { ...host, edge: observedEdge };
+    const frontend = values['recover-restored'] ? state.release?.admission.frontend : null;
+    return {
+      ...host,
+      edge:
+        frontend && frontend.identity.deploymentConfigIdentity === deploymentConfigIdentity(target, state.origin.origin, managementHostname)
+          ? await observeRecoveryFrontend(
+              edge,
+              observedEdge,
+              {
+                identity: frontend.identity,
+                artifactDigest: frontend.certifiedArchiveSha256,
+              },
+              state.priorFrontend,
+            )
+          : observedEdge,
+    };
   };
 
   const toolchain = async () => {
@@ -1278,7 +1324,7 @@ export async function buildDeps(
         },
       }),
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair } = {}) => {
+    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair, stateRecovery = false } = {}) => {
       const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
@@ -1299,6 +1345,7 @@ export async function buildDeps(
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       if (!repairOnly && publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
+      if (!repairOnly && !stateRecovery && values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -1510,6 +1557,9 @@ export async function buildDeps(
     get priorBackend() {
       return state.prior;
     },
+    get priorFrontend() {
+      return state.priorFrontend;
+    },
     canRevealSecret: () => !nonInteractive && stdin.isTTY && stdout.isTTY && fs.fstatSync(stdin.fd).rdev === fs.fstatSync(stdout.fd).rdev,
     ownerAccess: async () => {
       const { access_aud } = await readStateOutputs(['access_aud']);
@@ -1525,6 +1575,7 @@ export async function buildDeps(
       );
     },
     enablePublicProtocol: values['enable-public-protocol'] === true,
+    recoverRestored: values['recover-restored'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,
       request: () => {
@@ -1544,6 +1595,12 @@ export async function buildDeps(
     async recoverRetainedState({ command, target }) {
       const retained = path.join(stateWorkspace, 'errored.tfstate');
       if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
+      if (values['recover-restored'])
+        throw new NeedsAction(
+          'RECOVERY_STATE_RETAINED',
+          '退避Stateを先に復旧してください',
+          '--recover-restored を外し、保護State復旧だけを別承認で完了してください。その後元の --recover-restored で再観測してください',
+        );
       if (command !== 'run')
         throw new NeedsAction(
           'STATE_RETAINED',

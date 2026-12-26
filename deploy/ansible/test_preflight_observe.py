@@ -170,6 +170,10 @@ class ProtectedRecoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observer.require_revocation_complete(directory, record)
             self.assertEqual(check(evidence), "f" * 64)
+            # The committed publication still requires its bound, protected receipt but does not
+            # query for zero sessions: the owner may already have signed in again.
+            with patch.object(observer, "json_sql", side_effect=AssertionError("published recovery must not require no sessions")):
+                self.assertEqual(observer.require_revocation_complete(directory, record, observe_live=False), "f" * 64)
             for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
                             {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
                             {"releaseLedger": "sha256:" + "0" * 64}):
@@ -182,6 +186,47 @@ class ProtectedRecoveryTests(unittest.TestCase):
             for grant in ("firstOwnerGrants", "ownerRecoveryGrants"):
                 with self.assertRaises(ValueError):
                     check(evidence, dict(none, **{grant: 1}))
+
+    def test_published_recovery_requires_the_matching_committed_operation_and_live_writer(self):
+        record = recovery_record()
+        digest = "f" * 64
+        writer = {
+            "image": record["release"]["image"], "identity": {"sourceSha": record["release"]["sourceSha"]},
+            "authMode": "better-auth", "settingsSha256": "sha256:" + record["target"]["settingsSha256"],
+            "ownerBindingSha256": record["target"]["ownerBindingSha256"],
+        }
+        release = {
+            "format": "codexia-push-deployment/v1", **{key: record[key] for key in ("repository", "repositoryId", "ownerId")},
+            "image": writer["image"], "identity": writer["identity"], "authMode": writer["authMode"],
+            "authSettingsSha256": record["target"]["settingsSha256"],
+            "recoveryOperationId": record["operationId"], "recoveryEvidenceSha256": digest,
+        }
+        backend = {"state": "running", "writer": writer}
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            directory.chmod(0o700)
+            path = directory / "deployed-release.json"
+            def check(value, gate="open", observed=backend):
+                if value is not None:
+                    path.write_text(json.dumps(value))
+                    path.chmod(0o600)
+                observer.assert_published_recovery(directory, record, digest, observed, {"gateState": gate})
+            with self.assertRaises(ValueError):
+                check(None)
+            check(release)
+            for altered in (
+                {"recoveryOperationId": "other"}, {"recoveryEvidenceSha256": "e" * 64},
+                {"repositoryId": 999}, {"image": "other"}, {"identity": {"sourceSha": "b" * 40}},
+                {"authSettingsSha256": "0" * 64},
+            ):
+                with self.assertRaises(ValueError):
+                    check(dict(release, **altered))
+            with self.assertRaises(ValueError):
+                check(release, "closed")
+            with self.assertRaises(ValueError):
+                check(release, observed={"state": "unknown"})
+            with self.assertRaises(ValueError):
+                check(release, observed={"state": "running", "writer": dict(writer, ownerBindingSha256="wrong")})
 
     def test_worker_requires_inactive_state_and_no_enabled_restart(self):
         with patch.object(observer, "command") as command:

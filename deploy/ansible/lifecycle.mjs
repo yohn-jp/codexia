@@ -922,22 +922,31 @@ async function approvedActivation(cfg, hadUnit) {
         typeof restored.authSchemaQuery === 'string' &&
         restored.authSchemaQuery.length > 0,
       'Invalid restored R3 approval',
+      'restored R3 approval admission',
     );
     const observer = path.join(HOME, '.local/bin/codexia-preflight-observe');
     const result = await command(
       observer,
       ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
-      { inheritLock: true, timeout: 30000, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+      {
+        inheritLock: true,
+        timeout: 30000,
+        env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery },
+      },
     );
     // command() uses a fixed inherited host environment; the extra reviewed
     // schema observer is a source-bound control input. It must be supplied.
-    requireState(result.ok, 'Restored target identity, fence or approval changed');
-    const fingerprint = await checked(
+    requireState(result.ok, 'Restored target identity, fence or approval changed', 'restored R3 handoff admission');
+    const fingerprint = await command(
       path.join(HOME, '.local/bin/codexia-backup'),
       ['fingerprint-restored-target', '--lock-file', lock, '--lock-fd', '9'],
       { inheritLock: true },
     );
-    requireState(fingerprint === result.stdout, 'Restored database fingerprint changed');
+    requireState(
+      fingerprint.ok && fingerprint.stdout === result.stdout,
+      'Restored database fingerprint changed',
+      'restored R3 fingerprint admission',
+    );
   }
   return approvals.length ? approvals[0] : null;
 }
@@ -1614,7 +1623,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       const observed = await command(
         path.join(HOME, '.local/bin/codexia-preflight-observe'),
         ['verify-recovery-handoff', restored.evidenceSha256, restored.operationId, cfg.image, cfg.sourceSha],
-        { inheritLock: true, env: { ...process.env, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery } },
+        {
+          inheritLock: true,
+          env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo, CODEXIA_AUTH_SCHEMA_QUERY: restored.authSchemaQuery },
+        },
       );
       requireState(observed.ok, 'Restored target approval or fence changed before publication');
     }

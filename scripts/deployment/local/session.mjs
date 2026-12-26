@@ -84,7 +84,7 @@ export const probeRepairGuide = address =>
 const RECOVERY_HANDOFF = Object.freeze({
   R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
   R2: '独立復旧担当へ引き渡す。docs/deployment/PROTECTED-RECOVERY.sdoc と BACKUP.sdoc のR2で、独立backup・復号鍵・元writerの遮断・復元先を承認して隔離復元する。通常BootstrapでDBを初期化しない。',
-  R3: '配備・復旧担当へ引き渡す。docs/deployment/PROTECTED-RECOVERY.sdoc のR3で、復元/修復対象・現DBとowner・候補証明・元writer遮断・承認期限を照合し、保護された修復/公開を承認する。通常Bootstrapでownerを再登録しない。',
+  R3: '配備・復旧担当へ引き渡す。docs/deployment/PROTECTED-RECOVERY.sdoc のR3で、復元/修復対象・現DBとowner・候補証明・元writer遮断・承認期限を照合し、保護された修復/公開を承認する。独立復元済みの保護記録がある場合は codexia-bootstrap plan --recover-restored、次に対話の run --recover-restored。通常Bootstrapでownerを再登録しない。',
 });
 
 // The existing route admission proves compatible host/data/auth and certified public identities. An open gate is
@@ -105,6 +105,7 @@ const resumeOf = (deps, stopCode) =>
     privileged: deps.resumePrivileged !== false,
     ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
     ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
+    ...(stopCode === 'RECOVERY_STATE_RETAINED' && { stateRecovery: true }),
     ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
@@ -151,6 +152,13 @@ const ROUTES = Object.freeze({
     approval: 'Owner 有効化の準備（登録済み Owner の検証と、登録専用 Backend の停止）',
     impact: ['登録済み Owner と OAuth client を検証する', '登録専用 Backend を停止する'],
     unchanged: ['Owner の登録内容', 'Cloudflare 資源'],
+  },
+  R3: {
+    label: 'R3 復元済み Backend の保護公開',
+    mode: 'recovery',
+    changes: { backend: true },
+    impact: ['承認済みの独立復元記録に拘束された Backend を起動し、公開経路を検証する'],
+    unchanged: ['復元済みDB・owner・Passkey・clientの登録', 'Frontend・Cloudflare資源'],
   },
   R6: {
     label: 'R6 Backend の有効化',
@@ -216,6 +224,7 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
     candidateFrontend: { identity: release.admission.frontend.identity, artifactDigest: release.admission.frontend.certifiedArchiveSha256 },
     authSchemas: deps.authSchemas,
     priorBackend: deps.priorBackend ?? null,
+    priorFrontend: deps.priorFrontend ?? null,
     intent,
     window,
     now: deps.clock(),
@@ -317,6 +326,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
       intent,
       authSchemas: deps.authSchemas,
       priorBackend: deps.priorBackend ?? null,
+      priorFrontend: deps.priorFrontend ?? null,
       flags,
       window,
       ...(shape.bootstrapMode ? { bootstrapMode: shape.bootstrapMode } : {}),
@@ -904,8 +914,10 @@ export async function runLocalBootstrap({ command, deps }) {
       do {
         running(deps);
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
-          withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
+          withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored })),
         );
+        if (deps.recoverRestored && (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair')))
+          throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
         if (Object.hasOwn(observed, 'probeRepair')) {
           if (observed.probeRepair === null) {
             ui.notice(
@@ -983,7 +995,7 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           observed = await deps.completeStateAdoption(binding);
         }
-        const intent = intentOf(observed);
+        const intent = deps.recoverRestored ? 'restore' : intentOf(observed);
         const probeFailures = observed.edge?.probeFailures;
         if (probeFailures) {
           // A failed identity probe stays unknown (never absence); only its fixed class reaches the diagnostics.
@@ -1008,17 +1020,45 @@ export async function runLocalBootstrap({ command, deps }) {
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
-        const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
+        const recoveryWindow = deps.recoverRestored ? (observed.host.recovery?.window ?? null) : null;
+        const first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
+        // The host observer verifies an already published recovery against the live writer and the same protected operation.
+        // The recovery entry point cannot authorize a second publication or a normal update, even after expiry.
+        if (deps.recoverRestored && observed.host.backend?.state === 'running' && first.plan.observation.recoveryOperationId) {
+          const { plan: normal } = currentPlan({ deps, release, observed, intent: 'update', window: null, createPlan: deps.createPlan });
+          if (observedActivation(normal, observed.host) !== 'ACTIVE' || normal.observation.changeAxes.some(axis => axis !== 'frontend'))
+            throw new UnknownState('RECOVERY_PUBLICATION_UNVERIFIED', '復旧公開済みの通常稼働を確認できません', RECOVERY_HANDOFF.R3);
+          diagnostics?.setActivation('ACTIVE');
+          diagnostics?.record({
+            id: 'plan',
+            stage: 'plan',
+            status: 'VERIFIED',
+            reason: 'RECOVERY_PUBLICATION_VERIFIED',
+            detail: '同じ保護復旧記録の公開済み writer と互換 Frontend を確認した',
+            evidence: { planSha256: first.planSha256 },
+          });
+          ui.notice('変更なし: 同じ復旧操作の公開を観測済み。通常更新は別の入口で承認してください');
+          outcome = 'ACTIVATED';
+          return EXIT.OK;
+        }
+        if (deps.recoverRestored && routeOf(first.plan) !== 'R3') {
+          operatorAction = RECOVERY_HANDOFF[first.plan.candidateRoute] ?? RECOVERY_HANDOFF.R3;
+          throw new NeedsAction(
+            'RECOVERY_NOT_ADMITTED',
+            '復元記録・期限・認定候補・閉鎖済み公開ゲートを照合できません。復旧公開は未実行です',
+            operatorAction,
+          );
+        }
         // The window is what unblocks R6, so it follows the candidate route: a plan blocked only by its missing window
         // would otherwise be R0 and no window would ever be created.
         const route = first.plan.blockers.every(code => ['approval-required', 'missing-or-expired-window'].includes(code))
           ? first.plan.candidateRoute
           : routeOf(first.plan);
-        const window = windowFor(route, deps, { persist: command === 'run' });
+        const window = deps.recoverRestored ? recoveryWindow : windowFor(route, deps, { persist: command === 'run' });
         const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
-        const shape = ROUTES[shapeId];
+        const shape = shapeId === 'R3' && !deps.recoverRestored ? null : ROUTES[shapeId];
         let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
@@ -1104,14 +1144,14 @@ export async function runLocalBootstrap({ command, deps }) {
         diagnostics?.record({
           id: 'plan',
           stage: 'plan',
-          status: ROUTES[shapeKey(plan)] ? 'VERIFIED' : 'NOT_RUN',
-          reason: ROUTES[shapeKey(plan)] ? `PLAN_${idOf(shapeKey(plan))}` : 'PLAN_NOT_ADMITTED',
+          status: shape ? 'VERIFIED' : 'NOT_RUN',
+          reason: shape ? `PLAN_${idOf(shapeKey(plan))}` : 'PLAN_NOT_ADMITTED',
           expected: '実観測が承認可能な単一段階を示す',
           observed: Object.entries(plan.observation.state)
             .map(([axis, value]) => `${axis}=${value}`)
             .join(' '),
           impact: blockers.length ? `阻害要因: ${blockers.join(', ')}` : null,
-          next: ROUTES[shapeKey(plan)] ? null : (recoveryHandoff ?? '観測と阻害要因を確認する（状態は変更していない）'),
+          next: shape ? null : (recoveryHandoff ?? '観測と阻害要因を確認する（状態は変更していない）'),
           evidence: { planSha256 },
         });
         if (nextStages && !nextStages.includes(shapeId)) {
@@ -1187,7 +1227,9 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
         if (command === 'plan') {
-          ui.next?.('承認して実行する: codexia-bootstrap run（同じ設定。承認は実行時に改めて求める）');
+          ui.next?.(
+            `承認して実行する: codexia-bootstrap run${deps.recoverRestored ? ' --recover-restored' : ''}（同じ設定。承認は実行時に改めて求める）`,
+          );
           return EXIT.OK;
         }
 
@@ -1312,7 +1354,7 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           if (shape.bootstrapMode === 'owner-setup' && !resumePublication && result.ownerGrantIssued !== true)
             throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
-          diagnostics?.setActivation(planRoute === 'R6' || planRoute === 'R8' ? 'ACTIVE' : 'NOT_ACTIVE');
+          diagnostics?.setActivation(['R3', 'R6', 'R8'].includes(planRoute) ? 'ACTIVE' : 'NOT_ACTIVE');
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
           if (WINDOW_FILES[planRoute] && deps.stateDirectory)
             fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILES[planRoute]), { force: true });
@@ -1378,7 +1420,10 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         nextStages = deps.multiStage ? continuation[shapeId] : null;
         if (!nextStages) {
-          if (planRoute === 'R6') {
+          if (planRoute === 'R3') {
+            outcome = 'ACTIVATED';
+            ui.notice('復元済み Backend の保護公開を確認しました');
+          } else if (planRoute === 'R6') {
             outcome = 'ACTIVATED';
             ui.notice('初回配備の有効化を確認しました');
           } else if (planRoute === 'R8') {
