@@ -151,6 +151,13 @@ export const drag = style({
   },
 });
 
+export const insertLine = style({
+  height: '2px',
+  background: themeVars.surfaceSelectedBorder,
+  pointerEvents: 'none',
+  zIndex: 1,
+});
+
 export const children = style({
   display: 'grid',
   gap: '2px',

@@ -1289,6 +1289,47 @@ preparedAuthorTest(
     await expect(children.nth(1)).toHaveAttribute('data-document-id', scene.id);
     await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
     await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toBeFocused();
+    const row = (id: string) => page.locator(`.pg-outline-item[data-document-id="${id}"] > .pg-outline-row`);
+    const returnToRoot = async () => {
+      await row(second.id).getByRole('button', { name: '章の先頭の名前・移動先を変更' }).click();
+      await dialog.getByLabel('移動先').selectOption('');
+      await dialog.getByRole('button', { name: '変更を適用' }).click();
+      await expect(children).toHaveCount(1);
+    };
+    // The same gap is reached with the pointer, without changing the manuscript selection.
+    await returnToRoot();
+    await row(second.id)
+      .locator('.pg-outline-drag')
+      .dragTo(row(scene.id).locator('.pg-outline-document'), {
+        targetPosition: { x: 40, y: 3 },
+      });
+    await expect(children.first()).toHaveAttribute('data-document-id', second.id);
+    await expect(children.nth(1)).toHaveAttribute('data-document-id', scene.id);
+
+    await returnToRoot();
+    const source = row(second.id).getByRole('treeitem');
+    const status = page.getByRole('status').filter({ hasText: '移動先：' });
+    const destination = '移動先の章 の 1 番目';
+    const chooseGap = async () => {
+      await source.focus();
+      await page.keyboard.press('Shift+Space');
+      await expect(status).toBeAttached();
+      for (let attempt = 0; attempt < 8 && !(await status.textContent())?.includes(destination); attempt += 1) {
+        await page.keyboard.press('ArrowUp');
+      }
+      await expect(status).toContainText(destination);
+      await expect(page.locator('.pg-outline-insert-line')).toBeVisible();
+    };
+    await chooseGap();
+    await page.keyboard.press('Escape');
+    await expect(status).toHaveCount(0);
+    await expect(source).toBeFocused();
+    await expect(children).toHaveCount(1);
+    await chooseGap();
+    await page.keyboard.press('Enter');
+    await expect(children.first()).toHaveAttribute('data-document-id', second.id);
+    await expect(children.nth(1)).toHaveAttribute('data-document-id', scene.id);
+    await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
   },
 );
 

@@ -291,6 +291,7 @@ export function OutlinePanelSection({
       ) : null}
       <DocumentOutlineTree
         items={outlineTreeItems}
+        documents={documents}
         selectedId={documentId}
         focusedId={outlineFocusId ?? ''}
         onFocusedIdChange={outline.view.setFocusedId}
@@ -307,11 +308,8 @@ export function OutlinePanelSection({
         onRename={(id, title) => {
           void editStructure({ title }, false, id);
         }}
-        onMove={async (id, parentId) => {
-          const source = documents.find(item => item.id === id && item.projectId === projectId);
-          if (!source || source.parentId === parentId) return;
-          const position = documents.filter(item => item.projectId === projectId && item.parentId === parentId).length + 1;
-          await editStructure({ parentId, position }, false, id);
+        onMove={async (id, parentId, position) => {
+          await editStructureRetainingFocus({ parentId, position }, id);
         }}
         kindLabel={documentKindLabel}
       />
