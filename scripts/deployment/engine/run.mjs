@@ -228,9 +228,10 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     assert.ok(phases.includes('backend'), 'Changing Auth settings requires an approved Backend phase');
     approvedAuthSettings = { stagedSha256, priorUnitSha256: priorUnit.slice(7) };
   }
-  const admittedStages = first.admission?.stages ?? [];
   const expectedBootstrapAuth = first.admission?.installIntent ? 'pending' : first.state.A;
   const certifiedAuthCatalog = fresh => input.authSchemas.includes(fresh.host.database?.authSchemaSha256);
+  // Owner repair is a separate admitted operation. Publishing any ordinary Backend keeps the owner observed before this deployment.
+  const ownerBinding = first.host.database?.ownerBindingSha256;
 
   // Each admitted bootstrap stage has its own convergence condition; an unknown relevant axis is never a success.
   const stageVerdicts = fresh => {
@@ -240,12 +241,19 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     // complete when the host observation says so. Later routes observe H strictly and still require the connector.
     const hostSettled = state.H === 'ready' || (state.H === 'partial' && fresh.host.topology?.hostReadyExceptConnector === true);
     return {
-      host: axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
+      host: state.M !== 'ready' || axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
       secrets: secretNames.every(name => secrets?.[name] === true) ? 'converged' : 'pending',
-      base: axisUnknown(state, ['H', 'D']) ? 'unknown' : hostSettled && state.D === 'compatible' ? 'converged' : 'pending',
+      base:
+        state.M !== 'ready' || axisUnknown(state, ['H', 'D'])
+          ? 'unknown'
+          : hostSettled && state.D === 'compatible'
+            ? 'converged'
+            : 'pending',
       'auth-runtime': axisUnknown(state, ['A'])
         ? 'unknown'
-        : state.A === expectedBootstrapAuth && certifiedAuthCatalog(fresh)
+        : state.A === expectedBootstrapAuth &&
+            certifiedAuthCatalog(fresh) &&
+            (!['ready', 'unprepared'].includes(first.state.A) || fresh.host.database?.ownerBindingSha256 === ownerBinding)
           ? 'converged'
           : 'pending',
     };
@@ -255,8 +263,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     const gate = fresh.host.topology?.systemUnits?.gateState;
     if (phase === 'host-config') {
       const verdicts = stageVerdicts(fresh);
-      // Even a host-only repair must leave the observed, certified owner state intact.
-      const wanted = [...admittedStages.map(stage => verdicts[stage]), verdicts['auth-runtime']];
+      // Every host stage must still be converged after the selected changes, including stages not run this time.
+      const wanted = Object.values(verdicts);
       if (wanted.includes('unknown')) return 'unknown';
       return wanted.every(verdict => verdict === 'converged') ? 'converged' : 'pending';
     }
@@ -283,9 +291,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const authConverged =
         state.A === 'ready' &&
         certifiedAuthCatalog(fresh) &&
+        /^sha256:[a-f0-9]{64}$/u.test(ownerBinding ?? '') &&
+        fresh.host.database?.ownerBindingSha256 === ownerBinding &&
         (!approvedAuthSettings || writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
       if (state.B === 'compatible' && writer?.image === admitted.certificate.image && state.T === 'none' && authConverged) {
-        return gate === 'open' ? 'converged' : 'unknown';
+        return gate === 'open' && fresh.edge?.ingressConverged !== false ? 'converged' : 'unknown';
       }
       return 'pending';
     }
