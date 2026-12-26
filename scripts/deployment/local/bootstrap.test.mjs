@@ -347,7 +347,7 @@ test('an existing Tunnel without a readable probe credential still plans R4 when
       ...original(),
       issue: async ({ role }) => {
         assert.equal(role, 'observation', 'no write credential for a read-only plan');
-        return { role, token: `token-${role}` };
+        return { role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) };
       },
     });
     f.seams.createDeploymentEdge = options => {
@@ -408,7 +408,10 @@ test('a prepared VM with a missing probe secret only repairs the independently a
     await t.test(interruption, async t => {
       const f = fixture();
       const createSession = f.seams.createCloudflareSession;
-      f.seams.createCloudflareSession = () => ({ ...createSession(), issue: async ({ role }) => ({ role, token: 't'.repeat(40) }) });
+      f.seams.createCloudflareSession = () => ({
+        ...createSession(),
+        issue: async ({ role }) => ({ role, token: 't'.repeat(40), expiresOn: new Date(Date.now() + 3_600_000) }),
+      });
       const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
       const tunnel = '00000000-0000-4000-8000-000000000001';
       const connector = '00000000-0000-4000-8000-000000000002';
@@ -771,7 +774,10 @@ async function checkAdoption(t, deployed) {
   const f = fixture();
   const createHost = f.seams.localHostObserver;
   const createSession = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...createSession(), issue: async ({ role }) => ({ role, token: 't'.repeat(40) }) });
+  f.seams.createCloudflareSession = () => ({
+    ...createSession(),
+    issue: async ({ role }) => ({ role, token: 't'.repeat(40), expiresOn: new Date(Date.now() + 3_600_000) }),
+  });
   const tofu = path.join(f.home, 'tofu');
   fs.writeFileSync(tofu, `#!${process.execPath}\nif (process.argv[2] === 'output') process.stdout.write('{}');\n`, { mode: 0o700 });
   f.seams.prepareToolchain = async () => ({ tofuBinary: tofu, cliConfigFile: tofu });
@@ -1243,7 +1249,7 @@ test('an existing probe supports read-only observation without requesting a publ
     issue: async ({ role }) => {
       roles.push(role);
       assert.equal(role, 'observation');
-      return { role, token: 'token-observation' };
+      return { role, token: 'token-observation', expiresOn: new Date(Date.now() + 3_600_000) };
     },
   });
   f.seams.createCloudflareObserver = () => ({
@@ -1275,7 +1281,10 @@ test('an existing probe supports read-only observation without requesting a publ
 test('the local observation expects a public Backend over a residual API slot with a verified absent database, as the common Preflight does', async () => {
   const f = fixture();
   const original = f.seams.createCloudflareSession;
-  f.seams.createCloudflareSession = () => ({ ...original(), issue: async ({ role }) => ({ role, token: `token-${role}` }) });
+  f.seams.createCloudflareSession = () => ({
+    ...original(),
+    issue: async ({ role }) => ({ role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) }),
+  });
   f.seams.createCloudflareObserver = () => ({
     observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
   });
@@ -1338,7 +1347,7 @@ test('the publication port obtains its write credential only after read-only obs
     ...original(),
     issue: async ({ role }) => {
       roles.push(role);
-      return { role, token: `token-${role}` };
+      return { role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) };
     },
   });
   f.seams.createCloudflareObserver = () => ({
@@ -1602,11 +1611,42 @@ test('the shared policy is explained and compared per candidate before selection
   }
 });
 
+test('a run that outlived a token revokes it and issues another instead of using it near its end', async () => {
+  const f = fixture();
+  const calls = [];
+  const create = f.seams.createCloudflareSession;
+  let lifetime = 3_600_000;
+  f.seams.createCloudflareSession = options => ({
+    ...create(options),
+    issue: async ({ role }) => {
+      calls.push(`issue ${role}`);
+      return { role, token: `token-${calls.length}`, expiresOn: new Date(Date.now() + lifetime) };
+    },
+    revoke: async handle => calls.push(`revoke ${handle.token}`),
+  });
+  try {
+    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await deps.cloudflare.select();
+      assert.equal(await deps.cloudflare.token('observation'), 'token-1');
+      assert.equal(await deps.cloudflare.token('observation'), 'token-1');
+      lifetime = 60_000;
+      assert.equal(await deps.cloudflare.token('infrastructure'), 'token-2');
+      assert.equal(await deps.cloudflare.token('infrastructure'), 'token-4');
+      assert.deepEqual(calls, ['issue observation', 'issue infrastructure', 'revoke token-2', 'issue infrastructure']);
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('Release verification and target configuration are separate steps; preflightHost, resumeCommand and summaryFacts expose only non-secret values', async () => {
   const f = fixture();
   const steps = [];
   try {
-    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home, '--enable-public-protocol']), {
+    const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), {
       ui: { notice() {}, step: line => steps.push(line) },
       seams: f.seams,
     });
@@ -1619,7 +1659,7 @@ test('Release verification and target configuration are separate steps; prefligh
       assert.match(steps[0], /公開先の設定/u);
       assert.equal(
         deps.resumeCommand({ privileged: false }),
-        `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
+        `sudo -u codexia -H /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
       );
       assert.deepEqual(deps.summaryFacts(), {
         origin: 'https://example.test',
@@ -1630,14 +1670,12 @@ test('Release verification and target configuration are separate steps; prefligh
       });
       assert.equal(
         deps.resumeCommand(),
-        `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test --enable-public-protocol`,
+        `sudo /usr/bin/codexia-bootstrap run --repository yohn-jp/codexia --repository-id 1450072993 --owner-id 405 --release-dir /unused --service-home ${f.home} --public-origin https://example.test --management-hostname ssh.example.test`,
       );
-      assert.doesNotMatch(deps.resumeCommand({ publicProtocol: false }), /--enable-public-protocol/u);
       const command = deps.resumeCommand();
       assert.doesNotMatch(command, /--approve|token|secret/u);
       const resumed = parseCli(command.split(' ').slice(2));
       assert.equal(resumed.command, 'run');
-      assert.equal(resumed.values['enable-public-protocol'], true);
       assert.equal((await deps.preflightHost()).host.M, 'ready');
       assert.equal(typeof deps.progress, 'object');
     } finally {
@@ -2071,7 +2109,6 @@ test('R3 is an explicit interactive recovery-only entry, not a combination of ot
     ['run', '--non-interactive'],
     ['run', '--auto-approve'],
     ['run', '--approve', 'r3@digest'],
-    ['run', '--enable-public-protocol'],
     ['run', '--oidc-allowed-origins', ''],
     ['run', '--allow-rotate', 'probe'],
     ['run', '--allow-update', 'probe'],

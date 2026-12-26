@@ -99,11 +99,9 @@ function observedActivation(plan, host) {
 
 const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 /** The operator's sudo entry is the default: only an observation that proves the host converged (`resumePrivileged === false`) resumes as the service account. A failure before any Plan (preflight, authentication) therefore never points at a path that stops with R4_PRIVILEGE_LEASE. */
-// A refused public-protocol admission is resumed without the flag: repeating it would stop at the same gate.
 const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
-    ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
     ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
     ...(stopCode === 'RECOVERY_STATE_RETAINED' && { stateRecovery: true }),
     ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
@@ -198,7 +196,10 @@ export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
 const continuation = {
   R4: ['R5', 'R5-owner'],
   R5: ['R5-owner', 'R5-prepare', 'R6'],
+  'R5-owner': ['R5-owner', 'R5-prepare'],
   'R5-prepare': ['R6'],
+  // Activated: one more observation must show the converged runtime before the external MCP publication is offered.
+  R6: [],
 };
 
 export function describePlan(plan, planSha256, { timeZone } = {}) {
@@ -457,8 +458,9 @@ export async function convergeCloudflare({
   closing,
   approvedDeletes,
   assertHost,
+  approval,
 }) {
-  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes, assertHost });
+  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes, assertHost, approval });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -484,6 +486,8 @@ export async function convergeCloudflareWith({
   // The ids named by the approval of the deletions, for a migration that has a State.
   approvedDeletes,
   assertHost,
+  // A transition with its own gate (the public protocol) replaces the generic Cloudflare change approval.
+  approval,
 }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
@@ -602,11 +606,12 @@ export async function convergeCloudflareWith({
       confirm: async ({ digest, summary, plan }) => {
         const authorPolicy = await deps.cloudflare.verifyAuthorPolicy();
         const approved = await ui.approve({
-          id: 'cloudflare-change',
-          title: 'Cloudflare資源の宣言的収束（OpenTofu apply）',
+          id: approval?.id ?? 'cloudflare-change',
+          title: approval?.title ?? 'Cloudflare資源の宣言的収束（OpenTofu apply）',
           binding: { target, planDigest: digest, authorPolicy },
-          question: 'この変更を Cloudflare に適用してよいですか？',
+          question: approval?.question ?? 'この変更を Cloudflare に適用してよいですか？',
           impact: [
+            ...(approval?.impact ?? []),
             'Codexia 専用の資源（DNS・Tunnel・Access アプリと専用 policy・Service Token・Worker route）だけを作成・変更する',
             `共有 Allow policy「${authorPolicy.name}」は Access アプリから参照するだけで、policy 自体は変更しない`,
             ...(replace.length
@@ -752,17 +757,6 @@ const MIGRATION_APPLICATIONS = Object.freeze([
 ]);
 const MIGRATION_ATTRIBUTES = Object.freeze(Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])));
 
-function requirePublicProtocolAdmission(plan, host) {
-  const converged = plan.noOp && observedActivation(plan, host) === 'ACTIVE';
-  if (!converged) {
-    throw new NeedsAction(
-      'PROTOCOL_NOT_ADMITTED',
-      '公開プロトコルは、通常Backend（R6）が認定releaseで稼働し収束した後にだけ有効化できる（R5以前のBypass禁止）',
-      'R6完了後に --enable-public-protocol を付けて再実行',
-    );
-  }
-}
-
 /**
  * Delete the per-path Bypass Applications of an already enabled deployment. This only narrows the public paths: publishing
  * them again as the product Application's overrides goes through the ordinary admission and approval afterwards.
@@ -770,11 +764,11 @@ function requirePublicProtocolAdmission(plan, host) {
  * resource it deletes. What an interrupted deletion left behind is removed the same way.
  */
 export async function migratePublicProtocol({ deps, target, command, retired, retiredIds = {} }) {
-  if (command !== 'run' || !deps.enablePublicProtocol)
+  if (command !== 'run')
     throw new NeedsAction(
       'PUBLIC_PATH_MIGRATION',
       'パス別の公開プロトコル用Access資源が残っている。製品Applicationの公開パス上書きへの移行が必要',
-      'run --enable-public-protocol を付けて再実行し、削除対象を確認して承認',
+      'codexia-bootstrap run で削除対象を確認して承認',
     );
   // The approval names the real resources, not just their addresses.
   const resources = [...retired].sort().map(address => ({ address, id: retiredIds[address] ?? null }));
@@ -803,33 +797,37 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
 }
 
 /**
- * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes.
- * Other paths keep their Access/application authorisation. The new desired state is independently re-observed.
+ * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes. The single
+ * approval names the public paths and the saved Plan; declining leaves them closed and is not a failure. Callers offer it
+ * only for a converged, activated runtime. Other paths keep their Access/application authorisation.
  */
-export async function enablePublicProtocol({ deps, target, plan, observed }) {
-  requirePublicProtocolAdmission(plan, observed.host);
+export async function enablePublicProtocol({ deps, target }) {
   const { ui } = deps;
-  if (deps.protocol.enabled()) {
-    ui.notice('変更なし: 公開プロトコルは有効（実観測）');
-    return observed;
-  }
   running(deps);
-  const approved = await ui.approve({
-    id: 'public-protocol',
-    title: '公開プロトコル経路の有効化（public_protocol_enabled=true、OpenTofu）',
-    binding: { target, plan: stablePlanDigest(plan), transition: 'public_protocol_enabled=true' },
-    details: [
-      `Account ${target.accountId} / Zone ${target.zoneId}`,
-      '公開するのは public-protocol-paths.json の限定pathだけ。owner/管理/identity経路は現行Accessとアプリ認可のまま',
-      ...deps.protocol.paths().map(item => `公開path: ${item}`),
-      'ワイルドカードBypassと製品全体のAccess解除は行わない',
-    ],
-  });
-  if (!approved) throw new NeedsAction('NOT_APPROVED', '公開プロトコルの有効化が承認されなかった。変更なし', '承認して再実行');
-  running(deps);
-  deps.diagnostics?.setActivation('UNKNOWN');
   deps.protocol.request();
-  await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES, limitUpdates: PROTOCOL_ATTRIBUTES });
+  try {
+    await convergeCloudflare({
+      deps,
+      target,
+      allowUpdate: PROTOCOL_UPDATES,
+      limitUpdates: PROTOCOL_ATTRIBUTES,
+      approval: {
+        id: 'public-protocol',
+        title: '外部 MCP の公開（任意。公開しなくても執筆は始められます）',
+        question: '次のパスをインターネットに公開しますか？',
+        impact: [
+          '次のパスは Cloudflare Access のログインを通らずに届く。認証は Codexia の OAuth が行う',
+          ...deps.protocol.paths().map(item => `公開path: ${item}`),
+          'ほかのパスは Access とアプリ認可のまま。ワイルドカードBypassと製品全体のAccess解除は行わない',
+        ],
+      },
+    });
+  } catch (error) {
+    if (error?.code !== 'NOT_APPROVED') throw error;
+    ui.notice('外部 MCP は公開していません（変更なし）');
+    return false;
+  }
+  deps.diagnostics?.setActivation('UNKNOWN');
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   const after = await deps.observeWorld();
   if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
@@ -839,8 +837,9 @@ export async function enablePublicProtocol({ deps, target, plan, observed }) {
       'Cloudflareの実状態を確認し、観測から再実行',
     );
   }
+  deps.diagnostics?.setActivation('ACTIVE');
   ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
-  return after;
+  return true;
 }
 
 const describeSummary = summary =>
@@ -953,6 +952,20 @@ export async function runLocalBootstrap({ command, deps }) {
         changeStarted = true;
         ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
       }
+      // A browser step by the Owner: an interactive run waits here and continues with a new observation.
+      const ownerRegistered = async () => {
+        if (!(command === 'run' && deps.multiStage)) return false;
+        const origin = deps.summaryFacts?.().origin ?? '<公開 origin>';
+        const registered = await ui.approve({
+          id: 'owner-registered',
+          title: 'Owner の Passkey 登録を待っています',
+          binding: { target, origin },
+          question: '登録を完了しましたか？（いいえで終了し、あとで再開できます）',
+          details: [`登録 URL: ${origin}/console/setup`],
+        });
+        running(deps);
+        return registered;
+      };
       let nextStages = null;
       do {
         running(deps);
@@ -1202,7 +1215,7 @@ export async function runLocalBootstrap({ command, deps }) {
           next: shape ? null : (recoveryHandoff ?? '観測と阻害要因を確認する（状態は変更していない）'),
           evidence: { planSha256 },
         });
-        if (nextStages && !nextStages.includes(shapeId)) {
+        if (nextStages && !nextStages.includes(shapeId) && !plan.noOp) {
           for (const line of detail) ui.notice(line);
           throw new NeedsAction(
             'STAGE_CHANGED',
@@ -1218,39 +1231,6 @@ export async function runLocalBootstrap({ command, deps }) {
             recoveryHandoff,
           );
         }
-        if (deps.enablePublicProtocol) {
-          if (!shape && interactiveRun) for (const line of detail) ui.notice(line);
-          const alreadyEnabled = deps.protocol?.enabled() === true;
-          if (command === 'plan') {
-            requirePublicProtocolAdmission(plan, observed.host);
-            ui.notice(
-              deps.protocol.enabled()
-                ? '変更なし: 公開プロトコルは有効（実観測）'
-                : '外部 MCP クライアント向けの限定公開が可能です。run --enable-public-protocol で別承認を求めます。',
-            );
-            return EXIT.OK;
-          }
-          changeStarted ||= !alreadyEnabled;
-          const published = await enablePublicProtocol({ deps, target, plan, observed });
-          const { plan: afterPlan } = currentPlan({
-            deps,
-            release,
-            observed: published,
-            intent: intentOf(published),
-            window: null,
-            createPlan: deps.createPlan,
-          });
-          if (observedActivation(afterPlan, published.host) !== 'ACTIVE' || !afterPlan.noOp)
-            throw new UnknownState(
-              'PUBLICATION_UNVERIFIED',
-              '公開経路変更後の通常BackendとFrontendの収束を確認できません',
-              '実観測から再実行',
-            );
-          diagnostics?.setActivation('ACTIVE');
-          if (!alreadyEnabled) completedStages.push('public-protocol');
-          outcome = 'ACTIVATED';
-          return EXIT.OK;
-        }
         if (!shape) {
           if (interactiveRun) for (const line of detail) ui.notice(line);
           ui.notice('停止: この状態はローカルBootstrapの通常経路（R4/R5/R6/R8）ではない。観測と阻害要因を確認する');
@@ -1261,17 +1241,24 @@ export async function runLocalBootstrap({ command, deps }) {
           showNote(ui, 'Owner 登録の手順', [
             `登録専用 API は公開済みです。次の URL で Passkey の本人登録を完了してください: ${origin}/console/setup`,
             '登録キーは再表示しません。受け取っていない場合は、登録前であることを確認し、再発行を別途承認してください（手順は scripts/deployment/local/README.md を参照）。',
-            '登録が完了したら、最後に表示するコマンドで同じ設定のまま再開します',
+            '登録が完了したら、続く確認で「はい」を選ぶと有効化まで進みます（中断した場合は、最後に表示するコマンドで再開します）',
           ]);
           ui.notice('変更なし: 登録専用 API は公開済み。Owner 本人の登録待ちです');
           outcome = 'AWAITING_OWNER';
-          return EXIT.OK;
+          if (!(await ownerRegistered())) return EXIT.OK;
+          nextStages = continuation['R5-owner'];
+          continue;
         }
         if (plan.noOp) {
           if (activation !== 'ACTIVE')
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
-          ui.notice('変更なし: 収束済み');
           outcome = 'ACTIVATED';
+          if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
+            if (await enablePublicProtocol({ deps, target })) {
+              changeStarted = true;
+              completedStages.push('public-protocol');
+            }
+          } else ui.notice('変更なし: 収束済み');
           return EXIT.OK;
         }
         if (command === 'plan') {
@@ -1411,7 +1398,7 @@ export async function runLocalBootstrap({ command, deps }) {
         if (planRoute === 'R4') {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
           running(deps);
-          ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
+          ui.notice('R4のhost設定完了。続けて Cloudflare収束（変更内容を確認）→ connector配置');
           const cloudflareResult = await convergeCloudflare({ deps, target, assertHost: assertEdgeRepairHost });
           completedStages.push('cloudflare');
           diagnostics?.record({
@@ -1455,7 +1442,7 @@ export async function runLocalBootstrap({ command, deps }) {
             showNote(ui, 'Owner 登録の手順', [
               `1. 下に表示される登録キーを、次の URL に貼り付けて、Passkey の本人登録を完了します: ${origin}/console/setup`,
               '   登録キーは、1 回限りで、発行から 24 時間有効です。ログと診断には残しません。',
-              '2. 登録が完了したら、最後に表示するコマンドで同じ設定のまま再開します',
+              '2. 登録が完了したら、続く確認で「はい」を選ぶと有効化まで進みます（中断した場合は、最後に表示するコマンドで再開します）',
             ]);
             deps.revealSecret('登録キー（Owner Setup Grant）', enrollmentKey);
             outcome = 'AWAITING_OWNER';
@@ -1466,18 +1453,20 @@ export async function runLocalBootstrap({ command, deps }) {
           ui.notice('Owner有効化の準備完了。登録済みOwnerとOAuth clientを検証し、登録専用Backendを停止しました');
           ui.notice('次の段階（R6 通常 Backend の有効化）に続きます。中断した場合は、最後に表示するコマンドで再開できます');
         }
+        if (shape.bootstrapMode === 'owner-setup' && !(await ownerRegistered())) return EXIT.OK;
         nextStages = deps.multiStage ? continuation[shapeId] : null;
+        if (planRoute === 'R6') {
+          outcome = 'ACTIVATED';
+          ui.notice('初回配備の有効化を確認しました');
+        }
         if (!nextStages) {
           if (planRoute === 'R3') {
             outcome = 'ACTIVATED';
             ui.notice('復元済み Backend の保護公開を確認しました');
-          } else if (planRoute === 'R6') {
-            outcome = 'ACTIVATED';
-            ui.notice('初回配備の有効化を確認しました');
           } else if (planRoute === 'R8') {
             outcome = 'ACTIVATED';
             ui.notice('通常更新を確認しました');
-          } else if (!deps.multiStage && continuation[shapeId]) {
+          } else if (!deps.multiStage && continuation[shapeId]?.length) {
             outcome = 'CONTINUES';
             ui.notice('次の段階は新しい実観測と別承認で開始する（再実行のコマンドは最後に表示）');
           }
@@ -1667,7 +1656,7 @@ function summarizeRun({
         ]
       : []),
     ...(readyToWrite && deps.protocol?.enabled() === false
-      ? ['任意: 外部 MCP を使う場合だけ、別の run に --enable-public-protocol を付けて実行（別承認）']
+      ? [`任意: 外部 MCP を使う場合は、run をもう一度実行して公開を承認する → ${resume()}`]
       : []),
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[

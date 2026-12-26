@@ -82,9 +82,9 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap plan \
 
 `plan` は配備資源（DNS・Tunnel・Access・Worker・State・VM構成）を変更しません。ただし観測のため、Cloudflare上に観測専用（Read系権限のみ・有限期限）の一時Account API Tokenを**実際に作成**し、終了時に失効します。作成の直前に目的・対象Account/Zone・権限・期限を表示し、既定拒否で承認を求めます。拒否・権限不足・発行結果不明のときは「資源なし」「変更なし」とは判断せず停止します。発行応答の喪失や失効を確認できない場合は、残存の可能性・Token名・最終有効期限・対処（Cloudflareのaccount token一覧で確認）を表示します。`doctor` はTokenを発行しません。`run` の承認は別です。
 
-## 3. R4からOwnerへの引渡しまで実行する
+## 3. 一回の `run` で稼働まで進める
 
-手順1の `run` を実行するとこの段階まで進みます。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
+手順1の `run` がこの手順です。中断後は同じ一行を再実行するか、運用者の SSH セッションから共通入口を sudo で直接起動できます。入口は署名済みの製品配備Manifestと導入済みパッケージの整合を確認します。
 
 ```bash
 sudo /usr/bin/codexia-bootstrap run \
@@ -92,17 +92,17 @@ sudo /usr/bin/codexia-bootstrap run \
   --management-hostname <ssh-host>
 ```
 
-この対話実行では、新しい観測に基づき、R4基盤準備、Cloudflare収束、connector配置、R5 Frontend公開、Owner登録の引渡しまでを順に案内します。各変更には個別のPlanと既定拒否の承認があります。R4でAnsibleが必要な直前には、Bootstrap上の承認に加えて運用者本人が特権段階を承認します。期限付きsudoersはそのAnsible段階のためだけに作られ、実行後に撤去・検証されます。認証、OpenTofu、Plan待ち、R5/R6に包括sudoは付与されません。
+この対話実行では、Cloudflareに一度ログインするだけで、R4基盤準備、Cloudflare収束、connector配置、R5 Frontend公開、Owner登録、R6通常稼働まで順に進みます。確認を求めるのは、R4基盤準備、Cloudflareの変更内容、外部MCPの公開、工程直前の一時sudoです。一時Tokenの発行、connector配置、R5、R6は自動で進み、画面に記録を残します。R4でAnsibleが必要な直前には、Bootstrap上の承認に加えて運用者本人が特権段階を承認します。期限付きsudoersはそのAnsible段階のためだけに作られ、実行後に撤去・検証されます。認証、OpenTofu、Plan待ち、R5/R6に包括sudoは付与されません。
 
-State のない新しい VM へ建て直す場合は、旧 VM の connector を停止し、再接続しないことを確認します。原稿や旧 State は移行されません。旧配備の版や公開状態にかかわらず、同じ `run` で既存資源を取り込み、現在の版の構成へ揃えます（廃止資源の削除を含む）。変更は保存 Plan の表示を確認して承認します。`--allow-*` の指定は不要です。外部 MCP の公開は閉じるため、必要なら稼働後に `--enable-public-protocol` で有効化し直します。中断後の再実行で、承認した対象にも適用計画の作成記録にもない資源が見つかると、変更せず停止します。その資源の出所を確認して Cloudflare 側で解消してから、同じ `run` を再実行します。
+State のない新しい VM へ建て直す場合は、旧 VM の connector を停止し、再接続しないことを確認します。原稿や旧 State は移行されません。旧配備の版や公開状態にかかわらず、同じ `run` で既存資源を取り込み、現在の版の構成へ揃えます（廃止資源の削除を含む）。変更は保存 Plan の表示を確認して承認します。`--allow-*` の指定は不要です。外部 MCP の公開は閉じるため、稼働後の確認で公開を承認すると有効化し直せます。中断後の再実行で、承認した対象にも適用計画の作成記録にもない資源が見つかると、変更せず停止します。その資源の出所を確認して Cloudflare 側で解消してから、同じ `run` を再実行します。
 
 初回にCloudflare認証が必要な場合、公式Device Flowのverification URL、user code、有効期限が別々に表示されます。URLをブラウザーで開き、表示された公式codeを使って対象と要求権限を確認してください。Bootstrap独自の承認コードを転記する操作はありません。通常の一回の実行内では、工程の境界や入力誤りを理由に再認証しません。期限切れや失効を観測した場合は理由を表示します。
 
 共有Allow policy候補は条件（include/require/exclude）を確認して、カーソルまたは番号で選択します。無効番号は同じ画面で再入力できます。変更承認は既定Noです。画面の「変更する内容」「変更しないもの」「現在の観測」「必要な承認」を確認し、`y` で承認、`n` またはEnterで拒否します。`y` を押すとEnterなしで確定します。内部digestは承認対象に拘束され、入力・転記は不要です。候補やPlanが変わると以前の承認は使えません。
 
-R5は[初回登録ランブック](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)に従い、登録後にBootstrapを再開します。
+R5は[初回登録ランブック](../../../docs/deployment/ANSIBLE-AUTH-RUNTIME.sdoc)に従います。登録を終えたら、表示中の確認に `y` で答えると同じ実行のまま有効化へ進みます。`n` なら終了し、次の `run` が登録待ちから再開します。
 
-SSH で VM に接続した本人が R5 を承認すると、VM 上の Bootstrap が登録キーを生成します。Ansible と登録処理にはダイジェストだけを渡します。登録専用 API の公開を確認した後、承認した SSH 端末に一度だけ表示されるキーを、公開 Origin の `/console/setup` に入力し、24 時間以内に Passkey を登録してください。再実行してもキーは表示されません。通常 API の有効化には別の承認が必要です。
+SSH で VM に接続した本人の `run` がR5に進むと、VM 上の Bootstrap が登録キーを生成します。Ansible と登録処理にはダイジェストだけを渡します。登録専用 API の公開を確認した後、承認した SSH 端末に一度だけ表示されるキーを、公開 Origin の `/console/setup` に入力し、24 時間以内に Passkey を登録してください。再実行してもキーは表示されません。通常 API は、登録完了を確認した後に有効化します。
 
 登録専用 API が公開済みなら、再実行は承認を求めず、Owner 本人の登録待ちを案内します。キーの発行後に登録専用 API の起動や公開で失敗した場合は、再実行すると実観測で「発行済み・未公開」を確認し、「登録専用 API の公開再開」を別承認として提示します。承認すると既存の grant のまま公開だけを再開し、キーの再表示や再発行は行いません。キーを受け取っていない場合の再発行は、この承認とは別に下記の手順で承認します。
 
@@ -110,9 +110,9 @@ SSH で VM に接続した本人が R5 を承認すると、VM 上の Bootstrap 
 
 表示前に接続が切れた場合やキーを紛失した場合は、同じ配備先のサービスアカウントで、承認済みのリポジトリ識別情報を設定した状態で `~/.local/bin/codexia-owner-setup --inspect <認定Fullイメージ>` を実行します。Owner が未登録であることと対象の grant ID を確認し、再発行を別途承認した場合に限り、同じ端末で `~/.local/bin/codexia-owner-setup --replace-explicitly-approved <認定Fullイメージ> <grant ID>` を実行します。確認画面で対象を照合して grant ID を入力すると、旧キーが失効し、新しいキーが一度だけ表示されます。
 
-## 4. 登録後にR6まで進める
+## 4. 中断した場合に登録後から再開する
 
-OwnerがPasskey登録を完了した後、`run` をもう一度実行するか、サービスアカウントで共通入口を起動します。
+登録待ちで終了した場合や接続が切れた場合は、`run` をもう一度実行するか、サービスアカウントで共通入口を起動します。この場合はCloudflareへのログインが改めて必要です。
 
 ```bash
 sudo -u codexia -H /usr/bin/codexia-bootstrap run \
@@ -120,7 +120,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
   --management-hostname <ssh-host>
 ```
 
-実観測に基づき、R5 Owner有効化準備とR6通常Backend稼働を別々のPlan・承認で進めます。既存Ownerを確認し、登録専用Backendを閉じてから通常Backendを有効化します。Owner登録grantは再発行しません。終了時の後始末が `VERIFIED` であり、再観測でR6が収束していることを確認します。
+実観測に基づき、R5 Owner有効化準備とR6通常Backend稼働を進めます。既存Ownerを確認し、登録専用Backendを閉じてから通常Backendを有効化します。Owner登録grantは再発行しません。終了時の後始末が `VERIFIED` であり、再観測でR6が収束していることを確認します。
 
 ## 5. 執筆を始める・任意で外部 MCP を公開する
 
@@ -128,7 +128,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 「最初の作品を作成」から作品と文書を作り、本文を入力して「作品に保存済み」を確認します。
 外部 MCP クライアントやローカル AI の設定は執筆・保存の前提ではありません。
 
-外部 MCP クライアントが必要な場合だけ、R6 が収束した同じ配備先で `run --enable-public-protocol` を別実行し、表示された対象と公開経路を確認して承認します。
+有効化の直後に、同じ `run` が外部 MCP の公開を確認します。外部 MCP クライアントが必要な場合だけ、公開するパスと変更内容を確認して承認します。承認しなくても執筆は始められます。後から公開する場合は `run` をもう一度実行します。
 外部公開の前提と承認境界は[公開プロトコルの段階承認](../../../docs/deployment/LOCAL-BOOTSTRAP-OPENTOFU.sdoc)、クライアント接続要件は [MCP OAuth 設計](../../../docs/architecture/MCP-OAUTH.sdoc) を参照してください。
 
 ## 6. 稼働中のBackendを更新する（R8）

@@ -32,7 +32,14 @@ import {
   planFromObservations,
   r4PublicationUnmet,
 } from '../preflight/observe.mjs';
-import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
+import {
+  createAutoApprover,
+  createGrantApprover,
+  createTerminalApprover,
+  createTerminalSelector,
+  parseGrants,
+  ROUTINE_GATES,
+} from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
@@ -89,7 +96,6 @@ const optionSpec = {
   'allow-delete': { type: 'string', multiple: true },
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
-  'enable-public-protocol': { type: 'boolean' },
   'recover-restored': { type: 'boolean' },
   'oidc-allowed-origins': { type: 'string' },
   'diagnostics-file': { type: 'string' },
@@ -117,10 +123,10 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
 R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
-通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
+外部MCP/OAuth公開: 稼働後の run が public-protocol-paths.json の限定pathと変更内容を示して確認する（既定は公開しない）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。probe-repair、public-protocol と R5（Owner登録・初回有効化）は手動のまま）
+承認: run の定型段階（一時Token発行・connector配置・R5・R6）は自動でログに残す。--auto-approve は基盤準備とCloudflare変更も自動にする（probe-repair・public-protocol・Owner登録の完了確認は常に手動）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -176,7 +182,6 @@ export function parseCli(argv, env = {}) {
         !values['allow-update'] &&
         !values['allow-rotate'] &&
         !values['allow-delete'] &&
-        !values['enable-public-protocol'] &&
         values['oidc-allowed-origins'] === undefined,
       'R3 --recover-restored は plan/run の対話・個別承認専用です。他の変更や自動承認とは組み合わせられません',
     );
@@ -205,6 +210,8 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
+/** Longer than the longest single apply that uses one token. */
+const TOKEN_RENEWAL_MS = 15 * 60_000;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
@@ -339,7 +346,9 @@ export async function buildDeps(
     ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice })
     : values['auto-approve']
       ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice })
-      : seam.createTerminalApprover(terminal);
+      : command === 'run' && !values['recover-restored']
+        ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice, isAuto: id => ROUTINE_GATES.includes(id) })
+        : seam.createTerminalApprover(terminal);
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
@@ -441,15 +450,19 @@ export async function buildDeps(
     return preparing;
   };
 
+  const signIn = async () => {
+    if (await cloudflareSession.isAuthenticated()) return;
+    await cloudflareSession.login({
+      scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(['run', 'uninstall'].includes(command) ? CF_WRITE_SCOPES : [])],
+    });
+  };
+
   const cloudflare = {
     async select() {
       await configureTarget();
       await lazy();
       lifecycle.assertRunning();
-      if (!(await cloudflareSession.isAuthenticated()))
-        await cloudflareSession.login({
-          scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(['run', 'uninstall'].includes(command) ? CF_WRITE_SCOPES : [])],
-        });
+      await signIn();
       // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
       const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
         const known = item => `${item.name}（ID ${item.id}）`;
@@ -633,9 +646,15 @@ export async function buildDeps(
     },
     async token(role) {
       const existing = issued.get(role);
-      if (existing) {
+      // A run can wait for the Owner for longer than a token lives: one near its end is revoked and issued again.
+      if (existing && existing.expiresOn.getTime() - clock().getTime() > TOKEN_RENEWAL_MS) {
         await cloudflareSession.assertUsable(existing);
         return existing.token;
+      }
+      if (existing) {
+        await signIn();
+        await cloudflareSession.revoke(existing);
+        issued.delete(role);
       }
       const handle = await cloudflareSession.issue({ role, ...state.selection });
       issued.set(role, handle);
@@ -1404,7 +1423,7 @@ export async function buildDeps(
       }
     },
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair, stateRecovery = false } = {}) => {
+    resumeCommand: ({ privileged = true, probeRepair, stateRecovery = false } = {}) => {
       const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
@@ -1423,7 +1442,6 @@ export async function buildDeps(
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
-      if (!repairOnly && publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
       if (!repairOnly && !stateRecovery && values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
@@ -1657,7 +1675,6 @@ export async function buildDeps(
         `\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`,
       );
     },
-    enablePublicProtocol: values['enable-public-protocol'] === true,
     recoverRestored: values['recover-restored'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,
