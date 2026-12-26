@@ -159,23 +159,10 @@ export function getNativeEvidenceAnchor(
   return snapshotRead(persistence, projectId, projectVersion, async reader => {
     const anchor = await reader.getEvidenceAnchor(projectId, evidenceId);
     if (!anchor) return undefined;
-    const [mentions, assertionLinks, history] = await Promise.all([
-      reader.listMentionLinks(projectId, evidenceId, 500),
-      reader.listEvidenceAssertions(projectId, evidenceId, 200),
-      reader.listEvidenceHistory(projectId, evidenceId, historyLimit),
-    ]);
-    const { quote, quoteSource } = await resolveNativeQuote(
-      anchor,
-      async () => history,
-      revisionId => reader.getRevision(projectId, anchor.documentId, revisionId),
-    );
-    const resolvedMentions = await Promise.all(
-      mentions.map(async link => ({ link, node: (await reader.getKnowledgeNode(projectId, link.nodeId)) ?? null })),
-    );
-    const resolvedAssertions = await Promise.all(
-      assertionLinks.map(async link => ({ link, assertion: (await reader.getAssertion(projectId, link.assertionId)) ?? null })),
-    );
-    return { anchor, quote, quoteSource, mentions: resolvedMentions, assertions: resolvedAssertions, history };
+    // Detail includes history even when the current quote is valid; reuse it in the shared projection.
+    const history = await reader.listEvidenceHistory(projectId, evidenceId, historyLimit);
+    const [view] = await readEvidenceViews(reader, projectId, [anchor], undefined, async () => history);
+    return view && { ...view, history };
   });
 }
 
@@ -275,6 +262,7 @@ async function readEvidenceViews(
   projectId: ProjectId,
   anchors: readonly EvidenceAnchor[],
   readRevision: RevisionRead = revisionReader(reader, projectId),
+  readHistory = (id: EvidenceId) => reader.listEvidenceHistory(projectId, id, 500),
 ) {
   const readNode = once(async id => (await reader.getKnowledgeNode(projectId, id as KnowledgeNodeId)) ?? null);
   const readAssertion = once(async id => (await reader.getAssertion(projectId, id as AssertionId)) ?? null);
@@ -289,7 +277,7 @@ async function readEvidenceViews(
     anchors.map(async anchor => {
       const { quote, quoteSource } = await resolveNativeQuote(
         anchor,
-        () => reader.listEvidenceHistory(projectId, anchor.id, 500),
+        () => readHistory(anchor.id),
         revisionId => readRevision(anchor.documentId, revisionId),
       );
       const page = links.get(anchor.id);

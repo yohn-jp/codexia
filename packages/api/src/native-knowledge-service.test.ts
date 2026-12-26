@@ -7,6 +7,7 @@ import type {
   ChangeSet,
   ChangeSetOperation,
   DocumentId,
+  EvidenceId,
   KnowledgeNodeId,
   Persistence,
   PersistenceReader,
@@ -19,6 +20,7 @@ import {
   applyNativeChangeSet,
   approveNativeChangeSet,
   getNativeChangeSet,
+  getNativeEvidenceAnchor,
   listNativeEvidenceForDocument,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
@@ -618,12 +620,20 @@ test('a document evidence list reuses its rows and Revision, and reads history o
       getDocument: async () => ({ headRevisionId: 'v2' }),
       getRevision: async (_project: string, _document: string, id: string) => ({ id, markdown: revisions[id] }),
       listDocumentEvidence: async () => anchors,
-      listEvidenceHistory: async (_project: string, id: string) => {
+      getEvidenceAnchor: async (_project: string, id: string) => anchors.find(item => item.id === id),
+      listEvidenceHistory: async (_project: string, id: string, limit: number) => {
+        if (calls.getEvidenceAnchor) assert.equal(limit, 1, 'detail uses its requested history limit');
         // Arrives after the other past quote has been read and released.
         if (id === 'late') await new Promise(resolve => setImmediate(resolve));
         return id === 'lost' ? [] : [{ revisionId: 'v1', fromUtf16: 0, toUtf16: 2, status: 'proposed' }];
       },
-      async *scanEvidenceLinkPages() {},
+      async *scanEvidenceLinkPages(_project: string, ids: string[]) {
+        for (const id of ids) {
+          yield { evidenceId: id, mentions: [{ nodeId: 'node' }], assertions: [{ assertionId: 'assertion' }] };
+        }
+      },
+      getKnowledgeNode: async () => ({ id: 'node' }),
+      getAssertion: async () => ({ id: 'assertion' }),
     },
     {
       get(target, name, receiver) {
@@ -650,4 +660,16 @@ test('a document evidence list reuses its rows and Revision, and reads history o
   assert.equal(calls.getRevision, 3);
   assert.equal(calls.listEvidenceHistory, 3);
   assert.equal(calls.getEvidenceAnchor, undefined);
+
+  for (const index of [0, 500, 501]) {
+    const listed = result.anchors[index];
+    assert.ok(listed);
+    const detail = await getNativeEvidenceAnchor(counted, 'project' as ProjectId, listed.anchor.id as EvidenceId, undefined, 1);
+    assert.ok(detail);
+    const { history, ...view } = detail;
+    assert.deepEqual(view, listed);
+    assert.equal(history.length, listed.anchor.id === 'lost' ? 0 : 1);
+  }
+  assert.equal(calls.listEvidenceHistory, 6, 'one history read per detail, including historical quote fallback');
+  assert.equal(calls.scanEvidenceLinkPages, 4, 'detail and list use the same bounded projection');
 });
