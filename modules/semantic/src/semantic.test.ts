@@ -110,6 +110,86 @@ test('snapshot lexical projection supplies source field weighting and classic RR
   assert.equal(combineHybridScores(1, null), 1 / 61);
 });
 
+test('semantic task status, cancellation and caller-chosen task IDs are scoped to the admitted work', async () => {
+  const actions = createSemanticActions({
+    async acquireCapability() {
+      return {
+        value: {
+          async status() {
+            return { indexAvailable: false };
+          },
+        },
+        async release() {},
+      };
+    },
+  } as unknown as ModuleContext);
+  const get = (id: string) => {
+    const action = actions.find(item => item.id === id);
+    assert.ok(action);
+    return action;
+  };
+  const rebuild = get('semantic.index.rebuild');
+  const status = get('semantic.task.status');
+  const cancel = get('semantic.task.cancel');
+  const indexStatus = get('semantic.index.status');
+  const taskId = 'same-client-task';
+  const fixture = (projectId: string) => {
+    let resolve!: () => void;
+    const promise = new Promise<void>(release => {
+      resolve = release;
+    });
+    const gate = { promise, resolve };
+    const readerSnapshot = { ...snapshot, projectId };
+    const context = {
+      projectId,
+      reader: {
+        ...makeSemanticReader(readerSnapshot, new Map()),
+        async list() {
+          await gate.promise;
+          return [];
+        },
+      },
+      signal: new AbortController().signal,
+    } as unknown as ModuleActionContext;
+    return { context, gate };
+  };
+  const a = fixture('work-a');
+  const b = fixture('work-b');
+  const aTask = rebuild.invoke({ taskId }, a.context);
+  const running = [aTask];
+  const data = async (action: typeof status, input: object, context: ModuleActionContext) => {
+    const result = await action.invoke(input, context);
+    assert.ok(result.ok);
+    return result.data;
+  };
+  try {
+    assert.deepEqual(await data(status, {}, b.context), { activeTasks: [] });
+    assert.deepEqual(((await data(indexStatus, {}, b.context)) as { activeTasks: unknown }).activeTasks, []);
+    assert.deepEqual(await data(cancel, { taskId }, b.context), { taskId, cancelled: false });
+    const bTask = rebuild.invoke({ taskId }, b.context);
+    running.push(bTask);
+    for (const { context } of [a, b]) {
+      assert.deepEqual(await data(status, {}, context), {
+        activeTasks: [{ taskId, phase: 'reading_snapshot', completed: 0, total: 0 }],
+      });
+    }
+    assert.deepEqual(await data(cancel, { taskId }, b.context), { taskId, cancelled: true });
+    b.gate.resolve();
+    await assert.rejects(bTask, { code: 'job_cancelled' });
+    assert.deepEqual(await data(status, {}, b.context), { activeTasks: [] });
+    assert.deepEqual(await data(status, {}, a.context), {
+      activeTasks: [{ taskId, phase: 'reading_snapshot', completed: 0, total: 0 }],
+    });
+    assert.deepEqual(await data(cancel, { taskId }, a.context), { taskId, cancelled: true });
+    a.gate.resolve();
+    await assert.rejects(aTask, { code: 'job_cancelled' });
+  } finally {
+    a.gate.resolve();
+    b.gate.resolve();
+    await Promise.allSettled(running);
+  }
+});
+
 test("semantic search caps vector overfetch at the provider's 100-hit contract", async () => {
   const requestedLimits: number[] = [];
   const embedding: SemanticEmbeddingCapability = {
