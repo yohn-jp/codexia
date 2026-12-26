@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import grp
 import shutil
 import signal
@@ -24,7 +25,7 @@ _spec.loader.exec_module(supervisor)
 
 USAGE = """使い方: sudo codexia-bootstrap uninstall [run と同じ対象指定オプション]
 Cloudflare の専用資源と、VM 内の Codexia（DB・原稿・秘密・State・VM 内バックアップ）を削除します。元に戻せません。
-独立した SSH かコンソールから実行してください。"""
+撤去対象の Cloudflare Tunnel 経由の SSH からは実行できません。"""
 CONNECTOR = "codexia-cloudflared.service"
 UNITS = (CONNECTOR, "codexia-api.socket", "codexia-api-gate.service")
 # Product-named, root-owned paths. /usr/bin/cloudflared is not here: an OS package or another service may share it.
@@ -188,32 +189,107 @@ def process_stat(pid):
     return head.split(b"(", 1)[1].decode(errors="replace"), int(tail.split()[1])
 
 
-def require_independent_path(start=None, environment=process_environment, stat_of=process_stat):
-    """The removal stops the connector, so the current connection must be proven not to use it. Only the process ancestry
-    proves it: under `login` this is a console; under sshd the session it started names the client, and a loopback client
-    came through the Tunnel. A multiplexer (tmux, screen) anywhere above outlives its connection, so it is refused."""
-    pid, chain = start or os.getpid(), []
+def process_chain(start, stat_of=process_stat):
+    chain = []
+    while start > 1:
+        name, parent = stat_of(start)
+        chain.append((start, name))
+        start = parent
+    return chain
+
+
+def process_variables(pid, environment=process_environment):
+    return dict(entry.split(b"=", 1) for entry in environment(pid).split(b"\0") if b"=" in entry)
+
+
+def cloudflare_ssh_peer(connection, run=subprocess.run):
+    """Identify the actual local TCP peer, not just a loopback address or an inherited SSH variable."""
     try:
-        while pid > 1:
-            name, parent = stat_of(pid)
-            chain.append((pid, name))
-            pid = parent
-        if any(name.startswith("tmux") or name.lower() == "screen" for _, name in chain):
-            refuse("tmux や screen の中からは撤去できない。独立した SSH かコンソールで直接実行する")
+        client, client_port, server, server_port = connection.split()
+        client, server = ipaddress.ip_address(client), ipaddress.ip_address(server)
+        client = getattr(client, "ipv4_mapped", None) or client
+        server = getattr(server, "ipv4_mapped", None) or server
+        if not client.is_loopback or not server.is_loopback:
+            return False
+        client_port, server_port = int(client_port), int(server_port)
+        if not (0 < client_port < 65536 and 0 < server_port < 65536):
+            return False
+        connector = run(["/usr/bin/systemctl", "show", CONNECTOR, "--property=MainPID", "--value"],
+                        capture_output=True, text=True, timeout=5, check=False)
+        if connector.returncode != 0 or int(connector.stdout.strip()) <= 1:
+            return False
+        pid = int(connector.stdout.strip())
+        peer = run(["/usr/bin/ss", "-Htnp", "state", "established",
+                    f"src {client} and sport = :{client_port} and dst {server} and dport = :{server_port}"],
+                   capture_output=True, text=True, timeout=5, check=False)
+        return peer.returncode == 0 and re.search(rf"pid={pid},", peer.stdout) is not None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+
+def process_tty(pid):
+    return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[4]
+
+
+def tmux_clients(chain, run=subprocess.run):
+    """Only consult a real pane's attached clients, as the server's own user; never its stale SSH environment."""
+    try:
+        index = next(i for i, (_, name) in enumerate(chain) if name.startswith("tmux"))
+        if index == 0:
+            return []
+        server, pane = chain[index][0], chain[index - 1][0]
+        # sudo can allocate a separate PTY. Inspect its invoking process, not its terminal proxy.
+        caller = next(pid for pid, name in chain[1:index] if name != "sudo")
+        if process_tty(caller) == b"0" or process_tty(caller) != process_tty(pane):
+            return []  # e.g. Claude Remote Control's own process/PTY inside a tmux-hosted agent
+        socket, server_id, session = process_variables(pane)[b"TMUX"].decode().rsplit(",", 2)
+        account = pwd.getpwuid(Path(f"/proc/{server}").stat().st_uid)
+        info = Path(socket).lstat()
+        if (int(server_id) != server or not session.isdecimal() or account.pw_name != os.environ.get("SUDO_USER")
+                or not stat.S_ISSOCK(info.st_mode) or info.st_uid != account.pw_uid):
+            return []
+        result = run(["/usr/bin/setpriv", f"--reuid={account.pw_uid}", f"--regid={account.pw_gid}", "--init-groups",
+                      "/usr/bin/tmux", "-S", socket, "list-clients", "-t", f"${session}", "-F", "#{client_pid}"],
+                     capture_output=True, text=True, timeout=5, check=False)
+        return [int(line) for line in result.stdout.splitlines() if line.isdecimal()] if result.returncode == 0 else []
+    except (KeyError, OSError, StopIteration, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def refuse_cloudflare_ssh(start=None, environment=process_environment, stat_of=process_stat,
+                         peer=cloudflare_ssh_peer, clients=tmux_clients):
+    """Refuse an observed dependency on the connector that will be stopped, not a terminal or agent type."""
+    def through_connector(chain):
         for index, (_, name) in enumerate(chain):
-            if name == "login":
-                return
             if name in ("sshd", "sshd-session") and index > 0:
-                for entry in environment(chain[index - 1][0]).split(b"\0"):
-                    if entry.startswith(b"SSH_CONNECTION="):
-                        client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
-                        if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
-                            refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
-                        return
+                try:
+                    connection = process_variables(chain[index - 1][0], environment).get(b"SSH_CONNECTION", b"")
+                    return peer(connection.decode())
+                except (OSError, ValueError):
+                    return False
+        return False
+
+    try:
+        chain = process_chain(start or os.getpid(), stat_of)
+        for _, name in chain:
+            if name.startswith("tmux"):
+                attached = clients(chain)
+                # If there is an independent client, the session remains reachable after the connector stops.
+                dependent = bool(attached) and all(through_connector(process_chain(pid, stat_of)) for pid in attached)
                 break
+            if name.lower() == "screen":
+                # A server's original connection is not evidence of the current attachment.
+                dependent = False
+                break
+            if name in ("sshd", "sshd-session"):
+                dependent = through_connector(chain)
+                break
+        else:
+            dependent = False
     except (OSError, ValueError, IndexError):
-        pass
-    refuse("現在の接続経路を確認できない。独立した SSH かコンソールで直接実行する")
+        dependent = False
+    if dependent:
+        refuse("撤去対象の Cloudflare Tunnel 経由の SSH です。別の接続経路から実行する")
 
 
 def hold_host_lock(account, run):
@@ -283,7 +359,7 @@ def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Po
 
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
-              cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
+              cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=refuse_cloudflare_ssh,
               remove=remove_vm, inspect=inspect_vm, owner=0, group=grp.getgrnam, everyone=pwd.getpwall):
     if "-h" in args or "--help" in args:
         print(USAGE)

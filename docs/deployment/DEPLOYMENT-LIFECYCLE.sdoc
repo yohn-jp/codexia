@@ -366,7 +366,7 @@ STATEMENT: >>>
 
 撤去の前提は次のとおりとし、確認できない場合は停止する。
 
-- 現在の接続がTunnelを経由しないSSHかコンソールであることを、プロセスの親子関係で確認できる。環境変数だけでは判定せず、tmuxやscreenの中からは実行できない。
+- 撤去対象のCloudflare Tunnelを経由するSSH接続は拒否する。実SSHプロセスの接続情報と、同じTCP接続の対向socketを所有する専用connectorの実PIDを照合する。tmuxの実paneからは現在attach中のclientを照合し、全clientが当該connectorに依存する場合は拒否する。tmux・screen・リモートエージェント・コンソールという実行形態、loopback、過去のSSH環境変数、接続情報の観測不能だけを理由に拒否しない。撤去に伴い当該Tunnelは失われるため、運用者は別の接続経路を使用する。
 - `codexia` アカウントは製品契約のuid/gid、固定home、パスワードロック、homeのmode 0700を満たす。
 - 削除対象の中にマウントがない。NFSやSSHFSのbackup先などは外してから実行する。削除対象を保持するfilesystemはこのVMのローカルディスクとする。
 - `codexia` グループを他の利用者が使っていない。
