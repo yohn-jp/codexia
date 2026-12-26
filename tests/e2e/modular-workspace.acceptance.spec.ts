@@ -1781,6 +1781,44 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(workspace.locator('[data-workspace-panel="outline"]')).toHaveCount(0);
   await expect(manuscript).toHaveText(draft);
 
+  // Focused writing uses the same mounted editor and never changes the saved pane configuration.
+  const beforeFocus = (await workspaceStorage(page)).raw;
+  const focusWriting = workspace.getByRole('button', { name: workspaceLabels.focusWriting, exact: true });
+  await expect(focusWriting).toBeVisible();
+  await manuscript.press('Control+End');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const selection = await manuscript.evaluate(() => window.getSelection()?.toString());
+  expect(selection).toBe('.');
+  await focusWriting.click();
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspace).toHaveAttribute('data-maximized-panel', 'editor');
+  await expect(floating).toBeHidden();
+  await expect(workspace.locator('[data-workspace-panel="inspector"]')).toBeHidden();
+  await expect(manuscript).toBeFocused();
+  expect(await manuscript.evaluate(() => window.getSelection()?.toString())).toBe(selection);
+  expect((await workspaceStorage(page)).raw).toBe(beforeFocus);
+  await expectDraft(page, fixture.scene.document.id, draft);
+  // Keyboard activation restores the same placement and editor selection.
+  await focusWriting.press('Enter');
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+  await expect(floating).toBeVisible();
+  await expect(workspace.locator('[data-workspace-panel="inspector"]')).toBeVisible();
+  expect((await workspaceStorage(page)).raw).toBe(beforeFocus);
+  await expect(manuscript).toBeFocused();
+  expect(await manuscript.evaluate(() => window.getSelection()?.toString())).toBe(selection);
+  await page.keyboard.insertText('！');
+  await expect(manuscript).toHaveText(draft.slice(0, -1) + '！');
+  await manuscript.press('Control+z');
+  await expect(manuscript).toHaveText(draft);
+  // Enter or Escape in IME composition is not a workspace command.
+  await manuscript.evaluate(el => {
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'にほんご' }));
+    for (const key of ['Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true }));
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
+  });
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+  await expectDraft(page, fixture.scene.document.id, draft);
+
   const layoutToggle = workspace.getByRole('button', { name: workspaceLabels.layout, exact: true });
   await expect(layoutToggle).toHaveAttribute('aria-expanded', 'false');
   await layoutToggle.click();
