@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { MODULE_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import { browserModule } from './browser.js';
 
 type Listener = (event: Event) => void;
@@ -426,15 +427,16 @@ test('the query limit counts code points, so supplementary characters are not cu
       },
     });
 
-    panel.query.value = '𠮷'.repeat(513);
+    const longestQuery = '𠮷'.repeat(MODULE_SEARCH_QUERY_MAX_LENGTH);
+    panel.query.value = `${longestQuery}𠮷`;
     panel.run.click();
     await settle();
-    assert.match(panel.status.textContent, /512文字以内/u);
+    assert.ok(panel.status.textContent.includes(`${MODULE_SEARCH_QUERY_MAX_LENGTH}文字以内`));
     assert.equal(queries.length, 0);
-    panel.query.value = '𠮷'.repeat(512);
+    panel.query.value = longestQuery;
     panel.run.click();
     await settle();
-    assert.deepEqual(queries, ['𠮷'.repeat(512)]);
+    assert.deepEqual(queries, [longestQuery]);
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

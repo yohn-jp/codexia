@@ -4,6 +4,7 @@ import {
   assertChangeOperation,
   type ChangeOperation,
   type KnowledgeProjectionEntry,
+  MODULE_SEARCH_QUERY_MAX_LENGTH,
   type ModuleAction,
   type ModuleActionContext,
   type ModuleContext,
@@ -244,8 +245,9 @@ test('term and query lengths count Unicode code points through proposal and regi
   );
   assert.throws(() => propose.inputSchema.parse({ canonical: `${longest}𠮷`, targetPath: target }), /256 characters/u);
   const query = findAction(actions, 'search.query').inputSchema;
-  assert.doesNotThrow(() => query.parse({ query: '𠮷'.repeat(512) }));
-  assert.throws(() => query.parse({ query: '𠮷'.repeat(513) }), /512 characters/u);
+  const longestQuery = '𠮷'.repeat(MODULE_SEARCH_QUERY_MAX_LENGTH);
+  assert.doesNotThrow(() => query.parse({ query: longestQuery }));
+  assert.throws(() => query.parse({ query: `${longestQuery}𠮷` }), new RegExp(`${MODULE_SEARCH_QUERY_MAX_LENGTH} characters`, 'u'));
 });
 
 test('a term registry never grows past 1 MiB and an oversized one can still be listed and shrunk', async () => {
