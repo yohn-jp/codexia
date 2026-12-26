@@ -33,6 +33,9 @@ export function hostLockFile(stateDirectory) {
  * open file description, which the engine keeps open and passes to every child as descriptor 9. A child that outlives
  * its parent (SIGKILL, orphaned provisioner) keeps the lock until it exits. Throws HostLockBusy without side effects.
  */
+/** Written by the root half of `uninstall` while it deletes the VM side (uninstall.py). */
+export const removalStarted = () => Boolean(fs.lstatSync('/var/lib/codexia-bootstrap/uninstall.started', { throwIfNoEntry: false }));
+
 const heldHere = new Set();
 const activeLocks = [];
 /** The innermost lock this process currently holds, or null: observation inside a transaction reuses it instead of re-locking. */
@@ -40,9 +43,13 @@ export const currentHostLock = () => activeLocks.at(-1) ?? null;
 /** True while this process holds the host lock through a transaction (children verify this process as the holder instead of re-locking). */
 export const hostLockHeldHere = () => heldHere.size > 0;
 
-export function acquireHostLock(stateDirectory) {
+export function acquireHostLock(stateDirectory, { inherited, removing = removalStarted } = {}) {
   const file = hostLockFile(stateDirectory);
-  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  // A parent that already holds the lock passes its open file description: flock on it succeeds without a second holder.
+  const fd = inherited ?? fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_NOFOLLOW);
+  const opened = fs.fstatSync(fd);
+  const named = fs.lstatSync(file);
+  assert.ok(opened.dev === named.dev && opened.ino === named.ino, 'The inherited descriptor is not the host lock');
   const acquired = spawnSync('flock', ['--exclusive', '--nonblock', '-E', String(HOST_LOCK_BUSY), '9'], {
     stdio: ['ignore', 'ignore', 'pipe', ...Array(6).fill('ignore'), fd],
   });
@@ -53,6 +60,8 @@ export function acquireHostLock(stateDirectory) {
   }
   try {
     assertPackageManagerIdle();
+    // Read under the lock: a removal that started after an earlier check is seen here. The removal passes its own lock.
+    if (inherited === undefined && removing()) throw new Error('撤去が途中です。sudo codexia-bootstrap uninstall を完了してください');
   } catch (error) {
     fs.closeSync(fd);
     throw error;

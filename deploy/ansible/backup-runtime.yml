@@ -130,6 +130,7 @@
     umask 077
     exec 9<"$HOME/.local/state/codexia-deploy/host.lock"
     flock -xn 9
+    [[ ! -e /var/lib/codexia-bootstrap/uninstall.started ]] # an interrupted removal
     stage="$(mktemp -d .keys.XXXXXXXX)"
     trap 'rm -rf -- "$stage"' EXIT
     if [[ ! -e sealing-private.pem && ! -L sealing-private.pem ]]; then
@@ -326,6 +327,7 @@
     state="$HOME/.local/state/codexia-deploy"
     exec 9<"$state/host.lock"
     flock -xn 9
+    [[ ! -e /var/lib/codexia-bootstrap/uninstall.started ]] # an interrupted removal
     for journal in deploy-transaction.json cutover-transaction.json backup-transaction; do
       [[ ! -e "$state/$journal" && ! -L "$state/$journal" ]]
     done

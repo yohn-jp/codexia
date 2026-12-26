@@ -13,7 +13,7 @@ import {
   verifyProductionRestore,
   verifyS3Restore,
 } from './fixture-backup.mjs';
-import { cleanupHost, setupHost } from './fixture-host.mjs';
+import { cleanupHost, setupHost, verifyUninstall } from './fixture-host.mjs';
 import { createManagementFixture } from './fixture-management.mjs';
 import { createFixtureProcess, must } from './fixture-process.mjs';
 import { createFixtureReport } from './fixture-report.mjs';
@@ -273,6 +273,7 @@ try {
   const began = report.now();
   await runBetterAuthLifecycle(ctx);
   await report.phase(`${scenario}_transitions`, began + (state.extractionBenchmarkMs ?? 0));
+  await verifyUninstall(ctx);
 } catch (error) {
   exitCode = interrupted === 'SIGINT' ? 130 : interrupted ? 143 : (error.exitCode ?? (error.code === 78 ? 78 : 1));
   const location = error.stack?.match(/\/(fixture(?:-[a-z]+)?\.mjs):(\d+):\d+/u);

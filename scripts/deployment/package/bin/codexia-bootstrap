@@ -8,13 +8,16 @@ package=/usr/lib/codexia-bootstrap
 cd /
 if [[ "$(id -u)" == 0 ]]; then
   # 運用者の特権起動入口。サービスアカウントが未作成でも到達でき、承認付きの起動前提の準備は権限管理親が行う。
-  [[ "${1:-}" == run && -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" != codexia ]] || {
-    printf '特権が必要な run は独立した運用者から sudo で実行してください。doctor/plan はサービスアカウントで実行します。\n' >&2
+  [[ ( "${1:-}" == run || "${1:-}" == uninstall ) && -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" != codexia ]] || {
+    printf '特権が必要な run/uninstall は独立した運用者から sudo で実行してください。doctor/plan はサービスアカウントで実行します。\n' >&2
     exit 2
   }
+  entry=privilege-supervisor.py
+  [[ "$1" != uninstall ]] || entry=uninstall.py
   shift
-  exec /usr/bin/python3 -I "$package/scripts/deployment/local/privilege-supervisor.py" "$@"
+  exec /usr/bin/python3 -I "$package/scripts/deployment/local/$entry" "$@"
 fi
+[[ "${1:-}" != uninstall ]] || { printf 'uninstall は独立した運用者から sudo で実行してください。\n' >&2; exit 2; }
 read -r expected_uid expected_gid < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); print(c["serviceUid"], c["serviceGid"])' "$package/deploy/product-contract.json")
 [[ "$expected_uid" =~ ^[1-9][0-9]*$ && "$expected_gid" =~ ^[1-9][0-9]*$ ]] || { printf 'サービスアカウント契約が不正です。\n' >&2; exit 2; }
 account="$(getent passwd "$expected_uid")" || { printf 'サービスアカウントを確認できません。\n' >&2; exit 2; }

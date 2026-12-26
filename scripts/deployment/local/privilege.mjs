@@ -5,7 +5,8 @@ const read = promisify(fs.read);
 const stages = Object.freeze({ bootstrap: 'B', connector: 'C' });
 const failure = message => Object.assign(new Error(message), { code: 'R4_PRIVILEGE_LEASE' });
 
-async function exchange(request) {
+/** One request byte to the root parent; true only when it answered that the privileged step was done or granted. */
+export async function exchange(request) {
   const requestFd = Number(process.env.CODEXIA_LEASE_REQUEST_FD);
   const responseFd = Number(process.env.CODEXIA_LEASE_RESPONSE_FD);
   if (![requestFd, responseFd].every(fd => Number.isSafeInteger(fd) && fd >= 3) || requestFd === responseFd) {

@@ -204,3 +204,11 @@ test('an adopted Tunnel whose observed ingress differs (service host, missing ma
     `replacement:${tunnel}`,
   ]);
 });
+
+test('removal admits only approved deletions of contract resources', () => {
+  const address = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
+  const approved = { removal: true, allowDelete: new Set([address]) };
+  assert.deepEqual(codes(run(plan([address, ['delete']]), approved)), []);
+  assert.deepEqual(codes(run(plan([address, ['delete']]), { removal: true })), [`unapproved-deletion:${address}`]);
+  assert.deepEqual(codes(run(plan([address, ['delete', 'create']]), approved)), [`replacement:${address}`]);
+});
