@@ -1,4 +1,9 @@
 import { z } from 'zod/v4';
+import { codePointLength } from './index.js';
+
+export const SCENE_STATE_EVENT_KINDS = ['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'] as const;
+/** Source plus its generated evidence metadata must fit this existing Story budget. */
+export const NARRATIVE_SOURCE_EVIDENCE_BYTES = 1_000_000;
 
 // Each `meta({ id })` shape is published once under `$defs` and referenced by every operation kind.
 const identitySchema = z.string().min(1).max(256).meta({ id: 'Id' });
@@ -7,7 +12,11 @@ const revisionSchema = identitySchema;
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
-function isJsonValue(input: unknown): input is JsonValue {
+function safeJsonKey(key: string): boolean {
+  return key.length <= 256 && !['__proto__', 'constructor', 'prototype'].includes(key);
+}
+
+export function isNarrativeSourceJson(input: unknown): input is JsonValue {
   const pending: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
   let count = 0;
   while (pending.length) {
@@ -17,7 +26,7 @@ function isJsonValue(input: unknown): input is JsonValue {
     if (++count > 10_000 || depth > 16) return false;
     if (value === null || typeof value === 'boolean') continue;
     if (typeof value === 'string') {
-      if (value.length > 100_000) return false;
+      if (codePointLength(value) > 100_000) return false;
       continue;
     }
     if (typeof value === 'number') {
@@ -37,15 +46,18 @@ function isJsonValue(input: unknown): input is JsonValue {
       return false;
     }
     for (const [key, item] of Object.entries(value)) {
-      if (key.length > 256 || key === '__proto__' || key === 'constructor' || key === 'prototype') return false;
+      if (!safeJsonKey(key)) return false;
       pending.push({ value: item, depth: depth + 1 });
     }
   }
   return true;
 }
 
-const jsonRecordSchema = z.custom<Record<string, JsonValue>>(
-  value => value !== null && typeof value === 'object' && !Array.isArray(value) && isJsonValue(value),
+// Zod's record parser normally omits __proto__. Check the unmodified input first so
+// the source evidence cannot silently differ from the submitted JSON value.
+const jsonRecordSchema = z.intersection(
+  z.unknown().refine(value => value !== null && typeof value === 'object' && !Array.isArray(value) && isNarrativeSourceJson(value)),
+  z.record(z.string(), z.unknown()),
 );
 const existingPreconditionSchema = z
   .discriminatedUnion('kind', [
@@ -91,10 +103,10 @@ const stateEventSchema = z
   .object({
     sceneId: identitySchema,
     order: z.number().int(),
-    kind: z.enum(['location', 'acquaintance', 'ownership', 'knowledge']),
+    kind: z.enum(SCENE_STATE_EVENT_KINDS),
     subject: identitySchema,
     object: identitySchema.nullable(),
-    payload: z.record(z.string(), z.unknown()).pipe(jsonRecordSchema),
+    payload: jsonRecordSchema,
     source: z.enum(['rule', 'llm-draft', 'manual']),
     eventId: identitySchema,
     propositionId: identitySchema.optional(),
@@ -103,7 +115,10 @@ const stateEventSchema = z
       .max(64)
       .optional(),
     confidence: z.number().min(0).max(1).optional(),
-    createdAt: z.string().datetime().optional(),
+    createdAt: z
+      .string()
+      .refine(value => Number.isFinite(Date.parse(value)))
+      .optional(),
     status: z.literal('confirmed'),
     replacesEventId: identitySchema.optional(),
   })
@@ -126,7 +141,7 @@ const narrativeOperationSchema = z.discriminatedUnion('kind', [
       kind: z.literal('entity.create'),
       precondition: absentPreconditionSchema,
       target: z.object({ entityId: identitySchema, entityType: identitySchema }).strict(),
-      values: z.record(z.string(), z.unknown()).pipe(jsonRecordSchema),
+      values: jsonRecordSchema,
     })
     .strict(),
   z
@@ -135,7 +150,7 @@ const narrativeOperationSchema = z.discriminatedUnion('kind', [
       kind: z.literal('entity.update'),
       precondition: existingPreconditionSchema,
       target: z.object({ entityId: identitySchema }).strict(),
-      changes: z.record(z.string(), z.unknown()).pipe(jsonRecordSchema),
+      changes: jsonRecordSchema,
     })
     .strict(),
   z
@@ -145,7 +160,7 @@ const narrativeOperationSchema = z.discriminatedUnion('kind', [
       precondition: absentPreconditionSchema,
       target: z.object({ sceneId: identitySchema }).strict(),
       collectionRevision: revisionSchema.optional(),
-      values: z.record(z.string(), z.unknown()).pipe(jsonRecordSchema),
+      values: jsonRecordSchema,
     })
     .strict(),
   z
@@ -164,7 +179,7 @@ const narrativeOperationSchema = z.discriminatedUnion('kind', [
       kind: z.literal('scene.update'),
       precondition: existingPreconditionSchema,
       target: z.object({ sceneId: identitySchema }).strict(),
-      changes: z.record(z.string(), z.unknown()).pipe(jsonRecordSchema),
+      changes: jsonRecordSchema,
     })
     .strict(),
   z
@@ -211,4 +226,10 @@ export const narrativeChangeSetSchema = z
     evidence: z.array(evidenceSchema).max(256),
     diagnostics: z.object({ before: diagnosticSnapshotSchema.nullable(), after: diagnosticSnapshotSchema.nullable() }).strict(),
   })
-  .strict();
+  .strict()
+  .refine(isNarrativeSourceJson, { message: 'NarrativeChangeSet exceeds source JSON limits or contains unsafe JSON' })
+  .refine(value => new TextEncoder().encode(JSON.stringify(value)).byteLength <= NARRATIVE_SOURCE_EVIDENCE_BYTES, {
+    message: 'NarrativeChangeSet exceeds the source size limit',
+  });
+
+export type NarrativeChangeSet = z.infer<typeof narrativeChangeSetSchema>;

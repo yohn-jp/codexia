@@ -14,6 +14,7 @@ import {
   snapshotScopeRevision,
   type ValueSchema,
 } from '@codexia/contracts';
+import { isNarrativeSourceJson, type NarrativeChangeSet, narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
 import { collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -955,7 +956,16 @@ const markStaleStateProposalsAction: StoryActionHandler<ReturnType<typeof markSt
   return changed;
 };
 
-const proposeNarrativeChangeSetAction: StoryActionHandler = async (input, context) => {
+const declaredNarrativeInput = declaredInput(narrativeChangeSetSchema);
+const narrativeInput: ValueSchema<NarrativeChangeSet> = {
+  ...declaredNarrativeInput,
+  parse(value) {
+    if (!isNarrativeSourceJson(value))
+      throw moduleActionInputError('NarrativeChangeSet exceeds source JSON limits or contains unsafe JSON');
+    return declaredNarrativeInput.parse(value);
+  },
+};
+const proposeNarrativeChangeSetAction: StoryActionHandler<NarrativeChangeSet> = async (input, context) => {
   const source = identifyNarrativeChangeSet(context, input);
   const existingResult = await context.invoke('core.proposals.get', { proposalId: source.coreProposalId });
   if (existingResult.ok) {
@@ -1155,7 +1165,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
   const compute = 'compute' as const;
   const zukan = createZukanHandlers({ sourceEntityRevision, prepareEntityUpdate });
   return [
-    defineStoryAction('story.changes.propose', propose, passThrough as ValueSchema<ObjectValue>, proposeNarrativeChangeSetAction),
+    defineStoryAction('story.changes.propose', propose, narrativeInput, proposeNarrativeChangeSetAction),
     defineStoryAction('story.snapshot.materialize', read, emptyInput, async (_input, context) => {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };

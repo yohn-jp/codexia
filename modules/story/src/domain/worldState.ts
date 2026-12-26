@@ -1,8 +1,9 @@
 import type { SnapshotId } from '@codexia/contracts';
+import { SCENE_STATE_EVENT_KINDS } from '@codexia/contracts/narrative-change-set';
 import { buildSceneLocationInfos } from './graph.js';
 import { type StoryGraphInput, type StorySnapshotResult, snapshotResult } from './types.js';
 
-export const SCENE_STATE_EVENT_KINDS = ['location', 'acquaintance', 'ownership', 'knowledge', 'attribute'] as const;
+export { SCENE_STATE_EVENT_KINDS };
 export type SceneStateEventKind = (typeof SCENE_STATE_EVENT_KINDS)[number];
 export type SceneStateEventSource = 'rule' | 'llm-draft' | 'manual';
 export type StateAssertionStatus = 'proposed' | 'confirmed' | 'rejected' | 'superseded';
