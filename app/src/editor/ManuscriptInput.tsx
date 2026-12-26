@@ -35,6 +35,8 @@ export interface ManuscriptPosition {
   scrollTop: number;
   /** The manuscript the position was read from. A position of another text is not applied; without it the text is unknown. */
   textHash?: string;
+  /** Remote writing requests require a verified Revision. null means a legacy or unsaved position. */
+  remoteRevisionId?: string | null;
 }
 
 export interface EvidenceRangeRequest {
@@ -48,6 +50,7 @@ export interface ManuscriptCaret {
   cursorSentenceIndex: number | null;
   scrollTop: number;
   textHash: string;
+  baseRevisionId?: string;
 }
 
 export interface ManuscriptInputProps {
@@ -123,6 +126,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const navigatorRef = useRef<((targetPath: string, termId: string) => void) | undefined>(onTermNavigate);
   const evidenceRef = useRef<DocumentEvidenceState | null>(evidenceState);
   const documentRevisionRef = useRef(documentRevision);
+  const revisionTextRef = useRef(evidenceSourceText);
   const evidenceCallbackRef = useRef(onEvidenceChange);
   const lastEvidenceLoadKeyRef = useRef(evidenceLoadKey);
   const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch });
@@ -132,6 +136,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     navigatorRef.current = onTermNavigate;
     evidenceRef.current = evidenceState;
     documentRevisionRef.current = documentRevision;
+    revisionTextRef.current = evidenceSourceText;
     evidenceCallbackRef.current = onEvidenceChange;
     latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch };
   });
@@ -145,6 +150,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     (position: ManuscriptPosition) => {
       const view = viewRef.current;
       if (!view) return true;
+      if (
+        position.remoteRevisionId !== undefined &&
+        (position.remoteRevisionId !== documentRevisionRef.current ||
+          readSourceText(view, sourceTextRef.current) !== revisionTextRef.current)
+      )
+        return false;
       if (position.textHash !== undefined && position.textHash !== fnv1aHash(view.state.doc.toString())) return false;
       const offset =
         position.cursorSentenceIndex === null ? null : sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
@@ -176,7 +187,11 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const { doc, selection } = view.state;
     const head = selection.main.head;
     const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
+    const source = sourceTextRef.current;
+    const revisionId = documentRevisionRef.current;
+    const revisionText = revisionTextRef.current;
     report(() => ({
+      baseRevisionId: source === revisionText ? revisionId || undefined : undefined,
       cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head),
       scrollTop,
       textHash: fnv1aHash(doc.toString()),

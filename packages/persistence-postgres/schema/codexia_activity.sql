@@ -4,6 +4,7 @@ CREATE TABLE cursor (
   project_id text NOT NULL CHECK (length(project_id) >= 1 AND length(project_id) <= 256 AND project_id ~ '^[A-Za-z0-9._:-]+$'),
   device_type text NOT NULL CHECK (device_type IN ('desktop', 'mobile')),
   scene_id text NOT NULL CHECK (length(scene_id) >= 1 AND length(scene_id) <= 512 AND scene_id !~ '[[:cntrl:]]'),
+  base_revision_id uuid,
   sentence_offset bigint CHECK (sentence_offset IS NULL OR abs(sentence_offset) <= 9007199254740991),
   page_index bigint CHECK (page_index IS NULL OR (page_index >= 0 AND page_index <= 9007199254740991)),
   updated_at timestamptz NOT NULL,

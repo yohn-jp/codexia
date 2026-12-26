@@ -142,11 +142,12 @@ async function remotePosition(
   sentenceOffset = 2,
   pageIndex = 2,
   deviceType = 'mobile',
+  baseRevisionId?: string,
 ) {
   const response = await author.fetch(`/api/projects/${projectId}/recent-activity`, {
     method: 'PUT',
     headers: { Origin: author.origin },
-    data: { sceneId, sentenceOffset, pageIndex, deviceType },
+    data: { sceneId, sentenceOffset, pageIndex, deviceType, baseRevisionId },
   });
   expect(response.ok()).toBe(true);
 }
@@ -174,7 +175,7 @@ async function openContinuePanel(page: Page) {
   return page.getByRole('region', { name: '続きから' });
 }
 
-for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
+for (const kind of ['writing', 'stale writing', 'legacy writing', 'reading', 'superseded reading'] as const) {
   test(`a delayed scene handles the chosen remote ${kind} position`, async ({ page, authorizeAuthor }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const { project, scene, second, author } = await createOAuthWritingFixture(
@@ -200,7 +201,11 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
       },
     });
     expect(patched.ok()).toBe(true);
-    await remotePosition(author, project.id, second.id, 3);
+    const current = await author.fetch(path);
+    expect(current.ok()).toBe(true);
+    const saved = (await current.json()) as { revision: { id: string } };
+    const baseRevisionId = kind === 'stale writing' ? revision.id : kind === 'legacy writing' ? undefined : saved.revision.id;
+    await remotePosition(author, project.id, second.id, 3, 2, 'mobile', baseRevisionId);
     await page.reload();
     await authorizeAuthor('desktop', page, { continueCurrentPage: true });
     await expect(manuscriptEditor(page)).toBeVisible();
@@ -228,7 +233,7 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     const response = page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET');
     try {
       const resumeAction = candidate.getByRole('button', {
-        name: kind === 'writing' ? '続きを書く' : persistenceLabels.openReadingPosition,
+        name: kind.endsWith('writing') ? '続きを書く' : persistenceLabels.openReadingPosition,
       });
       await expect(resumeAction).toHaveAccessibleDescription(second.title);
       await resumeAction.click();
@@ -254,6 +259,7 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
     if (kind === 'reading') {
       await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
     } else {
+      if (kind !== 'writing') await expect(page.getByText('原稿が変わったため、再開位置を復元できません。')).toBeVisible();
       await expect
         .poll(() =>
           manuscriptEditor(page).evaluate(element => {
@@ -261,12 +267,12 @@ for (const kind of ['writing', 'reading', 'superseded reading'] as const) {
             return content.cmTile?.root.view.state.selection.main.head;
           }),
         )
-        .toBe(prefix.length);
+        .toBe(kind === 'writing' ? prefix.length : 0);
     }
   });
 }
 
-test('recent activity hands off only numeric positions across devices, projects, and API restart', async ({
+test('recent activity hands off only positions and Revision IDs across devices, projects, and API restart', async ({
   browser,
   page,
   authorizeAuthor,
@@ -284,8 +290,11 @@ test('recent activity hands off only numeric positions across devices, projects,
       (await activity(author, f.project.id)).items.some(item => item.sceneId === f.scene.id && typeof item.sentenceOffset === 'number'),
     )
     .toBe(true);
+  expect(writes.some(write => typeof write.baseRevisionId === 'string')).toBe(true);
   for (const write of writes)
-    expect(Object.keys(write).every(key => ['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType'].includes(key))).toBe(true);
+    expect(Object.keys(write).every(key => ['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType', 'baseRevisionId'].includes(key))).toBe(
+      true,
+    );
   await remotePosition(author, f.project.id, f.scene.id);
   const secondContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const secondPage = await secondContext.newPage();

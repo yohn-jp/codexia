@@ -5,7 +5,7 @@ import { publicationOrigin } from './publication.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
 export const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
-export const POSTGRES_REVISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+export { isPostgresRevisionId, POSTGRES_REVISION_ID } from '../postgres-revision-id.js';
 
 export interface HttpFailure {
   status: number;
@@ -145,10 +145,6 @@ export function sendError(response: ServerResponse, error: unknown): void {
   }
   console.error('Unhandled Codexia API error', error);
   sendJson(response, 500, { error: 'Internal server error', code: 'INTERNAL_ERROR' });
-}
-
-export function isPostgresRevisionId(value: unknown): value is string {
-  return typeof value === 'string' && POSTGRES_REVISION_ID.test(value);
 }
 
 export function queryOf(request: IncomingMessage): URLSearchParams {

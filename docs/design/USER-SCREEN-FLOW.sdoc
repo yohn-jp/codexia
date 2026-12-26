@@ -55,6 +55,7 @@ STATEMENT: >>>
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-2.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=user-2)
 
 - **作品と構成:** 作成、インポート、選択、再開、巻・章・シーン・ノートの作成・移動を許された API 操作へ結び付ける。存在しない文書の直接リンクを空の編集画面で成功扱いしない。
+- **Desktopで執筆を再開する条件:** この端末に保存した文番号は本文のハッシュが一致した場合に使う。端末間で引き継ぐ文番号には、位置を記録した本文と一致する保存済みRevisionのIDを添える。文書を開いた時点でそのIDがない、Revisionが異なる、または編集中の本文がそのRevisionと異なる場合は、文番号を適用せず、原稿と現在の選択を保護する。
 - **原稿:** DesktopはCodeMirror、iOSはUIKit UITextView/TextKit 2ベースのネイティブ編集面でIME・カーソル・選択・undoを保護する。読書表示や日本語組版の変更は Markdown 原稿への暗黙の編集としない。
 - **履歴:** 元 Revision の表示、比較、復元を分ける。復元は新しい Revision を作り、過去の確定内容を破壊しない。
 - **知識・根拠:** 人物・設定・根拠・Evidence の一覧と詳細へ移動しても、元の document、selection、scroll、作者 scope を維持する。履歴が現在の Revision に一致しない根拠は再確認を要求する。

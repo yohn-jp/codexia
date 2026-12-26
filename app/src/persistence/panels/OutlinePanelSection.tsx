@@ -177,6 +177,7 @@ export function OutlinePanelSection({
                         cursorSentenceIndex: candidate.sentenceOffset,
                         scrollTop: candidate.scrollTop ?? 0,
                         textHash: candidate.textHash,
+                        remoteRevisionId: candidate.baseRevisionId,
                       })
                     }
                   >
