@@ -839,7 +839,7 @@ export async function runLocalBootstrap({ command, deps }) {
       ui.step?.('認定 Release を照合');
       release = await deps.acquireRelease();
       ui.notice(`認定Release検証済み: ${deps.target.repository} / source ${release.summary.sourceSha.slice(0, 12)}`);
-      if (deps.completePriorSetup) ui.notice('旧認定セットの未完R5/R6のみを完遂します。現認定候補への更新は別のrun・別承認です');
+      if (deps.completePriorSetup) ui.notice('旧認定セットの未完R4/R5/R6のみを完遂します。現認定候補への更新は別のrun・別承認です');
       running(deps);
       await deps.configureTarget?.();
       running(deps);
@@ -950,10 +950,10 @@ export async function runLocalBootstrap({ command, deps }) {
         const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
-        if (deps.completePriorSetup && ROUTES[shapeId] && !['R5', 'R6'].includes(planRoute))
+        if (deps.completePriorSetup && ROUTES[shapeId] && !['R4', 'R5', 'R6'].includes(planRoute))
           throw new NeedsAction(
             'PRIOR_SETUP_ROUTE',
-            '旧認定の完遂はR5/R6だけを許可します',
+            '旧認定の完遂はR4/R5/R6だけを許可します',
             '別の保護復旧や通常更新は --complete-prior-setup を外して独立承認してください',
           );
         const shape = ROUTES[shapeId];

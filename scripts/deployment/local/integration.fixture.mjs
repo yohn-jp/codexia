@@ -71,7 +71,7 @@ if (stage === 'bootstrap') {
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
   if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE, databaseOid: '456',
     bootstrapIntent: { clusterId: '123', databaseOid: '456', image: process.env.SETUP_IMAGE },
-    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
+    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null }, authoringEmpty: true, ownerBindingSha256: null };
 }
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
@@ -220,7 +220,7 @@ export function scenario(kind, { candidateIdentity = {} } = {}) {
       value.edge = {
         ...value.edge,
         deployment: { versionId: 'v2' },
-        frontend: frontendIdentity,
+        frontend: JSON.parse(uploads.at(-1).assets.get('desktop/update-identity.json').toString('utf8')),
         ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}),
       };
       fs.writeFileSync(world, JSON.stringify(value));

@@ -298,7 +298,7 @@ class ObserveDatabaseTests(unittest.TestCase):
     def test_unbound_application_objects_are_unconverged_never_pristine(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
-        for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}):
+        for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}, {"appRelations": 0, "managedSchemas": 0}):
             with self.subTest(db=db), tempfile.TemporaryDirectory() as tmp:
                 directory = Path(tmp)
                 row = {"schemaBindingExists": False, "authExists": False, **db}
@@ -309,7 +309,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                         return self.observe(directory=directory, **kwargs)
 
                 result = observe_unbound(resume_clean=True)
-                self.assertEqual(result["state"], "unconverged")
+                self.assertEqual(result["state"], "unconverged" if db["appRelations"] or db["managedSchemas"] else "pristine")
                 self.assertNotIn("bootstrapIntent", result)
                 (directory / "owner-setup.intent").write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
                 (directory / "owner-setup.intent").chmod(0o600)

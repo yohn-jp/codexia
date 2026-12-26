@@ -1710,6 +1710,35 @@ test('older setup accepts only its exact observed installation and never reconst
     mutate(value);
     assert.throws(() => assertPriorSetupHost(value, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
   }
+  for (const state of ['pristine', 'unconverged', 'initialized']) {
+    const unregistered = structuredClone(base);
+    unregistered.host.H = 'partial';
+    unregistered.host.backend = { state: 'absent' };
+    unregistered.host.topology.systemUnits.gateState = 'closed';
+    unregistered.host.database = {
+      state,
+      authState: 'absent',
+      clusterId: '123',
+      databaseOid: '456',
+      bootstrapIntent: { image, clusterId: '123', databaseOid: '456' },
+      ...(state === 'initialized' ? { schemaFingerprint: schema } : {}),
+    };
+    assert.equal(assertPriorSetupHost(unregistered, cert, [schema]), true);
+    const changed = structuredClone(unregistered);
+    changed.host.database.bootstrapIntent.image = 'foreign';
+    assert.throws(() => assertPriorSetupHost(changed, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
+    changed.host.database.bootstrapIntent.image = image;
+    changed.host.topology.systemUnits.gateState = 'open';
+    assert.throws(() => assertPriorSetupHost(changed, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
+  }
+  const noGrant = structuredClone(base);
+  noGrant.host.backend = { state: 'absent' };
+  noGrant.host.topology.systemUnits.gateState = 'closed';
+  noGrant.host.database.ownerSetupCheckpoint.grantBindingSha256 = null;
+  noGrant.host.database.authoringEmpty = true;
+  assert.equal(assertPriorSetupHost(noGrant, cert, [schema]), true);
+  noGrant.host.database.authoringEmpty = false;
+  assert.throws(() => assertPriorSetupHost(noGrant, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
   const stopped = structuredClone(base);
   stopped.host.backend = { state: 'setup', unitSha256: hash };
   stopped.host.topology.systemUnits.gateState = 'closed';

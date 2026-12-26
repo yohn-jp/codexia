@@ -266,24 +266,26 @@ test('verified empty and partial infrastructure, owner setup, first activation a
   assert.equal(planFromObservations(ui).plan.requiresPreservation, false);
 });
 test('an interrupted first initialization resumes only through the recorded intent of this database and image', () => {
-  const f = fixture();
-  absentFrontend(f);
-  absentBackend(f);
-  f.host.H = 'ready';
-  f.host.database = { state: 'unconverged', authState: 'absent', clusterId: '123', databaseOid: '456' };
-  f.intent = 'install';
-  const unexplained = planFromObservations(f).plan;
-  assert.equal(unexplained.observation.state.D, 'incompatible');
-  assert.equal(unexplained.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '999', image: f.candidateBackend.image };
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: image('9') };
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image };
-  const resumed = planFromObservations(f).plan;
-  assert.equal(resumed.observation.state.D, 'pristine');
-  assert.equal(resumed.candidateRoute, 'R4');
-  assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+  for (const state of ['pristine', 'unconverged']) {
+    const f = fixture();
+    absentFrontend(f);
+    absentBackend(f);
+    f.host.H = 'ready';
+    f.host.database = { state, authState: 'absent', clusterId: '123', databaseOid: '456' };
+    f.intent = 'install';
+    const unexplained = planFromObservations(f).plan;
+    assert.equal(unexplained.observation.state.D, state === 'pristine' ? 'pristine' : 'incompatible');
+    assert.equal(unexplained.candidateRoute, state === 'pristine' ? 'R4' : 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '999', image: f.candidateBackend.image };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: image('9') };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image };
+    const resumed = planFromObservations(f).plan;
+    assert.equal(resumed.observation.state.D, 'pristine');
+    assert.equal(resumed.candidateRoute, 'R4');
+    assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+  }
 });
 test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
   const f = fixture();

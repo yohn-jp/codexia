@@ -510,6 +510,13 @@ def require_no_legacy_history():
     require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
 
 
+def authoring_empty():
+    """Check only a positively observed unregistered or registered pre-activation checkpoint."""
+    empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+    require(empty in ("t", "f"))
+    return empty == "t"
+
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
@@ -537,19 +544,19 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
     if not db["schemaBindingExists"] and not interrupted:
         require(not db["authExists"])
-        if db["appRelations"] == 0 and db["managedSchemas"] == 0:
-            return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
-        # An unbound database holding application objects is an interrupted first initialization, never a
-        # normal state. It is reported as such; only the recorded installation intent can resume it.
+        pristine = db["appRelations"] == 0 and db["managedSchemas"] == 0
+        # Preserve the original installation intent even if the process stopped
+        # after writing it but before creating a single application object.
         require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
-        result = {"state": "unconverged", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"],
-                  "authState": "absent"}
+        result = {"state": "pristine" if pristine else "unconverged", "clusterId": cluster["clusterId"], "authState": "absent"}
+        if not pristine:
+            result["databaseOid"] = cluster["databaseOid"]
         if (resume_clean and writer is None and not containers.get("codexia-api")
                 and all(metadata(state_dir / name) is None for name in (
                     "owner-setup.installation", "owner-setup.promoted", "owner-setup.grant", "owner-setup.grant.pending"))):
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
-                result["bootstrapIntent"] = intent
+                result.update({"databaseOid": cluster["databaseOid"], "bootstrapIntent": intent})
         return result
     schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
@@ -664,6 +671,8 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     }
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
+        if resume_clean:
+            result["authoringEmpty"] = authoring_empty()
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"
     elif owner["consumed"] and owner["ownerCount"] == 1 and owner["ownerBinding"]:

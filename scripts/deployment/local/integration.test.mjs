@@ -297,6 +297,60 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
   }
 });
 
+test('the explicit old certified setup resumes R4 before or during application DDL', async () => {
+  for (const state of ['pristine', 'unconverged']) {
+    const s = scenario('r4');
+    try {
+      const prior = s.priorRelease();
+      const old = prior.admission.certificate;
+      const world = s.readWorld();
+      world.host.H = 'partial';
+      world.host.topology = {
+        hostReadyExceptConnector: true,
+        systemUnits: { gateState: 'closed' },
+        secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true },
+      };
+      world.host.database = {
+        state,
+        authState: 'absent',
+        clusterId: '123',
+        databaseOid: '456',
+        bootstrapIntent: { image: old.image, clusterId: '123', databaseOid: '456' },
+      };
+      fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      s.deps.acquireRelease = async () => prior;
+      s.deps.completePriorSetup = true;
+      const observe = s.deps.observeWorld;
+      s.deps.preflightHost = async () => {
+        const fresh = await observe();
+        assertPriorSetupHost(fresh, old, s.deps.authSchemas);
+        return fresh;
+      };
+      const approvals = [];
+      s.deps.ui.approve = async request => {
+        approvals.push(request.id);
+        return true;
+      };
+      s.env.SETUP_IMAGE = old.image;
+      r4Infrastructure(s, { outputs: outputsOf });
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.deepEqual(approvals, ['r4', 'connector-install']);
+      assert.equal(s.calls()[0].vars.codexia_auth_bootstrap_image, old.image);
+      assert.equal(s.calls()[0].vars.codexia_database_initialization_approved, true);
+      assert.equal(s.readWorld().host.database.setupImage, old.image);
+      assert.equal(s.readWorld().host.database.databaseOid, '456');
+      assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256, null);
+      assert.equal(s.readWorld().host.backend.state, 'absent');
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.ok(approvals.includes('r5'));
+      assert.equal(s.readWorld().host.database.setupImage, old.image);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R4 stays unknown when connector execution succeeds but protected publication is not verified', async () => {
   const s = scenario('r4');
   try {

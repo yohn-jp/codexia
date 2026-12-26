@@ -112,7 +112,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
-旧認定セットの未完R5/R6: --complete-prior-setup と --prior-release-dir <dir>（または --prior-release-tag <tag>）で旧導入記録を完遂。新候補の更新は別run
+旧認定セットの未完R4/R5/R6: --complete-prior-setup と --prior-release-dir <dir>（または --prior-release-tag <tag>）で旧導入記録を完遂。新候補の更新は別run
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
@@ -187,7 +187,7 @@ const certifiedAuthSchemas = () => {
   return values;
 };
 
-/** Only a proved first-installation grant may continue with its own older signed candidate. */
+/** Only the proved first-installation intent may continue with its own older signed candidate. */
 export function assertPriorSetupHost({ host, hostPinSha256 }, certificate, authSchemas) {
   const database = host?.database;
   const gate = host?.topology?.systemUnits?.gateState;
@@ -198,6 +198,24 @@ export function assertPriorSetupHost({ host, hostPinSha256 }, certificate, authS
     /^[a-f0-9]{64}$/u.test(backend.containerSha256 ?? backend.unitSha256 ?? '') &&
     ['open', 'closed'].includes(gate);
   const closedSlot = backend?.state === 'absent' && gate === 'closed';
+  const identity =
+    host?.M === 'ready' &&
+    /^[a-f0-9]{64}$/u.test(host.hostId ?? '') &&
+    /^[a-f0-9]{64}$/u.test(hostPinSha256 ?? '') &&
+    host.transaction === null &&
+    freshInstallation(database, certificate.image);
+  const exactSchema = database?.state === 'initialized' && database.schemaFingerprint === certificate.identity.migrationFingerprint;
+  const noOwner = database?.ownerBindingSha256 == null && database?.settingsSha256 == null;
+  const noAuth = database?.authState === 'absent' && !checkpoint && (['pristine', 'unconverged'].includes(database.state) || exactSchema);
+  const noGrant =
+    exactSchema &&
+    database?.authState === 'pending' &&
+    database.setupImage === certificate.image &&
+    typeof checkpoint?.setupMarkerPresent === 'boolean' &&
+    checkpoint.grantBindingSha256 === null &&
+    database.authoringEmpty === true &&
+    authSchemas.includes(database.authSchemaSha256);
+  if (identity && ['ready', 'partial'].includes(host.H) && closedSlot && noOwner && (noAuth || noGrant)) return true;
   // The explicitly observed expired unused grant is read-only: the existing session stops and displays the separate reissue procedure.
   const pending =
     (database?.authState === 'pending' || (database?.authState === 'recovery' && database.ownerGrant === 'expired')) &&
@@ -206,15 +224,10 @@ export function assertPriorSetupHost({ host, hostPinSha256 }, certificate, authS
   const enrolled = ['unprepared', 'ready'].includes(database?.authState) && registeredOwnerCheckpointReady(host);
   if (
     !(
-      host?.M === 'ready' &&
+      identity &&
       host.H === 'ready' &&
-      /^[a-f0-9]{64}$/u.test(host.hostId ?? '') &&
-      /^[a-f0-9]{64}$/u.test(hostPinSha256 ?? '') &&
-      host.transaction === null &&
-      database?.state === 'initialized' &&
+      exactSchema &&
       database.setupImage === certificate.image &&
-      freshInstallation(database, certificate.image) &&
-      database.schemaFingerprint === certificate.identity.migrationFingerprint &&
       authSchemas.includes(database.authSchemaSha256) &&
       checkpoint?.setupMarkerPresent === true &&
       /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '') &&
@@ -225,9 +238,10 @@ export function assertPriorSetupHost({ host, hostPinSha256 }, certificate, authS
   )
     throw new NeedsAction(
       'PRIOR_SETUP_UNVERIFIED',
-      '旧認定の未完導入・同一DB・発行済みgrant・保護API slotを確認できません',
+      '旧認定の未完導入・同一DB・正規準備checkpoint・保護API slotを確認できません',
       '署名済み旧セットと実観測を確認してください。通常Backendがすでに稼働している場合は --complete-prior-setup を外します',
     );
+  return false;
 }
 
 const connectorPin = () => {
@@ -948,8 +962,10 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
-    if (inspectAdoption && values['complete-prior-setup'])
-      assertPriorSetupHost(host, state.release.admission.certificate, certifiedAuthSchemas());
+    const priorUnregistered =
+      inspectAdoption && values['complete-prior-setup']
+        ? assertPriorSetupHost(host, state.release.admission.certificate, certifiedAuthSchemas())
+        : false;
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -973,7 +989,11 @@ export async function buildDeps(
     // The edge topology of an earlier per-path deployment cannot be read: with a State the session migrates it first;
     // without one the rebuild imports and deletes those resources.
     const retired = retiredProtocolResources(observation);
-    if (inspectAdoption && values['complete-prior-setup'] && (!readable || !tunnel || receipt || retired.length))
+    if (
+      inspectAdoption &&
+      values['complete-prior-setup'] &&
+      (receipt || retired.length || state.protocolEnabled || (!readable && tunnel) || (!priorUnregistered && (!readable || !tunnel)))
+    )
       throw new NeedsAction(
         'PRIOR_SETUP_STATE',
         '旧認定完遂には同一VMの既存Stateと保護されたTunnelが必要です',
@@ -1019,7 +1039,7 @@ export async function buildDeps(
     const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
     const probe = state.probe ?? (hostSettled && readable ? await readProbe() : null);
     if (!probe) {
-      if (inspectAdoption && values['complete-prior-setup'])
+      if (inspectAdoption && values['complete-prior-setup'] && !priorUnregistered)
         throw new NeedsAction('PRIOR_SETUP_PROBE', '旧認定完遂の保護公開を観測できません', '観測資格を別承認で復旧してください');
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
@@ -1080,7 +1100,17 @@ export async function buildDeps(
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
     });
-    if (inspectAdoption && values['complete-prior-setup'] && !initialPublicationBoundaryReady(observedEdge))
+    if (
+      inspectAdoption &&
+      values['complete-prior-setup'] &&
+      !initialPublicationBoundaryReady(observedEdge) &&
+      !(
+        priorUnregistered &&
+        observedEdge.backend === null &&
+        observedEdge.publicProtocolEnabled === false &&
+        observedEdge.frontendState === 'absent'
+      )
+    )
       throw new NeedsAction('PRIOR_SETUP_EDGE', '旧認定完遂の保護経路を確認できません', '公開経路を別承認で復旧してください');
     return { ...host, edge: observedEdge };
   };
