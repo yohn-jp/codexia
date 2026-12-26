@@ -468,7 +468,7 @@ function validateImportedStoryNotes(archive: WorkArchive): void {
 }
 
 function checkSnapshotCount(count: number, maximum: number, label: string): void {
-  if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', `${label} exceeds the portable export page limit`);
+  if (count >= maximum) fail(413, 'WORK_ARCHIVE_LIMIT', `${label} exceeds the portable export limit`);
 }
 function checkCompleteGraphPages(rows: readonly { nodeId: KnowledgeNodeId }[], readLimit: number, label: string): void {
   const counts = new Map<KnowledgeNodeId, number>();
@@ -575,6 +575,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         const entry = { id, nodeId, surface, normalized, scope, status };
         if (!aliases.has(id)) addSizeFloor(entry);
         aliases.set(id, entry);
+        checkSnapshotCount(aliases.size, knowledgeLimit('aliases') + 1, 'Aliases');
       }
       for (const {
         relation: { id, sourceId, targetId, type, attributes, validity, status },
@@ -582,6 +583,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
         const entry = { id, sourceId, targetId, type, attributes, validity, status };
         if (!relations.has(id)) addSizeFloor(entry);
         relations.set(id, entry);
+        checkSnapshotCount(relations.size, knowledgeLimit('relations') + 1, 'Relations');
       }
     }
 
@@ -589,6 +591,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const mentions: WorkArchive['evidence']['mentions'] = [];
     const assertionEvidence: WorkArchive['evidence']['assertionEvidence'] = [];
     const unresolved = emptyUnresolved();
+    const retained = { anchors: archiveAnchors, mentions, assertionEvidence };
     const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId);
     omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
     checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
@@ -645,8 +648,10 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
           entry.toUtf16 <= canonical.markdown.length &&
           digest(canonical.markdown.slice(entry.fromUtf16, entry.toUtf16)) === entry.quoteSha256;
         addSizeFloor(entry);
-        if (current) archiveAnchors.push(entry);
-        else unresolved.anchors.push(entry);
+        const target = current ? retained : unresolved;
+        const limit = current ? evidenceLimit : unresolvedLimit;
+        target.anchors.push(entry);
+        checkSnapshotCount(target.anchors.length, limit('anchors') + 1, 'Evidence anchors');
         checkSnapshotCount(page.mentions.length, linkReadLimits.mentionsPerAnchor, `Mentions for evidence ${anchor.id}`);
         for (const item of page.mentions) {
           const link = {
@@ -658,15 +663,15 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
             extractorVersion: item.extractorVersion,
           };
           addSizeFloor(link);
-          if (current) mentions.push(link);
-          else unresolved.mentions.push(link);
+          target.mentions.push(link);
+          checkSnapshotCount(target.mentions.length, limit('mentions') + 1, 'Evidence mentions');
         }
         checkSnapshotCount(page.assertions.length, linkReadLimits.assertionsPerAnchor, `Assertion evidence for evidence ${anchor.id}`);
         for (const item of page.assertions) {
           const link = { assertionId: item.assertionId, evidenceId: item.evidenceId, role: item.role };
           addSizeFloor(link);
-          if (current) assertionEvidence.push(link);
-          else unresolved.assertionEvidence.push(link);
+          target.assertionEvidence.push(link);
+          checkSnapshotCount(target.assertionEvidence.length, limit('assertionEvidence') + 1, 'Assertion evidence');
         }
       }
       if (index !== anchors.length) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Evidence pages do not match their anchors');

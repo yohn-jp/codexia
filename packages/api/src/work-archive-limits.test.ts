@@ -413,12 +413,18 @@ test('archive export reads related data when the floor is not exceeded', async (
   assert.equal(reads.later, 3);
 });
 
-test('archive export stops reading evidence once retained anchors alone exceed 8 MiB', async () => {
+test('archive export stops reading evidence once total retained data exceeds 8 MiB', async () => {
   const reads = { documents: 0, assertions: 0 };
   const evidenceDocuments = Array.from({ length: 100 }, () => randomUUID());
   await assert.rejects(
     exportWorkArchive(
       persistence({
+        listPortableModuleRecords: async () => ({
+          records: (async function* () {
+            yield { moduleId: 'story', key: 'note', value: { text: 'a'.repeat(4 * MiB) } };
+          })(),
+          omittedAuthorityModules: [],
+        }),
         listEvidenceDocumentIds: async () => evidenceDocuments,
         listDocumentEvidence: async (_project: unknown, document: string) => {
           reads.documents++;
@@ -473,4 +479,144 @@ test('archive export ranks a sibling group whose stored order key exceeds the ar
     ids.map(id => keys.get(id)),
     ['0000000001', '0000000002'],
   );
+});
+
+test('archive export stops scanning knowledge when the distinct aggregate limit overflows', async t => {
+  for (const kind of ['aliases', 'relations'] as const) {
+    for (const count of [10_000, 10_001]) {
+      await t.test(`${kind} at ${count}`, async () => {
+        // At most 900 distinct records per node. Relations appear at both endpoints.
+        const nodes = Array.from({ length: Math.ceil(count / 900) * 2 }, () => randomUUID());
+        let emitted = 0;
+        const store = persistence({
+          listAllKnowledgeNodes: async () => nodes.map(id => ({ id, type: 'person', name: 'A', attributes: {}, status: 'confirmed' })),
+          async *scanKnowledgeGraphBatches() {
+            for (let index = 0; emitted < count; index += 2) {
+              const [sourceId, targetId] = nodes.slice(index, index + 2);
+              const size = Math.min(900, count - emitted);
+              emitted += size;
+              if (kind === 'aliases') {
+                yield {
+                  aliases: records(size, n => ({
+                    nodeId: sourceId,
+                    alias: { id: randomUUID(), nodeId: sourceId, surface: `n${n}`, normalized: `n${n}`, scope: null, status: 'confirmed' },
+                  })),
+                  relations: [],
+                };
+              } else {
+                const relations = records(size, n => ({
+                  id: randomUUID(),
+                  sourceId,
+                  targetId,
+                  type: `r${n}`,
+                  attributes: {},
+                  validity: {},
+                  status: 'confirmed',
+                }));
+                yield { aliases: [], relations: [sourceId, targetId].flatMap(nodeId => relations.map(relation => ({ nodeId, relation }))) };
+              }
+            }
+            if (count > 10_000) assert.fail('export must stop before requesting another Knowledge page');
+          },
+        });
+        const result = exportWorkArchive(store, projectId);
+        if (count === 10_000) assert.equal((await result).knowledge[kind].length, count);
+        else await assert.rejects(result, { status: 413, code: 'WORK_ARCHIVE_LIMIT' });
+      });
+    }
+  }
+});
+
+test('archive export stops reading evidence at the aggregate count before the later assertion read', async t => {
+  for (const current of [true, false]) {
+    await t.test(current ? 'current' : 'unresolved', async () => {
+      const maximum = current ? 10_000 : 20_000;
+      // Unknown revision IDs exercise the independently bounded unresolved bucket.
+      const ids = Array.from({ length: Math.ceil((maximum + 1) / 499) + 1 }, () => randomUUID());
+      let reads = 0;
+      await assert.rejects(
+        exportWorkArchive(
+          persistence({
+            listDocuments: async () =>
+              ids.map(id => ({ id, parentId: null, kind: 'scene', title: 'Scene', orderKey: id, headRevisionId: revisionId })),
+            getDocumentHeadRevisions: async (_scope: unknown, heads: { documentId: string; revisionId: string }[]) =>
+              heads.map(head => ({ ...head, revision: { id: head.revisionId, markdown: 'x' } })),
+            listEvidenceDocumentIds: async () => ids,
+            listDocumentEvidence: async (_project: unknown, document: string) => {
+              reads++;
+              return records(499, () => ({
+                id: randomUUID(),
+                documentId: document,
+                revisionId: current ? revisionId : randomUUID(),
+                fromUtf16: 0,
+                toUtf16: 1,
+                quoteSha256,
+                status: 'confirmed',
+              }));
+            },
+            listAssertions: async () => assert.fail('export must not read assertions after an aggregate evidence overflow'),
+          }),
+          projectId,
+        ),
+        { status: 413, code: 'WORK_ARCHIVE_LIMIT' },
+      );
+      assert.ok(reads < ids.length);
+    });
+  }
+});
+
+test('archive export stops after cumulative mention and assertion-evidence link limits', async t => {
+  for (const kind of ['mentions', 'assertionEvidence'] as const) {
+    await t.test(kind, async () => {
+      const pageSize = kind === 'mentions' ? 900 : 199;
+      const count = 40_001;
+      const anchors = records(Math.ceil(count / pageSize) + 1, () => ({
+        id: randomUUID(),
+        documentId,
+        revisionId: kind === 'mentions' ? revisionId : randomUUID(),
+        fromUtf16: 0,
+        toUtf16: 1,
+        quoteSha256,
+        status: 'confirmed',
+      }));
+      const linkedIds = Array.from({ length: pageSize }, () => randomUUID());
+      let emitted = 0;
+      await assert.rejects(
+        exportWorkArchive(
+          persistence({
+            listEvidenceDocumentIds: async () => [documentId],
+            listDocumentEvidence: async () => anchors,
+            async *scanEvidenceLinkPages(_project: unknown, ids: readonly string[]) {
+              for (const id of ids) {
+                const size = Math.min(pageSize, count - emitted);
+                emitted += size;
+                yield {
+                  evidenceId: id,
+                  mentions:
+                    kind === 'mentions'
+                      ? records(size, n => ({
+                          evidenceId: id,
+                          nodeId: linkedIds[n],
+                          status: 'confirmed',
+                          source: 'a',
+                          confidence: null,
+                          extractorVersion: null,
+                        }))
+                      : [],
+                  assertions:
+                    kind === 'assertionEvidence'
+                      ? records(size, n => ({ assertionId: linkedIds[n], evidenceId: id, role: 'supports' }))
+                      : [],
+                };
+                if (emitted === count) assert.fail('export must stop retrieving pages after aggregate link overflow');
+              }
+            },
+          }),
+          projectId,
+        ),
+        { status: 413, code: 'WORK_ARCHIVE_LIMIT' },
+      );
+      assert.equal(emitted, count);
+    });
+  }
 });
