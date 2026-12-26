@@ -320,10 +320,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         markupDecorationsExtension,
         EditorView.domEventHandlers({
           contextmenu: (event, view) => {
-            if (!offersMarkupMenu(event, view)) return false;
-            event.preventDefault();
-            markupRef.current?.openMenu(event.clientX, event.clientY);
-            return true;
+            // The event is not cancelled: the native menu with copy and paste opens as usual.
+            if (offersMarkup(event, view)) markupRef.current?.offer(event.clientX, event.clientY);
+            return false;
           },
         }),
         styleNonceExtension(),
@@ -474,13 +473,10 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   );
 });
 
-/**
- * The formatting menu replaces the native one only on a selection within one line. Elsewhere, with Shift and while
- * the text cannot be changed, the native copy and paste menu stays.
- */
-function offersMarkupMenu(event: MouseEvent, view: EditorView): boolean {
+/** The formatting bar is offered for a selection within one line of a writable manuscript. */
+function offersMarkup(event: MouseEvent, view: EditorView): boolean {
   const { from, to, empty } = view.state.selection.main;
-  if (event.shiftKey || empty || view.state.readOnly || isViewComposing(view) || to > view.state.doc.lineAt(from).to) return false;
+  if (empty || view.state.readOnly || isViewComposing(view) || to > view.state.doc.lineAt(from).to) return false;
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
   return position !== null && position >= from && position <= to;
 }

@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { type FormEvent, forwardRef, type KeyboardEvent, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { type FormEvent, forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { dialog, dialogActions, dialogTitle } from '../ui/dialog.css';
 import { TextInput } from '../ui/Field';
@@ -13,7 +13,8 @@ export type MarkupKind = 'ruby' | 'bouten';
 
 export interface MarkupCommandsHandle {
   run(kind: MarkupKind): void;
-  openMenu(x: number, y: number): void;
+  /** Shows the formatting bar beside the native context menu, without taking focus from the editor. */
+  offer(x: number, y: number): void;
 }
 
 /** The manuscript text and line a ruby dialog was opened on. A changed text is never written over. */
@@ -42,11 +43,13 @@ function apply(view: EditorView, lineFrom: number, edit: MarkupEdit): void {
     selection: { anchor: from + edit.insert.length },
     annotations: isolateHistory.of('full'),
     userEvent: 'input',
+    // Formatting adds notation only. Input filters would rewrite ellipses the author already has in the selection.
+    filter: false,
     scrollIntoView: true,
   });
 }
 
-/** ルビ・傍点の操作。右クリックメニューと「表示と書式」は同じ `run` を使う。 */
+/** ルビ・傍点の操作。右クリックの書式バーと操作欄は同じ `run` を使う。 */
 export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => EditorView | null }>(function MarkupCommands(
   { view: readView },
   ref,
@@ -84,26 +87,15 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
     view.focus();
   };
 
-  useImperativeHandle(ref, () => ({ run, openMenu: (x, y) => setMenu({ x, y }) }));
+  useImperativeHandle(ref, () => ({ run, offer: (x, y) => setMenu({ x, y }) }));
 
   useEffect(() => {
-    const element = menuRef.current;
-    if (!menu || !element) return;
-    element.showPopover();
-    element.querySelector('button')?.focus();
+    if (menu) menuRef.current?.showPopover();
   }, [menu]);
 
   useEffect(() => {
     if (request) dialogRef.current?.showModal();
   }, [request]);
-
-  const moveMenuFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    event.preventDefault();
-    const items = [...event.currentTarget.querySelectorAll('button')];
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    items[(items.indexOf(document.activeElement as HTMLButtonElement) + step + items.length) % items.length]?.focus();
-  };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -128,25 +120,27 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
       <div
         ref={menuRef}
         popover="auto"
-        role="menu"
+        role="toolbar"
         aria-label="書式"
         className={styles.menu}
-        // biome-ignore lint/style/noInlineStyles: The menu opens at the pointer position.
+        // biome-ignore lint/style/noInlineStyles: The bar opens at the pointer position.
         style={menu ? { insetInlineStart: menu.x, insetBlockStart: menu.y } : undefined}
-        onKeyDown={moveMenuFocus}
         onToggle={event => {
-          if (event.newState !== 'closed') return;
-          setMenu(null);
-          if (!dialogRef.current?.open) readView()?.focus();
+          if (event.newState === 'closed') setMenu(null);
         }}
       >
-        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => run('ruby')}>
-          ルビ
-        </button>
-        <button type="button" role="menuitem" className={styles.menuItem} onClick={() => run('bouten')}>
-          傍点
-        </button>
-        <p className={styles.menuHint}>通常のメニューは Shift+右クリック</p>
+        {(['ruby', 'bouten'] as const).map(kind => (
+          <button
+            type="button"
+            className={styles.menuItem}
+            key={kind}
+            // The editor keeps focus and its selection while the bar is pressed.
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => run(kind)}
+          >
+            {kind === 'ruby' ? 'ルビ' : '傍点'}
+          </button>
+        ))}
       </div>
       <dialog
         ref={dialogRef}
