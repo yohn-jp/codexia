@@ -466,13 +466,14 @@ class ObserveDatabaseTests(unittest.TestCase):
             intent.write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
             intent.chmod(0o600)
 
-            def observe_owner(owner):
+            def observe_owner(owner, *, resume_clean=False, authoring_empty=True):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "sql", side_effect=lambda _database, query:
+                                     ("t" if authoring_empty else "f") if "public.project" in query else "t"), \
                         patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
-                    return self.observe(directory=directory, resume_clean=True)
+                    return self.observe(directory=directory, resume_clean=resume_clean)
 
-            before_marker = observe_owner(no_grant)
+            before_marker = observe_owner(no_grant, resume_clean=True)
             self.assertEqual(before_marker["authState"], "pending")
             self.assertTrue(before_marker["authoringEmpty"])
             self.assertEqual(before_marker["ownerSetupCheckpoint"], {
@@ -481,11 +482,11 @@ class ObserveDatabaseTests(unittest.TestCase):
             marker = directory / "owner-setup.installation"
             marker.write_text("123\n")
             marker.chmod(0o600)
-            before_grant = observe_owner(no_grant)
+            before_grant = observe_owner(no_grant, resume_clean=True)
             self.assertEqual(before_grant["authState"], "pending")
             self.assertTrue(before_grant["ownerSetupCheckpoint"]["setupMarkerPresent"])
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
-            after_grant = observe_owner(issued)
+            after_grant = observe_owner(issued, resume_clean=True)
             self.assertEqual(after_grant["authState"], "pending")
             self.assertNotIn("authoringEmpty", after_grant)
             self.assertNotIn("ownerGrant", after_grant)
@@ -522,9 +523,15 @@ class ObserveDatabaseTests(unittest.TestCase):
             preparing = observe_owner(enrolled)
             self.assertEqual(preparing["authState"], "unprepared")
             self.assertEqual(preparing["settingsSha256"], hashlib.sha256(runtime.read_bytes()).hexdigest())
+            self.assertNotIn("authoringEmpty", preparing)
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.write_text("activation-ready\n")
             promoted.chmod(0o600)
             self.assertEqual(observe_owner(enrolled)["authState"], "ready")
+            self.assertNotIn("authoringEmpty", observe_owner(enrolled))
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.chmod(0o644)
             with self.assertRaises(ValueError):
                 observe_owner(enrolled)
