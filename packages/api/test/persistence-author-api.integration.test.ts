@@ -547,7 +547,7 @@ test('authenticated PostgreSQL API rejects stale manuscript restore approval wit
   assert.deepEqual(await readHead(), { headRevisionId: editedAfterApproval.revision.id, markdown: editedAfterApproval.revision.markdown });
 });
 
-test('document mutations distinguish missing and soft-deleted targets from stale versions', async t => {
+test('[TEST-DATA-003-002] document mutations reject a foreign-project target and distinguish missing, deleted and stale targets', async t => {
   const { base, ownerHeaders } = await startAuthorApi(t);
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
     method: 'POST',
@@ -594,6 +594,10 @@ test('document mutations distinguish missing and soft-deleted targets from stale
   });
   assert.equal(foreignThroughWrongProject.status, 404);
   assert.equal(((await foreignThroughWrongProject.json()) as { code: string }).code, 'PERSISTENCE_NOT_FOUND');
+  const foreignUnderOwnerProject = await fetch(`${base}/api/v1/persistence/projects/${otherProjectId}/documents/${foreign.id}`, {
+    headers: ownerHeaders,
+  });
+  assert.equal(foreignUnderOwnerProject.status, 200, 'a rejected cross-project mutation must leave the document in its own project');
 
   const createDocument = async (title: string) => {
     const response = await fetch(documentsPath, {

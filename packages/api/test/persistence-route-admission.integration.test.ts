@@ -20,7 +20,7 @@ async function startAuthorApi(t: TestContext) {
   return { base, ownerHeaders, persistence };
 }
 
-test('PostgreSQL API admits only authenticated declared persistence methods and paths', async t => {
+test('[TEST-AUTH-002-002] PostgreSQL API rejects unknown routes and methods before credentials or body and persists no denied write', async t => {
   const { base, ownerHeaders, persistence } = await startAuthorApi(t);
   const candidateProjectId = randomUUID() as ProjectId;
 
