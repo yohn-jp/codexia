@@ -521,10 +521,11 @@ mv -- "$state/deployed-release.json" "$1/prior-release.json"
 systemctl --user daemon-reload
 "$HOME/.local/bin/codexia-require-clean-api-target"`,
   });
-  const observer = join(home, '.local/bin/codexia-preflight-observe');
+  const sourceObserver = join(ctx.repoRoot, 'deploy/ansible/preflight-observe.py');
+  const installedObserver = join(home, '.local/bin/codexia-preflight-observe');
   const authSchemaQuery = await readAuthSchemaQuery();
   // Derive the actual target binding from the same reviewed read-only observer used by R3.
-  const readTarget = async () =>
+  const readTarget = async (observer = sourceObserver) =>
     JSON.parse(
       await output(
         ctx.rootless('python3', [
@@ -615,6 +616,13 @@ print(json.dumps(dict(
   assert.deepEqual(await readTarget(), target);
   await writeApproval(handoffDigest);
   await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-publication' });
+  // The normal recovery deploy prepares the installed observer. Before that phase the fixture reads the
+  // checked-out source, not a helper that an ordinary first/update deployment does not install.
+  const [sourceSha256, installedSha256] = (await output(ctx.rootless('sha256sum', [sourceObserver, installedObserver])))
+    .split('\n')
+    .map(line => line.split(' ')[0]);
+  assert.match(sourceSha256, /^[a-f0-9]{64}$/u);
+  assert.equal(installedSha256, sourceSha256);
   const published = JSON.parse(await output(ctx.rootless('cat', [join(state, 'deployed-release.json')])));
   assert.equal(published.recoveryOperationId, operationId);
   assert.equal(published.recoveryEvidenceSha256, handoffDigest);
@@ -623,7 +631,7 @@ print(json.dumps(dict(
   assert.equal(await sql(`SELECT datallowconn FROM pg_database WHERE oid = ${Number(replaced)}`), 'f');
   assert.equal(await output(ctx.systemctl(['show', '--property=ActiveState', '--value', services[0]])), 'inactive');
   assert.equal(await output(ctx.systemctl(['show', '--property=UnitFileState', '--value', services[0]])), 'disabled');
-  assert.deepEqual(await readTarget(), target);
+  assert.deepEqual(await readTarget(installedObserver), target);
   // Observe the real fixture writer without claiming production mirror/Cloudflare identity. The actual
   // protected observer checks the committed operation, current writer settings and retained receipt.
   const live = JSON.parse(
@@ -658,7 +666,7 @@ record, digest = o["read_recovery_handoff"](directory)
 o["assert_published_recovery"](directory, record, digest, {"state": "running", "writer": json.loads(sys.argv[3])}, {"gateState": sys.argv[4]})
 o["require_revocation_complete"](directory, record, observe_live=False)
 `,
-    observer,
+    installedObserver,
     state,
     JSON.stringify(writer),
     gateState,
