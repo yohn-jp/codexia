@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { FIXTURE_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
 test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart and removal revokes the grant', async t => {
@@ -350,7 +350,8 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     assert.ok(passage?.headRevisionId);
     const evidenceId = randomUUID();
     const assertionId = randomUUID();
-    const proposition = { statement: '根拠', fieldName: '性格', fieldValue: '事実' };
+    const nodeId = randomUUID();
+    const proposition = { kind: 'knowledge-statement/v1', nodeId, statement: '根拠', fieldName: '性格', fieldValue: '事実' };
     const quoteSha256 = createHash('sha256').update('根拠').digest('hex');
     const basis = reviewBasis(await factDigest(proposition), 'supports', { documentId: passage.id, quoteSha256 });
     const command = { projectId: mcpProjectId, assertionId, reviews: [{ evidenceId, basis, decision: 'checked' }], expectedVersion: null };
@@ -358,6 +359,18 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       project_version: reviewSnapshot.snapshot.projectVersion,
       idempotency_key: 'coauthor-fact-review',
       operations: [
+        {
+          type: 'knowledge.node.save',
+          command: {
+            projectId: mcpProjectId,
+            id: nodeId,
+            type: 'character',
+            name: '根拠',
+            attributes: {},
+            status: 'confirmed',
+            expectedVersion: null,
+          },
+        },
         {
           type: 'evidence.anchor.save',
           command: {
@@ -391,13 +404,20 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       ],
     };
     const submitReview = (args: typeof reviewArgs) => client.callTool({ name: 'propose_knowledge', arguments: args });
+    const ungrounded = await submitReview({
+      ...reviewArgs,
+      idempotency_key: 'coauthor-fact-review-ungrounded',
+      operations: reviewArgs.operations.filter(operation => ['knowledge.node.save', 'evidence.assertion.save'].includes(operation.type)),
+    });
+    assert.equal(ungrounded.isError, true);
+    // A failed confirmation rolls back the new node as well; reuse the same IDs in the grounded batch.
     const reviewed = await submitReview(reviewArgs);
     assert.notEqual(reviewed.isError, true, JSON.stringify(reviewed.structuredContent));
     const reviewChange = reviewed.structuredContent?.data as { changeSet: { id: string; status: string } };
     assert.equal(reviewChange.changeSet.status, 'applied');
     const replayReview = await submitReview(reviewArgs);
     assert.notEqual(replayReview.isError, true, JSON.stringify(replayReview.structuredContent));
-    assert.equal((replayReview.structuredContent?.data as typeof reviewChange).changeSet.id, reviewChange.changeSet.id);
+    assert.equal((replayReview.structuredContent?.data as typeof reviewChange | undefined)?.changeSet.id, reviewChange.changeSet.id);
     const readReview = () =>
       client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.evidence.assertion.reviews', input: { assertionId } } });
     const history = await readReview();

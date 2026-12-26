@@ -1,11 +1,12 @@
 export {
   FactReviewError,
+  overwritesFactReview,
   readFactReviewChoices,
   readFactReviews,
   saveFactReviewRecord,
   withFactReview,
-  overwritesFactReview,
 } from './fact-reviews.js';
+export { assertKnowledgeConfirmation, KnowledgeConfirmationError } from './knowledge-confirmation.js';
 export {
   createPostgresPersistence,
   createRuntimePostgresPool,

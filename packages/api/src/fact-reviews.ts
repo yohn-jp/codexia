@@ -1,8 +1,9 @@
 import type { AssertionId, FactReview, PersistenceTransaction, ProjectId } from '@codexia/persistence-contracts';
 import { saveFactReviewRecord } from '@codexia/persistence-postgres';
-export { FACT_REVIEW_MODULE, type FactReview } from '@codexia/persistence-contracts';
+
 export { factReviewRecord } from '@codexia/contracts/fact-review';
-export { FactReviewError, readFactReviews, withFactReview, overwritesFactReview } from '@codexia/persistence-postgres';
+export { FACT_REVIEW_MODULE, type FactReview } from '@codexia/persistence-contracts';
+export { FactReviewError, overwritesFactReview, readFactReviews, withFactReview } from '@codexia/persistence-postgres';
 
 /** Preserve the owner's existing response while using the same transaction implementation as Native ChangeSets. */
 export async function saveFactReviews(

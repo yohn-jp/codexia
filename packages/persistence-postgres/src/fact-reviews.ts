@@ -3,15 +3,16 @@ import {
   type Assertion,
   type AssertionId,
   type EvidenceId,
-  type FactReview,
   FACT_REVIEW_MODULE,
+  type FactReview,
   PersistenceError,
   type PersistenceReader,
   type PersistenceTransaction,
   type ProjectId,
 } from '@codexia/persistence-contracts';
-export { FACT_REVIEW_MODULE, type FactReview } from '@codexia/persistence-contracts';
+
 export { factReviewRecord } from '@codexia/contracts/fact-review';
+export { FACT_REVIEW_MODULE, type FactReview } from '@codexia/persistence-contracts';
 
 export class FactReviewError extends Error {
   constructor(

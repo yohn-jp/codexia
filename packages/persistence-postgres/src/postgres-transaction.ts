@@ -17,7 +17,6 @@ import {
   type ChangeSetId,
   type ChangeSetOperation,
   type ChangeSetOperationResult,
-  FACT_REVIEW_MODULE,
   type ChangeSetReadSetEntry,
   type ChangeSetResource,
   CORE_DOCUMENT_PATHS,
@@ -38,6 +37,7 @@ import {
   type EvidenceAnchorHistory,
   type EvidenceId,
   type EvidenceLinkPage,
+  FACT_REVIEW_MODULE,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
   HIERARCHY_REORDER_SOURCE,
@@ -88,7 +88,6 @@ import {
   type UpdatedDocument,
   type UpdateProjectCommand,
 } from '@codexia/persistence-contracts';
-import { saveFactReviewRecord } from './fact-reviews.js';
 import type { PoolClient, QueryResult } from 'pg';
 import {
   changeSetResourceKey,
@@ -98,6 +97,8 @@ import {
   operationWriteTargets,
   validateChangeSetOperations,
 } from './change-set-validation.js';
+import { saveFactReviewRecord } from './fact-reviews.js';
+import { assertKnowledgeConfirmation } from './knowledge-confirmation.js';
 import { applyKnowledgeMerge, knowledgeMergeOperation, planKnowledgeMerge } from './knowledge-merge.js';
 import {
   assertConfidence,
@@ -2656,7 +2657,28 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (!beforeProject) throw notFound('project', command.projectId);
     const beforeProjectVersion = beforeProject.version;
     const results: ChangeSetOperationResult[] = [];
-    for (const operation of changeSet.operations) results.push(await this.applyOperation(operation, changeSet.approvedBy));
+    const assertionConfirmations = new Map<AssertionId, boolean>();
+    for (const operation of changeSet.operations) {
+      if (operation.type === 'evidence.assertion.save') {
+        const { id } = operation.command;
+        const previous = await this.getAssertion(command.projectId, id);
+        assertionConfirmations.set(id, assertionConfirmations.get(id) === true || previous?.proposition.kind === 'knowledge-statement/v1');
+      }
+      results.push(await this.applyOperation(operation, changeSet.approvedBy));
+    }
+    // A batch can create the supporting node, anchor and link after saving its assertion.
+    for (const [id, previouslyKnowledgeStatement] of assertionConfirmations) {
+      const assertion = await this.getAssertion(command.projectId, id);
+      if (assertion)
+        await assertKnowledgeConfirmation(
+          this,
+          command.projectId,
+          id,
+          assertion.proposition,
+          assertion.status,
+          previouslyKnowledgeStatement,
+        );
+    }
     const updated = await this.query(
       `UPDATE change_set SET status = 'applied', version = version + 1, applied_at = clock_timestamp(), application_result = '{}'::jsonb
        WHERE project_id = $1 AND id = $2 AND version = $3 AND status = 'approved' RETURNING *`,
