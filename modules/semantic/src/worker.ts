@@ -531,7 +531,7 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
       collection,
       Float32Array.from(query),
       String(request.snapshot.projectVersion),
-      [...eligible.keys()],
+      eligible,
       membership.passages.length,
       input.limit as number,
     )) {

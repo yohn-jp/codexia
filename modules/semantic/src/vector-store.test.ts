@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { openVectorCollection, rankVectors, readVectors, writeVectorCollection } from './vector-store.js';
 
 const vector = (x: number, y = 0) => Float32Array.from([x, y, ...new Array<number>(382).fill(0)]);
+const eligible = (keys: string[]) => new Map(keys.map(id => [id, true]));
 const key = (n: number) => n.toString(16).padStart(64, '0');
 
 test('native shared vectors survive replacement, rank only selected membership, and keep every cutoff tie', async () => {
@@ -13,28 +14,23 @@ test('native shared vectors survive replacement, rank only selected membership, 
   try {
     const first = path.join(root, 'first');
     const second = path.join(root, 'second');
-    const rows = Array.from({ length: 105 }, (_, i) => ({ key: key(i), versions: ['1'] }));
+    const rows = Array.from({ length: 605 }, (_, i) => ({ key: key(i), versions: ['1'] }));
     await writeVectorCollection(first, 384, rows, undefined, new Map(rows.map(row => [row.key, vector(1)])), new AbortController().signal);
     const next = rows.slice(1).map(row => ({ key: row.key, versions: ['1', '2'] }));
-    next.push({ key: key(106), versions: ['2'] });
-    await writeVectorCollection(second, 384, next, first, new Map([[key(106), vector(0, 1)]]), new AbortController().signal);
+    next.push({ key: key(606), versions: ['2'] });
+    await writeVectorCollection(second, 384, next, first, new Map([[key(606), vector(0, 1)]]), new AbortController().signal);
     const db = openVectorCollection(second, next.length);
     try {
       assert.deepEqual(readVectors(db, [key(1)], 384).get(key(1)), vector(1));
       assert.throws(() => readVectors(db, [key(0)], 384), /missing or mismatched/u);
-      const candidates = rankVectors(
-        db,
-        vector(1),
-        '2',
-        next.map(row => row.key),
-        next.length,
-        1,
-      );
-      assert.equal(candidates.length, 104, 'all equal-score vectors crossing the cutoff must be returned for stable tie-breaking');
-      const subset = rankVectors(db, vector(1), '2', [key(106)], next.length, 1);
+      const candidates = rankVectors(db, vector(1), '2', eligible(next.map(row => row.key)), next.length, 1);
+      assert.equal(candidates.length, 604, 'all equal-score vectors crossing the cutoff must be returned for stable tie-breaking');
+      const scopedTies = rankVectors(db, vector(1), '2', eligible(next.slice(1).map(row => row.key)), next.length, 1);
+      assert.deepEqual(new Set(scopedTies.map(row => row.key)), new Set(rows.slice(2).map(row => row.key)));
+      const subset = rankVectors(db, vector(1), '2', eligible([key(606)]), next.length, 1);
       assert.deepEqual(
         subset.map(row => row.key),
-        [key(106)],
+        [key(606)],
       );
     } finally {
       db.closeSync();
@@ -56,27 +52,10 @@ test('native shared vectors survive replacement, rank only selected membership, 
     const signsDb = openVectorCollection(signs, signsRows.length);
     try {
       assert.deepEqual(
-        rankVectors(
-          signsDb,
-          vector(1),
-          '2',
-          signsRows.map(row => row.key),
-          signsRows.length,
-          3,
-        ).map(row => row.key),
+        rankVectors(signsDb, vector(1), '2', eligible(signsRows.map(row => row.key)), signsRows.length, 3).map(row => row.key),
         [key(1), key(0), key(2)],
       );
-      assert.equal(
-        rankVectors(
-          signsDb,
-          vector(0),
-          '2',
-          signsRows.map(row => row.key),
-          signsRows.length,
-          1,
-        ).length,
-        3,
-      );
+      assert.equal(rankVectors(signsDb, vector(0), '2', eligible(signsRows.map(row => row.key)), signsRows.length, 1).length, 3);
     } finally {
       signsDb.closeSync();
     }

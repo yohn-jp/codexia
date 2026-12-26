@@ -11,6 +11,8 @@ import {
 } from '@zvec/zvec';
 
 const BATCH_SIZE = 512;
+// Bound filter parsing separately from the number of FP32 vectors returned across the native boundary.
+const FILTER_BATCH_SIZE = 4096;
 const DISTANCE_TOLERANCE = 1e-6;
 
 interface VectorMembership {
@@ -161,14 +163,13 @@ export function rankVectors(
   collection: ZVecCollection,
   query: Float32Array,
   version: string,
-  eligibleKeys: string[],
+  eligible: ReadonlyMap<string, unknown>,
   membershipCount: number,
   limit: number,
 ): Array<{ key: string; embedding: Float32Array }> {
-  if (!eligibleKeys.length) return [];
-  if (!/^\d+$/u.test(version) || eligibleKeys.some(key => !/^[a-f0-9]{64}$/u.test(key))) throw stale();
+  if (!eligible.size) return [];
+  if (!/^\d+$/u.test(version)) throw stale();
   const membershipFilter = `(firstVersion = '${version}' OR secondVersion = '${version}')`;
-  const eligible = new Set(eligibleKeys);
   function queryBatch(filter: string, count: number, maximum: number): ZVecDoc[] | undefined {
     let topk = Math.min(count, limit + 1);
     while (true) {
@@ -198,15 +199,26 @@ export function rankVectors(
   }
   // Unfiltered snapshot searches use a single native membership filter. Scoped searches
   // use bounded lists of already validated vector identities, never interpolate paths.
-  let docs = eligibleKeys.length === membershipCount ? queryBatch(membershipFilter, membershipCount, BATCH_SIZE) : undefined;
+  const all = eligible.size === membershipCount;
+  let docs = all ? queryBatch(membershipFilter, membershipCount, BATCH_SIZE) : undefined;
   if (!docs) {
     docs = [];
-    for (let offset = 0; offset < eligibleKeys.length; offset += BATCH_SIZE) {
-      const batch = eligibleKeys.slice(offset, offset + BATCH_SIZE);
-      const filter = `${membershipFilter} AND key IN (${batch.map(key => `'${key}'`).join(',')})`;
-      const found = queryBatch(filter, batch.length, BATCH_SIZE);
-      if (!found) throw stale();
-      docs.push(...found);
+    const keys = [...eligible.keys()];
+    if (keys.some(key => !/^[a-f0-9]{64}$/u.test(key))) throw stale();
+    const queryKeys = (batch: string[]) =>
+      queryBatch(`${membershipFilter} AND key IN (${batch.map(key => `'${key}'`).join(',')})`, batch.length, BATCH_SIZE);
+    // If the full snapshot already hit the tie bound, go straight to exhaustive bounded batches.
+    const width = all ? BATCH_SIZE : FILTER_BATCH_SIZE;
+    for (let offset = 0; offset < keys.length; offset += width) {
+      const batch = keys.slice(offset, offset + width);
+      const found = queryKeys(batch);
+      if (found) docs.push(...found);
+      else
+        for (let i = 0; i < batch.length; i += BATCH_SIZE) {
+          const tied = queryKeys(batch.slice(i, i + BATCH_SIZE));
+          if (!tied) throw stale();
+          docs.push(...tied);
+        }
     }
   }
   return docs.map(doc => ({ key: doc.id, embedding: requireVector(doc, doc.id, query.length) }));
