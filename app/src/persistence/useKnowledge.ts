@@ -149,6 +149,8 @@ export function useKnowledge(
       projectEpochRef.current += 1;
       setNodeId('');
       setPicked(null);
+      setName('');
+      setType('person');
     },
     [projectId],
   );

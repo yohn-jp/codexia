@@ -27,6 +27,7 @@ export interface ManuscriptInputHandle {
   insert(entry: PaletteEntry): void;
   /** ルビ・傍点を現在の選択範囲へ指定する。 */
   format(kind: MarkupKind): void;
+  openSelectionToolbar(): boolean;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
   revealCaret(): boolean;
@@ -65,6 +66,7 @@ export interface ManuscriptInputProps {
   readOnly?: boolean;
   onChange: (value: string, changes: TextChange[]) => void;
   onSelectionLengthChange?: (length: number) => void;
+  onRegisterTerm?: (text: string) => void;
   onSelectionChange?: (selection: { from: number; to: number; text: string } | null) => void;
   /** The caret changed. `read` derives its position when called; it is cheap to report and costs O(n) to read. */
   onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
@@ -95,6 +97,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     readOnly = false,
     onChange,
     onSelectionLengthChange,
+    onRegisterTerm,
     onSelectionChange,
     onCursorPositionChange,
     requestedPosition,
@@ -119,6 +122,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const markupRef = useRef<MarkupCommandsHandle>(null);
+  const readMarkupView = useCallback(() => viewRef.current, []);
   // The text in the editor's own (source) line-break form. It follows the editor's edits and a prop that was applied,
   // never a prop that merely re-rendered late: the parent shows typed text at a bounded rate, so a render can carry a
   // text that the editor has already moved past.
@@ -258,6 +262,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       format(kind) {
         markupRef.current?.run(kind);
       },
+      openSelectionToolbar() {
+        return markupRef.current?.offer(true) ?? false;
+      },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;
         if (!view || isViewComposing(view) || !Number.isSafeInteger(offset) || offset < 0 || offset > view.state.doc.length) return false;
@@ -302,6 +309,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   useEffect(() => {
     const parent = containerRef.current;
     if (!parent) return;
+    let selectionFrame = 0;
     const state = EditorState.create({
       doc: value,
       extensions: [
@@ -309,7 +317,15 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         editabilityCompartment.of(editabilityExtensions(readOnly)),
         drawSelection(),
         highlightActiveLine(),
-        keymap.of([...defaultKeymap, ...historyKeymap]),
+        keymap.of([
+          // Consume Escape while the selection tools are visible, ahead of CodeMirror's simplifySelection.
+          {
+            key: 'Escape',
+            run: view => !view.state.readOnly && !isViewComposing(view) && (markupRef.current?.close(true) ?? false),
+          },
+          ...defaultKeymap,
+          ...historyKeymap,
+        ]),
         bracketPairsExtension(),
         ellipsisNormalizeExtension(),
         editorCompositionExtension(),
@@ -326,9 +342,28 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             insertPaletteEntry(view, entry);
             return true;
           },
+          pointerdown: () => {
+            cancelAnimationFrame(selectionFrame);
+            markupRef.current?.close();
+            return false;
+          },
+          pointerup: (event, view) => {
+            if (event.button === 0 && event.pointerType === 'mouse' && !isViewComposing(view)) {
+              cancelAnimationFrame(selectionFrame);
+              selectionFrame = requestAnimationFrame(() => {
+                if (viewRef.current === view && view.hasFocus) markupRef.current?.offer();
+              });
+            }
+            return false;
+          },
+          compositionstart: () => {
+            cancelAnimationFrame(selectionFrame);
+            markupRef.current?.close();
+            return false;
+          },
           contextmenu: (event, view) => {
             // The event is not cancelled: the native menu with copy and paste opens as usual.
-            if (offersMarkup(event, view)) markupRef.current?.offer(event.clientX, event.clientY);
+            if (offersMarkup(event, view)) markupRef.current?.offer();
             return false;
           },
         }),
@@ -344,6 +379,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
           enterkeyhint: 'enter',
         }),
         EditorView.updateListener.of(update => {
+          markupRef.current?.invalidate();
           if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalDocumentSync))) {
             const textChanges: TextChange[] = [];
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
@@ -366,9 +402,13 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     });
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
-    const onScroll = () => reportPosition(view);
+    const onScroll = () => {
+      markupRef.current?.close();
+      reportPosition(view);
+    };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      cancelAnimationFrame(selectionFrame);
       view.scrollDOM.removeEventListener('scroll', onScroll);
       view.destroy();
       viewRef.current = null;
@@ -475,7 +515,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         style={style}
         data-testid="manuscript-input"
       />
-      <MarkupCommands ref={markupRef} view={() => viewRef.current} />
+      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
     </>
   );
 });

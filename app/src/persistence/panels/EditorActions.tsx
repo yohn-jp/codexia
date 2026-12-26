@@ -64,6 +64,21 @@ export function EditorActions({
       <details name={menuGroup} className={`pg-editor-command-menu ${editorStyle.menu}`}>
         <summary className={editorStyle.menuSummary}>その他</summary>
         <div className={editorStyle.menuPanel}>
+          {!reading && (
+            <button
+              className={editorStyle.actionButton}
+              type="button"
+              disabled={editorReadOnly}
+              onClick={event => {
+                if (editorRef.current?.openSelectionToolbar()) {
+                  const details = event.currentTarget.closest('details');
+                  if (details) details.open = false;
+                }
+              }}
+            >
+              選択範囲の操作
+            </button>
+          )}
           <button className={editorStyle.actionButton} type="button" onClick={requestPrint}>
             印刷
           </button>
