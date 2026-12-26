@@ -1341,3 +1341,34 @@ preparedAuthorTest(
     await expect(reader.locator('.ruby-line').last()).toHaveText('東京とうきょうと重要');
   },
 );
+
+preparedAuthorTest('writing palette entries, shortcuts and named typography survive a reload', async ({ page, authorizeAuthor }) => {
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文');
+  const input = editor(page);
+  const palette = page.locator('.pg-editor-palette-menu');
+  const display = page.locator('.pg-editor-display-menu');
+  await palette.locator('summary').click();
+  await palette.getByRole('button', { name: '登録と設定' }).click();
+  await palette.getByLabel('名前').fill('注記');
+  await palette.getByLabel('挿入する文字（囲む場合は前側）').fill('［');
+  await palette.getByLabel('後側（囲む場合のみ）').fill('］');
+  await palette.getByRole('button', { name: '登録', exact: true }).click();
+  await palette.getByRole('button', { name: '注記をお気に入りにする' }).click();
+  await palette.getByLabel('注記のショートカット').press('Alt+Digit1');
+  await display.locator('summary').click();
+  await page.getByLabel('組版プリセット').selectOption('bunko');
+  await page.getByLabel('組版の名前').fill('推敲');
+  await display.getByRole('button', { name: '現在の組版を保存' }).click();
+  await expectMarkdown(page, '本文');
+
+  await page.reload();
+  await input.press('Control+a');
+  await input.press('Alt+Digit1');
+  await expectMarkdown(page, '［本文］');
+  await input.press('Control+z');
+  await expectMarkdown(page, '本文');
+  await palette.locator('summary').click();
+  await expect(palette.getByRole('group', { name: 'お気に入り' }).getByRole('button', { name: '注記を挿入' })).toBeVisible();
+  await display.locator('summary').click();
+  await expect(display.getByRole('option', { name: '推敲' })).toBeAttached();
+});

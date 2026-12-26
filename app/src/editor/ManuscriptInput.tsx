@@ -1,4 +1,4 @@
-import { defaultKeymap, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
@@ -13,10 +13,10 @@ import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtensi
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
 import { MarkupCommands, type MarkupCommandsHandle, type MarkupKind } from './MarkupCommands';
+import { entryForShortcut, loadPaletteSettings, type PaletteEntry, planPaletteInsert, shortcutFromEvent } from './palette';
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
-import { planWritingSymbol, type WritingSymbolId } from './writingSymbols';
 import './terminology.css';
 
 export interface ManuscriptInputHandle {
@@ -24,7 +24,7 @@ export interface ManuscriptInputHandle {
   isComposing(): boolean;
   flushComposition(): Promise<string>;
   readForNavigation(): string;
-  insert(symbol: WritingSymbolId): void;
+  insert(entry: PaletteEntry): void;
   /** ルビ・傍点を現在の選択範囲へ指定する。 */
   format(kind: MarkupKind): void;
   revealOffset(offset: number, focus?: boolean): boolean;
@@ -251,20 +251,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         }
         return readSourceText(view, sourceTextRef.current);
       },
-      insert(symbol) {
-        const view = viewRef.current;
-        if (!view || view.state.readOnly || isViewComposing(view)) return;
-        const selection = view.state.selection.main;
-        const plan = planWritingSymbol(view.state.doc.toString(), selection.from, selection.to, symbol);
-        view.dispatch({
-          changes: { from: plan.from, to: plan.to, insert: plan.insert },
-          selection: { anchor: plan.cursor },
-          userEvent: 'input.type',
-        });
-        view.focus();
-        view.dispatch({ selection: { anchor: plan.cursor }, scrollIntoView: true });
-        const cursorDomPosition = view.domAtPos(plan.cursor);
-        view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
+      insert(entry) {
+        if (viewRef.current) insertPaletteEntry(viewRef.current, entry);
       },
       format(kind) {
         markupRef.current?.run(kind);
@@ -319,6 +307,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         textAnchorDecorationsExtension(evidenceRef, documentRevisionRef, evidenceCallbackRef, navigatorRef, sourceTextRef),
         markupDecorationsExtension,
         EditorView.domEventHandlers({
+          keydown: (event, view) => {
+            const shortcut = event.isComposing || isViewComposing(view) ? null : shortcutFromEvent(event);
+            const entry = shortcut ? entryForShortcut(loadPaletteSettings(), shortcut) : undefined;
+            if (!entry) return false;
+            event.preventDefault();
+            insertPaletteEntry(view, entry);
+            return true;
+          },
           contextmenu: (event, view) => {
             if (!offersMarkupMenu(event, view)) return false;
             event.preventDefault();
@@ -473,6 +469,23 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     </>
   );
 });
+
+/** A palette insertion is one Undo step. A read-only or composing editor is left alone. */
+function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
+  if (view.state.readOnly || isViewComposing(view)) return;
+  const selection = view.state.selection.main;
+  const plan = planPaletteInsert(view.state.doc.toString(), selection.from, selection.to, entry);
+  view.dispatch({
+    changes: { from: plan.from, to: plan.to, insert: plan.insert },
+    selection: { anchor: plan.cursor },
+    annotations: isolateHistory.of('full'),
+    userEvent: 'input.type',
+  });
+  view.focus();
+  view.dispatch({ selection: { anchor: plan.cursor }, scrollIntoView: true });
+  const cursorDomPosition = view.domAtPos(plan.cursor);
+  view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
+}
 
 /**
  * The formatting menu replaces the native one only on a selection within one line. Elsewhere, with Shift and while
