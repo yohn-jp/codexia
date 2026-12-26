@@ -30,11 +30,12 @@
   },
   "dependencies": {
     "@codexia/contracts": "workspace:*",
-    "@codexia/module-runtime": "workspace:*",
-    "zod": "catalog:production",
-    "@codexia/module-story": "workspace:*",
     "@codexia/module-nlp": "workspace:*",
-    "@huggingface/transformers": "4.3.2"
+    "@codexia/module-runtime": "workspace:*",
+    "@codexia/module-story": "workspace:*",
+    "@huggingface/transformers": "4.3.2",
+    "@zvec/zvec": "0.9.0",
+    "zod": "catalog:production"
   },
   "codexiaModule": {
     "id": "semantic",

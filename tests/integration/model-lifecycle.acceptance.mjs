@@ -419,7 +419,9 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     const modelKey = createHash('sha256').update(`${embedding.id}@${embedding.revision}`).digest('hex').slice(0, 24);
     const derivedIndex = join(runtimeCache, 'semantic', 'semantic', 'indexes', `${repositoryKey}-${modelKey}.json`);
     assert.ok((await stat(derivedIndex)).isFile(), 'actual semantic derived index must be present before deletion');
-    await rm(derivedIndex);
+    const collection = `${derivedIndex}.${JSON.parse(await readFile(derivedIndex, 'utf8')).generation}.zvec`;
+    assert.ok((await stat(collection)).isDirectory());
+    await rm(collection, { recursive: true });
     const missingIndex = actionData(await runtime.invokeAction('semantic', 'semantic.index.status', {}, host()), 'semantic.index.status');
     assert.equal(missingIndex.indexAvailable, false, 'deleting the derived cache must make the real worker report it missing');
 

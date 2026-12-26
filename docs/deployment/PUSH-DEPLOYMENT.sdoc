@@ -45,6 +45,8 @@ STATEMENT: >>>
 | `CODEXIA_DATABASE_INITIALIZATION_APPROVED` | Variable | 初回に準備されたDBを使用する独立承認を表す。初期値 `false` |
 | `CODEXIA_PUSH_DEPLOYMENT_ENABLED` | Variable | 通常のActions配備に必要な前提と対象操作の承認後のみ正確な `true`。協調保守中は変更を停止する |
 
+**probe 資格の失効と再登録。** 建て直しは、秘密を復元できない観測用 Service Token を作り直し、旧資格を即時に失効させる。`CODEXIA_ACCESS_CLIENT_ID`／`CODEXIA_ACCESS_CLIENT_SECRET` に旧資格を登録していた場合、再登録するまで `production-preflight`、Frontend release、Backend handoff の製品 identity 観測と、Actions の R8 経路は Access の認可で失敗する。ローカル配備には影響しない。Actions を復旧する前に、現行の Token の資格を `codexia-production` の Environment Secrets へ直接登録し（手転記と第三の保管先を設けない）、`production-preflight` の実行で疎通を確認する。Secret は名称だけで登録成功と判断しない。現行の Bootstrap はこの登録を行わないため、登録は R8 復旧の別承認で扱う。
+
 バックアップのstage設定とバックアップのage公開鍵はVM内の保護設定であり、GitHub Environment入力ではない。age復旧秘密鍵と復旧用読取り資格は独立した復旧管理主体が保管し、Actionsは参照・転送しない。通常S3保存先はGitHubではなくowner Consoleから管理する。
 <<<
 

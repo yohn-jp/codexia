@@ -131,7 +131,7 @@ variable "service_token_purposes" {
 }
 
 variable "service_token_secret_versions" {
-  description = "承認された rotation の対象 Service Token だけに、新しい client_secret_version を指定する。既存 Token の秘密は import で復元されないため、版を変えて新しい秘密を取得する。通常は空。"
+  description = "回転済みの Service Token の client_secret_version を State から引き継ぐ。秘密を復元できない Token は版を指定せず作り直す。通常は空。"
   type        = map(number)
   default     = {}
   nullable    = false

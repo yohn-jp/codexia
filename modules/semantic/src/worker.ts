@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertProjectPath, codePointLength, type JobRequest, type SnapshotId, snapshotKey } from '@codexia/contracts';
-import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { installWorkerHandler } from '@codexia/module-runtime';
 import { parseRecord } from '@codexia/module-runtime/module-actions';
 import {
@@ -17,26 +16,15 @@ import {
 } from './contracts.js';
 import { cosineSimilarityDense } from './cosine.js';
 import { MAX_QUERY_LENGTH } from './limits.js';
+import { openVectorCollection, rankVectors, readVectors, verifyVectorMemberships, writeVectorCollection } from './vector-store.js';
 
 // A derived index must be rebuilt when its stored passage projection changes.
-const INDEX_FORMAT = 4;
+const INDEX_FORMAT = 5;
 const EMBEDDING_BATCH_SIZE = 32;
 const RERANK_BATCH_SIZE = 8;
 const MAX_PASSAGE_LENGTH = 1_000_000;
 // The committed snapshot and one other, so that a request still reading the previous version keeps its index.
 const RETAINED_SNAPSHOTS = 2;
-
-interface CachedPassage {
-  entityId: string;
-  sceneId: string;
-  sentenceIndex: number;
-  textHash: string;
-  modelId: string;
-  modelVersion: string;
-  dimensions: number;
-  // Base64 of the model's float32 components, decoded only while scoring.
-  embedding: string;
-}
 
 interface SnapshotPassageReference {
   key: string;
@@ -57,7 +45,7 @@ interface IndexStore {
   modelVersion: string;
   dimensions: number;
   snapshots: Record<string, SnapshotMembership>;
-  passages: Record<string, CachedPassage>;
+  generation?: string;
 }
 
 interface IndexBuild {
@@ -65,7 +53,8 @@ interface IndexBuild {
   snapshotKey: string;
   snapshot: SnapshotId;
   cacheFile: string;
-  vectors: Map<string, CachedPassage>;
+  vectors: Map<string, Float32Array>;
+  reusableKeys: Set<string>;
   liveLocations: Set<string>;
   snapshotPassages: Map<string, SnapshotMembership['passages'][number]>;
   scanned: number;
@@ -84,8 +73,6 @@ type FeaturePipeline = (
 type ScorePipeline = (input: unknown) => Promise<{ logits: { data: ArrayLike<number> } }>;
 
 const builds = new Map<string, IndexBuild>();
-// Cached stores are shared with every reader and must be replaced, never mutated.
-const storeCache = new Map<string, IndexStore>();
 let extractorPromise: Promise<FeaturePipeline> | null = null;
 let tokenizerPromise: Promise<(text: string[], options: unknown) => unknown> | null = null;
 let rerankerPromise: Promise<ScorePipeline> | null = null;
@@ -109,11 +96,11 @@ function assertRequest(request: JobRequest, signal: AbortSignal): void {
 }
 
 function stableKey(entityId: string, sentenceIndex: number): string {
-  return `${entityId}\0${sentenceIndex}`;
+  return JSON.stringify([entityId, sentenceIndex]);
 }
 
-function vectorKey(entityId: string, sentenceIndex: number, textHash: string): string {
-  return `${stableKey(entityId, sentenceIndex)}\0${textHash}`;
+function vectorKey(entityId: string, sentenceIndex: number, text: string): string {
+  return safePathPart(JSON.stringify([entityId, sentenceIndex, text]));
 }
 
 function safePathPart(value: string): string {
@@ -126,26 +113,6 @@ function cacheFileFor(cacheDirectory: string, projectId: string): string {
   return path.join(path.resolve(cacheDirectory), 'semantic', 'indexes', `${repositoryPart}-${modelPart}.json`);
 }
 
-function encodeVector(vector: readonly number[]): string {
-  return Buffer.from(Float32Array.from(vector).buffer).toString('base64');
-}
-
-function floatsFrom(bytes: Buffer): Float32Array {
-  // Copy out of the pooled Buffer so the float view is aligned.
-  return new Float32Array(new Uint8Array(bytes).buffer);
-}
-
-function decodeVector(encoded: string): Float32Array {
-  return floatsFrom(Buffer.from(encoded, 'base64'));
-}
-
-function validEncodedVector(value: unknown): boolean {
-  if (typeof value !== 'string') return false;
-  // The decoder skips invalid characters, so only the decoded length is trustworthy.
-  const bytes = Buffer.from(value, 'base64');
-  return bytes.byteLength === EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT && floatsFrom(bytes).every(Number.isFinite);
-}
-
 function emptyStore(): IndexStore {
   return {
     format: INDEX_FORMAT,
@@ -153,7 +120,6 @@ function emptyStore(): IndexStore {
     modelVersion: EMBEDDING_MODEL_VERSION,
     dimensions: EMBEDDING_DIMENSIONS,
     snapshots: {},
-    passages: {},
   };
 }
 
@@ -187,33 +153,13 @@ function validSnapshotPassage(value: unknown): value is SnapshotMembership['pass
   const reference = value.reference;
   if (
     typeof reference.key !== 'string' ||
-    reference.key !== vectorKey(entityId, sentenceIndex, fnv1aHash(text)) ||
+    reference.key !== vectorKey(entityId, sentenceIndex, text) ||
     (reference.type !== undefined && typeof reference.type !== 'string') ||
     (reference.name !== undefined && typeof reference.name !== 'string') ||
     (reference.filePath !== undefined && typeof reference.filePath !== 'string')
   )
     return false;
   return true;
-}
-
-function validCachedPassage(value: unknown, key: string): value is CachedPassage {
-  if (!isRecord(value)) return false;
-  const { entityId, sentenceIndex, textHash } = value;
-  if (
-    typeof entityId !== 'string' ||
-    !entityId ||
-    value.sceneId !== entityId ||
-    !isNonNegativeSafeInteger(sentenceIndex) ||
-    typeof textHash !== 'string' ||
-    !/^[a-f0-9]{8}$/u.test(textHash) ||
-    value.modelId !== EMBEDDING_MODEL_ID ||
-    value.modelVersion !== EMBEDDING_MODEL_VERSION ||
-    value.dimensions !== EMBEDDING_DIMENSIONS ||
-    !validEncodedVector(value.embedding)
-  ) {
-    return false;
-  }
-  return vectorKey(entityId, sentenceIndex, textHash) === key;
 }
 
 function validIndexStore(value: unknown, projectId: string): value is IndexStore {
@@ -224,11 +170,13 @@ function validIndexStore(value: unknown, projectId: string): value is IndexStore
     value.modelVersion !== EMBEDDING_MODEL_VERSION ||
     value.dimensions !== EMBEDDING_DIMENSIONS ||
     !isRecord(value.snapshots) ||
-    !isRecord(value.passages)
+    Object.hasOwn(value, 'passages') ||
+    typeof value.generation !== 'string' ||
+    !/^[a-f0-9-]{36}$/u.test(value.generation) ||
+    Object.keys(value.snapshots).length > RETAINED_SNAPSHOTS
   )
     return false;
 
-  const referencedKeys = new Set<string>();
   for (const [key, rawMembership] of Object.entries(value.snapshots)) {
     if (
       !isRecord(rawMembership) ||
@@ -247,46 +195,92 @@ function validIndexStore(value: unknown, projectId: string): value is IndexStore
       const location = stableKey(rawPassage.entityId, rawPassage.sentenceIndex);
       if (locations.has(location)) return false;
       locations.add(location);
-      referencedKeys.add(rawPassage.reference.key);
     }
   }
 
-  const passageKeys = Object.keys(value.passages);
-  if (passageKeys.length !== referencedKeys.size || passageKeys.some(key => !referencedKeys.has(key))) return false;
-  for (const [key, rawPassage] of Object.entries(value.passages)) {
-    if (!validCachedPassage(rawPassage, key)) return false;
-  }
   return true;
 }
 
-async function loadStore(cacheFile: string, projectId: string): Promise<IndexStore> {
-  const cached = storeCache.get(cacheFile);
-  if (cached) {
-    try {
-      await access(cacheFile);
-      return cached;
-    } catch {
-      storeCache.delete(cacheFile);
+function collectionPath(cacheFile: string, generation: string): string {
+  return `${cacheFile}.${generation}.zvec`;
+}
+
+function vectorMemberships(snapshots: IndexStore['snapshots']): Array<{ key: string; versions: string[] }> {
+  const keys = new Map<string, string[]>();
+  for (const membership of Object.values(snapshots)) {
+    for (const passage of membership.passages) {
+      let versions = keys.get(passage.reference.key);
+      if (!versions) {
+        versions = [];
+        keys.set(passage.reference.key, versions);
+      }
+      versions.push(String(membership.snapshot.projectVersion));
     }
   }
+  return [...keys].map(([key, versions]) => ({ key, versions }));
+}
+
+async function loadStore(cacheFile: string, projectId: string, verifySignal?: AbortSignal): Promise<IndexStore> {
   try {
     const parsed = JSON.parse(await readFile(cacheFile, 'utf8')) as unknown;
-    if (!validIndexStore(parsed, projectId)) return emptyStore();
-    const store = parsed;
-    storeCache.set(cacheFile, store);
-    return store;
+    if (!validIndexStore(parsed, projectId) || !parsed.generation) return emptyStore();
+    const rows = vectorMemberships(parsed.snapshots);
+    const collection = openVectorCollection(collectionPath(cacheFile, parsed.generation), rows.length);
+    try {
+      if (verifySignal) await verifyVectorMemberships(collection, rows, EMBEDDING_DIMENSIONS, verifySignal);
+    } finally {
+      collection.closeSync();
+    }
+    return parsed;
   } catch {
+    verifySignal?.throwIfAborted();
     return emptyStore();
   }
 }
 
-async function saveStore(cacheFile: string, store: IndexStore): Promise<void> {
+async function saveStore(
+  cacheFile: string,
+  previous: IndexStore,
+  snapshots: IndexStore['snapshots'],
+  vectors: Map<string, Float32Array>,
+  signal: AbortSignal,
+): Promise<void> {
   const directory = path.dirname(cacheFile);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const staging = `${cacheFile}.${randomUUID()}.tmp`;
-  await writeFile(staging, `${JSON.stringify(store)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  await rename(staging, cacheFile);
-  storeCache.set(cacheFile, store);
+  const generation = randomUUID();
+  const candidate = collectionPath(cacheFile, generation);
+  const staging = `${cacheFile}.${generation}.tmp`;
+  try {
+    await writeVectorCollection(
+      candidate,
+      EMBEDDING_DIMENSIONS,
+      vectorMemberships(snapshots),
+      previous.generation ? collectionPath(cacheFile, previous.generation) : undefined,
+      vectors,
+      signal,
+    );
+    signal.throwIfAborted();
+    await writeFile(staging, `${JSON.stringify({ ...previous, generation, snapshots })}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+      flush: true,
+    });
+    signal.throwIfAborted();
+    await rename(staging, cacheFile);
+  } catch (error) {
+    await rm(staging, { force: true }).catch(() => undefined);
+    await rm(candidate, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
+  // Only a successful publication can reclaim old and interrupted candidates. A cleanup failure
+  // must not misreport the committed snapshot as failed; the next commit attempts cleanup again.
+  const prefix = `${path.basename(cacheFile)}.`;
+  for (const filename of await readdir(directory).catch(() => [])) {
+    if (!filename.startsWith(prefix) || filename === path.basename(candidate)) continue;
+    if (!/^[a-f0-9-]{36}\.(?:zvec|tmp)$/u.test(filename.slice(prefix.length))) continue;
+    await rm(path.join(directory, filename), { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 function validatePassage(value: unknown): SemanticPassage {
@@ -376,11 +370,15 @@ async function embedPassages(texts: readonly string[], cacheDirectory: string, s
   return vectors;
 }
 
-async function beginIndex(request: JobRequest, input: Record<string, unknown>): Promise<{ scanned: number; reused: number }> {
+async function beginIndex(
+  request: JobRequest,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<{ scanned: number; reused: number }> {
   if (
     typeof input.cacheDirectory !== 'string' ||
     typeof input.indexId !== 'string' ||
-    typeof input.key !== 'string' ||
+    input.key !== snapshotKey(request.snapshot) ||
     typeof input.total !== 'number' ||
     !Number.isSafeInteger(input.total) ||
     input.total < 0
@@ -388,13 +386,14 @@ async function beginIndex(request: JobRequest, input: Record<string, unknown>): 
     throw errorWithCode('invalid_semantic_index_request', 'Index begin request is invalid');
   }
   const cacheFile = cacheFileFor(input.cacheDirectory, request.snapshot.projectId);
-  const store = await loadStore(cacheFile, request.snapshot.projectId);
+  const store = await loadStore(cacheFile, request.snapshot.projectId, signal);
   const build: IndexBuild = {
     store,
     snapshotKey: input.key,
     snapshot: request.snapshot,
     cacheFile,
     vectors: new Map(),
+    reusableKeys: new Set(vectorMemberships(store.snapshots).map(row => row.key)),
     liveLocations: new Set(),
     snapshotPassages: new Map(),
     scanned: input.total,
@@ -411,15 +410,14 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
   const build = builds.get(input.indexId);
   if (!build) throw errorWithCode('semantic_index_build_missing', 'Index build session expired');
   const passages = input.passages.map(validatePassage);
-  const pending: Array<{ key: string; passage: SemanticPassage; textHash: string }> = [];
+  const pending: Array<{ key: string; passage: SemanticPassage }> = [];
   for (const passage of passages) {
     if (signal.aborted) throw errorWithCode('job_cancelled', 'Semantic index rebuild was cancelled');
     const location = stableKey(passage.entityId, passage.sentenceIndex);
     if (build.liveLocations.has(location))
       throw errorWithCode('duplicate_semantic_passage', `Duplicate passage key: ${passage.entityId}:${passage.sentenceIndex}`);
     build.liveLocations.add(location);
-    const textHash = fnv1aHash(passage.text);
-    const key = vectorKey(passage.entityId, passage.sentenceIndex, textHash);
+    const key = vectorKey(passage.entityId, passage.sentenceIndex, passage.text);
     build.snapshotPassages.set(location, {
       entityId: passage.entityId,
       sceneId: passage.sceneId,
@@ -432,26 +430,8 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
         ...(passage.filePath ? { filePath: passage.filePath } : {}),
       },
     });
-    const cached = build.store.passages[key];
-    if (
-      cached &&
-      cached.textHash === textHash &&
-      cached.modelId === EMBEDDING_MODEL_ID &&
-      cached.modelVersion === EMBEDDING_MODEL_VERSION &&
-      cached.dimensions === EMBEDDING_DIMENSIONS
-    ) {
-      build.vectors.set(key, {
-        entityId: passage.entityId,
-        sceneId: passage.sceneId,
-        sentenceIndex: passage.sentenceIndex,
-        textHash,
-        modelId: EMBEDDING_MODEL_ID,
-        modelVersion: EMBEDDING_MODEL_VERSION,
-        dimensions: EMBEDDING_DIMENSIONS,
-        embedding: cached.embedding,
-      });
-      build.reused++;
-    } else pending.push({ key, passage, textHash });
+    if (build.reusableKeys.has(key)) build.reused++;
+    else pending.push({ key, passage });
   }
   for (let offset = 0; offset < pending.length; offset += EMBEDDING_BATCH_SIZE) {
     if (signal.aborted) throw errorWithCode('job_cancelled', 'Semantic index rebuild was cancelled');
@@ -464,16 +444,7 @@ async function indexBatch(input: Record<string, unknown>, signal: AbortSignal): 
     for (const [index, entry] of batch.entries()) {
       const embedding = vectors[index];
       if (!embedding) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned fewer vectors than passages');
-      build.vectors.set(entry.key, {
-        entityId: entry.passage.entityId,
-        sceneId: entry.passage.sceneId,
-        sentenceIndex: entry.passage.sentenceIndex,
-        textHash: entry.textHash,
-        modelId: EMBEDDING_MODEL_ID,
-        modelVersion: EMBEDDING_MODEL_VERSION,
-        dimensions: EMBEDDING_DIMENSIONS,
-        embedding: encodeVector(embedding),
-      });
+      build.vectors.set(entry.key, Float32Array.from(embedding));
     }
     build.embedded += batch.length;
   }
@@ -487,11 +458,14 @@ function abortIndex(input: Record<string, unknown>): { aborted: boolean } {
 
 async function commitIndex(
   input: Record<string, unknown>,
+  signal: AbortSignal,
 ): Promise<{ scanned: number; embedded: number; reused: number; removed: number }> {
   if (typeof input.indexId !== 'string') throw errorWithCode('invalid_semantic_index_request', 'Index commit request is invalid');
   const build = builds.get(input.indexId);
   if (!build) throw errorWithCode('semantic_index_build_missing', 'Index build session expired');
   try {
+    if (build.snapshotPassages.size !== build.scanned || build.embedded + build.reused !== build.scanned)
+      throw errorWithCode('invalid_semantic_index_request', 'Index build is incomplete');
     const previous = build.store.snapshots[build.snapshotKey]?.passages ?? [];
     const removed = previous.filter(passage => !build.liveLocations.has(stableKey(passage.entityId, passage.sentenceIndex))).length;
     const others = Object.entries(build.store.snapshots)
@@ -504,14 +478,7 @@ async function commitIndex(
       updatedAt: new Date().toISOString(),
     };
     const snapshots = Object.fromEntries([...others, [build.snapshotKey, committed]]);
-    const passages: IndexStore['passages'] = {};
-    for (const { passages: members } of Object.values(snapshots)) {
-      for (const { reference } of members) {
-        const entry = build.vectors.get(reference.key) ?? build.store.passages[reference.key];
-        if (entry) passages[reference.key] = entry;
-      }
-    }
-    await saveStore(build.cacheFile, { ...build.store, snapshots, passages });
+    await saveStore(build.cacheFile, build.store, snapshots, build.vectors, signal);
     return { scanned: build.scanned, embedded: build.embedded, reused: build.reused, removed };
   } finally {
     builds.delete(input.indexId);
@@ -521,7 +488,7 @@ async function commitIndex(
 async function nearest(request: JobRequest, input: Record<string, unknown>, signal: AbortSignal): Promise<{ hits: SemanticPassageHit[] }> {
   if (
     typeof input.cacheDirectory !== 'string' ||
-    typeof input.key !== 'string' ||
+    input.key !== snapshotKey(request.snapshot) ||
     typeof input.query !== 'string' ||
     !Number.isSafeInteger(input.limit) ||
     (input.limit as number) < 1 ||
@@ -544,38 +511,46 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
   const query = vectors[0];
   if (!query) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned no query vector');
   const excluded = new Set(input.excludeSceneIds as string[]);
+  const eligible = new Map(
+    membership.passages
+      .filter(
+        passage =>
+          !excluded.has(passage.sceneId) &&
+          (scope === undefined ||
+            Boolean(
+              passage.reference.filePath && (passage.reference.filePath === scope || passage.reference.filePath.startsWith(`${scope}/`)),
+            )),
+      )
+      .map(passage => [passage.reference.key, passage]),
+  );
+  if (!store.generation) throw errorWithCode('semantic_index_missing', 'No semantic vector collection exists');
+  const collection = openVectorCollection(collectionPath(cacheFile, store.generation), vectorMemberships(store.snapshots).length);
   const hits: SemanticPassageHit[] = [];
-  for (const passage of membership.passages) {
-    if (signal.aborted) throw errorWithCode('job_cancelled', 'Semantic nearest-neighbor query was cancelled');
-    if (
-      scope !== undefined &&
-      (!passage.reference.filePath || (passage.reference.filePath !== scope && !passage.reference.filePath.startsWith(`${scope}/`)))
-    )
-      continue;
-    const item = store.passages[passage.reference.key];
-    if (
-      !item ||
-      item.entityId !== passage.entityId ||
-      item.sceneId !== passage.sceneId ||
-      item.sentenceIndex !== passage.sentenceIndex ||
-      item.textHash !== fnv1aHash(passage.text) ||
-      item.modelId !== EMBEDDING_MODEL_ID ||
-      item.modelVersion !== EMBEDDING_MODEL_VERSION ||
-      item.dimensions !== EMBEDDING_DIMENSIONS
-    ) {
-      throw errorWithCode('semantic_index_stale', 'Semantic index has missing or mismatched passage vectors; rebuild the index');
+  try {
+    for (const { key, embedding } of rankVectors(
+      collection,
+      Float32Array.from(query),
+      String(request.snapshot.projectVersion),
+      [...eligible.keys()],
+      membership.passages.length,
+      input.limit as number,
+    )) {
+      signal.throwIfAborted();
+      const passage = eligible.get(key);
+      if (!passage) throw errorWithCode('semantic_index_stale', 'Unexpected vector identity');
+      hits.push({
+        entityId: passage.entityId,
+        sceneId: passage.sceneId,
+        sentenceIndex: passage.sentenceIndex,
+        text: passage.text,
+        score: cosineSimilarityDense(query, embedding),
+        ...(passage.reference.type ? { type: passage.reference.type } : {}),
+        ...(passage.reference.name ? { name: passage.reference.name } : {}),
+        ...(passage.reference.filePath ? { filePath: passage.reference.filePath } : {}),
+      });
     }
-    if (excluded.has(passage.sceneId)) continue;
-    hits.push({
-      entityId: passage.entityId,
-      sceneId: passage.sceneId,
-      sentenceIndex: passage.sentenceIndex,
-      text: passage.text,
-      score: cosineSimilarityDense(query, decodeVector(item.embedding)),
-      ...(passage.reference.type ? { type: passage.reference.type } : {}),
-      ...(passage.reference.name ? { name: passage.reference.name } : {}),
-      ...(passage.reference.filePath ? { filePath: passage.reference.filePath } : {}),
-    });
+  } finally {
+    collection.closeSync();
   }
   hits.sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId) || a.sentenceIndex - b.sentenceIndex);
   return { hits: hits.slice(0, input.limit as number) };
@@ -595,7 +570,7 @@ async function contradictionPairs(
 }> {
   if (
     typeof input.cacheDirectory !== 'string' ||
-    typeof input.key !== 'string' ||
+    input.key !== snapshotKey(request.snapshot) ||
     !Array.isArray(input.groups) ||
     typeof input.minimum !== 'number' ||
     typeof input.maximum !== 'number' ||
@@ -603,7 +578,8 @@ async function contradictionPairs(
   ) {
     throw errorWithCode('invalid_contradiction_pair_request', 'Contradiction pair request is invalid');
   }
-  const store = await loadStore(cacheFileFor(input.cacheDirectory, request.snapshot.projectId), request.snapshot.projectId);
+  const cacheFile = cacheFileFor(input.cacheDirectory, request.snapshot.projectId);
+  const store = await loadStore(cacheFile, request.snapshot.projectId);
   const membership = store.snapshots[input.key];
   if (!membership) throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot');
   const memberByLocation = new Map(membership.passages.map(passage => [stableKey(passage.entityId, passage.sentenceIndex), passage]));
@@ -613,52 +589,52 @@ async function contradictionPairs(
     evidenceB: { sceneId: string; sentenceIndex: number; text: string };
     score: number;
   }> = [];
-  for (const groupValue of input.groups) {
-    if (signal.aborted) throw errorWithCode('job_cancelled', 'Contradiction candidate generation was cancelled');
-    const group = parseRecord(groupValue, 'mention group', 'invalid_semantic_input');
-    if (typeof group.entityId !== 'string' || !group.entityId || !Array.isArray(group.anchors))
-      throw errorWithCode('invalid_contradiction_pair_request', 'Mention group is invalid');
-    // The source collector writes each scene+sentence key into a Map; the last duplicate wins.
-    const unique = new Map<string, { sceneId: string; sentenceIndex: number }>();
-    for (const value of group.anchors) {
-      const anchor = parseRecord(value, 'mention anchor', 'invalid_semantic_input');
-      if (typeof anchor.sceneId !== 'string' || !Number.isSafeInteger(anchor.sentenceIndex) || (anchor.sentenceIndex as number) < 0)
-        continue;
-      unique.set(`${anchor.sceneId}:${anchor.sentenceIndex}`, { sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex as number });
-    }
-    const items: Array<{ sceneId: string; sentenceIndex: number; text: string; embedding: Float32Array }> = [];
-    for (const anchor of unique.values()) {
-      const passage = memberByLocation.get(stableKey(anchor.sceneId, anchor.sentenceIndex));
-      if (!passage) continue;
-      const vector = store.passages[passage.reference.key];
-      if (
-        !vector ||
-        vector.textHash !== fnv1aHash(passage.text) ||
-        vector.modelId !== EMBEDDING_MODEL_ID ||
-        vector.modelVersion !== EMBEDDING_MODEL_VERSION ||
-        vector.dimensions !== EMBEDDING_DIMENSIONS
-      ) {
-        throw errorWithCode('semantic_index_stale', 'Semantic index has missing or mismatched passage vectors; rebuild the index');
+  if (!store.generation) throw errorWithCode('semantic_index_missing', 'No semantic vector collection exists');
+  const collection = openVectorCollection(collectionPath(cacheFile, store.generation), vectorMemberships(store.snapshots).length);
+  try {
+    for (const groupValue of input.groups) {
+      if (signal.aborted) throw errorWithCode('job_cancelled', 'Contradiction candidate generation was cancelled');
+      const group = parseRecord(groupValue, 'mention group', 'invalid_semantic_input');
+      if (typeof group.entityId !== 'string' || !group.entityId || !Array.isArray(group.anchors))
+        throw errorWithCode('invalid_contradiction_pair_request', 'Mention group is invalid');
+      // The source collector writes each scene+sentence key into a Map; the last duplicate wins.
+      const unique = new Map<string, { sceneId: string; sentenceIndex: number }>();
+      for (const value of group.anchors) {
+        const anchor = parseRecord(value, 'mention anchor', 'invalid_semantic_input');
+        if (typeof anchor.sceneId !== 'string' || !Number.isSafeInteger(anchor.sentenceIndex) || (anchor.sentenceIndex as number) < 0)
+          continue;
+        unique.set(`${anchor.sceneId}:${anchor.sentenceIndex}`, { sceneId: anchor.sceneId, sentenceIndex: anchor.sentenceIndex as number });
       }
-      items.push({
-        sceneId: anchor.sceneId,
-        sentenceIndex: anchor.sentenceIndex,
-        text: passage.text,
-        embedding: decodeVector(vector.embedding),
-      });
-    }
-    for (const [left, a] of items.entries())
-      for (const b of items.slice(left + 1)) {
-        if (a.sceneId === b.sceneId && a.sentenceIndex === b.sentenceIndex) continue;
-        const score = cosineSimilarityDense(a.embedding, b.embedding);
-        if (score < (input.minimum as number) || score >= (input.maximum as number)) continue;
-        output.push({
-          entityId: group.entityId,
-          evidenceA: { sceneId: a.sceneId, sentenceIndex: a.sentenceIndex, text: a.text },
-          evidenceB: { sceneId: b.sceneId, sentenceIndex: b.sentenceIndex, text: b.text },
-          score,
+      const items: Array<{ sceneId: string; sentenceIndex: number; text: string; embedding: Float32Array }> = [];
+      for (const anchor of unique.values()) {
+        const passage = memberByLocation.get(stableKey(anchor.sceneId, anchor.sentenceIndex));
+        if (!passage) continue;
+        const vector = readVectors(collection, [passage.reference.key], EMBEDDING_DIMENSIONS, String(request.snapshot.projectVersion)).get(
+          passage.reference.key,
+        );
+        if (!vector) throw errorWithCode('semantic_index_stale', 'Unexpected vector identity');
+        items.push({
+          sceneId: anchor.sceneId,
+          sentenceIndex: anchor.sentenceIndex,
+          text: passage.text,
+          embedding: vector,
         });
       }
+      for (const [left, a] of items.entries())
+        for (const b of items.slice(left + 1)) {
+          if (a.sceneId === b.sceneId && a.sentenceIndex === b.sentenceIndex) continue;
+          const score = cosineSimilarityDense(a.embedding, b.embedding);
+          if (score < (input.minimum as number) || score >= (input.maximum as number)) continue;
+          output.push({
+            entityId: group.entityId,
+            evidenceA: { sceneId: a.sceneId, sentenceIndex: a.sentenceIndex, text: a.text },
+            evidenceB: { sceneId: b.sceneId, sentenceIndex: b.sentenceIndex, text: b.text },
+            score,
+          });
+        }
+    }
+  } finally {
+    collection.closeSync();
   }
   return { pairs: output };
 }
@@ -756,7 +732,8 @@ async function status(input: Record<string, unknown>, request: JobRequest): Prom
     throw errorWithCode('invalid_semantic_status_request', 'Status request has no cache directory');
   const cacheFile = cacheFileFor(input.cacheDirectory, request.snapshot.projectId);
   const store = await loadStore(cacheFile, request.snapshot.projectId);
-  if (typeof input.key !== 'string') throw errorWithCode('invalid_semantic_status_request', 'Status request has no snapshot key');
+  if (input.key !== snapshotKey(request.snapshot))
+    throw errorWithCode('invalid_semantic_status_request', 'Status request has no matching snapshot key');
   const key = input.key;
   const membership = store.snapshots[key];
   return {
@@ -772,9 +749,9 @@ installWorkerHandler<unknown, unknown>(async (request: JobRequest, signal) => {
   assertRequest(request, signal);
   const input = parseRecord(request.input, 'worker input', 'invalid_semantic_input');
   try {
-    if (request.task === 'semantic.index.begin') return await beginIndex(request, input);
+    if (request.task === 'semantic.index.begin') return await beginIndex(request, input, signal);
     if (request.task === 'semantic.index.batch') return await indexBatch(input, signal);
-    if (request.task === 'semantic.index.commit') return await commitIndex(input);
+    if (request.task === 'semantic.index.commit') return await commitIndex(input, signal);
     if (request.task === 'semantic.index.abort') return abortIndex(input);
     if (request.task === 'semantic.nearest') return await nearest(request, input, signal);
     if (request.task === 'semantic.contradiction-pairs') return await contradictionPairs(request, input, signal);

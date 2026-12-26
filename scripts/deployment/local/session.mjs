@@ -428,6 +428,7 @@ export async function convergeCloudflareWith({
       // A rebuild may resume after part of it was applied: what was approved must still be there, except what it deletes.
       for (const [address, id] of Object.entries(adoption.existing)) {
         if (existing[address] === undefined && retiredProtocolResources({ existing: { [address]: id } }).length) continue;
+        if (replacedBy(creations, address, existing[address])) continue;
         assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
       }
       for (const [address, id] of Object.entries(existing)) {
@@ -451,13 +452,13 @@ export async function convergeCloudflareWith({
           const recorded = state ? stateResourceIds(state) : new Map();
           for (const [address, id] of recorded) {
             assert.ok(
-              Object.hasOwn(adoption.existing, address) ? adoption.existing[address] === id : resume && Object.hasOwn(creations, address),
+              adoption.existing[address] === id || (resume && Object.hasOwn(creations, address)),
               '記録済みの State が取込み対象と一致しません',
             );
           }
-          // A resource the approval did not list is this rebuild's own only if its State recorded creating it.
+          // What the approval did not list by this id is this rebuild's own only if its State recorded creating it.
           for (const [address, id] of Object.entries(observation.existing))
-            if (!Object.hasOwn(adoption.existing, address)) assert.equal(recorded.get(address), id, '承認していない資源は取り込みません');
+            if (adoption.existing[address] !== id) assert.equal(recorded.get(address), id, '承認していない資源は取り込みません');
         }
         return observer.plannedImports({ observation, state });
       },
@@ -481,7 +482,14 @@ export async function convergeCloudflareWith({
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
     const obsolete = retiredProtocolResources(observation);
-    await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate: closing ? [] : rotate });
+    const replace =
+      (await infrastructure.reconcileProbeRotation?.({
+        lock,
+        config,
+        observation,
+        rotate: closing ? [] : rotate,
+        rebuild: Boolean(adoption),
+      })) ?? [];
     const allow = closing
       ? {
           create: [],
@@ -507,6 +515,7 @@ export async function convergeCloudflareWith({
       observe: () => observer.observe(target),
       contract: infrastructure.contract,
       allow,
+      replace,
       confirm: async ({ digest, summary, plan }) => {
         const authorPolicy = await deps.cloudflare.verifyAuthorPolicy();
         const approved = await ui.approve({
@@ -517,6 +526,12 @@ export async function convergeCloudflareWith({
           impact: [
             'Codexia 専用の資源（DNS・Tunnel・Access アプリと専用 policy・Service Token・Worker route）だけを作成・変更する',
             `共有 Allow policy「${authorPolicy.name}」は Access アプリから参照するだけで、policy 自体は変更しない`,
+            ...(replace.length
+              ? [
+                  '秘密を取り出せない観測用 Service Token は削除して作り直す（旧 Token はその場で使えなくなる）',
+                  'GitHub の codexia-production の CODEXIA_ACCESS_CLIENT_ID/SECRET に旧資格を登録している場合、production-preflight・Frontend release・R8 の観測は失敗する。Actions 復旧前に新しい資格を再登録して疎通を確認する（この VM の配備は続行できる）',
+                ]
+              : []),
             '上に表示した変更以外は行わない',
           ],
           details: [
@@ -622,7 +637,7 @@ export async function installConnector({ deps, target, adoption }) {
       throw new NeedsAction(
         'PROBE_CREDENTIAL_UNRECOVERABLE',
         `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
-        `この Token の資格更新を承認する場合だけ、次で再実行して変更計画を確認してください: ${deps.resumeCommand()} --allow-rotate '${deps.probeTokenAddress}'`,
+        '秘密を失った Token は、旧 VM の connector を停止した建て直しでだけ作り直します。新しい VM へ建て直してください',
       );
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
@@ -748,6 +763,12 @@ const describeSummary = summary =>
   summary && typeof summary === 'object'
     ? Object.entries(summary).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') || 'なし' : JSON.stringify(value)}`)
     : [];
+
+/**
+ * A recorded resource the approved plan itself replaced (it was noted as a creation before apply): gone, or the one it created.
+ */
+export const replacedBy = (created, address, id) =>
+  Object.hasOwn(created, address) && (id === undefined || created[address] === null || created[address] === id);
 
 /**
  * One guided session. `command`: doctor (read-only environment), plan (no deployment-resource change; only the approved observation token is issued), run (one approved stage).

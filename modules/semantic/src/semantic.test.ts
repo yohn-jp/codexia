@@ -6,7 +6,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ChangeOperation, ModuleActionContext, ModuleContext, SnapshotId } from '@codexia/contracts';
-import { fnv1aHash } from '@codexia/contracts/text-hash';
 import type { CandidateTerm, CanonicalSnapshotEntity } from '@codexia/module-nlp';
 import { buildEmbeddablePassages } from '@codexia/module-nlp';
 import { WorkerSupervisor } from '@codexia/module-runtime';
@@ -16,6 +15,7 @@ import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_VERSION, type
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from './contradictions.js';
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
+import { openVectorCollection, readVectors, writeVectorCollection } from './vector-store.js';
 
 const snapshot: SnapshotId = {
   projectId: 'semantic-production-fixture',
@@ -362,21 +362,18 @@ test('semantic workers can reopen a healthy empty cache but reject corrupt persi
       assert.equal((await reopen(`corrupt-status-${index}`)).indexAvailable, false);
     }
 
-    // Invalid base64 characters keep the string length but decode to fewer floats.
-    const truncated = JSON.parse(stored);
-    const vectorKey = `scene-1\x000\x00${fnv1aHash('A scene.')}`;
+    // A valid membership with no native row cannot be accepted as a healthy cache.
+    const missingRow = JSON.parse(stored);
+    const vectorKey = createHash('sha256')
+      .update(JSON.stringify(['scene-1', 0, 'A scene.']))
+      .digest('hex');
     const passage = { entityId: 'scene-1', sceneId: 'scene-1', sentenceIndex: 0 };
-    truncated.snapshots[key].passages = [{ ...passage, text: 'A scene.', reference: { key: vectorKey } }];
-    truncated.passages[vectorKey] = {
-      ...passage,
-      textHash: fnv1aHash('A scene.'),
-      modelId: EMBEDDING_MODEL_ID,
-      modelVersion: EMBEDDING_MODEL_VERSION,
-      dimensions: EMBEDDING_DIMENSIONS,
-      embedding: '*'.repeat(16) + Buffer.from(new Float32Array(EMBEDDING_DIMENSIONS).buffer).toString('base64').slice(16),
-    };
-    await writeFile(cacheFile, JSON.stringify(truncated));
-    assert.equal((await reopen('truncated-vector-status')).indexAvailable, false);
+    missingRow.snapshots[key].passages = [{ ...passage, text: 'A scene.', reference: { key: vectorKey } }];
+    await writeFile(cacheFile, JSON.stringify(missingRow));
+    assert.equal((await reopen('missing-vector-status')).indexAvailable, false);
+    await writeFile(cacheFile, stored);
+    await rm(`${cacheFile}.${JSON.parse(stored).generation}.zvec`, { recursive: true });
+    assert.equal((await reopen('missing-native-index-status')).indexAvailable, false);
   } finally {
     await supervisor.shutdown();
     await rm(cacheDirectory, { recursive: true, force: true });
@@ -390,7 +387,10 @@ test('semantic index commit retains the committed and newest other snapshot and 
   const projectId = 'semantic-retention';
   const keyOf = (projectVersion: number) => JSON.stringify([projectId, projectVersion]);
   const passage = (text: string) => ({ entityId: 'scene-1', sceneId: 'scene-1', sentenceIndex: 0, text });
-  const vectorKeyOf = (text: string) => `scene-1\x000\x00${fnv1aHash(text)}`;
+  const vectorKeyOf = (text: string) =>
+    createHash('sha256')
+      .update(JSON.stringify(['scene-1', 0, text]))
+      .digest('hex');
   try {
     let service = await supervisor.createService('semantic', '0.1.0', workerEntry);
     const run = async (projectVersion: number, task: string, input: Record<string, unknown>) => {
@@ -422,6 +422,8 @@ test('semantic index commit retains the committed and newest other snapshot and 
     assert.ok(file);
     const cacheFile = path.join(cacheDirectory, file);
     const seeded = JSON.parse(await readFile(cacheFile, 'utf8'));
+    const seedRows: Array<{ key: string; versions: string[] }> = [];
+    const seedVectors = new Map<string, Float32Array>();
     for (const [projectVersion, text] of [
       [1, 'first'],
       [2, 'second'],
@@ -431,32 +433,70 @@ test('semantic index commit retains the committed and newest other snapshot and 
         passages: [{ ...passage(text), reference: { key: vectorKeyOf(text) } }],
         updatedAt: new Date().toISOString(),
       };
-      seeded.passages[vectorKeyOf(text)] = {
-        entityId: 'scene-1',
-        sceneId: 'scene-1',
-        sentenceIndex: 0,
-        textHash: fnv1aHash(text),
-        modelId: EMBEDDING_MODEL_ID,
-        modelVersion: EMBEDDING_MODEL_VERSION,
-        dimensions: EMBEDDING_DIMENSIONS,
-        embedding: Buffer.from(new Float32Array(EMBEDDING_DIMENSIONS).buffer).toString('base64'),
-      };
+      const key = vectorKeyOf(text);
+      seedRows.push({ key, versions: [String(projectVersion)] });
+      const vector = new Float32Array(EMBEDDING_DIMENSIONS);
+      vector[0] = 1;
+      seedVectors.set(key, vector);
     }
     // A fresh worker reads the seeded file; the next commits reuse its vectors without loading a model.
     await service.dispose();
+    const seedDirectory = `${cacheFile}.${seeded.generation}.zvec`;
+    await rm(seedDirectory, { recursive: true });
+    await writeVectorCollection(seedDirectory, EMBEDDING_DIMENSIONS, seedRows, undefined, seedVectors, new AbortController().signal);
     await writeFile(cacheFile, JSON.stringify(seeded));
     service = await supervisor.createService('semantic', '0.1.0', workerEntry);
     const stored = async () => {
       const store = JSON.parse(await readFile(cacheFile, 'utf8'));
-      return { snapshots: Object.keys(store.snapshots).sort(), passages: Object.keys(store.passages).sort() };
+      const directory = `${cacheFile}.${store.generation}.zvec`;
+      const collection = openVectorCollection(directory, 1);
+      try {
+        const retained = [...readVectors(collection, [vectorKeyOf('second')], EMBEDDING_DIMENSIONS).keys()];
+        assert.throws(() => readVectors(collection, [vectorKeyOf('first')], EMBEDDING_DIMENSIONS));
+        const candidates = (await readdir(path.dirname(cacheFile))).filter(name => name.endsWith('.zvec'));
+        assert.deepEqual(candidates, [path.basename(directory)], 'superseded candidates must be removed');
+        return { snapshots: Object.keys(store.snapshots).sort(), passages: retained };
+      } finally {
+        collection.closeSync();
+      }
     };
 
     await index(3, [passage('second')]);
     assert.deepEqual(await stored(), { snapshots: [keyOf(2), keyOf(3)], passages: [vectorKeyOf('second')] });
+    const committedMarker = await readFile(cacheFile, 'utf8');
+    await run(4, 'semantic.index.begin', { indexId: 'incomplete', key: keyOf(4), total: 1 });
+    const incomplete = await service.request(
+      {
+        id: randomUUID(),
+        module: 'semantic',
+        task: 'semantic.index.commit',
+        snapshot: { projectId, projectVersion: 4 },
+        model: EMBEDDING_MODEL_ID,
+        modelVersion: EMBEDDING_MODEL_VERSION,
+        moduleVersion: '0.1.0',
+        deadline: Date.now() + 5_000,
+        input: { cacheDirectory, indexId: 'incomplete' },
+      },
+      new AbortController().signal,
+    );
+    assert.equal(incomplete.ok, false);
+    assert.equal(await readFile(cacheFile, 'utf8'), committedMarker);
+    const unpublished = (await run(4, 'semantic.status', { key: keyOf(4) })) as { indexAvailable: boolean };
+    assert.equal(unpublished.indexAvailable, false);
 
     // An older build that commits last stays available beside the newest version.
     await index(1, []);
     assert.deepEqual(await stored(), { snapshots: [keyOf(1), keyOf(3)], passages: [vectorKeyOf('second')] });
+
+    // A same-count corrupt marker cannot poison every rebuild through stale reuse.
+    const corrupt = JSON.parse(await readFile(cacheFile, 'utf8'));
+    corrupt.snapshots[keyOf(3)].passages = [{ ...passage('wrong'), reference: { key: vectorKeyOf('wrong') } }];
+    await writeFile(cacheFile, JSON.stringify(corrupt));
+    await index(5, []);
+    const recovered = JSON.parse(await readFile(cacheFile, 'utf8'));
+    assert.deepEqual(Object.keys(recovered.snapshots), [keyOf(5)]);
+    const recoveredCollection = openVectorCollection(`${cacheFile}.${recovered.generation}.zvec`, 0);
+    recoveredCollection.closeSync();
   } finally {
     await supervisor.shutdown();
     await rm(cacheDirectory, { recursive: true, force: true });
