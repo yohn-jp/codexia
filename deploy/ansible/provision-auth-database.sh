@@ -524,6 +524,12 @@ case "$operation" in
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'
     require_unregistered_preparation "$4" "$5" "$6" "$7"
     if [[ "$7" == pending ]]; then assert_role_state; fi
+    if [[ -n "${CODEXIA_PREPARED_MIGRATION_DIGEST:-}${CODEXIA_PREPARED_MIGRATION_PRIOR:-}" ]]; then
+      [[ "$7" == pending && "${CODEXIA_PREPARED_MIGRATION_DIGEST:-}" =~ ^sha256:[a-f0-9]{64}$ ]] &&
+        reviewed_image "${CODEXIA_PREPARED_MIGRATION_PRIOR:-}" || die 'Prepared schema maintenance requires its approved migration digest and certified prior image'
+      installed="$(installed_release "$CODEXIA_PREPARED_MIGRATION_PRIOR")" || die 'Cannot read the certified prior release'
+      printf '%s\n' "$installed" | application_schema maintain "$CODEXIA_PREPARED_MIGRATION_DIGEST"
+    fi
     application_schema verify-prepared "$6" "$7"
     require_unregistered_preparation "$4" "$5" "$6" "$7"
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'

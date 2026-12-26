@@ -50,4 +50,6 @@
         CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid }}"
         CODEXIA_HOST_LOCK_VERIFIER: "{{ playbook_dir }}/host-lock-held.py"
         CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "1"
+        CODEXIA_PREPARED_MIGRATION_PRIOR: "{{ (codexia_prepared_candidate.migration | default({})).priorImage | default('') }}"
+        CODEXIA_PREPARED_MIGRATION_DIGEST: "{{ (codexia_prepared_candidate.migration | default({})).digest | default('') }}"
       no_log: true

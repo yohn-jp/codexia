@@ -876,15 +876,22 @@ export async function runLocalBootstrap({ command, deps }) {
           const binding = observed.preparedCandidate;
           const request = {
             id: 'prepared-candidate',
-            title: '未登録の準備済みDBを同一schemaの新版認定へ引き継ぐ',
+            title: binding.migration
+              ? '未登録の準備済みDBを認定schema移行で新版へ引き継ぐ'
+              : '未登録の準備済みDBを同一schemaの新版認定へ引き継ぐ',
             binding,
             details: [
               `DB ${binding.evidence.database}`,
               `旧: ${binding.priorImage}`,
               `新: ${binding.image}`,
               `schema: ${binding.fingerprint}`,
+              ...(binding.migration ? [`移行ステップ ${binding.migration.steps} / ${binding.migration.digest}`] : []),
             ],
-            impact: ['Owner・grant未発行、閉鎖済みAPIと空原稿を再検証し、初期導入のimage記録だけ変更する。DBは初期化しない。'],
+            impact: [
+              binding.migration
+                ? '空DBへ認定済みの残りの移行だけを適用し、物理schemaを検証して導入image記録を変更する。再初期化やOwner操作は行わない。'
+                : 'Owner・grant未発行、閉鎖済みAPIと空原稿を再検証し、初期導入のimage記録だけ変更する。DBは初期化しない。',
+            ],
           };
           if (command !== 'run') {
             showNote(ui, request.title, [...request.details, ...request.impact]);

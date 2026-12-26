@@ -250,7 +250,12 @@ fi
 set -eu
 case "$1" in
     secret) printf '%064d\n' 1 ;;
-    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == pending ]] || exit 70
+    run) if [[ "${*: -1}" == *authCatalog* ]]; then printf '%s\n' '{"files":{},"authCatalog":true}'; exit 0; fi
+        if [[ "${*: -2:1}" == maintain ]]; then
+            [[ "${*: -1}" == "$CODEXIA_PREPARED_MIGRATION_DIGEST" ]] || exit 70
+            cat >/dev/null; echo maintained >>"$TRACE"; exit "${MAINTENANCE_STATUS:-0}"
+        fi
+        [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == pending ]] || exit 70
         echo verified-schema >>"$TRACE"
         exit "${SCHEMA_STATUS:-0}" ;;
     *) exit 71 ;;
@@ -272,6 +277,10 @@ esac
             self.assertNotEqual(rebind().returncode, 0)
             self.assertEqual(intent.read_bytes(), old)
             self.environment["LIVE_DATABASE"] = "123:456"
+            self.environment.update({"CODEXIA_PREPARED_MIGRATION_DIGEST": LEDGER, "CODEXIA_PREPARED_MIGRATION_PRIOR": IMAGE, "MAINTENANCE_STATUS": "1"})
+            self.assertNotEqual(rebind().returncode, 0)
+            self.assertEqual(intent.read_bytes(), old, "failed migration keeps the original intent")
+            self.environment["MAINTENANCE_STATUS"] = "0"
             self.environment["SCHEMA_STATUS"] = "1"
             self.assertNotEqual(rebind().returncode, 0)
             self.assertEqual(intent.read_bytes(), old, "failed verification leaves the old candidate resumable")
@@ -280,6 +289,7 @@ esac
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
             self.assertEqual(marker.read_bytes(), before)
+            self.assertIn("maintained", self.trace.read_text())
             self.assertNotEqual(rebind().returncode, 0, "the old intent cannot be changed twice")
             self.assertEqual(intent.stat().st_mode & 0o777, 0o600)
 

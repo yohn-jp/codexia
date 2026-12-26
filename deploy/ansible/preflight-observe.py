@@ -535,6 +535,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     db = json_sql("codexia", """SELECT json_build_object(
         'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema'
           AND COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), '') !~ '^codexia-schema-migrating:',
+        'migrationStepsDigest', substring(obj_description('public'::regnamespace, 'pg_namespace') FROM '^codexia-schema-migrating:(sha256:[a-f0-9]{64})$'),
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
           WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
@@ -543,7 +544,14 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     # A held schema change committed its steps without a receipt: the journal names the release it started from, and
     # the certification of the same steps is what proves the database, not this observation.
     interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
-    if not db["schemaBindingExists"] and not interrupted:
+    # A prepared, not-yet-published database has no rollback API journal. Its original
+    # installation intent and physical migration marker are the retained evidence;
+    # the migration planner must still prove the exact committed prefix.
+    prepared_migrating = bool(not interrupted and db.get("migrationStepsDigest") and db["authExists"]
+        and resume_clean and writer is None and not containers.get("codexia-api")
+        and read_owner_installation_intent(state_dir / "owner-setup.intent", cluster) is not None
+        and metadata(state_dir / "owner-setup.installation") is not None)
+    if not db["schemaBindingExists"] and not interrupted and not prepared_migrating:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
             return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
@@ -559,10 +567,12 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             if intent is not None:
                 result["bootstrapIntent"] = intent
         return result
-    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
+    schema_fingerprint = held_from if interrupted else None if prepared_migrating else read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
     result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
+    if prepared_migrating:
+        result["migrationStepsDigest"] = db["migrationStepsDigest"]
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
         if (resume_clean and writer is None and not containers.get("codexia-api")
@@ -699,6 +709,9 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
         if has_marker and not promoted and owner["expired"] and owner["ownerCount"] == 0:
             result["ownerGrant"] = "expired"
+    if prepared_migrating:
+        require(result["authState"] == "pending" and result["ownerSetupCheckpoint"]["grantBindingSha256"] is None
+                and result.get("authoringEmpty") is True)
     return result
 
 

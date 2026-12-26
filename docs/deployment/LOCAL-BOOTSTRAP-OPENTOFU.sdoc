@@ -124,6 +124,9 @@ Terraform からの移行・State消失時は、**書込み前にCloudflare実�
 
 **本人登録前の同一schema認定の更新。** 旧署名済み配備セットと現在のDBの導入intentを照合し、同じschema fingerprint・永続化形式を持つ新版Full認定へ移る場合、未登録、grant未発行、同一cluster/OID、原稿なし、公開gate閉鎖、API slot不在を実観測し、専用承認する。host lockの下で新版のアプリ物理schemaと承認済みの資格集合、Auth準備済みの場合には認定Auth catalogと役割を照合し、導入intentのimageのみ原子的に置換する。Auth未準備・空Auth schemaは、既存の導入intentとmarker不在により正規の再開checkpointが確定できる場合に限り、付け替え後に残りのAuth工程を別承認で行う。DB・State・資格・Owner markerは変更しない。中断時は旧または新版intentを再観測し、証拠が不一致であれば停止する。schemaが異なる場合、Auth状態・途中DDLが不明の場合、grant発行済みまたはOwner登録済みの場合には、この付け替えを使わない。
 
+**本人登録前の異schema認定の更新。** Auth準備済み・未登録・grantなし・空DBの同一正規checkpointに限り、旧認定から新認定へのmigration計画を既存のmigration plannerで取得し、残りstepのdigest・実DB・旧intent・資格を専用承認に拘束する。host lock下で再計画し、既存migration適用と物理・Auth catalogの検証後にintentを原子的に置換する。中断は既存DBのmigration marker（実適用prefix）または認定receiptから再計画する。認定済み中間receiptに到達後さらに別の候補を選択する場合は中間の署名済み配備セットを提示し、旧認定→中間のprefixと中間→新認定の残りを同じplannerで検証する。旧intent・DBの正本以外に台帳を追加しない。
+
+
 専用 Access application と専用 policy の所望状態は再適用時に宣言へ完全一致させる。専用 policy は repo ID 由来の固定名で同定し、未知の policy を専用扱いで上書きしない。application に紐づく宣言外 policy は関連付けだけを解除する。共有 policy 本体は変更しない。用途・Environment ごとの `service_token_tag` 完全一致候補（`codexia-scope`; `repo-<repository-id>-ssh-codexia`（bootstrap/productionの2用途で共有。policyのincludeを1要素にするため）、`repo-<repository-id>-probe-codexia-production`）の OR 拡大防止、別 repo/用途 token の拒否、policy と token の作成権限境界を現行契約のまま維持し、Provider 固定版の schema/実サービスで適格性を証明する。
 <<<
 
