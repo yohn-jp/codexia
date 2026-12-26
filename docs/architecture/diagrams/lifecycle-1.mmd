@@ -14,7 +14,7 @@ flowchart TD
     PENDING -->|schema移行hold / 再開条件不成立| STOP
     PENDING -->|その他の既知操作| REC["R1: 再開または切戻し"]
     REC --> OBS
-    PENDING -->|なし| LOST{"既存状態の復旧が必要?"}
+    PENDING -->|なし| LOST{"復旧意図の承認・既存保存状態の欠落/故障確定?"}
     LOST -->|はい| RESTORE["R2: 復旧担当 / 独立ホスト<br/>バックアップと必要なSecretを復元"]
     RESTORE --> HANDOFF["既存Preflight / 復元証拠・承認・認定Frontendの実配信を照合"]
     HANDOFF -->|一致・未公開 / 独立承認| RECOVERED["R3: 共通Ansible配備処理で公開"]
@@ -44,15 +44,15 @@ flowchart TD
     SETUP --> OBS
     OWNER -->|いいえ / 既存・不明| STOP
     OWNER -->|はい| API{"cleanなAPI未配備?"}
-    API -->|はい| FRONT{"必要なFrontend稼働済み?"}
+    API -->|はい| FRONT{"新規: 認定候補Frontend実配信 / 採用: 互換・保全成立?"}
     FRONT -->|いいえ| FREC{"確認済み新規installのFrontend復旧条件成立?"}
     FREC -->|はい / 独立承認| REPUB["R5: Frontend復旧のみ<br/>Owner・DB・Backendを保持"]
     REPUB --> OBS
     FREC -->|いいえ| STOP
-    FRONT -->|はい| ACT["R6: VMローカルBootstrap / 配備運用者<br/>互換Frontend確認後にBackendを初回有効化"]
+    FRONT -->|はい| ACT["R6: VMローカルBootstrap / 配備運用者<br/>新規: 認定候補Frontend実配信<br/>採用: 別互換・保全承認後にBackend有効化"]
     API -->|いいえ| COMPAT{"通常release admission成立?"}
     COMPAT -->|いいえ| STOP
-    COMPAT -->|はい| UPDATE["R8: VMローカル / 通常更新<br/>Backend変更前はVMの共通バックアップ経路<br/>同一digestなら更新なし"]
+    COMPAT -->|はい| UPDATE["R8: VMローカル / 通常更新<br/>Backend変更前はVMの共通バックアップ経路<br/>認定成分・設定同一かつ変更軸なしならno-op"]
     MAINT --> OBS
     ACT --> ACCEPT["identity・health・Auth・データ・公開境界を検証"]
     UPDATE --> ACCEPT
