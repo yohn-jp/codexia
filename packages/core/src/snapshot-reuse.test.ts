@@ -263,13 +263,14 @@ test('a pinned snapshot rejects missing or malformed part lists instead of retur
   const key = `snapshot:${snapshot.projectVersion}`;
   const head = present(await persistence.read(reader => reader.getModuleRecord(project.id, moduleId, key)));
   const original = head.value.parts as JsonObject;
-  const replaceParts = async (parts: JsonValue) => {
+  const replaceHead = async (value: JsonObject) => {
     await persistence.transaction(async tx => {
       const current = present(await tx.getModuleRecord(project.id, moduleId, key));
-      await tx.saveModuleRecord({ ...current, value: { ...head.value, parts }, expectedVersion: current.version });
+      await tx.saveModuleRecord({ ...current, value, expectedVersion: current.version });
     });
     await assert.rejects(core.reader(project.id, snapshot), { code: 'snapshot_unavailable', status: 409 });
   };
+  const replaceParts = (parts: JsonValue) => replaceHead({ ...head.value, parts });
   for (const field of ['files', 'documents', 'documentMappings', 'entries']) {
     const incomplete = { ...original };
     delete incomplete[field];
@@ -278,6 +279,10 @@ test('a pinned snapshot rejects missing or malformed part lists instead of retur
   await replaceParts(null);
   await replaceParts({ ...original, documents: 'not a list' });
   await replaceParts({ ...original, files: [null] });
+  const withoutKnowledge = { ...head.value };
+  delete withoutKnowledge.knowledge;
+  await replaceHead(withoutKnowledge);
+  for (const knowledge of [null, false, []]) await replaceHead({ ...head.value, knowledge });
 });
 
 test('a later version stores only the parts that changed and earlier versions read unchanged', async () => {

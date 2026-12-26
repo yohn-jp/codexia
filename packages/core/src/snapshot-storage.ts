@@ -93,8 +93,12 @@ export async function joinManifest(reader: PersistenceReader, projectId: Project
   const { parts, knowledge, ...rest } = value as Omit<Manifest, 'files' | 'documents'> & { parts: Parts };
   const files = partReferences(parts?.files);
   const documents = partReferences(parts?.documents);
-  const mappings = knowledge ? partReferences(parts.documentMappings) : [];
-  const entries = knowledge ? partReferences(parts.entries) : [];
+  // Every split record was written with its Knowledge projection; only whole manifests may lack one.
+  if (!knowledge || typeof knowledge !== 'object' || Array.isArray(knowledge)) {
+    fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot has no Knowledge projection');
+  }
+  const mappings = partReferences(parts.documentMappings);
+  const entries = partReferences(parts.entries);
   const keys = [...new Set([...files, ...documents, ...mappings, ...entries])];
   const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
   const stored = new Map(
@@ -108,6 +112,6 @@ export async function joinManifest(reader: PersistenceReader, projectId: Project
     ...rest,
     files: Object.fromEntries(join(files) as FileEntry[]),
     documents: join(documents),
-    ...(knowledge ? { knowledge: { ...knowledge, documentMappings: join(mappings), entries: join(entries) } } : {}),
+    knowledge: { ...knowledge, documentMappings: join(mappings), entries: join(entries) },
   };
 }
