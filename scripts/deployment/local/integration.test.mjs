@@ -222,6 +222,66 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
   }
 });
 
+test('an interrupted update invalidates the earlier ACTIVE observation', async () => {
+  const s = scenario('r8');
+  try {
+    s.deps.ui.approve = async () => true;
+    const diagnostics = createDiagnostics({ command: 'run' });
+    s.deps.diagnostics = diagnostics;
+    const observe = s.deps.ports.observe;
+    let observations = 0;
+    s.deps.ports.observe = async options => {
+      if (++observations === 4) throw new StateUnknown();
+      return observe(options);
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN);
+    assert.equal(s.uploads.length, 1);
+    assert.equal(diagnostics.report({ exit: EXIT.UNKNOWN }).activation, 'UNKNOWN');
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a blocked or interrupted normal deployment does not claim ACTIVE or ask for unsafe recovery approval', async () => {
+  for (const kind of ['missing-frontend', 'unknown-frontend', 'journal', 'backend-fault', 'closed-gate']) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = async () => true;
+      const initial = createDiagnostics({ command: 'run' });
+      s.deps.diagnostics = initial;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(initial.report({ exit: EXIT.OK }).activation, 'ACTIVE');
+      const world = s.readWorld();
+      if (kind === 'missing-frontend') Object.assign(world.edge, { frontendState: 'absent', frontend: null, deployment: null });
+      if (kind === 'unknown-frontend') Object.assign(world.edge, { frontendState: 'unknown', frontend: null });
+      if (kind === 'journal') world.host.transaction = { phase: 'pending' };
+      if (kind === 'backend-fault') world.host.backend = { state: 'fault' };
+      if (kind === 'closed-gate') world.host.topology.systemUnits.gateState = 'closed';
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+      s.deps.ui.approve = async () => assert.fail('a blocked operation must not reach approval');
+      const before = s.calls().length;
+      s.notices.length = 0;
+      const diagnostics = createDiagnostics({ command: 'run' });
+      s.deps.diagnostics = diagnostics;
+      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      assert.notEqual(status, EXIT.OK, kind);
+      assert.equal(diagnostics.report({ exit: status }).activation, 'UNKNOWN', kind);
+      assert.equal(s.calls().length, before, kind);
+      if (kind === 'journal' || kind === 'backend-fault') {
+        const expected = kind === 'journal' ? 'HANDOFF_R1' : 'HANDOFF_R3';
+        assert.ok(
+          diagnostics.records().some(record => record.reason === expected),
+          kind,
+        );
+        assert.match(s.notices.join('\n'), /PROTECTED-RECOVERY.sdoc/u);
+        assert.doesNotMatch(s.notices.join('\n'), /下のコマンドをそのままコピーして実行/u);
+      }
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R8: a failure after journal recovery started is never reported as not run', async () => {
   for (const [error, status, word] of [
     [new StateUnknown(), EXIT.UNKNOWN, '結果不明'],
