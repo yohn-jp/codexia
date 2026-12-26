@@ -247,11 +247,13 @@ export class ModuleProposals {
       if (registered) {
         const prior = registered.status.coauthor;
         if (
-          proposalDigest(registered.status.proposal) !== proposalDigest(proposal) ||
           Boolean(prior) !== Boolean(coauthor) ||
           (coauthor && (prior?.subject !== coauthor.subject || prior?.clientId !== coauthor.clientId))
         ) {
-          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor, mode or payload');
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
+        }
+        if (proposalDigest(registered.status.proposal) !== proposalDigest(proposal)) {
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different payload');
         }
         return registered.status.proposal;
       }
