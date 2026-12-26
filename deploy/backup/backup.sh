@@ -167,7 +167,9 @@ db_fingerprint(){
   if [[ "${retained_only:-}" == 1 ]]; then
     row_filter="CASE WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant') THEN 'WHERE false'
-      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'\$f\$
+      WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'
+        AND t.identifier <> 'codexia:first-owner-passkey:v1'
+        AND t.identifier NOT LIKE 'codexia:owner-passkey-recovery:v1:%'\$f\$
       ELSE '' END"
   fi
   local row_json="CASE WHEN (n.nspname, c.relname) = ('codexia_backup', 'state')
@@ -454,7 +456,12 @@ revocable_counts(){
 SELECT json_build_object(
   'sessions', (SELECT count(*) FROM codexia_auth.session),
   'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
-  'authorizationCodes', (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+  'authorizationCodes',
+    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+  'firstOwnerGrants',
+    (SELECT count(*) FROM codexia_auth.verification WHERE identifier = 'codexia:first-owner-passkey:v1'),
+  'ownerRecoveryGrants',
+    (SELECT count(*) FROM codexia_auth.verification WHERE identifier LIKE 'codexia:owner-passkey-recovery:v1:%'),
   'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
   'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
   'mcpPermissions', $grants);
@@ -467,6 +474,9 @@ DELETE FROM codexia_auth."oauthAccessToken";
 DELETE FROM codexia_auth."oauthRefreshToken";
 DELETE FROM codexia_auth."oauthConsent";
 DELETE FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%';
+DELETE FROM codexia_auth.verification
+  WHERE identifier = 'codexia:first-owner-passkey:v1'
+     OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';
 DELETE FROM codexia_auth.session;
 SELECT 'DELETE FROM codexia_auth.mcp_client_grant' WHERE to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL
 \gexec
@@ -484,6 +494,13 @@ require_restored_data(){
   else
     [[ "$(retained_fingerprint)" == "$(jq -r .retainedFingerprint <<< "$revocation")" ]] || die "$1"
   fi
+}
+require_current_revocation_record(){
+  [[ -z "$revocation" ]] && return 0
+  jq -e '(.retainedFingerprint | type == "string" and test("^[a-f0-9]{64}$")) and
+    (.revoked | type == "object" and (keys == ["accessTokens", "authorizationCodes", "consents", "firstOwnerGrants",
+      "mcpPermissions", "ownerRecoveryGrants", "refreshTokens", "sessions"]))' <<< "$revocation" >/dev/null ||
+    die 'Pending restore revocation record is older or incomplete; preserve it for operator review'
 }
 restore_database(){
   local dir="$1" identity="$2" current quarantine quarantined='' expected manifest
@@ -520,6 +537,7 @@ restore_database(){
       die 'Another deployment or restore transaction is pending; it is left unchanged'
     target_oid="$(jq -r .targetOid "$journal")"
     revocation="$(jq -c '.revocation // empty' "$journal")"
+    require_current_revocation_record
   else
     current="$(database_oid codexia)"
     if [[ -n "$source_oid" ]]; then
