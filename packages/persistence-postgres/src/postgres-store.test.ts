@@ -13,6 +13,7 @@ import {
   type KnowledgeNodeId,
   type KnowledgeNodeSearch,
   type KnowledgeProjectionBatch,
+  type ModuleRecord,
   PersistenceError,
   type PersistenceReader,
   type PersistenceTransaction,
@@ -2179,7 +2180,9 @@ test('portable module inventory omits arbitrarily many retained authority record
   );
   const result = await persistence.read(async reader => {
     const { records, omittedAuthorityModules } = await reader.listPortableModuleRecords(project.id);
-    return { records: await Array.fromAsync(records), omittedAuthorityModules };
+    const retained: ModuleRecord[] = [];
+    for await (const record of records) retained.push(record);
+    return { records: retained, omittedAuthorityModules };
   });
   assert.deepEqual(result.omittedAuthorityModules, ['core.authority.snapshots']);
   assert.deepEqual(
