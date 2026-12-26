@@ -117,7 +117,7 @@ function validateObservation(observation) {
         M === 'ready' &&
         ['ready', 'partial'].includes(H) &&
         D === 'compatible' &&
-        A === 'ready' &&
+        ['ready', 'unprepared'].includes(A) &&
         B === 'absent' &&
         F === 'absent' &&
         T === 'none' &&
@@ -238,7 +238,7 @@ export function createDeploymentPlan({
     ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' &&
       state.D === 'compatible' &&
-      state.A === 'ready' &&
+      (state.A === 'ready' || observation.bootstrapEdgeRepair !== undefined) &&
       !(intent === 'install' && observation.bootstrapEdgeRepair?.authoringEmpty === true)) ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');

@@ -99,11 +99,13 @@ export function selectRoute(
     intent === 'install' &&
     ['ready', 'partial'].includes(H) &&
     D === 'compatible' &&
-    (A === 'pending' || (A === 'ready' && bootstrapEdgeRepair)) &&
+    (A === 'pending' || (['ready', 'unprepared'].includes(A) && bootstrapEdgeRepair)) &&
     B === 'absent' &&
     F === 'absent'
   )
     return 'R4';
+  // A registration writer still present on a partial host cannot enter the closed-slot R4 repair.
+  if (H === 'partial' && B === 'setup') return 'R0';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
     if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';

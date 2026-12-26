@@ -1126,66 +1126,96 @@ test('an activation-ready owner with a clean Backend slot can republish the cert
   }
 });
 
-test('a prepared empty work database recovers missing protected routes without repeating host or owner setup', async t => {
-  for (const empty of [true, false, undefined, 'changed-after-approval', 'connector-absent']) {
-    await t.test(String(empty), async () => {
-      const s = scenario('r5');
-      try {
-        const world = s.readWorld();
-        world.host.database.authState = 'ready';
-        world.host.database.settingsSha256 = 'd'.repeat(64);
-        world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'a'.repeat(64);
-        world.host.database.authoringEmpty = ['changed-after-approval', 'connector-absent'].includes(empty) ? true : empty;
-        if (empty === 'connector-absent') world.host.H = 'partial';
-        world.host.backend = { state: 'absent' };
-        world.host.topology.hostReadyExceptConnector = true;
-        world.host.topology.systemUnits.gateState = 'closed';
-        world.edge.routesReady = false;
-        const database = JSON.stringify(world.host.database);
-        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
-        r4Infrastructure(s, { outputs: outputsOf });
-        const approvals = [];
-        let infrastructureCalls = 0;
-        s.deps.engine.changeInfrastructure = async () => {
-          infrastructureCalls++;
-          return { status: 'NOOP' };
-        };
-        s.deps.ui.approve = async request => {
-          approvals.push(request);
-          if (request.id === 'r4' && empty === 'changed-after-approval') {
-            const changed = s.readWorld();
-            changed.host.database.authoringEmpty = false;
-            fs.writeFileSync(s.env.WORLD, JSON.stringify(changed));
+test('a registered owner with an empty work database recovers missing protected routes without repeating host or owner setup', async t => {
+  for (const authState of ['ready', 'unprepared']) {
+    for (const empty of [
+      true,
+      false,
+      undefined,
+      'changed-after-approval',
+      'connector-absent',
+      'grant-unknown',
+      'owner-unknown',
+      'connector-absent-nonempty',
+      'open-gate',
+      'setup-writer',
+    ]) {
+      await t.test(`${authState}/${String(empty)}`, async () => {
+        const s = scenario('r5');
+        try {
+          const world = s.readWorld();
+          world.host.database.authState = authState;
+          if (authState === 'ready') world.host.database.settingsSha256 = 'd'.repeat(64);
+          world.host.database.ownerSetupCheckpoint.grantBindingSha256 = empty === 'grant-unknown' ? null : 'a'.repeat(64);
+          world.host.database.authoringEmpty = [
+            'changed-after-approval',
+            'connector-absent',
+            'grant-unknown',
+            'owner-unknown',
+            'open-gate',
+            'setup-writer',
+          ].includes(empty)
+            ? true
+            : empty === 'connector-absent-nonempty'
+              ? false
+              : empty;
+          if (['connector-absent', 'connector-absent-nonempty', 'setup-writer'].includes(empty)) world.host.H = 'partial';
+          if (empty === 'owner-unknown') world.host.database.ownerBindingSha256 = null;
+          world.host.backend = empty === 'setup-writer' ? { state: 'setup', containerSha256: 'c'.repeat(64) } : { state: 'absent' };
+          world.host.topology.hostReadyExceptConnector = true;
+          world.host.topology.systemUnits.gateState = ['open-gate', 'setup-writer'].includes(empty) ? 'open' : 'closed';
+          world.edge.routesReady = false;
+          const database = structuredClone(world.host.database);
+          fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+          r4Infrastructure(s, { outputs: outputsOf });
+          const approvals = [];
+          let infrastructureCalls = 0;
+          s.deps.engine.changeInfrastructure = async () => {
+            infrastructureCalls++;
+            return { status: 'NOOP' };
+          };
+          s.deps.ui.approve = async request => {
+            approvals.push(request);
+            if (request.id === 'r4' && empty === 'changed-after-approval') {
+              const changed = s.readWorld();
+              changed.host.database.authoringEmpty = false;
+              fs.writeFileSync(s.env.WORLD, JSON.stringify(changed));
+            }
+            return true;
+          };
+          s.deps.multiStage = true;
+          const result = await runLocalBootstrap({ command: 'run', deps: s.deps });
+          if (empty === true || empty === 'connector-absent') {
+            assert.equal(result, EXIT.OK, s.notices.join('\n'));
+            assert.deepEqual(
+              approvals.map(request => request.id),
+              authState === 'ready'
+                ? ['r4', 'connector-install', 'r5', 'r6']
+                : ['r4', 'connector-install', 'r5', 'r5-prepare-activation', 'r6'],
+            );
+            assert.deepEqual(
+              s.calls().map(call => call.stage),
+              authState === 'ready' ? ['connector', 'deploy'] : ['connector', 'prepare-owner-activation.yml', 'deploy'],
+            );
+            assert.equal(s.uploads.length, 1);
+            assert.deepEqual(s.deps.revealed, []);
+            assert.deepEqual(
+              s.readWorld().host.database,
+              authState === 'ready' ? database : { ...database, authState: 'ready', settingsSha256: 'd'.repeat(64) },
+            );
+            assert.equal(infrastructureCalls, 1);
+          } else {
+            assert.notEqual(result, EXIT.OK, s.notices.join('\n'));
+            assert.equal(infrastructureCalls, 0);
+            assert.deepEqual(s.calls(), []);
+            assert.deepEqual(s.uploads, []);
+            assert.deepEqual(s.deps.revealed, []);
           }
-          return true;
-        };
-        s.deps.multiStage = true;
-        const result = await runLocalBootstrap({ command: 'run', deps: s.deps });
-        if (empty === true || empty === 'connector-absent') {
-          assert.equal(result, EXIT.OK, s.notices.join('\n'));
-          assert.deepEqual(
-            approvals.map(request => request.id),
-            ['r4', 'connector-install', 'r5', 'r6'],
-          );
-          assert.deepEqual(
-            s.calls().map(call => call.stage),
-            ['connector', 'deploy'],
-          );
-          assert.equal(s.uploads.length, 1);
-          assert.deepEqual(s.deps.revealed, []);
-          assert.equal(JSON.stringify(s.readWorld().host.database), database);
-          assert.equal(infrastructureCalls, 1);
-        } else {
-          assert.notEqual(result, EXIT.OK, s.notices.join('\n'));
-          assert.equal(infrastructureCalls, 0);
-          assert.deepEqual(s.calls(), []);
-          assert.deepEqual(s.uploads, []);
-          assert.deepEqual(s.deps.revealed, []);
+        } finally {
+          s.cleanup();
         }
-      } finally {
-        s.cleanup();
-      }
-    });
+      });
+    }
   }
 });
 

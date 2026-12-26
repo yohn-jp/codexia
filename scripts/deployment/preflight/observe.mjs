@@ -299,10 +299,14 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   const installation = freshInstallation(database, target.image);
   const matchesFreshInstallation = installation !== null;
   let bootstrapEdgeRepair = null;
-  if (intent === 'install' && state.B === 'absent' && state.A === 'ready') {
-    if (!matchesFreshInstallation) blockers.push('unverified-fresh-installation');
-    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) {
+  if (intent === 'install' && state.B === 'absent' && ['ready', 'unprepared'].includes(state.A)) {
+    if (state.A === 'ready' && !matchesFreshInstallation) blockers.push('unverified-fresh-installation');
+    else if ((state.A === 'ready' || state.F === 'absent') && ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) {
       if (
+        matchesFreshInstallation &&
+        taggedHash.test(database.ownerBindingSha256 ?? '') &&
+        database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+        rawHash.test(database.ownerSetupCheckpoint.grantBindingSha256 ?? '') &&
         state.M === 'ready' &&
         ['ready', 'partial'].includes(state.H) &&
         state.D === 'compatible' &&
