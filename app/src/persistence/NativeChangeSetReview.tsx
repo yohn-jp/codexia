@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError, isVersionConflict } from '../api-error';
 import { Button } from '../ui/Button';
+import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
 import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
@@ -278,11 +279,6 @@ function readableValue(value: unknown): string {
   } catch {
     return '値を表示できません';
   }
-}
-
-function dateLabel(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? value : parsed.toLocaleString('ja-JP');
 }
 
 async function sha256(value: string): Promise<string> {
@@ -740,7 +736,7 @@ export function NativeChangeSetReview({
                   <div className={styles.created}>
                     <span className={styles.createdLabel}>作成</span>
                     <time className={styles.createdTime} dateTime={current.createdAt}>
-                      {dateLabel(current.createdAt)}
+                      {formatDateTime(current.createdAt)}
                     </time>
                   </div>
                 </header>
