@@ -1612,6 +1612,57 @@ test('legacy reorders without sibling preconditions require a new proposal and p
     });
   }
 });
+test('native manuscript save proposes exact raw Markdown changes, and rejects stale or invalid changes', async () => {
+  const p = await project();
+  const markdown = '前書き 😀\n  原稿\n';
+  const original = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'note',
+      title: '原稿メモ',
+      orderKey: '1',
+      markdown,
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const input = {
+    documentId: original.document.id,
+    baseRevisionId: original.revision.id,
+    changes: [{ fromUtf16: 4, toUtf16: 6, insert: '新しい' }],
+  };
+  const options = {
+    actorId: 'external-proposer',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent',
+    snapshot: (await core.reader(p.id)).snapshot,
+  } as const;
+  await assert.rejects(
+    () => core.proposeManuscriptSave(p.id, { ...input, changes: [{ fromUtf16: 5, toUtf16: 6, insert: 'x' }] }, options),
+    {
+      code: 'validation',
+    },
+  );
+  const { changeSet } = await core.proposeManuscriptSave(p.id, input, options);
+  assert.equal(changeSet.status, 'proposed');
+  assert.equal((await persistence.read(reader => reader.getDocument(p.id, input.documentId)))?.headRevisionId, original.revision.id);
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+  );
+  const result = await persistence.transaction(tx =>
+    tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+  );
+  const saved = result.results[0];
+  assert.ok(saved && 'revision' in saved);
+  assert.equal(saved.revision.markdown, '前書き 新しい\n  原稿\n');
+  assert.equal(saved.revision.parentRevisionId, original.revision.id);
+  assert.deepEqual(await core.proposeManuscriptSave(p.id, input, options), { changeSet: result.changeSet, replayed: true });
+  await assert.rejects(() => core.proposeManuscriptSave(p.id, { ...input, changes: [] }, options), { code: 'idempotency_conflict' });
+  await assert.rejects(() => core.proposeManuscriptSave(p.id, input, { ...options, idempotencyKey: randomUUID() }), {
+    code: 'revision_conflict',
+  });
+});
+
 test('native manuscript restore requires approval, appends an attributed revision, and replays exactly', async () => {
   const p = await project();
   const originalText = '元の本文 😀\n';

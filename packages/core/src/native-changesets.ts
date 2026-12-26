@@ -30,6 +30,8 @@ import {
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
+  replayDocumentTextChanges,
+  type SaveDocumentCommand,
   type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
@@ -64,6 +66,7 @@ export interface ProposeHierarchyOptions {
 }
 export type ProposeHierarchyReorderOptions = ProposeHierarchyOptions;
 export type ProposeManuscriptRestoreInput = Pick<RestoreDocumentRevisionCommand, 'documentId' | 'baseRevisionId' | 'sourceRevisionId'>;
+export type ProposeManuscriptSaveInput = Pick<SaveDocumentCommand, 'documentId' | 'baseRevisionId' | 'changes'>;
 export interface ProposeManuscriptRestoreOptions {
   actorId: string;
   idempotencyKey: string;
@@ -581,6 +584,60 @@ export class NativeChangeSets {
         fail(404, 'revision_not_found', 'Restore source is not in the observed manuscript history');
       }
       return proposal;
+    });
+  }
+  async proposeManuscriptSave(
+    project: string,
+    input: ProposeManuscriptSaveInput,
+    options: ProposeManuscriptRestoreOptions,
+  ): Promise<ChangeSetResult> {
+    const projectId = pid(project);
+    const { documentId, baseRevisionId, changes } = input;
+    const { actorId, idempotencyKey, origin = 'author', snapshot } = options;
+    if (snapshot && snapshot.projectId !== projectId) fail(409, 'snapshot_scope_mismatch', 'Snapshot belongs to another project');
+    const source = 'native-manuscript-save';
+    const requestDigest = hash(canonicalJson({ actorId, origin, documentId, baseRevisionId, changes }));
+    return this.persistence.transaction(async tx => {
+      await tx.assertProjectVersion(projectId);
+      const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest);
+      if (existing) return { changeSet: existing, replayed: true };
+      if (snapshot && (await tx.getProject(projectId))?.version !== snapshot.projectVersion) {
+        const manifest = await this.snapshots.readStoredManifest(tx, projectId, snapshot.projectVersion);
+        if (!manifest) fail(409, 'snapshot_unavailable', 'The requested immutable project snapshot is unavailable');
+        if (manifest.documents.find(document => document.id === documentId)?.headRevisionId !== baseRevisionId)
+          fail(409, 'revision_conflict', 'Save base does not belong to the selected snapshot');
+      }
+      const document = await tx.getDocument(projectId, documentId);
+      if (!document || document.kind === 'volume' || document.kind === 'chapter')
+        fail(404, 'scene_not_found', 'Manuscript document not found');
+      if (document.headRevisionId !== baseRevisionId) fail(409, 'revision_conflict', 'The manuscript head has changed');
+      const base = await tx.getRevision(projectId, documentId, baseRevisionId);
+      if (!base) fail(404, 'revision_not_found', 'Manuscript base revision not found');
+      const markdown = replayDocumentTextChanges(base.markdown, changes);
+      if (/\p{Surrogate}/u.test(markdown)) throw new PersistenceError('validation', 'Document markdown must be well-formed Unicode');
+      return tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations: [
+          {
+            type: 'document.save',
+            command: {
+              projectId,
+              documentId,
+              baseRevisionId,
+              changes,
+              resultingSha256: hash(markdown),
+              authorId: actorId,
+              clientId: 'core',
+              idempotencyKey: `save-change-set:${hash(idempotencyKey)}`,
+            },
+          },
+        ],
+        readSet: [{ resource: 'document', id: documentId, expectedVersion: document.version, expectedRevisionId: baseRevisionId }],
+        writeSet: [{ resource: 'document', id: documentId }],
+        provenance: { source, actorId, details: { origin, requestDigest } },
+      });
     });
   }
   async proposePublishingSnapshotRecord(

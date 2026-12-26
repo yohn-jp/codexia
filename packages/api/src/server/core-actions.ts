@@ -5,6 +5,7 @@ import type {
   CreateHierarchyInput,
   HierarchyTarget,
   ProposeManuscriptRestoreInput,
+  ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
   UpdateHierarchyInput,
 } from '@codexia/core';
@@ -213,6 +214,24 @@ const restoreInput = declaredInput(
     sourceRevisionId,
     idempotencyKey,
   })),
+);
+
+const saveMessage = 'A native save requires canonical documentId, baseRevisionId, sorted UTF-16 text changes and idempotencyKey';
+const saveInput = declaredInput(
+  z.strictObject({
+    documentId: revisionId(saveMessage),
+    baseRevisionId: revisionId(saveMessage),
+    changes: z
+      .array(
+        z.strictObject({
+          fromUtf16: z.int().min(0),
+          toUtf16: z.int().min(0),
+          insert: z.string(),
+        }),
+      )
+      .describe('Sorted, non-overlapping edits against the exact raw Markdown of the base revision'),
+    idempotencyKey: idempotencyKey(saveMessage),
+  }),
 );
 
 const documentMessage = 'Either a document path or a document identifier is required';
@@ -439,6 +458,12 @@ export function createCoreActionBuilder(deps: {
               'core.operation.restore',
               restoreInput,
               (input, options) => store.proposeManuscriptRestore(projectId, input, options),
+              resolveNativeProposalActor,
+            ),
+            nativeCoreProposal<ProposeManuscriptSaveInput>(
+              'core.operation.save',
+              saveInput,
+              (input, options) => store.proposeManuscriptSave(projectId, input, options),
               resolveNativeProposalActor,
             ),
           ];
