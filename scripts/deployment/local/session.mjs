@@ -376,8 +376,17 @@ function reportVerdict(ui, result, diagnostics) {
  * what was observed absent and apply only the per-address changes the operator named. One engine transaction under the
  * host lock (host lock → State lock). A plan that needs anything else stops with the violations and no side effect.
  */
-export async function convergeCloudflare({ deps, target, allowUpdate = [], allowDelete = [], limitUpdates, closing, approvedDeletes }) {
-  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes });
+export async function convergeCloudflare({
+  deps,
+  target,
+  allowUpdate = [],
+  allowDelete = [],
+  limitUpdates,
+  closing,
+  approvedDeletes,
+  assertHost,
+}) {
+  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes, assertHost });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -402,6 +411,7 @@ export async function convergeCloudflareWith({
   recordCreated,
   // The ids named by the approval of the deletions, for a migration that has a State.
   approvedDeletes,
+  assertHost,
 }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
@@ -415,6 +425,7 @@ export async function convergeCloudflareWith({
   const refuse = what => new NeedsAction('NOT_APPROVED', `${what}が承認されなかった。変更なし`, '変更内容を確認し、承認して再実行');
   const underLock = heldLock ? body => body(heldLock) : body => engine.withHostLock(deps.stateDirectory, body);
   return underLock(async lock => {
+    await assertHost?.();
     // 1. Adopt observed resources into the State: the approval is bound to exactly the pending (address, import id) list.
     const seen = await observer.observe(target);
     const approvedIds = adoption?.existing ?? approvedDeletes;
@@ -559,6 +570,7 @@ export async function convergeCloudflareWith({
       creations = Object.fromEntries(Object.entries(creations).map(([address, id]) => [address, existing[address] ?? id]));
       await recordCreated?.(creations);
     }
+    await assertHost?.();
     ui.notice(`Cloudflare: import=${imported.status} apply=${applied.status}`);
     return applied.status;
   });
@@ -569,7 +581,7 @@ export async function convergeCloudflareWith({
  * (never the environment, argv or a prompt), is handed to Ansible through a private 0600 file that is removed
  * afterwards, and the probe Service Token of the same IaC is kept in memory for the later edge observation.
  */
-export async function installConnector({ deps, target, adoption }) {
+export async function installConnector({ deps, target, adoption, expected, assertHost }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
   if (infrastructure.prepared) await infrastructure.prepare();
@@ -598,6 +610,7 @@ export async function installConnector({ deps, target, adoption }) {
   running(deps);
   const config = infrastructure.config(await deps.cloudflare.token('observation'));
   return engine.withHostLock(deps.stateDirectory, async lock => {
+    await assertHost?.();
     if (adoption) {
       assert.equal(tunnelId, adoption.tunnel);
       const observer = infrastructure.observer(await deps.cloudflare.token('observation'));
@@ -628,10 +641,11 @@ export async function installConnector({ deps, target, adoption }) {
         `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
-    const { host, edge } = await deps.observeWorld().catch(error => {
+    const verified = await deps.observeWorld().catch(error => {
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
-    const unmet = r4PublicationUnmet(host, edge);
+    await assertHost?.(verified);
+    const unmet = r4PublicationUnmet(verified.host, verified.edge, expected);
     // An imported probe Service Token has no recoverable secret. Name the exact address and grant instead of a generic retry.
     if (unmet.length && probe?.client_id && !probe.client_secret && observation.existing[deps.probeTokenAddress])
       throw new NeedsAction(
@@ -910,7 +924,17 @@ export async function runLocalBootstrap({ command, deps }) {
           changeStarted = true;
           if (!observed.connectorRunning) {
             await deps.prepareStateForAdoption(binding);
-            await installConnector({ deps, target, adoption: binding });
+            await installConnector({
+              deps,
+              target,
+              adoption: binding,
+              expected: {
+                migrationFingerprint: release.admission.certificate.identity.migrationFingerprint,
+                setupImage: release.admission.certificate.image,
+                authSchemas: deps.authSchemas,
+                authState: 'pending',
+              },
+            });
           }
           observed = await deps.completeStateAdoption(binding);
         }
@@ -1108,6 +1132,46 @@ export async function runLocalBootstrap({ command, deps }) {
           plan.observation.state.D === 'compatible' &&
           plan.observation.state.A !== 'absent' &&
           plan.observation.state.A !== 'unknown';
+        let assertEdgeRepairHost;
+        const edgeRepair = plan.observation.bootstrapEdgeRepair;
+        if (edgeRepair !== undefined) {
+          assert.ok(baseReady, 'Protected edge-only recovery cannot run host configuration');
+          if (
+            !(await ui.approve({
+              id: 'r4',
+              title: 'R4 保護公開経路の再収束（DB・Ownerの変更なし）',
+              binding: stablePlanDigest(plan),
+              details: [...detail, '既存DBとOwner・登録資格は変更せず、Cloudflare と connector の個別承認へ進みます'],
+            }))
+          )
+            throw new NeedsAction('NOT_APPROVED', '公開経路の再収束は承認されませんでした', '承認して再実行');
+          running(deps);
+          assertEdgeRepairHost = async (observedAgain = null) => {
+            const fresh = observedAgain ?? (await deps.observeWorld());
+            const { host, edge } = fresh;
+            if (
+              host?.M !== 'ready' ||
+              !['ready', 'partial'].includes(host.H) ||
+              fresh.hostPinSha256 !== plan.observation.binding.hostPinSha256 ||
+              host.topology?.hostReadyExceptConnector !== true ||
+              host.topology?.systemUnits?.gateState !== 'closed' ||
+              host.hostId !== plan.observation.binding.hostId ||
+              digestEvidence(host.database) !== plan.observation.binding.databaseSha256 ||
+              digestEvidence(host.backend) !== digestEvidence(observed.host.backend) ||
+              host.transaction !== null ||
+              edge?.frontendState !== 'absent' ||
+              edge.deployment !== null ||
+              edge.backend !== null ||
+              edge.publicProtocolEnabled !== false
+            )
+              throw new NeedsAction(
+                'EDGE_REPAIR_STATE_CHANGED',
+                '再承認が必要なVM・DB・Owner・公開状態の変化を観測しました',
+                '観測から再実行',
+              );
+          };
+          changeStarted = true;
+        }
         if (baseReady) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
@@ -1192,7 +1256,7 @@ export async function runLocalBootstrap({ command, deps }) {
           // The deployment transaction above ran to its safe end; nothing further starts after a stop request.
           running(deps);
           ui.notice('R4のhost設定完了。続けて Cloudflare収束（別承認）→ connector配置（別承認）');
-          const cloudflareResult = await convergeCloudflare({ deps, target });
+          const cloudflareResult = await convergeCloudflare({ deps, target, assertHost: assertEdgeRepairHost });
           completedStages.push('cloudflare');
           diagnostics?.record({
             id: 'phase.cloudflare',
@@ -1201,7 +1265,17 @@ export async function runLocalBootstrap({ command, deps }) {
             reason: 'PHASE_VERIFIED',
             detail: `Cloudflare収束: ${cloudflareResult}`,
           });
-          await installConnector({ deps, target });
+          await installConnector({
+            deps,
+            target,
+            expected: {
+              migrationFingerprint: release.admission.certificate.identity.migrationFingerprint,
+              setupImage: release.admission.certificate.image,
+              authSchemas: deps.authSchemas,
+              authState: plan.requiredApprovals.includes('database-initialization') ? 'pending' : plan.observation.state.A,
+            },
+            assertHost: assertEdgeRepairHost,
+          });
           completedStages.push('connector');
           diagnostics?.record({
             id: 'phase.connector',
