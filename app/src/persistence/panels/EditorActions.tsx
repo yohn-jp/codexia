@@ -20,6 +20,11 @@ import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { RevisionHistory } from '../useRevisionHistory';
 
+const MARKUP_COMMANDS = [
+  { kind: 'ruby', label: 'ルビ' },
+  { kind: 'bouten', label: '傍点' },
+] as const;
+
 /**
  * The commands and display settings above the manuscript. A save, a Revision history, an anchor and a change of
  * view are requests: the save machine, the Coordinator and the workspace decide whether they are accepted.
@@ -170,6 +175,17 @@ export function EditorActions({
                   onClick={() => editorRef.current?.insert(symbol.id)}
                 >
                   {symbol.label}
+                </button>
+              ))}
+              {MARKUP_COMMANDS.map(command => (
+                <button
+                  className={editorStyle.actionButton}
+                  key={command.kind}
+                  type="button"
+                  disabled={editorReadOnly}
+                  onClick={() => editorRef.current?.format(command.kind)}
+                >
+                  {command.label}
                 </button>
               ))}
             </div>

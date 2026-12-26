@@ -83,3 +83,11 @@ globalStyle(`${manuscriptInput} .cm-text-anchor-proposed`, {
   borderBottom: '1px dotted color-mix(in srgb, currentColor 55%, transparent)',
   background: 'color-mix(in srgb, currentColor 4%, transparent)',
 });
+
+// Ruby and emphasis notation stays editable text: the marks only recede and the reading shrinks.
+globalStyle(`${manuscriptInput} .cm-markup-delimiter`, { color: themeVars.rubyMuted, textEmphasis: 'none' });
+globalStyle(`${manuscriptInput} .cm-ruby-base`, {
+  borderBlockEnd: `1px solid ${themeVars.rubyMuted}`,
+});
+globalStyle(`${manuscriptInput} .cm-ruby-reading`, { color: themeVars.rubyMuted, fontSize: '0.75em', textEmphasis: 'none' });
+globalStyle(`${manuscriptInput} .cm-bouten`, { textEmphasis: 'filled sesame' });

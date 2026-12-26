@@ -7,10 +7,12 @@ import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
 import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
+import { markupDecorationsExtension } from './cm/markupDecorations';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
+import { MarkupCommands, type MarkupCommandsHandle, type MarkupKind } from './MarkupCommands';
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
@@ -23,6 +25,8 @@ export interface ManuscriptInputHandle {
   flushComposition(): Promise<string>;
   readForNavigation(): string;
   insert(symbol: WritingSymbolId): void;
+  /** ルビ・傍点を現在の選択範囲へ指定する。 */
+  format(kind: MarkupKind): void;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
   revealCaret(): boolean;
@@ -114,6 +118,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const markupRef = useRef<MarkupCommandsHandle>(null);
   // The text in the editor's own (source) line-break form. It follows the editor's edits and a prop that was applied,
   // never a prop that merely re-rendered late: the parent shows typed text at a bounded rate, so a render can carry a
   // text that the editor has already moved past.
@@ -262,6 +267,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         const cursorDomPosition = view.domAtPos(plan.cursor);
         view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
       },
+      format(kind) {
+        markupRef.current?.run(kind);
+      },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;
         if (!view || isViewComposing(view) || !Number.isSafeInteger(offset) || offset < 0 || offset > view.state.doc.length) return false;
@@ -319,6 +327,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         editorCompositionExtension(),
         termAdornmentsExtension(resolverRef, navigatorRef),
         textAnchorDecorationsExtension(evidenceRef, documentRevisionRef, evidenceCallbackRef, navigatorRef, sourceTextRef),
+        markupDecorationsExtension,
+        EditorView.domEventHandlers({
+          contextmenu: (event, view) => {
+            // The event is not cancelled: the native menu with copy and paste opens as usual.
+            if (offersMarkup(event, view)) markupRef.current?.offer(event.clientX, event.clientY);
+            return false;
+          },
+        }),
         styleNonceExtension(),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
@@ -454,15 +470,26 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   }, [evidenceRangeRequest, onEvidenceRangeResult, evidenceSourceText]);
 
   return (
-    <div
-      ref={containerRef}
-      className={`manuscript-input ${manuscriptInput}`}
-      // biome-ignore lint/style/noInlineStyles: Runtime manuscript typography is passed through typed CSS variables.
-      style={style}
-      data-testid="manuscript-input"
-    />
+    <>
+      <div
+        ref={containerRef}
+        className={`manuscript-input ${manuscriptInput}`}
+        // biome-ignore lint/style/noInlineStyles: Runtime manuscript typography is passed through typed CSS variables.
+        style={style}
+        data-testid="manuscript-input"
+      />
+      <MarkupCommands ref={markupRef} view={() => viewRef.current} />
+    </>
   );
 });
+
+/** The formatting bar is offered for a selection within one line of a writable manuscript. */
+function offersMarkup(event: MouseEvent, view: EditorView): boolean {
+  const { from, to, empty } = view.state.selection.main;
+  if (empty || view.state.readOnly || isViewComposing(view) || to > view.state.doc.lineAt(from).to) return false;
+  const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+  return position !== null && position >= from && position <= to;
+}
 
 function styleNonceExtension() {
   const nonce = document.querySelector<HTMLMetaElement>('meta[name="codexia-style-nonce"]')?.content;
