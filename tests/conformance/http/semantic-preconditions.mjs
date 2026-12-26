@@ -39,6 +39,7 @@ export async function expectedDomainRejection({ operation, params, query, header
   }
   const operationId = {
     'GET /api/v1/persistence/projects': 'persistence_projects_get',
+    'GET /api/v1/persistence/projects/{projectId}/audit': 'persistence_project_audit_get',
     'GET /api/v1/persistence/projects/{projectId}/nodes': 'persistence_nodes_get',
     'POST /api/v1/persistence/projects/{projectId}/changesets': 'persistence_changesets_post',
   }[operation];

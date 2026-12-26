@@ -668,6 +668,8 @@ model PersistenceChangeSetDesktopApplicationBody {
   changeSet: PersistenceChangeSetDesktopBody;
   results: JsonObject[];
   replayed: boolean;
+  beforeProjectVersion?: PositiveVersion;
+  afterProjectVersion?: PositiveVersion;
 }
 
 model DesktopCoreReviewFeedItem {
@@ -886,6 +888,10 @@ model ProposalApplyReceiptBody {
   projectVersion: int32;
   revisions: CoreProposalFileRevisionBody[];
   ...Record<unknown>;
+  appliedAt?: string;
+  appliedBy?: string;
+  operationDigest?: string;
+  beforeProjectVersion?: PositiveVersion;
 }
 
 model ScratchAttachmentBody {
@@ -1982,4 +1988,30 @@ model BackupRunRequest {
   maintenanceWindowId: BackupMaintenanceWindowId;
   confirmed: true;
   ...Record<never>;
+}
+
+model ProjectAuditTargetBody {
+  resource: string;
+  id: string;
+}
+model ProjectAuditEntryBody {
+  id: string;
+  source: "edit-operation" | "native-change-set" | "owner-operation" | "core-proposal";
+  operation: string;
+  actorKind: "owner" | "external-agent" | "unknown";
+  actorId: string | null;
+  clientId: string | null;
+  occurredAt: string | null;
+  targets: ProjectAuditTargetBody[];
+  beforeVersion: int32 | null;
+  afterVersion: int32 | null;
+  documentId: string | null;
+  baseRevisionId: string | null;
+  revisionId: string | null;
+  changeSetId: string | null;
+  proposalId: string | null;
+}
+model ProjectAuditPageBody {
+  entries: ProjectAuditEntryBody[];
+  nextCursor: string | null;
 }

@@ -72,5 +72,7 @@ BEGIN
   EXECUTE format('GRANT SELECT, INSERT ON public.document_revision TO %I', application_name);
   EXECUTE format('REVOKE ALL ON public.edit_operation FROM %I', application_name);
   EXECUTE format('GRANT SELECT, INSERT ON public.edit_operation TO %I', application_name);
+  EXECUTE format('REVOKE ALL ON public.project_operation_audit FROM %I', application_name);
+  EXECUTE format('GRANT SELECT, INSERT ON public.project_operation_audit TO %I', application_name);
 END
 $$;

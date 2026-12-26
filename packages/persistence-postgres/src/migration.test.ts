@@ -134,6 +134,8 @@ test('the packaged step adds the cursor Revision column and keeps the recorded p
   const index = steps.indexOf('recent-activity-base-revision');
   assert.ok(index >= 0);
   await writeFile(targetList, JSON.stringify(steps.slice(0, index + 1)));
+  const targetPublic = path.join(target, 'public.sql');
+  await writeFile(targetPublic, withoutProjectAudit(await readFile(targetPublic, 'utf8')));
   const previous = await release(t, target);
   const list = path.join(previous, 'migrations/steps.json');
   await writeFile(list, JSON.stringify(steps.slice(0, index)));
@@ -153,12 +155,16 @@ test('the packaged step adds the cursor Revision column and keeps the recorded p
 });
 
 test('the coauthor migration defaults every existing client to proposal mode and retains its previous audit', async t => {
-  const previous = await release(t);
-  const list = path.join(previous, 'migrations/steps.json');
-  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+  const target = await release(t);
+  const targetList = path.join(target, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(targetList, 'utf8')) as string[];
   const index = steps.indexOf('mcp-coauthor-mode');
   assert.ok(index >= 0);
-  await writeFile(list, JSON.stringify(steps.slice(0, index)));
+  await writeFile(targetList, JSON.stringify(steps.slice(0, index + 1)));
+  const targetPublic = path.join(target, 'public.sql');
+  await writeFile(targetPublic, withoutProjectAudit(await readFile(targetPublic, 'utf8')));
+  const previous = await release(t, target);
+  await writeFile(path.join(previous, 'migrations/steps.json'), JSON.stringify(steps.slice(0, index)));
   const db = await installed(t, previous);
   const oldSchema = await readFile(path.join(previous, 'migrations/mcp-client-permissions.auth.sql'), 'utf8');
   await db.pool.query(`SET ROLE ${db.authRole}; SET search_path=codexia_auth; ${oldSchema} RESET ROLE; RESET search_path;`);
@@ -169,14 +175,14 @@ test('the coauthor migration defaults every existing client to proposal mode and
     "INSERT INTO codexia_auth.mcp_client_audit (id, client_id, operation, project_ids, created_at) VALUES ('audit', 'client', 'set', $1::jsonb, now())",
     [JSON.stringify(['project'])],
   );
-  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['mcp-coauthor-mode'] });
+  assert.deepEqual(await db.migrate(previous, target), { applied: ['mcp-coauthor-mode'] });
   assert.deepEqual((await db.pool.query('SELECT project_ids, coauthor_project_ids FROM codexia_auth.mcp_client_grant')).rows, [
     { project_ids: ['project'], coauthor_project_ids: [] },
   ]);
   assert.deepEqual((await db.pool.query('SELECT project_ids, coauthor_project_ids FROM codexia_auth.mcp_client_audit')).rows, [
     { project_ids: ['project'], coauthor_project_ids: [] },
   ]);
-  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: [] });
+  assert.deepEqual(await db.migrate(previous, target), { applied: [] });
 });
 
 test('a failing step leaves the installed release and its receipt unchanged', async t => {
@@ -379,3 +385,45 @@ test('planning refuses a database that drifted from the installed release', asyn
   await db.pool.query('ALTER TABLE public.project DROP COLUMN settings');
   await assert.rejects(planPostgresMigration(db.url, { installedDirectory: first, ownerRole: db.owner }, second), /drift/i);
 });
+
+test('the project audit migration keeps historical edit receipts without inventing actor provenance', async t => {
+  const previous = await release(t);
+  const list = path.join(previous, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+  assert.equal(steps.at(-1), 'project-operation-audit');
+  await writeFile(list, JSON.stringify(steps.slice(0, -1)));
+  await rm(path.join(previous, 'migrations/project-operation-audit.sql'));
+  const file = path.join(previous, 'public.sql');
+  const sql = await readFile(file, 'utf8');
+  await writeFile(file, withoutProjectAudit(sql));
+  const db = await installed(t, previous);
+  const projectId = (await db.pool.query('SELECT id FROM project')).rows[0].id as string;
+  const documentId = randomUUID(),
+    revisionId = randomUUID();
+  await db.pool.query("INSERT INTO document(project_id,id,kind,title,order_key) VALUES ($1,$2,'scene','kept','1')", [
+    projectId,
+    documentId,
+  ]);
+  await db.pool.query(
+    "INSERT INTO document_revision(project_id,document_id,id,markdown,sha256,author_id) VALUES ($1,$2,$3,'body',repeat('a',64),'old-owner')",
+    [projectId, documentId, revisionId],
+  );
+  await db.pool.query(
+    "INSERT INTO edit_operation(project_id,idempotency_key,operation_type,document_id,new_revision_id,request_sha256,change_desc,client_id,response_document) VALUES ($1,'kept','document.create',$2,$3,repeat('b',64),'{}','untrusted','{}')",
+    [projectId, documentId, revisionId],
+  );
+  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['project-operation-audit'] });
+  assert.deepEqual(
+    (await db.pool.query('SELECT idempotency_key,audit_actor_id,before_project_version,after_project_version FROM edit_operation')).rows,
+    [{ idempotency_key: 'kept', audit_actor_id: null, before_project_version: null, after_project_version: null }],
+  );
+  assert.equal((await db.pool.query('SELECT count(*)::int AS count FROM project_operation_audit')).rows[0].count, 0);
+  await assertPostgresSchemaConverged(db.url);
+});
+function withoutProjectAudit(sql: string): string {
+  return sql
+    .replace('  audit_actor_id text CHECK (length(btrim(audit_actor_id)) > 0),\n', '')
+    .replace('  before_project_version integer CHECK (before_project_version > 0),\n', '')
+    .replace('  after_project_version integer CHECK (after_project_version > before_project_version),\n', '')
+    .replace(/\nCREATE TABLE project_operation_audit \([\s\S]*?CREATE INDEX project_operation_audit_page_idx[^;]*;\n/u, '\n');
+}

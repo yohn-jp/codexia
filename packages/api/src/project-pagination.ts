@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
+import type { ProjectAuditCursor, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -32,4 +32,28 @@ export function decodeProjectPageCursor(value: string | null): ProjectPageCursor
   const time = Date.parse(cursor.updatedAt);
   if (!Number.isFinite(time) || new Date(time).toISOString() !== cursor.updatedAt) throw new Error('Invalid project cursor');
   return { updatedAt: cursor.updatedAt, id: cursor.id as ProjectId };
+}
+
+export function decodeProjectAuditCursor(cursor: string | null): ProjectAuditCursor | undefined {
+  if (cursor === null) return undefined;
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      typeof value[0] === 'string' &&
+      typeof value[1] === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(value[0]) &&
+      !value[0].startsWith('0000-') &&
+      Number.isFinite(Date.parse(value[0])) &&
+      new Date(value[0]).toISOString().slice(0, 23) === value[0].slice(0, 23) &&
+      value[1].length > 0 &&
+      value[1].length <= 1024 &&
+      !value[1].includes('\0')
+    )
+      return [value[0], value[1]];
+  } catch {
+    // Invalid cursors fail closed.
+  }
+  throw new Error('Invalid project audit cursor');
 }

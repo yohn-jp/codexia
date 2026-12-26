@@ -84,6 +84,16 @@
     },
     {
       "kind": "databaseObject",
+      "id": "public.project_operation_audit",
+      "classification": "candidate REQ-DATA-005; conformance remains unverified"
+    },
+    {
+      "kind": "databaseObject",
+      "id": "public.project_operation_audit_page_idx",
+      "classification": "candidate REQ-DATA-005; conformance remains unverified"
+    },
+    {
+      "kind": "databaseObject",
       "id": "public.knowledge_alias",
       "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
     },

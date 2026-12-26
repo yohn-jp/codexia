@@ -65,6 +65,7 @@
     "GET /api/v1/persistence/projects/{projectId}/assertions/{assertionId}",
     "GET /api/v1/persistence/projects/{projectId}/assertions/{assertionId}/evidence",
     "GET /api/v1/persistence/projects/{projectId}/assertions/{assertionId}/reviews",
+    "GET /api/v1/persistence/projects/{projectId}/audit",
     "GET /api/v1/persistence/projects/{projectId}/changesets",
     "GET /api/v1/persistence/projects/{projectId}/changesets/{changeSetId}",
     "GET /api/v1/persistence/projects/{projectId}/documents",

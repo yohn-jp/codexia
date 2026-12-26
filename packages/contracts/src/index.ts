@@ -154,6 +154,10 @@ export interface ApplyReceipt {
   generation: number;
   projectVersion: number;
   revisions: FileRevision[];
+  appliedAt?: string;
+  appliedBy?: string;
+  operationDigest?: string;
+  beforeProjectVersion?: number;
 }
 export interface ProjectObservation {
   snapshot: SnapshotId;
