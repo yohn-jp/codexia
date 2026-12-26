@@ -1,6 +1,6 @@
 ---
 # The local controller already holds the host lock and has approved the exact old and new certificates.
-- name: Rebind the certified, unregistered preparation
+- name: Rebind the certified preparation
   hosts: codexia
   gather_facts: false
   any_errors_fatal: true
@@ -15,11 +15,18 @@
           - codexia_prepared_candidate.priorImage is match(codexia_image_pattern)
           - codexia_prepared_candidate.image is match(codexia_image_pattern)
           - codexia_prepared_candidate.evidence.database is match('^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$')
-          - codexia_prepared_candidate.evidence.checkpoint in ['pending', 'auth-absent', 'empty-auth-schema']
+          - codexia_prepared_candidate.evidence.checkpoint in ['pending', 'auth-absent', 'empty-auth-schema', 'pending-issued', 'unprepared', 'ready']
           - codexia_prepared_candidate.fingerprint is match('^sha256:[a-f0-9]{64}$')
     - name: Read the canonical service home
       ansible.builtin.setup:
         gather_subset: ['!all', '!min', 'user']
+      become: true
+      become_user: codexia
+    - name: Stage the existing read-only observer for the locked preparation
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/preflight-observe.py"
+        dest: "{{ ansible_facts.user_dir }}/.local/bin/codexia-preflight-observe"
+        mode: '0700'
       become: true
       become_user: codexia
     - name: Verify and replace only the original installation intent
@@ -50,4 +57,5 @@
         CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid }}"
         CODEXIA_HOST_LOCK_VERIFIER: "{{ playbook_dir }}/host-lock-held.py"
         CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "1"
+        CODEXIA_PREPARED_OWNER_SHA256: "{{ codexia_prepared_candidate.evidence.ownerProof | default('') }}"
       no_log: true

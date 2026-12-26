@@ -35,7 +35,7 @@ case "$operation" in
       die 'Application initialization requires a reviewed immutable Full image' ;;
   rebind-prepared)
     reviewed_image "$image" && reviewed_image "${4:-}" &&
-      [[ $# == 8 && "$8" =~ ^[a-f0-9]{64}$ && ( "$7" == pending || "$7" == auth-absent || "$7" == empty-auth-schema ) && "$4" != "$image" && "$5" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ && "$6" =~ ^sha256:[a-f0-9]{64}$ &&
+      [[ $# == 8 && "$8" =~ ^[a-f0-9]{64}$ && ( "$7" == pending || "$7" == auth-absent || "$7" == empty-auth-schema || "$7" == pending-issued || "$7" == unprepared || "$7" == ready ) && "$4" != "$image" && "$5" =~ ^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$ && "$6" =~ ^sha256:[a-f0-9]{64}$ &&
           -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]] ||
       die 'Prepared image rebinding needs the approved old/new images, DB, schema and caller-held lock' ;;
   plan-maintenance)
@@ -241,7 +241,7 @@ application_schema(){
             await schema.assertPostgresSchemaConverged(adminConnection()) !== fingerprint) {
           throw new Error("The prepared application is not the exact candidate schema");
         }
-        if (rest[0] === "pending") {
+        if (!["auth-absent", "empty-auth-schema"].includes(rest[0])) {
           const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
           const { verifyAuthSchema } = await import(auth);
           const { Pool } = createRequire(realpathSync(auth))("pg");
@@ -473,14 +473,14 @@ SQL
 
 # No SQL change or owner/grant transfer is permitted in this operation. The same observed DB must
 # remain empty and in the authenticated, pre-grant installation state until the atomic intent replacement.
-require_unregistered_preparation(){
+require_preparation(){
   local prior="$1" expected_db="$2" fingerprint="$3" checkpoint="$4" intent="$HOME/.local/state/codexia-deploy/owner-setup.intent"
   local state_dir="$HOME/.local/state/codexia-deploy"
   require_clean_auth_database_target
   [[ -f "$intent" && ! -L "$intent" && -O "$intent" && "$(stat -c %a -- "$intent")" == 600 &&
      "$(cat -- "$intent")" == "$repository:$repository_id:$owner_id:$expected_db:$prior" ]] ||
     die 'The certified installation intent changed'
-  if [[ "$checkpoint" != pending ]]; then
+  if [[ "$checkpoint" == auth-absent || "$checkpoint" == empty-auth-schema ]]; then
     # Reuse the exact existing markerless checkpoint proof with the recorded old image.
     local image="$prior"
     if [[ "$checkpoint" == empty-auth-schema ]]; then
@@ -497,9 +497,21 @@ SQL
   local marker="$state_dir/owner-setup.installation"
   [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 &&
      "$(cat -- "$marker")" == "${expected_db%%:*}" ]] || die 'The prepared installation marker changed'
-  for evidence in owner-setup.promoted owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
-    [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] || die 'Preparation has owner or deployment evidence'
+  for evidence in owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
+    [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] || die 'Preparation has unknown owner or deployment evidence'
   done
+  if [[ "$checkpoint" != pending ]]; then
+    # The observer owns grant/Owner/Passkey/runtime proof; do not duplicate its SQL or return credential material.
+    [[ "${CODEXIA_PREPARED_OWNER_SHA256:-}" =~ ^[a-f0-9]{64}$ ]] || die 'Approved Owner preservation evidence is missing'
+    [[ "$(admin_psql <<'SQL'
+SELECT system_identifier || chr(58) || (SELECT oid FROM pg_database WHERE datname=current_database())
+FROM pg_control_system() WHERE NOT EXISTS (SELECT FROM public.project);
+SQL
+)" == "$expected_db" ]] || die 'The DB or authoring contents changed'
+    "$HOME/.local/bin/codexia-preflight-observe" verify-prepared-owner "$CODEXIA_PREPARED_OWNER_SHA256" "$checkpoint" 9>&9 || die 'The approved grant or Owner evidence changed'
+    return
+  fi
+  [[ ! -e "$state_dir/owner-setup.promoted" && ! -L "$state_dir/owner-setup.promoted" ]] || die 'Preparation has Owner activation evidence'
   local database
   database="$(admin_psql <<'SQL'
 SELECT system_identifier || chr(58) || (SELECT oid FROM pg_database WHERE datname=current_database())
@@ -520,12 +532,12 @@ SQL
 case "$operation" in
   rebind-prepared)
     required_secrets=()
-    if [[ "$7" != pending ]]; then required_secrets=(base-only); fi
+    if [[ "$7" == auth-absent || "$7" == empty-auth-schema ]]; then required_secrets=(base-only); fi
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'
-    require_unregistered_preparation "$4" "$5" "$6" "$7"
-    if [[ "$7" == pending ]]; then assert_role_state; fi
+    require_preparation "$4" "$5" "$6" "$7"
+    if [[ "${#required_secrets[@]}" == 0 ]]; then assert_role_state; fi
     application_schema verify-prepared "$6" "$7"
-    require_unregistered_preparation "$4" "$5" "$6" "$7"
+    require_preparation "$4" "$5" "$6" "$7"
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'
     state_dir="$HOME/.local/state/codexia-deploy"
     temporary="$(mktemp "$state_dir/.owner-setup.XXXXXX")"

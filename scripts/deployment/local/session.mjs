@@ -202,7 +202,7 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
 }
 
 /** The independently approved reissue of an expired enrollment grant. It names public identities only; no key or digest. */
-function ownerGrantReissue(target, image, uid) {
+export function ownerGrantReissue(target, image, uid) {
   const environment = [
     `XDG_RUNTIME_DIR=/run/user/${uid}`,
     `CODEXIA_IMAGE_REPOSITORY=${image.split('@')[0]}`,
@@ -876,7 +876,7 @@ export async function runLocalBootstrap({ command, deps }) {
           const binding = observed.preparedCandidate;
           const request = {
             id: 'prepared-candidate',
-            title: '未登録の準備済みDBを同一schemaの新版認定へ引き継ぐ',
+            title: '準備済みDBを同一schemaの新版認定へ引き継ぐ',
             binding,
             details: [
               `DB ${binding.evidence.database}`,
@@ -884,7 +884,9 @@ export async function runLocalBootstrap({ command, deps }) {
               `新: ${binding.image}`,
               `schema: ${binding.fingerprint}`,
             ],
-            impact: ['Owner・grant未発行、閉鎖済みAPIと空原稿を再検証し、初期導入のimage記録だけ変更する。DBは初期化しない。'],
+            impact: [
+              'Owner・grantの現状と既存資格、閉鎖済みAPI・空原稿を再検証し、初期導入のimage記録だけ変更する。DB初期化・再登録・grant再発行はしない。',
+            ],
           };
           if (command !== 'run') {
             showNote(ui, request.title, [...request.details, ...request.impact]);

@@ -395,82 +395,102 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
   }
 });
 
-test('old signed preparation is rebound before R5, including a lost response and changed approval evidence', async () => {
-  const s = scenario('r5');
-  try {
-    const candidate = (await s.deps.acquireRelease()).admission.certificate;
-    const prior = structuredClone(candidate);
-    prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
-    prior.verifiedMainSha =
-      prior.verifyRun.headSha =
-      prior.identity.sourceSha =
-      prior.producer.sourceSha =
-      prior.producer.receipt.sourceSha =
-        'a'.repeat(40);
-    prior.identity.version = prior.producer.receipt.version = '0.1.1';
-    const worldPath = path.join(s.dir, 'world.json');
-    const edit = update => {
-      const world = s.readWorld();
-      update(world);
-      fs.writeFileSync(worldPath, JSON.stringify(world));
-    };
-    edit(world => {
-      world.host.backend = { state: 'absent' };
-      world.host.topology.systemUnits.gateState = 'closed';
-      world.host.topology.preparedSecrets = { base: true, auth: true };
-      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
-      world.host.database.ownerBindingSha256 = null;
-      world.host.database.authoringEmpty = true;
-    });
-    const observe = s.deps.observeWorld;
-    const args = {
-      stateDirectory: s.state,
-      observe,
-      ansible: s.deps.ports.ansible,
-      target: s.deps.target,
-      prior,
-      candidate,
-      authSchemas: s.deps.authSchemas,
-    };
-    s.deps.observeWorld = async () => {
-      const observed = await observe();
-      const binding = preparedCandidateBinding({ ...args, host: observed.host });
-      return binding ? { ...observed, preparedCandidate: binding } : observed;
-    };
-    s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
-    const ids = [];
-    s.deps.ui.approve = async request => {
-      ids.push(request.id);
-      if (request.id === 'prepared-candidate')
-        edit(world => {
-          world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
-        });
-      return true;
-    };
-    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
-    assert.equal(s.calls().length, 0, 'changed secret proof must stop before the host operation');
-    s.deps.ui.approve = async request => {
-      ids.push(request.id);
-      return true;
-    };
-    s.env.LOSE_REBIND_RESPONSE = '1';
-    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
-    assert.equal(s.readWorld().host.database.setupImage, candidate.image);
-    assert.deepEqual(
-      s.calls().map(call => call.stage),
-      ['rebind-prepared-candidate.yml'],
-    );
-    assert.equal(s.calls()[0].locked, true);
-    delete s.env.LOSE_REBIND_RESPONSE;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
-    assert.ok(ids.includes('r5'), ids.join(','));
-    assert.equal(s.uploads.length, 1);
-    assert.ok(hostLockFree(s.state));
-  } finally {
-    s.cleanup();
-  }
-});
+for (const authState of ['pending', 'pending-issued', 'unprepared', 'ready']) {
+  test(`same-schema ${authState} rebind preserves identity and resumes through R5 after a lost response`, async () => {
+    const s = scenario('r5');
+    try {
+      const release = await s.deps.acquireRelease();
+      const candidate = release.admission.certificate;
+      const awaitedFrontend = release.admission.frontend.identity;
+      const prior = structuredClone(candidate);
+      prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
+      prior.verifiedMainSha =
+        prior.verifyRun.headSha =
+        prior.identity.sourceSha =
+        prior.producer.sourceSha =
+        prior.producer.receipt.sourceSha =
+          release.admission.git('rev-parse', 'HEAD~2').trim();
+      prior.identity.version = prior.producer.receipt.version = '0.1.1';
+      const worldPath = path.join(s.dir, 'world.json');
+      const edit = update => {
+        const world = s.readWorld();
+        update(world);
+        fs.writeFileSync(worldPath, JSON.stringify(world));
+      };
+      edit(world => {
+        world.host.backend = { state: 'absent' };
+        world.host.topology.systemUnits.gateState = 'closed';
+        world.host.topology.preparedSecrets = { base: true, auth: true };
+        world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+        world.host.database.authState = authState === 'pending-issued' ? 'pending' : authState;
+        world.host.database.ownerBindingSha256 = authState.startsWith('pending') ? null : `sha256:${h('d')}`;
+        if (authState !== 'pending') {
+          world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('e');
+          world.host.database.preparedOwnerSha256 = h('2');
+          world.edge.frontendState = 'running';
+          world.edge.frontend = { ...awaitedFrontend, sourceSha: prior.identity.sourceSha, version: prior.identity.version };
+          world.edge.deployment = { versionId: 'v-old' };
+        }
+        if (authState === 'ready') world.host.database.settingsSha256 = h('a');
+        world.host.database.authoringEmpty = true;
+      });
+      const observe = s.deps.observeWorld;
+      const args = {
+        stateDirectory: s.state,
+        observe,
+        ansible: s.deps.ports.ansible,
+        target: s.deps.target,
+        prior,
+        candidate,
+        authSchemas: s.deps.authSchemas,
+      };
+      s.deps.observeWorld = async () => {
+        const observed = await observe();
+        const binding = preparedCandidateBinding({ ...args, host: observed.host });
+        return binding ? { ...observed, preparedCandidate: binding } : observed;
+      };
+      s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
+      const ids = [];
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        if (request.id === 'prepared-candidate')
+          edit(world => {
+            if (authState === 'pending') world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
+            else world.host.database.preparedOwnerSha256 = h('3');
+          });
+        return true;
+      };
+      assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+      assert.equal(s.calls().length, 0, 'changed secret or Owner proof must stop before the host operation');
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        return true;
+      };
+      const before = structuredClone(s.readWorld().host.database);
+      s.env.LOSE_REBIND_RESPONSE = '1';
+      assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+      assert.deepEqual(s.readWorld().host.database, {
+        ...before,
+        setupImage: candidate.image,
+        bootstrapIntent: { ...before.bootstrapIntent, image: candidate.image },
+      });
+      assert.deepEqual(
+        s.calls().map(call => call.stage),
+        ['rebind-prepared-candidate.yml'],
+      );
+      assert.equal(s.calls()[0].locked, true);
+      delete s.env.LOSE_REBIND_RESPONSE;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
+      assert.ok(ids.includes('r5'), ids.join(','));
+      assert.equal(s.uploads.length, 1);
+      assert.deepEqual(s.deps.revealed, []);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  });
+}
 
 for (const emptyAuthSchema of [false, true]) {
   test(`markerless ${emptyAuthSchema ? 'empty Auth namespace' : 'absent Auth'} rebind resumes R4 and reaches R5`, async () => {

@@ -241,7 +241,10 @@ esac
 set -eu
 query=$(cat)
 if [[ "$query" == *pg_control_system* ]]; then
-    [[ "$query" == *public.project* && "$query" == *codexia_auth.owner_setup* && "$query" == *grant_digest* ]] || exit 70
+    [[ "$query" == *public.project* ]] || exit 70
+    if [[ "${PREPARED_CHECKPOINT:-pending}" == pending ]]; then
+        [[ "$query" == *codexia_auth.owner_setup* && "$query" == *grant_digest* ]] || exit 70
+    fi
     printf '%s\n' "${LIVE_DATABASE:-123:456}"
 elif [[ "$query" != *"DO "* ]]; then exit 71
 fi
@@ -250,18 +253,24 @@ fi
 set -eu
 case "$1" in
     secret) printf '%064d\n' 1 ;;
-    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == pending ]] || exit 70
+    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == "${PREPARED_CHECKPOINT:-pending}" ]] || exit 70
         echo verified-schema >>"$TRACE"
         exit "${SCHEMA_STATUS:-0}" ;;
     *) exit 71 ;;
 esac
 ''')
 
-        self.executable("codexia-preflight-observe", '#!/usr/bin/env bash\n[[ "$1" == verify-secret-identities && "$2" == "${EXPECTED_SECRET_SET:-"$2"}" ]]\n')
+        self.executable("codexia-preflight-observe", r'''#!/usr/bin/env bash
+case "$1" in
+  verify-secret-identities) [[ "$2" == "${EXPECTED_SECRET_SET:-"$2"}" ]] ;;
+  verify-prepared-owner) [[ "$2" == "${LIVE_OWNER_PROOF:-}" && "$3" == "$PREPARED_CHECKPOINT" ]] ;;
+  *) exit 70 ;;
+esac
+''')
 
         def rebind():
             return subprocess.run(
-                ["bash", str(AUTH_BOOTSTRAP), "rebind-prepared", str(lock), new_image, IMAGE, "123:456", LEDGER, "pending", "a" * 64],
+                ["bash", str(AUTH_BOOTSTRAP), "rebind-prepared", str(lock), new_image, IMAGE, "123:456", LEDGER, self.environment.get("PREPARED_CHECKPOINT", "pending"), "a" * 64],
                 env=self.environment, text=True, capture_output=True, check=False,
             )
 
@@ -282,6 +291,19 @@ esac
             self.assertEqual(marker.read_bytes(), before)
             self.assertNotEqual(rebind().returncode, 0, "the old intent cannot be changed twice")
             self.assertEqual(intent.stat().st_mode & 0o777, 0o600)
+            # The same native operation must not touch issued/consumed Auth state and must check its exact proof twice.
+            for checkpoint in ("pending-issued", "unprepared", "ready"):
+                with self.subTest(checkpoint=checkpoint):
+                    intent.write_bytes(old)
+                    self.environment.update({"PREPARED_CHECKPOINT": checkpoint,
+                                             "CODEXIA_PREPARED_OWNER_SHA256": "b" * 64,
+                                             "LIVE_OWNER_PROOF": "c" * 64})
+                    self.assertNotEqual(rebind().returncode, 0)
+                    self.assertEqual(intent.read_bytes(), old)
+                    self.environment["LIVE_OWNER_PROOF"] = "b" * 64
+                    self.assertEqual(rebind().returncode, 0)
+                    self.assertEqual(marker.read_bytes(), before)
+                    self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
 
     def test_empty_auth_resume_rechecks_catalog_under_the_lock_before_migrating(self):
         self.executable("codexia-auth-runtime-bootstrap", AUTH_BOOTSTRAP.read_text())

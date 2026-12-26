@@ -1706,6 +1706,33 @@ test('a certified same-schema preparation can change image only before grant or 
     { ...host, database: { ...database, schemaFingerprint: `sha256:${h('c')}` } },
   ])
     assert.throws(() => preparedCandidateBinding({ host: changed, target: context, prior, candidate }));
+  for (const authState of ['pending', 'unprepared', 'ready']) {
+    const registered = {
+      ...database,
+      authState,
+      ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: h('e') },
+      preparedOwnerSha256: h('2'),
+      ownerBindingSha256: authState === 'pending' ? null : `sha256:${h('d')}`,
+      settingsSha256: authState === 'ready' ? h('3') : undefined,
+    };
+    assert.ok(preparedCandidateBinding({ host: { ...host, database: registered }, target: context, prior, candidate }));
+    for (const changed of [
+      { ...registered, preparedOwnerSha256: null },
+      { ...registered, authoringEmpty: null },
+      { ...registered, ownerSetupCheckpoint: { ...registered.ownerSetupCheckpoint, setupMarkerPresent: false } },
+    ])
+      assert.throws(() => preparedCandidateBinding({ host: { ...host, database: changed }, target: context, prior, candidate }));
+  }
+  assert.throws(
+    () =>
+      preparedCandidateBinding({
+        host: { ...host, database: { ...database, authState: 'recovery', ownerGrant: 'expired' } },
+        target: context,
+        prior,
+        candidate,
+      }),
+    /期限が切れています/u,
+  );
   assert.throws(() => preparedCandidateBinding({ host, target: context, prior: null, candidate }));
   const f = fixture();
   const acquire = f.seams.acquireBootstrapRelease;
@@ -1721,7 +1748,7 @@ test('a certified same-schema preparation can change image only before grant or 
   try {
     assert.equal(await run(['plan', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home], f.seams, lines), 2);
     assert.match(lines.join(''), /prepared-candidate@[a-f0-9]{64}/u);
-    assert.match(lines.join(''), /未登録の準備済みDB/u);
+    assert.match(lines.join(''), /準備済みDB/u);
   } finally {
     f.cleanup();
   }

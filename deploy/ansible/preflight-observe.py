@@ -518,6 +518,43 @@ def authoring_empty():
     return empty == "t"
 
 
+
+def prepared_owner_proof(checkpoint, state_dir, auth_dir):
+    """Bind an issued/consumed grant and all Auth records without returning credentials."""
+    require(checkpoint in ("pending-issued", "unprepared", "ready"))
+    # The clean slot makes these small, otherwise immutable registration records safe to fingerprint.
+    # Include the digest and consumed timestamp as well as the grant ID/expiry; owner ID alone does not prove Passkey identity.
+    records = sql("codexia", f"""SELECT encode(sha256(convert_to(jsonb_build_array(
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth.owner_setup t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."user" t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."account" t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."passkey" t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."session" t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."verification" t),
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."oauthClient" t)
+        )::text,'UTF8')),'hex') FROM codexia_auth.owner_setup
+        WHERE id='first-owner' AND grant_id IS NOT NULL AND grant_digest ~ '^[a-f0-9]{{64}}$'
+        AND (CASE WHEN '{checkpoint}'='pending-issued' THEN consumed_at IS NULL AND owner_id IS NULL AND expires_at > now()
+                  ELSE consumed_at IS NOT NULL AND owner_id IS NOT NULL END);""")
+    require(re.fullmatch(RAW_HASH, records))
+    promoted = state_dir / "owner-setup.promoted"
+    info = metadata(promoted)
+    require((info is not None) == (checkpoint == "ready"))
+    if info is not None:
+        require(stat.S_IMODE(info.st_mode) == 0o600 and private_text(promoted) == "activation-ready\n")
+    runtime = auth_dir / "runtime.env"
+    info = metadata(runtime)
+    require(info is not None and stat.S_IMODE(info.st_mode) == 0o600)
+    return digest([records, checkpoint, hashlib.sha256(private_text(runtime).encode()).hexdigest()])
+
+
+def verify_prepared_owner(expected, checkpoint, lock_fd):
+    require(re.fullmatch(RAW_HASH, expected))
+    home = Path.home()
+    state_dir = home / ".local/state/codexia-deploy"
+    verify_host_lock(state_dir, lock_fd)
+    require(prepared_owner_proof(checkpoint, state_dir, home / ".config/codexia-auth") == expected)
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
@@ -699,6 +736,11 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
         if has_marker and not promoted and owner["expired"] and owner["ownerCount"] == 0:
             result["ownerGrant"] = "expired"
+    if resume_clean and has_marker and grant_binding is not None and result["authState"] in ("pending", "unprepared", "ready"):
+        checkpoint = "pending-issued" if result["authState"] == "pending" else result["authState"]
+        result["authoringEmpty"] = authoring_empty()
+        result["preparedOwnerSha256"] = prepared_owner_proof(checkpoint, state_dir, auth_dir)
+        result["bootstrapIntent"] = intent
     return result
 
 
@@ -912,6 +954,10 @@ if __name__ == "__main__":
         if sys.argv[1:2] == ["verify-secret-identities"]:
             require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] == "base-only"))
             verify_secret_identities(sys.argv[2], 9, base_only=len(sys.argv) == 4)
+            sys.exit(0)
+        if sys.argv[1:2] == ["verify-prepared-owner"]:
+            require(len(sys.argv) == 4)
+            verify_prepared_owner(sys.argv[2], sys.argv[3], 9)
             sys.exit(0)
         if sys.argv[1:2] == ["verify-recovery-handoff"]:
             require(len(sys.argv) == 6)

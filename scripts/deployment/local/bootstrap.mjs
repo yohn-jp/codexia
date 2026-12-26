@@ -53,7 +53,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, ownerGrantReissue, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -274,25 +274,39 @@ export function currentReleaseSource(values, root = repositoryRoot) {
   return directory ? { directory } : { tag, repository: values.repository };
 }
 
-/** Bind the exact clean, unregistered preparation checkpoint. */
+/** Bind the exact clean preparation checkpoint. */
 function preparationEvidence(host, image, authSchemas) {
   const database = host.database;
   const secretHashes = host.topology?.secretHashes;
+  const issued = /^[a-f0-9]{64}$/u.test(database?.ownerSetupCheckpoint?.grantBindingSha256 ?? '');
+  const ownerProof = /^[a-f0-9]{64}$/u.test(database?.preparedOwnerSha256 ?? '');
   const checkpoint =
     database.authState === 'pending' &&
     database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
-    database.ownerSetupCheckpoint.grantBindingSha256 === null &&
+    (database.ownerSetupCheckpoint.grantBindingSha256 === null || (issued && ownerProof)) &&
+    database.ownerBindingSha256 == null &&
     authSchemas.includes(database.authSchemaSha256)
-      ? 'pending'
-      : database.authState === 'absent' &&
-          database.bootstrapIntent?.image === image &&
-          database.bootstrapIntent.clusterId === database.clusterId &&
-          database.bootstrapIntent.databaseOid === database.databaseOid &&
-          !database.ownerSetupCheckpoint
-        ? database.emptyAuthSchema === true
-          ? 'empty-auth-schema'
-          : 'auth-absent'
-        : null;
+      ? issued
+        ? 'pending-issued'
+        : 'pending'
+      : ['unprepared', 'ready'].includes(database.authState) &&
+          database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+          issued &&
+          ownerProof &&
+          /^sha256:[a-f0-9]{64}$/u.test(database.ownerBindingSha256 ?? '') &&
+          (database.authState !== 'ready' || /^[a-f0-9]{64}$/u.test(database.settingsSha256 ?? '')) &&
+          authSchemas.includes(database.authSchemaSha256)
+        ? database.authState
+        : database.authState === 'absent' &&
+            database.bootstrapIntent?.image === image &&
+            database.bootstrapIntent.clusterId === database.clusterId &&
+            database.bootstrapIntent.databaseOid === database.databaseOid &&
+            !database.ownerSetupCheckpoint &&
+            database.ownerBindingSha256 == null
+          ? database.emptyAuthSchema === true
+            ? 'empty-auth-schema'
+            : 'auth-absent'
+          : null;
   const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
   if (
     prepared !== image ||
@@ -307,9 +321,8 @@ function preparationEvidence(host, image, authSchemas) {
     database.state !== 'initialized' ||
     database.authoringEmpty !== true ||
     !checkpoint ||
-    database.ownerBindingSha256 != null ||
     host.topology?.preparedSecrets?.base !== true ||
-    (checkpoint === 'pending' && host.topology.preparedSecrets.auth !== true) ||
+    (!['auth-absent', 'empty-auth-schema'].includes(checkpoint) && host.topology.preparedSecrets.auth !== true) ||
     !secretHashes ||
     !Object.values(secretHashes).length ||
     !Object.values(secretHashes).every(value => /^[a-f0-9]{64}$/u.test(value))
@@ -326,10 +339,11 @@ function preparationEvidence(host, image, authSchemas) {
       bootstrapIntent: database.bootstrapIntent ? { ...database.bootstrapIntent, image: null } : null,
     }),
     secretSet: digestEvidence(secretHashes),
+    ...(ownerProof ? { ownerProof: database.preparedOwnerSha256 } : {}),
   };
 }
 
-/** A fully prepared, unregistered database may move to a newer image without modifying its schema. */
+/** A protected clean installation may move to a newer image without modifying its schema or owner. */
 export function preparedCandidateBinding({ host, target, prior, candidate, authSchemas = certifiedAuthSchemas() }) {
   const database = host.database;
   const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
@@ -356,9 +370,18 @@ export function preparedCandidateBinding({ host, target, prior, candidate, authS
       '準備済みDBと候補のschemaが同一ではありません',
       '旧認定と実適用済み移行ステップを照合する保護移行が必要です。再初期化しないでください',
     );
+  if (database.ownerGrant === 'expired')
+    throw new NeedsAction(
+      'OWNER_GRANT_EXPIRED',
+      '旧認定の本人登録キーの期限が切れています。変更はしていません',
+      ownerGrantReissue(target, prepared, process.getuid()),
+    );
   const evidence = preparationEvidence(host, prepared, authSchemas);
   if (!evidence)
-    stop('未登録・未発行の安全な準備状態を確認できません', '現在のOwner・grant・API公開状態を保全し、対応する保護再開を選択してください');
+    stop(
+      '安全な準備状態とOwner・grantの保全証拠を確認できません',
+      '現在のOwner・grant・API公開状態を保全し、対応する保護再開を選択してください',
+    );
   return {
     target,
     evidence,

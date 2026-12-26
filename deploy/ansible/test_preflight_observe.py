@@ -501,6 +501,34 @@ class ObserveDatabaseTests(unittest.TestCase):
                 observe_owner(enrolled)
 
 
+    def test_clean_prepared_owner_proof_binds_grant_passkey_runtime_and_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            runtime = directory / "runtime.env"
+            runtime.write_text("CODEXIA_PUBLIC_ORIGIN=https://setup.example.test\n")
+            runtime.chmod(0o600)
+            with patch.object(observer, "sql", return_value="a" * 64) as query:
+                issued = observer.prepared_owner_proof("pending-issued", directory, directory)
+                rendered = query.call_args.args[1]
+                for token in ('grant_digest', 'expires_at > now()', 'consumed_at IS NULL', 'codexia_auth."passkey"'):
+                    self.assertIn(token, rendered)
+                query.return_value = "b" * 64
+                self.assertNotEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                query.return_value = ""
+                with self.assertRaises(ValueError):
+                    observer.prepared_owner_proof("pending-issued", directory, directory)
+                query.return_value = "a" * 64
+                runtime.write_text(runtime.read_text() + "CODEXIA_OAUTH_OWNER_SUBJECT=owner\n")
+                self.assertNotEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                unprepared = observer.prepared_owner_proof("unprepared", directory, directory)
+                promoted = directory / "owner-setup.promoted"
+                promoted.write_text("activation-ready\n")
+                promoted.chmod(0o600)
+                with self.assertRaises(ValueError):
+                    observer.prepared_owner_proof("unprepared", directory, directory)
+                self.assertNotEqual(observer.prepared_owner_proof("ready", directory, directory), unprepared)
+
+
 class TransactionTests(unittest.TestCase):
     def test_journal_binding_and_orphan_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
