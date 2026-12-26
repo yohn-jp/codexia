@@ -155,6 +155,57 @@ test('a batched main push uses the actual producers after both component input c
   await assert.rejects(resolve(superseded), { code: 'PRODUCER_NOT_FOUND' });
 });
 
+test('a revert recovers the newest usable certification of identical component inputs', async () => {
+  const h = history();
+  const differentFrontend = h.commit('app/src/main.tsx', 'temporary frontend');
+  const differentBackend = h.commit('packages/api/src/server.ts', 'temporary backend');
+  const equivalentFrontend = h.commit('app/src/main.tsx', 'frontend inputs');
+  const equivalent = h.commit('packages/api/src/server.ts', 'backend inputs');
+  h.commit('app/src/main.tsx', 'another temporary frontend');
+  h.commit('packages/api/src/server.ts', 'another temporary backend');
+  h.commit('app/src/main.tsx', 'frontend inputs');
+  const main = h.commit('packages/api/src/server.ts', 'backend inputs');
+
+  const github = port({
+    backend: [run(11, h.backend, 'backend-release.yml'), run(12, equivalent, 'backend-release.yml')],
+    frontend: [run(21, h.backend, 'frontend-release.yml'), run(22, equivalent, 'frontend-release.yml')],
+    jobs: { ...published(11), ...published(12), ...built(21), ...built(22) },
+    releases: [certificate(11, h.backend), certificate(12, equivalent)],
+    artifacts: {
+      21: [artifact(31, h.frontend, 21, { workflow_run: artifact(31, h.backend, 21).workflow_run })],
+      22: [artifact(32, equivalent, 22, { expired: true })],
+    },
+  });
+  const queried = [];
+  const runIds = [];
+  const artifactRuns = [];
+  const jobs = github.jobs;
+  github.jobs = async id => {
+    runIds.push(id);
+    return jobs(id);
+  };
+  const artifacts = github.artifacts;
+  github.artifacts = async id => {
+    artifactRuns.push(id);
+    return artifacts(id);
+  };
+  const runs = github.runs;
+  github.runs = async (workflow, sha) => {
+    queried.push([workflow, sha]);
+    return runs(workflow, sha);
+  };
+  const result = await resolveBootstrapSources({ main, git: h.git, github, context });
+  assert.equal(result.backendSource, equivalent, 'the newest independently current Backend is selected');
+  assert.equal(result.backendPublisherRunId, 12);
+  assert.equal(result.frontendSource, h.frontend, 'expired newer equivalent Frontend does not hide older valid evidence');
+  assert.equal(result.frontendArtifactId, 31);
+  assert.equal(new Set(queried.map(pair => JSON.stringify(pair))).size, queried.length, 'a workflow/SHA inventory is queried only once');
+  assert.equal(new Set(runIds).size, runIds.length, 'a producer job inventory is queried only once');
+  assert.equal(new Set(artifactRuns).size, artifactRuns.length, 'an artifact inventory is queried only once');
+  assert.ok(!queried.some(([workflow, sha]) => workflow === 'frontend-release.yml' && [differentFrontend, differentBackend].includes(sha)));
+  assert.ok(!queried.some(([workflow, sha]) => workflow === 'backend-release.yml' && [differentBackend, equivalentFrontend].includes(sha)));
+});
+
 test('a missing, skipped, expired, foreign or other-source producer is refused with the step that recovers it', async () => {
   const h = history();
   const main = h.commit('docs/more.md', 'docs');

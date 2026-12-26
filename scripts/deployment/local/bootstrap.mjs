@@ -24,7 +24,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -1104,16 +1104,6 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
-    const preparation = await resolvePreparedCandidate({
-      host: host.host,
-      target,
-      prior: state.prior,
-      candidate: state.release.admission.certificate,
-      intermediate: state.intermediate,
-      authSchemas: certifiedAuthSchemas(),
-      plan: prepareSchemaPlan,
-    });
-    if (preparation) return { ...host, preparedCandidate: preparation };
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1145,6 +1135,20 @@ export async function buildDeps(
       return { ...host, retired, retiredIds };
     }
     if (receipt) assertSameResources(receipt.existing, observation.existing, readAdoption(creationsReceipt) ?? {});
+    // Candidate selection belongs to operator dispatch, not the postcondition observations of a protected operation.
+    // An adoption receipt must still match its Cloudflare resources before a separate candidate approval is offered.
+    if (inspectAdoption) {
+      const preparation = await resolvePreparedCandidate({
+        host: host.host,
+        target,
+        prior: state.prior,
+        candidate: state.release.admission.certificate,
+        intermediate: state.intermediate,
+        authSchemas: certifiedAuthSchemas(),
+        plan: prepareSchemaPlan,
+      });
+      if (preparation) return { ...host, preparedCandidate: preparation };
+    }
     if (rebuilding) {
       state.rebuilding = true;
       const binding = {
@@ -1162,7 +1166,7 @@ export async function buildDeps(
       const settled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
       if (receipt && settled && readable && host.host.topology?.systemUnits?.connectorActive && (state.probe ?? (await readProbe()))) {
         await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
-        return { adoption: binding, connectorRunning: true };
+        return { adoption: binding, connectorRunning: true, host: host.host };
       }
       await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
       return { adoption: binding, host: host.host };
@@ -1515,13 +1519,31 @@ export async function buildDeps(
         const verified = await observeWorld();
         // A Frontend never deployed is published by the ordinary stages; a deployed one must be identified, and an older
         // release is then replaced by those stages.
-        if (verified.edge?.frontendState !== 'absent') {
-          assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
-          assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
-        }
-        fs.rmSync(creationsReceipt, { force: true });
+        assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
+        const unmet = r4PublicationUnmet(verified.host, verified.edge, {
+          migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
+          setupImage: state.release.admission.certificate.image,
+          authSchemas: certifiedAuthSchemas(),
+          authState: 'pending',
+        });
+        assert.ok(
+          verified.host?.hostId === binding.hostId &&
+            isDeepStrictEqual(verified.host.database, resumed.host.database) &&
+            verified.host.database.ownerSetupCheckpoint?.grantBindingSha256 === null &&
+            unmet.length === 0,
+          `公開経路または新 VM の準備が完了していません（${unmet.join('、') || 'VM・DB・Owner登録の証拠が一致しない'}）`,
+        );
+        // Commit completion durably before removing the evidence needed to resume an unfinished adoption.
+        // A crash after this point may leave only the now irrelevant creation record; a new adoption clears it.
         fs.unlinkSync(adoptionReceipt);
+        const directory = fs.openSync(stateDirectory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+        try {
+          fs.fsyncSync(directory);
+        } finally {
+          fs.closeSync(directory);
+        }
         state.rebuilding = false;
+        fs.rmSync(creationsReceipt, { force: true });
         return verified;
       });
     },
