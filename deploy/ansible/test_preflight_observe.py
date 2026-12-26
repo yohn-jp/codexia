@@ -38,6 +38,28 @@ class AbsentHostIdentityTests(unittest.TestCase):
 
 
 
+class SetupWriterIdentityTests(unittest.TestCase):
+    def test_setup_slot_requires_the_certified_installation_image_and_running_container(self):
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        other = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64
+        database = {"setupImage": image}
+        unit = "Image=" + image + "\nEnvironment=CODEXIA_AUTH_MODE=setup-only\n"
+        wrong_unit = unit.replace(image, other)
+        for candidate, info, observed_db, expected in (
+            (unit, ["id", "true", image], database, {"state": "setup", "containerSha256": observer.digest(["id", "true", image])}),
+            (unit, ["id", "false", image], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (unit, [], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (wrong_unit, ["id", "true", other], database, {"state": "unknown"}),
+            (wrong_unit, [], database, {"state": "unknown"}),
+            (unit, ["id", "true", other], database, {"state": "unknown"}),
+            (unit, ["id", "unknown", image], database, {"state": "unknown"}),
+            (unit, ["id", "true", image], {}, {"state": "unknown"}),
+            (unit + "Image=" + other + "\n", ["id", "true", image], database, {"state": "unknown"}),
+        ):
+            with self.subTest(container=info, setup_image=observed_db):
+                self.assertEqual(observer.observe_setup_backend(candidate, info, observed_db), expected)
+
+
 class DeferredConnectorTests(unittest.TestCase):
     def test_observe_canonical_gate_before_connector_is_installed(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -148,6 +170,10 @@ class ProtectedRecoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observer.require_revocation_complete(directory, record)
             self.assertEqual(check(evidence), "f" * 64)
+            # The committed publication still requires its bound, protected receipt but does not
+            # query for zero sessions: the owner may already have signed in again.
+            with patch.object(observer, "json_sql", side_effect=AssertionError("published recovery must not require no sessions")):
+                self.assertEqual(observer.require_revocation_complete(directory, record, observe_live=False), "f" * 64)
             for changed in ({"operationId": "restore-other"}, {"databaseOid": "999"},
                             {"releaseImage": "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64},
                             {"releaseLedger": "sha256:" + "0" * 64}):
@@ -160,6 +186,47 @@ class ProtectedRecoveryTests(unittest.TestCase):
             for grant in ("firstOwnerGrants", "ownerRecoveryGrants"):
                 with self.assertRaises(ValueError):
                     check(evidence, dict(none, **{grant: 1}))
+
+    def test_published_recovery_requires_the_matching_committed_operation_and_live_writer(self):
+        record = recovery_record()
+        digest = "f" * 64
+        writer = {
+            "image": record["release"]["image"], "identity": {"sourceSha": record["release"]["sourceSha"]},
+            "authMode": "better-auth", "settingsSha256": "sha256:" + record["target"]["settingsSha256"],
+            "ownerBindingSha256": record["target"]["ownerBindingSha256"],
+        }
+        release = {
+            "format": "codexia-push-deployment/v1", **{key: record[key] for key in ("repository", "repositoryId", "ownerId")},
+            "image": writer["image"], "identity": writer["identity"], "authMode": writer["authMode"],
+            "authSettingsSha256": record["target"]["settingsSha256"],
+            "recoveryOperationId": record["operationId"], "recoveryEvidenceSha256": digest,
+        }
+        backend = {"state": "running", "writer": writer}
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            directory.chmod(0o700)
+            path = directory / "deployed-release.json"
+            def check(value, gate="open", observed=backend):
+                if value is not None:
+                    path.write_text(json.dumps(value))
+                    path.chmod(0o600)
+                observer.assert_published_recovery(directory, record, digest, observed, {"gateState": gate})
+            with self.assertRaises(ValueError):
+                check(None)
+            check(release)
+            for altered in (
+                {"recoveryOperationId": "other"}, {"recoveryEvidenceSha256": "e" * 64},
+                {"repositoryId": 999}, {"image": "other"}, {"identity": {"sourceSha": "b" * 40}},
+                {"authSettingsSha256": "0" * 64},
+            ):
+                with self.assertRaises(ValueError):
+                    check(dict(release, **altered))
+            with self.assertRaises(ValueError):
+                check(release, "closed")
+            with self.assertRaises(ValueError):
+                check(release, observed={"state": "unknown"})
+            with self.assertRaises(ValueError):
+                check(release, observed={"state": "running", "writer": dict(writer, ownerBindingSha256="wrong")})
 
     def test_worker_requires_inactive_state_and_no_enabled_restart(self):
         with patch.object(observer, "command") as command:
@@ -276,7 +343,7 @@ class ObserveDatabaseTests(unittest.TestCase):
     def test_unbound_application_objects_are_unconverged_never_pristine(self):
         cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
-        for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}):
+        for db in ({"appRelations": 1, "managedSchemas": 0}, {"appRelations": 0, "managedSchemas": 2}, {"appRelations": 0, "managedSchemas": 0}):
             with self.subTest(db=db), tempfile.TemporaryDirectory() as tmp:
                 directory = Path(tmp)
                 row = {"schemaBindingExists": False, "authExists": False, **db}
@@ -287,7 +354,7 @@ class ObserveDatabaseTests(unittest.TestCase):
                         return self.observe(directory=directory, **kwargs)
 
                 result = observe_unbound(resume_clean=True)
-                self.assertEqual(result["state"], "unconverged")
+                self.assertEqual(result["state"], "unconverged" if db["appRelations"] or db["managedSchemas"] else "pristine")
                 self.assertNotIn("bootstrapIntent", result)
                 (directory / "owner-setup.intent").write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
                 (directory / "owner-setup.intent").chmod(0o600)
@@ -325,7 +392,8 @@ class ObserveDatabaseTests(unittest.TestCase):
 
             def observe_initialized(**kwargs):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]):
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]), \
+                        patch.object(observer, "sql", return_value="t"):
                     return self.observe(directory=directory, **kwargs)
 
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True))
@@ -336,6 +404,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["databaseOid"], "456")
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
             self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
+            self.assertTrue(result["authoringEmpty"])
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
             handoff = directory / "owner-setup.grant"
             handoff.write_text("fixture-ciphertext")
@@ -358,10 +427,11 @@ class ObserveDatabaseTests(unittest.TestCase):
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "json_sql", side_effect=[cluster,
                         {"schemaBindingExists": True, "authExists": True, "appRelations": 5}, schemaFingerprint,
-                        {"empty": True}]), patch.object(observer, "sql", return_value=""):
+                        {"empty": True}]), patch.object(observer, "sql", side_effect=lambda _db, query: "t" if "public.project" in query else ""):
                 result = self.observe(directory=directory, resume_clean=True)
                 self.assertEqual(result["authState"], "absent")
                 self.assertTrue(result["emptyAuthSchema"])
+                self.assertTrue(result["authoringEmpty"])
                 self.assertEqual(result["bootstrapIntent"],
                     {"clusterId": "123", "databaseOid": "456", "image": image})
             with patch.object(observer, "command", return_value=(0, "true")), \
@@ -370,6 +440,33 @@ class ObserveDatabaseTests(unittest.TestCase):
                         {"empty": True}]), patch.object(observer, "sql", return_value=""):
                 result = self.observe(directory=directory, resume_clean=False)
                 self.assertNotIn("emptyAuthSchema", result)
+
+    def test_prepared_migration_observes_only_the_clean_unregistered_prefix(self):
+        cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
+        digest = "sha256:" + "b" * 64
+        db = {"schemaBindingExists": False, "migrationStepsDigest": digest, "authExists": True, "appRelations": 5}
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        owner = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
+                 "ownerCount": 0, "ownerBinding": None, "pristine": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for filename, content in [("owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{image}\n"), ("owner-setup.installation", "123\n")]:
+                file = directory / filename
+                file.write_text(content)
+                file.chmod(0o600)
+            def observe_owner(evidence, clean=True):
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, {"empty": False}, evidence]):
+                    return self.observe(directory=directory, resume_clean=clean)
+            observed = observe_owner(owner)
+            self.assertIsNone(observed["schemaFingerprint"])
+            self.assertEqual(observed["migrationStepsDigest"], digest)
+            self.assertEqual(observed["setupImage"], image)
+            with self.assertRaises(ValueError):
+                observe_owner({**owner, "hasGrant": True, "grant": True, "grantBinding": "a" * 64})
+            with self.assertRaises(ValueError):
+                observe_owner(owner, clean=False)
 
     def test_sql_forces_read_only_and_never_exports_password(self):
         password = "1" * 64
@@ -413,6 +510,10 @@ class ObserveDatabaseTests(unittest.TestCase):
                             ]):
                         result = self.observe(directory=directory)
                         self.assertEqual(result["authState"], expected)
+                        if intent_database:
+                            self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
+                        else:
+                            self.assertNotIn("bootstrapIntent", result)
             intent.write_text(f"yohn-jp/codexia:401:502:123:999:{image}\n")
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "sql", return_value="t"), \
@@ -436,26 +537,33 @@ class ObserveDatabaseTests(unittest.TestCase):
             intent.write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
             intent.chmod(0o600)
 
-            def observe_owner(owner):
+            def observe_owner(owner, *, resume_clean=False, authoring_empty=True):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "sql", side_effect=lambda _database, query:
+                                     ("t" if authoring_empty else "f") if "public.project" in query else "t"), \
+                        patch.object(observer, "prepared_owner_proof", return_value="c" * 64), \
                         patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
-                    return self.observe(directory=directory)
+                    return self.observe(directory=directory, resume_clean=resume_clean)
 
-            before_marker = observe_owner(no_grant)
+            before_marker = observe_owner(no_grant, resume_clean=True)
             self.assertEqual(before_marker["authState"], "pending")
+            self.assertTrue(before_marker["authoringEmpty"])
             self.assertEqual(before_marker["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": False, "grantBindingSha256": None,
             })
             marker = directory / "owner-setup.installation"
             marker.write_text("123\n")
             marker.chmod(0o600)
-            before_grant = observe_owner(no_grant)
+            before_grant = observe_owner(no_grant, resume_clean=True)
             self.assertEqual(before_grant["authState"], "pending")
             self.assertTrue(before_grant["ownerSetupCheckpoint"]["setupMarkerPresent"])
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
-            after_grant = observe_owner(issued)
+            after_grant = observe_owner(issued, resume_clean=True)
             self.assertEqual(after_grant["authState"], "pending")
+            expected_intent = {"clusterId": "123", "databaseOid": "456", "image": image}
+            self.assertEqual(after_grant["bootstrapIntent"], expected_intent)
+            self.assertTrue(after_grant["authoringEmpty"])
+            self.assertEqual(after_grant["preparedOwnerSha256"], "c" * 64)
             self.assertNotIn("ownerGrant", after_grant)
             expired = observe_owner({**issued, "grant": False, "expired": True})
             self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))
@@ -489,13 +597,65 @@ class ObserveDatabaseTests(unittest.TestCase):
             runtime.write_text(settings + f"CODEXIA_OAUTH_OWNER_SUBJECT={subject}\n")
             preparing = observe_owner(enrolled)
             self.assertEqual(preparing["authState"], "unprepared")
+            self.assertEqual(preparing["bootstrapIntent"], expected_intent)
             self.assertEqual(preparing["settingsSha256"], hashlib.sha256(runtime.read_bytes()).hexdigest())
+            self.assertNotIn("authoringEmpty", preparing)
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.write_text("activation-ready\n")
             promoted.chmod(0o600)
             self.assertEqual(observe_owner(enrolled)["authState"], "ready")
+            self.assertNotIn("authoringEmpty", observe_owner(enrolled))
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.chmod(0o644)
             with self.assertRaises(ValueError):
                 observe_owner(enrolled)
+
+
+    def test_clean_prepared_owner_proof_binds_grant_passkey_runtime_and_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            runtime = directory / "runtime.env"
+            runtime.write_text("CODEXIA_PUBLIC_ORIGIN=https://setup.example.test\n")
+            runtime.chmod(0o600)
+            # The certified pg_catalog is the table inventory, not a hand-maintained subset.
+            auth_tables = ["account", "jwks", "oauthAccessToken", "oauthConsent", "oauthRefreshToken",
+                           "owner_setup", "passkey", "user", "futureCertifiedAuthTable"]
+            with patch.object(observer, "json_sql", return_value=auth_tables) as catalog, \
+                    patch.object(observer, "sql", return_value="a" * 64) as query:
+                issued = observer.prepared_owner_proof("pending-issued", directory, directory)
+                rendered = query.call_args.args[1]
+                self.assertIn("pg_class", catalog.call_args.args[1])
+                self.assertIn("codexia_auth", catalog.call_args.args[1])
+                for name in auth_tables:
+                    self.assertIn(f'codexia_auth."{name}"', rendered)
+                for token in ('grant_digest', 'expires_at > now()', 'consumed_at IS NULL', 'COLLATE "C"',
+                              "revocable.rows->>'authorizationCodes'", "revocable.rows->>'consents'",
+                              "revocable.rows->>'accessTokens'", "revocable.rows->>'refreshTokens'", "revocable.rows->>'mcpPermissions'"):
+                    self.assertIn(token, rendered)
+                catalog.return_value = list(reversed(auth_tables))
+                self.assertEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                self.assertEqual(query.call_args.args[1], rendered)
+                query.return_value = "b" * 64
+                self.assertNotEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                query.return_value = ""
+                with self.assertRaises(ValueError):
+                    observer.prepared_owner_proof("pending-issued", directory, directory)
+                query.return_value = "a" * 64
+                runtime.write_text(runtime.read_text() + "CODEXIA_OAUTH_OWNER_SUBJECT=owner\n")
+                self.assertNotEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                unprepared = observer.prepared_owner_proof("unprepared", directory, directory)
+                promoted = directory / "owner-setup.promoted"
+                promoted.write_text("activation-ready\n")
+                promoted.chmod(0o600)
+                with self.assertRaises(ValueError):
+                    observer.prepared_owner_proof("unprepared", directory, directory)
+                self.assertNotEqual(observer.prepared_owner_proof("ready", directory, directory), unprepared)
+                for invalid in ([], ["owner_setup", "owner_setup"], ["owner_setup", 'not"safe']):
+                    catalog.return_value = invalid
+                    with self.assertRaises(ValueError):
+                        observer.prepared_owner_proof("ready", directory, directory)
 
 
 class TransactionTests(unittest.TestCase):
@@ -705,7 +865,14 @@ class LockedCredentialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(expected, lock.fileno())
                 del ids[observer.OPTIONAL_SECRET]
+                for name in observer.AUTH_SECRETS:
+                    del ids[name]
+                observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
                 del ids[names[0]]
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
 

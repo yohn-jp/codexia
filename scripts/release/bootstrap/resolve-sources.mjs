@@ -5,6 +5,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { resolveProducerJobAttempts, selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import { selectPushDeploymentCertificateAsset } from '../../deployment/handoff/verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
@@ -12,6 +13,7 @@ import { paginateActionsInventory, paginateGitHubArray } from '../../github/pagi
 import { actionsRepository, assertArtifactRunRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { parseFrontendArtifactName } from '../../verification/artifacts/frontend-artifact-name.mjs';
 import { componentReleaseAffected } from '../components/impact.mjs';
+import { selectReleaseSource } from '../components/source-selection.mjs';
 
 /**
  * Which certified Backend and Frontend a Bootstrap Release of the protected `main` describes, without any production Access,
@@ -37,26 +39,19 @@ const BACKEND_WORKFLOW = '.github/workflows/backend-release.yml';
 const FRONTEND_WORKFLOW = '.github/workflows/frontend-release.yml';
 const VERIFY_WORKFLOW = '.github/workflows/verify.yml';
 
-// Keep only first-parent commits at or after the last input change for each component.
+function changedPaths(commit, git) {
+  return git('diff-tree', '--root', '--diff-merges=first-parent', '--no-commit-id', '--name-only', '--no-renames', '-r', '-z', commit, '--')
+    .split('\0')
+    .filter(Boolean);
+}
+
+// Prefer the contiguous range starting at the last input change for each component.
 function componentSourceRanges(main, git) {
   assert.match(main ?? '', SHA1, 'The release main is invalid');
   const ranges = { backend: [], frontend: [] };
   const waiting = new Set(Object.keys(ranges));
   for (const commit of git('rev-list', '--first-parent', main).trim().split('\n')) {
-    const files = git(
-      'diff-tree',
-      '--root',
-      '--diff-merges=first-parent',
-      '--no-commit-id',
-      '--name-only',
-      '--no-renames',
-      '-r',
-      '-z',
-      commit,
-      '--',
-    )
-      .split('\0')
-      .filter(Boolean);
+    const files = changedPaths(commit, git);
     for (const component of waiting) {
       ranges[component].push(commit);
       if (files.length && componentReleaseAffected(component, files)) waiting.delete(component);
@@ -64,6 +59,24 @@ function componentSourceRanges(main, git) {
     if (waiting.size === 0) return { backend: ranges.backend.reverse(), frontend: ranges.frontend.reverse() };
   }
   fail('SOURCE_NOT_FOUND', 'main の履歴に Backend または Frontend の入力変更がない');
+}
+
+/** A change followed by a revert can make earlier certified inputs current again.
+ * Only after the contiguous range is exhausted, check older input-equivalent intervals locally.
+ * All commits in one interval have identical component inputs; the gate proves the newest one's net equality.
+ * Non-equivalent intervals never require a GitHub inventory lookup.
+ */
+function* previousEquivalentRanges(component, main, first, git) {
+  let range = [];
+  for (const commit of git('rev-list', '--first-parent', first).trim().split('\n').slice(1)) {
+    range.push(commit);
+    const files = changedPaths(commit, git);
+    if (files.length && componentReleaseAffected(component, files)) {
+      if (selectReleaseSource(component, range[0], main, git, null).affected) yield range.reverse();
+      range = [];
+    }
+  }
+  if (range.length && selectReleaseSource(component, range[0], main, git, null).affected) yield range.reverse();
 }
 
 const newestFirst = (a, b) => Date.parse(b.created_at ?? 0) - Date.parse(a.created_at ?? 0) || b.id - a.id;
@@ -134,14 +147,18 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       !matchesRunRepository(run, context)
     )
       continue;
-    const build = (await github.jobs(run.id)).filter(job => job?.name === 'Build and verify UI assets');
+    const jobs = await resolveProducerJobAttempts(await github.jobs(run.id), run, github.attemptJobs, ['Build and verify UI assets']);
+    const build = jobs.filter(job => job?.name === 'Build and verify UI assets');
     if (build.length !== 1 || build[0].conclusion !== 'success') continue;
-    for (const artifact of (await github.artifacts(run.id)).sort(newestFirst)) {
+    const artifacts = (await github.artifacts(run.id)).sort(newestFirst);
+    for (const artifact of artifacts) {
       const identity = parseFrontendArtifactName(artifact.name);
       if (
         !identity ||
         !sources.includes(identity.sourceSha) ||
         identity.attempt > 999_999 ||
+        identity.attempt !== build[0].run_attempt ||
+        identity.attempt > run.run_attempt ||
         (override !== undefined && artifact.id !== override) ||
         artifact.expired !== false ||
         !/^sha256:[a-f0-9]{64}$/u.test(artifact.digest ?? '') ||
@@ -150,6 +167,13 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       )
         continue;
       try {
+        if (
+          selectLatestJobArtifact(artifact.name, 'Build and verify UI assets', artifacts, jobs, {
+            runId: run.id,
+            sourceSha: workflowSha,
+          }).id !== artifact.id
+        )
+          continue;
         assertArtifactRunRepository(artifact, run);
       } catch {
         continue;
@@ -160,11 +184,38 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
   return null;
 }
 
-async function resolveProducer(find, { github, releases, sources, context, override, component }) {
-  for (const [index, workflowSha] of sources.entries()) {
-    // A workflow_run can be scheduled after its content was certified. Both SHAs must stay in the unchanged input range.
-    const producer = await find({ github, releases, workflowSha, sources: sources.slice(0, index + 1), context, override });
-    if (producer) return { source: producer.sourceSha, producer };
+async function resolveProducer(find, { github, releases, sources, context, override, component, main, git }) {
+  // Adding an earlier equivalent source can make an already observed producer eligible.
+  // Re-evaluate that same inventory; do not repeat API requests for each added interval.
+  const inventory = new Map();
+  const cached = (method, ...args) => {
+    const key = JSON.stringify([method, ...args]);
+    if (!inventory.has(key)) inventory.set(key, github[method](...args));
+    return inventory.get(key);
+  };
+  const lookup = {
+    runs: (workflow, sha) => cached('runs', workflow, sha),
+    jobs: id => cached('jobs', id),
+    artifacts: id => cached('artifacts', id),
+    attemptJobs: (id, attempt) => cached('attemptJobs', id, attempt),
+  };
+  const search = async eligible => {
+    for (let index = eligible.length - 1; index >= 0; index -= 1) {
+      const workflowSha = eligible[index];
+      // A workflow_run can be scheduled after its content was certified. Both SHAs must have current component inputs.
+      const producer = await find({ github: lookup, releases, workflowSha, sources: eligible.slice(0, index + 1), context, override });
+      if (producer) return { source: producer.sourceSha, producer };
+    }
+    return null;
+  };
+  let eligible = sources;
+  let result = await search(eligible);
+  if (result) return result;
+  for (const range of previousEquivalentRanges(component.toLowerCase(), main, sources[0], git)) {
+    // A publication of the older source can also have run at a later equivalent main.
+    eligible = [...range, ...eligible];
+    result = await search(eligible);
+    if (result) return result;
   }
   if (override !== undefined)
     fail('PRODUCER_MISMATCH', `${component} の指定 ID ${override} は現行入力に対する保護 main の認定成果物ではない`);
@@ -185,6 +236,8 @@ export async function resolveBootstrapSources({ main, git, github, context, back
     context,
     override: backendPublisherRunId,
     component: 'Backend',
+    main,
+    git,
   });
   const { source: frontendSource, producer: frontend } = await resolveProducer(findFrontendArtifact, {
     github,
@@ -192,6 +245,8 @@ export async function resolveBootstrapSources({ main, git, github, context, back
     context,
     override: frontendArtifactId,
     component: 'Frontend',
+    main,
+    git,
   });
   assertCertifiedSources({ backendSourceSha: backendSource, frontendSourceSha: frontendSource, main, git });
   return {
@@ -220,6 +275,13 @@ export function octokitPort(octokit, { owner, repo }) {
         octokit,
         octokit.rest.actions.listJobsForWorkflowRun,
         { owner, repo, run_id: runId, filter: 'latest' },
+        'jobs',
+      ),
+    attemptJobs: (runId, attempt) =>
+      paginateActionsInventory(
+        octokit,
+        octokit.rest.actions.listJobsForWorkflowRunAttempt,
+        { owner, repo, run_id: runId, attempt_number: attempt },
         'jobs',
       ),
     artifacts: runId =>

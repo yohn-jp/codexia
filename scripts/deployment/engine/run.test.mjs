@@ -151,11 +151,18 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     bootstrap = { bootstrapMode: 'publish-frontend' };
     world.host = {
       H: 'ready',
-      database: { ...database, authState: 'pending', setupImage: certificate.image },
+      database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456' },
       backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
       topology: { systemUnits: { gateState: 'open' } },
     };
-    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
+    world.edge = {
+      deployment: null,
+      frontendState: 'absent',
+      frontend: null,
+      backend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+    };
   } else if (mode === 'bootstrap') {
     intent = 'install';
     bootstrap = { initializeDatabase: true };
@@ -1002,6 +1009,49 @@ test('host configuration converges only when every admitted stage is observed do
   }
 });
 
+test('host configuration rejects a newly observed, unapproved bootstrap checkpoint', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    s.world.host.H = 'partial';
+    s.world.host.database = {
+      state: 'initialized',
+      authState: 'pending',
+      authSchemaSha256: schema,
+      schemaFingerprint,
+      clusterId: '123',
+      databaseOid: '456',
+      setupImage: s.certificate.image,
+    };
+    s.preflightBase.initializeDatabase = false;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      now: s.clock(),
+      context: target,
+    });
+    assert.equal(plan.candidateRoute, 'R4');
+    s.approved = { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } };
+    const edge = ports(s, []);
+    const original = edge.ansible.run;
+    edge.ansible.run = async (...args) => {
+      await original(...args);
+      s.world.host.database = {
+        ...s.world.host.database,
+        authState: 'absent',
+        databaseOid: '456',
+        bootstrapIntent: { clusterId: '123', databaseOid: '456', image: s.certificate.image },
+      };
+    };
+    const result = await runDeployment({ request: request(s, state), ports: edge, clock: s.clock });
+    assert.equal(result.phases['host-config'], 'FAILED');
+    assert.match(result.errors['host-config'], /does not own/u);
+  } finally {
+    cleanup();
+  }
+});
+
 test('the deploy variables name the approved prior release so the native admission can bind to it', async () => {
   for (const [mode, expected] of [
     ['update', installedImage],
@@ -1188,18 +1238,38 @@ test('first activation cannot report VERIFIED with the gate still closed after d
   }
 });
 
-test('first activation cannot report VERIFIED if Owner readiness is lost after deploy', async () => {
-  const { s, state, cleanup } = setup('activation');
-  try {
-    const calls = [];
-    const result = await run(s, state, calls, {
-      onObserve: () => {
-        if (s.world.host.backend.state === 'running') s.world.host.database.authState = 'unknown';
-      },
-    });
-    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
-    assert.equal(result.verdict, 'UNKNOWN', JSON.stringify(result));
-  } finally {
-    cleanup();
+test('a stage cannot report VERIFIED if Owner readiness or the certified Auth catalog is lost after the change', async t => {
+  for (const mode of ['bootstrap', 'activation', 'update']) {
+    const cases = mode === 'activation' ? ['unknown', 'wrong-catalog'] : ['recovery', 'incompatible', 'unprepared', 'wrong-catalog'];
+    if (mode !== 'bootstrap') cases.push('wrong-owner', 'unconverged-ingress');
+    else cases.push('management-unknown');
+    for (const authState of cases) {
+      await t.test(`${mode}: ${authState}`, async () => {
+        const { s, state, cleanup } = setup(mode);
+        try {
+          const calls = [];
+          const fixturePorts = ports(s, calls);
+          const apply = fixturePorts.ansible.run;
+          fixturePorts.ansible.run = async (stage, details, lock) => {
+            await apply(stage, details, lock);
+            if (authState === 'wrong-catalog') {
+              // A planned Auth change is only permission to apply it, not evidence of successful convergence.
+              s.world.host.database.authSchemaSha256 = digest('7');
+              s.world.host.database.schemaPlan = { auth: true, steps: 1 };
+            } else if (authState === 'wrong-owner') s.world.host.database.ownerBindingSha256 = digest('8');
+            else if (authState === 'unconverged-ingress') s.world.edge.ingressConverged = false;
+            else if (authState === 'management-unknown') s.world.host.M = 'unknown';
+            else s.world.host.database.authState = authState;
+          };
+          const result = await runDeployment({ request: request(s, state), ports: fixturePorts, clock: s.clock });
+          const phase = mode === 'bootstrap' ? 'host-config' : 'backend';
+          if (mode === 'activation') assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+          assert.equal(result.phases[phase], 'UNKNOWN', JSON.stringify(result));
+          assert.equal(result.verdict, 'UNKNOWN');
+        } finally {
+          cleanup();
+        }
+      });
+    }
   }
 });

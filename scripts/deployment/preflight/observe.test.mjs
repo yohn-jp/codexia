@@ -5,14 +5,27 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { backendExpectedByHost, planFromObservations as observeWithContext, r4PublicationReady, r4PublicationUnmet } from './observe.mjs';
+import {
+  backendExpectedByHost,
+  observeRecoveryFrontend,
+  planFromObservations as observeWithContext,
+  r4PublicationReady,
+  r4PublicationUnmet,
+} from './observe.mjs';
 import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
 
 test('R4 publication readiness and its diagnosis come from one decision and require converged Tunnel ingress', () => {
-  const host = { H: 'ready', topology: { systemUnits: { gateState: 'closed' } }, backend: { state: 'absent' } };
+  const host = {
+    M: 'ready',
+    H: 'ready',
+    database: { state: 'initialized', authState: 'pending' },
+    transaction: null,
+    topology: { systemUnits: { gateState: 'closed' } },
+    backend: { state: 'absent' },
+  };
   const edge = { routesReady: true, ingressConverged: true, publicProtocolEnabled: false, backend: null };
   assert.equal(r4PublicationReady(host, edge), true);
   assert.deepEqual(r4PublicationUnmet(host, edge), []);
@@ -131,6 +144,11 @@ test('a verified R2 restoration can only continue through an explicitly approved
   const f = fixture();
   absentBackend(f);
   f.intent = 'restore';
+  f.host.topology.systemUnits = { gateState: 'closed' };
+  f.candidateFrontend.identity = { ...f.candidateFrontend.identity, deploymentConfigIdentity: h('8'), deploymentConfigMode: 'candidate' };
+  f.edge.frontend = { ...f.candidateFrontend.identity };
+  f.edge.routesReady = true;
+  f.edge.recoveryFrontendArtifactSha256 = f.candidateFrontend.artifactDigest;
   Object.assign(f.host.database, { databaseOid: '456', settingsSha256: h('e') });
   const ready = {
     operationId: 'restore-20261124-01',
@@ -160,9 +178,61 @@ test('a verified R2 restoration can only continue through an explicitly approved
     assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
   }
   f.host.recovery = ready;
+  const originalFrontend = f.edge.frontend;
+  for (const changed of [
+    { version: '0.9.0', deploymentConfigMode: 'fixture' },
+    { version: '0.9.0', deploymentConfigIdentity: h('9') },
+    { version: '0.9.0' },
+  ]) {
+    f.edge.frontend = { ...originalFrontend, ...changed };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  }
+  f.edge.frontend = { ...originalFrontend, version: '0.9.0' };
+  f.priorFrontend = { identity: f.edge.frontend, artifactDigest: h('7') };
+  f.edge.recoveryFrontendArtifactSha256 = h('7');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R3');
+  f.edge.recoveryFrontendArtifactSha256 = h('6');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.edge.frontend = originalFrontend;
+  f.edge.recoveryFrontendArtifactSha256 = f.candidateFrontend.artifactDigest;
   f.intent = 'install';
   assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
 });
+test('R3 observes the immutable live Worker artifact only for an exact ordinary signed candidate or prior Frontend', async () => {
+  const f = fixture();
+  const candidate = {
+    ...f.candidateFrontend,
+    identity: { ...f.candidateFrontend.identity, deploymentConfigMode: 'candidate', deploymentConfigIdentity: h('8') },
+  };
+  const prior = { artifactDigest: h('7'), identity: { ...candidate.identity, version: '0.9.0' } };
+  const edge = { ...f.edge, routesReady: true, workerId: 'worker', frontend: prior.identity };
+  const calls = [];
+  const reader = { assertWorkerArtifact: async request => calls.push(request) };
+  assert.equal(await observeRecoveryFrontend(reader, edge, candidate), edge);
+  assert.deepEqual(calls, []);
+  const proved = await observeRecoveryFrontend(reader, edge, candidate, prior);
+  assert.equal(proved.recoveryFrontendArtifactSha256, prior.artifactDigest);
+  assert.deepEqual(calls, [
+    { versionId: edge.deployment.versionId, artifactDigest: `sha256:${prior.artifactDigest}`, initialWorkerId: edge.workerId },
+  ]);
+  const wrong = { ...edge, frontend: { ...prior.identity, deploymentConfigMode: 'fixture' } };
+  assert.equal(await observeRecoveryFrontend(reader, wrong, candidate, { ...prior, identity: wrong.frontend }), wrong);
+  assert.equal(calls.length, 1);
+  await assert.rejects(
+    observeRecoveryFrontend(
+      {
+        assertWorkerArtifact: async () => {
+          throw Error('Worker archive tag mismatch');
+        },
+      },
+      edge,
+      candidate,
+      prior,
+    ),
+    /archive tag mismatch/u,
+  );
+});
+
 test('observed pair: exact no-op, backend-only and frontend-only updates', () => {
   const f = fixture();
   const exact = planFromObservations(f);
@@ -244,7 +314,8 @@ test('verified empty and partial infrastructure, owner setup, first activation a
   assert.deepEqual(planFromObservations(f).plan.blockers, ['approval-required']);
   f.host.backend = { state: 'absent' };
   f.host.database.authState = 'ready';
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  assert.equal(planFromObservations(f).plan.route, 'R0');
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
   f.edge = { ...fixture().edge, backend: null };
   const unverified = planFromObservations(f).plan;
   assert.ok(unverified.blockers.includes('unverified-fresh-installation'));
@@ -265,24 +336,26 @@ test('verified empty and partial infrastructure, owner setup, first activation a
   assert.equal(planFromObservations(ui).plan.requiresPreservation, false);
 });
 test('an interrupted first initialization resumes only through the recorded intent of this database and image', () => {
-  const f = fixture();
-  absentFrontend(f);
-  absentBackend(f);
-  f.host.H = 'ready';
-  f.host.database = { state: 'unconverged', authState: 'absent', clusterId: '123', databaseOid: '456' };
-  f.intent = 'install';
-  const unexplained = planFromObservations(f).plan;
-  assert.equal(unexplained.observation.state.D, 'incompatible');
-  assert.equal(unexplained.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '999', image: f.candidateBackend.image };
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: image('9') };
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
-  f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image };
-  const resumed = planFromObservations(f).plan;
-  assert.equal(resumed.observation.state.D, 'pristine');
-  assert.equal(resumed.candidateRoute, 'R4');
-  assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+  for (const state of ['pristine', 'unconverged']) {
+    const f = fixture();
+    absentFrontend(f);
+    absentBackend(f);
+    f.host.H = 'ready';
+    f.host.database = { state, authState: 'absent', clusterId: '123', databaseOid: '456' };
+    f.intent = 'install';
+    const unexplained = planFromObservations(f).plan;
+    assert.equal(unexplained.observation.state.D, state === 'pristine' ? 'pristine' : 'incompatible');
+    assert.equal(unexplained.candidateRoute, state === 'pristine' ? 'R4' : 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '999', image: f.candidateBackend.image };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: image('9') };
+    assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+    f.host.database.bootstrapIntent = { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image };
+    const resumed = planFromObservations(f).plan;
+    assert.equal(resumed.observation.state.D, 'pristine');
+    assert.equal(resumed.candidateRoute, 'R4');
+    assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+  }
 });
 test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
   const f = fixture();
@@ -605,4 +678,45 @@ test('a public Backend is expected only for a running writer or a residual API s
   ]) {
     assert.equal(backendExpectedByHost(host), false, JSON.stringify(host));
   }
+});
+
+test('prepared owner Frontend recovery requires the exact fresh installation and protected ingress', () => {
+  const f = fixture();
+  f.intent = 'install';
+  absentBackend(f);
+  absentFrontend(f);
+  const database = f.host.database;
+  Object.assign(database, {
+    databaseOid: '456',
+    setupImage: f.candidateBackend.image,
+    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image },
+  });
+  f.host.topology.systemUnits = { gateState: 'closed' };
+  Object.assign(f.edge, { routesReady: true, publicProtocolEnabled: false });
+  const admitted = () => {
+    const { plan } = planFromObservations(f);
+    assert.equal(plan.candidateRoute, 'R5');
+    assert.deepEqual(plan.blockers, ['approval-required']);
+    assert.deepEqual(plan.requiredApprovals, ['owner-enrollment']);
+  };
+  admitted();
+  Object.assign(f.edge, fixture().edge, {
+    backend: null,
+    routesReady: true,
+    publicProtocolEnabled: false,
+    frontend: { ...f.candidateFrontend.identity, version: '0.9.0', apiEpoch: 1 },
+  });
+  admitted();
+  // No recovery through a missing route, unverified owner, or active publication.
+  f.edge.routesReady = false;
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-bootstrap-publication'));
+  f.edge.routesReady = true;
+  f.host.topology.systemUnits.gateState = 'open';
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-bootstrap-publication'));
+  f.host.topology.systemUnits.gateState = 'closed';
+  database.bootstrapIntent.image = image('e');
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
+  database.bootstrapIntent.image = f.candidateBackend.image;
+  f.edge.frontend = f.candidateFrontend.identity;
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R6');
 });

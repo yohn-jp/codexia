@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 
 const absolute = value => typeof value === 'string' && path.isAbsolute(value) && !/[\n\0]/u.test(value);
@@ -67,7 +68,9 @@ export class ErroredStateRetained extends Error {
 /** errored.tfstate is secret material: owner-only, and further changes stop until it is resolved. */
 export function assertNoErroredState(workingDirectory) {
   const file = path.join(workingDirectory, 'errored.tfstate');
-  if (!fs.lstatSync(file, { throwIfNoEntry: false })) return;
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return;
+  assert.ok(stat.isFile() && stat.uid === process.getuid() && stat.nlink === 1, 'Retained State is not an owned regular file');
   fs.chmodSync(file, 0o600);
   throw new ErroredStateRetained(file);
 }
@@ -83,11 +86,15 @@ export function assertErroredStateRecoverable({ errored, remote, expectedIdentit
   );
   assert.equal(errored.lineage, remote.lineage, 'Retained State lineage differs from the remote State');
   assert.ok(
-    Number.isSafeInteger(errored.serial) && Number.isSafeInteger(remote.serial) && errored.serial > remote.serial,
-    'Retained State is not newer than the remote State',
+    [errored.serial, remote.serial].every(n => Number.isSafeInteger(n) && n >= 0),
+    'Invalid State serial',
   );
   assert.deepEqual(observedIdentity, expectedIdentity, 'Retained State identity differs from the approved target');
-  return true;
+  if (errored.serial > remote.serial) return 'push';
+  // The pg backend may increment the imported serial once on PersistState. A later or different snapshot is never replaced.
+  assert.ok(remote.serial <= errored.serial + 1, 'Remote State is newer than the retained push');
+  assert.ok(isDeepStrictEqual({ ...errored, serial: remote.serial }, remote), 'Remote State content differs from the retained push');
+  return 'already-stored';
 }
 
 const nonEmpty = value => typeof value === 'string' && value.length > 0;
@@ -264,10 +271,41 @@ export class PlanStopped extends Error {
   }
 }
 
-function execTofu({ lock, config, args, env }) {
+// OpenTofu writes its sole emergency snapshot to cwd, not TF_DATA_DIR. The package stays read-only:
+// execute its signed module through verified links in one private, stable directory under the host lock.
+export function prepareStateWorkspace(lock, workingDirectory, moduleDirectory) {
+  assert.ok(lock?.held?.(), 'State workspace requires the host lock');
+  fs.mkdirSync(workingDirectory, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(workingDirectory);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o700, 'Unsafe State workspace');
+  assertNoErroredState(moduleDirectory); // Never ignore a retained snapshot from a previously writable checkout.
+  const signed = new Set(fs.readdirSync(moduleDirectory).filter(name => name.endsWith('.tf') || name === '.terraform.lock.hcl'));
+  for (const name of fs.readdirSync(workingDirectory)) {
+    if (name === 'errored.tfstate') continue;
+    const file = path.join(workingDirectory, name);
+    assert.ok(
+      fs.lstatSync(file).isSymbolicLink() && fs.readlinkSync(file) === path.join(moduleDirectory, name),
+      'Unexpected State workspace entry',
+    );
+    if (!signed.has(name)) fs.unlinkSync(file); // A removed package input, not State.
+    signed.delete(name);
+  }
+  for (const name of signed) fs.symlinkSync(path.join(moduleDirectory, name), path.join(workingDirectory, name));
+}
+
+function execTofu({ lock, config, args, env, input }) {
   assert.ok(lock?.held?.(), 'OpenTofu may only run while the engine holds the host lock');
+  if (config.moduleDirectory) prepareStateWorkspace(lock, config.workingDirectory, config.moduleDirectory);
   return new Promise((resolve, reject) => {
-    const child = spawn(config.tofuBinary, args, { cwd: config.workingDirectory, env, stdio: lock.stdio });
+    const child = spawn(config.tofuBinary, args, {
+      cwd: config.workingDirectory,
+      env,
+      stdio: input === undefined ? lock.stdio : ['pipe', ...lock.stdio.slice(1)],
+    });
+    if (input !== undefined) {
+      child.stdin.on('error', reject);
+      child.stdin.end(input);
+    }
     let stdout = '',
       stderr = '';
     child.stdout.setEncoding('utf8').on('data', part => {
@@ -289,7 +327,12 @@ const variableArguments = variables =>
     return ['-var', `${name}=${value}`];
   });
 
-const openSession = (config, dataDirectory) => ({ env: tofuEnvironment({ ...config, dataDirectory }) });
+const openSession = (config, dataDirectory) => ({
+  env: {
+    ...tofuEnvironment({ ...config, dataDirectory }),
+    ...(config.moduleDirectory ? { TF_VAR_contract_directory: path.resolve(config.moduleDirectory, '../../cloudflare') } : {}),
+  },
+});
 
 const asSet = value => (value instanceof Set ? value : new Set(value ?? []));
 
@@ -322,7 +365,8 @@ export async function changeInfrastructure(
   assertCreatesObservedAbsent({ allowCreate: asSet(allow.create), observation });
   assertStateCredentials(config.serviceHome);
   assertNoErroredState(config.workingDirectory);
-  const rules = contract ?? JSON.parse(fs.readFileSync(path.join(config.workingDirectory, 'import-contract.json'), 'utf8'));
+  const rules =
+    contract ?? JSON.parse(fs.readFileSync(path.join(config.moduleDirectory ?? config.workingDirectory, 'import-contract.json'), 'utf8'));
   return withPrivateDirectory('codexia-tofu-', async directory => {
     const { env } = openSession(config, path.join(directory, 'data'));
     const run = async (args, extra = []) => {
@@ -519,15 +563,19 @@ async function readState(lock, config, args, unreadable) {
  * directory, otherwise nothing is pushed (never forced). The result still requires a reviewed
  * `changeInfrastructure` against real resources before anything is applied.
  */
-export async function recoverErroredState(lock, config, { expectedIdentity, approvedTarget, observation }) {
+export async function recoverErroredState(lock, config, { expectedIdentity, approvedTarget, observation, confirm }) {
   assert.ok(lock?.held?.(), 'State recovery requires the host lock');
   assertObservationTarget({ approvedTarget, observation });
   assertStateCredentials(config.serviceHome);
+  if (config.moduleDirectory) prepareStateWorkspace(lock, config.workingDirectory, config.moduleDirectory);
   const errored = path.join(config.workingDirectory, 'errored.tfstate');
   const stat = fs.lstatSync(errored, { throwIfNoEntry: false });
-  assert.ok(stat?.isFile(), 'There is no retained State to recover');
+  assert.ok(stat?.isFile() && stat.uid === process.getuid() && stat.nlink === 1, 'There is no owned retained State to recover');
   fs.chmodSync(errored, 0o600);
-  const versions = fs.readFileSync(config.versionsFile ?? path.join(config.workingDirectory, 'versions.tf'), 'utf8');
+  const versions = fs.readFileSync(
+    config.versionsFile ?? path.join(config.moduleDirectory ?? config.workingDirectory, 'versions.tf'),
+    'utf8',
+  );
   return withPrivateDirectory('codexia-tofu-', async directory => {
     const recoverDir = path.join(directory, 'recover');
     fs.mkdirSync(recoverDir, { mode: 0o700 });
@@ -538,9 +586,9 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
       { mode: 0o600 },
     );
     const { env } = openSession(config, path.join(directory, 'data'));
-    const local = { ...config, workingDirectory: recoverDir };
+    const local = { ...config, workingDirectory: recoverDir, moduleDirectory: undefined };
     const localEnv = { ...env, TF_DATA_DIR: path.join(recoverDir, '.d') };
-    const exec = (where, args, environment) => execTofu({ lock, config: where, args, env: environment });
+    const exec = (where, args, environment, input) => execTofu({ lock, config: where, args, env: environment, input });
     await exec(local, ['init', '-input=false'], localEnv);
     const pulledLocal = await exec(local, ['state', 'pull'], localEnv);
     const remoteInit = await exec(config, ['init', '-input=false', '-lockfile=readonly'], env);
@@ -550,14 +598,53 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
       stateDatabase: /\/([A-Za-z0-9_]+)\?/u.exec(env.PG_CONN_STR)?.[1],
       workingDirectory: fs.realpathSync(config.workingDirectory),
     };
-    const erroredState = JSON.parse(pulledLocal.stdout);
-    assertErroredStateRecoverable({ errored: erroredState, remote: JSON.parse(pulledRemote.stdout), expectedIdentity, observedIdentity });
+    const parseState = text => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new Error('State snapshot is unreadable');
+      }
+    };
+    const erroredState = parseState(pulledLocal.stdout);
+    const remote = parseState(pulledRemote.stdout);
+    const decision = assertErroredStateRecoverable({ errored: erroredState, remote, expectedIdentity, observedIdentity });
     // The retained State is adopted only if it describes the observed real resources of the approved Account/Zone.
     assertStateBoundToObservation({ state: erroredState, observation });
-    const plain = path.join(recoverDir, 'plain.json');
-    fs.writeFileSync(plain, pulledLocal.stdout, { mode: 0o600 });
-    const pushed = await exec(config, ['state', 'push', plain], env);
-    if (pushed.code !== 0) throw new Error('State push was refused; the retained State is kept');
+    // Unlike a later ordinary plan, recovery may not adopt the ID of a recorded but now absent resource.
+    for (const address of stateResourceIds(erroredState).keys())
+      assert.ok(Object.hasOwn(observation.existing, address), 'A retained State resource no longer exists');
+    const digest = snapshot =>
+      createHash('sha256')
+        .update(JSON.stringify(canonical(snapshot)))
+        .digest('hex');
+    const binding = {
+      target: approvedTarget,
+      ...expectedIdentity,
+      lineage: remote.lineage,
+      retainedSerial: erroredState.serial,
+      remoteSerial: remote.serial,
+      retainedSha256: digest(erroredState),
+      remoteSha256: digest(remote),
+      decision,
+    };
+    if (!(await confirm(binding))) return { status: 'NOT_APPROVED' };
+    if (decision === 'push') {
+      const current = await exec(config, ['state', 'pull'], env);
+      assert.ok(
+        current.code === 0 && isDeepStrictEqual(parseState(current.stdout), remote),
+        'Remote State changed after the recovery approval',
+      );
+      // stdin only: SIGKILL must not strand a decrypted State file.
+      await exec(config, ['state', 'push', '-'], env, pulledLocal.stdout);
+    }
+    // The command exit status is not proof of the effect. On uncertainty retain the encrypted file for the next invocation.
+    const verified = await exec(config, ['state', 'pull'], env);
+    assert.ok(verified.code === 0 && verified.stdout.trim(), 'Cannot verify pushed State; retained snapshot kept');
+    assert.equal(
+      assertErroredStateRecoverable({ errored: erroredState, remote: parseState(verified.stdout), expectedIdentity, observedIdentity }),
+      'already-stored',
+      'State push is not proven; retained snapshot kept',
+    );
     fs.rmSync(errored, { force: true });
     return { status: 'RECOVERED_REVIEW_REQUIRED' };
   });

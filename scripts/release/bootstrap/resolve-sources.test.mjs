@@ -64,13 +64,23 @@ const artifact = (id, sha, runId, extra = {}) => ({
   ...extra,
 });
 
-function port({ backend = [], frontend = [], verify = [], jobs = {}, artifacts = {}, releases = [] }) {
+function port({ backend = [], frontend = [], verify = [], jobs = {}, attemptJobs = {}, artifacts = {}, releases = [] }) {
+  const bindJobs = (id, values) =>
+    values.map(job => ({
+      run_id: id,
+      head_sha: [...backend, ...frontend].find(run => run.id === id)?.head_sha,
+      status: 'completed',
+      started_at: '2026-12-01T00:00:00Z',
+      completed_at: '2026-12-01T01:00:00Z',
+      ...job,
+    }));
   return {
     runs: async (workflow, sha) =>
       ({ 'backend-release.yml': backend, 'frontend-release.yml': frontend, 'verify.yml': verify })[workflow].filter(
         candidate => candidate.head_sha === sha,
       ),
-    jobs: async id => jobs[id] ?? [],
+    jobs: async id => bindJobs(id, jobs[id] ?? []),
+    attemptJobs: async (id, attempt) => bindJobs(id, attemptJobs[id]?.[attempt] ?? []),
     artifacts: async id => artifacts[id] ?? [],
     releases: async () => releases,
   };
@@ -143,6 +153,57 @@ test('a batched main push uses the actual producers after both component input c
   assert.deepEqual(await resolve(main, { backendPublisherRunId: 11, frontendArtifactId: 31 }), selected);
   const superseded = h.commit('packages/api/src/server.ts', 'new backend inputs');
   await assert.rejects(resolve(superseded), { code: 'PRODUCER_NOT_FOUND' });
+});
+
+test('a revert recovers the newest usable certification of identical component inputs', async () => {
+  const h = history();
+  const differentFrontend = h.commit('app/src/main.tsx', 'temporary frontend');
+  const differentBackend = h.commit('packages/api/src/server.ts', 'temporary backend');
+  const equivalentFrontend = h.commit('app/src/main.tsx', 'frontend inputs');
+  const equivalent = h.commit('packages/api/src/server.ts', 'backend inputs');
+  h.commit('app/src/main.tsx', 'another temporary frontend');
+  h.commit('packages/api/src/server.ts', 'another temporary backend');
+  h.commit('app/src/main.tsx', 'frontend inputs');
+  const main = h.commit('packages/api/src/server.ts', 'backend inputs');
+
+  const github = port({
+    backend: [run(11, h.backend, 'backend-release.yml'), run(12, equivalent, 'backend-release.yml')],
+    frontend: [run(21, h.backend, 'frontend-release.yml'), run(22, equivalent, 'frontend-release.yml')],
+    jobs: { ...published(11), ...published(12), ...built(21), ...built(22) },
+    releases: [certificate(11, h.backend), certificate(12, equivalent)],
+    artifacts: {
+      21: [artifact(31, h.frontend, 21, { workflow_run: artifact(31, h.backend, 21).workflow_run })],
+      22: [artifact(32, equivalent, 22, { expired: true })],
+    },
+  });
+  const queried = [];
+  const runIds = [];
+  const artifactRuns = [];
+  const jobs = github.jobs;
+  github.jobs = async id => {
+    runIds.push(id);
+    return jobs(id);
+  };
+  const artifacts = github.artifacts;
+  github.artifacts = async id => {
+    artifactRuns.push(id);
+    return artifacts(id);
+  };
+  const runs = github.runs;
+  github.runs = async (workflow, sha) => {
+    queried.push([workflow, sha]);
+    return runs(workflow, sha);
+  };
+  const result = await resolveBootstrapSources({ main, git: h.git, github, context });
+  assert.equal(result.backendSource, equivalent, 'the newest independently current Backend is selected');
+  assert.equal(result.backendPublisherRunId, 12);
+  assert.equal(result.frontendSource, h.frontend, 'expired newer equivalent Frontend does not hide older valid evidence');
+  assert.equal(result.frontendArtifactId, 31);
+  assert.equal(new Set(queried.map(pair => JSON.stringify(pair))).size, queried.length, 'a workflow/SHA inventory is queried only once');
+  assert.equal(new Set(runIds).size, runIds.length, 'a producer job inventory is queried only once');
+  assert.equal(new Set(artifactRuns).size, artifactRuns.length, 'an artifact inventory is queried only once');
+  assert.ok(!queried.some(([workflow, sha]) => workflow === 'frontend-release.yml' && [differentFrontend, differentBackend].includes(sha)));
+  assert.ok(!queried.some(([workflow, sha]) => workflow === 'backend-release.yml' && [differentBackend, equivalentFrontend].includes(sha)));
 });
 
 test('a missing, skipped, expired, foreign or other-source producer is refused with the step that recovers it', async () => {
@@ -245,6 +306,39 @@ test('a certified Frontend archive stays usable when a later production job of i
     }),
   });
   assert.equal(resolved.frontendArtifactId, 31);
+});
+
+test('Frontend artifact must come from the successful build attempt, not a failed earlier attempt', async () => {
+  const h = history();
+  const main = h.commit('docs/more.md', 'docs');
+  const failedAttempt = artifact(31, h.frontend, 21);
+  const succeededAttempt = artifact(32, h.frontend, 21, {
+    name: `codexia-frontend-${h.frontend}-attempt-2`,
+    created_at: '2026-12-02T00:00:00Z',
+  });
+  const outsideWindow = { ...succeededAttempt, id: 33, created_at: '2026-12-03T00:00:00Z' };
+  const successfulBuild = {
+    name: 'Build and verify UI assets',
+    conclusion: 'success',
+    run_attempt: 2,
+    started_at: '2026-12-02T00:00:00Z',
+    completed_at: '2026-12-02T01:00:00Z',
+  };
+  // GitHub can report carried-over successful build as current attempt 3,
+  // despite the actual execution belonging to attempt 2.
+  const carriedBuild = { ...successfulBuild, run_attempt: 3 };
+  const github = port({
+    backend: [run(11, h.backend, 'backend-release.yml')],
+    frontend: [run(21, h.frontend, 'frontend-release.yml', { run_attempt: 3 })],
+    jobs: { ...published(11), 21: [carriedBuild] },
+    attemptJobs: { 21: { 1: [{ ...successfulBuild, conclusion: 'failure', run_attempt: 1 }], 2: [successfulBuild], 3: [carriedBuild] } },
+    releases: [certificate(11, h.backend)],
+    artifacts: { 21: [failedAttempt, succeededAttempt, outsideWindow] },
+  });
+  const input = { main, git: h.git, github, context };
+  assert.equal((await resolveBootstrapSources(input)).frontendArtifactId, 32);
+  await assert.rejects(resolveBootstrapSources({ ...input, frontendArtifactId: 31 }), { code: 'PRODUCER_MISMATCH' });
+  await assert.rejects(resolveBootstrapSources({ ...input, frontendArtifactId: 33 }), { code: 'PRODUCER_MISMATCH' });
 });
 
 test('an explicit override must be a valid candidate of the selected source, never a free choice', async () => {

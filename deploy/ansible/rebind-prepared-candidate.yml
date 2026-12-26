@@ -1,0 +1,64 @@
+---
+# The local controller already holds the host lock and has approved the exact old and new certificates.
+- name: Rebind the certified preparation
+  hosts: codexia
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [repository-vars.yml]
+  tasks:
+    - name: Require the protected same-schema candidate binding
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - not ansible_check_mode
+          - codexia_host_lock_holder_pid | int > 0
+          - codexia_prepared_candidate.priorImage is match(codexia_image_pattern)
+          - codexia_prepared_candidate.image is match(codexia_image_pattern)
+          - codexia_prepared_candidate.evidence.database is match('^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$')
+          - codexia_prepared_candidate.evidence.checkpoint in ['pending', 'auth-absent', 'empty-auth-schema', 'pending-issued', 'unprepared', 'ready']
+          - codexia_prepared_candidate.fingerprint is match('^sha256:[a-f0-9]{64}$')
+    - name: Read the canonical service home
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', 'user']
+      become: true
+      become_user: codexia
+    - name: Stage the existing read-only observer for the locked preparation
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/preflight-observe.py"
+        dest: "{{ ansible_facts.user_dir }}/.local/bin/codexia-preflight-observe"
+        mode: '0700'
+      become: true
+      become_user: codexia
+    - name: Verify and replace only the original installation intent
+      ansible.builtin.command:
+        argv:
+          - bash
+          - -s
+          - --
+          - rebind-prepared
+          - "{{ ansible_facts.user_dir }}/.local/state/codexia-deploy/host.lock"
+          - "{{ codexia_prepared_candidate.image }}"
+          - "{{ codexia_prepared_candidate.priorImage }}"
+          - "{{ codexia_prepared_candidate.evidence.database }}"
+          - "{{ codexia_prepared_candidate.fingerprint }}"
+          - "{{ codexia_prepared_candidate.evidence.checkpoint }}"
+          - "{{ codexia_prepared_candidate.evidence.secretSet }}"
+        stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/provision-auth-database.sh') }}"
+        expand_argument_vars: false
+      become: true
+      become_user: codexia
+      environment:
+        HOME: "{{ ansible_facts.user_dir }}"
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"
+        CODEXIA_IMAGE_REPOSITORY: "{{ codexia_image_repository }}"
+        CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
+        CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
+        CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
+        CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid }}"
+        CODEXIA_HOST_LOCK_VERIFIER: "{{ playbook_dir }}/host-lock-held.py"
+        CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR: "1"
+        CODEXIA_PREPARED_OWNER_SHA256: "{{ codexia_prepared_candidate.evidence.ownerProof | default('') }}"
+        CODEXIA_PREPARED_MARKER_PRESENT: "{{ (codexia_prepared_candidate.evidence.setupMarkerPresent | default(true) | bool) | string | lower }}"
+        CODEXIA_PREPARED_MIGRATION_PRIOR: "{{ (codexia_prepared_candidate.migration | default({})).priorImage | default('') }}"
+        CODEXIA_PREPARED_MIGRATION_DIGEST: "{{ (codexia_prepared_candidate.migration | default({})).digest | default('') }}"
+      no_log: true

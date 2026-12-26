@@ -70,6 +70,7 @@ export function assertFreshObservationTime(value, { now = new Date(), maxAgeMs =
 function validateObservation(observation) {
   const fields = ['state', 'observedAt', 'binding', 'frontendAdmission', 'changeAxes'];
   if (Object.hasOwn(observation ?? {}, 'bootstrapResume')) fields.push('bootstrapResume');
+  if (Object.hasOwn(observation ?? {}, 'bootstrapEdgeRepair')) fields.push('bootstrapEdgeRepair');
   if (Object.hasOwn(observation ?? {}, 'recoveryOperationId')) fields.push('recoveryOperationId');
   requireCondition(record(observation, fields), 'Invalid deployment observation envelope');
   requireCondition(validAxes(observation.state), 'Invalid deployment state');
@@ -99,6 +100,22 @@ function validateObservation(observation) {
         /^sha256:[a-f0-9]{64}$/u.test(bootstrapResume.migrationFingerprint) &&
         (!Object.hasOwn(bootstrapResume, 'checkpoint') || bootstrapResume.checkpoint === 'empty-auth-schema'),
       'Invalid bootstrap continuation evidence',
+    );
+  }
+  if (fields.includes('bootstrapEdgeRepair')) {
+    const proof = observation.bootstrapEdgeRepair;
+    const { M, H, D, A, B, F, T } = observation.state;
+    requireCondition(
+      typeof proof === 'boolean' &&
+        M === 'ready' &&
+        ['ready', 'partial'].includes(H) &&
+        D === 'compatible' &&
+        ['ready', 'unprepared'].includes(A) &&
+        B === 'absent' &&
+        F === 'absent' &&
+        T === 'none' &&
+        changeAxes.includes('infrastructure'),
+      'Invalid protected edge-only bootstrap evidence',
     );
   }
   // Digests refer to verified redacted evidence held by the existing owning
@@ -171,6 +188,8 @@ export function createDeploymentPlan({
     observation.bootstrapResume !== undefined,
     restored,
     observation.changeAxes.includes('infrastructure'),
+    observation.changeAxes.includes('frontend'),
+    observation.bootstrapEdgeRepair !== undefined && intent === 'install',
   );
   const { binding, state } = observation;
   const knownBlockers = [
@@ -210,10 +229,18 @@ export function createDeploymentPlan({
   if (candidateRoute === 'R8' && changeAxes.some(key => migrationAxes.includes(key))) blockers.push('incompatible-ordinary-update');
   const requiresPreservation =
     ['R3', 'R2'].includes(candidateRoute) ||
-    (candidateRoute === 'R4' && state.D === 'compatible' && state.A === 'ready') ||
+    (candidateRoute === 'R4' &&
+      state.D === 'compatible' &&
+      ['ready', 'unprepared'].includes(state.A) &&
+      !(intent === 'install' && observation.bootstrapEdgeRepair === true)) ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
-  if (['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) && (window === null || timestamp(window.notAfter) < now.getTime()))
+  if (
+    ['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) &&
+    (window === null ||
+      timestamp(window.notAfter) < now.getTime() ||
+      (candidateRoute === 'R3' && timestamp(window.notBefore) > now.getTime()))
+  )
     blockers.push('missing-or-expired-window');
   const requiredApprovals =
     candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
@@ -231,7 +258,7 @@ export function createDeploymentPlan({
   const route = blockers.length ? 'R0' : candidateRoute;
   const plan = {
     format: 'codexia-deployment-plan/v1',
-    observation: { ...observation, changeAxes, binding: requiresPreservation ? binding : { ...binding, backupSha256: null } },
+    observation: { ...observation, changeAxes, binding: requiresPreservation || restored ? binding : { ...binding, backupSha256: null } },
     evidenceBlockers: [...evidenceBlockers].sort(),
     target,
     intent,

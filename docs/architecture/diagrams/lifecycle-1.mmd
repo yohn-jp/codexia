@@ -2,7 +2,12 @@ flowchart TD
     INF["インフラ管理者: VM / Cloudflare管理・製品経路準備"] --> REQ["配備運用者: Deployment要求 / 所望release"]
     REQ --> OBS["本番の事前確認<br/>VM・DB・Auth・API・Frontend・操作記録"]
     OBS --> STATEERR{"State退避の存在?"}
-    STATEERR -->|なし| KNOWN
+    STATEERR -->|なし| PROBEREQ{"観測資格限定修復を明示?"}
+    PROBEREQ -->|いいえ| KNOWN
+    PROBEREQ -->|はい / 同一VM・State・実ID・独立承認| PROBEREPAIR["probe資格限定の1アドレス修復<br/>取得済/実疎通を区別"]
+    PROBEREQ -->|不明・不一致・未承認| STOP
+    PROBEREPAIR -->|反映確認済み / 製品配備は別run| REQ
+    PROBEREPAIR -->|不明・拒否| STOP
     STATEERR -->|あり / 同一性・独立承認成立| STATEREC["保護State復旧<br/>非強制push / 同内容なら再pushなし"]
     STATEERR -->|不明・不一致・未承認| STOP
     STATEREC -->|反映確認済み| OBS
@@ -28,7 +33,7 @@ flowchart TD
     EMPTYDB -->|いいえ| PREPARED{"別認定候補への準備継続が必要?"}
     PREPARED -->|同一schemaの限定条件・独立承認| REBIND["認定準備の継続<br/>intentだけ変更 / DB・Owner・grantを保持"]
     PREPARED -->|別schemaの未登録・未発行 / prefix証明・独立承認| MIGRATE["既存版間移行計画・実適用と認定<br/>intentを原子的に更新"]
-    PREPARED -->|旧認定の正規継続条件・独立承認| PRIOR["候補を証明済み旧認定に選択<br/>残りR4/R5/R6を保全して完遂"]
+    PREPARED -->|旧認定の正規継続条件・独立承認| PRIOR["complete-prior-setupで認定済み旧候補を選択<br/>残りR4/R5/R6を保全して完遂"]
     REBIND --> OBS
     MIGRATE --> OBS
     PRIOR --> OBS

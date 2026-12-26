@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { readAuthSchemaQuery } from '../local/environment.mjs';
 
 const socketClient =
   "import assert from 'node:assert/strict';\nimport {createRequire} from 'node:module';\nconst {Client} = createRequire(createRequire(process.argv[2] + '/package.json').resolve('@codexia/api'))('pg');\nconst url = new URL(process.env.CODEXIA_BACKUP_EXECUTOR_DATABASE_URL);\nasync function query(connectionString, sql) {\n  // A missing SCRAM password can reject connect() while the socket is still open.\n  const client = new Client({connectionString, connectionTimeoutMillis: 4000});\n  try {\n    await client.connect();\n    return (await client.query(sql)).rows;\n  } finally {\n    await client.end();\n  }\n}\nassert.deepEqual(await query(url.href, 'SELECT inet_client_addr() IS NULL AS socket'), [{socket:true}]);\nawait assert.rejects(query(url.href, 'CREATE TABLE codexia_backup.ungranted (id integer)'), {code:'42501'});\nurl.password = 'invalid';\nawait assert.rejects(query(url.href, 'SELECT 1'), {code:'28P01'});\nurl.password = '';\nawait assert.rejects(query(url.href, 'SELECT 1'));";
@@ -262,10 +263,10 @@ export async function verifyBackupHost(ctx, priorKey, candidateKey) {
   });
 }
 
-export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
-  const inputs = join(ctx.tmp, 's3-lifecycle-input');
-  const outputs = join(ctx.tmp, 's3-lifecycle-output');
-  const drill = join(ctx.fixtureHome, '.local/state/codexia-restore-fixture');
+export async function verifyS3Restore(ctx, candidateKey, sourceArtifact, label = 's3-lifecycle') {
+  const inputs = join(ctx.tmp, `${label}-input`);
+  const outputs = join(ctx.tmp, `${label}-output`);
+  const drill = join(ctx.fixtureHome, `.local/state/codexia-restore-fixture-${label}`);
   const {
     image,
     identity: { sourceSha, migrationFingerprint: ledger },
@@ -282,7 +283,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
   }
   const manifest = await readFile(join(archive, 'SHA256SUMS'));
   const digest = sha256(manifest);
-  const log = join(ctx.tmp, 's3-lifecycle-transfer.log');
+  const log = join(ctx.tmp, `${label}-transfer.log`);
   const onFailure = async (result, name, error) => {
     if (result.code === 0) return;
     const bounded = join(ctx.logsDir, `${name}-bounded.log`);
@@ -300,7 +301,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
       allowFailure: true,
     },
   );
-  await onFailure(transfer, 's3-lifecycle-transfer', 'S3 lifecycle transfer failed');
+  await onFailure(transfer, `${label}-transfer`, 'S3 lifecycle transfer failed');
   console.log('S3 lifecycle transfer verified');
   const received = (await readdir(outputs, { withFileTypes: true })).filter(file => file.isDirectory() && file.name.startsWith('codexia-'));
   assert.equal(received.length, 1);
@@ -348,7 +349,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
       codexia_restore_receipt_output_file: restoreReceipt,
     }),
   );
-  const playLog = join(ctx.tmp, 's3-lifecycle-drill.log');
+  const playLog = join(ctx.tmp, `${label}-drill.log`);
   const restored = await ctx.rootless(
     'env',
     [
@@ -366,7 +367,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
     ],
     { stdoutFile: playLog, stderrFile: playLog, allowFailure: true },
   );
-  await onFailure(restored, 's3-lifecycle-drill', 'S3 lifecycle candidate restore failed');
+  await onFailure(restored, `${label}-drill`, 'S3 lifecycle candidate restore failed');
   assert.equal(await output(ctx.rootless('stat', ['-Lc', '%a', '--', restoreReceipt])), '600');
   const proof = JSON.parse(await output(ctx.rootless('cat', [restoreReceipt])));
   assert.equal(proof.format, 'codexia-restore-receipt/v1');
@@ -377,7 +378,7 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
   const restoreDigest = (await output(ctx.rootless('sha256sum', [restoreReceipt]))).split(' ')[0];
   console.log('S3 lifecycle candidate restore and API readiness verified');
   await ctx.rootless('rm', ['-r', '--', drill]);
-  await ctx.appendObservation('s3_restore_lifecycle', {
+  const evidence = {
     sourceSha,
     image,
     ledger,
@@ -389,7 +390,9 @@ export async function verifyS3Restore(ctx, candidateKey, sourceArtifact) {
     restoreReceiptSha256: restoreDigest,
     apiReady: true,
     physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
-  });
+  };
+  if (label === 's3-lifecycle') await ctx.appendObservation('s3_restore_lifecycle', evidence);
+  return evidence;
 }
 
 // backup.sh holds the host lock itself for the restore; a backup is taken under the caller's lock, as in deployment.
@@ -406,13 +409,15 @@ export async function verifyProductionRestore(ctx, key) {
   const services = ['codexia-backup-executor.service', 'codexia-api.service'];
   const {
     image,
-    identity: { migrationFingerprint: ledger },
+    identity: { sourceSha, migrationFingerprint: ledger },
   } = await candidate(ctx, key);
   const sql = query => output(db(ctx, ['-c', query]));
   const oid = () => sql("SELECT oid FROM pg_database WHERE datname = 'codexia'");
 
+  const oldWriter = await inspect(ctx, '{{.Id}} {{.ImageName}}');
   await gate(ctx, 'close');
   await ctx.systemctl(['stop', ...services]);
+  await ctx.systemctl(['disable', services[0]]);
   // Restored one-time authority grants must not be published again. Other verification state is retained.
   await sql(
     `INSERT INTO codexia_auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
@@ -429,8 +434,24 @@ export async function verifyProductionRestore(ctx, key) {
   const archive = committed.match(/^Encrypted backup committed: (.+)$/mu)?.[1];
   const artifactHash = committed.match(/^Published checksum manifest sha256: ([a-f0-9]{64})$/mu)?.[1];
   assert.ok(archive && artifactHash, 'Restore point backup was not published');
+  // The exact second backup (not the earlier deployment-generated artifact) needs its own transfer and isolated restore receipts.
+  const independent = await verifyS3Restore(ctx, key, archive, 'r3-restore');
+  assert.equal(independent.manifestSha256, artifactHash);
   await sql('CREATE TABLE codexia_lifecycle.after_restore_point (id integer)');
   const replaced = await oid();
+  const clusterId = await sql('SELECT system_identifier FROM pg_control_system()');
+  const writerStatus = await output(ctx.systemctl(['show', '--property=ActiveState', '--value', services[1]]));
+  const executorStatus = await output(ctx.systemctl(['show', '--property=ActiveState,UnitFileState', services[0]]));
+  assert.equal(writerStatus, 'inactive');
+  assert.ok(executorStatus.includes('ActiveState=inactive') && executorStatus.includes('UnitFileState=disabled'));
+  assert.equal(await output(gate(ctx, 'status')), 'closed');
+  const stopped = { oldWriter, writerStatus, executorStatus, clusterId, replaced };
+  const recordDigest = async (name, value) => {
+    const bytes = JSON.stringify(value);
+    await writeFile(join(ctx.tmp, `restore-${name}.json`), bytes, { mode: 0o600, flag: 'wx' });
+    return sha256(bytes);
+  };
+  const writerStoppedEvidenceSha256 = await recordDigest('writer-stopped', stopped);
   await ctx.rootless('install', ['-d', '-m', '0700', work]);
   await install(ctx, '0600', join(ctx.tmp, 'age-identity'), join(work, 'identity'));
   const operationId = 'fixture-restore';
@@ -444,8 +465,8 @@ export async function verifyProductionRestore(ctx, key) {
       join(work, 'identity'),
       '--approved',
       ...['--operation-id', operationId, '--artifact-sha256', artifactHash],
-      ...['--cluster-id', await sql('SELECT system_identifier FROM pg_control_system()')],
-      ...['--quarantine-database-oid', replaced, '--writer-stopped-evidence-sha256', sha256(operationId)],
+      ...['--cluster-id', clusterId],
+      ...['--quarantine-database-oid', replaced, '--writer-stopped-evidence-sha256', writerStoppedEvidenceSha256],
       '--discard-later-writes',
       ...['--release-image', image, '--release-ledger', ledger],
     ],
@@ -462,6 +483,8 @@ export async function verifyProductionRestore(ctx, key) {
   await ctx.rootless('test', ['!', '-e', join(state, 'deploy-transaction.json')]);
   const evidence = JSON.parse(await output(ctx.rootless('cat', [join(state, `restore-${operationId}.json`)])));
   assert.equal(evidence.artifactSha256, artifactHash);
+  assert.equal(evidence.databaseFingerprint, independent.databaseSha256);
+  assert.equal(evidence.writerStoppedEvidenceSha256, writerStoppedEvidenceSha256);
   assert.equal(evidence.quarantinedOid, replaced);
   assert.ok(evidence.revoked.authorizationCodes >= 1);
   assert.equal(evidence.revoked.firstOwnerGrants, 1);
@@ -478,8 +501,187 @@ export async function verifyProductionRestore(ctx, key) {
   );
   assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
-  // Notify=healthy: the start returns only once the API is ready on the restored database.
-  await ctx.systemctl(['start', ...services.toReversed()]);
-  await gate(ctx, 'open');
-  await ctx.appendObservation('production_restore', { artifactSha256: artifactHash, databaseFingerprint: evidence.databaseFingerprint });
+  // Make a disposable clean target, not a production reset procedure. Retain the previous release and unit
+  // as fence evidence in this fixture's private directory, under the existing host lock.
+  await ctx.rootless('flock', ['--nonblock', join(state, 'host.lock'), 'bash', '-s', '--', work], {
+    input: `set -euo pipefail
+units="$HOME/.config/containers/systemd"
+state="$HOME/.local/state/codexia-deploy"
+rc=0
+podman container exists codexia-api || rc=$?
+if [[ "$rc" == 0 ]]; then
+  [[ "$(podman inspect --format '{{.State.Running}}' codexia-api)" == false ]]
+  podman rm codexia-api
+else
+  [[ "$rc" == 1 ]]
+fi
+mv -- "$units/codexia-api.container" "$1/prior-api.container"
+mv -- "$units/default.target.wants/codexia-api.service" "$1/prior-api.service"
+mv -- "$state/deployed-release.json" "$1/prior-release.json"
+systemctl --user daemon-reload
+"$HOME/.local/bin/codexia-require-clean-api-target"`,
+  });
+  const sourceObserver = join(ctx.repoRoot, 'deploy/ansible/preflight-observe.py');
+  const installedObserver = join(home, '.local/bin/codexia-preflight-observe');
+  const authSchemaQuery = await readAuthSchemaQuery();
+  // Derive the actual target binding from the same reviewed read-only observer used by R3.
+  const readTarget = async (observer = sourceObserver) =>
+    JSON.parse(
+      await output(
+        ctx.rootless('python3', [
+          '-c',
+          `
+import json, runpy, sys
+from pathlib import Path
+o = runpy.run_path(sys.argv[1])
+print(json.dumps(dict(
+    hostId=o["machine_identity"](), ledgerSha256=o["digest"](o["read_schema_fingerprint"]()),
+    authSchemaSha256=o["read_auth_schema_fingerprint"](sys.argv[2]),
+    secretSetSha256=o["digest"](o["secret_identities"]()),
+    **o["json_sql"]("codexia", "SELECT json_build_object('clusterId', system_identifier::text, 'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database())) FROM pg_control_system();"),
+    **o["restored_owner_settings"](Path.home() / ".config/codexia-auth")
+)))`,
+          observer,
+          authSchemaQuery,
+        ]),
+      ),
+    );
+  const target = await readTarget();
+  assert.equal(target.clusterId, clusterId);
+  assert.equal(target.databaseOid, evidence.databaseOid);
+  const now = Date.now();
+  const window = { id: operationId, notBefore: new Date(now).toISOString(), notAfter: new Date(now + 15 * 60_000).toISOString() };
+  const credentialsRecordSha256 = (await output(ctx.rootless('sha256sum', [join(state, `restore-${operationId}.json`)]))).split(' ')[0];
+  const handoff = {
+    format: 'codexia-recovery-handoff/v1',
+    operationId,
+    environment: 'codexia-production',
+    repository: ctx.env.GITHUB_REPOSITORY,
+    repositoryId: Number(ctx.env.GITHUB_REPOSITORY_ID),
+    ownerId: Number(ctx.env.GITHUB_REPOSITORY_OWNER_ID),
+    backup: {
+      id: evidence.backupId,
+      sourceHostId: target.hostId,
+      sourceClusterId: clusterId,
+      sourceDatabaseOid: replaced,
+      manifestSha256: artifactHash,
+      transferReceiptSha256: independent.transferReceiptSha256,
+      restoreReceiptSha256: independent.restoreReceiptSha256,
+      databaseFingerprint: evidence.databaseFingerprint,
+    },
+    target,
+    // Frontend certification and live Worker proof are covered by the R3 engine/edge integration, not this isolated host fixture.
+    release: { image, sourceSha, frontendArtifactSha256: sha256(JSON.stringify({ fixture: 'host-only-no-frontend', sourceSha })) },
+    window,
+    writerFence: {
+      kind: 'write-access-revoked',
+      recordSha256: await recordDigest('writer-fence', { ...stopped, quarantinedOid: replaced, datallowconn: false }),
+    },
+    executorFenceSha256: await recordDigest('executor-fence', { executorStatus }),
+    credentialsRecordSha256,
+    postBackupWritesRecordSha256: await recordDigest('later-writes', {
+      operationId,
+      artifactHash,
+      discardLaterWrites: true,
+      quarantinedOid: replaced,
+    }),
+  };
+  const handoffPath = join(state, 'recovery-handoff.json');
+  await ctx.rootless('test', ['!', '-e', handoffPath]);
+  await ctx.rootless('install', ['-m', '0600', '/dev/null', handoffPath]);
+  await put(ctx, handoffPath, JSON.stringify(handoff));
+  const handoffDigest = (await output(ctx.rootless('sha256sum', [handoffPath]))).split(' ')[0];
+  const varsFile = join(ctx.tmp, 'approved-recovery.json');
+  const activation = {
+    ...target,
+    operationId,
+    evidenceSha256: handoffDigest,
+    authSchemaQuery,
+    notBeforeMs: now,
+    notAfterMs: now + 15 * 60_000,
+  };
+  const writeApproval = evidenceSha256 =>
+    writeFile(
+      varsFile,
+      JSON.stringify({
+        codexia_expected_recovery_activation: { ...activation, evidenceSha256 },
+      }),
+      { mode: 0o600 },
+    );
+  await writeApproval('0'.repeat(64));
+  const denied = await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-denied', allowFailure: true });
+  assert.ok(Number.isInteger(denied.code) && denied.code > 0);
+  await ctx.rootless(join(home, '.local/bin/codexia-require-clean-api-target'), []);
+  assert.equal(await output(gate(ctx, 'status')), 'closed');
+  assert.deepEqual(await readTarget(), target);
+  await writeApproval(handoffDigest);
+  await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-publication' });
+  // The normal recovery deploy prepares the installed observer. Before that phase the fixture reads the
+  // checked-out source, not a helper that an ordinary first/update deployment does not install.
+  const [sourceSha256, installedSha256] = (await output(ctx.rootless('sha256sum', [sourceObserver, installedObserver])))
+    .split('\n')
+    .map(line => line.split(' ')[0]);
+  assert.match(sourceSha256, /^[a-f0-9]{64}$/u);
+  assert.equal(installedSha256, sourceSha256);
+  const published = JSON.parse(await output(ctx.rootless('cat', [join(state, 'deployed-release.json')])));
+  assert.equal(published.recoveryOperationId, operationId);
+  assert.equal(published.recoveryEvidenceSha256, handoffDigest);
+  assert.equal(published.image, image);
+  assert.equal(await oid(), evidence.databaseOid);
+  assert.equal(await sql(`SELECT datallowconn FROM pg_database WHERE oid = ${Number(replaced)}`), 'f');
+  assert.equal(await output(ctx.systemctl(['show', '--property=ActiveState', '--value', services[0]])), 'inactive');
+  assert.equal(await output(ctx.systemctl(['show', '--property=UnitFileState', '--value', services[0]])), 'disabled');
+  assert.deepEqual(await readTarget(installedObserver), target);
+  // Observe the real fixture writer without claiming production mirror/Cloudflare identity. The actual
+  // protected observer checks the committed operation, current writer settings and retained receipt.
+  const live = JSON.parse(
+    await output(
+      ctx.podman([
+        'exec',
+        'codexia-api',
+        'node',
+        '-e',
+        `
+    const { createHash } = require('node:crypto');
+    process.stdout.write(JSON.stringify({
+      identity: JSON.parse(require('node:fs').readFileSync('/app/update-identity.json')),
+      authMode: process.env.CODEXIA_AUTH_MODE,
+      settingsSha256: 'sha256:' + process.env.CODEXIA_AUTH_SETTINGS_SHA256,
+      ownerBindingSha256: 'sha256:' + createHash('sha256').update(process.env.CODEXIA_OAUTH_OWNER_SUBJECT).digest('hex')
+    }))`,
+      ]),
+    ),
+  );
+  const writer = { ...live, image: await inspect(ctx, '{{.ImageName}}') };
+  assert.equal(await inspect(ctx, '{{.State.Running}} {{.State.Health.Status}}'), 'true healthy');
+  const gateState = await output(gate(ctx, 'status'));
+  await ctx.rootless('python3', [
+    '-c',
+    `
+import json, runpy, sys
+from pathlib import Path
+o = runpy.run_path(sys.argv[1])
+directory = Path(sys.argv[2])
+record, digest = o["read_recovery_handoff"](directory)
+o["assert_published_recovery"](directory, record, digest, {"state": "running", "writer": json.loads(sys.argv[3])}, {"gateState": sys.argv[4]})
+o["require_revocation_complete"](directory, record, observe_live=False)
+`,
+    installedObserver,
+    state,
+    JSON.stringify(writer),
+    gateState,
+  ]);
+  await ctx.observeRuntime('protected-restore-publication', key);
+  await ctx.appendObservation('production_restore', {
+    artifactSha256: artifactHash,
+    databaseFingerprint: evidence.databaseFingerprint,
+    recoveryOperationId: operationId,
+    recoveryEvidenceSha256: handoffDigest,
+    transferReceiptSha256: independent.transferReceiptSha256,
+    restoreReceiptSha256: independent.restoreReceiptSha256,
+    physicalIndependence: 'NOT_PROVEN_BY_CI_FIXTURE',
+    frontendEvidence: 'NOT_PROVEN_BY_HOST_FIXTURE',
+  });
+  // Later fixture cases exercise ordinary deployment; enabling its executor is a separate fixture operation, not part of R3.
+  await ctx.systemctl(['enable', '--now', services[0]]);
 }

@@ -34,7 +34,16 @@ export function validAxes(state) {
 
 // Ordered lifecycle decision table. Admission evidence and change details are
 // checked separately; no R0 result confers permission to mutate.
-export function selectRoute(state, intent, frontendAdmission, bootstrapResume = false, restored = false, infrastructurePending = false) {
+export function selectRoute(
+  state,
+  intent,
+  frontendAdmission,
+  bootstrapResume = false,
+  restored = false,
+  infrastructurePending = false,
+  frontendPending = false,
+  bootstrapEdgeRepair = false,
+) {
   requireCondition(
     validAxes(state) && intents.includes(intent) && ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
     'Invalid normalized deployment observation',
@@ -88,13 +97,15 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
   if (
     infrastructurePending &&
     intent === 'install' &&
-    H === 'ready' &&
+    ['ready', 'partial'].includes(H) &&
     D === 'compatible' &&
-    A === 'pending' &&
+    (A === 'pending' || (['ready', 'unprepared'].includes(A) && bootstrapEdgeRepair)) &&
     B === 'absent' &&
     F === 'absent'
   )
     return 'R4';
+  // A registration writer still present on a partial host cannot enter the closed-slot R4 repair.
+  if (H === 'partial' && B === 'setup') return 'R0';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
     if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';
@@ -107,7 +118,12 @@ export function selectRoute(state, intent, frontendAdmission, bootstrapResume = 
     return intent === 'install' && ['pending', 'unprepared'].includes(A) && ['absent', 'setup'].includes(B) ? 'R5' : 'R0';
   }
   if (A !== 'ready' || H !== 'ready' || D !== 'compatible') return 'R0';
-  if (B === 'absent') return ['install', 'adopt'].includes(intent) && F === 'compatible' ? 'R6' : 'R0';
+  if (B === 'absent') {
+    // A verified fresh installation may have completed owner preparation before its certified Frontend disappeared or changed.
+    // Republish first; only the next observation of the certified Frontend can lead to activation.
+    if (intent === 'install' && frontendPending) return 'R5';
+    return ['install', 'adopt'].includes(intent) && F === 'compatible' ? 'R6' : 'R0';
+  }
   if (F === 'absent') return 'R0';
   if (F === 'incompatible') {
     if (frontendAdmission === 'allowed') return 'R8';
@@ -140,8 +156,13 @@ export function bootstrapDecision({ mode, plan, initializeDatabase = false, resu
 export function assertOwnerSetupState(state, mode) {
   // Publishing the certified Frontend touches no owner state, so it also recovers an installation whose owner has
   // registered. Owner setup stays limited to no owner (never a second grant), preparation to a registered one.
-  const admitted = { 'publish-frontend': ['pending', 'unprepared'], 'owner-setup': ['pending'], 'prepare-activation': ['unprepared'] };
+  const admitted = {
+    'publish-frontend': ['pending', 'unprepared', 'ready'],
+    'owner-setup': ['pending'],
+    'prepare-activation': ['unprepared'],
+  };
   assert.ok(admitted[mode]?.includes(state.A), 'Observed owner state does not admit this operation');
+  if (state.A === 'ready') assert.equal(state.B, 'absent', 'Prepared owner publication requires the clean Backend slot');
   assert.ok(
     state.H === 'ready' && state.D === 'compatible' && ['absent', 'setup'].includes(state.B),
     'Owner operation requires a ready host, compatible database and no ordinary API writer',
