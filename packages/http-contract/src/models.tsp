@@ -1087,7 +1087,7 @@ model PersistenceAssertionUpdateRequest {
   /** Review decisions made on this unsaved change, recorded only when the assertion is saved. */
   @maxItems(500)
   reviews?: PersistenceFactReview[];
-  /** History version the author saw when deciding `reviews`. */
+  // History version the author saw when deciding `reviews`. Not a doc comment: the Swift projection accepts bare nullable unions only.
   reviewsVersion?: PositiveVersion | null;
   ...Record<never>;
 }
