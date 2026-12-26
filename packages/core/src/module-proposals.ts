@@ -30,8 +30,8 @@ import {
   validateApplyPreconditions,
 } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
-import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoauthorGrant } from './native-changesets.js';
+import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 
@@ -302,7 +302,7 @@ export class ModuleProposals {
         });
         for (const operation of proposal.operations) await this.applyIn(transaction, projectId, operation, proposal.id);
         const applied = await this.proposalStatus(transaction, projectId, proposal.id);
-        if (!applied || applied.status.state !== 'applied') throw new Error('Coauthor batch did not apply every operation');
+        if (applied?.status.state !== 'applied') throw new Error('Coauthor batch did not apply every operation');
         const after = await transaction.getProject(pid(projectId));
         if (!after) throw new Error('Coauthor project disappeared during application');
         applied.status.coauthor = {
