@@ -1,6 +1,13 @@
 import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
 import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
-import type { CoreStore, CreateHierarchyInput, HierarchyTarget, ProposeManuscriptRestoreInput, ReorderHierarchyInput } from '@codexia/core';
+import type {
+  CoreStore,
+  CreateHierarchyInput,
+  HierarchyTarget,
+  ProposeManuscriptRestoreInput,
+  ProposeManuscriptSaveInput,
+  ReorderHierarchyInput,
+} from '@codexia/core';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
 import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/persistence-contracts';
