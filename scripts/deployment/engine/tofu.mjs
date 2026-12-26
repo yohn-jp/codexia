@@ -44,7 +44,11 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
     [socketDirectory, cliConfigFile, dataDirectory].every(absolute) && /^[A-Za-z0-9_./-]+$/u.test(socketDirectory),
     'OpenTofu paths must be absolute and the socket directory must be URI-safe',
   );
-  assert.ok(typeof token === 'string' && token.length >= 20 && !/\s/u.test(token), 'A temporary Cloudflare API token is required');
+  // Only a State read passes `null`: it never calls Cloudflare, so the child gets no credential at all.
+  assert.ok(
+    token === null || (typeof token === 'string' && token.length >= 20 && !/\s/u.test(token)),
+    'A temporary Cloudflare API token is required',
+  );
   return {
     PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin',
     HOME: dataDirectory,
@@ -54,7 +58,7 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
     TF_CLI_CONFIG_FILE: cliConfigFile,
     TF_DATA_DIR: dataDirectory,
     TF_IN_AUTOMATION: '1',
-    CLOUDFLARE_API_TOKEN: token,
+    ...(token === null ? {} : { CLOUDFLARE_API_TOKEN: token }),
   };
 }
 
@@ -647,5 +651,74 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
     );
     fs.rmSync(errored, { force: true });
     return { status: 'RECOVERED_REVIEW_REQUIRED' };
+  });
+}
+
+/**
+ * A configuration with the shipped providers, encryption and backend but no resource at all: planning it destroys exactly
+ * what the State records, in the State's own dependency order, and no deployment input or `prevent_destroy` applies.
+ */
+function prepareRemovalWorkspace(workingDirectory, moduleDirectory) {
+  fs.mkdirSync(workingDirectory, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(workingDirectory);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o700, 'Unsafe State workspace');
+  // A snapshot retained by an interrupted removal only holds resources that were already deleted: the next refresh drops them.
+  fs.rmSync(path.join(workingDirectory, 'errored.tfstate'), { force: true });
+  for (const name of ['versions.tf', '.terraform.lock.hcl'])
+    fs.copyFileSync(path.join(moduleDirectory, name), path.join(workingDirectory, name));
+  fs.writeFileSync(path.join(workingDirectory, 'variables.tf'), 'variable "state_passphrase_file" { type = string }\n');
+}
+
+async function removalSession(lock, config, moduleDirectory, operation) {
+  assert.ok(lock?.held?.(), 'State removal requires the host lock');
+  assertStateCredentials(config.serviceHome);
+  prepareRemovalWorkspace(config.workingDirectory, moduleDirectory);
+  return withPrivateDirectory('codexia-tofu-', async directory => {
+    const env = tofuEnvironment({ ...config, dataDirectory: path.join(directory, 'data') });
+    const run = async args => {
+      const result = await execTofu({ lock, config, args, env });
+      if (result.code !== 0 && !(result.code === 2 && args[0] === 'plan'))
+        throw new Error(`OpenTofu ${args[0]} failed (${failureDetail(result.stderr)})`);
+      return result;
+    };
+    await run(['init', '-input=false', '-lockfile=readonly']);
+    const records = async () => {
+      const text = (await run(['state', 'pull'])).stdout.trim();
+      return (text ? (JSON.parse(text).resources ?? []) : [])
+        .filter(resource => resource.mode === 'managed')
+        .flatMap(resource =>
+          (resource.instances ?? []).map(instance => ({
+            address: `${resource.type}.${resource.name}${instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`}`,
+            attributes: instance.attributes ?? {},
+          })),
+        );
+    };
+    return operation({ run, records, directory });
+  });
+}
+
+/** What the State records as this deployment's Cloudflare resources. Attributes can carry Secrets: never log or persist them. */
+export function readDeploymentResources(lock, config, { moduleDirectory }) {
+  return removalSession(lock, { ...config, token: null }, moduleDirectory, ({ records }) => records());
+}
+
+/** Delete every resource the State records. Only deletions of addresses in the import contract are ever applied. */
+export function destroyDeployment(lock, config, { moduleDirectory, contract }) {
+  return removalSession(lock, config, moduleDirectory, async ({ run, records, directory }) => {
+    const planFile = path.join(directory, 'remove.plan');
+    const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`]);
+    if (planned.code === 2) {
+      const plan = JSON.parse((await run(['show', '-json', planFile])).stdout);
+      for (const change of plan.resource_changes ?? []) {
+        if (change.mode !== 'managed') continue;
+        assert.ok(
+          Object.hasOwn(contract.resources, change.address.replace(/\[[^\]]*\]$/u, '')) &&
+            change.change.actions.every(action => action === 'delete' || action === 'no-op'),
+          `The removal plan does more than delete an owned resource: ${change.address}`,
+        );
+      }
+      await run(['apply', '-input=false', planFile]);
+    }
+    assert.equal((await records()).length, 0, 'The State still records resources after the removal');
   });
 }

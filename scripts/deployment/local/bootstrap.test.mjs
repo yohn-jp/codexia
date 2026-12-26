@@ -1989,3 +1989,17 @@ test('a retained snapshot interrupts read-only planning before the first product
     f.cleanup();
   }
 });
+
+test('uninstall without a terminal stops at its confirmation before any token or deletion', async () => {
+  const f = fixture();
+  const lines = [];
+  try {
+    const status = await run(['uninstall', ...flags, '--service-home', f.home], f.seams, lines);
+    assert.notEqual(status, 0, lines.join(''));
+    assert.match(lines.join(''), /削除します。元に戻せません/u);
+    assert.match(lines.join(''), /NEEDS_TERMINAL|端末が必要/u);
+    assert.ok(!f.calls.some(call => call[0] === 'issue'));
+  } finally {
+    f.cleanup();
+  }
+});

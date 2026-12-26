@@ -131,6 +131,18 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup
 
 承認すると実行主体を配備し、APIを再起動します。定期実行は有効化しません。保存先の資格はConsoleで登録します。同じコマンドは再実行できます。本番復元後に停止している実行主体は停止のまま維持します。
 
+## 撤去してやり直す
+
+稼働後と導入途中のどちらでも実行できます。
+
+```bash
+sudo codexia-bootstrap uninstall
+```
+
+OpenTofu Stateに記録したCloudflare専用資源を削除し、続けてサービスアカウント（DB、原稿、秘密、State、VM内backup）と固定パスを削除します。元に戻せません。原稿を残す場合は、先に作品ごとのオープンエクスポート（ZIP）かVM外backupを取得してください。確認には公開ホスト名を入力します。VM外backup、age鍵、OSの依存パッケージは残ります。パッケージは `sudo apt purge codexia-bootstrap` で削除します。失敗した場合は同じコマンドを再実行してください。
+
+`INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合は、表示に従って撤去してから `sudo codexia-bootstrap run` を実行します。
+
 ## 中断、拒否、再開
 
 - 空欄、取消、EOF、既定No、無効な候補番号は変更承認になりません。入力形式の誤りは同じ画面で再入力できます。

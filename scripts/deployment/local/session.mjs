@@ -251,6 +251,42 @@ const intentOf = ({ host }) =>
     ? 'update'
     : 'install';
 
+/**
+ * A never-served installation that no ordinary route can take forward: its record names another certified image, or what
+ * the VM itself shows is not an admitted state. It is stopped before any approval or change and `uninstall` is offered.
+ * Nothing is offered for a serving, held or interrupted-transaction installation, or once authored data exists.
+ * A transient or Cloudflare-side unknown keeps its ordinary diagnosis.
+ */
+export function unresumableInstallation({ plan, host, image }) {
+  const { backend, database, transaction, topology } = host ?? {};
+  if (!database || transaction || topology?.releaseRecord || ['running', 'held'].includes(backend?.state)) return null;
+  if (database.authoringEmpty === false || (['ready', 'legacy'].includes(database.authState) && database.authoringEmpty !== true))
+    return null;
+  const recorded = database.setupImage ?? database.bootstrapIntent?.image;
+  const { D, A, H } = plan.observation.state;
+  const reason =
+    recorded && recorded !== image
+      ? '導入記録の版が今回の版と異なります'
+      : // An expired registration key of this same release has its own reissue.
+        routeOf(plan) !== 'R0' || database.ownerGrant === 'expired'
+        ? null
+        : D === 'incompatible'
+          ? 'データベースが導入記録とも今回の版とも一致しません'
+          : A === 'recovery' || A === 'incompatible' || (A === 'unknown' && recorded)
+            ? '認証の初期化が途中か、今回の版と一致しません'
+            : H === 'drift'
+              ? 'VM の構成が認定済みの内容と一致しません'
+              : null;
+  return reason && { reason, authoringEmpty: database.authoringEmpty === true };
+}
+
+export const uninstallGuide = ({ authoringEmpty }) =>
+  `${
+    authoringEmpty
+      ? '原稿はまだありません。'
+      : '原稿の有無を確認できません。撤去すると VM 内のデータは復元できないため、必要なバックアップを先に確認してください。'
+  }sudo codexia-bootstrap uninstall で撤去してから sudo codexia-bootstrap run を実行してください`;
+
 // R5 and R6 approvals expire (the lifecycle contract's approval period); R4 and R8 are not given a window here.
 const WINDOW_FILES = Object.freeze({ R5: 'r5-approval-window.json', R6: 'r6-approval-window.json' });
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -1002,13 +1038,22 @@ export async function runLocalBootstrap({ command, deps }) {
             next: '公開経路・Access 資格・配備済み identity を確認し、実観測から再実行する（状態は変更していない）',
           });
         }
+        const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
+        const stuck =
+          !observed.probeRepair &&
+          unresumableInstallation({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
+        if (stuck)
+          throw new NeedsAction(
+            'INITIAL_INSTALL_NOT_RESUMABLE',
+            `この導入途中の状態は引き継げません（${stuck.reason}）。何も変更していません`,
+            uninstallGuide(stuck),
+          );
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
-        const first = currentPlan({ deps, release, observed, intent, window: null, createPlan: deps.createPlan });
         // The window is what unblocks R6, so it follows the candidate route: a plan blocked only by its missing window
         // would otherwise be R0 and no window would ever be created.
         const route = first.plan.blockers.every(code => ['approval-required', 'missing-or-expired-window'].includes(code))

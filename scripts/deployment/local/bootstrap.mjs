@@ -15,7 +15,9 @@ import { runDeployment } from '../engine/run.mjs';
 import {
   assertStateCredentials,
   changeInfrastructure,
+  destroyDeployment,
   importObservedResources,
+  readDeploymentResources,
   readSensitiveOutputs,
   readStateAttributes,
   recoverErroredState,
@@ -49,11 +51,12 @@ import {
 } from './environment.mjs';
 import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
-import { withStagePrivilege } from './privilege.mjs';
+import { exchange, withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 import { convergeCloudflareWith, EXIT, NeedsAction, probeRepairGuide, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
+import { uninstallCloudflare } from './uninstall.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
@@ -89,12 +92,13 @@ const optionSpec = {
   help: { type: 'boolean', short: 'h' },
 };
 
-export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backup> [オプション]
+export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backup|uninstall> [オプション]
   doctor  環境確認のみ（読取り）。不足条件と次の操作を表示
   plan    認定Release検証・実観測・Plan提示まで（配備資源は変更しない。観測用の一時Account API Tokenを
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
   enable-backup  稼働後（R6完了後）の backup 実行主体を承認して配備（sudo -u codexia -H で実行。定期実行は有効化しない）
+  uninstall  撤去（sudo codexia-bootstrap uninstall）。Cloudflare の専用資源を削除し、VM 内のデータとアカウントを削除する
 新規VMでの初回入口: sudo codexia-bootstrap run（doctor/plan は起動前提の準備後に実行可）
 インストール済みパッケージ: plan/run は同梱の署名済み製品配備セットを検証して使用
 開発用checkout: --repository <owner>/codexia と --release-tag <tag> または --release-dir <dir> が必要
@@ -151,8 +155,8 @@ export function parseCli(argv, env = {}) {
   const command = positionals[0];
   if (values.help) return { command, values, env };
   assert.ok(
-    ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
-    '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
+    ['doctor', 'plan', 'run', 'enable-backup', 'uninstall'].includes(command) && positionals.length === 1,
+    '先頭に doctor|plan|run|enable-backup|uninstall のいずれかを指定する',
   );
   return { command, values, env };
 }
@@ -419,7 +423,7 @@ export async function buildDeps(
       lifecycle.assertRunning();
       if (!(await cloudflareSession.isAuthenticated()))
         await cloudflareSession.login({
-          scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(command === 'run' ? CF_WRITE_SCOPES : [])],
+          scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(['run', 'uninstall'].includes(command) ? CF_WRITE_SCOPES : [])],
         });
       // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
       const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
@@ -1277,6 +1281,58 @@ export async function buildDeps(
           return ansibleRunner({ repositoryRoot, baseEnvironment, inventory, onProgress }).run(stage, { target });
         },
       }),
+    uninstall: async () => {
+      await acquireRelease();
+      const prepared = await toolchain();
+      const removal = { moduleDirectory: hclDirectory, contract: loadContract() };
+      const config = token => ({
+        serviceHome,
+        socketDirectory,
+        cliConfigFile: prepared.cliConfigFile,
+        tofuBinary: prepared.tofuBinary,
+        workingDirectory: path.join(stateDirectory, 'opentofu-uninstall'),
+        token,
+      });
+      await uninstallCloudflare({
+        notice: ui.notice,
+        readResources: () => withHostLock(stateDirectory, lock => readDeploymentResources(lock, config(null), removal)),
+        confirm: expected =>
+          lifecycle.guard(() =>
+            presentation.text({
+              message: `撤去するには ${expected} と入力してください`,
+              purpose: '撤去の最終確認',
+              format: expected,
+              effect: '承認後に削除を始めます',
+              cancel: 'Ctrl+C で中止（何も変更しない）',
+            }),
+          ),
+        connect: async ({ accountId, zoneId, hostname }) => {
+          await lazy();
+          if (!(await cloudflareSession.isAuthenticated()))
+            await cloudflareSession.login({ scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...CF_WRITE_SCOPES] });
+          // A partial installation can record only account-scoped or only zone-scoped resources. The temporary token is
+          // bound to one of each, so the unrecorded one is any that the recorded one allows.
+          const accounts = accountId ? [accountId] : (await cloudflareSession.listAccounts()).map(item => item.id);
+          for (const account of accounts) {
+            const zone = (await cloudflareSession.listZones(account)).find(item => !zoneId || item.id === zoneId);
+            if (!zone) continue;
+            await cloudflareSession.verifyTarget({ accountId: account, zoneId: zone.id, hostnames: [hostname ?? zone.name] });
+            state.selection = { accountId: account, zoneId: zone.id };
+            return;
+          }
+          throw new Error('State の記録する Account と Zone をこのログインで確認できません');
+        },
+        stopConnector: async () => {
+          if (!(await exchange('S'))) throw new Error('connector を停止できません');
+        },
+        destroy: async () => {
+          const token = await cloudflare.token('infrastructure');
+          lifecycle.assertRunning();
+          await withHostLock(stateDirectory, lock => destroyDeployment(lock, config(token), removal));
+        },
+      });
+      return EXIT.OK;
+    },
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair } = {}) => {
       const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
@@ -1821,7 +1877,12 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
         process.on(name, handler);
         signalHandlers.push([name, handler]);
       }
-      const run = cli.command === 'enable-backup' ? deps.enableBackup() : runLocalBootstrap({ command: cli.command, deps });
+      const run =
+        cli.command === 'uninstall'
+          ? deps.uninstall()
+          : cli.command === 'enable-backup'
+            ? deps.enableBackup()
+            : runLocalBootstrap({ command: cli.command, deps });
       run.catch(() => {});
       const outcome = await Promise.race([run, forced]);
       if (outcome === 'FORCED') return EXIT.INTERRUPTED;

@@ -912,6 +912,9 @@ def observe():
                           and set(unit_hashes) == set(facts["quadlets"]))
         h = "drift" if drift or system_evidence["unitsDrift"] else "unknown" if base_unknown else "ready" if core_ready and connector_ready else "partial"
         topology["hostReadyExceptConnector"] = core_ready and not drift and not system_evidence["unitsDrift"] and not base_unknown
+        # An installation that once served keeps its release record.
+        if metadata(deployed_release) is not None:
+            topology["releaseRecord"] = True
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
         if recovery is not None:

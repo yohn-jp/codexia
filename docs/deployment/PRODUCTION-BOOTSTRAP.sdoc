@@ -115,6 +115,8 @@ STATEMENT: >>>
 VMに有効なcredentialがあり、owner setupまたは初回activationを待っている場合は、新しいplanを取得し、該当する操作を続行する。新しいR6経路では、既存installation intentが稼働中のPostgreSQL cluster、database OID、認定Backendと一致していなければならない。その他のclean slot activationは保護された採用・復旧手順に進める。既存の値とidentityを検証する。新規install条件として、それらをexport、escrow、再生成したり、復旧可能性を別途証明させたりしない。Restore intentの場合は停止し、R2と[LINK: DOC-DEPLOYMENT-BACKUP-通常運用のバックアップと災害復旧, 通常バックアップと災害復旧]に従う。
 
 grantの期限が切れた場合、または暗号化handoffを失った場合は、[LINK: DOC-DEPLOYMENT-ANSIBLE-AUTH-RUNTIME-first-owner-through-the-browser, 別途承認されたowner再発行手順]に従う。準備済みのownerには再発行を要求しない。R6後、ownerが`/console/backups`を開き、通常のbackup保存先を設定する。通常の本番受入前に、復旧担当者が独立してrestoreを検証する。S3とrestoreのcredentialは通常のbackup手順と独立した復旧手順で管理する。
+
+版違いや未完了の認証初期化など、今回の版が引き継げない状態ではBootstrapが変更前に停止して撤去を案内する。条件と削除範囲は[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-撤去, 撤去と引き継げない導入の停止]に従う。
 <<<
 
 [[/SECTION]]

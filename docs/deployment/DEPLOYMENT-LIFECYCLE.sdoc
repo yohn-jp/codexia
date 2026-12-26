@@ -355,6 +355,37 @@ STATEMENT: >>>
 [[/SECTION]]
 
 [[SECTION]]
+MID: a8db98beb87ba5f4f5d3efe3e91dbcaf
+UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-撤去
+TITLE: 撤去と引き継げない導入の停止
+
+[TEXT]
+MID: 9abcc5362457ddccff3ed0054fc7da42
+STATEMENT: >>>
+撤去はR0–R8の経路に含めない独立した操作であり、稼働後と導入途中のどちらでも `sudo codexia-bootstrap uninstall` で実行する。通常の配備経路は撤去を自動で開始しない。撤去は次の順で行う。
+
+- OpenTofu Stateの記録を読み、削除するCloudflare資源を表示する。削除するのはStateに記録され、import contractが定める資源だけとする。
+- 製品の公開ホスト名の入力を確認とする。ホスト名の記録がない場合は `uninstall` の入力を確認とする。入力が一致しなければ何も変更しない。
+- connectorを停止し、Cloudflare資源を削除して、Stateが空であることを確認する。失敗した場合はVM内を何も削除しない。
+- サービスアカウントとそのhome（rootless Podmanのvolume、秘密、State、VM内backup）、Bootstrapが配置したroot所有の固定パスを削除する。
+
+DBと原稿はVM内のデータとともに削除され、復元できない。撤去はbackupの取得を必須条件にせず、削除前に作品ごとのオープンエクスポートとVM外backupを案内する。VM外backup、age鍵、OSの依存パッケージ、Bootstrapパッケージは残す。
+
+Stateを読めない場合はCloudflare資源を削除せず、その旨を表示して確認後にVM内だけを削除する。残った専用資源は次の `run` が取り込む。
+
+撤去は専用の再開経路を持たない。中断した場合は同じコマンドを再実行し、残っている対象を削除する。
+
+今回の版が引き継げない導入途中の状態は、`plan` と `run` が変更前に停止し、撤去を案内する。対象は、準備済みDBがあり、稼働実績・未完了transaction・稼働中または保留中のBackend・原稿データのいずれもなく、次のいずれかに当たる状態である。
+
+- 導入記録のimageが今回の版と異なる。
+- 同じ版で経路がR0となり、DBの非互換、認証初期化の未完了、VM構成の不一致のいずれかが原因である。期限切れの登録キーは再発行の手順に従う。
+
+観測が一時的に不明な場合とCloudflare側だけが不明な場合は、撤去を案内せず通常の診断を示す。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 1c322d10b5f8a66935a1f95b2f304148
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-受入契約
 TITLE: 受入契約
