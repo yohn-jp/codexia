@@ -145,9 +145,10 @@ from types import SimpleNamespace
 spec = importlib.util.spec_from_file_location("uninstall", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+module.time.sleep = lambda _: None
 identity = (os.getuid(), os.getgid())
 
-def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4", member=None):
+def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4", member=None, lingering=0):
     root = Path(tempfile.mkdtemp())
     for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared", "usr/bin"):
         (root / name).mkdir(parents=True)
@@ -155,6 +156,7 @@ def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4",
     os.chmod(root / "home/codexia", 0o700)
     accounts = {"codexia": SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=identity[0], pw_gid=identity[1])}
     commands = []
+    remaining_processes = [lingering]
     def run(argv, **kwargs):
         name = argv[0].rsplit("/", 1)[1]
         commands.append(name)
@@ -164,7 +166,10 @@ def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4",
             return SimpleNamespace(returncode=0, stdout=active + chr(10))
         if name == "passwd":
             return SimpleNamespace(returncode=0, stdout="codexia L")
-        return SimpleNamespace(returncode=1 if name == "pgrep" else 0, stdout="")
+        if name == "pgrep":
+            remaining_processes[0] -= 1
+            return SimpleNamespace(returncode=0 if remaining_processes[0] >= 0 else 1, stdout="")
+        return SimpleNamespace(returncode=0, stdout="")
     table = f"1 0 8:1 / / rw - {filesystem} /dev/sda1 rw"
     if mount is not None:
         table += chr(10) + f"2 1 0:1 / {root / mount} rw - nfs server:/backup rw"
@@ -206,6 +211,8 @@ results = {
     "active": attempt(machine(active="active")),
     "unknown": attempt(machine(active="")),
     "mounted": attempt(machine(mount="home/codexia/backup")),
+    "exiting": attempt(machine(lingering=2)),
+    "surviving": attempt(machine(lingering=1000)),
     "sharedHome": attempt(machine(mount="home")),
     "remoteDisk": attempt(machine(filesystem="nfs4")),
     "sharedGroup": attempt(machine(member="operator")),
@@ -271,6 +278,9 @@ test('the VM side is removed only after an approved completion, proven stops and
     assert.deepEqual(outcome(name), kept('refused', []), name);
   assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
   assert.deepEqual(outcome('staged'), [0, ['cloudflare'], true, false]);
+  // A process that is still exiting is waited for; one that survives stops the removal before the account is deleted.
+  assert.deepEqual(outcome('exiting'), [0, ['cloudflare'], true, false]);
+  assert.deepEqual(outcome('surviving'), kept('refused'));
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);

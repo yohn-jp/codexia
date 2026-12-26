@@ -15,6 +15,7 @@ import signal
 import stat
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("privilege_supervisor", HERE / "privilege-supervisor.py")
@@ -123,6 +124,19 @@ def stop_unit(unit, run):
         refuse(f"{unit} の停止を確認できない")
 
 
+def end_processes(uid, run):
+    """SIGKILL is asynchronous: wait, within a bound, until the account is observed to have no process left."""
+    for _ in range(100):
+        run(["/usr/bin/pkill", "-KILL", "-u", str(uid)], check=False)
+        found = run(["/usr/bin/pgrep", "-u", str(uid)], check=False, stdout=subprocess.DEVNULL).returncode
+        if found == 1:
+            return
+        if found != 0:
+            break
+        time.sleep(0.1)
+    refuse("サービスアカウントのプロセスが残っていないことを確認できない")
+
+
 def read_mountinfo():
     return Path("/proc/self/mountinfo").read_text()
 
@@ -141,9 +155,7 @@ def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None,
         run(["/usr/bin/systemctl", "stop", stop_unit_of_user], check=False, stderr=subprocess.DEVNULL)
         if not inactive(stop_unit_of_user, run):
             refuse(f"{stop_unit_of_user} の停止を確認できない")
-        run(["/usr/bin/pkill", "-KILL", "-u", str(account.pw_uid)], check=False)
-        if run(["/usr/bin/pgrep", "-u", str(account.pw_uid)], check=False, stdout=subprocess.DEVNULL).returncode != 1:
-            refuse("サービスアカウントのプロセスが残っていないことを確認できない")
+        end_processes(account.pw_uid, run)
     inspect_vm(root, mountinfo, system_owner)
     if account is not None:
         # The home holds the rootless Podman volumes, secrets, images, Quadlets, State and local backups.
