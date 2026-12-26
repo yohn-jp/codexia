@@ -285,3 +285,37 @@ test('a document move with a sibling position is fenced by the project version; 
   assert.equal((await patch({ parentId: null }))?.status, 200);
   assert.deepEqual(calls, ['assert:7', 'update', 'update']);
 });
+
+test('document writes canonicalize UUIDs before replay checks and preserve case-sensitive inputs', async () => {
+  const mixed = 'aBcDef01-2345-4678-9abC-def012345678';
+  const canonical = mixed.toLowerCase();
+  const input = {
+    params: { projectId: mixed, documentId: mixed },
+    query: new URLSearchParams(),
+    requestHeaders: { 'idempotency-key': 'Key-A' },
+    requireAuthor: async () => 'Author-A',
+    persistence: {
+      async transaction<T>(work: (transaction: unknown) => Promise<T>) {
+        return work({
+          saveDocument: async (command: unknown) => command,
+          restoreDocumentRevision: async (command: unknown) => command,
+        });
+      },
+    } as unknown as Persistence,
+  };
+  const expected = {
+    projectId: canonical,
+    documentId: canonical,
+    baseRevisionId: canonical,
+    authorId: 'Author-A',
+    idempotencyKey: 'Key-A',
+  };
+  const edit = { changes: [{ fromUtf16: 0, toUtf16: 0, insert: 'AbC' }], resultingSha256: 'a'.repeat(64), clientId: 'Client-A' };
+  const save = await handlePersistenceOperation('persistence_document_patch', { ...input, body: { baseRevisionId: mixed, ...edit } });
+  assert.deepEqual(save.body, { ...expected, ...edit });
+  const restore = await handlePersistenceOperation('persistence_document_restore_post', {
+    ...input,
+    body: { baseRevisionId: mixed, sourceRevisionId: 'ABCDEF01-2345-4678-9ABC-DEF012345679' },
+  });
+  assert.deepEqual(restore.body, { ...expected, sourceRevisionId: 'abcdef01-2345-4678-9abc-def012345679' });
+});
