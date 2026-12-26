@@ -86,6 +86,9 @@ const root = mkdtempSync(path.join(tmpdir(), 'codexia-state-feasibility-'));
 const dataDir = path.join(root, 'data');
 const sockDir = path.join(root, 'sock');
 const work = path.join(root, 'work');
+const moduleDirectory = path.join(root, 'package/deploy/opentofu/cloudflare');
+const contractDirectory = path.join(root, 'package/deploy/cloudflare');
+const privateWork = path.join(root, 'state/opentofu');
 const flags = path.join(root, 'flags');
 const serviceHome = path.join(root, 'service-home');
 const credentialDirectory = path.join(serviceHome, '.config/codexia-opentofu');
@@ -171,6 +174,13 @@ variable "gate" { default = "" }
 variable "egate" { default = "" }
 variable "account_id" { default = "" }
 variable "zone_id" { default = "" }
+variable "contract_directory" {
+  type = string
+  validation {
+    condition     = fileexists(format("%s/fixture-contract.json", var.contract_directory))
+    error_message = "The contract must come from the package directory."
+  }
+}
 resource "terraform_data" "a" {
   triggers_replace = var.n
   input            = var.marker
@@ -194,6 +204,7 @@ const tfEnv = (overrides = {}) => ({
   PGPASSFILE: pgpassFile,
   PG_CONN_STR: connStr,
   TF_VAR_state_passphrase_file: passphraseFile,
+  TF_VAR_contract_directory: contractDirectory,
   TF_CLI_CONFIG_FILE: cliConfig,
   TF_IN_AUTOMATION: '1',
   TF_DATA_DIR: path.join(work, '.tfdata'),
@@ -208,8 +219,9 @@ const engineConfig = () => ({
   socketDirectory: sockDir,
   cliConfigFile: cliConfig,
   tofuBinary: tofu,
-  workingDirectory: work,
-  versionsFile: path.join(work, 'main.tf'),
+  workingDirectory: privateWork,
+  moduleDirectory,
+  versionsFile: path.join(moduleDirectory, 'main.tf'),
   token: secrets.cloudflareToken,
 });
 const stateDirectory = path.dirname(hostLockFile);
@@ -627,7 +639,16 @@ async function main() {
   admin('postgres', 'checkpoint');
 
   // A-3/A-4: first State write is already encrypted (fresh database); password via PGPASSFILE, key via file().
-  writeFileSync(path.join(work, 'main.tf'), hcl('v1'));
+  const moduleHcl = hcl('v1');
+  writeFileSync(path.join(work, 'main.tf'), moduleHcl);
+  // Match the installed package's directory layout. The signed module is readable but not writable by OpenTofu.
+  mkdirSync(moduleDirectory, { recursive: true });
+  mkdirSync(contractDirectory, { recursive: true });
+  writeFileSync(path.join(contractDirectory, 'fixture-contract.json'), '{}', { mode: 0o444 });
+  writeFileSync(path.join(moduleDirectory, 'main.tf'), moduleHcl, { mode: 0o444 });
+  const lockSource = readFileSync(path.join(repoRoot, 'deploy/opentofu/cloudflare/.terraform.lock.hcl'));
+  writeFileSync(path.join(moduleDirectory, '.terraform.lock.hcl'), lockSource, { mode: 0o444 });
+  chmodSync(moduleDirectory, 0o555);
   const initRun = tf(['init', '-input=false']);
   check('tofu.backend-init', initRun.code === 0 && /pg/.test(initRun.out), tofuVersion);
   const first = tfBackground(['apply', '-auto-approve', '-input=false'], 'first');
@@ -802,6 +823,7 @@ async function main() {
     'TF_DATA_DIR',
     'TF_IN_AUTOMATION',
     'TF_VAR_state_passphrase_file',
+    'TF_VAR_contract_directory',
   ];
   const envNames = engEnv.filter(Boolean).map(entry => entry.split('=')[0]);
   check(
@@ -809,6 +831,8 @@ async function main() {
     Boolean(enginePid) &&
       envNames.every(name => allowed.includes(name)) &&
       envNames.includes('CLOUDFLARE_API_TOKEN') &&
+      engEnv.includes(`TF_VAR_contract_directory=${contractDirectory}`) &&
+      realpathSync(`/proc/${enginePid}/cwd`) === privateWork &&
       ![secrets.cloudflareToken, secrets.state, secrets.admin, passphrase, marker].some(value => engCmd.includes(value)) &&
       !engEnv.some(entry => [secrets.state, secrets.admin, passphrase].some(value => entry.includes(value))),
     `running tofu sees only [${envNames.join(', ')}]; argv holds no token, password or passphrase; the passphrase and DB password are absent from its environment`,
@@ -909,13 +933,24 @@ async function main() {
   );
 
   // A-3/A-4 backend loss mid-apply: local errored.tfstate, encrypted; recovery only under safety conditions.
-  rmSync(path.join(work, 'errored.tfstate'), { force: true });
-  const loss = tfBackground(['apply', '-auto-approve', '-input=false', '-var', 'n=loss1'], 'loss');
-  await loss.reached();
+  const loss = attempt(engine({ variables: { n: 'rs1', egate: 'loss' }, allow: { create: [gateAddress('loss')] } }));
+  await gateReached(loss, 'loss');
   stopPg();
-  loss.release();
-  const lossResult = await bounded(loss.done, 'apply after backend loss');
-  const errored = path.join(work, 'errored.tfstate');
+  writeFileSync(path.join(flags, 'loss.release'), '');
+  const lossResult = await bounded(loss, 'apply after backend loss');
+  const errored = path.join(privateWork, 'errored.tfstate');
+  const packageUnchanged = () =>
+    readFileSync(path.join(moduleDirectory, 'main.tf'), 'utf8') === moduleHcl &&
+    readFileSync(path.join(moduleDirectory, '.terraform.lock.hcl')).equals(lockSource) &&
+    readdirSync(moduleDirectory).sort().join(',') === '.terraform.lock.hcl,main.tf' &&
+    realpathSync(path.join(privateWork, 'main.tf')) === path.join(moduleDirectory, 'main.tf') &&
+    realpathSync(path.join(privateWork, '.terraform.lock.hcl')) === path.join(moduleDirectory, '.terraform.lock.hcl') &&
+    (statSync(privateWork).mode & 0o777) === 0o700;
+  check(
+    'engine.loss-keeps-package-immutable',
+    packageUnchanged(),
+    'the engine ran in the private workspace, not the package; signed HCL and provider lock are unchanged',
+  );
   // Open once and read through the descriptor: no check-then-use window on the fallback file.
   let erroredBytes = null;
   let erroredMode = 0;
@@ -932,7 +967,7 @@ async function main() {
   }
   check(
     'loss.local-state-written',
-    lossResult.code !== 0 && erroredBytes !== null,
+    lossResult.error instanceof ErroredStateRetained && erroredBytes !== null && !existsSync(path.join(work, 'errored.tfstate')),
     'backend stopped at the provisioner; errored.tfstate left in the working directory',
   );
   await startPg();
@@ -972,7 +1007,7 @@ async function main() {
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
           confirm: async () => true,
-          expectedIdentity: { stateDatabase: 'other', workingDirectory: work },
+          expectedIdentity: { stateDatabase: 'other', workingDirectory: privateWork },
           approvedTarget: harnessTarget,
           observation: observationFrom(local),
         }),
@@ -1017,7 +1052,7 @@ async function main() {
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
           confirm: async () => true,
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(privateWork) },
           approvedTarget: harnessTarget,
           observation: wrongResources,
         }),
@@ -1035,7 +1070,7 @@ async function main() {
     const absentResource = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(privateWork) },
           approvedTarget: harnessTarget,
           observation: missing,
           confirm: () => {
@@ -1053,7 +1088,7 @@ async function main() {
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
           confirm: async () => true,
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(privateWork) },
           approvedTarget: harnessTarget,
           observation: { ...observationFrom(local), target: { accountId: 'other', zoneId: 'probe-zone' } },
         }),
@@ -1068,7 +1103,7 @@ async function main() {
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
           confirm: async () => true,
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(privateWork) },
           approvedTarget: harnessTarget,
           observation: observationFrom(local),
         }),
@@ -1081,7 +1116,7 @@ async function main() {
       const reconciled = await withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
           confirm: async binding => binding.decision === 'already-stored',
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(privateWork) },
           approvedTarget: harnessTarget,
           observation: observationFrom(local),
         }),
@@ -1094,12 +1129,13 @@ async function main() {
         'previous remote effect is verified without another push; retained state is released only on proof',
       );
     }
-    const afterRecovery = await attempt(engine({ variables: { n: 'loss1' } }));
+    const afterRecovery = await attempt(engine({ variables: { n: 'rs1', egate: 'loss' } }));
     check(
       'engine.recover-pull-push-when-lineage-serial-identity-agree',
       consistent &&
         recovered.result?.status === 'RECOVERED_REVIEW_REQUIRED' &&
         !existsSync(errored) &&
+        packageUnchanged() &&
         ['NOOP', 'APPLIED'].includes(afterRecovery.result?.status),
       `the retained State was pushed only because lineage and identity matched and its serial was newer; the follow-up reviewed change returned ${afterRecovery.result?.status ?? afterRecovery.error?.message}`,
     );
@@ -1445,6 +1481,7 @@ try {
   process.stderr.write(`probe error: ${error.message}\n`);
   exit = 3;
 } finally {
+  if (existsSync(moduleDirectory)) chmodSync(moduleDirectory, 0o700);
   if (mode === 'embedded' && pgBin) pg('pg_ctl', ['-D', dataDir, '-m', 'immediate', 'stop']);
   if (mode === 'podman') {
     podman(['rm', '-f', names.container]);
