@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { taskInvocation } from '../evidence/task-inputs.mjs';
 import { CI_OWNED_TESTS, WORKSPACES } from '../impact/contract.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -407,5 +408,28 @@ test('coverage fails when an owner no longer invokes an indirectly started test 
     assert.equal(result.status, 1, `${file} must stay invoked by ${owner}`);
     assert.ok(result.stderr.includes(`CI owner ${owner} does not invoke ${file}`), result.stderr);
     await writeFile(ownerPath, original);
+  }
+});
+
+test('unit preparation builds each shared test target once even for a partial plan', async t => {
+  const fixture = await makeWorkspaceFixture('pnpm run test:scripts');
+  t.after(() => rm(fixture.projectRoot, { recursive: true, force: true }));
+  const tasks = ['unit-persistence-postgres', 'unit-diagnostics', 'unit-semantic'];
+  const report = path.join(fixture.projectRoot, 'prepare.json');
+  const result = runProject(fixture.projectRoot, ['prepare', 'selected-group', report], {
+    ...fixture.env,
+    CODEXIA_CI_GROUP_TASKS: JSON.stringify(tasks),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  for (const task of tasks) {
+    const execution = runProject(fixture.projectRoot, taskInvocation(task).arguments.slice(1), fixture.env);
+    assert.equal(execution.status, 0, execution.stderr);
+  }
+  const commands = (await readFile(fixture.record, 'utf8')).trim().split('\n').map(JSON.parse);
+  for (const name of ['@codexia/persistence-postgres', '@codexia/module-diagnostics', '@codexia/module-semantic']) {
+    assert.deepEqual(
+      commands.filter(command => command[1] === name).map(command => command.at(-1)),
+      ['build', 'test:prebuilt'],
+    );
   }
 });

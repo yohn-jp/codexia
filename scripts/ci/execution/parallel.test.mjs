@@ -131,3 +131,27 @@ test('browser shards use different database, port pairs, state and trace output'
     );
   }
 });
+
+test('a dependent starts in the free slot before an unrelated build finishes', async () => {
+  const slow = Promise.withResolvers();
+  const child = Promise.withResolvers();
+  const calls = [];
+  const running = runDependencyBuilds(
+    ['slow', 'base', 'base', 'child', 'last'],
+    id => (id === 'child' ? ['base'] : []),
+    async id => {
+      calls.push(id);
+      if (id === 'slow') await slow.promise;
+      if (id === 'child') await child.promise;
+    },
+  );
+  try {
+    await nextTurn();
+    assert.deepEqual(calls, ['slow', 'base', 'child']);
+  } finally {
+    slow.resolve();
+    child.resolve();
+    await running;
+  }
+  assert.deepEqual(calls, ['slow', 'base', 'child', 'last']);
+});
