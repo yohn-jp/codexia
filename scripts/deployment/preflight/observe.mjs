@@ -286,8 +286,9 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   );
   const installation = freshInstallation(database, target.image);
   const matchesFreshInstallation = installation !== null;
-  if (intent === 'install' && state.B === 'absent' && state.A === 'ready' && state.F === 'compatible' && !matchesFreshInstallation) {
-    blockers.push('unverified-fresh-installation');
+  if (intent === 'install' && state.B === 'absent' && state.A === 'ready') {
+    if (!matchesFreshInstallation) blockers.push('unverified-fresh-installation');
+    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) blockers.push('unverified-bootstrap-publication');
   }
   if (
     host?.database?.state === 'initialized' &&
