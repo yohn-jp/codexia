@@ -186,6 +186,82 @@ async function createHierarchy(projectId: ProjectId, input: Parameters<CoreStore
   return applyNativeChangeSet(approved);
 }
 
+test('native hierarchy update proposes an atomic move and rename without replacing the descendant manuscript', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second volume' });
+  await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v2' });
+  const before = await core.readTreeSnapshot(p.id);
+  const original = await core.readSceneSnapshot(p.id, 's1');
+  const options = {
+    projectVersion: before.snapshot.projectVersion,
+    actorId: 'external-proposer',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent',
+  } as const;
+  const input = {
+    target: { kind: 'chapter', id: 'c1', volumeId: 'v1' },
+    title: '改題',
+    parent: { volumeId: 'v2' },
+    position: 1,
+  } as const;
+  const proposed = await core.proposeHierarchyUpdate(p.id, input, options);
+  assert.equal(proposed.changeSet.status, 'proposed');
+  assert.deepEqual((await core.readTreeSnapshot(p.id)).tree, before.tree);
+  assert.equal((await core.proposeHierarchyUpdate(p.id, input, options)).replayed, true);
+  await assert.rejects(core.proposeHierarchyUpdate(p.id, { ...input, title: 'Different' }, options), { code: 'idempotency_conflict' });
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({
+      projectId: p.id,
+      changeSetId: proposed.changeSet.id,
+      expectedVersion: proposed.changeSet.version,
+      approvedBy: 'author',
+    }),
+  );
+  await applyNativeChangeSet(approved);
+  const after = await core.readTreeSnapshot(p.id);
+  assert.deepEqual(
+    after.tree.volumes.map(volume => volume.chapters.map(chapter => [chapter.id, chapter.title])),
+    [
+      [],
+      [
+        ['c1', '改題'],
+        ['c2', 'Second chapter'],
+      ],
+    ],
+  );
+  assert.equal(after.tree.volumes[1]?.chapters[0]?.scenes[0]?.id, 's1');
+  assert.equal((await core.readSceneSnapshot(p.id, 's1')).document.revision, original.document.revision);
+  assert.equal((await core.proposeHierarchyUpdate(p.id, input, options)).changeSet.status, 'applied');
+});
+
+test('native hierarchy update rejects an invalid destination and a stale placement before applying', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second volume' });
+  await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v2' });
+  const before = await core.readTreeSnapshot(p.id);
+  const input = {
+    target: { kind: 'scene', id: 's1', volumeId: 'v1', chapterId: 'c1' },
+    parent: { volumeId: 'v2', chapterId: 'c2' },
+    position: 1,
+  } as const;
+  const options = { projectVersion: before.snapshot.projectVersion, actorId: 'external-proposer', idempotencyKey: randomUUID() };
+  await assert.rejects(core.proposeHierarchyUpdate(p.id, { ...input, parent: { volumeId: 'v1', chapterId: 'c2' } }, options), {
+    code: 'invalid_hierarchy_parent',
+  });
+  const { changeSet } = await core.proposeHierarchyUpdate(p.id, input, options);
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({
+      projectId: p.id,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'author',
+    }),
+  );
+  await createHierarchy(p.id, { kind: 'scene', id: 'new-scene', title: 'New sibling', volumeId: 'v2', chapterId: 'c2' });
+  await assert.rejects(applyNativeChangeSet(approved), { code: 'conflict' });
+  assert.equal((await core.readTreeSnapshot(p.id)).tree.volumes[0]?.chapters[0]?.scenes[0]?.id, 's1');
+});
+
 test('approved native create exposes the authored scene ID, immutable body and replayable receipt', async () => {
   const p = await hierarchy();
   const existing = await core.reader(p.id);

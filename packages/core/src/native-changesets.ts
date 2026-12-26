@@ -4,6 +4,7 @@ import {
   type NativeChangeSetReference,
   nextOrderKey,
   type OwnModuleRecordProposal,
+  orderKeyAt,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
@@ -11,12 +12,14 @@ import {
 } from '@codexia/contracts';
 import {
   type ChangeSet,
+  type ChangeSetOperation,
   type ChangeSetResult,
   type Document,
   type DocumentId,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
   HIERARCHY_REORDER_SOURCE,
+  HIERARCHY_UPDATE_SOURCE,
   type HierarchyDocumentCreate,
   hierarchyDocumentPaths,
   type JsonObject,
@@ -27,6 +30,7 @@ import {
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
+  type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
@@ -40,6 +44,12 @@ export type HierarchyTarget =
   | { kind: 'volume'; id: string }
   | { kind: 'chapter'; id: string; volumeId: string }
   | { kind: 'scene'; id: string; volumeId: string; chapterId: string };
+export interface UpdateHierarchyInput {
+  target: HierarchyTarget;
+  title?: string;
+  parent?: { volumeId: string; chapterId?: string };
+  position?: number;
+}
 export type ReorderHierarchyInput =
   | { kind: 'volume'; orderedIds: string[] }
   | { kind: 'chapter'; volumeId: string; orderedIds: string[] }
@@ -119,6 +129,74 @@ export class NativeChangeSets {
     const [match] = matches;
     if (matches.length !== 1 || !match) fail(422, 'invalid_hierarchy_parent', 'The selected parent is missing or ambiguous');
     return match;
+  }
+  private resolveHierarchyTarget(documents: readonly Document[], mappings: Map<string, JsonObject>, input: HierarchyTarget) {
+    const resolve = (id: string): Document => {
+      const matches = documents.filter(document => document.id === id || this.hierarchyLogicalId(document, mappings) === id);
+      const [match] = matches;
+      if (!match) fail(404, 'scene_not_found', 'Document not found');
+      if (matches.length !== 1) fail(422, 'invalid_hierarchy_target', 'Hierarchy identity is ambiguous');
+      return match;
+    };
+    const target = resolve(input.id);
+    if (target.kind !== input.kind) fail(422, 'invalid_hierarchy_target', 'Hierarchy kind mismatch');
+    const volume = input.kind === 'volume' ? undefined : resolve(input.volumeId);
+    const chapter = input.kind === 'scene' ? resolve(input.chapterId) : undefined;
+    const parentId = chapter?.id ?? volume?.id ?? null;
+    if (
+      (volume && volume.kind !== 'volume') ||
+      (chapter && (chapter.kind !== 'chapter' || chapter.parentId !== volume?.id)) ||
+      target.parentId !== parentId
+    ) {
+      fail(409, 'hierarchy_parent_changed', 'The hierarchy item no longer belongs to the requested parent');
+    }
+    return { target, volume, parentId };
+  }
+
+  private resolveUpdateParent(
+    documents: readonly Document[],
+    mappings: Map<string, JsonObject>,
+    target: Document,
+    input: UpdateHierarchyInput,
+  ) {
+    if (!input.parent) return target.parentId;
+    const { volumeId, chapterId } = input.parent;
+    if (target.kind === 'volume' || (target.kind === 'chapter' && chapterId !== undefined) || (target.kind === 'scene' && !chapterId)) {
+      fail(422, 'invalid_hierarchy_parent', 'The destination must match the hierarchy kind');
+    }
+    const volume = this.resolveHierarchyParent(documents, mappings, volumeId, 'volume', null);
+    return chapterId === undefined ? volume.id : this.resolveHierarchyParent(documents, mappings, chapterId, 'chapter', volume.id).id;
+  }
+
+  private planHierarchyUpdate(documents: readonly Document[], target: Document, parentId: DocumentId | null, input: UpdateHierarchyInput) {
+    type Update = Extract<ChangeSetOperation, { type: 'document.update' }>;
+    const update = (document: Document, changes: Pick<UpdateDocumentCommand, 'title' | 'parentId' | 'orderKey'>): Update => ({
+      type: 'document.update',
+      command: { projectId: document.projectId, documentId: document.id, expectedVersion: document.version, ...changes },
+    });
+    const changes = {
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(parentId === target.parentId ? {} : { parentId }),
+    };
+    const siblings = documents.filter(document => document.parentId === parentId && document.id !== target.id);
+    if (input.position === undefined) {
+      return [
+        update(target, {
+          ...changes,
+          ...(parentId === target.parentId ? {} : { orderKey: nextOrderKey(siblings.map(document => document.orderKey)) }),
+        }),
+      ];
+    }
+    if (!Number.isSafeInteger(input.position) || input.position < 1 || input.position > siblings.length + 1) {
+      fail(422, 'invalid_hierarchy_order', 'The selected sibling position does not exist');
+    }
+    siblings.splice(input.position - 1, 0, target);
+    // A proposal declares every changed sibling as a native operation, not a hidden renumber side effect.
+    return siblings.flatMap((document, index) => {
+      const orderKey = orderKeyAt(index + 1);
+      if (document.id === target.id) return [update(target, { ...changes, orderKey })];
+      return document.orderKey === orderKey ? [] : [update(document, { orderKey })];
+    });
   }
   private async hierarchyReplay(
     tx: PersistenceTransaction,
@@ -243,25 +321,7 @@ export class NativeChangeSets {
       );
       if (replay) return replay;
       const { documents, mappings } = await this.readHierarchy(tx, projectId);
-      const resolve = (id: string): Document => {
-        const matches = documents.filter(document => document.id === id || this.hierarchyLogicalId(document, mappings) === id);
-        const [match] = matches;
-        if (!match) fail(404, 'scene_not_found', 'Document not found');
-        if (matches.length !== 1) fail(422, 'invalid_hierarchy_target', 'Hierarchy identity is ambiguous');
-        return match;
-      };
-      const target = resolve(input.id);
-      if (target.kind !== input.kind) fail(422, 'invalid_hierarchy_target', 'Hierarchy kind mismatch');
-      const volume = input.kind === 'volume' ? undefined : resolve(input.volumeId);
-      const chapter = input.kind === 'scene' ? resolve(input.chapterId) : undefined;
-      const parentId = chapter?.id ?? volume?.id ?? null;
-      if (
-        (volume && volume.kind !== 'volume') ||
-        (chapter && (chapter.kind !== 'chapter' || chapter.parentId !== volume?.id)) ||
-        target.parentId !== parentId
-      ) {
-        fail(409, 'hierarchy_parent_changed', 'The hierarchy item no longer belongs to the requested parent');
-      }
+      const { target, volume, parentId } = this.resolveHierarchyTarget(documents, mappings, input);
 
       const children = new Map<DocumentId | null, Document[]>();
       for (const document of documents) {
@@ -387,6 +447,48 @@ export class NativeChangeSets {
             requestDigest,
           },
         },
+      });
+    });
+  }
+  async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
+    if (!isHierarchyKind(input.target.kind) || (input.title === undefined && input.parent === undefined && input.position === undefined)) {
+      fail(400, 'invalid_hierarchy_operation', 'A hierarchy target and at least one change are required');
+    }
+    const projectId = pid(project);
+    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
+    return this.persistence.transaction(async tx => {
+      const replay = await this.hierarchyReplay(
+        tx,
+        projectId,
+        projectVersion,
+        idempotencyKey,
+        actorId,
+        HIERARCHY_UPDATE_SOURCE,
+        requestDigest,
+      );
+      if (replay) return replay;
+      const { documents, mappings } = await this.readHierarchy(tx, projectId);
+      const { target } = this.resolveHierarchyTarget(documents, mappings, input.target);
+      if (input.title !== undefined) {
+        if (!input.title.trim()) fail(400, 'invalid_hierarchy_operation', 'A non-empty title is required');
+        assertDocumentTitle(input.title, target.title);
+      }
+      const parentId = this.resolveUpdateParent(documents, mappings, target, input);
+      const operations = this.planHierarchyUpdate(documents, target, parentId, input);
+      return tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations,
+        readSet: operations.map(({ command }) => ({
+          resource: 'document',
+          id: command.documentId,
+          expectedVersion: command.expectedVersion,
+        })),
+        writeSet: operations.map(({ command }) => ({ resource: 'document', id: command.documentId })),
+        provenance: { source: HIERARCHY_UPDATE_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
       });
     });
   }

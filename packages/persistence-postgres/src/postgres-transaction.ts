@@ -40,6 +40,7 @@ import {
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
   HIERARCHY_REORDER_SOURCE,
+  HIERARCHY_UPDATE_SOURCE,
   type HierarchyDocumentCreate,
   hierarchyDocumentPaths,
   type IdempotencyKey,
@@ -1899,6 +1900,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_REORDER_SOURCE ||
       command.provenance.source === HIERARCHY_DELETE_SOURCE ||
       command.provenance.source === HIERARCHY_CREATE_SOURCE ||
+      command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -2013,7 +2015,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   private async assertChangeSetApplicable(changeSet: ChangeSet): Promise<void> {
-    if (changeSet.provenance.source === 'native-knowledge-service') {
+    if (changeSet.provenance.source === 'native-knowledge-service' || changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
         throw validationError('Native ChangeSet is missing its project snapshot fence');
