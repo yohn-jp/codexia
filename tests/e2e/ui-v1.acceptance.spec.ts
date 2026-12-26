@@ -1390,6 +1390,12 @@ preparedAuthorTest(
     await select(3, 5);
     await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
     await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('東京');
+    await candidate.getByLabel('知識候補を追加').fill('');
+    await candidate.getByLabel('種類').selectOption('place');
+    await select(3, 5);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('');
+    await expect(candidate.getByLabel('種類')).toHaveValue('place');
     await expect(firstLine).toHaveText('東京の秘密');
 
     await select(0, 2);
