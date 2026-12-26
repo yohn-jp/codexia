@@ -244,7 +244,7 @@ MID: 7e42cc0ab0f57e7a7742882ac1150d85
 UID: OBL-REQ-DATA-003-O01
 TITLE: REQ-DATA-003の成立を検証ケースで確認
 DESIGN_REFERENCE: [データモデル](../architecture/DATA-MODEL.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql; packages/api/src/server/project-access.ts; packages/api/src/persistence-routes.ts
+IMPLEMENTATION_IDENTIFIERS: packages/persistence-postgres/schema/public.sql; packages/persistence-postgres/src/postgres-transaction.ts; packages/api/src/persistence-routes.ts
 SURFACE_IDENTIFIERS: objectId=public.knowledge_relation; routeId=DELETE /api/v1/persistence/projects/{projectId}/documents/{documentId}
 TEST_IDS: TEST-DATA-003-001, TEST-DATA-003-002
 STATEMENT: >>>
@@ -2237,7 +2237,7 @@ MID: 1209b8004704a00a611661230c4330e4
 UID: TEST-AUTH-002-002
 TITLE: 未登録pathとmethodの拒否
 EXECUTION_SCOPE: PRODUCT
-STATEMENT: PostgreSQL APIが未登録pathと不許可methodを認証・本文処理より前に拒否し、拒否した書込みでprojectが作られないことを確認する。
+STATEMENT: PostgreSQL APIが未登録pathと不許可methodを認証情報の検証より前に拒否し、拒否した書込みでprojectが作られないことを確認する。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-002

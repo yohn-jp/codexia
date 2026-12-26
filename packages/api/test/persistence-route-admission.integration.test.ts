@@ -20,7 +20,7 @@ async function startAuthorApi(t: TestContext) {
   return { base, ownerHeaders, persistence };
 }
 
-test('[TEST-AUTH-002-002] PostgreSQL API rejects unknown routes and methods before credentials or body and persists no denied write', async t => {
+test('[TEST-AUTH-002-002] PostgreSQL API rejects unknown routes and methods before credential checks and persists no denied write', async t => {
   const { base, ownerHeaders, persistence } = await startAuthorApi(t);
   const candidateProjectId = randomUUID() as ProjectId;
 
@@ -33,7 +33,7 @@ test('[TEST-AUTH-002-002] PostgreSQL API rejects unknown routes and methods befo
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: candidateProjectId, title: 'must not be created' }),
   });
-  assert.equal(unauthorizedWrongMethod.status, 405, 'the registered template rejects this method before processing credentials or body');
+  assert.equal(unauthorizedWrongMethod.status, 405, 'the registered template rejects this method before credential validation');
   assert.equal(((await unauthorizedWrongMethod.json()) as { code: string }).code, 'METHOD_NOT_ALLOWED');
 
   const wrongMethod = await fetch(`${base}/api/v1/persistence/projects`, {
