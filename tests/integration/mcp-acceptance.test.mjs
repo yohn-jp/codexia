@@ -731,7 +731,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
   assert.deepEqual(described.data.input_schema.required, ['id', 'patch', 'base_revision']);
 
-  // Every public action publishes a derivable schema, except the change set whose own named tool describes it.
+  // Every public action, including the change set, publishes its own derivable input schema.
   const catalog = success(await http.client.callTool({ name: 'discover_actions', arguments: {} }), 'action catalog');
   const schemas = new Map();
   for (const actionId of Object.values(catalog.data).flat()) {
@@ -743,7 +743,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   }
   assert.deepEqual(
     [...schemas].filter(([, schema]) => !schema).map(([actionId]) => actionId),
-    ['story.changes.propose'],
+    [],
   );
   // The published schema must reject what validation rejects for conditional and exclusive fields.
   const ajv = new Ajv2020({ strict: false });
@@ -815,6 +815,28 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       evidence: [{ id: 'evidence-one', sourceKind: 'external', sourceId: 'acceptance', revision: '1' }],
       diagnostics: { before: null, after: null },
     };
+    const validateChangeSet = ajv.compile(schemas.get('story.changes.propose'));
+    assert.equal(validateChangeSet(changeSet), true);
+    for (const invalid of [
+      { ...changeSet, operations: [] },
+      { ...changeSet, goal: '𠮷'.repeat(10_001) },
+    ]) {
+      assert.equal(validateChangeSet(invalid), false);
+      assert.equal(
+        errorCode(
+          await proposer.client.callTool({ name: 'invoke_action', arguments: { action_id: 'story.changes.propose', input: invalid } }),
+          'invalid ChangeSet via generic action',
+        ),
+        'INVALID_INPUT',
+      );
+      assert.equal(
+        errorCode(
+          await proposer.client.callTool({ name: 'submit_change_set', arguments: { change_set: invalid } }),
+          'invalid ChangeSet via named tool',
+        ),
+        'INVALID_INPUT',
+      );
+    }
     for (const attempt of ['first', 'retried']) {
       const submitted = success(
         await proposer.client.callTool({ name: 'submit_change_set', arguments: { change_set: changeSet } }),
