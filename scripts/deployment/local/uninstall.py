@@ -240,7 +240,7 @@ def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Po
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
               cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
-              remove=remove_vm, inspect=inspect_vm):
+              remove=remove_vm, inspect=inspect_vm, owner=0):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
@@ -252,12 +252,11 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
     account = owned_account(root, run, lookup, identity)
     path_check()
     target = {"uid": identity[0], "gid": identity[1]}
-    interrupted = os.path.lexists(marker)
-    if interrupted and json.loads(marker.read_text()) != target:
-        refuse("中断した撤去の記録が現在の対象と一致しない")
-    # Without the account its State cannot be read, so whatever the home still holds is not proven removable.
-    if account is None and not interrupted and os.path.lexists(root / HOME):
-        refuse(f"サービスアカウントがないのに {root / HOME} が残っている。State と Cloudflare 資源の有無を確認できない")
+    # The record of an interrupted removal is trusted only under the same rules as the account creation record.
+    interrupted = supervisor.account_intent(marker, target, owner)
+    # Without the account and its home the State cannot be observed, so what is left is not proven removable.
+    if not interrupted and (not os.path.isdir(account.pw_dir) if account else os.path.lexists(root / HOME)):
+        refuse(f"サービスアカウントとホーム {root / HOME} の片方だけがある。State と Cloudflare 資源の有無を確認できない")
     inspect(root)
     lock_fd = None
     try:
@@ -275,8 +274,7 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
                       "サービスアカウントがないため Cloudflare は確認しません（専用資源が残っている場合があります）。")
                      + "VM に残る Codexia のデータ・ファイル・アカウントを削除します。", "uninstall"):
             refuse("承認されなかった")
-        marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        marker.write_text(json.dumps(target))
+        supervisor.write_record(marker, target, owner)
         remove(root, run, lookup, identity=identity)
     finally:
         if lock_fd is not None:

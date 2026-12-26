@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
@@ -75,6 +76,16 @@ async function checkHost(ctx) {
     await ctx.setState('fixture_cleanup', 'NOT_CHECKED', 'refused to replace pre-existing /etc/codexia state');
     fail('pre-existing /etc/codexia');
   }
+}
+
+/** Root-owned proof, written only after checkHost accepted this disposable runner, that verify-uninstall.py demands. */
+const DISPOSABLE = '/run/codexia-lifecycle-disposable';
+
+async function markDisposable(ctx) {
+  ctx.state.disposableToken = randomUUID();
+  const staged = join(ctx.tmp, 'disposable');
+  await put(staged, ctx.state.disposableToken);
+  await sudo(ctx, ['install', '-m', '0600', '-o', 'root', '-g', 'root', staged, DISPOSABLE]);
 }
 
 async function grantTraversal(ctx) {
@@ -457,6 +468,7 @@ export async function setupHost(ctx) {
   await ctx.setState('first_activation', 'NOT_CHECKED', 'runtime fixture not started');
   const started = ctx.now();
   await checkHost(ctx);
+  await markDisposable(ctx);
   env.CODEXIA_LIFECYCLE_PREFETCH_DIR = join(tmp, 'backend-prefetch');
   const prefetchStarted = ctx.now();
   s.backendPrefetch = await ctx.start(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs'), 'prefetch'], {
@@ -493,7 +505,7 @@ export async function verifyUninstall(ctx) {
     s.backupMounted = false;
   }
   const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
-  const result = await sudo(ctx, ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid)]);
+  const result = await sudo(ctx, ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken]);
   process.stdout.write(result.stdout);
   // The account, its containers and its files are gone: cleanup only removes what the fixture itself added.
   s.runtimeReady = false;

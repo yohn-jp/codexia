@@ -4,6 +4,8 @@
  * unreadable or unidentified stops with nothing removed; there is no resume path, a rerun handles what is still recorded.
  */
 
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { NeedsAction } from './session.mjs';
 
 const PRODUCT_RECORD = 'cloudflare_dns_record.product';
@@ -12,6 +14,17 @@ const DATA_WARNING = [
   'VM 内の DB（原稿を含む）・秘密・State・VM 内バックアップを削除します。元に戻せません。',
   '原稿を残すには、中止して作品ごとのオープンエクスポート（ZIP）か VM 外バックアップを先に取得してください。',
 ];
+
+/** True only when Podman, on the product's own graph root, positively reports that the PostgreSQL volume does not exist. */
+export function stateVolumeAbsent(serviceHome, run = spawnSync) {
+  const podman = args => run('podman', args, { encoding: 'utf8', timeout: 30_000 });
+  const root = podman(['info', '--format', '{{.Store.GraphRoot}}']);
+  return (
+    root.status === 0 &&
+    root.stdout.trim() === path.join(serviceHome, '.local/share/containers/storage') &&
+    podman(['volume', 'exists', 'codexia-postgres']).status === 1
+  );
+}
 
 export async function uninstallCloudflare({
   hasState,

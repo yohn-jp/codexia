@@ -63,7 +63,7 @@ import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './
 import { convergeCloudflareWith, EXIT, NeedsAction, probeRepairGuide, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
-import { uninstallCloudflare } from './uninstall.mjs';
+import { stateVolumeAbsent, uninstallCloudflare } from './uninstall.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const supplyDirectory = path.join(repositoryRoot, 'deploy/opentofu/supply');
@@ -236,6 +236,9 @@ const absentEdge = (origin, observation, now) => ({
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
 export const defaultSeams = Object.freeze({
+  // Written by the root half of `uninstall` while it deletes the VM side (uninstall.py).
+  stateVolumeAbsent,
+  removalStarted: () => Boolean(fs.lstatSync('/var/lib/codexia-bootstrap/uninstall.started', { throwIfNoEntry: false })),
   acquireBootstrapRelease,
   loadCfApproval,
   prepareCfRuntime: options =>
@@ -1355,9 +1358,8 @@ export async function buildDeps(
         await uninstallCloudflare({
           notice: ui.notice,
           hasState: () => Boolean(fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false })),
-          // The State lives in the product's PostgreSQL volume: only its absence proves that there never was one here.
-          stateAbsent: () =>
-            !fs.lstatSync(path.join(serviceHome, '.local/share/containers/storage/volumes/codexia-postgres'), { throwIfNoEntry: false }),
+          // The State lives in the product's PostgreSQL volume: only its absence proves that there is none here.
+          stateAbsent: () => seam.stateVolumeAbsent(serviceHome),
           retainedState: () => retained().length > 0,
           select: () => cloudflare.select(),
           recover: async target => {
@@ -1910,6 +1912,9 @@ export async function main(argv, io = { stdout: process.stderr }, seams = {}) {
         if (isEnvironmentReady(checks)) ui.next?.('初回配備を始める: sudo codexia-bootstrap run（変更前に内容と承認を確認する）');
         return environmentExit(checks);
       }
+      // Every entry, not only the root one: nothing is installed onto a half removed VM.
+      if (['run', 'enable-backup'].includes(cli.command) && (seams.removalStarted ?? defaultSeams.removalStarted)())
+        throw new NeedsAction('UNINSTALL_INCOMPLETE', '撤去が途中です。何も変更していません', 'sudo codexia-bootstrap uninstall');
       deps = await buildDeps(cli, { ui, stdin: io.stdin, stdout: io.stdout, seams });
       const input = io.stdin ?? process.stdin;
       for (const stream of new Set([input, io.stdout])) {

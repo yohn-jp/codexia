@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Root half of the uninstall acceptance on the disposable lifecycle host: verify-uninstall.py <uid> <gid>."""
+"""Root half of the uninstall acceptance on the disposable lifecycle host: verify-uninstall.py <uid> <gid> <fixture token>."""
 import importlib.util
 import os
 from pathlib import Path
 import pwd
+import stat
 import subprocess
 import sys
 
@@ -11,7 +12,18 @@ _spec = importlib.util.spec_from_file_location("uninstall", Path(__file__).resol
 uninstall = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(uninstall)
 
-assert os.environ.get("SUDO_USER") and Path("/home/codexia").is_dir(), "disposable lifecycle host only"
+# This deletes a real installation. It runs only where the lifecycle fixture proved the host disposable; never `assert`,
+# which `python -O` drops.
+proof = Path("/run/codexia-lifecycle-disposable")
+try:
+    info = proof.lstat()
+    proven = (stat.S_ISREG(info.st_mode) and info.st_uid == 0 and stat.S_IMODE(info.st_mode) == 0o600
+              and len(sys.argv) == 4 and proof.read_text() == sys.argv[3]
+              and not Path(uninstall.supervisor.PACKAGE).exists())
+except OSError:
+    proven = False
+if not proven:
+    sys.exit("verify-uninstall.py は使い捨ての lifecycle fixture 専用です。何も変更していません")
 identity = (int(sys.argv[1]), int(sys.argv[2]))
 home = Path("/home/codexia")
 external = home / "codexia-external-backup"

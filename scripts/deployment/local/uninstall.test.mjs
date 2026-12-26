@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acquireHostLock, HostLockBusy } from '../engine/lock.mjs';
 import { unresumableInstallation } from './session.mjs';
-import { uninstallCloudflare } from './uninstall.mjs';
+import { stateVolumeAbsent, uninstallCloudflare } from './uninstall.mjs';
 
 const resources = [
   { address: 'cloudflare_dns_record.product', attributes: { id: 'dns', name: 'codexia.example.com' } },
@@ -81,6 +81,19 @@ test('missing credentials never prove that there is no State', async () => {
     await assert.rejects(run, { code: 'STATE_UNPROVEN' });
     assert.deepEqual(calls, []);
   }
+});
+
+test('only Podman on the product graph root proves that there is no State volume', () => {
+  const observe = (root, exists, status = 0) =>
+    stateVolumeAbsent('/home/codexia', (_, [command]) =>
+      command === 'info' ? { status, stdout: `${root}\n` } : { status: exists, stdout: '' },
+    );
+  const product = '/home/codexia/.local/share/containers/storage';
+  assert.equal(observe(product, 1), true);
+  assert.equal(observe(product, 0), false);
+  assert.equal(observe(product, 125), false);
+  assert.equal(observe(product, 1, 125), false);
+  assert.equal(observe('/srv/other-graphroot', 1), false);
 });
 
 test('only an installation this release cannot continue stops, and removal is recommended only when proven empty', () => {
@@ -168,7 +181,7 @@ def attempt(state, args=(), status=0, done=True, approve=False):
             code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
                                     cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
                                     identity=identity, path_check=lambda: None, remove=remove,
-                                    inspect=inspect)
+                                    inspect=inspect, owner=identity[0])
     except RuntimeError:
         code = "refused"
     return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
@@ -189,9 +202,20 @@ results = {
 orphaned = machine()
 orphaned[1].clear()
 results["orphaned"] = attempt(orphaned, approve=True)
+homeless = machine()
+(homeless[0] / "home/codexia").rmdir()
+results["homeless"] = attempt(homeless, approve=True)
+partial = machine()
+(partial[0] / module.supervisor.UNINSTALL_MARKER).write_text('{"uid":')
+results["partialMarker"] = attempt(partial, approve=True)
+# An interrupted record write leaves only its staged file, which never counts as a started removal.
+staged = machine()
+(staged[0] / (module.supervisor.UNINSTALL_MARKER + ".new")).write_text('{"uid":')
+results["staged"] = attempt(staged)
 interrupted = machine()
 marker = interrupted[0] / module.supervisor.UNINSTALL_MARKER
 marker.write_text(json.dumps({"uid": identity[0], "gid": identity[1]}))
+marker.chmod(0o600)
 results["markerRefused"] = attempt(interrupted)
 results["markerApproved"] = attempt(interrupted, approve=True)
 results["rerun"] = attempt(interrupted)
@@ -224,8 +248,10 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.deepEqual(outcome('failed'), kept(3));
   for (const name of ['active', 'unknown']) assert.deepEqual(outcome(name), kept('refused'), name);
   // A preservation problem known in advance stops before anything in Cloudflare changes.
-  for (const name of ['mounted', 'foreign', 'orphaned']) assert.deepEqual(outcome(name), kept('refused', []), name);
+  for (const name of ['mounted', 'foreign', 'orphaned', 'homeless', 'partialMarker'])
+    assert.deepEqual(outcome(name), kept('refused', []), name);
   assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
+  assert.deepEqual(outcome('staged'), [0, ['cloudflare'], true, false]);
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);

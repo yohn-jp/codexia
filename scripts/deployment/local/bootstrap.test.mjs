@@ -2105,11 +2105,25 @@ test('uninstall without a terminal stops at its confirmation before any token or
   const f = fixture();
   const lines = [];
   try {
-    const status = await run(['uninstall', ...flags, '--service-home', f.home], f.seams, lines);
+    const seams = { ...f.seams, stateVolumeAbsent: () => true };
+    const status = await run(['uninstall', ...flags, '--service-home', f.home], seams, lines);
     assert.notEqual(status, 0, lines.join(''));
     assert.match(lines.join(''), /削除します。元に戻せません/u);
     assert.match(lines.join(''), /NEEDS_TERMINAL|端末が必要/u);
     assert.ok(!f.calls.some(call => call[0] === 'issue'));
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('a half removed VM is refused by the common entry, not only by the root one', async () => {
+  const f = fixture();
+  const lines = [];
+  try {
+    const status = await run(['run', ...flags, '--service-home', f.home], { ...f.seams, removalStarted: () => true }, lines);
+    assert.notEqual(status, 0, lines.join(''));
+    assert.match(lines.join(''), /撤去が途中です/u);
+    assert.deepEqual(f.calls, []);
   } finally {
     f.cleanup();
   }

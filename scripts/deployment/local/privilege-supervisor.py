@@ -115,6 +115,19 @@ def ensure_original_sudo(*, ask=ask, run=subprocess.run, is_rs=sudo_is_rs):
         raise RuntimeError("sudo.ws への切替を確認できない")
 
 
+def write_record(marker, value, owner):
+    """Published whole or not at all: an interruption never leaves a partial record under its name."""
+    marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    require_intent_directory(marker.parent, owner)
+    staged = marker.with_name(marker.name + ".new")
+    staged.unlink(missing_ok=True)
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        json.dump(value, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(staged, marker)
+
+
 def require_intent_directory(directory, owner):
     """The record proves provenance only while nobody else can place or replace it."""
     info = directory.lstat()
@@ -190,15 +203,7 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     if not ask(f"Codexia 専用アカウント codexia（uid/gid {uid}/{gid}、パスワードロック）を作成する。", "codexia"):
         raise RuntimeError("承認されなかった。アカウントは作成していない。同じ入口を再実行すると再開できる")
     if not resumable:
-        marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        require_intent_directory(marker.parent, marker_owner)
-        staged = marker.with_name(marker.name + ".new")
-        staged.unlink(missing_ok=True)
-        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-            json.dump(identity, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(staged, marker)
+        write_record(marker, identity, marker_owner)
     if account is None:
         if find(grp.getgrnam, "codexia") is None:
             run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
