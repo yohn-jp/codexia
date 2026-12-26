@@ -28,7 +28,35 @@ curl --proto '=https' --proto-redir '=https' -fsSL https://raw.githubusercontent
 
 `sudo codexia-bootstrap run` はサービスアカウント `codexia` が未作成の空VMから到達できる特権起動入口です。変更前に承認を表示し、承認を得られなければ安全停止します。必要ならsudo-rsからsudo.wsへの明示承認済み切替、サービスアカウントの作成、既存Ansible環境の準備を行い、R4以降は既存の配備正本に従います。パッケージ導入そのものがCloudflareやDBを変更することはありません。
 
-パッケージの更新・削除は、パッケージ変更前にhost.lockを標準の`flock`で確認し、配備が保持中なら拒否します。配備の完了後に標準の`apt`を再実行します。外部のflockラッパーは不要です。中断・不完全な導入は`doctor`と`dpkg --verify`で状態を確認し、同一APT配布元からの再導入で回復します。DB・State・資格・原稿はパッケージ操作の対象外です。
+パッケージの更新・削除は、パッケージ変更前にhost.lockを標準の`flock`で確認し、配備が保持中なら拒否します。配備の完了後に標準の`apt`を再実行します。外部のflockラッパーは不要です。中断・不完全な導入は`doctor`と`dpkg --verify`で状態を確認します。DB・State・資格・原稿はパッケージ操作の対象外です。
+
+### 同一版の再導入
+
+パッケージが導入済み扱いでも同梱ファイルの欠落や改変があるときは、通常の `apt-get install` で直らないことがあります。稼働中のBackendの認定セットを意図せず置き換えないよう、導入済み版を確認し、記録された同じ版を署名済みAPT配布元から明示的に再展開します。
+
+```bash
+(
+  set -e
+  version=$(dpkg-query -W -f='${Version}' codexia-bootstrap)
+  sudo apt-get -o APT::Update::Error-Mode=any update
+  sudo apt-get install --reinstall "codexia-bootstrap=$version"
+  sudo dpkg --verify codexia-bootstrap
+)
+```
+
+版を確認できない、同じ版を取得できない、検証が完了しない場合は配備を開始せず停止します。Gitのcheckoutやパッケージ内ファイルの手作業による補完は行いません。
+
+### 初回配備が未完了のまま新しいBootstrap版へ更新する
+
+署名済みの新しい版が公開されていることを確認したうえで、まずパッケージだけを更新します。初回配備の再開中は、稼働済みBackend向けの通常更新（R8）の手順と混同しません。
+
+```bash
+sudo apt-get -o APT::Update::Error-Mode=any update
+sudo apt-get install --only-upgrade codexia-bootstrap
+dpkg-query -W codexia-bootstrap
+```
+
+新しい版の `sudo codexia-bootstrap run` で観測し、再開可能ならそのまま続けます。`INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合に限り、表示された理由と原稿の有無を確認し、後述の「撤去してやり直す」を別承認で実行します。既存の稼働済みBackendを更新する場合は必ず手順6に従います。
 
 ## 2. 起動条件だけを確認する（任意）
 

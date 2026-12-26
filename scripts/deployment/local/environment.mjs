@@ -21,7 +21,7 @@ export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
 const INITIAL_HOST_REMEDY = '新規VMでは独立した運用者が sudo codexia-bootstrap run を実行し、起動前提の準備を承認してください。';
-export const PREPARE_HOST_REMEDY = '署名検証済みの .deb を排他付きで apt により再導入する（README の導入手順。標準の回復）';
+export const PREPARE_HOST_REMEDY = '署名検証済みの .deb を排他付きで apt により再導入する（README の同一版の再導入手順: apt-get install --reinstall codexia-bootstrap=<導入済み版>）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze([
   'deploy/ansible/site.yml',
@@ -296,10 +296,10 @@ export async function checkEnvironment({
       'repository.contract',
       absent.length === 0 ? 'OK' : 'MISSING',
       absent.length === 0 ? '認定リポジトリの契約ファイルがあります。' : `契約ファイルがありません: ${absent.join(', ')}`,
-      absent.length === 0 ? '' : '認定 source のリポジトリを正しくチェックアウトしてください。',
+      absent.length === 0 ? '' : PREPARE_HOST_REMEDY,
     );
   } catch (error) {
-    unknownError('repository.contract', error, '認定 source のチェックアウトを確認してください。');
+    unknownError('repository.contract', error, PREPARE_HOST_REMEDY);
   }
 
   // 6. State credentials (owner-only files written by Ansible secrets/base). Missing means host -> secrets -> base is not converged.

@@ -277,6 +277,27 @@ describe('checkEnvironment', () => {
     );
   });
 
+  test('missing or unreadable packaged contract files point to the same signed APT repair as package integrity', async () => {
+    const contract = path.join(repositoryRoot, 'deploy/ansible/site.yml');
+    for (const status of ['MISSING', 'UNKNOWN']) {
+      const checks = await check({
+        fs: {
+          ...defaultFs,
+          lstat: file => {
+            if (file !== contract) return defaultFs.lstat(file);
+            if (status === 'UNKNOWN') throw new Error('unreadable packaged asset');
+            return undefined;
+          },
+        },
+        run: (file, args) => (file === '/bin/bash' ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : fakeRun(file, args)),
+      });
+      const packaged = byId(checks, 'repository.contract');
+      assert.equal(packaged.status, status);
+      assert.equal(packaged.remedy, byId(checks, 'package.integrity').remedy);
+      assert.match(packaged.remedy, /apt-get install --reinstall/u);
+    }
+  });
+
   test('a root session is refused with a remedy', async () => {
     const check0 = byId(await check({ os: { getuid: () => 0 } }), 'runtime.user');
     assert.equal(check0.status, 'MISSING');
