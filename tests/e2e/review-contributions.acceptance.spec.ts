@@ -254,6 +254,44 @@ coreOnlyTest('Core presents native Knowledge review without Story or Speaker con
   expect(canonicalNode.status()).toBe(404);
 });
 
+test('Story settings never replace the newly selected entity with a late earlier response', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
+  test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story is selected by the full profile.');
+  const initial = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+  const project = await createReviewProject(initial);
+  await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
+  const panel = await openWorkspaceContributionPanel(page, 'story.inspector', '作品の設定');
+  const selection = panel.getByRole('combobox', { name: '作品の設定項目' });
+  await expect(selection.locator('option').filter({ hasText: 'Akari' })).toBeAttached();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/projects/*/actions/story.entities.get', async route => {
+    const body = route.request().postDataJSON() as { input: { id: string } };
+    if (body.input.id !== 'char-akari') return route.continue();
+    await gate;
+    return route.continue();
+  });
+  try {
+    await selection.selectOption('char-akari');
+    await selection.selectOption('char-sumi');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    const late = page.waitForResponse(
+      response =>
+        actionResponse(response, 'story.entities.get') &&
+        (response.request().postDataJSON() as { input: { id: string } }).input.id === 'char-akari',
+    );
+    release();
+    await (await late).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(selection).toHaveValue('char-sumi');
+  } finally {
+    release();
+  }
+});
+
 test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved Core proposals', async ({
   page,
   authorizeAuthor,

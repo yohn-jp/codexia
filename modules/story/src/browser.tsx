@@ -551,17 +551,17 @@ function ReadOnlyNotes({ value }: { value: StructuredNotes | null }) {
 function useAction(context: BrowserModuleContext) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const invoke = async <T,>(id: string, input: unknown): Promise<T> => {
+  const invoke = async <T,>(id: string, input: unknown, isCurrent = () => true): Promise<T> => {
     setBusy(true);
     setMessage('');
     try {
       const result = await context.invoke(id, input);
       return resultData<T>(result);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error));
+      if (isCurrent()) setMessage(error instanceof Error ? error.message : String(error));
       throw error;
     } finally {
-      setBusy(false);
+      if (isCurrent()) setBusy(false);
     }
   };
   const status = message ? <Notice role="alert">{message}</Notice> : busy ? <Notice role="status">読み込んでいます…</Notice> : null;
@@ -574,6 +574,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   const [entities, setEntities] = useState<Entity[]>([]);
   const [sceneId, setSceneId] = useState('');
   const [scene, setScene] = useState<SceneContext | null>(null);
+  const sceneRead = useRef(0);
   const [metadata, setMetadata] = useState<Record<string, string>>({});
   const pendingReorder = useRef<{ intent: string; idempotencyKey: string } | null>(null);
   const refresh = async () => {
@@ -587,9 +588,13 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
       .catch(() => setEntities([]));
   }, [context.snapshot.projectId, context.snapshot.projectVersion]);
   const selectScene = async (id: string) => {
+    const generation = ++sceneRead.current;
+    const isCurrent = () => generation === sceneRead.current;
     setSceneId(id);
+    setScene(null);
     try {
-      const selected = await invoke<SceneContext | null>('story.scene.context', { sceneId: id });
+      const selected = await invoke<SceneContext | null>('story.scene.context', { sceneId: id }, isCurrent);
+      if (!isCurrent()) return;
       setScene(selected);
       if (selected)
         setMetadata({
@@ -603,12 +608,12 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
           mentions: Array.isArray(selected.scene.raw.mentions) ? selected.scene.raw.mentions.join(', ') : '',
         });
     } catch {
-      setScene(null);
+      if (isCurrent()) setScene(null);
     }
   };
   const saveMetadata = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!scene) return;
+    if (!scene || scene.scene.id !== sceneId) return;
     const patch: Record<string, unknown> = {};
     for (const key of ['title', 'goal', 'conflict', 'date', 'pov', 'location'] as const) patch[key] = metadata[key]?.trim() || null;
     for (const key of ['appears', 'mentions'] as const) patch[key] = splitList(metadata[key] ?? '');
@@ -785,6 +790,8 @@ const CREATABLE_TYPES = [
 function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const { invoke, busy, status, setMessage } = useAction(context);
   const [entity, setEntity] = useState<Entity | null>(null);
+  const [selectedWorkEntityId, setSelectedWorkEntityId] = useState('');
+  const entityRead = useRef(0);
   const [name, setName] = useState('');
   const [tags, setTags] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -820,51 +827,60 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       .catch(() => setSeriesOverlay(null));
   }, [context.snapshot.projectId, context.snapshot.projectVersion]);
   const openEntity = async (entityId: string) => {
-    const found = await invoke<Entity | null>('story.entities.get', { id: entityId.trim() });
-    setEntity(found);
-    if (!found) {
-      setBacklinks([]);
-      setAppearances([]);
-      setNotes(null);
-      return;
+    const generation = ++entityRead.current;
+    const isCurrent = () => generation === entityRead.current;
+    setSelectedWorkEntityId(entityId);
+    setEntity(null);
+    setBacklinks([]);
+    setAppearances([]);
+    setNotes(null);
+    try {
+      const found = await invoke<Entity | null>('story.entities.get', { id: entityId.trim() }, isCurrent);
+      if (!isCurrent() || !found) return;
+      const [links, scenes] = await Promise.all([
+        invoke<typeof backlinks>('story.entities.backlinks', { id: found.id }, isCurrent),
+        invoke<typeof appearances>('story.entities.appearances', { id: found.id }, isCurrent),
+      ]);
+      if (!isCurrent()) return;
+      setEntity(found);
+      setName(found?.name ?? String(found?.raw.title ?? ''));
+      setTags((found?.tags ?? []).join(', '));
+      setFields(
+        Object.fromEntries(
+          (EDITABLE_FIELDS[found.type] ?? []).map(({ key }) => {
+            const value = found.raw[key];
+            return [
+              key,
+              Array.isArray(value)
+                ? value.filter((item): item is string => typeof item === 'string').join(', ')
+                : value == null
+                  ? ''
+                  : String(value),
+            ];
+          }),
+        ),
+      );
+      setNotes(readStoryNotes(found.raw.notes));
+      setNotesDirty(false);
+      setRelations(
+        Array.isArray(found.raw.relations)
+          ? found.raw.relations
+              .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
+              .map(item => ({ ...item }))
+          : [],
+      );
+      setRelationKind(relationChoicesFor(found.type)[0]?.kind ?? 'related');
+      setBacklinks(links);
+      setAppearances(scenes);
+    } catch {
+      /* The current request's error is displayed by useAction. */
     }
-    setName(found?.name ?? String(found?.raw.title ?? ''));
-    setTags((found?.tags ?? []).join(', '));
-    setFields(
-      Object.fromEntries(
-        (EDITABLE_FIELDS[found.type] ?? []).map(({ key }) => {
-          const value = found.raw[key];
-          return [
-            key,
-            Array.isArray(value)
-              ? value.filter((item): item is string => typeof item === 'string').join(', ')
-              : value == null
-                ? ''
-                : String(value),
-          ];
-        }),
-      ),
-    );
-    setNotes(readStoryNotes(found.raw.notes));
-    setNotesDirty(false);
-    setRelations(
-      Array.isArray(found.raw.relations)
-        ? found.raw.relations
-            .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
-            .map(item => ({ ...item }))
-        : [],
-    );
-    setRelationKind(relationChoicesFor(found.type)[0]?.kind ?? 'related');
-    const [links, scenes] = await Promise.all([
-      invoke<typeof backlinks>('story.entities.backlinks', { id: found.id }),
-      invoke<typeof appearances>('story.entities.appearances', { id: found.id }),
-    ]);
-    setBacklinks(links);
-    setAppearances(scenes);
   };
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!entity) return;
+    if (!entity || entity.id !== selectedWorkEntityId) return;
+    const generation = entityRead.current;
+    const isCurrent = () => generation === entityRead.current;
     const patch: Record<string, unknown> = {};
     if (entity.name !== undefined || entity.raw.title === undefined) patch.name = name;
     else patch.title = name;
@@ -879,12 +895,17 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     if (notesDirty && notes) patch.notes = notes;
     patch.relations = relations;
     try {
-      const updated = await invoke<Entity>('story.entities.update', {
-        id: entity.id,
-        patch,
-        base_revision: entity.revision,
-        operation_id: operationId(),
-      });
+      const updated = await invoke<Entity>(
+        'story.entities.update',
+        {
+          id: entity.id,
+          patch,
+          base_revision: entity.revision,
+          operation_id: operationId(),
+        },
+        isCurrent,
+      );
+      if (!isCurrent()) return;
       setEntity(updated);
       setMessage(`「${name}」の変更を提案しました。承認待ちの変更で確認してから適用してください。`);
     } catch {
@@ -1080,7 +1101,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         </ChoiceField>
         <ChoiceField
           label="作品の設定項目"
-          value={entity && workEntityIds.has(entity.id) && visibleWorkEntities.some(item => item.id === entity.id) ? entity.id : ''}
+          value={
+            workEntityIds.has(selectedWorkEntityId) && visibleWorkEntities.some(item => item.id === selectedWorkEntityId)
+              ? selectedWorkEntityId
+              : ''
+          }
           onChange={event => {
             if (event.target.value) void openEntity(event.target.value);
           }}
