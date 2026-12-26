@@ -614,16 +614,23 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
   const saveMetadata = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!scene || scene.scene.id !== sceneId) return;
+    const generation = sceneRead.current;
+    const isCurrent = () => generation === sceneRead.current;
     const patch: Record<string, unknown> = {};
     for (const key of ['title', 'goal', 'conflict', 'date', 'pov', 'location'] as const) patch[key] = metadata[key]?.trim() || null;
     for (const key of ['appears', 'mentions'] as const) patch[key] = splitList(metadata[key] ?? '');
     try {
-      await invoke('story.scene.metadata.update', {
-        sceneId: scene.scene.id,
-        patch,
-        base_revision: scene.sceneRevision,
-        operation_id: operationId(),
-      });
+      await invoke(
+        'story.scene.metadata.update',
+        {
+          sceneId: scene.scene.id,
+          patch,
+          base_revision: scene.sceneRevision,
+          operation_id: operationId(),
+        },
+        isCurrent,
+      );
+      if (!isCurrent()) return;
       setMessage(`「${entityLabel(scene.scene)}」の場面情報の変更を提案しました。レビューで確認してから適用してください。`);
     } catch {
       /* The panel displays the machine error. */
@@ -816,8 +823,10 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const [createVolume, setCreateVolume] = useState('');
   const [createChapter, setCreateChapter] = useState('');
   const [createCharacters, setCreateCharacters] = useState<string[]>([]);
-  const [backlinks, setBacklinks] = useState<Array<{ entity: Entity; link: { kind: string } }>>([]);
-  const [appearances, setAppearances] = useState<Array<{ scene: Entity; kinds: string[] }>>([]);
+  type Backlinks = Array<{ entity: Entity; link: { kind: string } }>;
+  type Appearances = Array<{ scene: Entity; kinds: string[] }>;
+  const [backlinks, setBacklinks] = useState<Backlinks | null | 'error'>(null);
+  const [appearances, setAppearances] = useState<Appearances | null | 'error'>(null);
   useEffect(() => {
     void invoke<Entity[]>('story.entities.list', {})
       .then(setAvailableEntities)
@@ -831,17 +840,12 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     const isCurrent = () => generation === entityRead.current;
     setSelectedWorkEntityId(entityId);
     setEntity(null);
-    setBacklinks([]);
-    setAppearances([]);
+    setBacklinks(null);
+    setAppearances(null);
     setNotes(null);
     try {
       const found = await invoke<Entity | null>('story.entities.get', { id: entityId.trim() }, isCurrent);
       if (!isCurrent() || !found) return;
-      const [links, scenes] = await Promise.all([
-        invoke<typeof backlinks>('story.entities.backlinks', { id: found.id }, isCurrent),
-        invoke<typeof appearances>('story.entities.appearances', { id: found.id }, isCurrent),
-      ]);
-      if (!isCurrent()) return;
       setEntity(found);
       setName(found?.name ?? String(found?.raw.title ?? ''));
       setTags((found?.tags ?? []).join(', '));
@@ -870,8 +874,23 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
           : [],
       );
       setRelationKind(relationChoicesFor(found.type)[0]?.kind ?? 'related');
-      setBacklinks(links);
-      setAppearances(scenes);
+      // These independent read-only projections must not block or release the edit action.
+      void context
+        .invoke('story.entities.backlinks', { id: found.id })
+        .then(result => {
+          if (isCurrent()) setBacklinks(resultData<Backlinks>(result));
+        })
+        .catch(() => {
+          if (isCurrent()) setBacklinks('error');
+        });
+      void context
+        .invoke('story.entities.appearances', { id: found.id })
+        .then(result => {
+          if (isCurrent()) setAppearances(resultData<Appearances>(result));
+        })
+        .catch(() => {
+          if (isCurrent()) setAppearances('error');
+        });
     } catch {
       /* The current request's error is displayed by useAction. */
     }
@@ -1293,7 +1312,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             </details>
           </Group>
           <Group title="この項目を参照している項目">
-            {backlinks.length ? (
+            {backlinks === null ? (
+              <Help>参照を読み込んでいます。</Help>
+            ) : backlinks === 'error' ? (
+              <Notice role="alert">参照を読み込めませんでした。項目を選び直してください。</Notice>
+            ) : backlinks.length ? (
               <List>
                 {backlinks.map(({ entity: from, link }, index) => (
                   <Item key={`${from.id}-${link.kind}-${index}`}>
@@ -1306,7 +1329,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             )}
           </Group>
           <Group title="登場する場面">
-            {appearances.length ? (
+            {appearances === null ? (
+              <Help>登場する場面を読み込んでいます。</Help>
+            ) : appearances === 'error' ? (
+              <Notice role="alert">登場する場面を読み込めませんでした。項目を選び直してください。</Notice>
+            ) : appearances.length ? (
               <List>
                 {appearances.map(({ scene, kinds }) => (
                   <Item key={scene.id}>
