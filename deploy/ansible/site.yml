@@ -131,7 +131,7 @@
           become: true
           become_user: "{{ codexia_service_user }}"
           environment: "{{ service_runtime_env }}"
-      when: codexia_stage == 'bootstrap' and codexia_expected_absent_database is defined
+      when: codexia_stage == 'bootstrap' and (codexia_expected_absent_database is defined or codexia_expected_initial_reset is defined)
 
     - name: Install the management Tunnel connector from the approved IaC credential
       ansible.builtin.include_tasks: connector.yml

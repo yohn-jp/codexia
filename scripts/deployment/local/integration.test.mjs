@@ -17,6 +17,36 @@ const approvePlan = (_s, sink) => async request => {
   return true;
 };
 
+test('initial empty DB disposal is an independent local approval and never enters Cloudflare', async () => {
+  const binding = { hostId: 'a'.repeat(64), clusterId: '123', databaseOid: '456', image: 'old' };
+  for (const [command, evidence, approved, expected] of [
+    ['plan', binding, false, EXIT.NEEDS_ACTION],
+    ['run', undefined, true, EXIT.NEEDS_ACTION],
+    ['run', binding, false, EXIT.NEEDS_ACTION],
+    ['run', binding, true, EXIT.OK],
+  ]) {
+    const s = scenario('r4');
+    try {
+      let calls = 0;
+      s.deps.initialResetRequested = true;
+      s.deps.preflightHost = async () => ({ host: { database: { state: 'initialized' }, initialReset: evidence } });
+      s.deps.disposeInitialDatabase = async value => {
+        assert.deepEqual(value, binding);
+        calls += 1;
+      };
+      s.deps.cloudflare.select = () => assert.fail('Local disposal cannot use Cloudflare');
+      s.deps.ui.approve = async request => {
+        assert.equal(request.id, 'initial-db-reset');
+        return approved;
+      };
+      assert.equal(await runLocalBootstrap({ command, deps: s.deps }), expected);
+      assert.equal(calls, expected === EXIT.OK ? 1 : 0);
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R8 updates only the independently changed certified components and converges on their actual identities', async () => {
   for (const [backend, frontend] of [
     [true, true],

@@ -34,6 +34,7 @@ export async function observeLifecycleHost({
   onProgress = null,
   recovery = false,
   adoption = false,
+  initialReset = false,
   lockHolderPid = null,
 }) {
   const { repository, repositoryId, ownerId } = context;
@@ -68,6 +69,7 @@ export async function observeLifecycleHost({
         codexia_preflight_system_units: systemUnits,
         codexia_preflight_recovery: recovery,
         codexia_preflight_adoption: adoption,
+        ...(initialReset ? { codexia_preflight_initial_reset: true } : {}),
         ...(lockHolderPid ? { codexia_host_lock_holder_pid: lockHolderPid } : {}),
       }),
       { mode: 0o600, flag: 'wx' },

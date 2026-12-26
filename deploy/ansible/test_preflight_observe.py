@@ -598,6 +598,45 @@ class AbsentDatabaseResetTests(unittest.TestCase):
         cls.reset = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.reset)
 
+    def test_initial_disposal_rechecks_exact_proof_before_any_mutation(self):
+        reset = self.reset
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            state = home / ".local/state/codexia-deploy"
+            state.mkdir(parents=True)
+            (state / "host.lock").touch(mode=0o600)
+            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "gateState": "closed"}
+            with patch.object(reset.runpy, "run_path", return_value={"initial_reset_binding": lambda _: {**expected, "databaseOid": "457"}}), \
+                    patch.object(reset, "stop_slot") as stop, patch.object(reset, "admin_sql") as sql:
+                with self.assertRaises(ValueError):
+                    reset.dispose_initial(expected, home, "observer")
+                stop.assert_not_called()
+                sql.assert_not_called()
+
+    def test_initial_disposal_drops_only_the_exact_empty_db_after_stopping_setup(self):
+        reset = self.reset
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            state = home / ".local/state/codexia-deploy"
+            state.mkdir(parents=True)
+            (state / "host.lock").touch(mode=0o600)
+            intent = state / "owner-setup.intent"
+            intent.write_text("retained until ordinary R4")
+            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "gateState": "closed"}
+            events = []
+            def proof(_):
+                events.append("proof")
+                return expected
+            with patch.object(reset.runpy, "run_path", return_value={"initial_reset_binding": proof}), \
+                    patch.object(reset, "stop_slot", side_effect=lambda *_: events.append("stop")), \
+                    patch.object(reset, "exists", return_value=False), \
+                    patch.object(reset, "command", return_value=(3, "inactive")), \
+                    patch.object(reset, "admin_sql", side_effect=lambda query, read_only: events.append(query)), \
+                    patch.object(reset, "verify_absent", side_effect=lambda cluster: events.append(cluster)):
+                reset.dispose_initial(expected, home, "observer")
+            self.assertEqual(events, ["proof", "stop", "proof", "DROP DATABASE codexia", "123"])
+            self.assertTrue(intent.exists())
+
     def test_recheck_blocks_existing_database_before_slot_mutation(self):
         reset = self.reset
         with tempfile.TemporaryDirectory() as tmp:

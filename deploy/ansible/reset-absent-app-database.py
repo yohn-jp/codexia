@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""R4 convergence of a verified absent application DB; never delete a database."""
+"""R4 absent DB convergence and separately approved initial-empty DB disposal."""
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -177,6 +178,35 @@ def take_host_lock(handle, lock_path):
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def dispose_initial(expected, home, observer):
+    state = home / ".local/state/codexia-deploy"
+    units = home / ".config/containers/systemd"
+    lock = state / "host.lock"
+    verify = runpy.run_path(observer)["initial_reset_binding"]
+    fd = os.open(lock, os.O_RDWR | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and stat.S_IMODE(info.st_mode) == 0o600, "Unexpected host lock")
+        take_host_lock(fd, lock)
+        require(verify(home) == expected, "The approved initial database or setup slot changed")
+        # The only permitted running slot is positively verified setup-only.
+        # Retain all setup markers until DROP has definitely completed.
+        if expected["gateState"] == "open":
+            close_publication_gate()
+        if expected["setupSlot"] is not None:
+            stop_slot("codexia-api", units)
+        current = verify(home)
+        require(current == {**expected, "gateState": "closed"} and not exists("container", "codexia-api"),
+                "Initial database identity changed or setup still runs")
+        _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (3, 4))
+        require(active in ("inactive", "unknown"), "The setup service is not stopped")
+        admin_sql("DROP DATABASE codexia", read_only=False)
+        verify_absent(expected["clusterId"])
+    finally:
+        os.close(fd)
+
+
 def converge(expected, home):
     state = home / ".local/state/codexia-deploy"
     auth = home / ".config/codexia-auth"
@@ -231,9 +261,13 @@ def converge(expected, home):
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 2, "Expected an approved absence identity")
-        converge(sys.argv[1], Path(os.environ["HOME"]))
-        print("CONVERGED_ABSENT_DATABASE")
+        if len(sys.argv) == 4 and sys.argv[1] == "--dispose-initial":
+            dispose_initial(json.loads(sys.argv[2]), Path(os.environ["HOME"]), sys.argv[3])
+            print("DISPOSED_INITIAL_DATABASE")
+        else:
+            require(len(sys.argv) == 2, "Expected an approved absence identity")
+            converge(sys.argv[1], Path(os.environ["HOME"]))
+            print("CONVERGED_ABSENT_DATABASE")
     except (OSError, ValueError, subprocess.SubprocessError):
         print("Absent database bootstrap stopped: prerequisites or current host state could not be verified", file=sys.stderr)
         raise SystemExit(1)

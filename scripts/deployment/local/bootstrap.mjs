@@ -76,6 +76,7 @@ const optionSpec = {
   approve: { type: 'string', multiple: true },
   'allow-update': { type: 'string', multiple: true },
   'allow-rotate': { type: 'string', multiple: true },
+  'reset-empty-initial-database': { type: 'boolean' },
   'allow-delete': { type: 'string', multiple: true },
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
@@ -95,6 +96,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
           承認の上でCloudflare上に作成し、終了時に失効する）
   run     初回配備を段階ごとに確認して実行（非対話は単一段階）
   enable-backup  稼働後（R6完了後）の backup 実行主体を承認して配備（sudo -u codexia -H で実行。定期実行は有効化しない）
+初回未稼働・空DBの再初期化: --reset-empty-initial-database（別手動承認。アプリDBのみ破棄し、通常runを再実行）
 新規VMでの初回入口: sudo codexia-bootstrap run（doctor/plan は起動前提の準備後に実行可）
 インストール済みパッケージ: plan/run は同梱の署名済み製品配備セットを検証して使用
 開発用checkout: --repository <owner>/codexia と --release-tag <tag> または --release-dir <dir> が必要
@@ -154,6 +156,16 @@ export function parseCli(argv, env = {}) {
     ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
     '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
   );
+  if (values['reset-empty-initial-database'])
+    assert.ok(
+      ['plan', 'run'].includes(command) &&
+        !values['enable-public-protocol'] &&
+        values['oidc-allowed-origins'] === undefined &&
+        !values['allow-update']?.length &&
+        !values['allow-rotate']?.length &&
+        !values['allow-delete']?.length,
+      '初回空DB破棄は他の変更と同時に実行できません',
+    );
   return { command, values, env };
 }
 
@@ -741,6 +753,7 @@ export async function buildDeps(
         inventory,
         scratchRoot: scratch,
         authSchemaQuery: await seam.readAuthSchemaQuery(),
+        initialReset: Boolean(values['reset-empty-initial-database']),
         onProgress,
       })
       .observe({ onProgress });
@@ -1233,6 +1246,7 @@ export async function buildDeps(
     publishFrontend: publisherFor,
   };
 
+  let initialResetSettled = false;
   const sessionDeps = {
     clock,
     ui: ui2,
@@ -1299,6 +1313,7 @@ export async function buildDeps(
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       if (!repairOnly && publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
+      if (values['reset-empty-initial-database'] && !initialResetSettled) parts.push('--reset-empty-initial-database');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -1316,6 +1331,46 @@ export async function buildDeps(
       // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
       preflight = { observed, at: clock().getTime(), stageRuns };
       return observed;
+    },
+    initialResetRequested: Boolean(values['reset-empty-initial-database']),
+    completeInitialReset: () => {
+      initialResetSettled = true;
+    },
+    async disposeInitialDatabase(binding) {
+      return withHostLock(stateDirectory, async lock => {
+        const fresh = await hostObserver({ skipSchemaPlan: true });
+        assert.deepEqual(fresh.host.initialReset, binding, '承認後に初回DBの証拠が変わりました');
+        await withPrivateDirectory('codexia-initial-reset-', async directory => {
+          const extraVarsFile = path.join(directory, 'vars.json');
+          fs.writeFileSync(
+            extraVarsFile,
+            JSON.stringify({
+              codexia_bootstrap_stages: [],
+              codexia_host_lock_holder_pid: process.pid,
+              codexia_expected_initial_reset: binding,
+            }),
+            { mode: 0o600, flag: 'wx' },
+          );
+          const file = seam.localInventory({
+            scratch,
+            target,
+            ...seam.serviceIdentity({ userInfo: () => os.userInfo() }),
+            stage: 'bootstrap',
+            name: 'inventory-initial-reset.yml',
+          });
+          lifecycle.assertRunning();
+          await ansibleRunner({ repositoryRoot, baseEnvironment, inventory: file, onProgress }).run(
+            'bootstrap',
+            { target, extraVarsFile },
+            lock,
+          );
+        });
+        const after = await hostObserver({ skipSchemaPlan: true });
+        assert.equal(after.host.database.state, 'missing', 'DB破棄後の確実な不在を観測できません');
+        assert.equal(after.host.database.clusterId, binding.clusterId);
+        assert.equal(after.host.hostId, binding.hostId);
+        initialResetSettled = true;
+      });
     },
     cloudflare,
     observeWorld,

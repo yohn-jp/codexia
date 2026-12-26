@@ -672,6 +672,7 @@ export function localHostObserver({
   targetHost = 'localhost',
   recovery = false,
   adoption = false,
+  initialReset = false,
   onProgress = null,
 }) {
   assert.ok(
@@ -696,6 +697,7 @@ export function localHostObserver({
         onProgress,
         recovery,
         adoption,
+        initialReset,
         lockHolderPid: hostLockHeldHere() ? process.pid : null,
       }),
   };

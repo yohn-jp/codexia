@@ -722,6 +722,95 @@ def observe_setup_backend(setup_unit, container, database):
     return {"state": "setup", "unitSha256": digest(setup_unit)}
 
 
+def initial_reset_binding(home):
+    """Positive evidence of a disposable, never-activated installation only."""
+    state = home / ".local/state/codexia-deploy"
+    auth = home / ".config/codexia-auth"
+    units = home / ".config/containers/systemd"
+    gate = publication_gate_state()
+    require(gate in ("open", "closed"))
+    require_recovery_worker_stopped()
+    require(not legacy_tunnel_present(units))
+    require(observe_transaction(state) is None and not any(metadata(state / name) is not None for name in (
+        "deployed-release.json", "deployed-release.json.tmp", "rollback-api.container",
+        "rollback-release.json", "deploy-transaction.json.tmp", "recovery-handoff.json")))
+    require(not any(state.glob("restore-*.json")) and
+            metadata(units / "default.target.wants/codexia-api.service") is None)
+    cluster = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
+        'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
+        FROM pg_control_system();""")
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", cluster["clusterId"]))
+    intent = read_owner_installation_intent(state / "owner-setup.intent", cluster)
+    require(intent is not None)
+    # No application payload, including independent module and backup records.
+    # The schema comment, not a table, records the application migration binding.
+    # Do not infer emptiness from absence of projects alone.
+    sql("codexia", """DO $empty$
+    DECLARE relation record; populated boolean;
+    BEGIN
+      IF EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_'
+                 AND nspname NOT IN ('information_schema','public','codexia_auth',
+                   'codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')) THEN
+        RAISE EXCEPTION 'Unknown application schema';
+      END IF;
+      FOR relation IN SELECT n.nspname, c.relname, c.relkind
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema','codexia_auth')
+          AND c.relkind IN ('r','p','m','f')
+      LOOP
+        IF relation.relkind = 'f' THEN RAISE EXCEPTION 'Foreign application table'; END IF;
+        IF relation.nspname = 'codexia_backup' AND relation.relname = 'state' THEN
+          -- The owning initializer inserts this singleton before backup is enabled.
+          -- Any retained settings, status, key, revision or heartbeat blocks disposal.
+          EXECUTE 'SELECT EXISTS (SELECT FROM codexia_backup.state t WHERE to_jsonb(t) <>
+            ''{"singleton":true,"draft_revision":null,"active_revision":null,"applied_at":null,
+              "executor_seen_at":null,"executor_key_ids":[],"executor_operator_origin":null,
+              "run_executor_enabled":false,"active_usable":false,"active_health":"unknown"}''::jsonb)'
+            INTO populated;
+        ELSE
+          EXECUTE format('SELECT EXISTS (SELECT FROM %I.%I)', relation.nspname, relation.relname)
+            INTO populated;
+        END IF;
+        IF populated THEN RAISE EXCEPTION 'Application data exists'; END IF;
+      END LOOP;
+    END $empty$;""")
+    unit = units / "codexia-api.container"
+    _, running = command(["systemctl", "--user", "show", "--property=LoadState,ActiveState,SourcePath",
+                          "codexia-api.service"], (0, 4))
+    properties = dict(line.split("=", 1) for line in running.splitlines() if "=" in line)
+    require("LoadState" in properties and "ActiveState" in properties)
+    has_container = command(["podman", "container", "exists", "codexia-api"], (0, 1))[0] == 0
+    slot = None
+    if metadata(unit) is not None:
+        setup = private_text(unit)
+        require(setup == private_text(auth / "owner-setup.container") and
+                "Environment=CODEXIA_AUTH_MODE=setup-only" in setup.splitlines() and
+                "ContainerName=codexia-api" in setup.splitlines())
+        info = command(["podman", "inspect", "--format", "{{.Id}} {{.State.Running}} {{.ImageName}}",
+                        "codexia-api"])[1].split() if has_container else []
+        require(observe_setup_backend(setup, info, {"setupImage": intent["image"]})["state"] == "setup")
+        if has_container:
+            require(command(["podman", "inspect", "--format",
+                '{{range .Config.Env}}{{if eq . "CODEXIA_AUTH_MODE=setup-only"}}true{{end}}{{end}}',
+                "codexia-api"])[1] == "true")
+        require(properties["LoadState"] == "not-found" or properties.get("SourcePath") == str(unit))
+        slot = digest(setup)
+    else:
+        require(not has_container and properties["LoadState"] == "not-found" and properties["ActiveState"] == "inactive")
+    require(gate == "closed" or (slot is not None and has_container and info[1] == "true"))
+    # Bind current enrollment/grant/passkey rows without exposing their values.
+    auth_rows = sql("codexia", r"""SELECT format(
+      'SELECT %L || chr(58) || encode(sha256(convert_to(COALESCE(string_agg(to_jsonb(t)::text, chr(10)
+      ORDER BY to_jsonb(t)::text), chr(10)), ''UTF8'')), ''hex'') FROM %I.%I t',
+      c.relname, n.nspname, c.relname)
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p','m')
+      ORDER BY c.relname
+      \gexec""")
+    return {"hostId": machine_identity(), **intent, "setupSlot": slot,
+            "gateState": gate, "authRowsSha256": digest(auth_rows.splitlines())}
+
+
 def observe():
     facts = json.loads(os.environ["CODEXIA_INSPECT_FACTS"])
     writer = json.loads(os.environ["CODEXIA_WRITER_OBSERVATION"])
@@ -914,6 +1003,17 @@ def observe():
         topology["hostReadyExceptConnector"] = core_ready and not drift and not system_evidence["unitsDrift"] and not base_unknown
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
+        if (os.environ.get("CODEXIA_OBSERVE_INITIAL_RESET") == "true" and lock_handle is not None
+                and transaction is None and not recovery and h in ("ready", "partial")
+                and backend["state"] in ("absent", "setup") and system_evidence["gateState"] in ("closed", "open")
+                and metadata(state_dir / "owner-setup.intent") is not None
+                and database["state"] in ("pristine", "initialized", "unconverged")
+                and (database["authState"] in ("absent", "pending", "unprepared", "ready") or database.get("ownerGrant") == "expired")):
+            try:
+                result["initialReset"] = initial_reset_binding(home)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                # Ordinary observation remains independent; absence of positive proof never authorizes reset.
+                pass
         if recovery is not None:
             record, evidence_digest = recovery
             require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready" and
