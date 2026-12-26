@@ -16,6 +16,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     mcpManifest: { id: 'mcp' };
     createModule(context: unknown): Promise<unknown>;
   };
+  const storySource = await import(new URL('../../../modules/story/src/index.ts', import.meta.url).href);
   const runtimeCache = await mkdtemp(join(tmpdir(), 'codexia-mcp-mode-'));
   t.after(() => rm(runtimeCache, { recursive: true, force: true }));
   const fixture = await startBetterAuthFixture({
@@ -25,9 +26,9 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     apiHostname: 'codexia-mcp-fixture.test',
     appProfile: {
       runtimeOptions: {
-        manifests: [mcpSource.mcpManifest as never],
-        enabled: ['mcp'],
-        loaders: { mcp: mcpSource.createModule as never },
+        manifests: [mcpSource.mcpManifest as never, storySource.storyManifest as never],
+        enabled: ['mcp', 'story'],
+        loaders: { mcp: mcpSource.createModule as never, story: storySource.createModule as never },
         cacheDirectory: runtimeCache,
       },
     },
@@ -209,6 +210,26 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       idempotencyKey: 'coauthor-delete',
     });
     assert.equal(deleted.changeSet.status, 'applied');
+    const createStory = () =>
+      client.callTool({
+        name: 'invoke_action',
+        arguments: {
+          action_id: 'story.entities.create',
+          input: { type: 'character', id: 'char-coauthor-test', name: 'Coauthor Test', operationId: 'coauthor-story-test' },
+        },
+      });
+    const story = await createStory();
+    assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
+    const proposalId = (story.structuredContent?.data as { proposalIds?: string[] } | undefined)?.proposalIds?.[0];
+    assert.ok(proposalId, JSON.stringify(story.structuredContent));
+    const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
+    assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
+    const storyStatus = (await storyStatusResponse.json()) as { state: string; coauthor: { clientId: string }; applications: unknown[] };
+    assert.equal(storyStatus.state, 'applied');
+    assert.equal(storyStatus.coauthor.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal(storyStatus.applications.length, 1);
+    const storyReplay = await createStory();
+    assert.notEqual(storyReplay.isError, true, JSON.stringify(storyReplay.structuredContent));
     const sourceId = randomUUID();
     const targetId = randomUUID();
     const status = await client.callTool({ name: 'get_status', arguments: {} });

@@ -138,6 +138,69 @@ function operation(snapshot: SnapshotId, path: string, content: string | null, r
     message: 'Write approved data',
   };
 }
+test('coauthor module proposal applies a new batch atomically and never upgrades an existing proposal', async () => {
+  const { id } = await project();
+  const initial = (await core.observe(id)).snapshot;
+  const grant = { clientId: 'client-a', subject: 'owner', grantRevision: 3, assertActive() {} };
+  const a = operation(initial, 'bible/a.yaml', 'A');
+  const b = operation(initial, 'bible/b.yaml', 'B');
+  const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
+  await core.propose(id, batch, grant);
+  const applied = present(await core.getProposal(id, batch.id));
+  assert.equal(applied.state, 'applied');
+  assert.deepEqual(applied.coauthor, {
+    clientId: 'client-a',
+    subject: 'owner',
+    grantRevision: 3,
+    beforeProjectVersion: initial.projectVersion,
+    afterProjectVersion: initial.projectVersion + 1,
+  });
+  assert.deepEqual(applied.approvedByOperationId, { [a.id]: 'mcp:client-a:owner', [b.id]: 'mcp:client-a:owner' });
+  assert.equal(applied.applications.length, 2);
+  const history = await persistence.read(reader => reader.listProjectAudit(id, 30));
+  const entries = history.entries.filter(entry => entry.proposalId === batch.id);
+  assert.equal(entries.length, 2);
+  assert.ok(
+    entries.every(
+      entry =>
+        entry.actorKind === 'external-agent' &&
+        entry.actorId === 'owner' &&
+        entry.clientId === 'client-a' &&
+        entry.beforeVersion === initial.projectVersion &&
+        entry.afterVersion === initial.projectVersion + 1,
+    ),
+  );
+  assert.deepEqual(await core.propose(id, batch, grant), batch);
+  await assert.rejects(core.propose(id, batch, { ...grant, clientId: 'client-b' }), /different actor/u);
+  const before = (await core.observe(id)).snapshot;
+  const rollback: ChangeProposal = {
+    id: randomUUID(),
+    source: 'mcp',
+    snapshot: before,
+    operations: [operation(before, 'bible/c.yaml', 'C'), operation(before, 'bible/c.yaml', 'conflict')],
+  };
+  await assert.rejects(core.propose(id, rollback, grant), /revision changed/u);
+  assert.equal(await core.getProposal(id, rollback.id), null);
+  assert.equal(await (await core.reader(id)).read('bible/c.yaml'), null);
+  assert.deepEqual((await core.observe(id)).snapshot, before);
+  let assertions = 0;
+  const revoked: ChangeProposal = { ...rollback, id: randomUUID(), operations: [operation(before, 'bible/d.yaml', 'D')] };
+  await assert.rejects(
+    core.propose(id, revoked, {
+      ...grant,
+      assertActive() {
+        if (++assertions > 1) throw new Error('grant revoked');
+      },
+    }),
+    /grant revoked/u,
+  );
+  assert.equal(await core.getProposal(id, revoked.id), null);
+  assert.deepEqual((await core.observe(id)).snapshot, before);
+  const existing: ChangeProposal = { ...revoked, id: randomUUID() };
+  await core.propose(id, existing);
+  await assert.rejects(core.propose(id, existing, grant), /different actor/u);
+  assert.equal((await core.getProposal(id, existing.id))?.state, 'proposed');
+});
 const proposeDelete = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyDelete']>[1]) => {
   const { snapshot } = await core.observe(projectId);
   return core.proposeHierarchyDelete(projectId, input, {
