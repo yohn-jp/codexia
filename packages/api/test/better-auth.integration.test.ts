@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request as nodeHttpRequest } from 'node:http';
 import { request as nodeHttpsRequest } from 'node:https';
@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { Pool } from 'pg';
 import { WebSocket } from 'ws';
 import type { EventStreamClock } from '../src/event-streams.js';
 import { assertDisposableAuthFixtureDatabaseUrl, startBetterAuthFixture } from './fixtures/better-auth-server.js';
@@ -136,7 +137,13 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   });
   const mcpSource = (await import(new URL('../../../modules/mcp/src/index.ts', import.meta.url).href)) as {
     mcpManifest: { id: 'mcp' };
-    createModule(context: unknown): Promise<unknown>;
+    createModule(context: unknown, events?: unknown): Promise<unknown>;
+  };
+  const webhooks: { url: string; headers: Record<string, string>; body: string }[] = [];
+  const webhookEvents = () => webhooks.map(webhook => JSON.parse(webhook.body)).filter(body => body.eventId);
+  const eventSender = async (request: (typeof webhooks)[number]) => {
+    webhooks.push(request);
+    return { status: 200, body: JSON.stringify({ challenge: JSON.parse(request.body).challenge }) };
   };
   const mcpRuntimeCache = await mkdtemp(join(tmpdir(), 'codexia-mcp-oauth-runtime-'));
   t.after(() => rm(mcpRuntimeCache, { recursive: true, force: true }));
@@ -149,7 +156,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       runtimeOptions: {
         manifests: [mcpSource.mcpManifest as never],
         enabled: ['mcp'],
-        loaders: { mcp: mcpSource.createModule as never },
+        loaders: {
+          mcp: ((context: unknown) => mcpSource.createModule(context, { sender: eventSender, pollIntervalMs: 100 })) as never,
+        },
         cacheDirectory: mcpRuntimeCache,
       },
     },
@@ -874,6 +883,267 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     if (previousWindow === undefined) delete (globalThis as unknown as { window?: unknown }).window;
     else (globalThis as unknown as { window: unknown }).window = previousWindow;
   }
+
+  await t.test('[TEST-MCPV-004-005] ChangeSet status events follow the current MCP permission', async () => {
+    const credential = await fixture.issueMcpAccessToken();
+    const rpc = async (method: string, params: Record<string, unknown> = {}, legacy = false) => {
+      const response = await apiRequest(mcpResource, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${credential.accessToken}`,
+          accept: 'application/json, text/event-stream',
+          'content-type': 'application/json',
+          ...(legacy
+            ? {}
+            : {
+                'mcp-protocol-version': '2026-07-28',
+                'mcp-method': method,
+                ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}),
+              }),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method,
+          params: legacy
+            ? params
+            : {
+                ...params,
+                _meta: {
+                  'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                  'io.modelcontextprotocol/clientInfo': { name: 'events-test', version: '1.0.0' },
+                  'io.modelcontextprotocol/clientCapabilities': {},
+                },
+              },
+        }),
+      });
+      const text = await response.text();
+      return JSON.parse(text.startsWith('{') ? text : (/^data: (.*)$/mu.exec(text)?.[1] ?? 'null'));
+    };
+    const until = async (condition: () => boolean | Promise<boolean>, message: string) => {
+      const deadline = Date.now() + 10_000;
+      while (!(await condition())) {
+        assert.ok(Date.now() < deadline, message);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    };
+
+    const initialized = await rpc(
+      'initialize',
+      { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'legacy', version: '1.0.0' } },
+      true,
+    );
+    assert.ok(initialized.result.capabilities.tools);
+    assert.equal(initialized.result.capabilities.extensions?.['io.modelcontextprotocol/events'], undefined);
+    const discovered = await rpc('server/discover');
+    assert.ok(discovered.result.capabilities.tools);
+    assert.ok(discovered.result.capabilities.extensions['io.modelcontextprotocol/events']);
+    const listed = await rpc('events/list');
+    assert.deepEqual(
+      listed.result.events.map((event: { name: string }) => event.name),
+      ['changeset.status_changed'],
+    );
+
+    const secret = randomBytes(32);
+    const subscription = {
+      name: 'changeset.status_changed',
+      arguments: {},
+      delivery: { mode: 'webhook', url: 'https://receiver.example.com/events', secret: `whsec_${secret.toString('base64')}` },
+      cursor: null,
+    };
+    const subscribed = await rpc('events/subscribe', subscription);
+    assert.ok(subscribed.result?.id, JSON.stringify(subscribed));
+    assert.ok(webhooks.some(webhook => JSON.parse(webhook.body).type === 'verification'));
+
+    const projectPath = `${origin}/api/v1/persistence/projects/${fixture.mcpProjectId}`;
+    const ownerToken = await fixture.issueOwnerAccessToken();
+    const reviewHeaders = { authorization: `Bearer ${ownerToken}`, origin, 'content-type': 'application/json' };
+    const createKnowledgeChangeSet = async () => {
+      const { project } = (await (await apiRequest(projectPath, { headers: reviewHeaders })).json()) as { project: { version: number } };
+      const response = await apiRequest(`${projectPath}/changesets`, {
+        method: 'POST',
+        headers: { ...reviewHeaders, 'idempotency-key': randomUUID() },
+        body: JSON.stringify({
+          projectVersion: project.version,
+          operations: [
+            {
+              type: 'knowledge.node.save',
+              command: {
+                projectId: fixture.mcpProjectId,
+                id: randomUUID(),
+                type: 'person',
+                name: 'Event candidate',
+                attributes: {},
+                status: 'proposed',
+                expectedVersion: null,
+              },
+            },
+          ],
+        }),
+      });
+      assert.equal(response.status, 201);
+      return ((await response.json()) as { changeSet: { id: string; version: number } }).changeSet;
+    };
+    const proposed = await createKnowledgeChangeSet();
+    await until(() => webhookEvents().some(event => event.eventId === `${proposed.id}:proposed`), 'proposed event');
+    assert.equal(
+      (
+        await apiRequest(`${projectPath}/changesets/${proposed.id}/approve`, {
+          method: 'POST',
+          headers: reviewHeaders,
+          body: JSON.stringify({ expectedVersion: proposed.version }),
+        })
+      ).status,
+      200,
+    );
+    await until(() => webhookEvents().some(event => event.eventId === `${proposed.id}:approved`), 'approved event');
+
+    // Story and entity proposals live in the proposal journal, the other list_change_sets source.
+    const { project: journalProject } = (await (await apiRequest(projectPath, { headers: reviewHeaders })).json()) as {
+      project: { version: number };
+    };
+    const snapshot = { projectId: fixture.mcpProjectId, projectVersion: journalProject.version };
+    const proposalId = randomUUID();
+    const registered = await apiRequest(`${origin}/api/projects/${fixture.mcpProjectId}/proposals`, {
+      method: 'POST',
+      headers: reviewHeaders,
+      body: JSON.stringify({
+        id: proposalId,
+        snapshot,
+        operations: [
+          {
+            id: randomUUID(),
+            generation: 1,
+            projectId: fixture.mcpProjectId,
+            baseProjectVersion: snapshot.projectVersion,
+            effect: 'manuscript',
+            reads: [],
+            writes: [{ path: 'notes/event.md', revision: null, content: 'Pending review' }],
+            message: 'Event proposal',
+          },
+        ],
+      }),
+    });
+    assert.equal(registered.status, 201, await registered.text());
+    await until(() => webhookEvents().some(event => event.eventId === `${proposalId}:proposed`), 'journal proposal event');
+
+    const delivery = webhooks.find(webhook => JSON.parse(webhook.body).eventId === `${proposed.id}:approved`);
+    assert.ok(delivery);
+    assert.equal(delivery.url, subscription.delivery.url);
+    assert.equal(delivery.headers['X-MCP-Subscription-Id'], subscribed.result.id);
+    const signature = createHmac('sha256', secret)
+      .update(`${delivery.headers['webhook-id']}.${delivery.headers['webhook-timestamp']}.${delivery.body}`)
+      .digest('base64');
+    assert.equal(delivery.headers['webhook-signature'], `v1,${signature}`);
+    assert.deepEqual(JSON.parse(delivery.body).data, {
+      project_id: fixture.mcpProjectId,
+      change_set_id: proposed.id,
+      kind: 'knowledge',
+      status: 'approved',
+      version: 2,
+    });
+    // The event names the same row, ID and status as list_change_sets.
+    const inventory = await rpc('tools/call', { name: 'list_change_sets', arguments: { limit: 100 } });
+    const rows = inventory.result.structuredContent.data?.change_sets ?? inventory.result.structuredContent.change_sets;
+    for (const event of webhookEvents()) {
+      const row = rows.find((item: { change_set_id: string }) => item.change_set_id === event.data.change_set_id);
+      assert.ok(row, `list_change_sets does not list ${event.data.change_set_id}`);
+      if (event.data.change_set_id === proposalId) assert.equal(event.data.status, row.status);
+    }
+    assert.equal(webhookEvents().filter(event => event.eventId === `${proposed.id}:approved`).length, 1);
+
+    const authDatabase = new Pool({ connectionString: databaseUrl });
+    try {
+      const stored = await authDatabase.query<{ value: string }>(
+        "SELECT value FROM codexia_auth.verification WHERE identifier LIKE 'codexia:mcp-event:%'",
+      );
+      assert.equal(stored.rows.length, 1);
+      assert.ok(!stored.rows[0]?.value.includes(secret.toString('base64')), 'the webhook secret is stored encrypted');
+
+      // Only a credential for this resource with mcp:read keeps a subscription deliverable.
+      const tables = ['"oauthRefreshToken"', '"oauthAccessToken"'];
+      const scopes: { table: string; id: string; scopes: unknown }[] = [];
+      for (const table of tables) {
+        const { rows: saved } = await authDatabase.query<{ id: string; scopes: unknown }>(
+          `SELECT id, scopes FROM codexia_auth.${table} WHERE "clientId" = $1`,
+          [fixture.mcpClientId],
+        );
+        scopes.push(...saved.map(row => ({ table, ...row })));
+        await authDatabase.query(`UPDATE codexia_auth.${table} SET scopes = $1 WHERE "clientId" = $2`, [
+          JSON.stringify(['mcp:propose', 'offline_access']),
+          fixture.mcpClientId,
+        ]);
+      }
+      const beforeWithdrawal = webhookEvents().length;
+      const afterWithdrawal = await createKnowledgeChangeSet();
+      await until(
+        () =>
+          webhooks.some(
+            webhook => webhook.headers['X-MCP-Subscription-Id'] === subscribed.result.id && JSON.parse(webhook.body).type === 'terminated',
+          ),
+        'terminated after withdrawal',
+      );
+      assert.equal(webhookEvents().length, beforeWithdrawal);
+      assert.ok(!webhookEvents().some(event => event.data.change_set_id === afterWithdrawal.id));
+
+      // Withdrawing the permission ends the stored subscription, so restoring it cannot revive it.
+      for (const row of scopes) {
+        await authDatabase.query(`UPDATE codexia_auth.${row.table} SET scopes = $1 WHERE id = $2`, [
+          typeof row.scopes === 'string' ? row.scopes : JSON.stringify(row.scopes),
+          row.id,
+        ]);
+      }
+      const subscriptionCount = async () =>
+        (await authDatabase.query("SELECT 1 FROM codexia_auth.verification WHERE identifier LIKE 'codexia:mcp-event:%'")).rowCount;
+      const subscribe = async () => {
+        const result = (await rpc('events/subscribe', subscription)).result;
+        assert.ok(result?.id);
+        const terminations = () =>
+          webhooks.filter(
+            webhook => webhook.headers['X-MCP-Subscription-Id'] === result.id && JSON.parse(webhook.body).type === 'terminated',
+          ).length;
+        const before = terminations();
+        assert.equal(await subscriptionCount(), 1);
+        return async () => {
+          await until(async () => (await subscriptionCount()) === 0, 'subscription removed with the permission');
+          assert.equal(terminations(), before + 1);
+        };
+      };
+      const reassigned = await subscribe();
+      const ownerCookie = await fixture.createFreshOwnerSession();
+      const ownerHeaders = { cookie: ownerCookie, origin };
+      const assign = async (projectId: string) => {
+        const url = `${baseAuth}/codexia/owner-security/mcp-clients`;
+        const { revision } = (await (await apiRequest(url, { headers: ownerHeaders })).json()) as { revision: number };
+        const response = await apiRequest(`${url}/set`, {
+          method: 'POST',
+          headers: { ...ownerHeaders, 'content-type': 'application/json' },
+          body: JSON.stringify({ clientId: fixture.mcpClientId, projectIds: [projectId], revision }),
+        });
+        assert.equal(response.status, 200, await response.text());
+      };
+      assert.ok(fixture.unassignedMcpProjectId);
+      await assign(fixture.unassignedMcpProjectId);
+      assert.ok(fixture.mcpProjectId);
+      await assign(fixture.mcpProjectId);
+      await reassigned();
+      const consentWithdrawn = await subscribe();
+      const identity = (await (await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: ownerHeaders })).json()) as {
+        consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
+      };
+      const consent = identity.consents.find(row => row.clientId === fixture.mcpClientId);
+      assert.ok(consent);
+      const revoked = await apiRequest(`${baseAuth}/codexia/owner-security/revoke-consent`, {
+        method: 'POST',
+        headers: { ...ownerHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: consent.id, clientId: consent.clientId, scopes: consent.scopes, revision: consent.revision }),
+      });
+      assert.equal(revoked.status, 200, await revoked.text());
+      await consentWithdrawn();
+    } finally {
+      await authDatabase.end();
+    }
+  });
 });
 
 test('project and job event streams end with their admitted owner credential', { timeout: 120_000 }, async t => {

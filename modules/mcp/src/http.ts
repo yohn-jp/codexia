@@ -1,6 +1,7 @@
 import type { HttpContribution, LocalInference, ModuleActionContext } from '@codexia/contracts';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { actionClientFromContext } from './api-client.js';
+import type { ChangeSetEvents } from './events.js';
 import { isMcpStrict } from './protocol-version.js';
 import { createCodexiaMcpServer } from './tools.js';
 
@@ -9,10 +10,12 @@ export interface McpHttpOptions {
   strict?: boolean;
   /** Clock seam for boundary tests. */
   now?: () => number;
+  /** Advertised on protocol 2026-07-28 and later when the host can deliver events. */
+  events?: ChangeSetEvents;
 }
 
-function handlerFor(context: ModuleActionContext, strict: boolean, localInference?: LocalInference) {
-  return createMcpHandler(() => createCodexiaMcpServer(actionClientFromContext(context), localInference), {
+function handlerFor(context: ModuleActionContext, strict: boolean, localInference?: LocalInference, events?: ChangeSetEvents) {
+  return createMcpHandler(() => createCodexiaMcpServer(actionClientFromContext(context), localInference, events?.extension), {
     legacy: strict ? 'reject' : 'stateless',
   });
 }
@@ -29,8 +32,10 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
       const relay: LocalInference | undefined = localInference
         ? (input, signal, progress) => localInference(input, AbortSignal.any([context.signal, signal]), progress)
         : undefined;
-      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), relay);
-      return handler.fetch(request);
+      const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), relay, options.events);
+      // Events takes its subscriber from the host's admission; no token is passed on or stored.
+      const principal = context.eventPrincipal?.bind(context);
+      return handler.fetch(request, principal ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal } } } : undefined);
     },
   };
 }

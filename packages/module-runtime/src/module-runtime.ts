@@ -11,6 +11,7 @@ import {
   type JobRequest,
   type LocalInference,
   type MachineError,
+  type McpEventHost,
   MODULE_EFFECTS,
   type ModuleAction,
   type ModuleActionContext,
@@ -50,6 +51,7 @@ export interface ModuleRuntimeOptions {
   capabilityProviders?: Readonly<Record<string, CapabilityProvider>>;
   cacheDirectory: string;
   speakerState?: SpeakerStatePort;
+  mcpEvents?: McpEventHost;
   /** Absolute installed worker paths generated from the trusted profile package. */
   workerEntries?: Readonly<Partial<Record<ModuleId, string>>>;
   /** Base directory for manifest-relative worker entry paths. */
@@ -83,6 +85,8 @@ export interface ActionHostContext {
   caller?: 'author' | 'external-agent';
   /** Optional host capability ceiling for nested action discovery and invocation. */
   allowedEffects?: readonly ActionDescriptor['effect'][];
+  /** Set by the host for an admitted MCP client; see ModuleActionContext.eventPrincipal. */
+  eventPrincipal?: ModuleActionContext['eventPrincipal'];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
@@ -368,6 +372,7 @@ export class ModuleRuntime {
   private readonly moduleDirectories: Readonly<Partial<Record<ModuleId, string>>>;
   private readonly cacheDirectory: string;
   private readonly speakerState: SpeakerStatePort | undefined;
+  private readonly mcpEvents: McpEventHost | undefined;
   private readonly hostCapabilities: readonly string[];
   private readonly capabilityPool: SharedCapabilityPool;
   private readonly workers: WorkerSupervisor;
@@ -383,6 +388,7 @@ export class ModuleRuntime {
     this.moduleDirectories = options.moduleDirectories ?? {};
     this.cacheDirectory = path.resolve(options.cacheDirectory);
     this.speakerState = options.speakerState;
+    this.mcpEvents = options.mcpEvents;
     this.hostCapabilities = options.hostCapabilities ?? Object.keys(options.capabilityProviders ?? {});
     this.capabilityPool = new SharedCapabilityPool(options.capabilityProviders ?? {});
     this.workers = new WorkerSupervisor(options.workerOptions);
@@ -514,6 +520,7 @@ export class ModuleRuntime {
         const context: ModuleContext = {
           cacheDirectory: path.join(this.cacheDirectory, manifest.id),
           ...(this.speakerState ? { speakerState: this.speakerState } : {}),
+          ...(this.mcpEvents && manifest.id === 'mcp' ? { mcpEvents: this.mcpEvents } : {}),
           signal: target.controller.signal,
           acquireCapability: <T>(capabilityId: string) => this.acquireForModule<T>(target, capabilityId),
           createWorkerService: () => this.createWorkerService(target),
@@ -1067,6 +1074,7 @@ export class ModuleRuntime {
       projectId: host.projectId,
       reader: host.reader,
       signal,
+      ...(servesClient && host.eventPrincipal ? { eventPrincipal: host.eventPrincipal } : {}),
       ...this.ownModuleRecordPorts(moduleId, effect, inheritedEffect, host, signal, publicContribution),
       ...(progressSink
         ? {

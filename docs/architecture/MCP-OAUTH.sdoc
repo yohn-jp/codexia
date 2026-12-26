@@ -152,3 +152,26 @@ STATEMENT: >>>
 <<<
 
 [[/SECTION]]
+
+[[SECTION]]
+MID: c9006f62095d3bfd1391dcf043866ba0
+UID: DOC-ARCHITECTURE-MCP-OAUTH-events
+TITLE: MCP EventsによるChangeSet状態通知
+
+[TEXT]
+MID: f81e9926660a8e740358c7f867511055
+STATEMENT: >>>
+**適用規格。** 通知はMCPのEvents拡張（`io.modelcontextprotocol/events`、[ext-events](https://github.com/modelcontextprotocol/ext-events)）にwebhook配信で提供し、固定版MCP SDKの実装を使う。広告と `events/*` はprotocol `2026-07-28`以降だけで提供する。`initialize` の接続には広告せず、ツールの利用は変わらない。署名、`webhook-id`、callback検証、接続先の拒否、再送はSDKと拡張仕様に従い、特定クライアント向けの互換処理を持たない。
+
+**通知する内容。** event typeは `changeset.status_changed` だけで、引数を持たない。ID、status、公開範囲は `list_change_sets` の行と一致させ、同じ読取経路と変換を使う。payloadは作品ID、ChangeSet ID、kind、statusと、Knowledge ChangeSetのversionに限る。本文、原稿、InboxとJobの情報は通知しない。承認と適用の権限は変わらない。
+
+**認可。** 購読は登録済みMCPクライアントが、割り当てられた作品について行う。購読の主体は利用者、クライアント、作品、購読時の同意の版の組とする。配信のたびに、再送を含めて、クライアントの許可、作品の割当て、同意、およびこのAPI resourceと `mcp:read` を持つ失効していないATまたはRTを読み直す。どれかを欠けば通知を送らず、購読を終了する。権限を失った後に送るのは、作品の情報を含まない `terminated` だけとする。同意の撤回と許可の解除は同意を削除し、作品の割当て解除は同じtransactionで同意の版を更新する。版はOwnerの同意管理が使う版と同じで、割当て解除では必ず前の版より後に進め、配信を許可する直前に読み直して照合する。版が一致しない購読は `terminated` を送って終了する。失効は保存済みの認可状態で決まるため、再起動や処理の順序に依存せず、同意や割当てを取り直しても以前の購読は復活しない。R3の復旧で同意と許可を削除した後は、復元された購読も通知しない。
+
+**保存と寿命。** 購読は認証schemaの既存 `verification` recordに暗号化して保存し、表を追加しない。Bearer tokenを保存しない。有効期間は最長1時間で、クライアントは期限前に `events/subscribe` を再実行する。保持期限を過ぎたrecordは一覧の読取り時に削除し、件数の上限で有効な購読を落とさない。API再起動後も期限内の購読は配信を再開する。MCPモジュールを無効化すると、進行中の配信を中断し、以後の通知と再送を送らない。
+
+**配信の限界。** APIは保存済みの状態を数秒間隔で読み、購読ごとに前回との差を通知する。保存と承認適用の処理には組み込まない。`eventId` はChangeSet IDとstatusから導く。`timestamp` は差を観測した時刻とする。再生、cursor、配信の保証は提供しない。停止中や配信失敗で欠けた変化は `list_change_sets` と `get_change_set` で確認する。
+
+**受入条件。** 実PostgreSQLとBetter Authで、購読、callback検証、署名付き配信、状態の一致、保存したsecretの暗号化、許可の解除後に配信しないことを確認する。非公開の宛先と平文HTTPの拒否、解除と権限喪失後の再送停止を否定試験で示す。実クライアントでの受信は別の実機受入とする。
+<<<
+
+[[/SECTION]]

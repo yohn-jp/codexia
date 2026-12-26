@@ -367,6 +367,8 @@ export interface ModuleActionContext {
   listActions(): Promise<ActionDescriptor[]>;
   /** JSON Schema of one listed action's input; undefined while its validation is not declared. */
   describeActionInput?(actionId: string): Promise<object | undefined>;
+  /** The authorized MCP subscriber of this request; null when its token may not read. */
+  eventPrincipal?(): Promise<string | null>;
   /** Explicit read-only composition with another project of this owner. */
   linkedReader(projectId: string): Promise<SnapshotReader>;
   signal: AbortSignal;
@@ -450,10 +452,40 @@ export interface SpeakerStatePort {
   get(kind: SpeakerStateKind, snapshot: SnapshotId, engineDigest: string): Promise<{ identity: unknown; value: unknown } | undefined>;
   put(kind: SpeakerStateKind, snapshot: SnapshotId, engineDigest: string, identity: unknown, value: unknown): Promise<void>;
 }
+/** A stored MCP Events webhook subscription (the SDK's record). It holds the webhook secret. */
+export interface McpEventSubscription {
+  id: string;
+  principal: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  url: string;
+  secret: string;
+  previousSecret?: { secret: string; expiresAt: number };
+  expiresAt: number;
+  createdAt: number;
+}
+/** Host ports behind MCP Events: durable subscriptions, current authorization and ChangeSet state. */
+export interface McpEventHost {
+  subscriptions: {
+    get(id: string): Promise<McpEventSubscription | undefined>;
+    put(record: McpEventSubscription): Promise<void>;
+    delete(id: string): Promise<boolean>;
+    listByName(name: string): AsyncIterable<McpEventSubscription>;
+  };
+  /** The project this subscriber may read now; undefined once any permission is withdrawn. */
+  projectFor(principal: string): Promise<string | undefined>;
+  /**
+   * Every proposal and Knowledge ChangeSet an MCP client may read in one project, in the shapes
+   * `core.proposals.list` and `core.changesets.list` return.
+   */
+  readChangeSets(projectId: string): Promise<{ proposals: readonly unknown[]; changeSets: readonly unknown[] }>;
+}
 export interface ModuleContext {
   cacheDirectory: string;
   /** Present only when the host provides durable Speaker state. There is no file fallback. */
   speakerState?: SpeakerStatePort;
+  /** Present only for the MCP module when the host can deliver events. */
+  mcpEvents?: McpEventHost;
   signal: AbortSignal;
   acquireCapability<T>(id: string): Promise<{ value: T; release(): Promise<void> }>;
   /** Resolves this installed module's declared worker, with bounded supervised IPC. */

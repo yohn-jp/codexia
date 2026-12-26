@@ -25,6 +25,7 @@ import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
 import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readMcpClientProjects } from './mcp-clients.js';
+import { createMcpEventAccess } from './mcp-events.js';
 import {
   activeOwnerOidcRecord,
   createOwnerSsoPlugin,
@@ -265,6 +266,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
     async mcpClientProjectIds(clientId: string): Promise<readonly string[] | undefined> {
       return readMcpClientProjects((await auth.$context).adapter, clientId, audience);
+    },
+    mcpEventAccess(ownerSubject: string) {
+      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience, ownerSubject });
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({
