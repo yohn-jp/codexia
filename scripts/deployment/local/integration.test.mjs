@@ -587,87 +587,89 @@ test('R4 connector completion never advances on unknown or mismatched retained h
   }
 });
 
-for (const resume of [false, true]) {
-  test(`[TEST-OPS-001-004] guided run ${resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation'}`, async () => {
-    const s = scenario('r4');
-    try {
-      const ids = [];
-      let selections = 0;
-      const select = s.deps.cloudflare.select;
-      s.deps.cloudflare.select = () => {
-        selections += 1;
-        return select();
-      };
-      s.deps.multiStage = true;
-      s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
-      r4Infrastructure(s, { outputs: outputsOf });
-      s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
-      let requested = false;
-      let enabled = false;
-      s.deps.protocol = {
-        enabled: () => enabled,
-        request: () => {
-          requested = true;
-        },
-        paths: () => ['/mcp'],
-      };
-      const { changeInfrastructure } = s.deps.engine;
-      s.deps.engine = {
-        ...s.deps.engine,
-        changeInfrastructure: async (lock, config, input) => {
-          if (!requested) return changeInfrastructure(lock, config, input);
-          if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
-            return { status: 'NOT_APPROVED' };
-          const world = s.readWorld();
-          world.edge.publicProtocolEnabled = true;
-          fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
-          enabled = true;
-          return { status: 'APPLIED' };
-        },
-      };
-      let registers = !resume;
-      s.deps.ui.approve = async request => {
-        ids.push(request.id);
-        if (request.id !== 'owner-registered') return true;
-        if (registers) {
-          const registered = s.readWorld();
-          assert.equal(registered.host.backend.state, 'setup');
-          assert.equal(registered.host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
-          registered.host.database.authState = 'unprepared';
-          fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
-        }
-        return registers;
-      };
+test('[TEST-OPS-001-004] guided run completes a fresh installation in one invocation, and resumes registration after a refusal', async t => {
+  for (const resume of [false, true]) {
+    await t.test(resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation', async () => {
+      const s = scenario('r4');
+      try {
+        const ids = [];
+        let selections = 0;
+        const select = s.deps.cloudflare.select;
+        s.deps.cloudflare.select = () => {
+          selections += 1;
+          return select();
+        };
+        s.deps.multiStage = true;
+        s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
+        r4Infrastructure(s, { outputs: outputsOf });
+        s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
+        let requested = false;
+        let enabled = false;
+        s.deps.protocol = {
+          enabled: () => enabled,
+          request: () => {
+            requested = true;
+          },
+          paths: () => ['/mcp'],
+        };
+        const { changeInfrastructure } = s.deps.engine;
+        s.deps.engine = {
+          ...s.deps.engine,
+          changeInfrastructure: async (lock, config, input) => {
+            if (!requested) return changeInfrastructure(lock, config, input);
+            if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
+              return { status: 'NOT_APPROVED' };
+            const world = s.readWorld();
+            world.edge.publicProtocolEnabled = true;
+            fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+            enabled = true;
+            return { status: 'APPLIED' };
+          },
+        };
+        let registers = !resume;
+        s.deps.ui.approve = async request => {
+          ids.push(request.id);
+          if (request.id !== 'owner-registered') return true;
+          if (registers) {
+            const registered = s.readWorld();
+            assert.equal(registered.host.backend.state, 'setup');
+            assert.equal(registered.host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+            registered.host.database.authState = 'unprepared';
+            fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+          }
+          return registers;
+        };
 
-      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-      if (resume) {
-        assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
-        assert.doesNotMatch(s.notices.join('\n'), /執筆を始める/u);
-        assert.equal(selections, 1);
-        assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
-        assert.equal(s.readWorld().host.backend.state, 'setup');
-        registers = true;
-        ids.length = 0;
         assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        if (resume) {
+          assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
+          assert.doesNotMatch(s.notices.join('\n'), /執筆を始める/u);
+          assert.equal(selections, 1);
+          assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+          assert.equal(s.readWorld().host.backend.state, 'setup');
+          registers = true;
+          ids.length = 0;
+          assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        }
+        assert.deepEqual(ids, [
+          ...(resume ? [] : ['r4', 'connector-install', 'r5', 'r5-owner-setup']),
+          'owner-registered',
+          'r5-prepare-activation',
+          'r6',
+          'public-protocol',
+        ]);
+        assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
+        assert.equal(selections, resume ? 2 : 1);
+        assert.equal(s.readWorld().host.backend.state, 'running');
+        assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
+        assert.equal(enabled, true);
+        assert.ok(hostLockFree(s.state));
+      } finally {
+        s.cleanup();
       }
-      assert.deepEqual(ids, [
-        ...(resume ? [] : ['r4', 'connector-install', 'r5', 'r5-owner-setup']),
-        'owner-registered',
-        'r5-prepare-activation',
-        'r6',
-        'public-protocol',
-      ]);
-      assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
-      assert.equal(selections, resume ? 2 : 1);
-      assert.equal(s.readWorld().host.backend.state, 'running');
-      assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
-      assert.equal(enabled, true);
-      assert.ok(hostLockFree(s.state));
-    } finally {
-      s.cleanup();
-    }
-  });
-}
+    });
+  }
+});
 
 for (const emptyAuthSchema of [false, true]) {
   test(`markerless ${emptyAuthSchema ? 'empty Auth namespace' : 'absent Auth'} only resumes the same certified R4 and reaches R5`, async () => {
