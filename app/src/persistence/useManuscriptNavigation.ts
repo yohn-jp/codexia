@@ -57,9 +57,16 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     }
   }, []);
 
+  // The same selection can survive a session replacement, even with identical text and Revision.
+  function capturePositionRequest(intent: number) {
+    const session = coordinator.capture();
+    return () => session.isCurrent() && coordinator.isSelectionCurrent(intent);
+  }
+
   function documentOpened(event: Extract<AuthoringEvent, { type: 'document-opened' }>) {
     const { projectId: openedProjectId, documentId: openedDocumentId } = event;
     const intent = event.intent ?? coordinator.currentSelectionIntent();
+    const isCurrent = capturePositionRequest(intent);
     const openedSession = coordinator.readSession();
     const openedGeneration = openedSession?.generation;
     const openedRevisionId = openedSession?.revision.id;
@@ -79,7 +86,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
         requestAnimationFrame(() => {
           const open = coordinator.readSession();
           if (
-            intent === coordinator.currentSelectionIntent() &&
+            isCurrent() &&
             open?.document.projectId === openedProjectId &&
             open.document.id === openedDocumentId &&
             open.generation === openedGeneration &&
@@ -126,7 +133,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     const reader = readingRef.current;
     const offset = source && reader && visibleReadingOffset(reader, readingDirection);
     const intent = coordinator.currentSelectionIntent();
-    const isCurrent = () => coordinator.currentSelectionIntent() === intent;
+    const isCurrent = capturePositionRequest(intent);
     void protectTransition(isCurrent, intent).then(allowed => {
       // A later selection owns the view. The grant is consumed only when the editor can still be left.
       if (!allowed || !isCurrent() || !coordinator.confirmTransition()) return;

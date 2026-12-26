@@ -33,9 +33,13 @@ function Probe({ coordinator, scope, mounted }: { coordinator: WorkspaceAuthorin
 }
 
 /** Returns to editing from the reader; `change` happens while the transition check is pending. */
-async function returnToEditing(change: Partial<typeof shown>, { selected = false, refused = false } = {}) {
+async function returnToEditing(
+  change: Partial<typeof shown>,
+  { selected = false, refused = false, invalidate = 'never', opening = false } = {},
+) {
   let session: typeof shown = shown;
   let intent = 1;
+  let epoch = 1;
   let confirmations = 0;
   const revealed: number[] = [];
   const errors: string[] = [];
@@ -45,6 +49,11 @@ async function returnToEditing(change: Partial<typeof shown>, { selected = false
     getSessionProjection: () => session,
     readSession: () => session,
     currentSelectionIntent: () => intent,
+    isSelectionCurrent: (value: number) => value === intent,
+    capture: () => {
+      const start = epoch;
+      return { isCurrent: () => start === epoch };
+    },
     confirmTransition: () => {
       confirmations += 1;
       return !refused;
@@ -62,7 +71,12 @@ async function returnToEditing(change: Partial<typeof shown>, { selected = false
     projectId: document.projectId,
     documentId: document.id,
     projectIdRef: { current: document.projectId },
-    editorRef: { current: { revealReadingOffset: (_source: string, offset: number) => revealed.push(offset) > 0 } as never },
+    editorRef: {
+      current: {
+        revealReadingOffset: (_source: string, offset: number) => revealed.push(offset) > 0,
+        revealCaret: () => revealed.push(0) > 0,
+      } as never,
+    },
     setPageError: message => errors.push(message),
     onPositionMismatch: () => undefined,
     setEvidenceJump: () => undefined,
@@ -72,12 +86,25 @@ async function returnToEditing(change: Partial<typeof shown>, { selected = false
   const navigation = mounted.at(-1);
   assert.ok(navigation);
   navigation.readingRef.current = reader() as unknown as HTMLElement;
-  navigation.toggleReading();
+  if (opening) {
+    navigation.documentOpened({
+      type: 'document-opened',
+      projectId: document.projectId,
+      documentId: document.id,
+      revision: shown.revision as never,
+      intent,
+      replaceRoute: false,
+      sameDocument: false,
+      recovery: 'clean',
+    });
+  } else navigation.toggleReading();
+  if (invalidate === 'duringProtection') epoch += 1;
   session = { ...shown, ...change };
   if (selected) intent += 1;
   navigation.readingRef.current = null;
   allow({ allowed: true });
   await new Promise(resolve => setImmediate(resolve));
+  if (invalidate === 'beforePaint') epoch += 1;
   for (const frame of frames) frame(0);
   return { revealed, errors, confirmations };
 }
@@ -94,4 +121,12 @@ test('the reading position is applied only to the Revision and text it was read 
 test('a later selection or a refused confirmation keeps the reading view', async () => {
   assert.deepEqual(await returnToEditing({}, { selected: true }), { revealed: [], errors: [], confirmations: 0 });
   assert.deepEqual(await returnToEditing({}, { refused: true }), { revealed: [], errors: [], confirmations: 1 });
+});
+
+test('reopening identical text invalidates previous navigation work even with the same selection intent', async () => {
+  const dropped = { revealed: [], errors: [], confirmations: 0 };
+  assert.deepEqual(await returnToEditing({}, { invalidate: 'duringProtection' }), dropped);
+  assert.deepEqual(await returnToEditing({}, { invalidate: 'beforePaint' }), { ...dropped, confirmations: 1 });
+  assert.deepEqual(await returnToEditing({}, { opening: true }), { ...dropped, revealed: [0] });
+  assert.deepEqual(await returnToEditing({}, { opening: true, invalidate: 'beforePaint' }), dropped);
 });
