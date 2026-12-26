@@ -280,6 +280,26 @@ test('a portable work round trip keeps confirmed links of a since-retired node',
   );
 });
 
+test('portable export rejects a real PostgreSQL work whose current manuscript bodies alone exceed 8 MiB', async () => {
+  const MiB = 1024 * 1024;
+  const markdown = '𠮷'.repeat(MiB / 4);
+  const project = await persistence.transaction(async tx => {
+    const project = await tx.createProject({ title: 'Large manuscript' });
+    for (let index = 0; index < 9; index++)
+      await tx.createDocument({
+        projectId: project.id,
+        kind: 'scene',
+        title: `Scene ${index}`,
+        orderKey: `000${index}`,
+        markdown,
+        authorId: 'owner',
+        idempotencyKey: randomUUID(),
+      });
+    return project;
+  });
+  await assert.rejects(exportWorkArchive(persistence, project.id), { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' });
+});
+
 test('portable export stops when a retired source record has no current replacement', async () => {
   for (const [path, code] of [['meta/scriptorium/modules/publishing/episodes.yaml', 'PUBLISHING_MAINTENANCE_REQUIRED']] as const) {
     const project = await core.createProject({ title: `Retired only ${randomUUID()}` });

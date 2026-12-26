@@ -226,7 +226,7 @@ test('document head revisions are fetched as an ordered exact-key set within pro
   const firstProject = await createProject(`head-batch-a-${randomUUID()}`);
   const secondProject = await createProject(`head-batch-b-${randomUUID()}`);
   const first = await createDocument(firstProject.id, 'First head');
-  const second = await createDocument(firstProject.id, 'Second head');
+  const second = await createDocument(firstProject.id, 'Second head 𠮷');
 
   const keys = [
     { documentId: second.document.id, revisionId: second.revision.id },
@@ -243,10 +243,10 @@ test('document head revisions are fetched as an ordered exact-key set within pro
       markdown: revision?.markdown ?? null,
     })),
     [
-      { documentId: second.document.id, revisionId: second.revision.id, markdown: 'Second head' },
+      { documentId: second.document.id, revisionId: second.revision.id, markdown: 'Second head 𠮷' },
       { documentId: first.document.id, revisionId: second.revision.id, markdown: null },
       { documentId: first.document.id, revisionId: first.revision.id, markdown: 'First head' },
-      { documentId: second.document.id, revisionId: second.revision.id, markdown: 'Second head' },
+      { documentId: second.document.id, revisionId: second.revision.id, markdown: 'Second head 𠮷' },
     ],
   );
   assert.deepEqual(
@@ -256,11 +256,21 @@ test('document head revisions are fetched as an ordered exact-key set within pro
     [{ documentId: first.document.id, revisionId: first.revision.id, revision: null }],
   );
   assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisions(firstProject.id, [])), []);
+  assert.equal(await persistence.read(reader => reader.getDocumentHeadMarkdownBytes(firstProject.id, keys)), null);
+  assert.equal(
+    await persistence.read(reader =>
+      reader.getDocumentHeadMarkdownBytes(firstProject.id, [present(keys[0]), present(keys[2]), present(keys[3])]),
+    ),
+    Buffer.byteLength('Second head 𠮷First headSecond head 𠮷', 'utf8'),
+  );
+  assert.equal(await persistence.read(reader => reader.getDocumentHeadMarkdownBytes(secondProject.id, [present(keys[0])])), null);
+  assert.equal(await persistence.read(reader => reader.getDocumentHeadMarkdownBytes(firstProject.id, [])), 0);
+
   assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionHashes(firstProject.id, keys)), [
-    { ...keys[0], sha256: sha256('Second head') },
+    { ...keys[0], sha256: sha256('Second head 𠮷') },
     { ...keys[1], sha256: null },
     { ...keys[2], sha256: sha256('First head') },
-    { ...keys[3], sha256: sha256('Second head') },
+    { ...keys[3], sha256: sha256('Second head 𠮷') },
   ]);
   assert.deepEqual(await persistence.read(reader => reader.getDocumentHeadRevisionHashes(secondProject.id, [present(keys[0])])), [
     { ...keys[0], sha256: null },
