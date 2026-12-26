@@ -526,7 +526,12 @@ export async function convergeCloudflareWith({
           impact: [
             'Codexia 専用の資源（DNS・Tunnel・Access アプリと専用 policy・Service Token・Worker route）だけを作成・変更する',
             `共有 Allow policy「${authorPolicy.name}」は Access アプリから参照するだけで、policy 自体は変更しない`,
-            ...(replace.length ? ['秘密を取り出せない観測用 Service Token は削除して作り直す（旧 Token はその場で使えなくなる）'] : []),
+            ...(replace.length
+              ? [
+                  '秘密を取り出せない観測用 Service Token は削除して作り直す（旧 Token はその場で使えなくなる）',
+                  'GitHub の codexia-production の CODEXIA_ACCESS_CLIENT_ID/SECRET に旧資格を登録している場合、production-preflight・Frontend release・R8 の観測は失敗する。Actions 復旧前に新しい資格を再登録して疎通を確認する（この VM の配備は続行できる）',
+                ]
+              : []),
             '上に表示した変更以外は行わない',
           ],
           details: [
