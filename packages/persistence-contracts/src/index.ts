@@ -550,6 +550,8 @@ export interface KnowledgeMergeChangeCommand {
   plan: JsonObject;
 }
 
+export type CoauthorAudit = { mode: 'coauthor'; clientId: string; subject: string; grantRevision: number; appliedProjectVersion: number };
+
 export interface ProposeKnowledgeMergeCommand {
   projectId: ProjectId;
   sourceId: KnowledgeNodeId;
@@ -559,6 +561,7 @@ export interface ProposeKnowledgeMergeCommand {
   actorId: ActorId;
   origin: 'author' | 'external-agent';
   idempotencyKey: IdempotencyKey;
+  coauthorAudit?: CoauthorAudit;
 }
 
 export interface KnowledgeMergeResult {

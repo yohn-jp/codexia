@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ActionDescriptor, LocalInference } from '@codexia/contracts';
+import type { CoauthorGrant } from '@codexia/core';
 import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetResult } from '@codexia/persistence-contracts';
 import type { FastifyReply } from 'fastify';
@@ -24,11 +25,7 @@ export type RuntimeHttpHost = ModuleRuntime & {
 
 /** Identity, authorization closures and cancellation produced by one successful admission. */
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
-export type WithCoauthorGrant = (
-  action: (
-    grant: { subject: string; clientId: string; grantRevision: number; assertActive: () => void } | undefined,
-  ) => Promise<ChangeSetResult>,
-) => Promise<ChangeSetResult>;
+export type WithCoauthorGrant = (action: (grant: CoauthorGrant | undefined) => Promise<ChangeSetResult>) => Promise<ChangeSetResult>;
 
 export interface AdmittedRequest {
   projectId: string;

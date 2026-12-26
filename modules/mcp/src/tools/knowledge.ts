@@ -277,7 +277,8 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'propose_knowledge',
     {
-      description: 'Submit bounded typed native Knowledge and Evidence operations for author review',
+      description:
+        'Submit bounded typed native Knowledge and Evidence changes; author review is the default, with direct application in permitted coauthor mode',
       inputSchema: z.strictObject({
         project_version: z.number().int().positive().safe().describe('projectVersion of the snapshot the proposal is based on'),
         idempotency_key: z.string().min(1).max(200).describe('Unique per proposal; reuse it only to retry'),
@@ -320,7 +321,8 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'propose_knowledge_merge',
     {
-      description: 'Submit the exact merge preview for native author review; approval and application remain author-only',
+      description:
+        'Submit the exact native merge preview; author review is the default, with direct application in permitted coauthor mode',
       inputSchema: z.strictObject({
         source_id: uuid.describe('Node merged away'),
         target_id: uuid.describe('Node that survives'),
