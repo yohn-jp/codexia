@@ -53,6 +53,7 @@ export function EditorActions({
   editorReadOnly: boolean;
 }) {
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
+  const [paletteQuery, setPaletteQuery] = useState('');
   const menuGroup = useId();
   return (
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
@@ -142,12 +143,29 @@ export function EditorActions({
         </div>
       </details>
       {!reading && (
-        <details name={menuGroup} className={`pg-editor-palette-menu ${editorStyle.menu}`}>
+        <details
+          name={menuGroup}
+          className={`pg-editor-palette-menu ${editorStyle.menu}`}
+          onToggle={event => {
+            if (!event.currentTarget.open) setPaletteQuery('');
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing || editorRef.current?.isComposing() || !event.currentTarget.open)
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            setPaletteQuery('');
+            editorRef.current?.focus();
+          }}
+        >
           <summary className={editorStyle.menuSummary}>記号と定型文</summary>
           <div className={`pg-editor-symbol-menu ${editorStyle.menuPanel}`}>
             <WritingPalette
               disabled={editorReadOnly}
               buttonClassName={editorStyle.actionButton}
+              query={paletteQuery}
+              onQueryChange={setPaletteQuery}
               onInsert={entry => editorRef.current?.insert(entry)}
               onFormat={kind => editorRef.current?.format(kind)}
             />
