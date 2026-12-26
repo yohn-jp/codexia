@@ -507,7 +507,7 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
       : undefined;
     assert.ok(modelProposal, 'only the host proposal boundary receives the adopted CPU model');
     const modelOperation = modelProposal.operations[0]!;
-    assert.equal(modelOperation.effect, 'settings');
+    assert.equal(modelOperation.effect, 'project-settings');
     assert.deepEqual(
       modelOperation.writes.map(write => write.path),
       ['meta/scriptorium/modules/speaker/adopted-model.json'],

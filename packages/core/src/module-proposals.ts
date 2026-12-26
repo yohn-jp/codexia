@@ -38,7 +38,7 @@ import { constructCurrentManifest } from './snapshot-construction.js';
 const AUTHORITY = 'core.authority.proposals';
 /** The delegated project-writing boundary is shared by registration and replay. */
 export function canApplyCoauthorProposal(operations: readonly ChangeOperation[]): boolean {
-  return operations.every(operation => ['manuscript', 'structure', 'metadata'].includes(operation.effect));
+  return operations.every(operation => ['manuscript', 'structure', 'metadata', 'project-settings'].includes(operation.effect));
 }
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
   if (content === null || !isStoryMetadataPath(path)) return null;

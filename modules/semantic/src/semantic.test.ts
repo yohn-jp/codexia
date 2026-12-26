@@ -727,7 +727,7 @@ test('semantic reranker setting is returned as a revision-guarded author proposa
   const result = await update.invoke({ rerankerEnabled: true }, context);
   assert.equal(result.ok, true);
   assert.equal(proposed.length, 1);
-  assert.equal(proposed[0]?.effect, 'settings');
+  assert.equal(proposed[0]?.effect, 'project-settings');
   assert.deepEqual(proposed[0]?.reads, [{ path: 'meta/scriptorium/modules/semantic/settings.json', revision: 'settings-rev-1' }]);
   assert.equal(proposed[0]?.writes[0]?.path, 'meta/scriptorium/modules/semantic/settings.json');
   assert.equal(proposed[0]?.writes[0]?.revision, 'settings-rev-1');
