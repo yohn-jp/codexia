@@ -50,6 +50,7 @@ uninstall.remove_vm(Path("/"), subprocess.run, identity=identity)
 # A rerun after the account is gone finds nothing to delete and succeeds.
 uninstall.remove_vm(Path("/"), subprocess.run, identity=identity)
 assert not uninstall.remaining(Path("/")), "the removal left product files or the account"
+assert not Path("/var/lib/codexia-origin").exists(), "the removal left the origin socket directory"
 assert other.read_text() == "keep"
 other.unlink()
 print("uninstall acceptance passed")

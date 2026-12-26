@@ -38,6 +38,7 @@ PATHS = (
     "etc/sudoers.d/codexia-bootstrap",
     "etc/codexia",
     "opt/codexia",
+    "var/lib/codexia-origin",
     "var/lib/codexia-bootstrap",
 )
 HOME = "home/codexia"

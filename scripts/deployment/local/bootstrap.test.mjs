@@ -592,6 +592,16 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
         catalog = deps.authSchemas[0];
+        if (preparedPriorMode) {
+          const messages = [];
+          const firstCall = f.calls.length;
+          // A normal run must direct an unfinished older release to removal, even when
+          // the old setup has a missing probe and a Worker that cannot be read without it.
+          assert.equal(await run(common, f.seams, messages), 2, messages.join(''));
+          assert.match(messages.join(''), /sudo codexia-bootstrap uninstall/u);
+          assert.doesNotMatch(messages.join(''), /下のコマンドをそのままコピー/u);
+          assert.ok(!f.calls.slice(firstCall).some(call => ['verifyTarget', 'observer', 'toolchain'].includes(call[0])));
+        }
         await deps.cloudflare.select();
         socketPresent = false;
         await assert.rejects(deps.observeWorld({ inspectAdoption: true }), { code: 'PROBE_REPAIR_STATE' });
@@ -2110,7 +2120,7 @@ test('uninstall without a terminal stops at its confirmation before any token or
     assert.notEqual(status, 0, lines.join(''));
     assert.match(lines.join(''), /削除します。元に戻せません/u);
     assert.match(lines.join(''), /NEEDS_TERMINAL|端末が必要/u);
-    assert.ok(!f.calls.some(call => call[0] === 'issue'));
+    assert.ok(!f.calls.some(call => ['issue', 'toolchain'].includes(call[0])), 'no State needs no OpenTofu preparation or token');
   } finally {
     f.cleanup();
   }

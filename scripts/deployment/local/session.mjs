@@ -926,10 +926,13 @@ export async function runLocalBootstrap({ command, deps }) {
       running(deps);
       await deps.configureTarget?.();
       running(deps);
+      const assertResumable = host => {
+        if (!deps.recoverRestored) stopIfUnresumable({ plan: null, host, image: release.admission.certificate.image });
+      };
       // Local, read-only and independent of Cloudflare: a host that cannot be observed stops here, before any external sign-in.
       if (deps.preflightHost) {
         ui.step?.('VM の事前確認（読み取り専用。Cloudflare 認証の前に実施）');
-        await runTask(ui, 'VM の状態を観測', update => withProgress(deps, update, () => deps.preflightHost()));
+        await runTask(ui, 'VM の状態を観測', update => withProgress(deps, update, () => deps.preflightHost({ assertResumable })));
         diagnostics?.record({
           id: 'host.preflight',
           stage: 'environment',
@@ -946,9 +949,6 @@ export async function runLocalBootstrap({ command, deps }) {
         ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
-      const assertResumable = host => {
-        if (!deps.recoverRestored) stopIfUnresumable({ plan: null, host, image: release.admission.certificate.image });
-      };
       if (await deps.recoverRetainedState?.({ command, target, assertResumable })) {
         changeStarted = true;
         ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
@@ -957,7 +957,7 @@ export async function runLocalBootstrap({ command, deps }) {
       do {
         running(deps);
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
-          withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored })),
+          withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored, assertResumable })),
         );
         if (deps.recoverRestored && (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair')))
           throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
@@ -1517,6 +1517,7 @@ export async function runLocalBootstrap({ command, deps }) {
       }
       if (error instanceof NeedsAction || ['NEEDS_TERMINAL', 'NOT_APPROVED', 'EXPIRED', 'REVOKED'].includes(error?.code)) {
         stopCode = error.code;
+        if (stopCode === 'INITIAL_INSTALL_NOT_RESUMABLE') operatorAction = error.next;
         ui.notice(`停止[${error.code}]: ${error.message}${error.next ? ` → ${error.next}` : ''}`);
         const impact = completedStages.length
           ? `この実行で完了した工程: ${completedStages.map(stage => STAGE_NAME[stage] ?? stage).join(', ')}。停止した後続操作は未実行。収束済み状態を保持して再観測する`

@@ -150,8 +150,10 @@ identity = (os.getuid(), os.getgid())
 
 def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4", member=None, lingering=0):
     root = Path(tempfile.mkdtemp())
-    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared", "usr/bin"):
+    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "var/lib/codexia-origin", "srv/shared", "usr/bin"):
         (root / name).mkdir(parents=True)
+    # A stopped runtime may leave an inode in the dedicated origin directory.
+    (root / "var/lib/codexia-origin/api.sock").write_text("stale")
     (root / "usr/bin/cloudflared").write_text("shared")
     os.chmod(root / "home/codexia", 0o700)
     accounts = {"codexia": SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=identity[0], pw_gid=identity[1])}
@@ -201,6 +203,7 @@ def attempt(state, args=(), status=0, done=True, approve=False):
         code = "refused"
     return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
             "left": module.remaining(root, accounts.__getitem__),
+            "originLeft": (root / "var/lib/codexia-origin").exists(),
             "other": (root / "srv/shared").is_dir() and (root / "usr/bin/cloudflared").is_file(),
             "commands": len(commands)}
 
@@ -211,6 +214,7 @@ results = {
     "active": attempt(machine(active="active")),
     "unknown": attempt(machine(active="")),
     "mounted": attempt(machine(mount="home/codexia/backup")),
+    "originMounted": attempt(machine(mount="var/lib/codexia-origin")),
     "exiting": attempt(machine(lingering=2)),
     "surviving": attempt(machine(lingering=1000)),
     "sharedHome": attempt(machine(mount="home")),
@@ -280,6 +284,9 @@ test('the VM side is removed only after an approved completion, proven stops and
   for (const name of ['mounted', 'sharedHome', 'remoteDisk', 'sharedGroup', 'foreign', 'orphaned', 'homeless', 'partialMarker'])
     assert.deepEqual(outcome(name), kept('refused', []), name);
   assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
+  assert.equal(results.done.originLeft, false, 'a stale socket cannot be left for a new subordinate UID');
+  assert.deepEqual(outcome('originMounted'), kept('refused', []));
+  assert.equal(results.originMounted.originLeft, true);
   assert.deepEqual(outcome('staged'), [0, ['cloudflare'], true, false]);
   // A process that is still exiting is waited for; one that survives stops the removal before the account is deleted.
   assert.deepEqual(outcome('exiting'), [0, ['cloudflare'], true, false]);

@@ -952,12 +952,14 @@ export async function buildDeps(
           '承認した適用計画が作成した記録のない資源があります',
         );
   };
-  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
+  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false, assertResumable } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
+    if (!probeRepairRequested) assertResumable?.(host.host);
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1334,17 +1336,20 @@ export async function buildDeps(
       const lock = acquireHostLock(stateDirectory, { inherited: Number(process.env.CODEXIA_UNINSTALL_LOCK_FD) || undefined });
       try {
         await acquireRelease();
-        const prepared = await toolchain();
         const removalWorkspace = path.join(stateDirectory, 'opentofu-uninstall');
         const removal = { moduleDirectory: hclDirectory, contract: loadContract() };
-        const config = token => ({
-          serviceHome,
-          socketDirectory,
-          cliConfigFile: prepared.cliConfigFile,
-          tofuBinary: prepared.tofuBinary,
-          workingDirectory: removalWorkspace,
-          token,
-        });
+        const config = async token => {
+          // A positively absent State needs no OpenTofu installation or download.
+          const prepared = await toolchain();
+          return {
+            serviceHome,
+            socketDirectory,
+            cliConfigFile: prepared.cliConfigFile,
+            tofuBinary: prepared.tofuBinary,
+            workingDirectory: removalWorkspace,
+            token,
+          };
+        };
         const retained = () =>
           [stateWorkspace, removalWorkspace].filter(directory =>
             fs.lstatSync(path.join(directory, 'errored.tfstate'), { throwIfNoEntry: false }),
@@ -1364,11 +1369,11 @@ export async function buildDeps(
           recover: async target => {
             for (const workspace of retained()) await sessionDeps.recoverRetainedState({ command: 'uninstall', target, workspace, lock });
           },
-          readResources: () => readDeploymentResources(lock, config(null), removal),
+          readResources: async () => readDeploymentResources(lock, await config(null), removal),
           destroy: async ({ target, confirm }) => {
             const token = await cloudflare.token('infrastructure');
             const current = await observerNow();
-            return destroyDeployment(lock, config(token), {
+            return destroyDeployment(lock, await config(token), {
               ...removal,
               approvedTarget: target,
               observe: () => current.observe(target),
@@ -1432,8 +1437,11 @@ export async function buildDeps(
       sourceSha: state.release?.summary?.sourceSha ?? null,
     }),
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
-    preflightHost: async () => {
+    preflightHost: async ({ assertResumable } = {}) => {
       const observed = await hostObserver();
+      // A normal run cannot continue this old image, regardless of its Cloudflare observation. The independent
+      // probe-only repair retains its own admission and never enters a product deployment.
+      if (!probeRepairRequested) assertResumable?.(observed.host);
       // The first world observation of this run reuses it (nothing can change the VM between the two: only the read-only
       // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
       preflight = { observed, at: clock().getTime(), stageRuns };
