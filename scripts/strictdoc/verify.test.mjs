@@ -537,12 +537,11 @@ test('rejects proposal and evidence SDoc documents at the existing StrictDoc gat
   await mkdir(path.join(root, 'docs', 'design'), { recursive: true });
   await writeFile(path.join(root, 'docs', 'design', 'APPROVED.sdoc'), '[DOCUMENT]');
   assert.deepEqual(await validateCanonicalDocuments(root), []);
-  await writeFile(path.join(root, 'docs', 'design', 'DRAFT-PROPOSAL.sdoc'), '[DOCUMENT]');
-  await writeFile(path.join(root, 'docs', 'design', 'RUN-EVIDENCE.sdoc'), '[DOCUMENT]');
+  const rejected = ['DRAFT-PROPOSAL.sdoc', 'RUN-EVIDENCE.sdoc', 'PROPOSAL.sdoc', 'evidence.sdoc', 'feature-proposal.sdoc'];
+  for (const name of rejected) await writeFile(path.join(root, 'docs', 'design', name), '[DOCUMENT]');
   const violations = await validateCanonicalDocuments(root);
-  assert.equal(violations.length, 2);
-  assert.ok(violations.some(message => message.includes('DRAFT-PROPOSAL.sdoc')));
-  assert.ok(violations.some(message => message.includes('RUN-EVIDENCE.sdoc')));
+  assert.equal(violations.length, rejected.length);
+  for (const name of rejected) assert.ok(violations.some(message => message.endsWith(`docs/design/${name}`)));
 });
 
 test('rejects an authored link that the published Pages layout cannot resolve', async t => {

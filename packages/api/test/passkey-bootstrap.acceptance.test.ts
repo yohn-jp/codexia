@@ -956,7 +956,7 @@ test('Better Auth 1.7.x accepts only one operator-granted first owner and preser
 });
 
 if (process.env.CODEXIA_PASSKEY_ACCEPTANCE === '1')
-  test('[TEST-AUTH-004-001] same-origin setup-only Fastify commits one verified owner and closes setup before OAuth activation', {
+  test('[TEST-AUTH-004-001] [TEST-DATA-005-006] same-origin setup commits one verified owner, closes before OAuth activation, and restores confirmed PostgreSQL state from a dump', {
     timeout: 60_000,
   }, async t => {
     const startedAt = performance.now();

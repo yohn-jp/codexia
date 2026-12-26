@@ -121,8 +121,13 @@ class ProtectedRecoveryTests(unittest.TestCase):
             record = recovery_record()
             ledger = "sha256:" + "d" * 64
             record["target"]["ledgerSha256"] = observer.digest(ledger)
-            none = dict.fromkeys(("sessions", "consents", "authorizationCodes", "accessTokens",
-                                  "refreshTokens", "mcpPermissions"), 0)
+            none = dict.fromkeys(
+                (
+                    "sessions", "consents", "authorizationCodes", "firstOwnerGrants",
+                    "ownerRecoveryGrants", "accessTokens", "refreshTokens", "mcpPermissions",
+                ),
+                0,
+            )
             evidence = {
                 "format": "codexia-restore-evidence/v1", "operationId": record["operationId"],
                 "backupId": record["backup"]["id"], "artifactSha256": record["backup"]["manifestSha256"],
@@ -152,6 +157,9 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 check({key: value for key, value in evidence.items() if key != "retainedFingerprint"})
             with self.assertRaises(ValueError):
                 check(evidence, dict(none, mcpPermissions=1))
+            for grant in ("firstOwnerGrants", "ownerRecoveryGrants"):
+                with self.assertRaises(ValueError):
+                    check(evidence, dict(none, **{grant: 1}))
 
     def test_worker_requires_inactive_state_and_no_enabled_restart(self):
         with patch.object(observer, "command") as command:
