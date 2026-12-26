@@ -614,6 +614,39 @@ print(json.dumps(dict(
   await ctx.rootless(join(home, '.local/bin/codexia-require-clean-api-target'), []);
   assert.equal(await output(gate(ctx, 'status')), 'closed');
   assert.deepEqual(await readTarget(), target);
+  // Reuse the installed production guard and retained-fingerprint helper under the same real host lock.
+  // In case of refusal emit only the reviewed Python guard name and source line, never SQL or record contents.
+  const lockedProof = await ctx.rootless(
+    'bash',
+    ['-s', '--', installedObserver, handoffDigest, operationId, image, sourceSha, authSchemaQuery],
+    {
+      input: `set -euo pipefail
+lock="$HOME/.local/state/codexia-deploy/host.lock"
+exec 9<>"$lock"
+flock --nonblock 9
+expected="$(CODEXIA_AUTH_SCHEMA_QUERY="$6" python3 - "$1" "$2" "$3" "$4" "$5" <<'PY'
+import json, runpy, sys, traceback
+from pathlib import Path
+source = Path(sys.argv[1]).resolve()
+observer = runpy.run_path(str(source))
+try:
+    result = observer["verify_recovery_handoff"](*sys.argv[2:], lock_fd=9)
+except Exception as error:
+    frames = [frame for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).resolve() == source and frame.name != "require"]
+    frame = frames[-1] if frames else None
+    print("R3_GUARD=" + (f"{frame.name}:{frame.lineno}" if frame else "unknown"), file=sys.stderr)
+    sys.exit(1)
+print(json.dumps(result, separators=(",", ":")))
+PY
+)"
+actual="$("$HOME/.local/bin/codexia-backup" fingerprint-restored-target --lock-file "$lock" --lock-fd 9)" || { echo R3_GUARD=fingerprint-command >&2; exit 1; }
+[[ "$expected" == "$actual" ]] || { echo R3_GUARD=fingerprint-mismatch >&2; exit 1; }`,
+      allowFailure: true,
+    },
+  );
+  const guard = lockedProof.stderr.match(/^R3_GUARD=[A-Za-z0-9_-]+(?::[0-9]+)?$/mu)?.[0] ?? 'R3_GUARD=unknown';
+  assert.equal(lockedProof.code, 0, guard);
+  assert.match(denied.stdout, /restored R3 handoff admission/u);
   await writeApproval(handoffDigest);
   await ctx.runDeploy(key, { varsFile, stage: 'restore-r3-publication' });
   // The normal recovery deploy prepares the installed observer. Before that phase the fixture reads the
