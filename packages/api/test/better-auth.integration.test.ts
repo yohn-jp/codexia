@@ -1105,8 +1105,10 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
         const before = terminations();
         assert.equal(await subscriptionCount(), 1);
         return async () => {
-          await until(async () => (await subscriptionCount()) === 0, 'subscription removed with the permission');
-          assert.equal(terminations(), before + 1);
+          await until(
+            async () => (await subscriptionCount()) === 0 && terminations() === before + 1,
+            'subscription removed and termination delivered with the permission',
+          );
         };
       };
       const reassigned = await subscribe();
