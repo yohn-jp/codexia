@@ -26,11 +26,14 @@ import {
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,
+  type NoteChangeInput,
   type ProposeHierarchyOptions,
   type ProposeHierarchyReorderOptions,
   type ProposeManuscriptRestoreInput,
   type ProposeManuscriptRestoreOptions,
+  type ProposeManuscriptSaveInput,
   type ReorderHierarchyInput,
+  type UpdateHierarchyInput,
 } from './native-changesets.js';
 import {
   type Commit,
@@ -110,6 +113,10 @@ export class CoreStore implements MutationCoordinator {
 
   async readTreeSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; tree: Tree }> {
     return this.reads.readTreeSnapshot(projectId, pinned);
+  }
+
+  async readDocumentsSnapshot(projectId: string, pinned?: SnapshotId) {
+    return this.reads.readDocumentsSnapshot(projectId, pinned);
   }
 
   async tree(projectId: string): Promise<Tree> {
@@ -195,12 +202,28 @@ export class CoreStore implements MutationCoordinator {
     return this.nativeChanges.proposeHierarchyReorder(project, input, options);
   }
 
+  async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeHierarchyUpdate(project, input, options);
+  }
+
+  async proposeNoteChange(project: string, input: NoteChangeInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeNoteChange(project, input, options);
+  }
+
   async proposeManuscriptRestore(
     project: string,
     input: ProposeManuscriptRestoreInput,
     options: ProposeManuscriptRestoreOptions,
   ): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeManuscriptRestore(project, input, options);
+  }
+
+  async proposeManuscriptSave(
+    project: string,
+    input: ProposeManuscriptSaveInput,
+    options: ProposeManuscriptRestoreOptions,
+  ): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeManuscriptSave(project, input, options);
   }
 
   async listManuscriptSnapshots(

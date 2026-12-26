@@ -1434,6 +1434,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     });
     assert.equal(errorCode(unknownAssistant, `${name} unknown Assistant action`), 'ACTION_UNAVAILABLE');
     const catalog = await connection.client.listTools();
+    assert.match(catalog.tools.find(tool => tool.name === 'discover_actions')?.description ?? '', /core\.hierarchy\.create/);
     assert.equal(
       catalog.tools.some(tool => tool.name === 'suggest_rewrite'),
       false,
@@ -1489,6 +1490,147 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     changeSetId: proposal.data.changeSet.id,
     replayed: true,
   });
+  const applyNative = async changeSet => {
+    const path = `/api/v1/persistence/projects/${projectId}/changesets/${changeSet.id}`;
+    for (const [operation, expectedVersion] of [
+      ['approve', changeSet.version],
+      ['apply', changeSet.version + 1],
+    ]) {
+      const response = await apiRequest(host, `${path}/${operation}`, {
+        method: 'POST',
+        accessToken: host.credentials.owner,
+        body: { expectedVersion },
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
+  };
+  await applyNative(proposal.data.changeSet);
+  const before = success(await http.client.callTool({ name: 'get_volume_tree', arguments: {} }), 'MCP hierarchy read');
+  const description = success(
+    await http.client.callTool({
+      name: 'discover_actions',
+      arguments: { action_id: 'core.hierarchy.update' },
+    }),
+    'MCP hierarchy update discovery',
+  );
+  assert.equal(description.data.effect, 'propose');
+  const input = {
+    target: { kind: 'volume', id: 'mcp-proposed-volume' },
+    title: 'Renamed volume',
+    projectVersion: before.snapshot.projectVersion,
+    idempotencyKey: 'mcp-admission-update',
+  };
+  const validate = new Ajv2020({ strict: false }).compile(description.data.input_schema);
+  assert.equal(validate(input), true, JSON.stringify(validate.errors));
+  const update = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.hierarchy.update', input },
+    }),
+    'MCP hierarchy update proposal',
+  );
+  assert.equal(update.data.changeSet.status, 'proposed');
+  assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Proposed volume');
+  await applyNative(update.data.changeSet);
+  assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Renamed volume');
+  const listDocuments = async () =>
+    success(
+      await http.client.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.documents', input: {} },
+      }),
+      'MCP document list',
+    );
+  const listed = await listDocuments();
+  const volume = listed.data.documents.find(document => document.kind === 'volume');
+  assert.ok(volume);
+  const noteInput = {
+    operation: 'create',
+    parentId: volume.id,
+    title: '新しいメモ',
+    markdown: '内容',
+    idempotencyKey: randomUUID(),
+    projectVersion: listed.snapshot.projectVersion,
+  };
+  const noteProposal = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.note.change', input: noteInput },
+    }),
+    'MCP note create proposal',
+  );
+  assert.equal(noteProposal.data.changeSet.status, 'proposed');
+  assert.ok(!(await listDocuments()).data.documents.some(document => document.kind === 'note'));
+  await applyNative(noteProposal.data.changeSet);
+  const note = (await listDocuments()).data.documents.find(document => document.kind === 'note');
+  assert.equal(note?.title, noteInput.title);
+  assert.equal(note?.parentId, volume.id);
+  const manuscript = await host.store.persistence.transaction(tx =>
+    tx.createDocument({
+      projectId,
+      kind: 'note',
+      title: 'メモ',
+      orderKey: '1',
+      markdown: '原稿 😀\n',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const saveAction = success(
+    await http.client.callTool({
+      name: 'discover_actions',
+      arguments: { action_id: 'core.operation.save' },
+    }),
+    'raw Markdown save discovery',
+  );
+  assert.equal(saveAction.data.effect, 'propose');
+  const readRaw = async revisionId =>
+    success(
+      await http.client.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: manuscript.document.id, snapshotId: revisionId } },
+      }),
+      'MCP raw Markdown read',
+    ).data.manuscriptSnapshot.document.content;
+  assert.equal(await readRaw(manuscript.revision.id), '原稿 😀\n');
+  const saveProposal = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: {
+        action_id: 'core.operation.save',
+        input: {
+          documentId: manuscript.document.id,
+          baseRevisionId: manuscript.revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
+          idempotencyKey: randomUUID(),
+        },
+      },
+    }),
+    'MCP native Markdown proposal',
+  );
+  assert.equal(saveProposal.data.changeSet.status, 'proposed');
+  assert.equal(saveProposal.data.changeSet.operations[0].type, 'document.save');
+  assert.equal(
+    (await host.store.persistence.read(reader => reader.getDocument(projectId, manuscript.document.id)))?.headRevisionId,
+    manuscript.revision.id,
+  );
+  const { id, version } = saveProposal.data.changeSet;
+  const changeSetRoute = `${host.base}/api/v1/persistence/projects/${projectId}/changesets/${id}`;
+  const ownerTransition = (action, expectedVersion) =>
+    fetch(`${changeSetRoute}/${action}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${host.credentials.owner}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedVersion }),
+    });
+  const approved = await ownerTransition('approve', version);
+  assert.equal(approved.status, 200, await approved.text());
+  const applied = await ownerTransition('apply', version + 1);
+  const appliedText = await applied.text();
+  assert.equal(applied.status, 200, appliedText);
+  const result = JSON.parse(appliedText);
+  assert.equal(result.changeSet.status, 'applied');
+  assert.equal(await readRaw(result.results[0].revision.id), '改稿 😀\n');
+
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });
 

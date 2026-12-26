@@ -6,11 +6,14 @@ export type { AuthorReviewItem } from './module-proposals.js';
 export type {
   CreateHierarchyInput,
   HierarchyTarget,
+  NoteChangeInput,
   ProposeHierarchyOptions,
   ProposeHierarchyReorderOptions,
   ProposeManuscriptRestoreInput,
   ProposeManuscriptRestoreOptions,
+  ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
+  UpdateHierarchyInput,
 } from './native-changesets.js';
 export {
   type CoauthorGrant,

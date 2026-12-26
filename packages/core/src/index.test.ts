@@ -186,6 +186,101 @@ async function createHierarchy(projectId: ProjectId, input: Parameters<CoreStore
   return applyNativeChangeSet(approved);
 }
 
+test('native hierarchy update proposes an atomic move and rename without replacing the descendant manuscript', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second volume' });
+  await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v2' });
+  const volume = present(
+    (await persistence.read(reader => reader.listDocuments(p.id))).find(
+      document => document.kind === 'volume' && document.title === 'Second volume',
+    ),
+  );
+  const { document: note } = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      parentId: volume.id,
+      kind: 'note',
+      title: 'Scratch',
+      orderKey: '0000000000',
+      markdown: 'Separate note',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const before = await core.readTreeSnapshot(p.id);
+  const original = await core.readSceneSnapshot(p.id, 's1');
+  const options = {
+    projectVersion: before.snapshot.projectVersion,
+    actorId: 'external-proposer',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent',
+  } as const;
+  const input = {
+    target: { kind: 'chapter', id: 'c1', volumeId: 'v1' },
+    title: '改題',
+    parent: { volumeId: 'v2' },
+    position: 2,
+  } as const;
+  const proposed = await core.proposeHierarchyUpdate(p.id, input, options);
+  assert.equal(proposed.changeSet.status, 'proposed');
+  assert.deepEqual((await core.readTreeSnapshot(p.id)).tree, before.tree);
+  assert.equal((await core.proposeHierarchyUpdate(p.id, input, options)).replayed, true);
+  await assert.rejects(core.proposeHierarchyUpdate(p.id, { ...input, title: 'Different' }, options), { code: 'idempotency_conflict' });
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({
+      projectId: p.id,
+      changeSetId: proposed.changeSet.id,
+      expectedVersion: proposed.changeSet.version,
+      approvedBy: 'author',
+    }),
+  );
+  await applyNativeChangeSet(approved);
+  const after = await core.readTreeSnapshot(p.id);
+  assert.deepEqual(
+    after.tree.volumes.map(volume => volume.chapters.map(chapter => [chapter.id, chapter.title])),
+    [
+      [],
+      [
+        ['c2', 'Second chapter'],
+        ['c1', '改題'],
+      ],
+    ],
+  );
+  assert.equal(after.tree.volumes[1]?.chapters[1]?.scenes[0]?.id, 's1');
+  assert.ok(!proposed.changeSet.writeSet.some(entry => entry.id === note.id));
+  assert.deepEqual(await persistence.read(reader => reader.getDocument(p.id, note.id)), note);
+  assert.equal((await core.readSceneSnapshot(p.id, 's1')).document.revision, original.document.revision);
+  assert.equal((await core.proposeHierarchyUpdate(p.id, input, options)).changeSet.status, 'applied');
+});
+
+test('native hierarchy update rejects an invalid destination and a stale placement before applying', async () => {
+  const p = await hierarchy();
+  await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second volume' });
+  await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v2' });
+  const before = await core.readTreeSnapshot(p.id);
+  const input = {
+    target: { kind: 'scene', id: 's1', volumeId: 'v1', chapterId: 'c1' },
+    parent: { volumeId: 'v2', chapterId: 'c2' },
+    position: 1,
+  } as const;
+  const options = { projectVersion: before.snapshot.projectVersion, actorId: 'external-proposer', idempotencyKey: randomUUID() };
+  await assert.rejects(core.proposeHierarchyUpdate(p.id, { ...input, parent: { volumeId: 'v1', chapterId: 'c2' } }, options), {
+    code: 'invalid_hierarchy_parent',
+  });
+  const { changeSet } = await core.proposeHierarchyUpdate(p.id, input, options);
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({
+      projectId: p.id,
+      changeSetId: changeSet.id,
+      expectedVersion: changeSet.version,
+      approvedBy: 'author',
+    }),
+  );
+  await createHierarchy(p.id, { kind: 'scene', id: 'new-scene', title: 'New sibling', volumeId: 'v2', chapterId: 'c2' });
+  await assert.rejects(applyNativeChangeSet(approved), { code: 'conflict' });
+  assert.equal((await core.readTreeSnapshot(p.id)).tree.volumes[0]?.chapters[0]?.scenes[0]?.id, 's1');
+});
+
 test('approved native create exposes the authored scene ID, immutable body and replayable receipt', async () => {
   const p = await hierarchy();
   const existing = await core.reader(p.id);
@@ -1517,6 +1612,217 @@ test('legacy reorders without sibling preconditions require a new proposal and p
     });
   }
 });
+test('native note operations use the document list, mixed sibling placement and existing ChangeSet lifecycle', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      title: '親',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const sibling = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      parentId: parent.document.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const options = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent' as const,
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = { operation: 'create' as const, parentId: parent.document.id, title: 'ノート', markdown: '原稿 😀\n' };
+  const createOptions = await options();
+  const proposed = await core.proposeNoteChange(p.id, create, createOptions);
+  assert.equal(proposed.changeSet.status, 'proposed');
+  assert.equal((await core.readDocumentsSnapshot(p.id)).documents.length, 2);
+  const created = await apply(proposed.changeSet);
+  const note = created.results[0];
+  assert.ok(note && 'revision' in note);
+  assert.equal(note.revision.markdown, create.markdown);
+  const noteId = note.document.id;
+  assert.deepEqual(await core.proposeNoteChange(p.id, create, createOptions), { changeSet: created.changeSet, replayed: true });
+  const selected = await core.readDocumentsSnapshot(p.id);
+  assert.ok(selected.documents.some(document => document.id === noteId && document.headRevisionId === note.revision.id));
+  const update = await core.proposeNoteChange(
+    p.id,
+    { operation: 'update', documentId: noteId, title: '改名', position: 1 },
+    await options(),
+  );
+  await apply(update.changeSet);
+  const children = (await core.readDocumentsSnapshot(p.id)).documents.filter(document => document.parentId === parent.document.id);
+  assert.deepEqual(
+    children.map(document => document.id),
+    [noteId, sibling.document.id],
+  );
+  assert.equal(children[0]?.title, '改名');
+  assert.equal(children[0]?.headRevisionId, note.revision.id);
+  const cycleOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: noteId }, cycleOptions), {
+    code: 'invalid_note_parent',
+  });
+  const wrongKindOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'delete', documentId: sibling.document.id }, wrongKindOptions), {
+    code: 'note_not_found',
+  });
+  const moved = await core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: null }, await options());
+  await apply(moved.changeSet);
+  const removed = await core.proposeNoteChange(p.id, { operation: 'delete', documentId: noteId }, await options());
+  await apply(removed.changeSet);
+  assert.ok(!(await core.readDocumentsSnapshot(p.id)).documents.some(document => document.id === noteId));
+  assert.ok((await core.readDocumentsSnapshot(p.id, selected.snapshot)).documents.some(document => document.id === noteId));
+});
+
+test('note append and move follow PostgreSQL sibling order rather than UTF-16 order', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      orderKey: '1',
+      title: '親',
+      markdown: '',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const keys = ['\uE000', '\u{10000}'];
+  await Promise.all(
+    keys.map(orderKey =>
+      persistence.transaction(tx =>
+        tx.createDocument({
+          projectId: p.id,
+          parentId: parent.document.id,
+          kind: 'scene',
+          title: orderKey,
+          orderKey,
+          markdown: '',
+          authorId: 'owner',
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    ),
+  );
+  const siblings = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  const expectedKey = `${siblings.at(-1)?.orderKey}0`;
+  const observe = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = await core.proposeNoteChange(
+    p.id,
+    { operation: 'create', title: '追加', markdown: '', parentId: parent.document.id },
+    await observe(),
+  );
+  const result = await apply(create.changeSet);
+  const added = result.results[0];
+  assert.ok(added && 'revision' in added);
+  const current = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    current.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(current.at(-1)?.orderKey, expectedKey);
+  await apply(
+    (await core.proposeNoteChange(p.id, { operation: 'update', documentId: added.document.id, parentId: null }, await observe())).changeSet,
+  );
+  await apply(
+    (
+      await core.proposeNoteChange(
+        p.id,
+        { operation: 'update', documentId: added.document.id, parentId: parent.document.id },
+        await observe(),
+      )
+    ).changeSet,
+  );
+  const moved = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    moved.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(moved.at(-1)?.orderKey, expectedKey);
+});
+
+test('native manuscript save proposes exact raw Markdown changes, and rejects stale or invalid changes', async () => {
+  const p = await project();
+  const markdown = '前書き 😀\n  原稿\n';
+  const original = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'note',
+      title: '原稿メモ',
+      orderKey: '1',
+      markdown,
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const input = {
+    documentId: original.document.id,
+    baseRevisionId: original.revision.id,
+    changes: [{ fromUtf16: 4, toUtf16: 6, insert: '新しい' }],
+  };
+  const options = {
+    actorId: 'external-proposer',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent',
+    snapshot: (await core.reader(p.id)).snapshot,
+  } as const;
+  await assert.rejects(
+    () => core.proposeManuscriptSave(p.id, { ...input, changes: [{ fromUtf16: 5, toUtf16: 6, insert: 'x' }] }, options),
+    {
+      code: 'validation',
+    },
+  );
+  const { changeSet } = await core.proposeManuscriptSave(p.id, input, options);
+  assert.equal(changeSet.status, 'proposed');
+  assert.equal((await persistence.read(reader => reader.getDocument(p.id, input.documentId)))?.headRevisionId, original.revision.id);
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+  );
+  const result = await persistence.transaction(tx =>
+    tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+  );
+  const saved = result.results[0];
+  assert.ok(saved && 'revision' in saved);
+  assert.equal(saved.revision.markdown, '前書き 新しい\n  原稿\n');
+  assert.equal(saved.revision.parentRevisionId, original.revision.id);
+  assert.deepEqual(await core.proposeManuscriptSave(p.id, input, options), { changeSet: result.changeSet, replayed: true });
+  await assert.rejects(() => core.proposeManuscriptSave(p.id, { ...input, changes: [] }, options), { code: 'idempotency_conflict' });
+  await assert.rejects(() => core.proposeManuscriptSave(p.id, input, { ...options, idempotencyKey: randomUUID() }), {
+    code: 'revision_conflict',
+  });
+});
+
 test('native manuscript restore requires approval, appends an attributed revision, and replays exactly', async () => {
   const p = await project();
   const originalText = '元の本文 😀\n';

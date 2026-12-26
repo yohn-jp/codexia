@@ -5,8 +5,11 @@ import type {
   CoreStore,
   CreateHierarchyInput,
   HierarchyTarget,
+  NoteChangeInput,
   ProposeManuscriptRestoreInput,
+  ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
+  UpdateHierarchyInput,
 } from '@codexia/core';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
@@ -105,27 +108,28 @@ const hierarchyCreateInput = declaredInput(
   ),
 );
 
-const deleteMessage = 'A volume, chapter, or scene target is required for hierarchy deletion';
+const targetMessage = 'A volume, chapter, or scene target is required';
 const deleteKey = 'A native hierarchy deletion requires an idempotencyKey of 1 to 200 characters';
-const targetId = z.string({ error: deleteMessage });
-const deleteVolumeId = z.string({ error: 'volumeId is required for chapter or scene deletion' });
+const targetId = z.string({ error: targetMessage });
+const targetVolumeId = z.string({ error: 'volumeId is required for a chapter or scene target' });
+const hierarchyTargetInput = z.discriminatedUnion(
+  'kind',
+  [
+    z.object({ kind: z.literal('volume'), id: targetId }),
+    z.object({ kind: z.literal('chapter'), id: targetId, volumeId: targetVolumeId }),
+    z.object({
+      kind: z.literal('scene'),
+      id: targetId,
+      volumeId: targetVolumeId,
+      chapterId: z.string({ error: 'chapterId is required for a scene target' }),
+    }),
+  ],
+  { error: targetMessage },
+);
 const hierarchyDeleteInput = declaredInput(
   nativeCommand(
     z.object({
-      target: z.discriminatedUnion(
-        'kind',
-        [
-          z.object({ kind: z.literal('volume'), id: targetId }),
-          z.object({ kind: z.literal('chapter'), id: targetId, volumeId: deleteVolumeId }),
-          z.object({
-            kind: z.literal('scene'),
-            id: targetId,
-            volumeId: deleteVolumeId,
-            chapterId: z.string({ error: 'chapterId is required for scene deletion' }),
-          }),
-        ],
-        { error: deleteMessage },
-      ),
+      target: hierarchyTargetInput,
       idempotencyKey: idempotencyKey(deleteKey),
     }),
     deleteKey,
@@ -169,6 +173,49 @@ const hierarchyReorderInput = declaredInput(
   ),
 );
 
+const updateKey = 'A native hierarchy update requires a projectVersion, target and idempotencyKey';
+const hierarchyUpdateInput = declaredInput(
+  nativeCommand(
+    z.object({
+      target: hierarchyTargetInput,
+      projectVersion: z.int().min(1).describe('The project version from the latest hierarchy read'),
+      title: z.string().optional(),
+      parent: z.object({ volumeId: targetVolumeId, chapterId: z.string().optional() }).optional(),
+      position: z
+        .int()
+        .min(1)
+        .optional()
+        .describe('One-based position among destination siblings of the same hierarchy kind (get_volume_tree)'),
+      idempotencyKey: idempotencyKey(updateKey),
+    }),
+    updateKey,
+  ).transform(({ target, projectVersion, title, parent, position, idempotencyKey }) => ({
+    target,
+    projectVersion,
+    idempotencyKey,
+    ...(title === undefined ? {} : { title }),
+    ...(parent === undefined ? {} : { parent }),
+    ...(position === undefined ? {} : { position }),
+  })),
+);
+
+const noteMessage = 'A note change requires a projectVersion, idempotencyKey and canonical document IDs';
+const noteCommon = { projectVersion: z.int().min(1), idempotencyKey: idempotencyKey(noteMessage) };
+const noteId = revisionId(noteMessage);
+const noteChangeInput = declaredInput(
+  z.discriminatedUnion('operation', [
+    z.strictObject({ operation: z.literal('create'), ...noteCommon, parentId: noteId.nullable(), title: z.string(), markdown: z.string() }),
+    z.strictObject({
+      operation: z.literal('update'),
+      ...noteCommon,
+      documentId: noteId,
+      parentId: noteId.nullable().optional(),
+      title: z.string().optional(),
+      position: z.int().min(1).optional().describe('One-based position among all destination sibling documents'),
+    }),
+    z.strictObject({ operation: z.literal('delete'), ...noteCommon, documentId: noteId }),
+  ]),
+);
 const restoreMessage = 'documentId, baseRevisionId and sourceRevisionId must be canonical PostgreSQL IDs';
 const restoreKey = 'A native restore requires an idempotencyKey of 1 to 200 characters and canonical revision fields';
 const restoreInput = declaredInput(
@@ -187,6 +234,24 @@ const restoreInput = declaredInput(
     sourceRevisionId,
     idempotencyKey,
   })),
+);
+
+const saveMessage = 'A native save requires canonical documentId, baseRevisionId, sorted UTF-16 text changes and idempotencyKey';
+const saveInput = declaredInput(
+  z.strictObject({
+    documentId: revisionId(saveMessage),
+    baseRevisionId: revisionId(saveMessage),
+    changes: z
+      .array(
+        z.strictObject({
+          fromUtf16: z.int().min(0),
+          toUtf16: z.int().min(0),
+          insert: z.string(),
+        }),
+      )
+      .describe('Sorted, non-overlapping edits against the exact raw Markdown of the base revision'),
+    idempotencyKey: idempotencyKey(saveMessage),
+  }),
 );
 
 const documentMessage = 'Either a document path or a document identifier is required';
@@ -387,15 +452,39 @@ export function createCoreActionBuilder(deps: {
                 }),
               resolveNativeProposalActor,
             ),
+            nativeCoreProposal<UpdateHierarchyInput & { projectVersion: number }>(
+              'core.hierarchy.update',
+              hierarchyUpdateInput,
+              ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
+                store.proposeHierarchyUpdate(projectId, input, { ...options, projectVersion }),
+              resolveNativeProposalActor,
+            ),
+            nativeCoreProposal<NoteChangeInput & { projectVersion: number }>(
+              'core.note.change',
+              noteChangeInput,
+              ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
+                store.proposeNoteChange(projectId, input, { ...options, projectVersion }),
+              resolveNativeProposalActor,
+            ),
             nativeCoreProposal<ProposeManuscriptRestoreInput>(
               'core.operation.restore',
               restoreInput,
               (input, options) => store.proposeManuscriptRestore(projectId, input, options),
               resolveNativeProposalActor,
             ),
+            nativeCoreProposal<ProposeManuscriptSaveInput>(
+              'core.operation.save',
+              saveInput,
+              (input, options) => store.proposeManuscriptSave(projectId, input, options),
+              resolveNativeProposalActor,
+            ),
           ];
     return [
       ...nativeProposals.map(action => ({ module: 'core' as const, action })),
+      {
+        module: 'core',
+        action: make('core.documents', emptyInput, async context => store.readDocumentsSnapshot(projectId, context.reader.snapshot)),
+      },
       { module: 'core', action: make('core.status', emptyInput, async () => store.status(projectId)) },
       {
         module: 'core',

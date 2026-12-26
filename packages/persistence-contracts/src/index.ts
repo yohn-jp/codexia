@@ -493,8 +493,10 @@ export interface ChangeSetProvenance {
 }
 
 export const HIERARCHY_REORDER_SOURCE = 'native-hierarchy-reorder';
+export const HIERARCHY_UPDATE_SOURCE = 'native-hierarchy-update';
 export const HIERARCHY_DELETE_SOURCE = 'native-hierarchy-delete';
 export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
+export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
 
@@ -801,6 +803,8 @@ export interface PersistenceReader {
 export interface PersistenceTransaction extends PersistenceReader {
   /** Lock and fence a project revision before applying a snapshot-bound mutation. */
   assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void>;
+  /** Derive a key after the PostgreSQL-ordered last sibling, or signal that sibling compaction is required. */
+  appendOrderKey(previousKey: string | null): Promise<string | undefined>;
   /** Return candidates for Core's exact approval and replay checks under the project writer lock. */
   listProposalApplicationCandidates(projectId: ProjectId, moduleId: string, operationId: string): Promise<readonly ModuleRecord[]>;
   /** Write pending content versions inside the transaction before creating a durable receipt. */

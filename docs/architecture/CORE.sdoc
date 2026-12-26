@@ -61,7 +61,7 @@ CoreStoreは公開操作を束ねる唯一の調整入口であり、MutationCoo
 | Snapshot読取と派生索引 | 固定版のファイル読取、索引、キャッシュ、Tree・Scene・検索・統計・履歴の読取モデル | 永続化正本、承認、投影移行 |
 | Module Proposal調整 | 登録・承認・状態読取・適用・Receiptの整合、適用トランザクションの調整 | HTTP認証・認可、SQL、Native ChangeSetの状態管理 |
 | 適用時検証と書込 | 承認済み操作のPrecondition検証、順序付け、階層・原稿・Artifactの書込 | 独自トランザクション開始、独自承認・Receipt状態 |
-| Native ChangeSet計画 | 階層作成・削除・並べ替え、原稿復元、許可済みModule Record操作の計画と登録 | ChangeSetの独立した適用機構、SQL、直接編集の迂回 |
+| Native ChangeSet計画 | 階層作成・削除・並べ替え・構成更新、原稿復元、許可済みModule Record操作の計画と登録 | ChangeSetの独立した適用機構、SQL、直接編集の迂回 |
 | Knowledge・Evidence | 既存の領域実装が所有する投影、識別、グラフ等の処理 | 第二のDB正本、独自の承認経路 |
 
 上記は実装の責務単位であり、新しい公開サービスやパッケージを要求しない。既存の領域実装を再利用し、凝集度の高い内部モジュールとして配置する。具体的なファイル名と数は [LINK: DOC-ARCHITECTURE-SOURCE-LAYOUT-CONVENTIONS, ソース配置・命名規約] に従い、依存関係と独立した変更理由から決める。公開型・エラー・内部型は実際の所有領域に置き、無関係な共通型・汎用サービス・DI基盤を増設しない。
@@ -111,7 +111,11 @@ Module Proposalの登録、承認、適用は公開入口を維持し、それ�
 
 Precondition検証・書込処理・Receipt処理を内部単位へ分けても、トランザクションを分割せず、Lock・再実行判定・失敗時Rollbackの順序を変更しない。書込単位は呼出元から受け取ったトランザクション内で動作し、独自の承認・Project Version更新方針・再試行機構を持たない。拒否時に部分的な書込やReceiptを残してはならない。
 
-Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替えは、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
+Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適用を再利用する。階層の作成・削除・並べ替え・構成更新は、同一契約のProject Fence、Idempotency照合、階層読取と論理ID解決を共有する。操作固有の親子・所属・順序・Read/Write Set・Provenance・エラー判定は各操作の所有者に残す。構成更新（改名・親移動・配置）は、作者が観測したProject Versionと対象の正規所属を前提とする。配置の位置は同じ親に属する同種の階層ノード（巻・章・場面）の中で指定する。ノート等の別種類の文書には書き込まない。配置による兄弟の順序変更は型付き操作とRead/Write Setに明示し、承認・適用時もそのProject Versionを検証する。本文Revisionを作り直さない。Replay判定より先に新規要求向けのVersion検証を行うなど、既存の再実行意味を変えてはならない。原稿復元、Publishing設定は固有の入力契約とSnapshot・Idempotency条件を維持し、共通化のための汎用Mutation Engineを作らない。
+
+Coreのcore.documentsは固定Snapshotの正規文書一覧を返す。巻・章・場面の論理ツリーとは別に、ノートを含む全ての文書の物理IDと親・Revision・Versionを観測できる。ノートの作成・改名・移動・配置・削除はcore.note.changeから既存Native ChangeSetへ接続する。配置はDesktopと同じく全兄弟を対象とし、変更する文書は一つずつ宣言する。子が残るノートの削除や循環は拒否する。
+
+原稿・ノートの生Markdown編集はCore Actionのcore.operation.saveでNative ChangeSetへ登録できる。変更範囲は固定Revisionに対するUTF-16位置であり、既存のPersistenceのdocument.saveと同じ再生・Hash・証拠位置更新を使用する。変更の承認・適用は既存の経路に従う。
 
 正規化、Digest、Fingerprintは永続データと承認・再実行の互換性を担う。意味・入力領域・エラー・生成バイト列が等価な処理のみ共有し、異なる正規化規則を同名という理由だけで統合しない。
 <<<

@@ -4,6 +4,7 @@ import {
   type NativeChangeSetReference,
   nextOrderKey,
   type OwnModuleRecordProposal,
+  orderKeyAt,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
@@ -11,6 +12,7 @@ import {
 } from '@codexia/contracts';
 import {
   type ChangeSet,
+  type ChangeSetOperation,
   type ChangeSetResult,
   type CoauthorAudit,
   type Document,
@@ -18,9 +20,11 @@ import {
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
   HIERARCHY_REORDER_SOURCE,
+  HIERARCHY_UPDATE_SOURCE,
   type HierarchyDocumentCreate,
   hierarchyDocumentPaths,
   type JsonObject,
+  NOTE_CHANGESET_SOURCE,
   CORE_DOCUMENT_PATHS as PATHS,
   type Persistence,
   PersistenceError,
@@ -28,6 +32,9 @@ import {
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
   type RestoreDocumentRevisionCommand,
+  replayDocumentTextChanges,
+  type SaveDocumentCommand,
+  type UpdateDocumentCommand,
 } from '@codexia/persistence-contracts';
 import { assertDocumentTitle, canonicalJson, fail, hash, pid, stableId, storyDocumentId, storyMetadata } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
@@ -41,6 +48,16 @@ export type HierarchyTarget =
   | { kind: 'volume'; id: string }
   | { kind: 'chapter'; id: string; volumeId: string }
   | { kind: 'scene'; id: string; volumeId: string; chapterId: string };
+export interface UpdateHierarchyInput {
+  target: HierarchyTarget;
+  title?: string;
+  parent?: { volumeId: string; chapterId?: string };
+  position?: number;
+}
+export type NoteChangeInput =
+  | { operation: 'create'; parentId: DocumentId | null; title: string; markdown: string }
+  | { operation: 'update'; documentId: DocumentId; parentId?: DocumentId | null; title?: string; position?: number }
+  | { operation: 'delete'; documentId: DocumentId };
 export type ReorderHierarchyInput =
   | { kind: 'volume'; orderedIds: string[] }
   | { kind: 'chapter'; volumeId: string; orderedIds: string[] }
@@ -55,6 +72,7 @@ export interface ProposeHierarchyOptions {
 }
 export type ProposeHierarchyReorderOptions = ProposeHierarchyOptions;
 export type ProposeManuscriptRestoreInput = Pick<RestoreDocumentRevisionCommand, 'documentId' | 'baseRevisionId' | 'sourceRevisionId'>;
+export type ProposeManuscriptSaveInput = Pick<SaveDocumentCommand, 'documentId' | 'baseRevisionId' | 'changes'>;
 export interface ProposeManuscriptRestoreOptions {
   actorId: string;
   idempotencyKey: string;
@@ -168,6 +186,82 @@ export class NativeChangeSets {
     const [match] = matches;
     if (matches.length !== 1 || !match) fail(422, 'invalid_hierarchy_parent', 'The selected parent is missing or ambiguous');
     return match;
+  }
+  private resolveHierarchyTarget(documents: readonly Document[], mappings: Map<string, JsonObject>, input: HierarchyTarget) {
+    const resolve = (id: string): Document => {
+      const matches = documents.filter(document => document.id === id || this.hierarchyLogicalId(document, mappings) === id);
+      const [match] = matches;
+      if (!match) fail(404, 'scene_not_found', 'Document not found');
+      if (matches.length !== 1) fail(422, 'invalid_hierarchy_target', 'Hierarchy identity is ambiguous');
+      return match;
+    };
+    const target = resolve(input.id);
+    if (target.kind !== input.kind) fail(422, 'invalid_hierarchy_target', 'Hierarchy kind mismatch');
+    const volume = input.kind === 'volume' ? undefined : resolve(input.volumeId);
+    const chapter = input.kind === 'scene' ? resolve(input.chapterId) : undefined;
+    const parentId = chapter?.id ?? volume?.id ?? null;
+    if (
+      (volume && volume.kind !== 'volume') ||
+      (chapter && (chapter.kind !== 'chapter' || chapter.parentId !== volume?.id)) ||
+      target.parentId !== parentId
+    ) {
+      fail(409, 'hierarchy_parent_changed', 'The hierarchy item no longer belongs to the requested parent');
+    }
+    return { target, volume, parentId };
+  }
+
+  private resolveUpdateParent(
+    documents: readonly Document[],
+    mappings: Map<string, JsonObject>,
+    target: Document,
+    input: UpdateHierarchyInput,
+  ) {
+    if (!input.parent) return target.parentId;
+    const { volumeId, chapterId } = input.parent;
+    if (target.kind === 'volume' || (target.kind === 'chapter' && chapterId !== undefined) || (target.kind === 'scene' && !chapterId)) {
+      fail(422, 'invalid_hierarchy_parent', 'The destination must match the hierarchy kind');
+    }
+    const volume = this.resolveHierarchyParent(documents, mappings, volumeId, 'volume', null);
+    return chapterId === undefined ? volume.id : this.resolveHierarchyParent(documents, mappings, chapterId, 'chapter', volume.id).id;
+  }
+
+  private async planDocumentUpdate(
+    tx: PersistenceTransaction,
+    documents: readonly Document[],
+    target: Document,
+    parentId: DocumentId | null,
+    input: Pick<UpdateHierarchyInput, 'title' | 'position'>,
+    sameKind = true,
+  ) {
+    type Update = Extract<ChangeSetOperation, { type: 'document.update' }>;
+    const update = (document: Document, changes: Pick<UpdateDocumentCommand, 'title' | 'parentId' | 'orderKey'>): Update => ({
+      type: 'document.update',
+      command: { projectId: document.projectId, documentId: document.id, expectedVersion: document.version, ...changes },
+    });
+    const changes = {
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(parentId === target.parentId ? {} : { parentId }),
+    };
+    const siblings = documents.filter(
+      document => document.parentId === parentId && (!sameKind || document.kind === target.kind) && document.id !== target.id,
+    );
+    let position = input.position;
+    if (position === undefined) {
+      if (parentId === target.parentId) return [update(target, changes)];
+      const orderKey = await tx.appendOrderKey(siblings.at(-1)?.orderKey ?? null);
+      if (orderKey !== undefined) return [update(target, { ...changes, orderKey })];
+      position = siblings.length + 1;
+    }
+    if (!Number.isSafeInteger(position) || position < 1 || position > siblings.length + 1) {
+      fail(422, 'invalid_hierarchy_order', 'The selected sibling position does not exist');
+    }
+    siblings.splice(position - 1, 0, target);
+    // A proposal declares every changed sibling as a native operation, not a hidden renumber side effect.
+    return siblings.flatMap((document, index) => {
+      const orderKey = orderKeyAt(index + 1);
+      if (document.id === target.id) return [update(target, { ...changes, orderKey })];
+      return document.orderKey === orderKey ? [] : [update(document, { orderKey })];
+    });
   }
   private async hierarchyReplay(
     tx: PersistenceTransaction,
@@ -304,25 +398,7 @@ export class NativeChangeSets {
       );
       if (replay) return replay;
       const { documents, mappings } = await this.readHierarchy(tx, projectId);
-      const resolve = (id: string): Document => {
-        const matches = documents.filter(document => document.id === id || this.hierarchyLogicalId(document, mappings) === id);
-        const [match] = matches;
-        if (!match) fail(404, 'scene_not_found', 'Document not found');
-        if (matches.length !== 1) fail(422, 'invalid_hierarchy_target', 'Hierarchy identity is ambiguous');
-        return match;
-      };
-      const target = resolve(input.id);
-      if (target.kind !== input.kind) fail(422, 'invalid_hierarchy_target', 'Hierarchy kind mismatch');
-      const volume = input.kind === 'volume' ? undefined : resolve(input.volumeId);
-      const chapter = input.kind === 'scene' ? resolve(input.chapterId) : undefined;
-      const parentId = chapter?.id ?? volume?.id ?? null;
-      if (
-        (volume && volume.kind !== 'volume') ||
-        (chapter && (chapter.kind !== 'chapter' || chapter.parentId !== volume?.id)) ||
-        target.parentId !== parentId
-      ) {
-        fail(409, 'hierarchy_parent_changed', 'The hierarchy item no longer belongs to the requested parent');
-      }
+      const { target, volume, parentId } = this.resolveHierarchyTarget(documents, mappings, input);
 
       const children = new Map<DocumentId | null, Document[]>();
       for (const document of documents) {
@@ -458,6 +534,151 @@ export class NativeChangeSets {
       return finishCoauthorChangeSet(tx, proposal, coauthor);
     });
   }
+  async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
+    if (!isHierarchyKind(input.target.kind) || (input.title === undefined && input.parent === undefined && input.position === undefined)) {
+      fail(400, 'invalid_hierarchy_operation', 'A hierarchy target and at least one change are required');
+    }
+    const projectId = pid(project);
+    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
+    return this.persistence.transaction(async tx => {
+      const replay = await this.hierarchyReplay(
+        tx,
+        projectId,
+        projectVersion,
+        idempotencyKey,
+        actorId,
+        HIERARCHY_UPDATE_SOURCE,
+        requestDigest,
+      );
+      if (replay) return replay;
+      const { documents, mappings } = await this.readHierarchy(tx, projectId);
+      const { target } = this.resolveHierarchyTarget(documents, mappings, input.target);
+      if (input.title !== undefined) {
+        if (!input.title.trim()) fail(400, 'invalid_hierarchy_operation', 'A non-empty title is required');
+        assertDocumentTitle(input.title, target.title);
+      }
+      const parentId = this.resolveUpdateParent(documents, mappings, target, input);
+      const operations = await this.planDocumentUpdate(tx, documents, target, parentId, input);
+      return tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations,
+        readSet: operations.map(({ command }) => ({
+          resource: 'document',
+          id: command.documentId,
+          expectedVersion: command.expectedVersion,
+        })),
+        writeSet: operations.map(({ command }) => ({ resource: 'document', id: command.documentId })),
+        provenance: { source: HIERARCHY_UPDATE_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
+      });
+    });
+  }
+  async proposeNoteChange(project: string, input: NoteChangeInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
+    const projectId = pid(project);
+    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
+    return this.persistence.transaction(async tx => {
+      const replay = await this.hierarchyReplay(
+        tx,
+        projectId,
+        projectVersion,
+        idempotencyKey,
+        actorId,
+        NOTE_CHANGESET_SOURCE,
+        requestDigest,
+      );
+      if (replay) return replay;
+      const { documents } = await this.readHierarchy(tx, projectId);
+      const byId = new Map(documents.map(document => [document.id, document]));
+      const operations: Array<Extract<ChangeSetOperation, { type: 'document.create' | 'document.update' | 'document.delete' }>> = [];
+      const assertParent = (parentId: DocumentId | null, targetId?: DocumentId) => {
+        let current = parentId;
+        const visited = new Set<DocumentId>();
+        while (current !== null) {
+          if (current === targetId || visited.has(current)) fail(422, 'invalid_note_parent', 'Document hierarchy cannot contain a cycle');
+          visited.add(current);
+          const parent = byId.get(current);
+          if (!parent) fail(422, 'invalid_note_parent', 'Parent document not found in this project');
+          current = parent.parentId;
+        }
+      };
+      if (input.operation === 'create') {
+        assertParent(input.parentId);
+        if (!input.title.trim()) fail(400, 'invalid_note_title', 'A non-empty title is required');
+        assertDocumentTitle(input.title);
+        if (/\p{Surrogate}/u.test(input.markdown))
+          throw new PersistenceError('validation', 'Document markdown must be well-formed Unicode');
+        const siblings = documents.filter(document => document.parentId === input.parentId);
+        let orderKey = await tx.appendOrderKey(siblings.at(-1)?.orderKey ?? null);
+        if (orderKey === undefined) {
+          for (const [index, document] of siblings.entries()) {
+            const key = orderKeyAt(index + 1);
+            if (key !== document.orderKey)
+              operations.push({
+                type: 'document.update',
+                command: { projectId, documentId: document.id, expectedVersion: document.version, orderKey: key },
+              });
+          }
+          orderKey = await tx.appendOrderKey(siblings.length ? orderKeyAt(siblings.length) : null);
+          if (orderKey === undefined) fail(500, 'invalid_note_plan', 'Compacted sibling order exceeds the portable bound');
+        }
+        operations.push({
+          type: 'document.create',
+          command: {
+            projectId,
+            documentId: stableId(projectId, `note:${idempotencyKey}`),
+            parentId: input.parentId,
+            kind: 'note',
+            title: input.title,
+            markdown: input.markdown,
+            orderKey,
+            authorId: actorId,
+            idempotencyKey: `note-create:${hash(idempotencyKey)}`,
+          },
+        });
+      } else {
+        const target = byId.get(input.documentId);
+        if (target?.kind !== 'note') fail(404, 'note_not_found', 'Note not found');
+        if (input.operation === 'delete') {
+          if (documents.some(document => document.parentId === target.id))
+            fail(422, 'note_has_children', 'Delete child documents before their parent');
+          operations.push({ type: 'document.delete', command: { projectId, documentId: target.id, expectedVersion: target.version } });
+        } else {
+          if (input.title === undefined && input.parentId === undefined && input.position === undefined)
+            fail(400, 'invalid_note_update', 'At least one change is required');
+          if (input.title !== undefined) {
+            if (!input.title.trim()) fail(400, 'invalid_note_title', 'A non-empty title is required');
+            assertDocumentTitle(input.title, target.title);
+          }
+          const parentId = input.parentId === undefined ? target.parentId : input.parentId;
+          assertParent(parentId, target.id);
+          operations.push(...(await this.planDocumentUpdate(tx, documents, target, parentId, input, false)));
+        }
+      }
+      const readSet = operations.map(operation => {
+        const id = operation.command.documentId;
+        if (!id) fail(500, 'invalid_note_plan', 'A planned note change must have a document identity');
+        return {
+          resource: 'document' as const,
+          id,
+          expectedVersion: operation.type === 'document.create' ? null : operation.command.expectedVersion,
+        };
+      });
+      return tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations,
+        readSet,
+        writeSet: readSet.map(({ resource, id }) => ({ resource, id })),
+        provenance: { source: NOTE_CHANGESET_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
+      });
+    });
+  }
   async proposeManuscriptRestore(
     project: string,
     input: ProposeManuscriptRestoreInput,
@@ -528,6 +749,60 @@ export class NativeChangeSets {
         fail(404, 'revision_not_found', 'Restore source is not in the observed manuscript history');
       }
       return finishCoauthorChangeSet(tx, proposal, coauthor);
+    });
+  }
+  async proposeManuscriptSave(
+    project: string,
+    input: ProposeManuscriptSaveInput,
+    options: ProposeManuscriptRestoreOptions,
+  ): Promise<ChangeSetResult> {
+    const projectId = pid(project);
+    const { documentId, baseRevisionId, changes } = input;
+    const { actorId, idempotencyKey, origin = 'author', snapshot } = options;
+    if (snapshot && snapshot.projectId !== projectId) fail(409, 'snapshot_scope_mismatch', 'Snapshot belongs to another project');
+    const source = 'native-manuscript-save';
+    const requestDigest = hash(canonicalJson({ actorId, origin, documentId, baseRevisionId, changes }));
+    return this.persistence.transaction(async tx => {
+      await tx.assertProjectVersion(projectId);
+      const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest);
+      if (existing) return { changeSet: existing, replayed: true };
+      if (snapshot && (await tx.getProject(projectId))?.version !== snapshot.projectVersion) {
+        const manifest = await this.snapshots.readStoredManifest(tx, projectId, snapshot.projectVersion);
+        if (!manifest) fail(409, 'snapshot_unavailable', 'The requested immutable project snapshot is unavailable');
+        if (manifest.documents.find(document => document.id === documentId)?.headRevisionId !== baseRevisionId)
+          fail(409, 'revision_conflict', 'Save base does not belong to the selected snapshot');
+      }
+      const document = await tx.getDocument(projectId, documentId);
+      if (!document || document.kind === 'volume' || document.kind === 'chapter')
+        fail(404, 'scene_not_found', 'Manuscript document not found');
+      if (document.headRevisionId !== baseRevisionId) fail(409, 'revision_conflict', 'The manuscript head has changed');
+      const base = await tx.getRevision(projectId, documentId, baseRevisionId);
+      if (!base) fail(404, 'revision_not_found', 'Manuscript base revision not found');
+      const markdown = replayDocumentTextChanges(base.markdown, changes);
+      if (/\p{Surrogate}/u.test(markdown)) throw new PersistenceError('validation', 'Document markdown must be well-formed Unicode');
+      return tx.createChangeSet({
+        projectId,
+        authorId: actorId,
+        idempotencyKey,
+        operations: [
+          {
+            type: 'document.save',
+            command: {
+              projectId,
+              documentId,
+              baseRevisionId,
+              changes,
+              resultingSha256: hash(markdown),
+              authorId: actorId,
+              clientId: 'core',
+              idempotencyKey: `save-change-set:${hash(idempotencyKey)}`,
+            },
+          },
+        ],
+        readSet: [{ resource: 'document', id: documentId, expectedVersion: document.version, expectedRevisionId: baseRevisionId }],
+        writeSet: [{ resource: 'document', id: documentId }],
+        provenance: { source, actorId, details: { origin, requestDigest } },
+      });
     });
   }
   async proposePublishingSnapshotRecord(

@@ -287,6 +287,10 @@ export class CoreReadModel {
     const manifest = await this.snapshots.manifest(projectId, pinned);
     return { snapshot: manifest.snapshot, tree: this.treeFor(manifest) };
   }
+  async readDocumentsSnapshot(projectId: string, pinned?: SnapshotId) {
+    const manifest = await this.snapshots.manifest(projectId, pinned);
+    return { snapshot: manifest.snapshot, documents: manifest.documents };
+  }
   findDocument(manifest: Manifest, id: string, index = this.snapshotIndex(manifest)): Document {
     const found = index.firstDocumentByLookupId.get(id);
     if (!found) fail(404, 'scene_not_found', 'Document not found');
