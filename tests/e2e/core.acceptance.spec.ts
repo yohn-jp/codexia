@@ -349,6 +349,12 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   const latest = await replace(f, '編集後の原稿', external);
   await reopen(page, f);
   await expectEditor(page, latest.revision.markdown);
+  // Leave an undo entry and a full selection on the old text before restoring.
+  await editor(page).press('ControlOrMeta+Home');
+  await editor(page).press('Delete');
+  await saved(page, f, latest.revision.markdown.slice(1));
+  const edited = (await read(f)).revision;
+  await editor(page).press('ControlOrMeta+a');
 
   await openRevisionHistory(page);
   const revision = page
@@ -358,7 +364,7 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   const confirmation = page.getByRole('dialog', { name: 'Revisionの復元' });
   await expect(confirmation.getByRole('button', { name: 'キャンセル' })).toBeFocused();
   await confirmation.getByRole('button', { name: 'キャンセル' }).click();
-  expect((await read(f)).revision.id).toBe(latest.revision.id);
+  expect((await read(f)).revision.id).toBe(edited.id);
   const restoreKeys: Array<string | undefined> = [];
   await page.route(`**${documentPath(f)}/restore`, async route => {
     restoreKeys.push(route.request().headers()['idempotency-key']);
@@ -378,6 +384,14 @@ preparedAuthorTest('a confirmed external revision keeps its single ellipsis in t
   const restored = (await read(f)).revision;
   expect(restored.markdown).toBe(confirmed);
   expect(restored.id).not.toBe(external.revision.id);
+
+  await editor(page).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectEditor(page, confirmed);
+  await page.keyboard.insertText('追記');
+  await expectEditor(page, `追記${confirmed}`);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expectEditor(page, confirmed);
 });
 
 test('[TEST-UI-002-002] one same-origin tab holds the writer and a second tab resumes the protected draft after release', async ({
