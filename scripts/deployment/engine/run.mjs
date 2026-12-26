@@ -144,6 +144,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       candidateFrontend,
       authSchemas: input.authSchemas,
       priorBackend: input.priorBackend ?? null,
+      priorFrontend: input.priorFrontend ?? null,
       intent: input.intent,
       window: input.window ?? null,
       preservationReceipt: input.preservationReceipt ?? null,

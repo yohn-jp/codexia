@@ -127,7 +127,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap plan --recover-restored
 sudo -u codexia -H /usr/bin/codexia-bootstrap run --recover-restored
 ```
 
-同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・互換Frontendを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
+同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・互換Frontendと実Worker版の認定archive tagを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。互換な旧Frontendは、その署名済みセットを既存の`--prior-release-dir`または`--prior-release-tag`で渡し、構成・実Worker版・archive tagが同じと証明できる場合だけ許容します。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
 
 ## バックアップ実行主体を配備する（R6の後）
 

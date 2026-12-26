@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
+import { deploymentConfigIdentity } from '../bootstrap/public-env.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -21,7 +22,13 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import {
+  authResumeCheckpoint,
+  backendExpectedByHost,
+  observeRecoveryFrontend,
+  planFromObservations,
+  r4PublicationReady,
+} from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -683,6 +690,11 @@ export async function buildDeps(
       });
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
+      if (values['recover-restored'])
+        state.priorFrontend = {
+          identity: prior.admission.frontend.identity,
+          artifactDigest: prior.admission.frontend.certifiedArchiveSha256,
+        };
     }
     return state.release;
   };
@@ -999,14 +1011,27 @@ export async function buildDeps(
     };
     const edge = seam.createDeploymentEdge(edgeOptions);
     state.edgeOptions = edgeOptions;
+    const observedEdge = await edge.observeLifecycle({
+      backendExpected: backendExpectedByHost(host.host),
+      ownerSetup: host.host.backend?.state === 'setup',
+      // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
+      tolerateStaleIngress: true,
+    });
+    const frontend = values['recover-restored'] ? state.release?.admission.frontend : null;
     return {
       ...host,
-      edge: await edge.observeLifecycle({
-        backendExpected: backendExpectedByHost(host.host),
-        ownerSetup: host.host.backend?.state === 'setup',
-        // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
-        tolerateStaleIngress: true,
-      }),
+      edge:
+        frontend && frontend.identity.deploymentConfigIdentity === deploymentConfigIdentity(target, state.origin.origin, managementHostname)
+          ? await observeRecoveryFrontend(
+              edge,
+              observedEdge,
+              {
+                identity: frontend.identity,
+                artifactDigest: frontend.certifiedArchiveSha256,
+              },
+              state.priorFrontend,
+            )
+          : observedEdge,
     };
   };
 
@@ -1287,6 +1312,9 @@ export async function buildDeps(
     },
     get priorBackend() {
       return state.prior;
+    },
+    get priorFrontend() {
+      return state.priorFrontend;
     },
     canRevealSecret: () => !nonInteractive && stdin.isTTY && stdout.isTTY && fs.fstatSync(stdin.fd).rdev === fs.fstatSync(stdout.fd).rdev,
     ownerAccess: async () => {

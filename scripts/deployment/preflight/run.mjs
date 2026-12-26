@@ -233,7 +233,7 @@ async function planObservation() {
     stage = 'edge-observation';
     const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
     const edgeReader = deploymentEdgeFromEnvironment(env);
-    const { planFromObservations, backendExpectedByHost } = await import('./observe.mjs');
+    const { planFromObservations, backendExpectedByHost, observeRecoveryFrontend } = await import('./observe.mjs');
     let edge = null;
     let edgeFailure = null;
     try {
@@ -241,6 +241,7 @@ async function planObservation() {
         backendExpected: backendExpectedByHost(host),
         ownerSetup: ['pending', 'unprepared'].includes(host.database?.authState),
       });
+      if (request.intent === 'restore') edge = await observeRecoveryFrontend(edgeReader, edge, candidateFrontend);
     } catch (error) {
       // A failed or unauthorized observation is never absence; keep only a fixed, secret-free class.
       edgeFailure = classifyEdgeFailure(error);
