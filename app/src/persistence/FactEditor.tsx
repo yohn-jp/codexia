@@ -7,6 +7,8 @@ import { FactImpactPreview } from './FactImpactPreview';
 import { type FactDraft, factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 
+const noReviews: NonNullable<FactDraft['reviews']> = [];
+
 export function FactEditor({
   assertion,
   draft,
@@ -26,11 +28,12 @@ export function FactEditor({
   evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
-  onSave: (proposition: Assertion['proposition']) => void;
+  onSave: (proposition: Assertion['proposition'], reviews?: FactDraft['reviews'], reviewsVersion?: number | null) => void;
 }) {
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
   const [expanded, setExpanded] = useState(Boolean(draft?.preview));
+  const [showSaved, setShowSaved] = useState(false);
   const editable = canEdit && fields !== null && (confirmed || assertion.status === 'proposed');
   if (draft && (!editable || draft.version !== assertion.version))
     return (
@@ -91,10 +94,25 @@ export function FactEditor({
         ) : (
           <p className={styles.guidance}>項目と値を入力してください。区切りを含めて4,000文字以内で変更できます。</p>
         )}
+        {!draft && (
+          <FactImpactPreview
+            key="saved"
+            proposition={assertion.proposition}
+            projectId={assertion.projectId}
+            assertionId={assertion.id}
+            busy={busy}
+            active={showSaved}
+            onRequest={() => setShowSaved(true)}
+            evidenceVersion={evidenceVersion}
+            documentLabels={documentLabels}
+            onOpenEvidence={onOpenEvidence}
+          />
+        )}
         {confirmed ? (
           next && (
             <FactImpactPreview
               key={JSON.stringify([name, value])}
+              proposition={next}
               projectId={assertion.projectId}
               assertionId={assertion.id}
               busy={busy}
@@ -103,7 +121,16 @@ export function FactEditor({
               evidenceVersion={evidenceVersion}
               documentLabels={documentLabels}
               onOpenEvidence={onOpenEvidence}
-              onSave={() => onSave(next)}
+              onSave={(reviews, reviewsVersion) => onSave(next, reviews, reviewsVersion)}
+              unsaved={{
+                reviews: draft?.reviews ?? noReviews,
+                version: draft?.reviewsVersion ?? null,
+                record: (review, reviewsVersion) => {
+                  if (!draft) return;
+                  const others = draft.reviews?.filter(item => item.evidenceId !== review.evidenceId) ?? [];
+                  onDraft({ ...draft, reviews: [...others, review], reviewsVersion });
+                },
+              }}
             />
           )
         ) : (

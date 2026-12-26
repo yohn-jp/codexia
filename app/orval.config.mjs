@@ -53,6 +53,8 @@ export const operationIds = [
   'persistence_assertion_evidence_post',
   'persistence_assertion_get',
   'persistence_assertion_put',
+  'persistence_assertion_reviews_get',
+  'persistence_assertion_reviews_post',
   'persistence_changeset_apply_post',
   'persistence_changeset_approve_post',
   'persistence_changeset_get',

@@ -15,7 +15,8 @@ import { StatusMessage } from '../ui/StatusMessage';
 import { AssertionEvidenceList } from './AssertionEvidenceList';
 import { revealableEvidence } from './evidence-source';
 import { FactEditor } from './FactEditor';
-import { type FactDrafts, updateFactDraft } from './fact-fields';
+import { type FactDraft, type FactDrafts, updateFactDraft } from './fact-fields';
+import { factReviewFailure } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -190,7 +191,13 @@ export function KnowledgeContextInspector({
       true,
     );
 
-  const assertionSave = (assertion: Assertion, status: Assertion['status'], proposition = assertion.proposition): Promise<void> =>
+  const assertionSave = (
+    assertion: Assertion,
+    status: Assertion['status'],
+    proposition = assertion.proposition,
+    reviews?: FactDraft['reviews'],
+    reviewsVersion?: number | null,
+  ): Promise<void> =>
     mutate(async () => {
       try {
         await api.savePersistenceAssertion(projectId, assertion.id, {
@@ -201,10 +208,18 @@ export function KnowledgeContextInspector({
           confidence: assertion.confidence,
           status,
           expectedVersion: assertion.version,
+          reviews,
+          reviewsVersion,
         });
       } catch (error) {
         if (error instanceof ApiError && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION')
           throw new Error('現在の本文を支持する根拠を確認してから、命題を確定してください。');
+        const reviewFailure = error instanceof ApiError && error.code?.startsWith('FACT_REVIEW_') && factReviewFailure(error.code);
+        if (reviewFailure) {
+          // Read the evidence and history again so that the author can choose against what is stored now.
+          onChanged();
+          throw new Error(reviewFailure);
+        }
         throw error;
       }
       onDraftChange(previous =>
@@ -566,7 +581,9 @@ export function KnowledgeContextInspector({
                         documentLabels={documentLabels}
                         onOpenEvidence={onOpenEvidence}
                         busy={busy}
-                        onSave={proposition => void assertionSave(assertion, 'proposed', proposition)}
+                        onSave={(proposition, reviews, reviewsVersion) =>
+                          void assertionSave(assertion, 'proposed', proposition, reviews, reviewsVersion)
+                        }
                       />
                       <AssertionEvidenceList
                         projectId={projectId}
