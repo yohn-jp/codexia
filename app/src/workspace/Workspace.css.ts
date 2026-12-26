@@ -411,6 +411,9 @@ const panelRule = (maximized: boolean, editor: boolean, elsewhere: boolean): Sty
     '&:focus-visible': { outline: `2px solid ${themeVars.focusRing}`, outlineOffset: '-2px' },
   },
 });
+// Preserve split geometry and mounted content while keeping the covered surface out of sight and focus.
+export const coveredByMaximized = style({ visibility: 'hidden' });
+
 export const panel = styleVariants(
   {
     plain: [false, false, false],

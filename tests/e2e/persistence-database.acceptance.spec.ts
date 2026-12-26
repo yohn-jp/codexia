@@ -321,10 +321,16 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   const saved = `${original}A`;
   await expect.poll(async () => (await (await fixture.author.fetch(path)).json()).revision.markdown).toBe(saved);
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
+  const focusWriting = page.getByRole('button', { name: workspaceLabels.focusWriting, exact: true });
+  await focusWriting.click();
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
   await page.locator('.pg-editor-command-menu > summary').click();
   await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
+  // Creating an anchor is a host request to the Inspector without a destination focus callback.
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-workspace-panel="inspector"]')).toBeFocused();
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
   const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
   expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the 本文の根拠 does.

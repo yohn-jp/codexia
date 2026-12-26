@@ -215,9 +215,10 @@ function PanelFrame({
 
   return (
     <section
-      className={`${styles.panel[panelVariant(panelId, maximized, maximizedElsewhere)]} st-workspace-panel${maximized ? ' is-maximized' : ''}`}
+      className={`${styles.panel[panelVariant(panelId, maximized, maximizedElsewhere)]} st-workspace-panel${maximized ? ' is-maximized' : ''}${maximizedElsewhere ? ` ${styles.coveredByMaximized}` : ''}`}
       tabIndex={-1}
       data-workspace-panel={panelId}
+      inert={maximizedElsewhere}
       aria-labelledby={domId('st-workspace-heading', panelId)}
     >
       <header
@@ -332,7 +333,13 @@ function WorkspaceTree({
   if (node.type === 'stack') {
     return (
       <div className={`${styles.stack} st-workspace-stack`}>
-        <div className={`${styles.tabs} st-workspace-tabs`} role="tablist" aria-label={workspaceLabels.panelTabs} ref={stackTabsRef}>
+        <div
+          className={`${styles.tabs} st-workspace-tabs${maximizedPanelId ? ` ${styles.coveredByMaximized}` : ''}`}
+          role="tablist"
+          aria-label={workspaceLabels.panelTabs}
+          inert={maximizedPanelId !== null}
+          ref={stackTabsRef}
+        >
           {node.children.map(child => {
             const panel = catalog.get(child.panelId);
             const title = panel?.title ?? child.panelId;
@@ -460,7 +467,7 @@ function WorkspaceTree({
                   node.children[index + 1]?.type ?? null,
                   node.children[index + 1] ? panelIdentity(node.children[index + 1]) : null,
                 ])}
-                className={`${styles.resizeHandle[node.direction]} st-workspace-resize-handle st-workspace-resize-${node.direction}`}
+                className={`${styles.resizeHandle[node.direction]} st-workspace-resize-handle st-workspace-resize-${node.direction}${maximizedPanelId ? ` ${styles.coveredByMaximized}` : ''}`}
                 aria-label={
                   depth === 0 && index === 0
                     ? node.direction === 'horizontal'
@@ -485,6 +492,7 @@ interface FloatingFrameProps {
   onDock(panelId: string, button: HTMLButtonElement): void;
   onMaximize(panelId: string): void;
   maximized: boolean;
+  maximizedElsewhere: boolean;
 }
 /** Chromium's native resizer writes inline pixels while the pointer is held. Commit only on release. */
 function observeFloatingResize(frame: HTMLElement, pointerId: number, commit: (width: number, height: number) => void): AbortController {
@@ -525,16 +533,26 @@ function observeFloatingResize(frame: HTMLElement, pointerId: number, commit: (w
   return session;
 }
 
-function FloatingFrame({ record, panel, onMove, onResize, onDock, onMaximize, maximized }: FloatingFrameProps): ReactNode {
+function FloatingFrame({
+  record,
+  panel,
+  onMove,
+  onResize,
+  onDock,
+  onMaximize,
+  maximized,
+  maximizedElsewhere,
+}: FloatingFrameProps): ReactNode {
   const frameRef = useRef<HTMLElement>(null);
   const resizeSession = useRef<AbortController | undefined>(undefined);
   useLayoutEffect(() => () => resizeSession.current?.abort(), [maximized]);
   return (
     <section
       ref={frameRef}
-      className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}`}
+      className={`${styles.floatFrame[maximized ? 'maximized' : 'plain']} st-workspace-float${maximized ? ' is-maximized' : ''}${maximizedElsewhere ? ` ${styles.coveredByMaximized}` : ''}`}
       tabIndex={-1}
       data-floating-panel={record.panelId}
+      inert={maximizedElsewhere}
       aria-label={panel?.title ?? record.panelId}
       onPointerDown={event => {
         if (maximized || !event.isPrimary || event.button !== 0 || event.target !== event.currentTarget) return;
@@ -748,7 +766,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           const others = current.filter(item => item !== target);
           return floatingTarget ? [...others, target] : others;
         });
-        if (fromMenu || getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
         if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
@@ -983,6 +1001,20 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
     el.querySelector('button')?.focus();
   }
 
+  const focusWriting = (): void => {
+    const destination = catalog.get('editor')?.destination;
+    if (!destination || !displayedFrame(workspaceRef.current, 'editor') || changingRef.current) return;
+    // This is a view-only maximize, not a layout transaction. Restore the model caret after the geometry changes.
+    const identity = workspaceIdentityRef.current;
+    const token = ++revealTokenRef.current;
+    toggleMaximize('editor');
+    setPanelFocus({
+      panelId: 'editor',
+      getFocusTarget: destination.focusTarget,
+      preventScroll: false,
+      isCurrent: () => workspaceIdentityRef.current === identity && revealTokenRef.current === token,
+    });
+  };
   const workspaceToolbar = (
     <div className={`${styles.toolbar} st-workspace-toolbar`} role="toolbar" aria-label={workspaceLabels.toolbar}>
       {layoutEditing ? (
@@ -1103,6 +1135,20 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
         </div>
       </details>
       <div className={styles.layoutActions}>
+        {!layoutEditing && mountedIds.has('editor') && catalog.get('editor')?.destination ? (
+          <Button
+            type="button"
+            tone="ghost"
+            size="control"
+            className={styles.presetButton}
+            aria-pressed={maximizedPanelId === 'editor'}
+            title={maximizedPanelId === 'editor' ? '元の配置に戻す' : '原稿だけを広く表示する'}
+            disabled={changing}
+            onClick={focusWriting}
+          >
+            {workspaceLabels.focusWriting}
+          </Button>
+        ) : null}
         <Button
           tone="toolbar"
           size="toolbar"
@@ -1395,6 +1441,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           onResize={resizeFloatingPanel}
           onDock={(id, button) => placeFromButton(id, button, dockFloatingPanel)}
           maximized={maximizedPanelId === item.panelId}
+          maximizedElsewhere={maximizedPanelId !== null && maximizedPanelId !== item.panelId}
           onMaximize={toggleMaximize}
         />
       ))}
