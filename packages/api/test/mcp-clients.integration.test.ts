@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { FIXTURE_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
@@ -7,11 +11,25 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
   assert.equal(process.env.CODEXIA_AUTH_TEST_DISPOSABLE, '1');
   assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const mcpSource = (await import(new URL('../../../modules/mcp/src/index.ts', import.meta.url).href)) as {
+    mcpManifest: { id: 'mcp' };
+    createModule(context: unknown): Promise<unknown>;
+  };
+  const runtimeCache = await mkdtemp(join(tmpdir(), 'codexia-mcp-mode-'));
+  t.after(() => rm(runtimeCache, { recursive: true, force: true }));
   const fixture = await startBetterAuthFixture({
     databaseUrl,
     usePostgresPersistence: true,
     includeMcp: true,
     apiHostname: 'codexia-mcp-fixture.test',
+    appProfile: {
+      runtimeOptions: {
+        manifests: [mcpSource.mcpManifest as never],
+        enabled: ['mcp'],
+        loaders: { mcp: mcpSource.createModule as never },
+        cacheDirectory: runtimeCache,
+      },
+    },
   });
   t.after(() => fixture.close());
   const trusted = getCACertificates('default');
@@ -98,8 +116,10 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   assert.equal(before.result.data.changeSet.status, 'proposed');
   const coauthor = { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], coauthorProjectIds: [mcpProjectId], revision: 4 };
   assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [unassignedMcpProjectId] })).status, 400);
+  const oldCode = await fixture.prepareMcpAuthorizationCode();
   await fixture.createFreshOwnerSession();
   assert.equal((await post('set', coauthor)).status, 200);
+  assert.notEqual((await oldCode()).status, 200, 'a code issued before mode expansion cannot inherit the new grant');
   assert.deepEqual((await list()).clients[0]?.coauthorProjectIds, [mcpProjectId]);
   assert.notEqual((await projects(renewed.accessToken)).status, 200);
   await assert.rejects(fixture.refreshMcpAccessToken(renewed.refreshToken), /MCP OAuth refresh failed/u);
@@ -124,6 +144,48 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   assert.equal(recorded.receipt.changeSet.id, change.id);
   assert.equal(recorded.receipt.changeSet.status, 'applied');
   assert.equal(recorded.receipt.changeSet.approvedBy, change.authorId);
+  const moduleRequire = createRequire(new URL('../../../modules/mcp/package.json', import.meta.url));
+  const sdk = (await import(moduleRequire.resolve('@modelcontextprotocol/client'))) as {
+    Client: new (
+      info: { name: string; version: string },
+      options: { versionNegotiation: { mode: { pin: string } } },
+    ) => {
+      connect(transport: unknown): Promise<void>;
+      callTool(request: {
+        name: string;
+        arguments: Record<string, unknown>;
+      }): Promise<{ isError?: boolean; structuredContent?: Record<string, unknown> }>;
+      close(): Promise<void>;
+    };
+    StreamableHTTPClientTransport: new (url: URL, options: { authProvider: { token(): Promise<string> } }) => { close(): Promise<void> };
+  };
+  const transport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
+    authProvider: { token: async () => writer.accessToken },
+  });
+  const client = new sdk.Client({ name: 'coauthor-mode-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  try {
+    await client.connect(transport);
+    const result = await client.callTool({
+      name: 'invoke_action',
+      arguments: {
+        action_id: 'core.hierarchy.create',
+        input: {
+          kind: 'chapter',
+          id: 'coauthor-chapter',
+          title: 'Chapter',
+          volumeId: 'coauthor-volume',
+          idempotencyKey: 'coauthor-chapter',
+        },
+      },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+    const payload = result.structuredContent?.data as { changeSet: { status: string; provenance: { details: { clientId: string } } } };
+    assert.equal(payload.changeSet.status, 'applied');
+    assert.equal(payload.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+  } finally {
+    await client.close();
+    await transport.close();
+  }
   await fixture.createFreshOwnerSession();
   assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [], revision: 5 })).status, 200);
   assert.notEqual((await projects(writer.accessToken)).status, 200);

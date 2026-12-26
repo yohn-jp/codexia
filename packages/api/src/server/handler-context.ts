@@ -25,8 +25,10 @@ export type RuntimeHttpHost = ModuleRuntime & {
 /** Identity, authorization closures and cancellation produced by one successful admission. */
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
 export type WithCoauthorGrant = (
-  action: (grant: { subject: string; clientId: string; grantRevision: number; assertActive: () => void }) => Promise<ChangeSetResult>,
-) => Promise<ChangeSetResult | undefined>;
+  action: (
+    grant: { subject: string; clientId: string; grantRevision: number; assertActive: () => void } | undefined,
+  ) => Promise<ChangeSetResult>,
+) => Promise<ChangeSetResult>;
 
 export interface AdmittedRequest {
   projectId: string;

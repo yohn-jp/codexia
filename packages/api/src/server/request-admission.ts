@@ -291,12 +291,15 @@ export function createRequestAdmission(dependencies: {
             betterAuth.withCoauthorGrant(admittedMcpClient.clientId, resolvedProjectId, async revision => {
               // Re-check the actual bearer in the same lock as revocation and grant mutations.
               // Even a request already admitted when the mode changed cannot inherit the new grant.
-              const current = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer)).catch(rejectOAuth);
+              const current = await authenticateOAuthMcp
+                .verify(bearer)
+                .then(claims => authenticateOAuthMcp.authorize(claims))
+                .catch(rejectOAuth);
               assertAssignedProject(resolvedProjectId, current.projectIds);
               if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
                 throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
               deadline?.throwIfAborted();
-              if (revision === undefined) return undefined;
+              if (revision === undefined) return action(undefined);
               return action({
                 subject: current.userId,
                 clientId: current.clientId,

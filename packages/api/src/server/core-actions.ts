@@ -335,10 +335,11 @@ export function createCoreActionBuilder(deps: {
             idempotencyKey,
             origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
           };
-          const direct =
+          const result =
             id === 'core.hierarchy.create' && source === 'mcp' && withCoauthorGrant
               ? await withCoauthorGrant(grant => {
                   checkCancelled();
+                  if (!grant) return propose(command as Input, options);
                   return propose(command as Input, {
                     ...options,
                     actorId: `mcp:${grant.clientId}:${grant.subject}`,
@@ -351,8 +352,7 @@ export function createCoreActionBuilder(deps: {
                     },
                   });
                 })
-              : undefined;
-          const result = direct ?? (await propose(command as Input, options));
+              : await propose(command as Input, options);
           checkCancelled();
           return { ok: true, snapshot, data: result };
         } catch (error) {

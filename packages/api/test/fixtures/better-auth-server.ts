@@ -101,6 +101,7 @@ export interface BetterAuthFixture {
   ageOwnerSession(): Promise<void>;
   issueForeignClientAccessToken(): Promise<string>;
   issueMcpAccessToken(): Promise<{ accessToken: string; refreshToken: string }>;
+  prepareMcpAuthorizationCode(): Promise<() => Promise<Response>>;
   refreshMcpAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }>;
   restartApi(): Promise<void>;
   close(): Promise<void>;
@@ -925,6 +926,10 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         });
       },
       issueForeignClientAccessToken: async () => (await issueAccessToken(foreignClient.client_id, '/foreign-client')).accessToken,
+      async prepareMcpAuthorizationCode() {
+        if (!options.includeMcp) throw new Error('MCP OAuth client was not permitted in this fixture');
+        return prepareAuthorizationCode(FIXTURE_MCP_CLIENT_ID, FIXTURE_MCP_REDIRECT_URI, 'mcp:read mcp:compute mcp:propose offline_access');
+      },
       async issueMcpAccessToken() {
         if (!options.includeMcp) throw new Error('MCP OAuth client was not permitted in this fixture');
         return issueAccessToken(FIXTURE_MCP_CLIENT_ID, FIXTURE_MCP_REDIRECT_URI, 'mcp:read mcp:compute mcp:propose offline_access');
