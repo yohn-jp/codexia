@@ -1636,6 +1636,58 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   } catch {
     return fail('First activation approval window expired before publication', 'first activation approval window expired');
   }
+  // A restored database can reuse a project version on a different history. Retained /data indexes are not restore
+  // artifacts; invalidate only Semantic's disposable indexes before a restored writer can observe them.
+  // The existing R3 fence and host lock remain held, and an interrupted cleanup never opens publication.
+  if (cfg.recoveryActivation) {
+    const cleanupContainer = 'codexia-r3-semantic-invalidation';
+    const cleanupAbsent = () => command('podman', ['container', 'exists', cleanupContainer], { allow: [1] });
+    if (!(await cleanupAbsent()).ok) return fail('Previous semantic index invalidation is unresolved', 'restored indexes');
+    const volume = await command('podman', ['volume', 'exists', 'codexia-data'], { allow: [0, 1] });
+    if (!volume.ok) return fail('Cannot observe the product data volume for semantic index invalidation', 'restored indexes');
+    if (volume.code === 0) {
+      const observedVolume = await command('podman', ['volume', 'inspect', 'codexia-data']);
+      let observed;
+      try {
+        observed = JSON.parse(observedVolume.stdout);
+      } catch {
+        return fail('Cannot identify the product data volume', 'restored indexes');
+      }
+      if (
+        !observedVolume.ok ||
+        !Array.isArray(observed) ||
+        observed.length !== 1 ||
+        observed[0]?.Name !== 'codexia-data' ||
+        observed[0].Driver !== 'local' ||
+        Object.keys(observed[0].Options ?? {}).length !== 0
+      )
+        return fail('Unexpected product data volume; semantic indexes are left untouched', 'restored indexes');
+      const discarded = await command('podman', [
+        'run',
+        '--rm',
+        '--name',
+        cleanupContainer,
+        '--pull=never',
+        '--network',
+        'none',
+        '--read-only',
+        '--cap-drop',
+        'all',
+        '--security-opt',
+        'no-new-privileges',
+        '--volume',
+        'codexia-data:/data:rw,nocopy',
+        '--entrypoint',
+        'node',
+        cfg.image,
+        '--input-type=module',
+        '-e',
+        'import { invalidateSemanticIndexes } from "@codexia/module-semantic"; await invalidateSemanticIndexes("/data/module-cache/semantic");',
+      ]);
+      if (!discarded.ok || !(await cleanupAbsent()).ok)
+        return fail('Cannot invalidate discarded semantic indexes; publication stays closed', 'restored indexes');
+    }
+  }
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
     await checkpoint.measure('candidate_reload', () => mutateSystemctl('--user', 'daemon-reload'));
