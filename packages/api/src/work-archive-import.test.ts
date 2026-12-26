@@ -29,6 +29,14 @@ function emptyArchive(): WorkArchive {
   };
 }
 
+test('portable omissions retain their exact Unicode code-point boundary', () => {
+  const archive = emptyArchive();
+  archive.omittedRecords.push(`${'𠮟'.repeat(512)}:${'𠮟'.repeat(1024)}`);
+  assert.deepEqual(parseWorkArchive(archive).omittedRecords, archive.omittedRecords);
+  archive.omittedRecords[0] += '𠮟';
+  assert.throws(() => parseWorkArchive(archive), { code: 'INVALID_WORK_ARCHIVE' });
+});
+
 function memoryPersistence() {
   const projects = new Map<ProjectId, Project>();
   const records = new Map<string, ModuleRecord>();

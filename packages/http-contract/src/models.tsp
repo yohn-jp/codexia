@@ -924,10 +924,13 @@ union DesktopActionResultBody {
   failure: DesktopActionFailureBody;
 }
 
+const PROJECT_TITLE_MAX_LENGTH = 256;
+const DOCUMENT_TITLE_MAX_LENGTH = 256;
+
 model CoreProjectCreateRequest {
   @pattern(".*\\S.*")
   @minLength(1)
-  @maxLength(256)
+  @maxLength(PROJECT_TITLE_MAX_LENGTH)
   title: string;
   ...Record<never>;
 }
@@ -936,7 +939,7 @@ model PersistenceProjectCreateRequest {
   id?: PersistenceId;
   @pattern(".*\\S.*")
   @minLength(1)
-  @maxLength(256)
+  @maxLength(PROJECT_TITLE_MAX_LENGTH)
   title: string;
   settings?: JsonObject;
   ...Record<never>;
@@ -947,7 +950,7 @@ model PersistenceProjectUpdateRequest {
   expectedVersion: int32;
   @pattern(".*\\S.*")
   @minLength(1)
-  @maxLength(256)
+  @maxLength(PROJECT_TITLE_MAX_LENGTH)
   title?: string;
   settings?: JsonObject;
   ...Record<never>;
@@ -958,7 +961,7 @@ model PersistenceDocumentCreateRequest {
   parentId?: PersistenceId | null;
   @minLength(1) @maxLength(64) @pattern(".*\\S.*")
   kind: string;
-  @minLength(1) @maxLength(256) @pattern(".*\\S.*")
+  @minLength(1) @maxLength(DOCUMENT_TITLE_MAX_LENGTH) @pattern(".*\\S.*")
   title: string;
   @maxLength(512)
   orderKey?: string;
@@ -972,7 +975,7 @@ model PersistenceDocumentMetadataRequest {
   @minValue(1)
   expectedVersion: int32;
   parentId?: PersistenceId | null;
-  @minLength(1) @maxLength(256) @pattern(".*\\S.*")
+  @minLength(1) @maxLength(DOCUMENT_TITLE_MAX_LENGTH) @pattern(".*\\S.*")
   title?: string;
   @minLength(1) @maxLength(256) @pattern(".*\\S.*")
   orderKey?: string;

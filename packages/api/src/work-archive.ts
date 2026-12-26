@@ -47,28 +47,28 @@ export const WORK_ARCHIVE_FORMAT = 'codexia-work/v1' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
 const nonEmpty = z.string().min(1).max(512);
-/** Longest module record key in Unicode code points, as TypeSpec declares it. An artifact key is also a project path. */
-export const ARCHIVE_RECORD_KEY_MAX_LENGTH = 1024;
 const jsonObject = z.record(z.string(), z.unknown());
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const reviewBasisSchema = z.tuple([sha256, z.enum(EVIDENCE_ROLES), id, sha256]);
-// The portable wire models own collection limits; Zod validates the retained records.
-function archiveArrayLimits(model: string) {
+// The portable wire models own collection and text limits; Zod validates the retained records.
+function archiveLimits(model: string, keyword: 'maxItems' | 'maxLength' = 'maxItems') {
   const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
-  const properties = schema?.properties as Record<string, { maxItems?: number }> | undefined;
-  return (property: string): number => {
-    const limit = properties?.[property]?.maxItems;
+  const properties = schema?.properties as Record<string, { maxItems?: number; maxLength?: number }> | undefined;
+  return (property?: string): number => {
+    const limit = (property === undefined ? schema : properties?.[property])?.[keyword];
     if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) {
-      throw new Error(`Missing portable archive array bound: ${model}.${property}`);
+      throw new Error(`Missing portable archive ${keyword} bound: ${model}${property === undefined ? '' : `.${property}`}`);
     }
     return limit;
   };
 }
 
-const archiveLimit = archiveArrayLimits('WorkArchiveExport');
-const knowledgeLimit = archiveArrayLimits('WorkArchiveExportKnowledge');
-const evidenceLimit = archiveArrayLimits('WorkArchiveExportEvidence');
-const unresolvedLimit = archiveArrayLimits('WorkArchiveExportUnresolvedEvidence');
+const archiveLimit = archiveLimits('WorkArchiveExport');
+const knowledgeLimit = archiveLimits('WorkArchiveExportKnowledge');
+const evidenceLimit = archiveLimits('WorkArchiveExportEvidence');
+const unresolvedLimit = archiveLimits('WorkArchiveExportUnresolvedEvidence');
+const archiveRecordKeyMaxLength = archiveLimits('WorkArchiveExportModuleRecord', 'maxLength')('key');
+const archiveOmittedRecordMaxLength = archiveLimits('ArchiveOmittedRecord', 'maxLength')();
 const documentSchema = z
   .object({
     id,
@@ -157,7 +157,7 @@ export const unresolvedSchema = z
   })
   .strict();
 const moduleRecordSchema = z
-  .object({ moduleId: nonEmpty, key: z.string().min(1).max(ARCHIVE_RECORD_KEY_MAX_LENGTH), value: jsonObject })
+  .object({ moduleId: nonEmpty, key: z.string().min(1).max(archiveRecordKeyMaxLength), value: jsonObject })
   .strict();
 
 export const workArchiveSchema = z
@@ -182,7 +182,7 @@ export const workArchiveSchema = z
       })
       .strict(),
     moduleRecords: z.array(moduleRecordSchema).max(archiveLimit('moduleRecords')),
-    omittedRecords: z.array(z.string().max(1537)).max(archiveLimit('omittedRecords')),
+    omittedRecords: z.array(z.string().max(archiveOmittedRecordMaxLength)).max(archiveLimit('omittedRecords')),
   })
   .strict();
 
