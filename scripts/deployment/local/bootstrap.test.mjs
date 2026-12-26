@@ -3,11 +3,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildPushDeploymentCertificate } from '../admission/certificate.mjs';
 import { withHostLock } from '../engine/lock.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
-import { fixture, flags, h } from './bootstrap.fixture.mjs';
+import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 
