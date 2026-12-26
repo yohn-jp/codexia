@@ -34,6 +34,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   const [reading, setReading] = useState(false);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const editorPositionRef = useRef<() => { scrollTop: number }>(() => ({ scrollTop: 0 }));
+  const editorPositionVersionRef = useRef(0);
   // A continue request travels from the selection command to the event that opens the document; it is never read while
   // rendering. Once the document is open it is applied: a reading position sets the view, a writing position waits
   // in `writingContinue` for the editor to take it.
@@ -59,6 +60,11 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   function documentOpened(event: Extract<AuthoringEvent, { type: 'document-opened' }>) {
     const { projectId: openedProjectId, documentId: openedDocumentId } = event;
     const intent = event.intent ?? coordinator.currentSelectionIntent();
+    const openedSession = coordinator.readSession();
+    const openedGeneration = openedSession?.generation;
+    const openedRevisionId = openedSession?.revision.id;
+    const openedMarkdown = openedSession?.markdown;
+    const positionVersion = editorPositionVersionRef.current;
     const requested = continueRequestRef.current;
     const position =
       requested?.projectId === openedProjectId && requested.documentId === openedDocumentId && requested.intent === intent
@@ -68,16 +74,33 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     if (requested && position) applyContinueRequest(requested);
     if (!position) {
       const resumePosition = loadWritingResume(authorScope, openedProjectId);
-      if (resumePosition?.sceneId === openedDocumentId)
+      const restoreResume = resumePosition?.sceneId === openedDocumentId;
+      if (restoreResume || !event.sameDocument)
         requestAnimationFrame(() => {
           const open = coordinator.readSession();
           if (
             intent === coordinator.currentSelectionIntent() &&
             open?.document.projectId === openedProjectId &&
             open.document.id === openedDocumentId &&
-            editorRef.current?.restorePosition(resumePosition) === false
-          )
-            onPositionMismatch();
+            open.generation === openedGeneration &&
+            open.revision.id === openedRevisionId &&
+            open.markdown === openedMarkdown &&
+            editorPositionVersionRef.current === positionVersion
+          ) {
+            const editor = editorRef.current;
+            if (!editor) return;
+            if (restoreResume && resumePosition) {
+              if (!editor.restorePosition(resumePosition)) {
+                onPositionMismatch();
+                // A position from another text cannot be reused. Reveal the new document from its own beginning.
+                editor.revealCaret();
+              }
+            } else {
+              // The editor panel body remains mounted across document changes. Reveal its new caret so the body
+              // does not keep showing the previous document's scroll offset.
+              editor.revealCaret();
+            }
+          }
         });
     }
   }
@@ -174,6 +197,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   );
 
   const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {
+    if (coordinator.readSession()?.document.id === reportedDocumentId) editorPositionVersionRef.current += 1;
     editorPositionRef.current = read;
     resume.onWritingPosition(reportedDocumentId, read);
   };

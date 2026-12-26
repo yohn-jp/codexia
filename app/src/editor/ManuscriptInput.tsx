@@ -24,6 +24,7 @@ export interface ManuscriptInputHandle {
   readForNavigation(): string;
   insert(symbol: WritingSymbolId): void;
   revealOffset(offset: number, focus?: boolean): boolean;
+  revealCaret(): boolean;
   /** Returns false when the position was read from another text, which leaves the editor where it is. */
   restorePosition(position: ManuscriptPosition): boolean;
   getScrollTop(): number;
@@ -246,6 +247,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
             suppressPositionRef.current = false;
           }),
         );
+        return true;
+      },
+      revealCaret() {
+        const view = viewRef.current;
+        if (!view || isViewComposing(view)) return false;
+        view.dispatch({ scrollIntoView: true, annotations: Transaction.addToHistory.of(false) });
         return true;
       },
       restorePosition,
