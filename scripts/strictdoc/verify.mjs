@@ -121,7 +121,7 @@ export async function validateCanonicalDocuments(repositoryRoot) {
   const violations = [];
   for (const relative of await walkFiles(root)) {
     if (!relative.endsWith('.sdoc')) continue;
-    if (/(?:-PROPOSAL|-EVIDENCE)\.sdoc$/u.test(path.posix.basename(relative))) {
+    if (/(?:^|-)(?:PROPOSAL|EVIDENCE)\.sdoc$/iu.test(path.posix.basename(relative))) {
       violations.push(`Non-canonical StrictDoc document must move to an Issue or evidence owner: docs/${relative}`);
     }
   }

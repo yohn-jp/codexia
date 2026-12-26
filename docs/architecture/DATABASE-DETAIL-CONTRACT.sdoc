@@ -28,7 +28,7 @@ STATEMENT: >>>
 | DB識別子 | 責務の範囲 | 正本・参照先 | 契約上の意味 |
 | --- | --- | --- | --- |
 | DB-APP-001 | 採用済みの作品データ | [LINK: DOC-ARCHITECTURE-DATA-MODEL, データモデル]、[LINK: DOC-ARCHITECTURE-CORE, Core]、宣言的SQL | 作者原稿・構成・Revision・Knowledge・Evidence・ChangeSet・モジュール記録の唯一の永続正本 |
-| DB-BIND-001 | スキーマ収束の受領印 | packages/persistence-postgres/src/schema.ts | `codexia-schema:<fingerprint>` はDDL正本のSHA-256識別を、全対象スキーマがその版へ収束し差分ゼロを確認した後に一度だけ記録する受領印である。表を持たず、作品正本データではない。物理一致の証明でも、更新の承認でもない |
+| DB-BIND-001 | スキーマ収束の受領印 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ管理の正本・識別・状態分類] | 収束を確認した版を識別する。専用の表は設けず、作品の正本データには含めない |
 | DB-AUTH-001 | 認証・失効記録 | [LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証と認可] | Better Authが所有する認証データはアプリケーションデータから分離する |
 | DB-CLIENT-001 | ブラウザーのIndexedDB | app/src/storage/、[LINK: DOC-DESIGN-INTERACTION-CONTRACT, 操作契約] | 未確定の下書きと回復記録。PostgreSQLの代替正本や2つ目の書き込み元ではない |
 | DB-STATE-001 | サーバー運用状態 | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-サーバー永続状態req-data-005, サーバー永続状態] | ジョブ、操作位置、適用済み Speaker 状態を同じクラスタ内の別々の領域に保存する。専用の所有者と DML 権限を持ち、既存アプリ DB ログインを共有する |
@@ -105,7 +105,7 @@ STATEMENT: >>>
 | 実DBの現在状態 | 対象cluster/DBを特定したpgschemaネイティブ計画の差分、pg_catalog、無効な索引、所有者・ACLと必要なデータ契約 | スキーマcommentの一致、テストfixtureの期待値、推定した適用履歴 |
 | 変更内容 | pgschemaのネイティブJSON計画（対象状態・依存順・計画fingerprintを含む保存ファイル） | 独自step一覧・順序エンジン・独立の承認文書 |
 | 変更許可と復旧intent | 既存Deployment plan/approval、host lock、同じdeployment transaction/backup証跡 | DBの受領印、別のschema-controllerや新journal |
-| 実行完了の軽量な受領印 | public schema commentの codexia-schema:<fingerprint>。全対象schemaの再計画差分がゼロで、実効権限と必要な契約を検査した後にのみ発行 | 物理一致の独立証明、権限、実行承認 |
+| 実行完了の軽量な受領印 | 全対象スキーマを再計画して差分ゼロを確認し、実効権限と必要な契約を検査した後に限り、宣言的DDLのSHA-256識別子を `codexia-schema:<fingerprint>` の形式で public スキーマのコメントに一度だけ記録する | 物理一致の独立証明、権限、更新の承認 |
 | 他の正本 | Better Authは認証データ、Ansibleは管理role/資格情報、OpenTofuはインフラ/State Backendを所有する | アプリDDLへの認証schema取り込み、State Backendに対するpgschema適用 |
 
 **観測は物理状態・受領印・操作intentの組で行う。** 受領印だけで正常、受領印の不在だけで空DB、SQLの空白・コメント変更だけで非互換とは決めない。source SHA/OCI digest・DDL source識別・native plan・実DBの状態・互換性（API epoch/永続化形式）を別々に照合する。通常のAPI起動は受領印の読取り検査だけを行い、DDL実行やpgschema起動を行わない。管理側の公開・更新・採用判断には別途物理収束の証明を要求する。
