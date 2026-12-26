@@ -702,7 +702,7 @@ test('an unrecoverable probe secret names the exact token and grant; a usable or
       const output = s.notices.join('\n');
       const unrecoverable = !secret && identified;
       assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
-      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
+      assert.equal(output.includes('新しい VM へ建て直してください'), unrecoverable, output);
       assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
     } finally {
       s.cleanup();
@@ -1464,4 +1464,28 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   await assert.rejects(resume([]), /承認していない資源/u);
   await assert.rejects(resume(recorded('dns-other')), /承認していない資源/u);
   assert.equal(await resume(recorded('dns-1')), 'NOOP');
+
+  // A Service Token the approved plan replaced has a new id on resume; without that record the change is refused.
+  const token = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+  const stateWith = id => {
+    const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
+    return id ? [{ ...resource, instances: [{ index_key: 'probe', attributes: { id } }] }] : [];
+  };
+  const reissued = (created, recordedId = 'token-new') =>
+    run(
+      { [app]: 'app-1', [token]: 'token-new' },
+      {
+        importObservedResources: async (_lock, _config, input) => {
+          input.imports(input.observation, state(stateWith(recordedId)));
+          return { status: 'NOOP' };
+        },
+        changeInfrastructure: async () => ({ status: 'NOOP' }),
+      },
+      { resume: true, created, adoption: { ...adoption, existing: { ...adoption.existing, [token]: 'token-old' } } },
+    );
+  await assert.rejects(reissued({}), /承認/u);
+  // A same-named token that appeared after the deletion is not ours until the State recorded that id.
+  await assert.rejects(reissued({ [token]: null }, null), /承認していない資源/u);
+  await assert.rejects(reissued({ [token]: null }, 'token-other'), /承認していない資源/u);
+  assert.equal(await reissued({ [token]: null }), 'NOOP');
 });

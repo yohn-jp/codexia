@@ -299,7 +299,11 @@ const asSet = value => (value instanceof Set ? value : new Set(value ?? []));
  * Nothing is applied unless the Plan passed `plan-guard` with the caller's explicit per-address approvals, and a
  * State that is absent, undecryptable or retained as `errored.tfstate` stops before OpenTofu can change anything.
  */
-export async function changeInfrastructure(lock, config, { variables = {}, allow = {}, approvedTarget, observe, contract, confirm } = {}) {
+export async function changeInfrastructure(
+  lock,
+  config,
+  { variables = {}, allow = {}, replace = [], approvedTarget, observe, contract, confirm } = {},
+) {
   assert.ok(lock?.held?.(), 'An infrastructure change requires the host lock');
   assert.equal(typeof confirm, 'function', 'An approval of the reviewed Plan is required before apply');
   assert.equal(typeof observe, 'function', 'An observer of the real resources is required');
@@ -336,7 +340,8 @@ export async function changeInfrastructure(lock, config, { variables = {}, allow
     assertStateAvailableForApply({ stateExists, keyReadable: true, observation });
     if (stateExists) assertStateBoundToObservation({ state, observation });
     const planFile = path.join(directory, 'change.plan');
-    const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`], vars);
+    const replacements = replace.map(address => `-replace=${address}`);
+    const planned = await run(['plan', '-input=false', '-detailed-exitcode', `-out=${planFile}`, ...replacements], vars);
     if (planned.code === 0) return { status: 'NOOP' };
     if (planned.code !== 2) throw new Error(`OpenTofu plan failed (${failureDetail(planned.stderr)})`);
     const shown = await run(['show', '-json', planFile]);

@@ -91,6 +91,7 @@
       "identity": { "match": "name", "value": "codexia-<repository_id>-<purpose>" },
       "preserve": ["id", "client_id"],
       "secretNotRestored": ["client_secret"],
+      "reissuable": ["cloudflare_zero_trust_access_service_token.purpose[\"probe\"]"],
       "optional": "var.service_token_purposes"
     },
     "cloudflare_worker.frontend": {
