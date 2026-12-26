@@ -698,6 +698,22 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     return result
 
 
+def observe_setup_backend(setup_unit, container, database):
+    # The active setup unit already matches the private template. That alone is not
+    # enough: bind its image to the observed DB installation intent before reporting setup.
+    images = [line.removeprefix("Image=") for line in setup_unit.splitlines() if line.startswith("Image=")]
+    if len(images) != 1 or not re.fullmatch(full_image_pattern(), images[0]) or images[0] != database.get("setupImage"):
+        return {"state": "unknown"}
+    if container:
+        if len(container) != 3 or container[2] != images[0] or container[1] not in ("true", "false"):
+            return {"state": "unknown"}
+        if container[1] == "true":
+            return {"state": "setup", "containerSha256": digest(container)}
+    # A valid unit without a running container is an eligible setup-only restart,
+    # never evidence that the grant is currently published.
+    return {"state": "setup", "unitSha256": digest(setup_unit)}
+
+
 def observe():
     facts = json.loads(os.environ["CODEXIA_INSPECT_FACTS"])
     writer = json.loads(os.environ["CODEXIA_WRITER_OBSERVATION"])
@@ -808,6 +824,7 @@ def observe():
             if "Environment=CODEXIA_AUTH_MODE=setup-only" in unit.splitlines() and unit == private_text(setup_file):
                 setup_unit = unit
         backend = {"state": "unknown"}
+        setup_container = None
         held_change = transaction and transaction.get("schemaChange")
         if held_change:
             # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
@@ -823,12 +840,12 @@ def observe():
             require(len(info) == 3)
             if full and info == [full["containerId"], "true", full["image"]]:
                 backend = {"state": "running", "writer": full}
-            elif setup_unit and re.fullmatch(full_image_pattern(), info[2]) and "Image=" + info[2] in setup_unit.splitlines():
-                backend = {"state": "setup", "containerSha256": digest(info)}
+            elif setup_unit:
+                setup_container = info
             else:
                 backend = {"state": "fault"} if info[1] == "false" else {"state": "unknown"}
         elif setup_unit:
-            backend = {"state": "setup", "unitSha256": digest(setup_unit)}
+            setup_container = []
         elif residue:
             backend = {"state": "fault"}
         else:
@@ -860,6 +877,8 @@ def observe():
                                     not containers["codexia-api"],
                                     inspect_restored=observe_restore and clean_restore,
                                     held_from=(transaction or {}).get("schemaChange", {}).get("from"))
+        if setup_container is not None:
+            backend = observe_setup_backend(setup_unit, setup_container, database)
         if database["state"] in ("missing", "absent"):
             # Verify the canonical residual slot independently of old DB health.
             if containers["codexia-api"]:
