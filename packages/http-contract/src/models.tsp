@@ -2012,7 +2012,13 @@ model ProjectAuditEntryBody {
   changeSetId: string | null;
   proposalId: string | null;
 }
+// A cursor is base64url JSON of a UTC microsecond timestamp and an opaque audit row ID.
+// The longest ID is the legacy Core receipt's two 128-character IDs, int32 generation and fixed prefixes;
+// including JSON delimiters it stays below 512 base64url characters and within the HTTP request-target budget.
+@minLength(1) @maxLength(512) @pattern("^[A-Za-z0-9_-]+$")
+scalar ProjectAuditCursor extends string;
+
 model ProjectAuditPageBody {
   entries: ProjectAuditEntryBody[];
-  nextCursor: string | null;
+  nextCursor: ProjectAuditCursor | null;
 }

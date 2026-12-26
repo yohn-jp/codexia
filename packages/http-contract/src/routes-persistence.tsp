@@ -203,4 +203,4 @@ op getPersistenceReviewFeed(@path projectId: PersistenceId, @query @minValue(1) 
 
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
 @route("/api/v1/persistence/projects/{projectId}/audit") @get @operationId("persistence_project_audit_get")
-op listPersistenceProjectAudit(@path projectId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32, @query @maxLength(4096) cursor?: string): ProjectAuditPageBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
+op listPersistenceProjectAudit(@path projectId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32, @query cursor?: ProjectAuditCursor): ProjectAuditPageBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
