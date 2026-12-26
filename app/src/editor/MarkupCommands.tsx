@@ -13,16 +13,42 @@ export type MarkupKind = 'ruby' | 'bouten';
 
 export interface MarkupCommandsHandle {
   run(kind: MarkupKind): void;
-  /** Shows the formatting bar beside the native context menu, without taking focus from the editor. */
-  offer(x: number, y: number): void;
+  /** Opens the existing selection tools, optionally returning focus to the first action for a keyboard request. */
+  offer(focus?: boolean): boolean;
+  close(focus?: boolean): boolean;
+  invalidate(): void;
 }
 
 /** The manuscript text and line a ruby dialog was opened on. A changed text is never written over. */
 interface RubyRequest {
-  doc: Text;
+  target: SelectionTarget;
   lineFrom: number;
   line: string;
   draft: RubyDraft;
+}
+
+interface SelectionOffer {
+  view: EditorView;
+  doc: Text;
+  from: number;
+  to: number;
+  x: number;
+  top: number;
+  bottom: number;
+  focus: boolean;
+}
+
+type SelectionTarget = Pick<SelectionOffer, 'view' | 'doc' | 'from' | 'to'>;
+
+function selectionTarget(view: EditorView): SelectionTarget {
+  const { from, to } = view.state.selection.main;
+  return { view, doc: view.state.doc, from, to };
+}
+
+function stillSelected(offer: SelectionTarget, view: EditorView | null): boolean {
+  if (!view || view !== offer.view || view.state.doc !== offer.doc || view.state.readOnly || isViewComposing(view)) return false;
+  const { from, to } = view.state.selection.main;
+  return from === offer.from && to === offer.to;
 }
 
 const REFUSED = {
@@ -49,15 +75,22 @@ function apply(view: EditorView, lineFrom: number, edit: MarkupEdit): void {
   });
 }
 
-/** ルビ・傍点の操作。右クリックの書式バーと操作欄は同じ `run` を使う。 */
-export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => EditorView | null }>(function MarkupCommands(
-  { view: readView },
+interface MarkupCommandsProps {
+  view: () => EditorView | null;
+  onRegisterTerm?: (text: string) => void;
+}
+
+/** 選択範囲の書式操作は、既存の書式バーと操作欄で同じ `run` を使う。 */
+export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsProps>(function MarkupCommands(
+  { view: readView, onRegisterTerm },
   ref,
 ) {
   const titleId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const offerRef = useRef<SelectionOffer | null>(null);
+  const shownOfferRef = useRef<SelectionOffer | null>(null);
+  const [menu, setMenu] = useState<SelectionOffer | null>(null);
   const [request, setRequest] = useState<RubyRequest | null>(null);
   const [notice, setNotice] = useState('');
 
@@ -66,15 +99,49 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
     return view && !view.state.readOnly && !isViewComposing(view) ? view : null;
   };
 
-  const run = (kind: MarkupKind) => {
+  const close = (focus = false): boolean => {
+    const offer = offerRef.current;
+    if (!offer) return false;
+    offerRef.current = null;
+    setMenu(null);
     menuRef.current?.hidePopover();
+    if (focus && stillSelected(offer, readView())) offer.view.focus();
+    return true;
+  };
+
+  const offer = (focus = false): boolean => {
     const view = writableView();
-    if (!view) return;
+    if (!view) return false;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty || to > view.state.doc.lineAt(from).to) {
+      if (focus) setNotice('1行の本文を選択してください。');
+      return false;
+    }
+    const first = view.coordsAtPos(from, 1);
+    const last = view.coordsAtPos(to, -1);
+    if (!first || !last) return false;
+    const next = {
+      ...selectionTarget(view),
+      x: first.left,
+      top: Math.min(first.top, last.top),
+      bottom: Math.max(first.bottom, last.bottom),
+      focus,
+    };
+    offerRef.current = next;
+    setMenu(next);
+    return true;
+  };
+
+  const run = (kind: MarkupKind, bound?: SelectionOffer) => {
+    const view = writableView();
+    const valid = !bound || stillSelected(bound, view);
+    close();
+    if (!view || !valid) return;
     const selected = selectedLine(view);
     setNotice('');
     if (kind === 'ruby') {
       const draft = selected && rubyDraft(selected.line.text, selected.from, selected.to);
-      if (selected && draft) setRequest({ doc: view.state.doc, lineFrom: selected.line.from, line: selected.line.text, draft });
+      if (selected && draft) setRequest({ target: selectionTarget(view), lineFrom: selected.line.from, line: selected.line.text, draft });
       else setNotice(REFUSED.ruby);
       return;
     }
@@ -87,11 +154,28 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
     view.focus();
   };
 
-  useImperativeHandle(ref, () => ({ run, offer: (x, y) => setMenu({ x, y }) }));
+  useImperativeHandle(ref, () => ({
+    run,
+    offer,
+    close,
+    invalidate: () => {
+      const current = offerRef.current;
+      if (current && !stillSelected(current, readView())) close();
+    },
+  }));
 
   useEffect(() => {
-    if (menu) menuRef.current?.showPopover();
-  }, [menu]);
+    const bar = menuRef.current;
+    if (!menu || !bar || offerRef.current !== menu || !stillSelected(menu, readView())) return;
+    shownOfferRef.current = menu;
+    if (!bar.matches(':popover-open')) bar.showPopover();
+    const { width, height } = bar.getBoundingClientRect();
+    // Place the small bar above the selected text, or below it when the viewport edge leaves no room.
+    bar.style.insetInlineStart = `${Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))}px`;
+    const above = menu.top - height - 8;
+    bar.style.insetBlockStart = `${Math.max(8, Math.min(above >= 8 ? above : menu.bottom + 8, window.innerHeight - height - 8))}px`;
+    if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
+  }, [menu, readView]);
 
   useEffect(() => {
     if (request) dialogRef.current?.showModal();
@@ -100,7 +184,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const view = writableView();
-    if (!request || !view || view.state.doc !== request.doc) {
+    if (!request || !view || !stillSelected(request.target, view)) {
       setNotice('原稿が更新されたため、挿入しませんでした。選択し直してください。');
       return;
     }
@@ -123,10 +207,14 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
         role="toolbar"
         aria-label="書式"
         className={styles.menu}
-        // biome-ignore lint/style/noInlineStyles: The bar opens at the pointer position.
-        style={menu ? { insetInlineStart: menu.x, insetBlockStart: menu.y } : undefined}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && close(true)) event.preventDefault();
+        }}
         onToggle={event => {
-          if (event.newState === 'closed') setMenu(null);
+          if (event.newState === 'closed' && offerRef.current === shownOfferRef.current && !event.currentTarget.matches(':popover-open')) {
+            offerRef.current = null;
+            setMenu(null);
+          }
         }}
       >
         {(['ruby', 'bouten'] as const).map(kind => (
@@ -136,11 +224,27 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, { view: () => Edi
             key={kind}
             // The editor keeps focus and its selection while the bar is pressed.
             onMouseDown={event => event.preventDefault()}
-            onClick={() => run(kind)}
+            onClick={() => {
+              if (menu) run(kind, menu);
+            }}
           >
             {kind === 'ruby' ? 'ルビ' : '傍点'}
           </button>
         ))}
+        {onRegisterTerm && menu && menu.doc.sliceString(menu.from, menu.to).trim() !== '' && (
+          <button
+            type="button"
+            className={styles.menuItem}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              const valid = stillSelected(menu, readView());
+              close();
+              if (valid) onRegisterTerm(menu.doc.sliceString(menu.from, menu.to));
+            }}
+          >
+            用語登録
+          </button>
+        )}
       </div>
       <dialog
         ref={dialogRef}

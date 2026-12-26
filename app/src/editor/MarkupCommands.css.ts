@@ -8,14 +8,15 @@ import { themeVars } from '../theme.css';
 export const menu = style({
   position: 'fixed',
   margin: 0,
-  translate: '0 calc(-100% - 8px)',
+  inset: 'auto',
+  maxInlineSize: 'calc(100vw - 16px)',
   padding: '4px',
   border: `1px solid ${themeVars.folioEdge}`,
   borderRadius: '4px',
   color: themeVars.ink,
   background: themeVars.paper,
   boxShadow: themeVars.shadowPopover,
-  selectors: { '&:popover-open': { display: 'flex', gap: '2px' } },
+  selectors: { '&:popover-open': { display: 'flex', flexWrap: 'wrap', gap: '2px' } },
 });
 
 export const menuItem = style({

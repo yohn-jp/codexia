@@ -123,13 +123,17 @@ export function useKnowledge(
   const [evidenceRead, setEvidenceRead] = useState<{ projectId: string; nodeId: string; evidence: PersistenceAnchorView[] } | null>(null);
   const [evidenceFailure, setEvidenceFailure] = useState<{ projectId: string; nodeId: string; message: string } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, KnowledgeDraft>>({});
-  const [name, setName] = useState('');
-  const [type, setType] = useState('person');
+  const [candidateName, setName] = useState('');
+  const [candidateType, setType] = useState('person');
   const [createError, setCreateError] = useState<{ projectId: string; message: string } | null>(null);
   const [createPending, setCreatePending] = useState(false);
   const [confirmError, setConfirmError] = useState<{ projectId: string; message: string } | null>(null);
-  const [createUncertain, setCreateUncertain] = useState<{ projectId: string; nodeId: KnowledgeNodeId } | null>(null);
+  const [createUncertain, setCreateUncertain] = useState<ReadonlyMap<string, CreateIntent>>(new Map());
   const createIntentRef = useRef<CreateIntent | null>(null);
+  // An uncertain write owns its original id and input even when another project opens.
+  const uncertainIntent = createUncertain.get(projectId);
+  const name = uncertainIntent?.name ?? candidateName;
+  const type = uncertainIntent?.type ?? candidateType;
 
   // The project the feature is bound to. Writes that outlive it do not show their result in another project.
   const projectEpochRef = useRef(0);
@@ -149,6 +153,8 @@ export function useKnowledge(
       projectEpochRef.current += 1;
       setNodeId('');
       setPicked(null);
+      setName('');
+      setType('person');
     },
     [projectId],
   );
@@ -353,21 +359,32 @@ export function useKnowledge(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
       event.preventDefault();
       const trimmed = name.trim();
-      if (!projectReady || !trimmed) return;
+      if (!projectReady || !trimmed || createPending) return;
       const epoch = projectEpochRef.current;
       const stillHere = () => projectEpochRef.current === epoch;
       setCreateError(null);
-      const currentIntent = createIntentRef.current;
+      const currentIntent = uncertainIntent ?? createIntentRef.current;
       const intent: CreateIntent =
         currentIntent && currentIntent.projectId === projectId && currentIntent.type === type && currentIntent.name === trimmed
           ? currentIntent
           : { projectId, id: crypto.randomUUID() as KnowledgeNodeId, type, name: trimmed, needsReconciliation: false };
       createIntentRef.current = intent;
       setCreatePending(true);
+      // Keep the retry input if a successful read proves the previous write did not commit.
+      setName(intent.name);
+      setType(intent.type);
+      const clearUncertain = (): void => {
+        setCreateUncertain(previous => {
+          if (previous.get(intent.projectId) !== intent) return previous;
+          const next = new Map(previous);
+          next.delete(intent.projectId);
+          return next;
+        });
+      };
       const complete = (node: KnowledgeNode): void => {
+        if (createIntentRef.current === intent) createIntentRef.current = null;
+        clearUncertain();
         if (!stillHere()) return;
-        createIntentRef.current = null;
-        setCreateUncertain(null);
         setNodeId(node.id);
         setPicked(node);
         restartBrowse();
@@ -385,10 +402,7 @@ export function useKnowledge(
         if (stillHere()) setCreateError({ projectId: intent.projectId, message });
       };
       const markUncertain = (): void => {
-        if (stillHere()) setCreateUncertain({ projectId: intent.projectId, nodeId: intent.id });
-      };
-      const clearUncertain = (): void => {
-        if (stillHere()) setCreateUncertain(null);
+        setCreateUncertain(previous => new Map(previous).set(intent.projectId, intent));
       };
       try {
         if (intent.needsReconciliation) {
@@ -442,7 +456,7 @@ export function useKnowledge(
         setCreatePending(false);
       }
     },
-    [name, type, projectId, projectReady, restartBrowse, notice],
+    [name, type, projectId, projectReady, createPending, uncertainIntent, restartBrowse, notice],
   );
 
   const evidenceHere = evidenceRead?.projectId === projectId && evidenceRead.nodeId === nodeId ? evidenceRead.evidence : null;
@@ -477,7 +491,7 @@ export function useKnowledge(
       setName,
       setType,
       pending: createPending,
-      uncertain: createUncertain?.projectId === projectId,
+      uncertain: Boolean(uncertainIntent),
       error: createError?.projectId === projectId ? createError.message : '',
       submit,
     },

@@ -1338,6 +1338,73 @@ preparedAuthorTest(
       return page.getByRole('toolbar', { name: '書式' });
     };
 
+    const toolbar = page.getByRole('toolbar', { name: '書式' });
+    // A completed pointer selection offers the tools without taking the editor's focus.
+    const range = await firstLine.evaluate(line => {
+      const range = document.createRange();
+      const node = line.firstChild;
+      if (!node) throw new Error('manuscript text is missing');
+      range.setStart(node, 0);
+      range.setEnd(node, 2);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(range.x + 1, range.y);
+    await page.mouse.down();
+    await page.mouse.move(range.right - 1, range.y, { steps: 5 });
+    await page.mouse.up();
+    await expect(toolbar).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await input.press('Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('東京');
+    await input.press('Escape');
+    await expect(toolbar).toBeHidden();
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('東京');
+
+    // The same tools are explicitly reachable by keyboard, without a native context menu.
+    await select(0, 2);
+    const actions = page.locator('.pg-editor-command-menu');
+    await actions.locator('summary').press('Enter');
+    await actions.getByRole('button', { name: '選択範囲の操作' }).press('Enter');
+    await expect(toolbar.getByRole('button', { name: 'ルビ' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(input).toBeFocused();
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('東京');
+    await openMenu();
+    await input.press('ArrowRight');
+    await expect(toolbar).toBeHidden();
+    await select(0, 2);
+    await openMenu();
+    await input.dispatchEvent('compositionstart', { data: 'にほんご' });
+    await expect(toolbar).toBeHidden();
+    await input.dispatchEvent('compositionend', { data: '' });
+    await expect(firstLine).toHaveText('東京の秘密');
+
+    // Registering a term only opens the existing draft, and does not overwrite a draft already there.
+    await select(0, 2);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    const candidate = page.locator('[data-ux-control="KNO-01.B"]');
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('東京');
+    await expect(candidate.getByLabel('種類')).toHaveValue('term');
+    await select(3, 5);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('東京');
+    // After saving, the existing form retains its term type and accepts the next selected term.
+    await candidate.getByRole('button', { name: persistenceLabels.saveCandidate, exact: true }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('');
+    await expect(candidate.getByLabel('種類')).toHaveValue('term');
+    await select(3, 5);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('秘密');
+    await candidate.getByLabel('知識候補を追加').fill('');
+    await candidate.getByLabel('種類').selectOption('place');
+    await select(3, 5);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('');
+    await expect(candidate.getByLabel('種類')).toHaveValue('place');
+    await expect(firstLine).toHaveText('東京の秘密');
+
     await select(0, 2);
     await (await openMenu()).getByRole('button', { name: 'ルビ' }).click();
     const dialog = page.getByRole('dialog', { name: 'ルビ' });
