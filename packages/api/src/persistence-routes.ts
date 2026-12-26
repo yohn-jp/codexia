@@ -84,6 +84,14 @@ function requiredString(value: unknown, label: string): string {
   return value;
 }
 
+function documentWriteIds(params: Record<string, string>, baseRevisionId: unknown) {
+  return {
+    projectId: params.projectId.toLowerCase() as ProjectId,
+    documentId: params.documentId.toLowerCase() as DocumentId,
+    baseRevisionId: requiredString(baseRevisionId, 'baseRevisionId').toLowerCase() as RevisionId,
+  };
+}
+
 function optionalString(value: unknown, label: string): string | undefined {
   if (value === undefined) return undefined;
   return requiredString(value, label);
@@ -457,8 +465,6 @@ const handlers: Record<string, PersistenceHandler> = {
     return value ? { status: 200, body: value } : { status: 404, body: { error: 'Document was not found', code: 'PERSISTENCE_NOT_FOUND' } };
   },
   persistence_document_patch: async (input, persistence) => {
-    const projectId = input.params.projectId as ProjectId;
-    const documentId = input.params.documentId as DocumentId;
     const authorId = await input.requireAuthor();
     const body = input.body as {
       baseRevisionId: string;
@@ -466,6 +472,7 @@ const handlers: Record<string, PersistenceHandler> = {
       resultingSha256: string;
       clientId?: string;
     };
+    const ids = documentWriteIds(input.params, body.baseRevisionId);
     const changes = body.changes.map(({ fromUtf16, toUtf16, insert }) => ({
       fromUtf16: integer(fromUtf16, 'fromUtf16'),
       toUtf16: integer(toUtf16, 'toUtf16'),
@@ -474,9 +481,7 @@ const handlers: Record<string, PersistenceHandler> = {
     try {
       const result = await persistence.transaction(transaction =>
         transaction.saveDocument({
-          projectId,
-          documentId,
-          baseRevisionId: requiredString(body.baseRevisionId, 'baseRevisionId') as RevisionId,
+          ...ids,
           changes,
           resultingSha256: requiredString(body.resultingSha256, 'resultingSha256'),
           authorId,
@@ -487,6 +492,7 @@ const handlers: Record<string, PersistenceHandler> = {
       return { status: 200, body: result };
     } catch (error) {
       if (error instanceof PersistenceError && error.code === 'conflict') {
+        const { projectId, documentId } = ids;
         const current = await persistence.read(async reader => {
           const document = await reader.getDocument(projectId, documentId);
           if (!document) return null;
@@ -506,16 +512,13 @@ const handlers: Record<string, PersistenceHandler> = {
     return { status: 200, body: await persistence.read(reader => reader.listRevisions(projectId, documentId, limit, before)) };
   },
   persistence_document_restore_post: async (input, persistence) => {
-    const projectId = input.params.projectId as ProjectId;
-    const documentId = input.params.documentId as DocumentId;
     const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
+    const ids = documentWriteIds(input.params, body.baseRevisionId);
     const result = await persistence.transaction(transaction =>
       transaction.restoreDocumentRevision({
-        projectId,
-        documentId,
-        baseRevisionId: requiredString(body.baseRevisionId, 'baseRevisionId') as RevisionId,
-        sourceRevisionId: requiredString(body.sourceRevisionId, 'sourceRevisionId') as RevisionId,
+        ...ids,
+        sourceRevisionId: requiredString(body.sourceRevisionId, 'sourceRevisionId').toLowerCase() as RevisionId,
         authorId,
         idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
       }),

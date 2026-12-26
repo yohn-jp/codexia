@@ -221,10 +221,10 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
     clientId: 'browser-test',
   };
   const idempotencyKey = `edit-${randomUUID()}`;
-  const firstSave = await fetch(`${base}/api/v1/persistence/projects/${project.id}/documents/${documentId}`, {
+  const firstSave = await fetch(`${base}/api/v1/persistence/projects/${project.id.toUpperCase()}/documents/${documentId.toUpperCase()}`, {
     method: 'PATCH',
     headers: { ...ownerHeaders, 'Idempotency-Key': idempotencyKey, 'X-Client-Id': 'browser-test' },
-    body: JSON.stringify(firstSaveCommand),
+    body: JSON.stringify({ ...firstSaveCommand, baseRevisionId: initialRevision.toUpperCase() }),
   });
   assert.equal(firstSave.status, 200);
   const saved = (await firstSave.json()) as {
@@ -240,7 +240,7 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
     body: JSON.stringify(firstSaveCommand),
   });
   assert.equal(replay.status, 200);
-  assert.equal(((await replay.json()) as { replayed: boolean }).replayed, true);
+  assert.deepEqual(await replay.json(), { ...saved, replayed: true });
 
   const nodeId = randomUUID();
   const nodeResponse = await fetch(`${base}/api/v1/persistence/projects/${project.id}/nodes/${nodeId}`, {
@@ -411,15 +411,24 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   assert.equal(conflictBody.current.document.headRevisionId, touched.revision.id);
   assert.equal(conflictBody.current.revision.markdown, afterTouch);
 
-  const restore = await fetch(`${base}/api/v1/persistence/projects/${project.id}/documents/${documentId}/restore`, {
-    method: 'POST',
-    headers: { ...ownerHeaders, 'Idempotency-Key': `restore-${randomUUID()}` },
-    body: JSON.stringify({ baseRevisionId: touched.revision.id, sourceRevisionId: initialRevision }),
-  });
+  const restoreKey = `restore-${randomUUID()}`;
+  const restoreRevision = (key: string, baseRevisionId: string, sourceRevisionId: string) =>
+    fetch(`${base}/api/v1/persistence/projects/${project.id}/documents/${documentId}/restore`, {
+      method: 'POST',
+      headers: { ...ownerHeaders, 'Idempotency-Key': key },
+      body: JSON.stringify({ baseRevisionId, sourceRevisionId }),
+    });
+  const restore = await restoreRevision(restoreKey, touched.revision.id.toUpperCase(), initialRevision.toUpperCase());
   assert.equal(restore.status, 200);
   const restored = (await restore.json()) as { document: { headRevisionId: string }; revision: { id: string; markdown: string } };
   assert.equal(restored.revision.markdown, initialMarkdown);
   assert.equal(restored.document.headRevisionId, restored.revision.id);
+  const restoreReplay = await restoreRevision(restoreKey, touched.revision.id, initialRevision);
+  assert.equal(restoreReplay.status, 200);
+  assert.deepEqual(await restoreReplay.json(), { ...restored, replayed: true });
+  const staleRestore = await restoreRevision(`stale-restore-${randomUUID()}`, touched.revision.id.toUpperCase(), initialRevision);
+  assert.equal(staleRestore.status, 409);
+  assert.equal((await staleRestore.json()).code, 'PERSISTENCE_CONFLICT');
 });
 
 test('authenticated PostgreSQL API rejects stale manuscript restore approval without side effects', async t => {
