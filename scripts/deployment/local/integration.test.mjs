@@ -1986,7 +1986,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
   await convergeCloudflare({ deps, target });
 });
 
-test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; one approval covers the OpenTofu transaction that applies it and the edge is re-observed', async () => {
+test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; one approval covers the OpenTofu transaction that applies it and the edge is re-observed', async t => {
   const protocol = { enabled: false, requested: false };
   const deploy = s => {
     s.deps.infrastructure = {
@@ -2145,8 +2145,10 @@ test('public protocol: only a converged runtime may take the approved transition
   }
 
   // The applied change may be observed late: the re-observation waits a bounded number of times and names what is missing.
-  for (const reflectedAfter of [1, null]) {
+  for (const reflectedAfter of [1, null, 'deadline']) {
     const late = scenario('r8');
+    let time = performance.now();
+    const clock = reflectedAfter === 'deadline' ? t.mock.method(performance, 'now', () => time) : null;
     try {
       protocol.enabled = false;
       protocol.requested = false;
@@ -2154,8 +2156,12 @@ test('public protocol: only a converged runtime may take the approved transition
       assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
       const convergence = deploy(late);
       const observe = late.deps.observeWorld;
+      let settleReads = 0;
       late.deps.observeWorld = async options => {
-        if (convergence.length) assert.equal(options?.settlingPublicProtocol, true);
+        if (convergence.length) {
+          settleReads++;
+          assert.equal(options?.settlingPublicProtocol, true);
+        }
         return observe(options);
       };
       const apply = late.deps.engine.changeInfrastructure;
@@ -2170,6 +2176,7 @@ test('public protocol: only a converged runtime may take the approved transition
       const waits = [];
       late.deps.wait = async milliseconds => {
         waits.push(milliseconds);
+        if (clock) time += 5 * 60_000;
         if (waits.length === reflectedAfter) {
           protocol.enabled = true;
           const world = late.readWorld();
@@ -2178,11 +2185,13 @@ test('public protocol: only a converged runtime may take the approved transition
         }
       };
       const exit = await runLocalBootstrap({ command: 'run', deps: late.deps });
-      assert.equal(exit, reflectedAfter ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
-      assert.equal(waits.length, reflectedAfter ?? 7);
+      assert.equal(exit, reflectedAfter === 1 ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
+      assert.equal(waits.length, reflectedAfter === 'deadline' ? 1 : (reflectedAfter ?? 7));
+      if (clock) assert.equal(settleReads, 1, 'no observation may start at the expired deadline');
       assert.equal(convergence.length, 1, 'read-only settling may never reapply');
-      if (!reflectedAfter) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態とTunnel ingressの収束を確認できない/u);
+      if (reflectedAfter !== 1) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態とTunnel ingressの収束を確認できない/u);
     } finally {
+      clock?.mock.restore();
       late.cleanup();
     }
   }

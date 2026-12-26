@@ -864,20 +864,22 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
     ];
     if (!unmet.length) return after;
     const remaining = deadline - performance.now();
-    if (attempt === PROTOCOL_SETTLE_MS.length || remaining <= 0) {
-      throw new UnknownState(
-        'PROTOCOL_UNVERIFIED',
-        `適用後の再観測で${unmet.join('と')}を確認できない。UNKNOWNとして扱う（終了値 3）`,
-        'Cloudflareの実状態を確認し、観測から再実行',
-      );
-    }
-    ui.notice(`Cloudflareへの反映を待って再観測します（未確認: ${unmet.join('、')}）`);
-    try {
-      await wait(Math.min(PROTOCOL_SETTLE_MS[attempt], remaining), undefined, { signal: deps.lifecycle?.signal });
-    } catch (error) {
+    if (attempt < PROTOCOL_SETTLE_MS.length && remaining > 0) {
+      ui.notice(`Cloudflareへの反映を待って再観測します（未確認: ${unmet.join('、')}）`);
+      try {
+        await wait(Math.min(PROTOCOL_SETTLE_MS[attempt], remaining), undefined, { signal: deps.lifecycle?.signal });
+      } catch (error) {
+        running(deps);
+        throw error;
+      }
       running(deps);
-      throw error;
+      if (performance.now() < deadline) continue;
     }
+    throw new UnknownState(
+      'PROTOCOL_UNVERIFIED',
+      `適用後の再観測で${unmet.join('と')}を確認できない。UNKNOWNとして扱う（終了値 3）`,
+      'Cloudflareの実状態を確認し、観測から再実行',
+    );
   }
 }
 
