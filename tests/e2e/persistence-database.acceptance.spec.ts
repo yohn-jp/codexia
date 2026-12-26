@@ -1776,7 +1776,10 @@ preparedAuthorTest(
       ]);
 
       // Retrying another work must not overwrite this work's uncertain intent or expose its input there.
+      // The analysis layout has Knowledge selected in the right tab group; reveal the outline first.
+      await page.getByRole('button', { name: '構成へ', exact: true }).click();
       const outline = page.locator('[data-workspace-panel="outline"]');
+      await expect(outline).toBeVisible();
       const projects = outline.getByLabel('作品', { exact: true });
       await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
       await projects.selectOption(other.project.id);
@@ -1787,6 +1790,8 @@ preparedAuthorTest(
       await expect(type).toHaveValue('person');
       await save('別作品の候補');
       await expect(name).toHaveValue('');
+      await page.getByRole('button', { name: '構成へ', exact: true }).click();
+      await expect(outline).toBeVisible();
       await projects.selectOption(fixture.project.id);
       await expect(projects).toHaveValue(fixture.project.id);
       await openResearchInspector(page);
@@ -1840,7 +1845,7 @@ preparedAuthorTest(
       expect(new Set(sameNameNodes.map(node => node.id)).size).toBe(2);
       expect(nodes).toHaveLength(existingIds.size + 5);
     } finally {
-      await page.unroute(nodeRoute, interceptNodeSave);
+      if (!page.isClosed()) await page.unroute(nodeRoute, interceptNodeSave);
       await persistence.close();
     }
   },
