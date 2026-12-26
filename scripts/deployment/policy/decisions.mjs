@@ -42,6 +42,7 @@ export function selectRoute(
   restored = false,
   infrastructurePending = false,
   frontendPending = false,
+  bootstrapEdgeRepair = false,
 ) {
   requireCondition(
     validAxes(state) && intents.includes(intent) && ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
@@ -96,13 +97,15 @@ export function selectRoute(
   if (
     infrastructurePending &&
     intent === 'install' &&
-    H === 'ready' &&
+    ['ready', 'partial'].includes(H) &&
     D === 'compatible' &&
-    A === 'pending' &&
+    (A === 'pending' || (['ready', 'unprepared'].includes(A) && bootstrapEdgeRepair)) &&
     B === 'absent' &&
     F === 'absent'
   )
     return 'R4';
+  // A registration writer still present on a partial host cannot enter the closed-slot R4 repair.
+  if (H === 'partial' && B === 'setup') return 'R0';
   if (['absent', 'partial'].includes(H) || ['absent', 'pristine'].includes(D) || A === 'absent') {
     if (!['install', 'adopt'].includes(intent)) return 'R0';
     if (intent === 'adopt' && ['absent', 'pristine'].includes(D)) return 'R0';

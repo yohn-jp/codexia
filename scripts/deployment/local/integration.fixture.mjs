@@ -80,8 +80,9 @@ if (stage === 'bootstrap') {
     world.host.database.ownerBindingSha256 = null;
   }
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
-  if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE, databaseOid: '456',
-    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: process.env.SETUP_IMAGE },
+  const setupImage = process.env.SETUP_IMAGE ?? vars.codexia_auth_bootstrap_image;
+  world.host.database = { ...world.host.database, setupImage, databaseOid: '456',
+    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: setupImage },
     ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
 }
 if (stage === 'deploy') {

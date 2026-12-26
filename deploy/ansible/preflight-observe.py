@@ -694,6 +694,11 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             result["authState"] = "ready"
             if intent is not None:
                 result["bootstrapIntent"] = intent
+        if intent is not None and resume_clean:
+            # The clean API slot and held host observation exclude ordinary writes during this check.
+            # Only the authoring project's authoritative absence is needed for edge-only repair admission.
+            result["bootstrapIntent"] = intent
+            result["authoringEmpty"] = authoring_empty()
     else:
         result["authState"] = "recovery"
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
