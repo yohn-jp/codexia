@@ -596,7 +596,7 @@ test('destroying the actor mid-save keeps the durable operation; a new actor rec
   reborn.stop();
 });
 
-test('IndexedDB quota failure keeps the text, sends nothing, and re-protects explicitly', async () => {
+test('[TEST-UI-002-004] IndexedDB quota failure keeps the text, sends nothing, and re-protects explicitly', async () => {
   const env = environment();
   env.open(docA);
   env.journal.failWrites = Object.assign(new Error('storage full'), { cause: new DOMException('quota', 'QuotaExceededError') });
