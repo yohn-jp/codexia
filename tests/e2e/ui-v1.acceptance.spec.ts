@@ -727,38 +727,21 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
 
 test('Desktop opens a different document at its own viewport start', async ({ page, authorizeAuthor }) => {
   const manuscript = Array.from({ length: 100 }, (_, index) => `第${index + 1}段落。本文の位置を確認するための長い段落です。`).join('\n');
-  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
-  await openManuscriptScene(page, second);
-  await replaceManuscript(page, manuscript);
-  await expectServerSaved(page);
+  const { project, second, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  // Seed B without opening it or creating a saved position for it. Only visible lines exist in CodeMirror's DOM.
+  await seedManuscriptRevisions(author, `/api/v1/persistence/projects/${project.id}/documents/${second.id}`, [`次の原稿。\n${manuscript}`]);
 
-  // The editor panel body owns vertical scrolling and stays mounted while its keyed document editor changes.
-  await openManuscriptScene(page, scene);
-  await editor(page).focus();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowRight');
   const panelBody = page.locator('[data-workspace-panel="editor"] > .st-workspace-panel-body');
-  await expect.poll(() => panelBody.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(420);
+  const firstLine = page.locator('.cm-line', { hasText: '第1段落。' });
+  await expect(firstLine).toBeInViewport();
   await panelBody.evaluate(element => {
     element.scrollTop = 420;
   });
   await expect.poll(() => panelBody.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(firstLine).not.toBeInViewport();
 
   await openManuscriptScene(page, second);
-  await expect(editor(page)).toBeVisible();
-  const firstParagraph = page.locator('.cm-line').filter({ hasText: '第1段落。' }).first();
-  await expect
-    .poll(() =>
-      firstParagraph.evaluate(line => {
-        const body = line.closest('.st-workspace-panel-body');
-        if (!body) return false;
-        const lineBounds = line.getBoundingClientRect();
-        const bodyBounds = body.getBoundingClientRect();
-        return lineBounds.top >= bodyBounds.top && lineBounds.bottom <= bodyBounds.bottom;
-      }),
-    )
-    .toBe(true);
+  await expect(page.locator('.cm-line', { hasText: '次の原稿。' })).toBeInViewport();
 });
 
 test('Desktop reveals the resumed caret of a long manuscript after reload', async ({ page, authorizeAuthor }) => {
