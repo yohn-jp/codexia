@@ -65,8 +65,15 @@ test('PR paths and completed-Verify release impact retain component build inputs
   assert.equal(componentReleaseAffected('frontend', chromiumInput), false);
   assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/performance/api-startup.mjs']), true);
   assert.equal(componentReleaseAffected('backend', ['scripts/performance/api-startup.mjs']), false);
-  assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, ['scripts/deployment/lifecycle/fixture-host.mjs']), true);
-  assert.equal(componentReleaseAffected('backend', ['scripts/deployment/lifecycle/fixture-host.mjs']), false);
+  for (const file of [
+    'scripts/deployment/lifecycle/fixture-host.mjs',
+    'scripts/deployment/local/uninstall.py',
+    'scripts/deployment/local/privilege-supervisor.py',
+    'scripts/deployment/lifecycle/verify-uninstall.py',
+  ]) {
+    assert.equal(matchesWorkflowPaths(releases[1].on.pull_request.paths, [file]), true, file);
+    assert.equal(componentReleaseAffected('backend', [file]), false, file);
+  }
   const changes = [
     ['Desktop authoring', ['app/src/entries/desktop.tsx'], [true, false]],
     ['TypeSpec contract', ['packages/http-contract/src/routes-persistence.tsp'], [true, true]],
@@ -121,6 +128,9 @@ test('[TEST-QUAL-001-001] disposable app lifecycle admits only deployment-releva
     'deploy/quadlet/codexia-api.container',
     'deploy/ansible/deploy.yml',
     'scripts/deployment/lifecycle/fixture.mjs',
+    'scripts/deployment/local/uninstall.py',
+    'scripts/deployment/local/privilege-supervisor.py',
+    'scripts/deployment/lifecycle/verify-uninstall.py',
     'deploy/backup/backup.sh',
     'deploy/fixtures/sshfs-server/Dockerfile',
     'scripts/deployment/lifecycle/app-update.mjs',
