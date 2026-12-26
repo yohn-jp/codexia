@@ -260,6 +260,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     '--entrypoint=node',
     primary,
     '/seed-owner.mjs',
+    ...(scenario === 'app' ? ['--enrolled-owner'] : []),
   ]);
   const record = JSON.parse(seeded.stdout);
   assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
