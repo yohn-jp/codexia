@@ -144,7 +144,7 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
   const grant = { clientId: 'client-a', subject: 'owner', grantRevision: 3, assertActive() {} };
   const a = operation(initial, 'bible/a.yaml', 'A');
   const b = {
-    ...operation(initial, 'meta/scriptorium/modules/semantic/settings.json', '{\"schemaVersion\":1,\"rerankerEnabled\":false}'),
+    ...operation(initial, 'meta/scriptorium/modules/semantic/settings.json', JSON.stringify({ schemaVersion: 1, rerankerEnabled: false })),
     effect: 'project-settings' as const,
   };
   const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
