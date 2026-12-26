@@ -168,6 +168,23 @@
         "releaseSha": "changed"
       }
     },
+    "protected-restore-publication": {
+      "dlvIds": [
+        "DLV-REC-06",
+        "DLV-REC-07"
+      ],
+      "previous": "required",
+      "sentinel": "preserved",
+      "compare": {
+        "dbContainer": "unchanged",
+        "dbImage": "unchanged",
+        "volumes": "unchanged",
+        "apiContainer": "changed",
+        "apiImage": "unchanged",
+        "quadletSha": "unchanged",
+        "releaseSha": "changed"
+      }
+    },
     "failed-candidate-rollback": {
       "dlvIds": [
         "DLV-R8-14"

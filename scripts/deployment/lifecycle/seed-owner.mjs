@@ -12,7 +12,8 @@ const config = readBetterAuthMigrationConfig(true);
 const ownerId = config.ownerSubject;
 const [iosClientId] = config.ownerClientIds;
 // The canonical Better Auth migration creates the user/account/session schema before any owner row exists.
-await migrateBetterAuth(config);
+const recoveryFixture = process.argv.includes('--enrolled-owner');
+await migrateBetterAuth({ ...config, ...(recoveryFixture ? { installOwnerSetupSchema: true } : {}) });
 const registrationId = new AsyncLocalStorage();
 const provisioningOwner = new AsyncLocalStorage();
 const runtime = createBetterAuthRuntime(config, {
@@ -33,6 +34,29 @@ try {
   }
   if (!(await context.internalAdapter.findAccountByKey({ providerId: 'workspace-oidc', accountId: identity.sub }))) {
     await context.internalAdapter.linkAccount({ userId: ownerId, providerId: 'workspace-oidc', accountId: identity.sub });
+  }
+  if (recoveryFixture) {
+    // The app restore fixture needs a real enrolled-owner schema and persisted Passkey.
+    // The public key is a synthetic fixture value, not proof of a browser ceremony.
+    await context.adapter.create({
+      model: 'passkey',
+      data: {
+        userId: ownerId,
+        credentialID: 'Zml4dHVyZS1yZXN0b3Jl',
+        publicKey: 'Zml4dHVyZQ==',
+        counter: 0,
+        deviceType: 'singleDevice',
+        backedUp: false,
+        createdAt: new Date(),
+      },
+    });
+    await runtime.pool.query(
+      `INSERT INTO owner_setup
+      (id, grant_id, grant_digest, issued_at, expires_at, consumed_at, owner_id)
+      VALUES ('first-owner', 'fixture-restore-enrollment', repeat('a', 64), now() - interval '1 hour',
+        now() + interval '1 hour', now(), $1)`,
+      [ownerId],
+    );
   }
   const session = await provisioningOwner.run(ownerId, () => runtime.auth.api.setupProvisioningSession({ returnHeaders: true }));
   try {
