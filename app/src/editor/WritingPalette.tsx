@@ -19,17 +19,27 @@ const builtinLabels = new Map(BUILTIN_PALETTE.map(entry => [entry.id, entry.aria
 export function WritingPalette({
   disabled,
   buttonClassName,
+  query,
+  onQueryChange,
   onInsert,
   onFormat,
 }: {
   disabled: boolean;
   buttonClassName: string;
+  query: string;
+  onQueryChange: (query: string) => void;
   onInsert: (entry: PaletteEntry) => void;
   onFormat: (kind: 'ruby' | 'bouten') => void;
 }) {
   const settings = useSyncExternalStore(subscribePaletteSettings, paletteSettings);
   const [editing, setEditing] = useState(false);
   const entries = paletteEntries(settings);
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
+  const needle = normalize(query.trim());
+  const matches = (...values: (string | undefined)[]) => values.some(value => value !== undefined && normalize(value).includes(needle));
+  const results = needle ? entries.filter(entry => matches(entry.label, builtinLabels.get(entry.id), settings.shortcuts[entry.id])) : [];
+  const rubyMatches = matches('ルビ', 'ふりがな', 'フリガナ', '振り仮名', '読み仮名');
+  const boutenMatches = matches('傍点', 'ぼうてん', 'ボウテン');
   const chip = (entry: PaletteEntry) => (
     <button
       className={buttonClassName}
@@ -44,12 +54,14 @@ export function WritingPalette({
       {entry.label}
     </button>
   );
-  const groups = [
-    { title: 'お気に入り', items: entries.filter(entry => settings.favorites.includes(entry.id)) },
-    { title: '記号', items: BUILTIN_PALETTE.filter(entry => entry.after === undefined) },
-    { title: '囲む', items: BUILTIN_PALETTE.filter(entry => entry.after !== undefined) },
-    { title: '自作', items: settings.custom },
-  ];
+  const groups = needle
+    ? [{ title: '検索結果', items: results }]
+    : [
+        { title: 'お気に入り', items: entries.filter(entry => settings.favorites.includes(entry.id)) },
+        { title: '記号', items: BUILTIN_PALETTE.filter(entry => entry.after === undefined) },
+        { title: '囲む', items: BUILTIN_PALETTE.filter(entry => entry.after !== undefined) },
+        { title: '自作', items: settings.custom },
+      ];
 
   const toggleFavorite = (id: string) =>
     storePaletteSettings({
@@ -95,6 +107,13 @@ export function WritingPalette({
 
   return (
     <>
+      <TextInput
+        type="search"
+        aria-label="操作を検索"
+        placeholder="操作を検索（例：ふりがな）"
+        value={query}
+        onChange={event => onQueryChange(event.target.value)}
+      />
       {groups.map(({ title, items }) =>
         items.length === 0 ? null : (
           <fieldset className={`${styles.group} pg-palette-group`} key={title} aria-label={title}>
@@ -103,13 +122,18 @@ export function WritingPalette({
           </fieldset>
         ),
       )}
+      {needle && results.length === 0 && !rubyMatches && !boutenMatches ? <p role="status">該当する操作がありません。</p> : null}
       <div className={styles.chips}>
-        <button className={buttonClassName} type="button" disabled={disabled} onClick={() => onFormat('ruby')}>
-          ルビ
-        </button>
-        <button className={buttonClassName} type="button" disabled={disabled} onClick={() => onFormat('bouten')}>
-          傍点
-        </button>
+        {rubyMatches && (
+          <button className={buttonClassName} type="button" disabled={disabled} onClick={() => onFormat('ruby')}>
+            ルビ
+          </button>
+        )}
+        {boutenMatches && (
+          <button className={buttonClassName} type="button" disabled={disabled} onClick={() => onFormat('bouten')}>
+            傍点
+          </button>
+        )}
         <button className={buttonClassName} type="button" aria-pressed={editing} onClick={() => setEditing(!editing)}>
           登録と設定
         </button>
