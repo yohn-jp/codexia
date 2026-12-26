@@ -896,7 +896,9 @@ test('project audit records committed owner changes, deduplicates native revisio
   });
   const legacyRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
     .body as import('@codexia/persistence-contracts').ProjectAuditPage;
-  assert.equal(legacyRows.entries.length, 8, 'legacy edit receipt proven by exact Core operation digest must not be repeated');
+  assert.equal(legacyRows.entries.length, 9, 'legacy receipts without a persisted operation digest are not inferred or hidden');
+  const uncertainEdits = legacyRows.entries.filter(row => row.source === 'edit-operation' && row.actorKind === 'unknown');
+  assert.equal(uncertainEdits.length, 1, 'the legacy edit remains visible without guessing the actor or relation');
   const historical = legacyRows.entries.find(row => row.proposalId === legacyProposal.id);
   assert.equal(historical?.occurredAt, null);
   assert.equal(historical?.actorKind, 'unknown');

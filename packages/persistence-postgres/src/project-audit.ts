@@ -1,42 +1,6 @@
-import { createHash } from 'node:crypto';
-import { type ChangeOperation, operationDigestText } from '@codexia/contracts';
 import type { ProjectAuditCursor, ProjectAuditEntry, ProjectAuditPage, ProjectId } from '@codexia/persistence-contracts';
 import type { PoolClient } from 'pg';
 import { validationError } from './persistence-errors.js';
-
-async function historicalCoreEditIds(client: PoolClient, projectId: ProjectId): Promise<string[]> {
-  const result = await client.query<{ edit_id: string; prefix: string; operation: ChangeOperation }>(
-    `SELECT DISTINCT e.document_id || ':' || e.new_revision_id AS edit_id,
-       split_part(e.idempotency_key,':',1) AS prefix, op AS operation
-     FROM module_record m
-     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(m.value->'applications','[]'::jsonb)) receipt
-     CROSS JOIN LATERAL jsonb_array_elements(m.value->'proposal'->'operations') op
-     JOIN edit_operation e ON e.project_id=m.project_id AND e.audit_actor_id IS NULL
-     JOIN document_revision r ON r.project_id=e.project_id AND r.document_id=e.document_id AND r.id=e.new_revision_id
-     LEFT JOIN module_record mapping ON mapping.project_id=e.project_id AND mapping.module_id='core.document-paths' AND mapping.key=e.document_id::text
-     WHERE m.project_id=$1 AND m.module_id='core.authority.proposals' AND m.key LIKE 'proposal:%'
-       AND receipt->>'operationDigest' IS NULL
-       AND op->>'id'=receipt->>'operationId' AND op->>'generation'=receipt->>'generation'
-       AND e.idempotency_key ~ '^[a-f0-9]{64}:'
-       AND (
-         (e.operation_type='document.create' AND split_part(e.idempotency_key,':',2)=e.document_id::text
-           AND EXISTS(SELECT FROM jsonb_array_elements(op->'writes') w
-             WHERE w->>'path'=mapping.value->>'metadataPath'))
-         OR (e.operation_type='document.save' AND EXISTS(
-           SELECT FROM jsonb_array_elements(receipt->'revisions') cr
-           WHERE cr->>'revision'=r.sha256::text AND cr->>'path'=COALESCE(mapping.value->>'manuscriptPath','documents/' || e.document_id || '.md')
-             AND split_part(e.idempotency_key,':',2)=encode(sha256(convert_to(cr->>'path','UTF8')),'hex')))
-       )`,
-    [projectId],
-  );
-  return [
-    ...new Set(
-      result.rows
-        .filter(row => createHash('sha256').update(operationDigestText(row.operation)).digest('hex') === row.prefix)
-        .map(row => row.edit_id),
-    ),
-  ];
-}
 
 /** Existing revision/change-set/application receipts are the authority. Only missing owner receipts are new rows. */
 export async function listProjectAudit(
@@ -47,19 +11,16 @@ export async function listProjectAudit(
 ): Promise<ProjectAuditPage> {
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw validationError('Invalid project audit page size');
   const [before, beforeId] = cursor ?? [null, null];
-  const historicalEditIds = await historicalCoreEditIds(client, projectId);
   const result = await client.query<{ entry: ProjectAuditEntry; sort_at: string }>(
     `WITH native AS (
        SELECT * FROM change_set WHERE project_id = $1 AND status = 'applied'
      ), core AS (
        SELECT DISTINCT ON (receipt->>'operationId', receipt->>'generation', operation_identity)
           m.key, m.value->'proposal'->>'id' AS proposal_id, receipt,
-          encode(sha256(convert_to(operation_payload::text,'UTF8')),'hex') AS operation_identity
+          COALESCE(receipt->>'operationDigest', m.key) AS operation_identity
        FROM module_record m
        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(m.value->'applications', '[]'::jsonb)) AS app(receipt)
-       CROSS JOIN LATERAL jsonb_array_elements(m.value->'proposal'->'operations') AS ops(operation_payload)
        WHERE m.project_id = $1 AND m.module_id = 'core.authority.proposals' AND m.key LIKE 'proposal:%'
-         AND operation_payload->>'id'=receipt->>'operationId' AND operation_payload->>'generation'=receipt->>'generation'
        ORDER BY receipt->>'operationId', receipt->>'generation', operation_identity, m.key
      ), imported AS (
        SELECT created_at,value FROM module_record WHERE project_id=$1 AND module_id='core.portable.archive' AND key='import-receipt'
@@ -118,10 +79,15 @@ export async function listProjectAudit(
        WHERE e.project_id=$1
          AND NOT EXISTS (SELECT FROM native n, LATERAL jsonb_array_elements(n.application_result->'results') nr
            WHERE nr->'revision'->>'id'=e.new_revision_id::text)
-         AND (e.audit_actor_id IS NOT NULL OR NOT EXISTS (SELECT FROM core c WHERE c.receipt->>'operationDigest'=split_part(e.idempotency_key,':',1)))
+         AND (e.audit_actor_id IS NOT NULL OR NOT EXISTS (
+           SELECT FROM core c
+           WHERE (e.operation_type='document.create' AND e.idempotency_key=(c.receipt->>'operationDigest') || ':' || e.document_id::text)
+              OR (e.operation_type='document.save' AND EXISTS(
+                SELECT FROM jsonb_array_elements(c.receipt->'revisions') cr
+                WHERE cr->>'revision'=r.sha256::text
+                  AND e.idempotency_key=(c.receipt->>'operationDigest') || ':' || encode(sha256(convert_to(cr->>'path','UTF8')),'hex')))))
          AND (e.audit_actor_id IS NOT NULL OR NOT EXISTS(SELECT FROM imported i
            WHERE e.idempotency_key='portable:' || (i.value->>'payloadSha256') || ':' || e.document_id))
-         AND (e.document_id || ':' || e.new_revision_id) <> ALL($5::text[])
      )
      SELECT jsonb_build_object(
        'id',id,'source',source,'operation',operation,'actorKind',actor_kind,'actorId',actor_id,'clientId',client_id,
@@ -131,7 +97,7 @@ export async function listProjectAudit(
      ) AS entry, to_char(sort_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_at
      FROM entries WHERE $2::timestamptz IS NULL OR (sort_at,id) < ($2::timestamptz,$3::text)
      ORDER BY sort_at DESC,id DESC LIMIT $4`,
-    [projectId, before, beforeId, limit + 1, historicalEditIds],
+    [projectId, before, beforeId, limit + 1],
   );
   const rows = result.rows.slice(0, limit);
   const last = rows.at(-1);
