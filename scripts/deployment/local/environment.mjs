@@ -21,7 +21,8 @@ export const SAFE_PATH = '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin
 export const REQUIRED_TOOLS = Object.freeze(['ansible-playbook', 'git', 'flock', 'gh']);
 export const R4_PROVIDED_TOOLS = Object.freeze(['podman']);
 const INITIAL_HOST_REMEDY = '新規VMでは独立した運用者が sudo codexia-bootstrap run を実行し、起動前提の準備を承認してください。';
-export const PREPARE_HOST_REMEDY = '署名検証済みの .deb を排他付きで apt により再導入する（README の同一版の再導入手順: apt-get install --reinstall codexia-bootstrap=<導入済み版>）';
+export const PREPARE_HOST_REMEDY =
+  '署名検証済みの .deb を排他付きで apt により再導入する（README の同一版の再導入手順: apt-get install --reinstall codexia-bootstrap=<導入済み版>）';
 const ANSIBLE_STAGES = SITE_STAGES;
 const REPOSITORY_CONTRACT_FILES = Object.freeze([
   'deploy/ansible/site.yml',
