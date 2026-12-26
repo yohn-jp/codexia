@@ -862,6 +862,10 @@ export async function runLocalBootstrap({ command, deps }) {
         ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
+      if (await deps.recoverRetainedState?.({ command, target })) {
+        changeStarted = true;
+        ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
+      }
       let nextStages = null;
       do {
         running(deps);
@@ -870,7 +874,11 @@ export async function runLocalBootstrap({ command, deps }) {
         );
         if (Object.hasOwn(observed, 'probeRepair')) {
           if (observed.probeRepair === null) {
-            ui.notice('既存の観測資格の実疎通を確認しました。再発行せず終了します');
+            ui.notice(
+              observed.probeReachability
+                ? '既存の観測資格の実疎通を確認しました。再発行せず終了します'
+                : 'Stateの観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。再発行せず終了します',
+            );
             outcome = 'CONTINUES';
             return EXIT.OK;
           }
@@ -880,9 +888,13 @@ export async function runLocalBootstrap({ command, deps }) {
             return EXIT.OK;
           }
           changeStarted = true;
-          await deps.repairProbe(observed.probeRepair);
+          const repaired = await deps.repairProbe(observed.probeRepair);
           outcome = 'CONTINUES';
-          ui.notice('新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください');
+          ui.notice(
+            repaired.probeReachability
+              ? '新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください'
+              : '新しい観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。製品配備後に独立確認してください',
+          );
           return EXIT.OK;
         }
         if (observed.retired) {

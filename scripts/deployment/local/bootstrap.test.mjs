@@ -450,11 +450,13 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       };
       let tokenId = 'old-token';
       writeProbe(tokenId, null);
+      let edgeCase = 'normal';
       const createHost = f.seams.localHostObserver;
       f.seams.localHostObserver = (...args) => ({
         observe: async options => {
           const observed = await createHost(...args).observe(options);
           observed.host.H = 'ready';
+          if (edgeCase === 'expected-backend-failed') observed.host.backend = { state: 'running', writer: {} };
           observed.host.database = { state: 'initialized', authState: 'pending', clusterId: '123' };
           observed.host.topology = { systemUnits: { unitsMatch: true, connectorActive: true, connectorReady: true, gateState: 'closed' } };
           return observed;
@@ -479,7 +481,15 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         observeDeployment: async () => ({ id: 'deployment' }),
         observeLifecycle: async () => {
           assert.equal(accessEnv.CODEXIA_ACCESS_CLIENT_SECRET, 'new-secret');
-          return { frontendState: 'running', backend: null, routesReady: true };
+          return {
+            frontendState: edgeCase === 'no-components' ? 'absent' : edgeCase === 'frontend-denied' ? 'unknown' : 'running',
+            backend: null,
+            routesReady: true,
+            probeFailures:
+              edgeCase === 'frontend-denied'
+                ? { frontend: 'edge-access-denied' }
+                : { backend: edgeCase === 'backend-denied' ? 'edge-access-denied' : 'edge-upstream-error' },
+          };
         },
       });
       let approve = false;
@@ -544,7 +554,9 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           if (interruption === 'deleted') {
             const next = await deps.observeWorld({ inspectAdoption: true });
             assert.equal(next.probeRepair.tokenId, null);
-            await deps.repairProbe(next.probeRepair);
+            edgeCase = 'no-components';
+            const repaired = await deps.repairProbe(next.probeRepair);
+            assert.equal(repaired.probeReachability, false);
           }
         }
         assert.equal(applies, interruption === 'deleted' ? 2 : 1);
@@ -552,7 +564,13 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         assert.match(requests[1].impact.join(' '), /GitHub/u);
         const verified = await deps.observeWorld({ inspectAdoption: true });
         assert.equal(verified.probeRepair, null);
-        assert.equal(verified.edge.frontendState, 'running');
+        assert.equal(verified.probeReachability, interruption !== 'deleted');
+        assert.equal(verified.edge.frontendState, interruption === 'deleted' ? 'absent' : 'running');
+        for (const bad of ['frontend-denied', 'backend-denied', 'expected-backend-failed']) {
+          edgeCase = bad;
+          await assert.rejects(deps.observeWorld({ inspectAdoption: true }), { code: 'PROBE_REPAIR_UNVERIFIED' });
+        }
+        edgeCase = interruption === 'deleted' ? 'no-components' : 'normal';
         await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
         assert.equal(applies, interruption === 'deleted' ? 2 : 1);
         assert.doesNotMatch(deps.resumeCommand(), /--allow-rotate/u);
@@ -1755,6 +1773,23 @@ test('the probe token version and previous-secret expiry come from the State res
     assert.deepEqual(await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]), reissued);
   } finally {
     await deps.dispose();
+    f.cleanup();
+  }
+});
+
+test('a retained snapshot interrupts read-only planning before the first product observation, without a push or cleanup', async () => {
+  const f = fixture();
+  try {
+    const directory = path.join(f.home, '.local/state/codexia-deploy/opentofu');
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const retained = path.join(directory, 'errored.tfstate');
+    fs.writeFileSync(retained, 'encrypted-fixture', { mode: 0o600 });
+    const lines = [];
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 2, lines.join(''));
+    assert.match(lines.join(''), /STATE_RETAINED/u);
+    assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
+    assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+  } finally {
     f.cleanup();
   }
 });

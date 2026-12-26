@@ -18,6 +18,7 @@ import {
   importObservedResources,
   readSensitiveOutputs,
   readStateAttributes,
+  recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
@@ -283,6 +284,8 @@ export async function buildDeps(
   assert.ok(Number.isFinite(windowMinutes) && windowMinutes > 0, '--window-minutes は正の有限値が必要です');
   const serviceHome = values['service-home'] ?? os.homedir();
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
+  const stateWorkspace = path.join(stateDirectory, 'opentofu');
+  const moduleConfig = { workingDirectory: stateWorkspace, moduleDirectory: hclDirectory };
   const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
   // The host observation (deploy/ansible/preflight-observe.py) and the host lock read the canonical locations under the service
   // home. A deployment (plan/run) never proceeds with another State or socket: it would compare two different worlds.
@@ -786,7 +789,7 @@ export async function buildDeps(
           socketDirectory,
           cliConfigFile: prepared.cliConfigFile,
           tofuBinary: prepared.tofuBinary,
-          workingDirectory: hclDirectory,
+          ...moduleConfig,
           token,
         },
         { names },
@@ -807,7 +810,7 @@ export async function buildDeps(
     values['allow-rotate'][0] === PROBE_TOKEN_ADDRESS &&
     !values['allow-update']?.length &&
     !values['allow-delete']?.length;
-  let probeRepairVerified = false;
+  let probeRepairSettled = false;
   const probeHostEvidence = ({ host, hostPinSha256 }) => ({
     hostId: host?.hostId,
     hostPinSha256,
@@ -826,6 +829,21 @@ export async function buildDeps(
   };
   const probeMatches = (record, id, probe) =>
     Boolean(id && probe && record?.id === id && record.client_id === probe.clientId && record.client_secret === probe.clientSecret);
+  // Successful credential retrieval is distinct from an authenticated identity response.
+  // An ordinary Backend absent behind a positively closed gate may return an upstream error.
+  const probeReachability = (host, edge) => {
+    if (!['absent', 'running'].includes(edge?.frontendState) || edge.probeFailures?.frontend) return null;
+    const backendFailure = edge.probeFailures?.backend;
+    if (backendExpectedByHost(host)) return edge.backend && !backendFailure ? true : null;
+    if (
+      host?.backend?.state !== 'absent' ||
+      host.topology?.systemUnits?.gateState !== 'closed' ||
+      edge.backend !== null ||
+      (backendFailure && backendFailure !== 'edge-upstream-error')
+    )
+      return null;
+    return edge.frontendState === 'running';
+  };
   const readProbeRecord = async () => {
     const config = sessionDeps.infrastructure.config(await cloudflare.token('observation'));
     const read = lock => readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS);
@@ -1070,18 +1088,15 @@ export async function buildDeps(
       tolerateStaleIngress: true,
     });
     if (inspectAdoption && probeRepairRequested && readable) {
-      if (
-        !probeMatches(await readProbeRecord(), observation.existing[PROBE_TOKEN_ADDRESS], probe) ||
-        !['absent', 'running'].includes(observedEdge.frontendState) ||
-        observedEdge.probeFailures
-      )
+      const reachable = probeReachability(host.host, observedEdge);
+      if (!probeMatches(await readProbeRecord(), observation.existing[PROBE_TOKEN_ADDRESS], probe) || reachable === null)
         throw new UnknownState(
           'PROBE_REPAIR_UNVERIFIED',
           '既存の観測資格と保護公開の一致を確認できません',
           'Stateと実観測を確認してください',
         );
-      probeRepairVerified = true;
-      return { ...host, edge: observedEdge, probeRepair: null };
+      probeRepairSettled = true;
+      return { ...host, edge: observedEdge, probeRepair: null, probeReachability: reachable };
     }
     return { ...host, edge: observedEdge };
   };
@@ -1254,7 +1269,7 @@ export async function buildDeps(
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       if (publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
-      if (probeRepairRequested && !probeRepairVerified) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
+      if (probeRepairRequested && !probeRepairSettled) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -1328,6 +1343,7 @@ export async function buildDeps(
         const record = await readProbeRecord();
         const probe = await readProbe();
         const verified = await observeWorld();
+        const reachable = probeReachability(verified.host, verified.edge);
         if (
           !probeMatches(record, existing[PROBE_TOKEN_ADDRESS], probe) ||
           probeInventoryEvidence(inventory) !== binding.inventorySha256 ||
@@ -1337,8 +1353,7 @@ export async function buildDeps(
             hostPinSha256: binding.hostPinSha256,
             retainedSha256: binding.retainedSha256,
           }) ||
-          !['absent', 'running'].includes(verified.edge?.frontendState) ||
-          verified.edge?.probeFailures
+          reachable === null
         )
           throw new UnknownState(
             'PROBE_REPAIR_UNVERIFIED',
@@ -1352,8 +1367,8 @@ export async function buildDeps(
             binding.connectorId,
             '修復後のconnectorが承認対象と一致しません',
           );
-        probeRepairVerified = true;
-        return verified;
+        probeRepairSettled = true;
+        return { ...verified, probeReachability: reachable };
       });
     },
     async prepareStateForAdoption(binding) {
@@ -1474,6 +1489,65 @@ export async function buildDeps(
       readSensitiveOutputs,
       withPrivateDirectory,
     },
+    async recoverRetainedState({ command, target }) {
+      const retained = path.join(stateWorkspace, 'errored.tfstate');
+      if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
+      if (command !== 'run')
+        throw new NeedsAction(
+          'STATE_RETAINED',
+          '退避Stateを保持しています。planでは変更しません',
+          'codexia-bootstrap run で対象と復旧内容を照合し、別途承認してください',
+        );
+      return withHostLock(stateDirectory, async lock => {
+        const token = await cloudflare.token('observation');
+        const observation = await observerFor(token).observe(target);
+        const prepared = await toolchain();
+        const config = {
+          ...moduleConfig,
+          serviceHome,
+          socketDirectory,
+          token,
+          tofuBinary: prepared.tofuBinary,
+          cliConfigFile: prepared.cliConfigFile,
+        };
+        const result = await recoverErroredState(lock, config, {
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: stateWorkspace },
+          approvedTarget: target,
+          observation,
+          confirm: async binding => {
+            const approved = await ui2.approve({
+              id: 'state-recovery',
+              title: '退避した OpenTofu State の復旧',
+              binding,
+              details: [
+                `Account ${target.accountId} / Zone ${target.zoneId}`,
+                `State serial: remote ${binding.remoteSerial}、退避 ${binding.retainedSerial}`,
+                binding.decision === 'push'
+                  ? '確認済みStateのみ反映。Cloudflare資源は変更しません'
+                  : '反映済みのため再送しません。再読取後に退避を解除します',
+              ],
+            });
+            lifecycle.assertRunning();
+            if (approved) {
+              const fresh = await observerFor(token).observe(target);
+              assert.deepEqual(fresh.existing, observation.existing, 'State recovery resource IDs changed');
+              assert.deepEqual([...fresh.absent].sort(), [...observation.absent].sort(), 'State recovery observation changed');
+            }
+            return approved;
+          },
+        });
+        if (result.status === 'NOT_APPROVED')
+          throw new NeedsAction('NOT_APPROVED', '退避Stateは保持されました', 'codexia-bootstrap run で照合・承認してください');
+        return true;
+      }).catch(error => {
+        if (error instanceof NeedsAction || ['INTERRUPTED', 'NEEDS_TERMINAL', 'NOT_APPROVED'].includes(error.code)) throw error;
+        throw new UnknownState(
+          'STATE_RECOVERY_UNVERIFIED',
+          `退避Stateを確認できません（${redactText(error.message).split('\n')[0]}）`,
+          '退避ファイルを残し、State DBの接続・暗号鍵・同じCloudflare対象を確認して run を再実行してください。一致しない状態を強制反映しないでください',
+        );
+      });
+    },
     infrastructure: {
       get variables() {
         return variables();
@@ -1497,7 +1571,7 @@ export async function buildDeps(
           socketDirectory,
           cliConfigFile: state.toolchain.cliConfigFile,
           tofuBinary: state.toolchain.tofuBinary,
-          workingDirectory: hclDirectory,
+          ...moduleConfig,
           token,
         };
       },
