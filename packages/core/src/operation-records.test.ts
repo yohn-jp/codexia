@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   type ChangeOperation,
   type ChangeProposal,
+  canonicalJsonText,
   MAX_PROPOSAL_BYTES,
   normalizedOperation,
   normalizedProposal,
@@ -66,6 +67,10 @@ function goldenProposal(): ChangeProposal {
 test('operation and proposal digests retain their persisted identities and canonical evidence', () => {
   const operation = goldenOperation();
   const proposal = goldenProposal();
+  assert.equal(
+    canonicalJsonText({ z: '末', a: [undefined, { z: '日本語', a: '𠮷', omitted: undefined }], 10: '十', 2: '二' }),
+    '{"2":"二","10":"十","a":[null,{"a":"𠮷","z":"日本語"}],"z":"末"}',
+  );
   // These hashes pin the persisted format using independently authored UTF-8 JSON bytes.
   assert.equal(operationDigest(operation), '64373fa868c9dad0e599e1023c2c64895e71a68b7c8b167b1b72d72545775de9');
   assert.equal(proposalDigest(proposal), 'c6e068fcc3debe871f3c352e48490d1a3925e8404a11a6289ab40c322c164d17');

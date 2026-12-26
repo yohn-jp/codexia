@@ -103,6 +103,7 @@ test('portable import replays when only nested object key order changes', async 
   const first = await importWorkArchive(store.persistence, original, 'owner');
   const replay = await importWorkArchive(store.persistence, reordered, 'owner');
 
+  assert.equal(first.project.id, 'd1ea9047-f7d1-5e10-ac29-abec0abae990', 'the persisted import ID stays byte-for-byte stable');
   assert.equal(replay.project.id, first.project.id);
   assert.equal(replay.replayed, true);
   assert.equal(store.projects.size, 1);

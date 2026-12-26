@@ -5,6 +5,7 @@ import {
   BUILTIN_MODULE_IDS,
   type ChangeOperation,
   type ChangeProposal,
+  canonicalJsonText,
   exceedsProposalByteLimit,
   MAX_PROPOSAL_EVIDENCE_BYTES,
   normalizedOperation,
@@ -32,22 +33,6 @@ export function isSnapshotId(value: unknown): value is SnapshotId {
     Number.isSafeInteger(snapshot.projectVersion) &&
     Number(snapshot.projectVersion) >= 0
   );
-}
-
-export function canonicalJson(value: unknown): string {
-  const normalize = (item: unknown): unknown => {
-    if (Array.isArray(item)) return item.map(normalize);
-    const record = asRecord(item);
-    if (record) {
-      return Object.fromEntries(
-        Object.keys(record)
-          .sort()
-          .map(key => [key, normalize(record[key])]),
-      );
-    }
-    return item;
-  };
-  return JSON.stringify(normalize(value));
 }
 
 export function isJsonValue(value: unknown, active = new WeakSet<object>(), depth = 0): boolean {
@@ -93,7 +78,7 @@ export function operationDigest(operation: ChangeOperation): string {
 
 export function proposalDigest(proposal: ChangeProposal): string {
   return createHash('sha256')
-    .update(canonicalJson(normalizedProposal(proposal)))
+    .update(canonicalJsonText(normalizedProposal(proposal)))
     .digest('hex');
 }
 
