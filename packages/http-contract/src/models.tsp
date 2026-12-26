@@ -774,6 +774,7 @@ model CoreProposalStatusBody {
   state: "proposed" | "partially_approved" | "approved" | "applied";
   approvedOperationIds: string[];
   approvedByOperationId?: Record<string>;
+  coauthor?: { clientId: string; subject: string; grantRevision: int32; beforeProjectVersion: int32; afterProjectVersion: int32; };
   applications: ProposalApplyReceiptBody[];
   appliedOperationIds: string[];
   stale: boolean;

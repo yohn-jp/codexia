@@ -23,6 +23,7 @@ import type {
 } from '@codexia/persistence-contracts';
 import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
 import {
+  type CoauthorGrant,
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,
@@ -167,8 +168,8 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
-  async propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal);
+  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
+    return this.proposals.propose(projectId, proposal, coauthor);
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {

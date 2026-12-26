@@ -281,6 +281,8 @@ export interface ProposalStatus {
   approvedOperationIds: string[];
   /** Durable author scope for each approved operation; retries cannot change the first approver. */
   approvedByOperationId?: Record<string, string>;
+  /** Server-derived identity and exact project versions of an atomically applied MCP batch. */
+  coauthor?: { clientId: string; subject: string; grantRevision: number; beforeProjectVersion: number; afterProjectVersion: number };
   applications: ApplyReceipt[];
   /** Atomically applied in PostgreSQL. */
   appliedOperationIds: string[];

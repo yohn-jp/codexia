@@ -61,6 +61,7 @@
   "devDependencies": {
     "@codexia/http-contract": "workspace:*",
     "@codexia/module-mcp": "workspace:*",
+    "@codexia/module-story": "workspace:*",
     "@fastify/fast-json-stringify-compiler": "5.2.0",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2"

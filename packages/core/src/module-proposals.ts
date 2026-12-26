@@ -19,6 +19,7 @@ import {
   type Persistence,
   PersistenceError,
   type PersistenceReader,
+  type PersistenceTransaction,
   type ProposalReviewQueueOptions,
 } from '@codexia/persistence-contracts';
 import {
@@ -29,11 +30,16 @@ import {
   validateApplyPreconditions,
 } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
+import type { CoauthorGrant } from './native-changesets.js';
 import { assertPersistedProposal, assertUserOperationPaths, operationDigest, proposalDigest } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 
 const AUTHORITY = 'core.authority.proposals';
+/** The delegated project-writing boundary is shared by registration and replay. */
+export function canApplyCoauthorProposal(operations: readonly ChangeOperation[]): boolean {
+  return operations.every(operation => ['manuscript', 'structure', 'metadata'].includes(operation.effect));
+}
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
   if (content === null || !isStoryMetadataPath(path)) return null;
   try {
@@ -215,7 +221,7 @@ export class ModuleProposals {
       return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
     });
   }
-  async propose(projectId: string, input: ChangeProposal): Promise<ChangeProposal> {
+  async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
     try {
       assertPersistedProposal(input);
     } catch (error) {
@@ -227,15 +233,10 @@ export class ModuleProposals {
       fail(409, 'proposal_scope_mismatch', 'Proposal belongs to another project');
     }
 
+    if (coauthor && (proposal.source !== 'mcp' || !canApplyCoauthorProposal(proposal.operations)))
+      fail(403, 'proposal_scope_mismatch', 'Coauthor grant permits only admitted project writing operations');
     return this.persistence.transaction(async transaction => {
-      const existing = await this.proposalStatus(transaction, projectId, proposal.id);
-      if (existing) {
-        if (proposalDigest(existing.status.proposal) !== proposalDigest(proposal)) {
-          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different payload');
-        }
-        return existing.status.proposal;
-      }
-
+      coauthor?.assertActive();
       // Serialize the identity check with proposal registration so concurrent first submissions
       // can observe and replay the winner after waiting for this project's mutation lock.
       await transaction.assertProjectVersion(pid(projectId)).catch((error: unknown) => {
@@ -244,6 +245,13 @@ export class ModuleProposals {
       });
       const registered = await this.proposalStatus(transaction, projectId, proposal.id);
       if (registered) {
+        const prior = registered.status.coauthor;
+        if (
+          Boolean(prior) !== Boolean(coauthor) ||
+          (coauthor && (prior?.subject !== coauthor.subject || prior?.clientId !== coauthor.clientId))
+        ) {
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
+        }
         if (proposalDigest(registered.status.proposal) !== proposalDigest(proposal)) {
           fail(409, 'proposal_identity_conflict', 'Proposal identity has a different payload');
         }
@@ -287,49 +295,88 @@ export class ModuleProposals {
         value: state as unknown as JsonObject,
         expectedVersion: null,
       });
+      if (coauthor) {
+        const actorId = `mcp:${coauthor.clientId}:${coauthor.subject}`;
+        await this.approveIn(transaction, projectId, {
+          proposalId: proposal.id,
+          operationIds: proposal.operations.map(operation => operation.id),
+          authorScope: actorId,
+        });
+        for (const operation of proposal.operations) await this.applyIn(transaction, projectId, operation, proposal.id);
+        const applied = await this.proposalStatus(transaction, projectId, proposal.id);
+        if (applied?.status.state !== 'applied') throw new Error('Coauthor batch did not apply every operation');
+        const after = await transaction.getProject(pid(projectId));
+        if (!after) throw new Error('Coauthor project disappeared during application');
+        applied.status.coauthor = {
+          clientId: coauthor.clientId,
+          subject: coauthor.subject,
+          grantRevision: coauthor.grantRevision,
+          beforeProjectVersion: proposal.snapshot.projectVersion,
+          afterProjectVersion: after.version,
+        };
+        await transaction.saveModuleRecord({
+          projectId: pid(projectId),
+          moduleId: AUTHORITY,
+          key: `proposal:${proposal.id}`,
+          value: applied.status as unknown as JsonObject,
+          expectedVersion: applied.recordVersion,
+        });
+        coauthor.assertActive();
+      }
       return proposal;
     });
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {
+    return this.persistence.transaction(transaction => this.approveIn(transaction, projectId, approval));
+  }
+
+  private async approveIn(transaction: PersistenceTransaction, projectId: string, approval: Approval): Promise<void> {
     const uniqueOperationIds = new Set(approval.operationIds);
     if (!approval.authorScope?.trim() || !approval.operationIds.length || uniqueOperationIds.size !== approval.operationIds.length) {
       fail(400, 'invalid_approval', 'Author identity and unique operation identities are required');
     }
 
-    await this.persistence.transaction(async transaction => {
-      const found = await this.proposalStatus(transaction, projectId, approval.proposalId);
-      if (!found) fail(404, 'proposal_not_found', 'Proposal not found');
+    const found = await this.proposalStatus(transaction, projectId, approval.proposalId);
+    if (!found) fail(404, 'proposal_not_found', 'Proposal not found');
 
-      const state = found.status;
-      for (const operationId of approval.operationIds) {
-        if (!state.proposal.operations.some(operation => operation.id === operationId)) {
-          fail(400, 'invalid_approval', 'Operation is outside this proposal');
-        }
+    const state = found.status;
+    for (const operationId of approval.operationIds) {
+      if (!state.proposal.operations.some(operation => operation.id === operationId)) {
+        fail(400, 'invalid_approval', 'Operation is outside this proposal');
       }
+    }
 
-      // A repeated approval is an idempotent replay once every operation is applied.
-      // Never regress the durable terminal status back to approved.
-      if (state.state === 'applied') return;
+    // A repeated approval is an idempotent replay once every operation is applied.
+    // Never regress the durable terminal status back to approved.
+    if (state.state === 'applied') return;
 
-      state.approvedOperationIds = [...new Set([...state.approvedOperationIds, ...approval.operationIds])];
-      const approvers = new Map(Object.entries(state.approvedByOperationId ?? {}));
-      for (const id of approval.operationIds) {
-        if (!approvers.has(id)) approvers.set(id, approval.authorScope);
-      }
-      state.approvedByOperationId = Object.fromEntries(approvers);
-      state.state = state.approvedOperationIds.length === state.proposal.operations.length ? 'approved' : 'partially_approved';
-      await transaction.saveModuleRecord({
-        projectId: pid(projectId),
-        moduleId: AUTHORITY,
-        key: `proposal:${approval.proposalId}`,
-        value: { ...state, approvedBy: approval.authorScope } as unknown as JsonObject,
-        expectedVersion: found.recordVersion,
-      });
+    state.approvedOperationIds = [...new Set([...state.approvedOperationIds, ...approval.operationIds])];
+    const approvers = new Map(Object.entries(state.approvedByOperationId ?? {}));
+    for (const id of approval.operationIds) {
+      if (!approvers.has(id)) approvers.set(id, approval.authorScope);
+    }
+    state.approvedByOperationId = Object.fromEntries(approvers);
+    state.state = state.approvedOperationIds.length === state.proposal.operations.length ? 'approved' : 'partially_approved';
+    await transaction.saveModuleRecord({
+      projectId: pid(projectId),
+      moduleId: AUTHORITY,
+      key: `proposal:${approval.proposalId}`,
+      value: { ...state, approvedBy: approval.authorScope } as unknown as JsonObject,
+      expectedVersion: found.recordVersion,
     });
   }
 
   async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
+    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation));
+  }
+
+  private async applyIn(
+    transaction: PersistenceTransaction,
+    projectId: string,
+    operation: ChangeOperation,
+    coauthorProposalId?: string,
+  ): Promise<ApplyReceipt> {
     try {
       assertChangeOperation(operation);
     } catch (error) {
@@ -340,73 +387,77 @@ export class ModuleProposals {
       fail(409, 'operation_scope_mismatch', 'Operation belongs to another project');
     }
 
-    return this.persistence.transaction(async transaction => {
-      // Serialize every project mutation before reading approval or precondition state.
-      await transaction.assertProjectVersion(pid(projectId)).catch((error: unknown) => {
-        if (error instanceof PersistenceError && error.code === 'not_found') fail(404, 'project_not_found', 'Project not found');
-        throw error;
-      });
-      const proposalRecords = await transaction.listProposalApplicationCandidates(pid(projectId), AUTHORITY, operation.id);
-      const digest = operationDigest(operation);
-      const approved = proposalRecords
-        .map(record => ({ record, status: record.value as unknown as ProposalStatus }))
-        .filter(
-          ({ status }) =>
-            status.approvedOperationIds.includes(operation.id) &&
-            status.proposal.operations.some(candidate => candidate.id === operation.id && operationDigest(candidate) === digest),
-        );
-      const first = approved[0];
-      if (!first) {
-        fail(403, 'operation_not_approved', 'The exact operation must be approved by an authenticated author');
-      }
-
-      const applicationFor = (status: ProposalStatus) =>
-        status.applications.find(receipt => receipt.operationId === operation.id && receipt.generation === operation.generation);
-      const recordApplication = async (receipt: ApplyReceipt) => {
-        // All exact approved copies describe the same applied operation.
-        for (const { record, status } of approved) {
-          if (applicationFor(status)) continue;
-          status.applications.push(receipt);
-          status.appliedOperationIds.push(operation.id);
-          if (status.appliedOperationIds.length === status.proposal.operations.length) status.state = 'applied';
-          await transaction.saveModuleRecord({
-            projectId: pid(projectId),
-            moduleId: AUTHORITY,
-            key: record.key,
-            value: status as unknown as JsonObject,
-            expectedVersion: record.version,
-          });
-        }
-        return receipt;
-      };
-      const replay = approved.map(({ status }) => applicationFor(status)).find(receipt => receipt !== undefined);
-      if (replay) return recordApplication(replay);
-
-      assertCurrentOperation(operation);
-
-      const state = first.status;
-      const manifest = await constructCurrentManifest(transaction, projectId);
-      await validateApplyPreconditions(transaction, projectId, manifest, state.proposal, operation);
-      const authorId = state.approvedByOperationId?.[operation.id] ?? (state as ProposalStatus & { approvedBy?: string }).approvedBy;
-      if (!authorId) fail(409, 'approval_actor_missing', 'Approved operation has no durable author identity');
-      await this.applyOperation.applyWrites(transaction, manifest, operation, digest, authorId);
-      await transaction.finalizeProjectVersions(pid(projectId));
-      const after = await constructCurrentManifest(transaction, projectId);
-      const receipt: ApplyReceipt = {
-        operationId: operation.id,
-        generation: operation.generation,
-        projectVersion: after.project.version,
-        appliedAt: new Date().toISOString(),
-        appliedBy: authorId,
-        operationDigest: digest,
-        beforeProjectVersion: manifest.project.version,
-        revisions: operation.writes.map(write => ({
-          path: write.path,
-          revision: after.files[write.path]?.revision ?? null,
-        })),
-      };
-
-      return recordApplication(receipt);
+    // Serialize every project mutation before reading approval or precondition state.
+    await transaction.assertProjectVersion(pid(projectId)).catch((error: unknown) => {
+      if (error instanceof PersistenceError && error.code === 'not_found') fail(404, 'project_not_found', 'Project not found');
+      throw error;
     });
+    const proposalRecords = await transaction.listProposalApplicationCandidates(pid(projectId), AUTHORITY, operation.id);
+    const digest = operationDigest(operation);
+    const matchingApprovals = proposalRecords
+      .map(record => ({ record, status: record.value as unknown as ProposalStatus }))
+      .filter(
+        ({ status }) =>
+          status.approvedOperationIds.includes(operation.id) &&
+          status.proposal.operations.some(candidate => candidate.id === operation.id && operationDigest(candidate) === digest),
+      );
+    if (coauthorProposalId && matchingApprovals.some(({ status }) => status.proposal.id !== coauthorProposalId)) {
+      fail(409, 'proposal_identity_conflict', 'The exact operation already belongs to another approved proposal');
+    }
+    const approved = coauthorProposalId
+      ? matchingApprovals.filter(({ status }) => status.proposal.id === coauthorProposalId)
+      : matchingApprovals;
+    const first = approved[0];
+    if (!first) {
+      fail(403, 'operation_not_approved', 'The exact operation must be approved by an authenticated author');
+    }
+
+    const applicationFor = (status: ProposalStatus) =>
+      status.applications.find(receipt => receipt.operationId === operation.id && receipt.generation === operation.generation);
+    const recordApplication = async (receipt: ApplyReceipt) => {
+      // All exact approved copies describe the same applied operation.
+      for (const { record, status } of approved) {
+        if (applicationFor(status)) continue;
+        status.applications.push(receipt);
+        status.appliedOperationIds.push(operation.id);
+        if (status.appliedOperationIds.length === status.proposal.operations.length) status.state = 'applied';
+        await transaction.saveModuleRecord({
+          projectId: pid(projectId),
+          moduleId: AUTHORITY,
+          key: record.key,
+          value: status as unknown as JsonObject,
+          expectedVersion: record.version,
+        });
+      }
+      return receipt;
+    };
+    const replay = approved.map(({ status }) => applicationFor(status)).find(receipt => receipt !== undefined);
+    if (replay) return recordApplication(replay);
+
+    assertCurrentOperation(operation);
+
+    const state = first.status;
+    const manifest = await constructCurrentManifest(transaction, projectId);
+    await validateApplyPreconditions(transaction, projectId, manifest, state.proposal, operation);
+    const authorId = state.approvedByOperationId?.[operation.id] ?? (state as ProposalStatus & { approvedBy?: string }).approvedBy;
+    if (!authorId) fail(409, 'approval_actor_missing', 'Approved operation has no durable author identity');
+    await this.applyOperation.applyWrites(transaction, manifest, operation, digest, authorId);
+    await transaction.finalizeProjectVersions(pid(projectId));
+    const after = await constructCurrentManifest(transaction, projectId);
+    const receipt: ApplyReceipt = {
+      operationId: operation.id,
+      generation: operation.generation,
+      projectVersion: after.project.version,
+      appliedAt: new Date().toISOString(),
+      appliedBy: authorId,
+      operationDigest: digest,
+      beforeProjectVersion: manifest.project.version,
+      revisions: operation.writes.map(write => ({
+        path: write.path,
+        revision: after.files[write.path]?.revision ?? null,
+      })),
+    };
+
+    return recordApplication(receipt);
   }
 }

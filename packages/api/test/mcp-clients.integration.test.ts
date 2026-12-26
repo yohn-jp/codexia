@@ -16,6 +16,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     mcpManifest: { id: 'mcp' };
     createModule(context: unknown): Promise<unknown>;
   };
+  const storySource = await import(new URL('../../../modules/story/src/index.ts', import.meta.url).href);
   const runtimeCache = await mkdtemp(join(tmpdir(), 'codexia-mcp-mode-'));
   t.after(() => rm(runtimeCache, { recursive: true, force: true }));
   const fixture = await startBetterAuthFixture({
@@ -25,9 +26,9 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     apiHostname: 'codexia-mcp-fixture.test',
     appProfile: {
       runtimeOptions: {
-        manifests: [mcpSource.mcpManifest as never],
-        enabled: ['mcp'],
-        loaders: { mcp: mcpSource.createModule as never },
+        manifests: [mcpSource.mcpManifest as never, storySource.storyManifest as never],
+        enabled: ['mcp', 'story'],
+        loaders: { mcp: mcpSource.createModule as never, story: storySource.createModule as never },
         cacheDirectory: runtimeCache,
       },
     },
@@ -164,6 +165,10 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     authProvider: { token: async () => writer.accessToken },
   });
   const client = new sdk.Client({ name: 'coauthor-mode-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  const storyArgs = {
+    action_id: 'story.entities.create',
+    input: { type: 'character', id: 'char-coauthor-test', name: 'Coauthor Test', operationId: 'coauthor-story-test' },
+  };
   try {
     await client.connect(transport);
     const result = await client.callTool({
@@ -209,6 +214,40 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       idempotencyKey: 'coauthor-delete',
     });
     assert.equal(deleted.changeSet.status, 'applied');
+    const createStory = () => client.callTool({ name: 'invoke_action', arguments: storyArgs });
+    const story = await createStory();
+    assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
+    const proposalId = (story.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
+    assert.ok(proposalId, JSON.stringify(story.structuredContent));
+    const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
+    assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
+    const storyStatus = (await storyStatusResponse.json()) as { state: string; coauthor: { clientId: string }; applications: unknown[] };
+    assert.equal(storyStatus.state, 'applied');
+    assert.equal(storyStatus.coauthor.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal(storyStatus.applications.length, 1);
+    const storyReplay = await createStory();
+    assert.notEqual(storyReplay.isError, true, JSON.stringify(storyReplay.structuredContent));
+    const seriesArgs = {
+      action_id: 'story.series.create',
+      input: {
+        name: 'Not directly applied',
+        bibleProjectId: mcpProjectId,
+        operationId: 'coauthor-settings-test',
+        base_revision: 'missing',
+      },
+    };
+    const series = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
+    assert.notEqual(series.isError, true, JSON.stringify(series.structuredContent));
+    const seriesId = (series.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
+    assert.ok(seriesId);
+    const seriesStatus = (await (
+      await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${seriesId}`, { headers: owner() })
+    ).json()) as { state: string; coauthor?: unknown };
+    assert.equal(seriesStatus.state, 'proposed');
+    assert.equal(seriesStatus.coauthor, undefined);
+    const seriesReplay = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
+    assert.notEqual(seriesReplay.isError, true, JSON.stringify(seriesReplay.structuredContent));
+    assert.equal((seriesReplay.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id, seriesId);
     const sourceId = randomUUID();
     const targetId = randomUUID();
     const status = await client.callTool({ name: 'get_status', arguments: {} });
@@ -262,4 +301,19 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   await assert.rejects(fixture.refreshMcpAccessToken(writer.refreshToken), /MCP OAuth refresh failed/u);
   const proposerAgain = await fixture.issueMcpAccessToken();
   assert.equal((await create(proposerAgain.accessToken, 'proposal-after-coauthor')).result.data.changeSet.status, 'proposed');
+  const downgradedTransport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
+    authProvider: { token: async () => proposerAgain.accessToken },
+  });
+  const downgraded = new sdk.Client({ name: 'downgraded-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  try {
+    await downgraded.connect(downgradedTransport);
+    const blocked = await downgraded.callTool({ name: 'invoke_action', arguments: storyArgs });
+    assert.equal(blocked.isError, true, JSON.stringify(blocked.structuredContent));
+    const error = blocked.structuredContent?.error as { code: string; message: string } | undefined;
+    assert.equal(error?.code, 'PROPOSAL_IDENTITY_CONFLICT');
+    assert.match(error?.message ?? '', /another actor or mode/u);
+  } finally {
+    await downgraded.close();
+    await downgradedTransport.close();
+  }
 });
