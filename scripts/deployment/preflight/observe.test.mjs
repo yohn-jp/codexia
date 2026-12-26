@@ -291,6 +291,15 @@ test('an interrupted first initialization resumes only through the recorded inte
   assert.equal(resumed.observation.state.D, 'pristine');
   assert.equal(resumed.candidateRoute, 'R4');
   assert.ok(resumed.requiredApprovals.includes('database-initialization'));
+  f.host.database.state = 'pristine';
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R4');
+  f.host.database.bootstrapIntent.image = image('9');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.host.database.bootstrapIntent.image = f.candidateBackend.image;
+  f.host.database.bootstrapIntent.databaseOid = '999';
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  delete f.host.database.bootstrapIntent;
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R4');
 });
 test('a database schema change is an approved axis of an ordinary update, never an unknown database', () => {
   const f = fixture();
@@ -634,6 +643,14 @@ test('prepared owner Frontend recovery requires the exact fresh installation and
     assert.deepEqual(plan.blockers, ['approval-required']);
     assert.deepEqual(plan.requiredApprovals, ['owner-enrollment']);
   };
+  admitted();
+  // A schema-compatible but different setup image cannot reach either initial approval.
+  database.setupImage = image('9');
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.host.H = 'partial';
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  f.host.H = 'ready';
+  database.setupImage = f.candidateBackend.image;
   admitted();
   Object.assign(f.edge, fixture().edge, {
     backend: null,

@@ -584,6 +584,11 @@ test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c 'SELECT system_i
 test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT datname || ':' || oid FROM pg_database WHERE datname <> 'codexia' ORDER BY datname")" = "$reset_other"
 test "$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)" = "$reset_volume"
 test "$(fixture_admin_psql -qAt -U codexia_admin -d codexia -c "SELECT to_regclass('codexia_auth.passkey') IS NULL")" = t
+# The ordinary R4 path converges base immediately after the absent-DB helper.
+reset_new_oid="$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT oid FROM pg_database WHERE datname='codexia'")"
+apply_base > "$tmp/initial-reset-base.log" || { cat "$tmp/initial-reset-base.log"; exit 1; }
+assert_observed_roles true
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT oid FROM pg_database WHERE datname='codexia'")" = "$reset_new_oid"
 
 # Seed the disposable adoption fixture directly from the sole declarative source.
 # The production planner and atomic application are exercised by the DB contract tests.
@@ -616,7 +621,7 @@ PY
   printf "COMMENT ON SCHEMA public IS 'codexia-schema:%s';\nCOMMIT;\n" "$schema_fingerprint"
 } | fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
 apply_base > "$tmp/schema-adoption.log" || { cat "$tmp/schema-adoption.log"; exit 1; }
-grep -q 'changed=0' "$tmp/schema-adoption.log"
+grep -q 'changed=0' "$tmp/schema-adoption.log" || { grep -E '^(TASK |changed:|PLAY RECAP)' "$tmp/schema-adoption.log" >&2; exit 1; }
 
 fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c "SET ROLE codexia_owner; CREATE TABLE public.phase_b_adoption_probe(id integer PRIMARY KEY, value text NOT NULL); INSERT INTO public.phase_b_adoption_probe VALUES (1, 'preserved-data'); GRANT USAGE ON SCHEMA public TO codexia; GRANT SELECT ON public.phase_b_adoption_probe TO codexia;" >/dev/null
 

@@ -316,6 +316,16 @@ class ObserveDatabaseTests(unittest.TestCase):
                 self.assertEqual(observe_unbound(resume_clean=True)["bootstrapIntent"],
                                  {"clusterId": "123", "databaseOid": "456", "image": image})
                 self.assertNotIn("bootstrapIntent", observe_unbound(resume_clean=True, writer={"authMode": "legacy"}))
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "json_sql", side_effect=[cluster,
+                        {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
+                    pristine = self.observe(directory=directory, resume_clean=True)
+                self.assertEqual(pristine["state"], "pristine")
+                self.assertEqual(pristine["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "json_sql", side_effect=[cluster,
+                        {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
+                    self.assertEqual(self.observe(directory=directory)["state"], "unknown")
         with patch.object(observer, "command", return_value=(0, "true")), patch.object(observer, "json_sql", side_effect=[
                 cluster, {"schemaBindingExists": False, "authExists": True, "appRelations": 1, "managedSchemas": 1}]):
             with self.assertRaises(ValueError):
