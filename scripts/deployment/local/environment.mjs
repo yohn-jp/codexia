@@ -391,9 +391,11 @@ export async function checkEnvironment({
           files.readdir(path.join(stateDirectory, entry)).every(name => /^bootstrap-[0-9TZ]+-[0-9]+\.json$/u.test(name))
         );
       };
-      // The secrets stage records the Podman secret identities before the base stage starts PostgreSQL. That receipt is the engine's own
-      // write of the same first run, so an owner-only regular receipt does not turn an interruption in between into lost State.
-      const secretReceipt = entry => {
+      // The secrets stage records the Podman secret identities before the base stage starts PostgreSQL, and a State adoption records its
+      // target before it prepares the host. Both are the engine's own writes of the same first run, so an owner-only regular receipt
+      // does not turn an interruption in between into lost State.
+      const receipts = ['bootstrap-secret-ids.json', 'state-adoption-preparing.json'];
+      const privateReceipt = entry => {
         const receipt = files.lstat(path.join(stateDirectory, entry));
         return receipt?.isFile() === true && ownedBy(receipt, uid) && modeOf(receipt) === 0o600;
       };
@@ -402,7 +404,7 @@ export async function checkEnvironment({
         .every(
           entry =>
             entry === 'host.lock' ||
-            (entry === 'bootstrap-secret-ids.json' && secretReceipt(entry)) ||
+            (receipts.includes(entry) && privateReceipt(entry)) ||
             (entry === 'diagnostics' && diagnosticsOnly(entry)),
         );
       if (!lock) {

@@ -39,12 +39,18 @@ export const PHASE_CHANGES = Object.freeze({
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
   'prepare-activation': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
-  backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
+  // The first activation publishes the release record (`releaseRecord`), which the host observation then reports.
+  backend: {
+    state: ['B', 'A', 'T'],
+    binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'],
+    topology: ['releaseRecord'],
+  },
 });
 
 export class UnexpectedChange extends Error {
-  constructor(phase) {
-    super(`The observation after ${phase} contains a change that ${phase} does not own`);
+  /** `items` names the differing evidence only; no observed value leaves the engine. */
+  constructor(phase, items) {
+    super(`The observation after ${phase} contains a change that ${phase} does not own: ${items.join(', ')}`);
   }
 }
 class ExternalChange extends Error {
@@ -60,24 +66,42 @@ const retained = ({ observation, host }, phase, consumedResume = false) => {
   const retainedBinding = drop(binding, owned.binding);
   // API transitions own the observed container slot and gate state. The plan and inter-phase checkpoint still bind
   // the full topology; during this comparison, retain every other infrastructure fact, including the gate unit identity.
+  let topology;
   if (owned.state.includes('B')) {
-    const topology = host.topology ?? {};
-    retainedBinding.infrastructureSha256 = digestEvidence({
-      ...topology,
-      containers: drop(topology.containers ?? {}, ['codexia-api']),
-      containerHashes: drop(topology.containerHashes ?? {}, ['codexia-api']),
-      systemUnits: drop(topology.systemUnits ?? {}, ['gateState']),
-    });
+    const observed = host.topology ?? {};
+    // Compared entry by entry, so that a difference can be named.
+    delete retainedBinding.infrastructureSha256;
+    topology = drop(
+      {
+        ...observed,
+        containers: drop(observed.containers ?? {}, ['codexia-api']),
+        containerHashes: drop(observed.containerHashes ?? {}, ['codexia-api']),
+        systemUnits: drop(observed.systemUnits ?? {}, ['gateState']),
+      },
+      owned.topology ?? [],
+    );
   }
-  return JSON.stringify({
-    ...(consumedResume ? drop(observation, ['bootstrapResume']) : observation),
-    observedAt: null,
-    changeAxes: null,
-    frontendAdmission: null,
+  return {
+    observation: drop(observation, [
+      'state',
+      'binding',
+      'observedAt',
+      'changeAxes',
+      'frontendAdmission',
+      ...(consumedResume ? ['bootstrapResume'] : []),
+    ]),
     state: drop(state, owned.state),
     binding: retainedBinding,
-  });
+    topology,
+  };
 };
+
+const changedEvidence = (before, after) =>
+  Object.keys(before).flatMap(group =>
+    [...new Set([...Object.keys(before[group] ?? {}), ...Object.keys(after[group] ?? {})])]
+      .filter(key => !isDeepStrictEqual(before[group]?.[key], after[group]?.[key]))
+      .map(key => `${group}.${key}`),
+  );
 
 // Every R5 completion requires the same protected ingress, gate, and certified installation.
 const protectedEnrollmentReady = (state, host, edge, { image, authSchemas }) => {
@@ -377,7 +401,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       )
         throw new StateUnknown('The approved bootstrap Auth checkpoint was not consumed by the same database and image');
     }
-    if (retained(before, phase, consumedResume) !== retained(after, phase, consumedResume)) throw new UnexpectedChange(phase);
+    const changed = changedEvidence(retained(before, phase, consumedResume), retained(after, phase, consumedResume));
+    if (changed.length) throw new UnexpectedChange(phase, changed);
     if (phase === 'owner-setup' || phase === 'prepare-activation') {
       // Grant issuance and subject preparation may update their own checkpoint fields, not the installation or the enrolled owner.
       const prior = before.host.database;

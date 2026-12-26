@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
@@ -797,6 +798,8 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
   });
 }
 
+const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000]);
+
 /**
  * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes. The single
  * approval names the public paths and the saved Plan; declining leaves them closed and is not a failure. Callers offer it
@@ -830,15 +833,25 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
     return false;
   }
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
-  const after = await deps.observeWorld();
-  if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
-    throw new UnknownState(
-      'PROTOCOL_UNVERIFIED',
-      '再観測で公開プロトコルの有効状態とTunnel ingressの収束を確認できない。UNKNOWNとして扱う（終了値 3）',
-      'Cloudflareの実状態を確認し、観測から再実行',
-    );
+  // Cloudflare reflects an applied change with a delay, so the observation is repeated a bounded number of times.
+  const wait = deps.wait ?? delay;
+  for (let attempt = 0; ; attempt += 1) {
+    const after = await deps.observeWorld();
+    const unmet = [
+      ...(after.edge.publicProtocolEnabled === true && deps.protocol.enabled() ? [] : ['公開プロトコルの有効状態']),
+      ...(after.edge.ingressConverged === false ? ['Tunnel ingressの収束'] : []),
+    ];
+    if (!unmet.length) return after;
+    if (attempt === PROTOCOL_SETTLE_MS.length) {
+      throw new UnknownState(
+        'PROTOCOL_UNVERIFIED',
+        `適用後の再観測で${unmet.join('と')}を確認できない。UNKNOWNとして扱う（終了値 3）`,
+        'Cloudflareの実状態を確認し、観測から再実行',
+      );
+    }
+    ui.notice(`Cloudflareへの反映を待って再観測します（未確認: ${unmet.join('、')}）`);
+    await wait(PROTOCOL_SETTLE_MS[attempt]);
   }
-  return after;
 }
 
 const describeSummary = summary =>

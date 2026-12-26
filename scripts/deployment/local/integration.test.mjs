@@ -2120,6 +2120,35 @@ test('public protocol: only a converged runtime may take the approved transition
   } finally {
     drifted.cleanup();
   }
+
+  // The applied change may be observed late: the re-observation waits a bounded number of times and names what is missing.
+  for (const reflectedAfter of [1, null]) {
+    const late = scenario('r8');
+    try {
+      protocol.enabled = false;
+      protocol.requested = false;
+      late.deps.ui.approve = async request => request.id !== 'owner-registered';
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
+      deploy(late);
+      const apply = late.deps.engine.changeInfrastructure;
+      late.deps.engine.changeInfrastructure = async (...args) => {
+        const result = await apply(...args);
+        protocol.enabled = false;
+        return result;
+      };
+      const waits = [];
+      late.deps.wait = async milliseconds => {
+        waits.push(milliseconds);
+        if (waits.length === reflectedAfter) protocol.enabled = true;
+      };
+      const exit = await runLocalBootstrap({ command: 'run', deps: late.deps });
+      assert.equal(exit, reflectedAfter ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
+      assert.equal(waits.length, reflectedAfter ?? 4);
+      if (!reflectedAfter) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態を確認できない/u);
+    } finally {
+      late.cleanup();
+    }
+  }
 });
 
 test('a rebuild deletes only approved resources: a recreated or newly appeared one stops before any import', async () => {

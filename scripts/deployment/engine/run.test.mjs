@@ -981,10 +981,24 @@ test('a change that touches state the phase does not own, or does not converge, 
         },
       });
       assert.equal(result.phases.backend, 'FAILED');
-      assert.match(result.errors.backend, /does not own/u);
+      assert.match(result.errors.backend, /does not own: .*topology\.containerHashes/u);
     } finally {
       cleanup();
     }
+  }
+});
+
+test('the release record the first activation publishes belongs to the Backend phase', async () => {
+  const { s, state, cleanup } = setup('activation');
+  try {
+    const result = await run(s, state, [], {
+      onObserve: () => {
+        if (s.world.host.backend.state === 'running') s.world.host.topology.releaseRecord = true;
+      },
+    });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+  } finally {
+    cleanup();
   }
 });
 
