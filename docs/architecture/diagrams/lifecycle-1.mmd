@@ -5,6 +5,7 @@ flowchart TD
     KNOWN -->|いいえ| STOP["R0: 停止 / 前提準備"]
     KNOWN -->|はい| PENDING{"既知の未完了操作?"}
     PENDING -->|承認済みschema移行hold / 残差計画成立| UPDATE
+    PENDING -->|schema移行hold / 再開条件不成立| STOP
     PENDING -->|その他の既知操作| REC["R1: 再開または切戻し"]
     REC --> OBS
     PENDING -->|なし| LOST{"既存状態の復旧が必要?"}
@@ -31,7 +32,8 @@ flowchart TD
     OWNER -->|はい| API{"cleanなAPI未配備?"}
     API -->|はい| FRONT{"必要なFrontend稼働済み?"}
     FRONT -->|いいえ| FREC{"確認済み新規installのFrontend復旧条件成立?"}
-    FREC -->|はい / 独立承認| SETUP
+    FREC -->|はい / 独立承認| REPUB["R5: Frontend復旧のみ<br/>Owner・DB・Backendを保持"]
+    REPUB --> OBS
     FREC -->|いいえ| STOP
     FRONT -->|はい| ACT["R6: VMローカルBootstrap / 配備運用者<br/>互換Frontend確認後にBackendを初回有効化"]
     API -->|いいえ| COMPAT{"通常release admission成立?"}
