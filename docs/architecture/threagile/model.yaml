@@ -60,8 +60,9 @@ security_requirements:
     Bind every request to the authenticated principal and authorized project,
     object, revision and effect. Fail closed when any scope is missing.
   Restricted MCP: >
-    Limit MCP to assigned-project read, compute and propose operations. Keep
-    approval, apply, owner-only operations and deployment outside MCP.
+    Limit MCP to assigned-project read, compute and change requests. Directly apply
+    only an explicitly delegated coauthor operation with its atomic audit receipt.
+    Keep existing proposal approval and apply, owner-only operations and deployment outside MCP.
   Canonical persistence receipt: >
     Treat a mutation as confirmed only after the PostgreSQL transaction commits
     the revision and its durable receipt.

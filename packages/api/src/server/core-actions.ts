@@ -7,6 +7,7 @@ import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/
 import { z } from 'zod/v4';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
 import { actionFailure } from './action-result.js';
+import type { WithCoauthorGrant } from './handler-context.js';
 import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import { isVisibleProposal } from './request-input.js';
@@ -205,6 +206,7 @@ export type CoreActionBuilder = (
   allowedProjectIds?: readonly string[],
   resolveNativeProposalActor?: () => Promise<string>,
   canReviewPrivateChangeSets?: boolean,
+  withCoauthorGrant?: WithCoauthorGrant,
 ) => Array<{ module: 'core'; action: ModuleAction }>;
 
 export function createCoreActionBuilder(deps: {
@@ -221,6 +223,7 @@ export function createCoreActionBuilder(deps: {
     allowedProjectIds?: readonly string[],
     resolveNativeProposalActor?: () => Promise<string>,
     canReviewPrivateChangeSets = false,
+    withCoauthorGrant?: WithCoauthorGrant,
   ): Array<{ module: 'core'; action: ModuleAction }> => {
     const jsonSchema: ValueSchema = {
       parse(value: unknown): unknown {
@@ -304,6 +307,7 @@ export function createCoreActionBuilder(deps: {
           actorId: string;
           idempotencyKey: string;
           origin: 'author' | 'external-agent';
+          coauthor?: { subject: string; clientId: string; grantRevision: number; assertActive: () => void };
         },
       ) => Promise<ChangeSetResult>,
       resolveActor: () => Promise<string>,
@@ -325,12 +329,30 @@ export function createCoreActionBuilder(deps: {
           const actorId = await resolveActor();
           checkCancelled();
           const { idempotencyKey, ...command } = input as Input & { idempotencyKey: string };
-          const result = await propose(command as Input, {
+          const options = {
             snapshot,
             actorId,
             idempotencyKey,
-            origin: source === 'mcp' ? 'external-agent' : 'author',
-          });
+            origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
+          };
+          const result =
+            id === 'core.hierarchy.create' && source === 'mcp' && withCoauthorGrant
+              ? await withCoauthorGrant(grant => {
+                  checkCancelled();
+                  if (!grant) return propose(command as Input, options);
+                  return propose(command as Input, {
+                    ...options,
+                    actorId: `mcp:${grant.clientId}:${grant.subject}`,
+                    coauthor: {
+                      ...grant,
+                      assertActive: () => {
+                        checkCancelled();
+                        grant.assertActive();
+                      },
+                    },
+                  });
+                })
+              : await propose(command as Input, options);
           checkCancelled();
           return { ok: true, snapshot, data: result };
         } catch (error) {

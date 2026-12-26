@@ -22,6 +22,7 @@ type Reader = Pick<Adapter, 'findOne' | 'findMany'>;
 interface GrantRecord {
   readonly id: string;
   readonly projectIds: string[];
+  readonly coauthorProjectIds: string[];
 }
 
 export interface McpClientOptions {
@@ -36,10 +37,14 @@ export interface McpClientOptions {
   readonly onRevoked: (oauthGrantId: string) => void;
 }
 
-export async function listMcpClientGrants(adapter: unknown): Promise<{ clientId: string; projectIds: string[] }[]> {
+export async function listMcpClientGrants(
+  adapter: unknown,
+): Promise<{ clientId: string; projectIds: string[]; coauthorProjectIds: string[] }[]> {
   // The default adapter page is bounded; one owner's client list is read in full.
   const rows = await (adapter as Reader).findMany<GrantRecord>({ model: GRANT_MODEL, limit: 1000 });
-  return rows.map(({ id, projectIds }) => ({ clientId: id, projectIds })).sort((a, b) => a.clientId.localeCompare(b.clientId));
+  return rows
+    .map(({ id, projectIds, coauthorProjectIds }) => ({ clientId: id, projectIds, coauthorProjectIds }))
+    .sort((a, b) => a.clientId.localeCompare(b.clientId));
 }
 
 async function findGrant(adapter: unknown, clientId: string): Promise<GrantRecord | null> {
@@ -85,6 +90,12 @@ async function advanceRevision(transaction: TransactionAdapter, expected: number
   if (updated !== 1) changed();
 }
 
+export async function readCoauthorGrant(adapter: unknown, clientId: string, projectId: string): Promise<number | undefined> {
+  const grant = await findGrant(adapter, clientId);
+  if (!grant?.projectIds.includes(projectId) || !grant.coauthorProjectIds.includes(projectId)) return undefined;
+  return readRevision(adapter as Adapter);
+}
+
 async function readRevision(adapter: Adapter): Promise<number> {
   const state = await adapter.findOne<{ revision: number }>({ model: STATE_MODEL, where: [{ field: 'id', value: STATE_ID }] });
   return state?.revision ?? 0;
@@ -117,9 +128,10 @@ async function verifiedProjectIds(options: McpClientOptions, requested: readonly
 }
 
 async function storeGrant(transaction: TransactionAdapter, grant: GrantRecord, exists: boolean): Promise<void> {
-  const { id, projectIds } = grant;
-  if (exists) await transaction.updateMany({ model: GRANT_MODEL, where: [{ field: 'id', value: id }], update: { projectIds } });
-  else await transaction.create({ model: GRANT_MODEL, data: { id, projectIds }, forceAllowId: true });
+  const { id, projectIds, coauthorProjectIds } = grant;
+  if (exists)
+    await transaction.updateMany({ model: GRANT_MODEL, where: [{ field: 'id', value: id }], update: { projectIds, coauthorProjectIds } });
+  else await transaction.create({ model: GRANT_MODEL, data: { id, projectIds, coauthorProjectIds }, forceAllowId: true });
 }
 
 /** Moves every consent of the client past its current revision, even within the same millisecond. */
@@ -135,8 +147,9 @@ async function recordAudit(
   clientId: string,
   operation: 'set' | 'remove',
   projectIds: readonly string[],
+  coauthorProjectIds: readonly string[],
 ): Promise<void> {
-  await transaction.create({ model: AUDIT_MODEL, data: { clientId, operation, projectIds, createdAt: new Date() } });
+  await transaction.create({ model: AUDIT_MODEL, data: { clientId, operation, projectIds, coauthorProjectIds, createdAt: new Date() } });
 }
 
 function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
@@ -158,24 +171,40 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
 
     mcpClientsSet: createAuthEndpoint(
       `${MCP_CLIENTS_PATH}/set`,
-      { ...mutation, body: z.strictObject({ clientId, projectIds: z.array(z.string().uuid()).min(1).max(200), revision }) },
+      {
+        ...mutation,
+        body: z.strictObject({
+          clientId,
+          projectIds: z.array(z.string().uuid()).min(1).max(200),
+          coauthorProjectIds: z.array(z.string().uuid()).max(200).optional(),
+          revision,
+        }),
+      },
       async ctx => {
         await requireOwner(ctx, policy, { write: true, fresh: true });
         const { body } = ctx;
         await assertExpected(ctx, body.revision);
         assertPermittableClientId(body.clientId, options.reservedClientIds);
         const projectIds = await verifiedProjectIds(options, body.projectIds);
+        const coauthorProjectIds = [...(body.coauthorProjectIds ?? [])].sort();
+        if (new Set(coauthorProjectIds).size !== coauthorProjectIds.length || coauthorProjectIds.some(id => !projectIds.includes(id))) {
+          reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+        }
         const previous = await findGrant(ctx.context.adapter, body.clientId);
+        const modeChanged = JSON.stringify(previous?.coauthorProjectIds ?? []) !== JSON.stringify(coauthorProjectIds);
         const withdrawn = previous?.projectIds.some(id => !projectIds.includes(id)) ?? false;
         await ctx.context.adapter.transaction(async transaction => {
           await advanceRevision(transaction, body.revision);
-          await storeGrant(transaction, { id: body.clientId, projectIds }, previous !== null);
-          await recordAudit(transaction, body.clientId, 'set', projectIds);
+          await storeGrant(transaction, { id: body.clientId, projectIds, coauthorProjectIds }, previous !== null);
+          await recordAudit(transaction, body.clientId, 'set', projectIds, coauthorProjectIds);
           // A new consent revision ends, permanently, what was bound to the earlier one (MCP event subscriptions).
-          if (withdrawn) await advanceConsentRevisions(transaction, body.clientId);
+          if (modeChanged) {
+            await transaction.deleteMany({ model: 'oauthConsent', where: [{ field: 'clientId', value: body.clientId }] });
+            await revokeClientCredentials(transaction, body.clientId);
+          } else if (withdrawn) await advanceConsentRevisions(transaction, body.clientId);
         });
         // Long-running work admitted for a withdrawn project stops now; the next request reads the new assignment.
-        if (withdrawn) revoked(body.clientId);
+        if (withdrawn || modeChanged) revoked(body.clientId);
         return ctx.json(await summarize(ctx.context.adapter));
       },
     ),
@@ -194,7 +223,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
           await transaction.deleteMany({ model: GRANT_MODEL, where: [{ field: 'id', value: body.clientId }] });
           await transaction.deleteMany({ model: 'oauthConsent', where: [{ field: 'clientId', value: body.clientId }] });
           await revokeClientCredentials(transaction, body.clientId);
-          await recordAudit(transaction, body.clientId, 'remove', previous.projectIds);
+          await recordAudit(transaction, body.clientId, 'remove', previous.projectIds, previous.coauthorProjectIds);
         });
         revoked(body.clientId);
         return ctx.json(await summarize(ctx.context.adapter));
@@ -219,7 +248,10 @@ export function mcpClientManagement(options: McpClientOptions) {
     schema: {
       [GRANT_MODEL]: {
         modelName: 'mcp_client_grant',
-        fields: { projectIds: { type: 'string[]', required: true, fieldName: 'project_ids' } },
+        fields: {
+          projectIds: { type: 'string[]', required: true, fieldName: 'project_ids' },
+          coauthorProjectIds: { type: 'string[]', required: true, fieldName: 'coauthor_project_ids' },
+        },
       },
       [STATE_MODEL]: { modelName: 'mcp_client_state', fields: { revision: { type: 'number', required: true } } },
       [AUDIT_MODEL]: {
@@ -229,6 +261,7 @@ export function mcpClientManagement(options: McpClientOptions) {
           operation: { type: 'string', required: true },
           projectIds: { type: 'string[]', required: true, fieldName: 'project_ids' },
           createdAt: { type: 'date', required: true, fieldName: 'created_at' },
+          coauthorProjectIds: { type: 'string[]', required: true, fieldName: 'coauthor_project_ids' },
         },
       },
     } as const,

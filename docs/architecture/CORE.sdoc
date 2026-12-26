@@ -176,7 +176,7 @@ MID: da475516d4a14ad0170adc3b164da445
 STATEMENT: >>>
 Documentの保存には、観測したbase revision、正確なtext変更、結果hash、idempotency keyが必要である。baseが古い場合は競合とし、作者の下書きを上書きしない。revisionの復元では新しい変更不能revisionを作る。再試行時には書き込みを重複させず、元の成功結果を返す。
 
-moduleとMCPにはreadおよびproposal portを提供する。承認できるのは認証済み作者の境界だけである。承認対象のoperationはread/write setとscope guardを宣言し、PostgreSQL transactionが前提条件を再検証して原子的に書き込む。永続proposal状態と適用receiptは、processやローカル状態を置き換えても保持する。取消や応答の喪失だけを根拠に、受け付けた書き込みがrollbackされたと判断しない。
+moduleとMCPにはreadおよびproposal portを提供する。既存proposalを承認できるのは認証済み作者の境界だけである。新規共同執筆要求は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, 共同執筆の認可] に従い、対応ActionのChangeSet生成・承認・適用が同一取引にある場合だけ委譲を認める。承認対象のoperationはread/write setとscope guardを宣言し、PostgreSQL transactionが前提条件を再検証して原子的に書き込む。永続proposal状態と適用receiptは、processやローカル状態を置き換えても保持する。取消や応答の喪失だけを根拠に、受け付けた書き込みがrollbackされたと判断しない。
 
 作者が確認した Knowledge マージと承認済み Knowledge マージ ChangeSet は、同じ Persistence の計画処理とトランザクション実装を使用する。参照の移管とマージ監査記録の前に、project version と preview digest を照合する。
 

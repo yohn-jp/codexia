@@ -363,6 +363,7 @@ op completeOwnerSetup(
 model McpClientGrant {
   clientId: string;
   projectIds: string[];
+  coauthorProjectIds: string[];
 }
 
 model McpClientList {
@@ -373,6 +374,7 @@ model McpClientList {
 model McpClientSetRequest {
   @minLength(1) @maxLength(2048) clientId: string;
   @minItems(1) @maxItems(200) projectIds: McpProjectId[];
+  @maxItems(200) coauthorProjectIds?: McpProjectId[];
   @minValue(0) revision: int32;
   ...Record<never>;
 }
