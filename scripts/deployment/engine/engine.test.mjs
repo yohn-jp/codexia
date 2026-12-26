@@ -29,6 +29,7 @@ import {
   assertStateCredentials,
   changeInfrastructure,
   planDigest,
+  prepareStateWorkspace,
   redact,
   stateResourceIds,
   tofuEnvironment,
@@ -475,10 +476,18 @@ test('retained State recovery needs the same lineage, a newer serial and the sam
     expectedIdentity: identityOf,
     observedIdentity: { ...identityOf },
   };
-  assert.equal(assertErroredStateRecoverable(ok), true);
+  assert.equal(assertErroredStateRecoverable(ok), 'push');
+  // A previous, uncertain push may already have committed this precise content; never push it twice.
+  for (const serial of [5, 6]) {
+    assert.equal(assertErroredStateRecoverable({ ...ok, remote: { ...ok.errored, serial } }), 'already-stored');
+    assert.throws(
+      () => assertErroredStateRecoverable({ ...ok, remote: { ...ok.errored, serial, outputs: { different: {} } } }),
+      /differs/u,
+    );
+  }
   assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'M', serial: 4 } }), /lineage/u);
-  assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'L', serial: 5 } }), /newer/u);
-  assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: { lineage: 'L', serial: 3 } }), /newer/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, remote: { lineage: 'L', serial: 7 } }), /newer/u);
+  assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: { lineage: 'L', serial: 2 } }), /newer/u);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, observedIdentity: { account: 'b', database: 'tofu_state' } }), /identity/u);
   assert.throws(() => assertErroredStateRecoverable({ ...ok, errored: null }), /unreadable/u);
   assert.throws(() => assertStateAvailableForApply({ stateExists: true, keyReadable: false, observation }), /key/u);
@@ -612,4 +621,27 @@ test('planDigest binds target, observation and concrete changes, and redacts sen
     }),
   );
   assert.match(digest(plan('s1')), /^[a-f0-9]{64}$/u);
+});
+
+test('the packaged module remains the only configuration; the fallback survives instead in an owned, locked workspace', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tofu-module-'));
+  try {
+    const module = path.join(root, 'package');
+    const work = path.join(root, 'state', 'opentofu');
+    fs.mkdirSync(module);
+    for (const name of ['versions.tf', '.terraform.lock.hcl']) fs.writeFileSync(path.join(module, name), 'signed');
+    await withHostLock(path.dirname(work), lock => {
+      prepareStateWorkspace(lock, work, module);
+      assert.equal(fs.statSync(work).mode & 0o777, 0o700);
+      assert.equal(fs.realpathSync(path.join(work, 'versions.tf')), path.join(module, 'versions.tf'));
+      fs.writeFileSync(path.join(work, 'errored.tfstate'), 'retained');
+      prepareStateWorkspace(lock, work, module);
+      assert.equal(fs.readFileSync(path.join(work, 'errored.tfstate'), 'utf8'), 'retained');
+      assert.ok(!fs.existsSync(path.join(module, 'errored.tfstate')));
+      fs.writeFileSync(path.join(work, 'extra.auto.tfvars'), 'extra');
+      assert.throws(() => prepareStateWorkspace(lock, work, module), /Unexpected State workspace entry/u);
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
