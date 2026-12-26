@@ -560,7 +560,7 @@ STATEMENT: >>>
 
 Owner 未登録のまま通常 Backend を起動してはならない。R6 は Owner 登録済みの観測を前提とする。
 
-R0（不明・不一致）、R1/R3（中断・復旧）、R2（restore）、R8（互換更新）は lifecycle の判定を尊重する。Bootstrap は既存 DB の採用/削除や復元を新規 install と推定しない。新規 install と矛盾する既存データ、不明な host/DB/owner/transaction、State 喪失があれば該当保護経路への案内と証拠提示で安全停止する。新 VM への交換でも独立復旧受入の代わりに新規 Owner を発行しない。バックアップの実装変更を初回稼働条件にしない。
+R0（不明・不一致）、R1/R3（中断・復旧）、R2（restore）、R8（互換更新）は lifecycle の判定を尊重する。独立復元済みの R3 は明示した `plan/run --recover-restored` で保護引渡し記録・同一 DB/Owner・認定候補と実配信 Frontend・閉 gate・元 writer 遮断・期限を照合し、対話承認の後に既存 Backend 公開を行う。復元や再登録を行わない。同一復旧操作の公開済みは再観測のみ行う。退避 State と probe 資格の修復はこの入口を外して別承認する。Bootstrap は既存 DB の採用/削除や復元を新規 install と推定しない。新規 install と矛盾する既存データ、不明な host/DB/owner/transaction、State 喪失があれば該当保護経路への案内と証拠提示で安全停止する。新 VM への交換でも独立復旧受入の代わりに新規 Owner を発行しない。バックアップの実装変更を初回稼働条件にしない。
 <<<
 
 [[/SECTION]]

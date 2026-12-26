@@ -395,7 +395,16 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
 });
 
 test('a prepared VM with a missing probe secret only repairs the independently approved probe resource', async t => {
-  for (const interruption of ['none', 'response-lost', 'deleted', 'setup-current', 'setup-prior', 'topology-changed', 'prepared-prior'])
+  for (const interruption of [
+    'none',
+    'response-lost',
+    'deleted',
+    'setup-current',
+    'setup-prior',
+    'topology-changed',
+    'prepared-prior',
+    'restored',
+  ])
     await t.test(interruption, async t => {
       const f = fixture();
       const createSession = f.seams.createCloudflareSession;
@@ -452,6 +461,8 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       writeProbe(tokenId, null);
       const setupMode = interruption.startsWith('setup-');
       const preparedPriorMode = interruption === 'prepared-prior';
+      const restoredMode = interruption === 'restored';
+      if (restoredMode) f.seams.createTerminalSelector = () => async request => request.candidates[0];
       const normalEdgeCase = setupMode || preparedPriorMode ? interruption : 'normal';
       let edgeCase = normalEdgeCase;
       let secretHash = 'a'.repeat(64);
@@ -504,6 +515,10 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             if (edgeCase === 'setup-prior') observed.host.database.ownerBindingSha256 = `sha256:${'8'.repeat(64)}`;
             observed.host.topology.systemUnits.gateState = 'open';
           }
+          if (restoredMode) {
+            if (edgeCase !== 'expected-backend-failed') observed.host.backend = { state: 'absent' };
+            observed.host.database = { state: 'initialized', clusterId: '123', databaseOid: '456', authState: 'ready' };
+          }
           if (edgeCase === 'bad-fault' || edgeCase === 'bad-unknown') observed.host.backend = { state: edgeCase.slice(4) };
           return observed;
         },
@@ -546,18 +561,34 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         if (approve && changeOverridesOnApproval) publicPathOverrides = ['public /mcp'];
         return approve;
       };
-      const deps = await buildDeps(
-        parseCli([
-          'run',
-          ...omitOptions(flags, new Set(['--non-interactive'])),
-          '--service-home',
-          f.home,
-          '--allow-rotate',
-          address,
-          ...(interruption === 'setup-prior' || preparedPriorMode ? ['--prior-release-dir', '/prior'] : []),
-        ]),
-        { ui: { notice() {} }, seams: f.seams },
-      );
+      const common = ['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home];
+      let repairArgs = [
+        ...common,
+        '--allow-rotate',
+        address,
+        ...(interruption === 'setup-prior' || preparedPriorMode ? ['--prior-release-dir', '/prior'] : []),
+      ];
+      if (restoredMode) {
+        const recovery = await buildDeps(parseCli([...common, '--recover-restored']), { ui: { notice() {} }, seams: f.seams });
+        try {
+          await recovery.acquireRelease();
+          await recovery.cloudflare.select();
+          await assert.rejects(
+            recovery.observeWorld({ inspectAdoption: false }),
+            error => error.code === 'PROBE_REPAIR_REQUIRED' && error.next.includes('--recover-restored'),
+          );
+          const resume = recovery
+            .resumeCommand({ probeRepair: true })
+            .match(/'[^']*'|\S+/gu)
+            .map(part => part.replace(/^'|'$/gu, ''));
+          repairArgs = resume.slice(resume.indexOf('run'));
+          assert.deepEqual(parseCli(repairArgs).values['allow-rotate'], [address]);
+          assert.equal(parseCli(repairArgs).values['recover-restored'], undefined);
+        } finally {
+          await recovery.dispose();
+        }
+      }
+      const deps = await buildDeps(parseCli(repairArgs), { ui: { notice() {} }, seams: f.seams });
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
         catalog = deps.authSchemas[0];
@@ -624,7 +655,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           publicPathOverrides = [];
           changeOverridesOnApproval = false;
         }
-        if (interruption === 'none' || setupMode || preparedPriorMode) await deps.repairProbe(observed.probeRepair);
+        if (interruption === 'none' || setupMode || preparedPriorMode || restoredMode) await deps.repairProbe(observed.probeRepair);
         else {
           await assert.rejects(deps.repairProbe(observed.probeRepair), /after delete|response unknown|修復後の同一State/u);
           await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
@@ -656,6 +687,21 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         const { runLocalBootstrap } = await import('./session.mjs');
         assert.equal(await runLocalBootstrap({ command: 'run', deps }), 0);
         assert.equal(applies, interruption === 'deleted' ? 2 : 1);
+        if (restoredMode) {
+          const recovery = await buildDeps(parseCli([...common, '--recover-restored']), { ui: { notice() {} }, seams: f.seams });
+          try {
+            await recovery.acquireRelease();
+            await recovery.cloudflare.select();
+            const observed = await recovery.observeWorld({ inspectAdoption: false });
+            assert.equal(observed.edge.frontendState, 'running');
+            assert.equal(observed.edge.backend, null);
+            assert.equal(recovery.recoverRestored, true);
+            assert.match(recovery.resumeCommand(), / --recover-restored$/u);
+            assert.equal(applies, 1);
+          } finally {
+            await recovery.dispose();
+          }
+        }
         if (preparedPriorMode) assert.equal(verified.host.database.setupImage, priorCertificate.image);
       } finally {
         await deps.dispose();
@@ -1985,6 +2031,71 @@ test('a retained snapshot interrupts read-only planning before the first product
     assert.match(lines.join(''), /STATE_RETAINED/u);
     assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
     assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+    const recoveryArgs = ['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home, '--recover-restored'];
+    const recoveryLines = [];
+    assert.equal(await run(recoveryArgs, f.seams, recoveryLines), 2, recoveryLines.join(''));
+    assert.match(recoveryLines.join(''), /RECOVERY_STATE_RETAINED/u);
+    const recovery = await buildDeps(parseCli(recoveryArgs), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await recovery.acquireRelease();
+      await recovery.cloudflare.select();
+      await assert.rejects(recovery.recoverRetainedState({ command: 'run', target: {} }), { code: 'RECOVERY_STATE_RETAINED' });
+      assert.doesNotMatch(recovery.resumeCommand({ stateRecovery: true }), /--recover-restored/u);
+      assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
+      assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+      fs.rmSync(retained);
+      assert.equal(await recovery.recoverRetainedState({ command: 'run', target: {} }), false);
+    } finally {
+      await recovery.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('R3 is an explicit interactive recovery-only entry, not a combination of other mutation flags', () => {
+  for (const command of ['plan', 'run']) assert.equal(parseCli([command, '--recover-restored']).values['recover-restored'], true);
+  for (const flags of [
+    ['doctor'],
+    ['enable-backup'],
+    ['run', '--non-interactive'],
+    ['run', '--auto-approve'],
+    ['run', '--approve', 'r3@digest'],
+    ['run', '--enable-public-protocol'],
+    ['run', '--oidc-allowed-origins', ''],
+    ['run', '--allow-rotate', 'probe'],
+    ['run', '--allow-update', 'probe'],
+    ['run', '--allow-delete', 'probe'],
+  ])
+    assert.throws(() => parseCli([...flags, '--recover-restored']), /R3 --recover-restored/u);
+});
+
+test('the R3 option reaches both host observations and the resume command without enabling adoption', async () => {
+  const f = fixture();
+  const observations = [];
+  const original = f.seams.localHostObserver;
+  f.seams.localHostObserver = options => {
+    observations.push(options.recovery);
+    return original(options);
+  };
+  try {
+    const interactiveFlags = flags.filter(flag => flag !== '--non-interactive');
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home, '--recover-restored']), {
+      ui: { notice() {}, step() {} },
+      seams: f.seams,
+    });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      await deps.preflightHost();
+      await deps.ports.observe();
+      await deps.ports.observe();
+      assert.deepEqual(observations, [true, true]);
+      assert.equal(deps.recoverRestored, true);
+      assert.match(deps.resumeCommand({ privileged: false }), / --recover-restored$/u);
+    } finally {
+      await deps.dispose();
+    }
   } finally {
     f.cleanup();
   }
