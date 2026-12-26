@@ -77,6 +77,9 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
+export const probeRepairGuide = address =>
+  `同じVM・State・公開先の設定で --allow-rotate '${address}' のみを指定して再実行し、資格限定のPlanを別承認してください。旧Tokenとそれに依存するActions資格は失効します`;
+
 // The protected recovery roles have their own approvals and evidence. A normal bootstrap rerun cannot authorize them.
 const RECOVERY_HANDOFF = Object.freeze({
   R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
@@ -101,6 +104,8 @@ const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
     ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
+    ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
+    ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
@@ -658,18 +663,23 @@ export async function installConnector({ deps, target, adoption, expected, asser
         `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
+    // A missing probe may prevent the observation itself; both paths name the same independently approved recovery.
+    const probeMissing = !probe?.client_secret && Boolean(observation.existing[deps.probeTokenAddress]);
+    const probeUnavailable = reason =>
+      new NeedsAction(
+        adoption ? 'PROBE_ADOPTION_CREDENTIAL' : 'PROBE_REPAIR_REQUIRED',
+        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${reason}）。対象: ${deps.probeTokenAddress}`,
+        adoption
+          ? '取込み記録を保持し、同じ取込みを再観測して表示された保護再開の手順に従ってください'
+          : probeRepairGuide(deps.probeTokenAddress),
+      );
     const verified = await deps.observeWorld().catch(error => {
+      if (probeMissing && ['PROBE_CREDENTIAL', 'PROBE_REPAIR_REQUIRED'].includes(error?.code)) throw probeUnavailable('観測資格の欠損');
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
     await assertHost?.(verified);
     const unmet = r4PublicationUnmet(verified.host, verified.edge, expected);
-    // An imported probe Service Token has no recoverable secret. Name the exact address and grant instead of a generic retry.
-    if (unmet.length && probe?.client_id && !probe.client_secret && observation.existing[deps.probeTokenAddress])
-      throw new NeedsAction(
-        'PROBE_CREDENTIAL_UNRECOVERABLE',
-        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
-        '秘密を失った Token は、旧 VM の connector を停止した建て直しでだけ作り直します。新しい VM へ建て直してください',
-      );
+    if (unmet.length && probeMissing) throw probeUnavailable(unmet.join('、'));
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
@@ -896,6 +906,31 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
+        if (Object.hasOwn(observed, 'probeRepair')) {
+          if (observed.probeRepair === null) {
+            ui.notice(
+              observed.probeReachability
+                ? '既存の観測資格の実疎通を確認しました。再発行せず終了します'
+                : 'Stateの観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。再発行せず終了します',
+            );
+            outcome = 'CONTINUES';
+            return EXIT.OK;
+          }
+          ui.notice('観測用Service Tokenの資格が欠損しています。同一State・VMでの資格限定修復です');
+          if (command !== 'run') {
+            ui.notice('製品の配備は行いません。runで資格修復のPlanを独立承認してください');
+            return EXIT.OK;
+          }
+          changeStarted = true;
+          const repaired = await deps.repairProbe(observed.probeRepair);
+          outcome = 'CONTINUES';
+          ui.notice(
+            repaired.probeReachability
+              ? '新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください'
+              : '新しい観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。製品配備後に独立確認してください',
+          );
+          return EXIT.OK;
+        }
         if (observed.preparedCandidate) {
           const binding = observed.preparedCandidate;
           const request = {

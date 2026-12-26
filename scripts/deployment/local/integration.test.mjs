@@ -11,7 +11,7 @@ import { preparedCandidateBinding, rebindPreparation } from './bootstrap.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
-import { EXIT, migratePublicProtocol, runLocalBootstrap } from './session.mjs';
+import { EXIT, migratePublicProtocol, NeedsAction, runLocalBootstrap } from './session.mjs';
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
@@ -1151,8 +1151,9 @@ test('an expired enrollment grant stops with the separately approved reissue and
 
 test('an unrecoverable probe secret names the exact token and grant; a usable or unidentified one does not', async () => {
   const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-  for (const [secret, identified] of [
+  for (const [secret, identified, probeObservationFailed] of [
     [undefined, true],
+    [undefined, true, true],
     ['probe-secret', true],
     [undefined, false],
   ]) {
@@ -1171,20 +1172,25 @@ test('an unrecoverable probe secret names the exact token and grant; a usable or
         },
       });
       s.deps.probeTokenAddress = address;
-      s.deps.resumeCommand = () => 'sudo /usr/bin/codexia-bootstrap run';
+      s.deps.resumeCommand = ({ probeRepair } = {}) =>
+        `sudo /usr/bin/codexia-bootstrap run${probeRepair ? ` --allow-rotate '${address}'` : ''}`;
       s.deps.ui.approve = async () => true;
       s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
       const observe = s.deps.observeWorld;
       s.deps.observeWorld = async () => {
         const observed = await observe();
-        if (observed.host.H === 'ready') observed.edge.routesReady = false;
+        if (observed.host.H === 'ready') {
+          if (probeObservationFailed) throw new NeedsAction('PROBE_REPAIR_REQUIRED', 'probe secret unavailable', '資格を確認');
+          observed.edge.routesReady = false;
+        }
         return observed;
       };
       const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
       const output = s.notices.join('\n');
       const unrecoverable = !secret && identified;
       assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
-      assert.equal(output.includes('新しい VM へ建て直してください'), unrecoverable, output);
+      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
+      assert.doesNotMatch(output, /新しい VM へ建て直してください/u);
       assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
     } finally {
       s.cleanup();
