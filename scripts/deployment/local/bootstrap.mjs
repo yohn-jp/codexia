@@ -324,10 +324,6 @@ function preparationEvidence(host, image, authSchemas) {
       setupImage: null,
       bootstrapIntent: database.bootstrapIntent ? { ...database.bootstrapIntent, image: null } : null,
     }),
-    authSchema: database.authSchemaSha256 ?? null,
-    owner: database.ownerBindingSha256 ?? null,
-    setupMarker: database.ownerSetupCheckpoint ?? null,
-    preparedSecrets: host.topology.preparedSecrets,
     secretSet: digestEvidence(secretHashes),
   };
 }

@@ -511,6 +511,13 @@ def require_no_legacy_history():
     require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
 
 
+def authoring_empty():
+    """Check only a positively observed unregistered or registered pre-activation checkpoint."""
+    empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+    require(empty in ("t", "f"))
+    return empty == "t"
+
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
@@ -564,9 +571,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
                 result["bootstrapIntent"] = intent
-                empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
-                require(empty in ("t", "f"))
-                result["authoringEmpty"] = empty == "t"
+                result["authoringEmpty"] = authoring_empty()
         return result
     namespace = json_sql("codexia", """SELECT json_build_object(
         'empty', n.nspowner = (SELECT oid FROM pg_roles WHERE rolname='codexia_auth_runtime')
@@ -590,10 +595,8 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
                 "owner-setup.grant.pending"))):
         intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
         if intent is not None:
-            empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
-            require(empty in ("t", "f"))
             result.update({"authState": "absent", "emptyAuthSchema": True,
-                           "bootstrapIntent": intent, "authoringEmpty": empty == "t"})
+                           "bootstrapIntent": intent, "authoringEmpty": authoring_empty()})
     # Use the owning auth-schema catalog query supplied by the checked-out source.
     # Hash its ordered text definitions locally; never emit them.
     result["authSchemaSha256"] = read_auth_schema_fingerprint(auth_query)
@@ -671,9 +674,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
         if resume_clean and has_marker:
-            empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
-            require(empty in ("t", "f"))
-            result["authoringEmpty"] = empty == "t"
+            result["authoringEmpty"] = authoring_empty()
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"
     elif owner["consumed"] and owner["ownerCount"] == 1 and owner["ownerBinding"]:

@@ -48,7 +48,7 @@ class ExternalChange extends Error {
   }
 }
 
-const retained = ({ observation, host }, phase) => {
+const retained = ({ observation, host }, phase, consumedResume = false) => {
   const { state, binding } = observation;
   const owned = PHASE_CHANGES[phase];
   const drop = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
@@ -65,7 +65,7 @@ const retained = ({ observation, host }, phase) => {
     });
   }
   return JSON.stringify({
-    ...(phase === 'host-config' ? drop(observation, ['bootstrapResume']) : observation),
+    ...(consumedResume ? drop(observation, ['bootstrapResume']) : observation),
     observedAt: null,
     changeAxes: null,
     frontendAdmission: null,
@@ -296,7 +296,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
     const after = await observeState();
-    if (phase === 'host-config' && before.observation.bootstrapResume) {
+    const consumedResume = phase === 'host-config' && Boolean(before.observation.bootstrapResume);
+    if (consumedResume) {
       const resume = before.observation.bootstrapResume;
       const database = after.host.database;
       if (
@@ -311,7 +312,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       )
         throw new StateUnknown('The approved bootstrap Auth checkpoint was not consumed by the same database and image');
     }
-    if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
+    if (retained(before, phase, consumedResume) !== retained(after, phase, consumedResume)) throw new UnexpectedChange(phase);
     if (phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
     completed.add(phase);
