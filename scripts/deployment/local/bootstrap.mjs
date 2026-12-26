@@ -1355,6 +1355,9 @@ export async function buildDeps(
         await uninstallCloudflare({
           notice: ui.notice,
           hasState: () => Boolean(fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false })),
+          // The State lives in the product's PostgreSQL volume: only its absence proves that there never was one here.
+          stateAbsent: () =>
+            !fs.lstatSync(path.join(serviceHome, '.local/share/containers/storage/volumes/codexia-postgres'), { throwIfNoEntry: false }),
           retainedState: () => retained().length > 0,
           select: () => cloudflare.select(),
           recover: async target => {

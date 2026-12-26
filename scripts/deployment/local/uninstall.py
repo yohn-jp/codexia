@@ -3,7 +3,6 @@
 (uninstall.mjs); the VM side is removed here only after that process reports an approved completion. Anything that cannot
 be proven (ownership, a stopped unit, a mount boundary, the management path) stops the removal."""
 import fcntl
-import hashlib
 import importlib.util
 import ipaddress
 import json
@@ -11,7 +10,6 @@ import os
 from pathlib import Path
 import pwd
 import grp
-import re
 import shutil
 import signal
 import stat
@@ -28,7 +26,8 @@ Cloudflare の専用資源と、VM 内の Codexia（DB・原稿・秘密・State
 独立した SSH かコンソールから実行してください。"""
 CONNECTOR = "codexia-cloudflared.service"
 UNITS = (CONNECTOR, "codexia-api.socket", "codexia-api-gate.service")
-# Product-named, root-owned paths. The state directory goes last: it holds the record of an interrupted removal.
+# Product-named, root-owned paths. /usr/bin/cloudflared is not here: an OS package or another service may share it.
+# The state directory goes last: it holds the record of an interrupted removal.
 PATHS = (
     "etc/systemd/system/codexia-cloudflared.service",
     "usr/local/lib/systemd/system/codexia-api.socket",
@@ -41,8 +40,6 @@ PATHS = (
     "var/lib/codexia-bootstrap",
 )
 HOME = "home/codexia"
-# The connector binary has a shared name: it is removed only when it is exactly the pinned release this product installs.
-CONNECTOR_BINARY = "usr/bin/cloudflared"
 
 
 def refuse(reason):
@@ -59,11 +56,6 @@ def find(query, key):
 def contract_identity():
     contract = json.loads((HERE.parents[2] / "deploy/product-contract.json").read_text())
     return contract["serviceUid"], contract["serviceGid"]
-
-
-def connector_pin():
-    text = (HERE.parents[2] / "deploy/ansible/repository-vars.yml").read_text()
-    return re.search(r"^codexia_connector_binary_sha256: ([a-f0-9]{64})$", text, re.M)[1]
 
 
 def owned_account(root, run, lookup, identity):
@@ -83,11 +75,20 @@ def owned_account(root, run, lookup, identity):
 
 def require_no_mounts(root, mountinfo):
     """A mount inside a removed tree (an NFS or SSHFS backup destination, a shared disk) is never traversed."""
-    targets = [str(root / name) for name in (HOME, *PATHS, CONNECTOR_BINARY)]
+    targets = [str(root / name) for name in (HOME, *PATHS)]
     points = [line.split()[4].encode().decode("unicode_escape") for line in mountinfo().splitlines() if line.strip()]
     inside = sorted(point for point in points if any(point == base or point.startswith(base + "/") for base in targets))
     if inside:
         refuse(f"削除対象の中にマウントがある（{', '.join(inside)}）。外してから再実行する")
+
+
+def inspect_vm(root, mountinfo=None, system_owner=0):
+    """What can be known without changing anything, checked before the Cloudflare half and again before removal."""
+    require_no_mounts(root, mountinfo or read_mountinfo)
+    for name in PATHS:
+        path = root / name
+        if os.path.lexists(path) and os.lstat(path).st_uid != system_owner:
+            refuse(f"{path} が root の所有ではなく、この製品が配置したものと確認できない")
 
 
 def inactive(unit, run):
@@ -108,10 +109,10 @@ def read_mountinfo():
     return Path("/proc/self/mountinfo").read_text()
 
 
-def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None, mountinfo=read_mountinfo, pin=None):
+def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None, mountinfo=None, system_owner=0):
     identity = identity or contract_identity()
     account = owned_account(root, run, lookup, identity)
-    require_no_mounts(root, mountinfo)
+    inspect_vm(root, mountinfo, system_owner)
     for unit in UNITS:
         stop_unit(unit, run)
     if account is not None:
@@ -124,13 +125,7 @@ def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None,
         run(["/usr/bin/pkill", "-KILL", "-u", str(account.pw_uid)], check=False)
         if run(["/usr/bin/pgrep", "-u", str(account.pw_uid)], check=False, stdout=subprocess.DEVNULL).returncode != 1:
             refuse("サービスアカウントのプロセスが残っていないことを確認できない")
-    require_no_mounts(root, mountinfo)
-    binary = root / CONNECTOR_BINARY
-    if binary.is_file() and not binary.is_symlink() and (root / PATHS[0]).exists():
-        if hashlib.sha256(binary.read_bytes()).hexdigest() == (pin or connector_pin()):
-            binary.unlink()
-        else:
-            print(f"{binary} は固定版と一致しないため残します。", file=sys.stderr)
+    inspect_vm(root, mountinfo, system_owner)
     if account is not None:
         # The home holds the rootless Podman volumes, secrets, images, Quadlets, State and local backups.
         run(["/usr/sbin/userdel", "--remove", "codexia"], check=True)
@@ -245,7 +240,7 @@ def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Po
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
               cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
-              remove=remove_vm):
+              remove=remove_vm, inspect=inspect_vm):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
@@ -260,6 +255,10 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
     interrupted = os.path.lexists(marker)
     if interrupted and json.loads(marker.read_text()) != target:
         refuse("中断した撤去の記録が現在の対象と一致しない")
+    # Without the account its State cannot be read, so whatever the home still holds is not proven removable.
+    if account is None and not interrupted and os.path.lexists(root / HOME):
+        refuse(f"サービスアカウントがないのに {root / HOME} が残っている。State と Cloudflare 資源の有無を確認できない")
+    inspect(root)
     lock_fd = None
     try:
         if account is not None and os.path.isdir(account.pw_dir):
@@ -283,7 +282,7 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
         if lock_fd is not None:
             os.close(lock_fd)
     print("撤去しました。パッケージは sudo apt purge codexia-bootstrap で削除できます。"
-          "VM 外のバックアップ、age 鍵、OS の依存パッケージは残しています。", file=sys.stderr)
+          "VM 外のバックアップ、age 鍵、/usr/bin/cloudflared、OS の依存パッケージは残しています。", file=sys.stderr)
     return 0
 
 

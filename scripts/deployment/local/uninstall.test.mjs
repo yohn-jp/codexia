@@ -14,10 +14,11 @@ const resources = [
   { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', attributes: { id: 'tunnel' } },
 ];
 
-function removal({ read = async () => resources, state = true, retained = false, answer = 'codexia.example.com' } = {}) {
+function removal({ read = async () => resources, state = true, retained = false, absent = true, answer = 'codexia.example.com' } = {}) {
   const calls = [];
   const run = uninstallCloudflare({
     hasState: () => state,
+    stateAbsent: () => absent,
     retainedState: () => retained,
     recover: async () => calls.push('recover'),
     readResources: async () => {
@@ -74,6 +75,14 @@ test('without a State or a record Cloudflare is not selected and the VM removal 
   }
 });
 
+test('missing credentials never prove that there is no State', async () => {
+  for (const input of [{ retained: true }, { absent: false }]) {
+    const { run, calls } = removal({ state: false, answer: 'uninstall', ...input });
+    await assert.rejects(run, { code: 'STATE_UNPROVEN' });
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('only an installation this release cannot continue stops, and removal is recommended only when proven empty', () => {
   const plan = (D, blockers) => ({ blockers, candidateRoute: 'R3', observation: { state: { D, A: 'pending', H: 'ok' } } });
   const host = (database, rest = {}) => ({ backend: { state: 'absent' }, database, topology: {}, ...rest });
@@ -85,6 +94,8 @@ test('only an installation this release cannot continue stops, and removal is re
   assert.equal(judge({ setupImage: 'image@old', authoringEmpty: true }, { backend: { state: 'unknown' } }).removable, false);
   assert.match(judge({ setupImage: 'image@new' }, { D: 'incompatible', blockers: ['unsupported'] }).reason, /データベース/u);
   assert.equal(judge({ setupImage: 'image@new' }), null);
+  // An untouched database still belongs to the first installation that recorded its image.
+  assert.equal(judge({ intentImage: 'image@old', authoringEmpty: true }).removable, true);
   assert.equal(judge(null), null);
   // A completed, serving or data-holding installation is never stopped here.
   assert.equal(judge({ setupImage: 'image@old' }, { topology: { releaseRecord: true } }), null);
@@ -120,10 +131,11 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 identity = (os.getuid(), os.getgid())
 
-def machine(active="inactive", mount=None):
+def machine(active="inactive", mount=None, owner=identity[0]):
     root = Path(tempfile.mkdtemp())
-    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared"):
+    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared", "usr/bin"):
         (root / name).mkdir(parents=True)
+    (root / "usr/bin/cloudflared").write_text("shared")
     os.chmod(root / "home/codexia", 0o700)
     accounts = {"codexia": SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=identity[0], pw_gid=identity[1])}
     commands = []
@@ -138,11 +150,12 @@ def machine(active="inactive", mount=None):
             return SimpleNamespace(returncode=0, stdout="codexia L")
         return SimpleNamespace(returncode=1 if name == "pgrep" else 0, stdout="")
     table = "" if mount is None else f"1 2 0:1 / {root / mount} rw - nfs server:/backup rw"
-    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table)
-    return root, accounts, commands, run, remove
+    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table, system_owner=owner)
+    inspect = lambda base: module.inspect_vm(base, lambda: table, owner)
+    return root, accounts, commands, run, remove, inspect
 
 def attempt(state, args=(), status=0, done=True, approve=False):
-    root, accounts, commands, run, remove = state
+    root, accounts, commands, run, remove, inspect = state
     seen = []
     def cloudflare(args, lock_fd):
         seen.append("cloudflare")
@@ -154,11 +167,13 @@ def attempt(state, args=(), status=0, done=True, approve=False):
         with contextlib.redirect_stdout(io.StringIO()):
             code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
                                     cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
-                                    identity=identity, path_check=lambda: None, remove=remove)
+                                    identity=identity, path_check=lambda: None, remove=remove,
+                                    inspect=inspect)
     except RuntimeError:
         code = "refused"
     return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
-            "left": module.remaining(root, accounts.__getitem__), "other": (root / "srv/shared").is_dir(),
+            "left": module.remaining(root, accounts.__getitem__),
+            "other": (root / "srv/shared").is_dir() and (root / "usr/bin/cloudflared").is_file(),
             "commands": len(commands)}
 
 results = {
@@ -168,8 +183,12 @@ results = {
     "active": attempt(machine(active="active")),
     "unknown": attempt(machine(active="")),
     "mounted": attempt(machine(mount="home/codexia/backup")),
+    "foreign": attempt(machine(owner=identity[0] + 1)),
     "done": attempt(machine()),
 }
+orphaned = machine()
+orphaned[1].clear()
+results["orphaned"] = attempt(orphaned, approve=True)
 interrupted = machine()
 marker = interrupted[0] / module.supervisor.UNINSTALL_MARKER
 marker.write_text(json.dumps({"uid": identity[0], "gid": identity[1]}))
@@ -203,7 +222,9 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.equal(results.help.commands, 0);
   assert.deepEqual(outcome('unreported'), kept(3));
   assert.deepEqual(outcome('failed'), kept(3));
-  for (const name of ['active', 'unknown', 'mounted']) assert.deepEqual(outcome(name), kept('refused'), name);
+  for (const name of ['active', 'unknown']) assert.deepEqual(outcome(name), kept('refused'), name);
+  // A preservation problem known in advance stops before anything in Cloudflare changes.
+  for (const name of ['mounted', 'foreign', 'orphaned']) assert.deepEqual(outcome(name), kept('refused', []), name);
   assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);

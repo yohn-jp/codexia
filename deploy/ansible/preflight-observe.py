@@ -565,7 +565,14 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if not db["schemaBindingExists"] and not interrupted:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
-            return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+            pristine = {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
+            intent = state_dir / "owner-setup.intent"
+            if metadata(intent) is not None:
+                # A first installation that stopped before creating any object still binds the next one to its image.
+                image = private_text(intent).removesuffix("\n").split(":", 5)[-1]
+                require(re.fullmatch(full_image_pattern(), image))
+                pristine.update({"intentImage": image, "authoringEmpty": True})
+            return pristine
         # An unbound database holding application objects is an interrupted first initialization, never a
         # normal state. It is reported as such; only the recorded installation intent can resume it.
         require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))

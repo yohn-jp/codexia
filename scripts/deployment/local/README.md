@@ -152,7 +152,7 @@ sudo codexia-bootstrap uninstall
 
 `run` と同じ対象を選択し、削除するCloudflare専用資源とplanを確認して、公開ホスト名を入力します。続けてサービスアカウント（DB、原稿、秘密、State、VM内backup）と固定パスを削除します。元に戻せません。原稿を残す場合は、先に作品ごとのオープンエクスポート（ZIP）かVM外backupを取得してください。
 
-VM外backup、age鍵、OSの依存パッケージは残ります。パッケージは `sudo apt purge codexia-bootstrap` で削除します。停止した場合は表示された理由（削除対象内のマウント、停止を確認できないunit、読めないStateなど）を解消し、同じコマンドを再実行してください。
+VM外backup、age鍵、`/usr/bin/cloudflared`、OSの依存パッケージは残ります。パッケージは `sudo apt purge codexia-bootstrap` で削除します。停止した場合は表示された理由（削除対象内のマウント、停止を確認できないunit、読めないStateなど）を解消し、同じコマンドを再実行してください。
 
 `INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合は、表示に従ってください。原稿がないことを確認できた場合だけ撤去を案内します。
 

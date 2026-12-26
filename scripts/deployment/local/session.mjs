@@ -271,7 +271,7 @@ export function unresumableInstallation({ plan, host, image }) {
   if (!database || transaction || topology?.releaseRecord || ['running', 'held'].includes(backend?.state)) return null;
   if (database.authoringEmpty === false) return null;
   if (['ready', 'legacy'].includes(database.authState) && database.authoringEmpty !== true) return null;
-  const recorded = database.setupImage ?? database.bootstrapIntent?.image;
+  const recorded = database.setupImage ?? database.bootstrapIntent?.image ?? database.intentImage;
   let reason = recorded && recorded !== image ? '導入記録の版が今回の版と異なります' : null;
   // An expired registration key of this same release has its own reissue.
   if (!reason && plan && routeOf(plan) === 'R0' && database.ownerGrant !== 'expired') {

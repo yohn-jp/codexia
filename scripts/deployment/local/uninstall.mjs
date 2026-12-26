@@ -15,6 +15,7 @@ const DATA_WARNING = [
 
 export async function uninstallCloudflare({
   hasState,
+  stateAbsent,
   retainedState,
   recover,
   readResources,
@@ -31,6 +32,13 @@ export async function uninstallCloudflare({
       throw new NeedsAction('NOT_APPROVED', '撤去を中止しました。何も削除していません', 'sudo codexia-bootstrap uninstall');
   };
   if (!hasState()) {
+    // Missing credentials say nothing about the State itself or about what it recorded in Cloudflare.
+    if (retainedState() || !stateAbsent())
+      throw new NeedsAction(
+        'STATE_UNPROVEN',
+        'State の資格がありませんが、State が存在しないことを確認できません。何も削除していません',
+        '退避 State と VM 内の DB を確認し、State の資格を復旧してから再実行してください',
+      );
     notice('この VM に OpenTofu State はありません。Cloudflare は変更しません（専用資源があれば残ります）。');
     return approve('uninstall');
   }
