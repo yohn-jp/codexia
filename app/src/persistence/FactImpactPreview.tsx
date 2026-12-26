@@ -5,13 +5,12 @@ import { Button } from '../ui/Button';
 import { quoteSourceLabel, revealableEvidence } from './evidence-source';
 import { FactReview } from './FactReview';
 import { groupImpact } from './fact-impact';
-import { reviewBasis, reviewKey, reviewState, reviewsByEvidence } from './fact-review';
+import { type Review, reviewBasis, reviewState, reviewsByEvidence } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
 import { useFactReviews } from './useFactReviews';
 
 export function FactImpactPreview({
-  reviewScope,
   proposition,
   projectId,
   assertionId,
@@ -22,8 +21,8 @@ export function FactImpactPreview({
   onOpenEvidence,
   busy,
   onSave,
+  unsaved,
 }: {
-  reviewScope: string;
   proposition: Assertion['proposition'];
   projectId: string;
   assertionId: string;
@@ -34,18 +33,23 @@ export function FactImpactPreview({
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   busy: boolean;
   onSave?: () => void;
+  /** Present for a change that is not saved yet: its decisions stay with the draft. */
+  unsaved?: { reviews: readonly Review[]; record: (review: Review) => void };
 }) {
-  const { entries, digest, save, error } = useFactReviews(reviewKey(reviewScope, assertionId), proposition, active);
+  const { entries, digest, save, saving, error } = useFactReviews(projectId, assertionId, proposition, active);
   const history = useMemo(() => reviewsByEvidence(entries), [entries]);
   const { rows, retry } = useAssertionEvidence(projectId, assertionId, evidenceVersion, active);
   const result = useMemo(() => {
     if (!Array.isArray(rows)) return rows;
     const candidates = rows.map(({ link, evidence }) => {
       const basis = digest && evidence && revealableEvidence(evidence) ? reviewBasis(digest, link.role, evidence.anchor) : null;
-      return { link, evidence, review: reviewState(history.get(link.evidenceId) ?? [], basis) };
+      const draft = unsaved?.reviews.find(review => review.evidenceId === link.evidenceId);
+      return { link, evidence, review: reviewState(history.get(link.evidenceId) ?? [], basis, draft) };
     });
     return { ...groupImpact(candidates), count: candidates.length };
-  }, [rows, digest, history]);
+  }, [rows, digest, history, unsaved?.reviews]);
+  const record = unsaved?.record ?? save;
+  const disabled = busy || saving;
   if (!result && active) return <p role="status">関連する本文を調べています。</p>;
   if (!result || result === 'error')
     return (
@@ -63,14 +67,17 @@ export function FactImpactPreview({
         見直し候補 · {result.documents.size}文書
       </p>
       <p className={styles.guidance}>この命題に直接結び付けた根拠だけを表示します。未登録の場面は含みません。</p>
-      <p className={styles.guidance}>判断はこのブラウザーだけに保存します。設定や根拠の内容が変わると再確認が必要です。</p>
+      <p className={styles.guidance}>
+        {unsaved ? '変更案への判断は、変更を保存すると記録します。' : '判断は作品とともに保存します。'}
+        設定や根拠の内容が変わると再確認が必要です。
+      </p>
       {Boolean(error) && <p role="alert">{error}</p>}
       {result.count >= 500 && <p className={styles.guidance}>取得上限の500件を表示しています。</p>}
       {result.missing.length > 0 && <p className={styles.guidance}>参照先不明の根拠が{result.missing.length}件あります。</p>}
       {result.missing.map(({ link, review }) => (
         <div key={link.evidenceId} className={styles.item}>
           <p>{evidenceRoles[link.role]} · 参照先不明</p>
-          {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} save={save} />}
+          {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />}
         </div>
       ))}
       {[...result.documents].map(([id, rows]) => (
@@ -93,7 +100,7 @@ export function FactImpactPreview({
                 >
                   {revealableEvidence(evidence) ? '原稿を開く' : '引用と位置を確認'} · {evidence.quote || '引用なし'}
                 </Button>
-                {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} save={save} />}
+                {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />}
               </div>
             ) : null,
           )}

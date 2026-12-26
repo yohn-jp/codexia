@@ -15,7 +15,7 @@ import { StatusMessage } from '../ui/StatusMessage';
 import { AssertionEvidenceList } from './AssertionEvidenceList';
 import { revealableEvidence } from './evidence-source';
 import { FactEditor } from './FactEditor';
-import { type FactDrafts, updateFactDraft } from './fact-fields';
+import { type FactDraft, type FactDrafts, updateFactDraft } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -79,7 +79,6 @@ function documentPaths(documents: PersistenceDocuments): Record<string, string> 
 }
 
 export function KnowledgeContextInspector({
-  reviewScope,
   node,
   nodes,
   documentId,
@@ -103,7 +102,6 @@ export function KnowledgeContextInspector({
   draft = emptyKnowledgeDraft,
   onDraftChange,
 }: {
-  reviewScope: string;
   node: KnowledgeNode;
   nodes: KnowledgeNode[];
   documentId?: string;
@@ -192,7 +190,12 @@ export function KnowledgeContextInspector({
       true,
     );
 
-  const assertionSave = (assertion: Assertion, status: Assertion['status'], proposition = assertion.proposition): Promise<void> =>
+  const assertionSave = (
+    assertion: Assertion,
+    status: Assertion['status'],
+    proposition = assertion.proposition,
+    reviews?: FactDraft['reviews'],
+  ): Promise<void> =>
     mutate(async () => {
       try {
         await api.savePersistenceAssertion(projectId, assertion.id, {
@@ -203,6 +206,7 @@ export function KnowledgeContextInspector({
           confidence: assertion.confidence,
           status,
           expectedVersion: assertion.version,
+          reviews,
         });
       } catch (error) {
         if (error instanceof ApiError && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION')
@@ -554,7 +558,6 @@ export function KnowledgeContextInspector({
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
                       <FactEditor
-                        reviewScope={reviewScope}
                         canEdit={canEdit}
                         key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
                         assertion={assertion}
@@ -569,7 +572,7 @@ export function KnowledgeContextInspector({
                         documentLabels={documentLabels}
                         onOpenEvidence={onOpenEvidence}
                         busy={busy}
-                        onSave={proposition => void assertionSave(assertion, 'proposed', proposition)}
+                        onSave={(proposition, reviews) => void assertionSave(assertion, 'proposed', proposition, reviews)}
                       />
                       <AssertionEvidenceList
                         projectId={projectId}

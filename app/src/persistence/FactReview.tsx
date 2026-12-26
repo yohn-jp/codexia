@@ -1,15 +1,17 @@
 import { Select } from '../ui/Field';
-import { type Decision, decisionLabels, type History, type reviewState } from './fact-review';
+import { type Decision, decisionLabels, type Review, type reviewState } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 
 export function FactReview({
   evidenceId,
   review,
+  disabled,
   save,
 }: {
+  disabled: boolean;
   evidenceId: string;
   review: ReturnType<typeof reviewState>;
-  save: (entry: History[number]) => void;
+  save: (entry: Review) => void;
 }) {
   const { basis, latest, older, current } = review;
   return (
@@ -21,6 +23,7 @@ export function FactReview({
         <label className={styles.field}>
           見直しの判断
           <Select
+            disabled={disabled}
             value={current?.decision ?? ''}
             onChange={event => {
               const decision = event.currentTarget.value;

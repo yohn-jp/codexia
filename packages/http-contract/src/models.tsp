@@ -1083,6 +1083,30 @@ model PersistenceAssertionUpdateRequest {
   confidence?: UnitConfidence | null;
   status: "proposed" | "confirmed" | "rejected" | "retired";
   expectedVersion: PositiveVersion | null;
+  /** Review decisions made on this unsaved change, recorded only when the assertion is saved. */
+  reviews?: PersistenceFactReview[];
+  ...Record<never>;
+}
+
+model PersistenceFactReview {
+  evidenceId: PersistenceId;
+  /** Opaque identity of the reviewed value and passage. */
+  @minLength(1) @maxLength(1024)
+  basis: string;
+  decision: "revise" | "checked" | "keep";
+  ...Record<never>;
+}
+
+model PersistenceFactReviewCreateRequest {
+  review: PersistenceFactReview;
+  expectedVersion: PositiveVersion | null;
+  ...Record<never>;
+}
+
+model PersistenceFactReviewHistory {
+  /** Newest first. */
+  reviews: PersistenceFactReview[];
+  version: PositiveVersion | null;
   ...Record<never>;
 }
 

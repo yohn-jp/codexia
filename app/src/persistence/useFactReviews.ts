@@ -1,39 +1,51 @@
 import type { Assertion } from '@codexia/persistence-contracts';
 import { useEffect, useState } from 'react';
-import { factDigest, type History, readReviews, recordReview } from './fact-review';
+import { ApiError, api } from '../api';
+import { factDigest, type Review } from './fact-review';
 
-export function useFactReviews(key: string, proposition: Assertion['proposition'], active: boolean) {
+type Saved = Awaited<ReturnType<typeof api.persistenceAssertionReviews>>;
+
+export function useFactReviews(projectId: string, assertionId: string, proposition: Assertion['proposition'], active: boolean) {
   const { statement, fieldName, fieldValue } = proposition;
-  const [digest, setDigest] = useState<string>();
-  const [entries, setEntries] = useState<History>([]);
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<Saved & { digest: string }>();
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!active) return;
-    let cancelled = false;
-    async function load() {
-      try {
-        const hash = await factDigest({ statement, fieldName, fieldValue });
-        if (cancelled) return;
-        setEntries(readReviews(window.localStorage, key));
-        setDigest(hash);
-      } catch {
-        if (!cancelled) setError('このブラウザーで判断を読み込めませんでした。');
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [active, key, statement, fieldName, fieldValue]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    void Promise.all([
+      factDigest({ statement, fieldName, fieldValue }),
+      api.persistenceAssertionReviews(projectId, assertionId, signal),
+    ]).then(
+      ([digest, saved]) => {
+        if (!signal.aborted) setLoaded({ ...saved, digest });
+      },
+      () => {
+        if (!signal.aborted) setError('判断を読み込めませんでした。');
+      },
+    );
+    return () => controller.abort();
+  }, [active, projectId, assertionId, statement, fieldName, fieldValue, attempt]);
 
-  function save(entry: History[number]) {
+  async function save(review: Review) {
+    if (!loaded) return;
+    setSaving(true);
+    setError('');
     try {
-      setEntries(recordReview(window.localStorage, key, entry));
-      setError('');
-    } catch {
-      setError('判断を保存できませんでした。');
+      const saved = await api.recordPersistenceAssertionReview(projectId, assertionId, { review, expectedVersion: loaded.version });
+      setLoaded({ ...saved, digest: loaded.digest });
+    } catch (cause) {
+      const stale = cause instanceof ApiError && cause.status === 409;
+      setError(stale ? '判断が別の操作で更新されました。内容を確認して選び直してください。' : '判断を保存できませんでした。');
+      if (stale) setAttempt(previous => previous + 1);
+    } finally {
+      setSaving(false);
     }
   }
-  return { entries, digest, error, save };
+  return { entries: loaded?.reviews ?? noReviews, digest: loaded?.digest, error, saving, save };
 }
+
+const noReviews: Review[] = [];

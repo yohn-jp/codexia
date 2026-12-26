@@ -7,8 +7,9 @@ import { FactImpactPreview } from './FactImpactPreview';
 import { type FactDraft, factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 
+const noReviews: NonNullable<FactDraft['reviews']> = [];
+
 export function FactEditor({
-  reviewScope,
   assertion,
   draft,
   onDraft,
@@ -19,7 +20,6 @@ export function FactEditor({
   onOpenEvidence,
   onSave,
 }: {
-  reviewScope: string;
   assertion: Assertion;
   draft: FactDraft | undefined;
   onDraft: (edit: FactDraft | null) => void;
@@ -28,7 +28,7 @@ export function FactEditor({
   evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
-  onSave: (proposition: Assertion['proposition']) => void;
+  onSave: (proposition: Assertion['proposition'], reviews?: FactDraft['reviews']) => void;
 }) {
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
@@ -97,7 +97,6 @@ export function FactEditor({
         {!draft && (
           <FactImpactPreview
             key="saved"
-            reviewScope={reviewScope}
             proposition={assertion.proposition}
             projectId={assertion.projectId}
             assertionId={assertion.id}
@@ -113,7 +112,6 @@ export function FactEditor({
           next && (
             <FactImpactPreview
               key={JSON.stringify([name, value])}
-              reviewScope={reviewScope}
               proposition={next}
               projectId={assertion.projectId}
               assertionId={assertion.id}
@@ -123,7 +121,15 @@ export function FactEditor({
               evidenceVersion={evidenceVersion}
               documentLabels={documentLabels}
               onOpenEvidence={onOpenEvidence}
-              onSave={() => onSave(next)}
+              onSave={() => onSave(next, draft?.reviews)}
+              unsaved={{
+                reviews: draft?.reviews ?? noReviews,
+                record: review => {
+                  if (!draft) return;
+                  const others = draft.reviews?.filter(item => item.evidenceId !== review.evidenceId) ?? [];
+                  onDraft({ ...draft, reviews: [...others, review] });
+                },
+              }}
             />
           )
         ) : (
