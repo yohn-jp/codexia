@@ -14,7 +14,7 @@ import { EXIT, migratePublicProtocol, NeedsAction, runLocalBootstrap } from './s
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
-  return true;
+  return request.id !== 'owner-registered';
 };
 
 test('R8 updates only the independently changed certified components and converges on their actual identities', async () => {
@@ -329,7 +329,7 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
 test('an interrupted update invalidates the earlier ACTIVE observation', async () => {
   const s = scenario('r8');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     const diagnostics = createDiagnostics({ command: 'run' });
     s.deps.diagnostics = diagnostics;
     const observe = s.deps.ports.observe;
@@ -350,7 +350,7 @@ test('a blocked or interrupted normal deployment does not claim ACTIVE or ask fo
   for (const kind of ['missing-frontend', 'unknown-frontend', 'journal', 'backend-fault', 'closed-gate']) {
     const s = scenario('r8');
     try {
-      s.deps.ui.approve = async () => true;
+      s.deps.ui.approve = async request => request.id !== 'owner-registered';
       const initial = createDiagnostics({ command: 'run' });
       s.deps.diagnostics = initial;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -419,7 +419,7 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
     const approvals = [];
     s.deps.ui.approve = async request => {
       approvals.push(request.id);
-      return true;
+      return request.id !== 'owner-registered';
     };
     let animatedTask = false;
     s.deps.ui.task = async (_label, run) => {
@@ -466,7 +466,7 @@ test('R4 stays unknown when connector execution succeeds but protected publicati
     r4Infrastructure(s, { outputs: outputsOf });
     const diagnostics = createDiagnostics({ command: 'run' });
     s.deps.diagnostics = diagnostics;
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     const observe = s.deps.observeWorld;
     let failPublication = true;
@@ -566,7 +566,7 @@ test('R4 connector completion never advances on unknown or mismatched retained h
         r4Infrastructure(s, { outputs: outputsOf });
         const diagnostics = createDiagnostics({ command: 'run' });
         s.deps.diagnostics = diagnostics;
-        s.deps.ui.approve = async () => true;
+        s.deps.ui.approve = async request => request.id !== 'owner-registered';
         s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
         const observe = s.deps.observeWorld;
         s.deps.observeWorld = async () => {
@@ -587,46 +587,87 @@ test('R4 connector completion never advances on unknown or mismatched retained h
   }
 });
 
-test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through independent preparation and activation approvals', async () => {
-  const s = scenario('r4');
-  try {
-    const ids = [];
-    let selections = 0;
-    const select = s.deps.cloudflare.select;
-    s.deps.cloudflare.select = () => {
-      selections += 1;
-      return select();
-    };
-    s.deps.multiStage = true;
-    s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
-    s.deps.ui.approve = async request => {
-      ids.push(request.id);
-      return true;
-    };
-    r4Infrastructure(s, { outputs: outputsOf });
-    s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
-    s.deps.protocol = { enabled: () => false };
+test('[TEST-OPS-001-004] guided run completes a fresh installation in one invocation, and resumes registration after a refusal', async t => {
+  for (const resume of [false, true]) {
+    await t.test(resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation', async () => {
+      const s = scenario('r4');
+      try {
+        const ids = [];
+        let selections = 0;
+        const select = s.deps.cloudflare.select;
+        s.deps.cloudflare.select = () => {
+          selections += 1;
+          return select();
+        };
+        s.deps.multiStage = true;
+        s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
+        r4Infrastructure(s, { outputs: outputsOf });
+        s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
+        let requested = false;
+        let enabled = false;
+        s.deps.protocol = {
+          enabled: () => enabled,
+          request: () => {
+            requested = true;
+          },
+          paths: () => ['/mcp'],
+        };
+        const { changeInfrastructure } = s.deps.engine;
+        s.deps.engine = {
+          ...s.deps.engine,
+          changeInfrastructure: async (lock, config, input) => {
+            if (!requested) return changeInfrastructure(lock, config, input);
+            if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
+              return { status: 'NOT_APPROVED' };
+            const world = s.readWorld();
+            world.edge.publicProtocolEnabled = true;
+            fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+            enabled = true;
+            return { status: 'APPLIED' };
+          },
+        };
+        let registers = !resume;
+        s.deps.ui.approve = async request => {
+          ids.push(request.id);
+          if (request.id !== 'owner-registered') return true;
+          if (registers) {
+            const registered = s.readWorld();
+            assert.equal(registered.host.backend.state, 'setup');
+            assert.equal(registered.host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+            registered.host.database.authState = 'unprepared';
+            fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+          }
+          return registers;
+        };
 
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup']);
-    assert.doesNotMatch(s.notices.join('\n'), /執筆を始める|--enable-public-protocol/u);
-    assert.equal(selections, 1);
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
-    assert.equal(s.readWorld().host.backend.state, 'setup');
-
-    const registered = s.readWorld();
-    registered.host.database.authState = 'unprepared';
-    fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(ids.slice(4), ['r5-prepare-activation', 'r6']);
-    const summary = s.notices.join('\n');
-    assert.match(summary, /執筆を始める: https:\/\/example\.test\/desktop\//u);
-    assert.match(summary, /外部 MCP.*--enable-public-protocol/u);
-    assert.equal(selections, 2);
-    assert.equal(s.readWorld().host.backend.state, 'running');
-    assert.ok(hostLockFree(s.state));
-  } finally {
-    s.cleanup();
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        if (resume) {
+          assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
+          assert.doesNotMatch(s.notices.join('\n'), /執筆を始める/u);
+          assert.equal(selections, 1);
+          assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+          assert.equal(s.readWorld().host.backend.state, 'setup');
+          registers = true;
+          ids.length = 0;
+          assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        }
+        assert.deepEqual(ids, [
+          ...(resume ? [] : ['r4', 'connector-install', 'r5', 'r5-owner-setup']),
+          'owner-registered',
+          'r5-prepare-activation',
+          'r6',
+          'public-protocol',
+        ]);
+        assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
+        assert.equal(selections, resume ? 2 : 1);
+        assert.equal(s.readWorld().host.backend.state, 'running');
+        assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
+        assert.equal(enabled, true);
+        assert.ok(hostLockFree(s.state));
+      } finally {
+        s.cleanup();
+      }
+    });
   }
 });
 
@@ -656,7 +697,7 @@ for (const emptyAuthSchema of [false, true]) {
       const ids = [];
       s.deps.ui.approve = async request => {
         ids.push(request.id);
-        return true;
+        return request.id !== 'owner-registered';
       };
       world.host.database.bootstrapIntent.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
       fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
@@ -669,7 +710,7 @@ for (const emptyAuthSchema of [false, true]) {
       s.deps.multiStage = true;
       r4Infrastructure(s, { outputs: outputsOf });
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-      assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup']);
+      assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
       assert.equal(s.calls()[0].stage, 'bootstrap');
       assert.equal(s.calls()[0].vars.codexia_database_initialization_approved, false);
       assert.equal(s.calls()[0].vars.codexia_auth_continuation_approved, true);
@@ -711,7 +752,7 @@ test('an interrupted R4 (connector refused) resumes: the rerun converges the rem
     );
     assert.equal(s.readWorld().host.H, 'partial');
     assert.ok(hostLockFree(s.state));
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().at(-1).stage, 'connector');
     assert.equal(s.readWorld().host.H, 'ready');
@@ -727,7 +768,7 @@ test('a failed host preflight (before any Plan) still resumes through the operat
     s.deps.preflightHost = async () => {
       throw Object.assign(new Error('host unreachable'), { code: 'HOST_UNOBSERVABLE' });
     };
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     const exit = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.notEqual(exit, EXIT.OK, s.notices.join('\n'));
     const text = s.notices.join('\n');
@@ -742,7 +783,7 @@ test('a missing connector credential in the State stops without re-issuing anyth
   const s = scenario('r4');
   try {
     r4Infrastructure(s, { outputs: { tunnel_id: 'tunnel-1' } });
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.deepEqual(
       s.calls().map(call => call.stage),
@@ -896,7 +937,7 @@ test('Cloudflare convergence creates only what was observed absent, only after i
       if (expected && JSON.stringify(expected) !== JSON.stringify(observed)) throw new Error('author policy changed');
       return observed;
     };
-    deps.ui.approve = async () => true;
+    deps.ui.approve = async request => request.id !== 'owner-registered';
     await assert.rejects(convergeCloudflare({ deps, target: t }), /author policy changed/u);
     assert.ok(!fs.existsSync(path.join(work, 'applied')), 'a policy change while approval was pending prevents apply');
     assert.ok(hostLockFree(s.state));
@@ -923,7 +964,7 @@ test('R5 end to end: initial Frontend publication, re-observation, separate gran
 
     s.deps.ui.approve = async () => false;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     s.deps.canRevealSecret = () => false;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
     assert.equal(s.calls().length, 0);
@@ -1007,7 +1048,7 @@ test('R5 only confirms the expected protected publication and the same installat
       await t.test(`${phase}: ${label}`, async () => {
         const s = scenario('r5');
         try {
-          s.deps.ui.approve = async () => true;
+          s.deps.ui.approve = async request => request.id !== 'owner-registered';
           const release = await s.deps.acquireRelease();
           const world = s.readWorld();
           if (phase !== 'frontend')
@@ -1096,7 +1137,7 @@ test('R5 does not reuse an issued-grant publication when its protection or certi
 test('R5 resumes only the setup-only API publication after an interrupted issuance and never reveals the key again', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     // The grant digest was stored, then the setup-only API failed to start or publish.
     const interrupted = s.readWorld();
@@ -1109,7 +1150,7 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
     s.deps.multiStage = true;
     s.deps.ui.approve = async request => {
       requests.push(request);
-      return true;
+      return request.id !== 'owner-registered';
     };
     const withoutCheckpoint = s.readWorld();
     delete withoutCheckpoint.host.database.ownerSetupCheckpoint;
@@ -1121,7 +1162,7 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(
       requests.map(request => request.id),
-      ['r5-owner-publish'],
+      ['r5-owner-publish', 'owner-registered'],
     );
     const details = requests[0].details.join('\n');
     assert.match(details, /発行済みの登録キーは再表示しません/u);
@@ -1140,7 +1181,7 @@ test('R5 resumes only the setup-only API publication after an interrupted issuan
 test('an expired enrollment grant stops with the separately approved reissue and never issues a key by itself', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const expired = s.readWorld();
     expired.host.database = { ...expired.host.database, authState: 'recovery', ownerGrant: 'expired' };
@@ -1183,7 +1224,7 @@ test('an unrecoverable probe secret names the exact token and grant; a usable or
       s.deps.probeTokenAddress = address;
       s.deps.resumeCommand = ({ probeRepair } = {}) =>
         `sudo /usr/bin/codexia-bootstrap run${probeRepair ? ` --allow-rotate '${address}'` : ''}`;
-      s.deps.ui.approve = async () => true;
+      s.deps.ui.approve = async request => request.id !== 'owner-registered';
       s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
       const observe = s.deps.observeWorld;
       s.deps.observeWorld = async () => {
@@ -1367,7 +1408,7 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     const approvals = [];
     s.deps.ui.approve = async request => {
       approvals.push(request);
-      return true;
+      return request.id !== 'owner-registered';
     };
     const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
     assert.equal(status, EXIT.OK, s.notices.join('\n'));
@@ -1405,7 +1446,7 @@ test('adopting an existing Tunnel: base → settle → approved import of the ob
     s.notices.length = 0;
     s.deps.ui.approve = async request => {
       approvals.push(request);
-      return true;
+      return request.id !== 'owner-registered';
     };
     const rerun = await runLocalBootstrap({ command: 'run', deps: s.deps });
     const rerunText = s.notices.join('\n');
@@ -1665,7 +1706,7 @@ test('a registered owner with an empty work database recovers missing protected 
 test('R5 with the registration API already published asks nothing and says to register', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     // publish the Frontend, then issue the grant and open the setup-only API
     for (let run = 0; run < 2; run++) assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
     const calls = s.calls().length;
@@ -1721,7 +1762,7 @@ test('a refused update reports the service it observed running, not one that nev
 test('R5 preparation cannot verify an open gate or admit the next activation', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const registered = s.readWorld();
@@ -1747,7 +1788,7 @@ test('R5 preparation cannot verify an open gate or admit the next activation', a
 test('after the owner registers (A=unprepared) the same entry prepares activation under its own approval, never re-issues a grant, then reaches R6', async () => {
   const s = scenario('r5');
   try {
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // Frontend publication
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n')); // owner-setup (grant handoff)
     assert.deepEqual(
@@ -1789,7 +1830,7 @@ test('after the owner registers (A=unprepared) the same entry prepares activatio
     assert.equal(s.calls().length, 1, 'an expired R5 approval changes nothing');
     assert.ok(fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'the renewed window is kept for the next approval');
 
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.ok(!fs.existsSync(path.join(s.state, 'r5-approval-window.json')), 'a consumed R5 window is not kept');
     const calls = s.calls();
@@ -1860,7 +1901,6 @@ test('per-path Access resources are migrated only under the public-protocol appr
   const asked = [];
   const converged = [];
   const deps = {
-    enablePublicProtocol: false,
     lifecycle: undefined,
     ui: {
       approve: async request => {
@@ -1871,15 +1911,8 @@ test('per-path Access resources are migrated only under the public-protocol appr
     protocol: { paths: () => ['/mcp'], request: () => converged.push('requested') },
   };
   const target = { accountId: 'a', zoneId: 'z' };
-  for (const input of [
-    { command: 'run', enablePublicProtocol: false },
-    { command: 'plan', enablePublicProtocol: true },
-  ]) {
-    deps.enablePublicProtocol = input.enablePublicProtocol;
-    await assert.rejects(migratePublicProtocol({ deps, target, command: input.command, retired }), { code: 'PUBLIC_PATH_MIGRATION' });
-  }
+  await assert.rejects(migratePublicProtocol({ deps, target, command: 'plan', retired }), { code: 'PUBLIC_PATH_MIGRATION' });
   assert.equal(asked.length, 0);
-  deps.enablePublicProtocol = true;
   await assert.rejects(migratePublicProtocol({ deps, target, command: 'run', retired }), { code: 'NOT_APPROVED' });
   assert.deepEqual(
     asked.map(request => request.id),
@@ -1953,7 +1986,7 @@ test('per-path Access resources are migrated only under the public-protocol appr
   await convergeCloudflare({ deps, target });
 });
 
-test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; the same OpenTofu transaction applies it and the edge is re-observed', async () => {
+test('public protocol: only a converged runtime may take the approved transition; R5 and earlier never; one approval covers the OpenTofu transaction that applies it and the edge is re-observed', async t => {
   const protocol = { enabled: false, requested: false };
   const deploy = s => {
     s.deps.infrastructure = {
@@ -1976,8 +2009,10 @@ test('public protocol: only a converged runtime may take the approved transition
       importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (lock, _config, input) => {
         assert.ok(lock.held(), 'the transition runs under the engine host lock');
-        converge.push({ update: [...input.allow.update] });
         assert.equal(protocol.requested, true, 'the desired value is requested before the plan');
+        if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
+          return { status: 'NOT_APPROVED' };
+        converge.push({ update: [...input.allow.update] });
         const world = s.readWorld();
         world.edge = { ...world.edge, publicProtocolEnabled: true };
         fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
@@ -1988,34 +2023,30 @@ test('public protocol: only a converged runtime may take the approved transition
     return converge;
   };
 
-  // R5 (Owner registration pending): the transition is refused with no side effect and no approval.
+  // R5 (Owner registration pending): the publication is neither offered nor applied.
   const early = scenario('r5');
   try {
     const converge = deploy(early);
-    early.deps.enablePublicProtocol = true;
-    early.deps.ui.approve = async () => assert.fail('R5 must not reach the public-protocol approval');
-    for (const command of ['plan', 'run']) {
-      early.notices.length = 0;
-      assert.equal(await runLocalBootstrap({ command, deps: early.deps }), EXIT.NEEDS_ACTION);
-      assert.ok(
-        early.notices.some(line => /PROTOCOL_NOT_ADMITTED/u.test(line)),
-        command,
-      );
-    }
+    const asked = [];
+    early.deps.ui.approve = async request => {
+      asked.push(request.id);
+      return false;
+    };
+    for (const command of ['plan', 'run']) await runLocalBootstrap({ command, deps: early.deps });
+    assert.ok(!asked.includes('public-protocol'));
     assert.equal(converge.length, 0);
     assert.equal(protocol.requested, false);
   } finally {
     early.cleanup();
   }
 
-  // A converged runtime: refused approval changes nothing; the approval then applies exactly the ingress update.
+  // A converged runtime: a declined publication is not a failure; the approval then applies exactly the ingress update.
   const s = scenario('r8');
   try {
     // converge the runtime first so that the plan is a no-op
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     const converge = deploy(s);
-    s.deps.enablePublicProtocol = true;
     s.deps.ui.approve = async () => assert.fail('a plan must not request approval to change the edge');
     assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
     assert.equal(converge.length, 0);
@@ -2024,13 +2055,14 @@ test('public protocol: only a converged runtime may take the approved transition
       asked.push(request);
       return false;
     };
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(
       asked.map(request => request.id),
       ['public-protocol'],
     );
+    assert.ok(asked[0].impact.includes('公開path: /mcp'), 'the one approval names the public paths');
     assert.equal(converge.length, 0, 'a refused approval applies nothing');
-    s.deps.ui.approve = async () => true;
+    s.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(converge, [
       {
@@ -2049,10 +2081,58 @@ test('public protocol: only a converged runtime may take the approved transition
     s.cleanup();
   }
 
+  // A public edge alone is not success if the Backend drifts during the approved apply.
+  const changed = scenario('r8');
+  try {
+    protocol.enabled = false;
+    protocol.requested = false;
+    changed.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.OK);
+    deploy(changed);
+    const apply = changed.deps.engine.changeInfrastructure;
+    changed.deps.engine.changeInfrastructure = async (...args) => {
+      const result = await apply(...args);
+      const world = changed.readWorld();
+      world.host.backend = { state: 'absent' };
+      fs.writeFileSync(path.join(changed.dir, 'world.json'), JSON.stringify(world));
+      return result;
+    };
+    changed.deps.wait = async () => assert.fail('runtime drift is not a propagation wait');
+    changed.deps.diagnostics = createDiagnostics({ command: 'run' });
+    changed.notices.length = 0;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.UNKNOWN);
+    assert.equal(changed.deps.diagnostics.report({ exit: EXIT.UNKNOWN }).activation, 'UNKNOWN');
+    assert.doesNotMatch(changed.notices.join('\n'), /執筆を始める:|この実行では変更していない/u);
+  } finally {
+    changed.cleanup();
+  }
+
+  const unknown = scenario('r8');
+  try {
+    protocol.enabled = false;
+    protocol.requested = false;
+    unknown.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.OK);
+    deploy(unknown);
+    const apply = unknown.deps.engine.changeInfrastructure;
+    unknown.deps.engine.changeInfrastructure = async (...args) => {
+      const result = await apply(...args);
+      const world = unknown.readWorld();
+      world.edge.ingressConverged = null;
+      fs.writeFileSync(path.join(unknown.dir, 'world.json'), JSON.stringify(world));
+      return result;
+    };
+    unknown.deps.wait = async () => assert.fail('unknown evidence is not a propagation wait');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.UNKNOWN);
+    assert.match(unknown.notices.join('\n'), /観測が不明/u);
+  } finally {
+    unknown.cleanup();
+  }
+
   // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.
   const drifted = scenario('r8');
   try {
-    drifted.deps.ui.approve = async () => true;
+    drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
     const world = drifted.readWorld();
     world.edge = { ...world.edge, ingressConverged: false };
@@ -2060,10 +2140,60 @@ test('public protocol: only a converged runtime may take the approved transition
     drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any approval');
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
-    drifted.deps.enablePublicProtocol = true;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
   } finally {
     drifted.cleanup();
+  }
+
+  // The applied change may be observed late: the re-observation waits a bounded number of times and names what is missing.
+  for (const reflectedAfter of [1, null, 'deadline']) {
+    const late = scenario('r8');
+    let time = performance.now();
+    const clock = reflectedAfter === 'deadline' ? t.mock.method(performance, 'now', () => time) : null;
+    try {
+      protocol.enabled = false;
+      protocol.requested = false;
+      late.deps.ui.approve = async request => request.id !== 'owner-registered';
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
+      const convergence = deploy(late);
+      const observe = late.deps.observeWorld;
+      let settleReads = 0;
+      late.deps.observeWorld = async options => {
+        if (convergence.length) {
+          settleReads++;
+          assert.equal(options?.settlingPublicProtocol, true);
+        }
+        return observe(options);
+      };
+      const apply = late.deps.engine.changeInfrastructure;
+      late.deps.engine.changeInfrastructure = async (...args) => {
+        const result = await apply(...args);
+        protocol.enabled = false;
+        const world = late.readWorld();
+        world.edge = { ...world.edge, publicProtocolEnabled: false, ingressConverged: false };
+        fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
+        return result;
+      };
+      const waits = [];
+      late.deps.wait = async milliseconds => {
+        waits.push(milliseconds);
+        if (clock) time += 5 * 60_000;
+        if (waits.length === reflectedAfter) {
+          protocol.enabled = true;
+          const world = late.readWorld();
+          world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: true };
+          fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
+        }
+      };
+      const exit = await runLocalBootstrap({ command: 'run', deps: late.deps });
+      assert.equal(exit, reflectedAfter === 1 ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
+      assert.equal(waits.length, reflectedAfter === 'deadline' ? 1 : (reflectedAfter ?? 7));
+      if (clock) assert.equal(settleReads, 1, 'no observation may start at the expired deadline');
+      assert.equal(convergence.length, 1, 'read-only settling may never reapply');
+      if (reflectedAfter !== 1) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態とTunnel ingressの収束を確認できない/u);
+    } finally {
+      clock?.mock.restore();
+      late.cleanup();
+    }
   }
 });
 

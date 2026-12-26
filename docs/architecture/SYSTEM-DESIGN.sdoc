@@ -108,7 +108,7 @@ STATEMENT: >>>
 | 保存 | 観測した base Revision、入力差分・ハッシュ、冪等キーを使い、DB の確定 receipt とローカル journal を整合させる |
 | 競合・応答喪失 | stale write は競合として拒否、応答喪失は同一操作 ID で照合し、原稿を捨てない |
 | Snapshot | project/version を固定し、異なる時点の資料を同一結果に混合しない |
-| 提案 | module/MCP は読取・計算・提案まで。作者による承認と適用、DB 同一トランザクション内の再検証が必要 |
+| 提案 | module/MCP は読取・計算・提案が既定。作者による明示承認または [LINK: DOC-ARCHITECTURE-MCP-OAUTH, 共同執筆の委譲]、DB 同一トランザクション内の再検証と適用が必要 |
 | 認証 | Better Auth のセッションと OAuth を使用。手入力の長期固定 API トークンを設けず、owner・scope・対象資源を API 側で認可する |
 | 障害分離 | DB 不可時に Git/ファイルへの代替書込を行わない。Optional module の失敗は Core 執筆を停止させない |
 | 更新 | 署名ではなく、検証済み main・イメージ digest・証明書・互換性・承認を満たす一経路のみが本番を変更する |

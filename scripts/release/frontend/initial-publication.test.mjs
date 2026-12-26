@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
@@ -35,6 +36,11 @@ const apps = [hostname, `${hostname}/api/version`, `${hostname}/desktop/update-i
   aud: String(index).repeat(64),
   type: 'self_hosted',
 }));
+const protocolPaths = Object.entries(
+  JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
+)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([, value]) => value);
 const controls = { _headers: 'certified headers', _redirects: 'certified redirects' };
 const controlsSha256 = Object.fromEntries(
   Object.entries(controls).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]),
@@ -47,7 +53,7 @@ const certifiedAssets = () =>
     ]),
   );
 
-function fixture() {
+function fixture(pinnedPublicProtocol = false) {
   const writes = [];
   const state = {
     preview: false,
@@ -67,6 +73,13 @@ function fixture() {
     setupExposed: false,
     foreignSshTag: false,
     overrideHost: null,
+    accessPublic: false,
+    tunnelPublic: false,
+    reflectDuringObservation: false,
+    accessReads: 0,
+    tunnelReads: 0,
+    dnsReads: 0,
+    changeDnsDuringReflection: false,
     bypassPublicationGate: false,
     omitTunnelMetadata: false,
     foreignIngressHost: false,
@@ -92,7 +105,7 @@ function fixture() {
     sshHostname,
     sshPolicyId,
     tunnelTeamName: 'codexia-test',
-    publicProtocolEnabled: false,
+    publicProtocolEnabled: pinnedPublicProtocol,
     readToken: 'read-secret',
     workerToken: 'worker-secret',
     accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
@@ -187,7 +200,13 @@ function fixture() {
       if (path === `${zonePath}/dns_records`) {
         const name = target.searchParams.get('name');
         return apiResponse([
-          { id: (name === hostname ? 'f' : 'd').repeat(32), name, proxied: true, type: 'CNAME', content: `${tunnelId}.cfargotunnel.com` },
+          {
+            id: (state.changeDnsDuringReflection && ++state.dnsReads > 2 ? 'c' : name === hostname ? 'f' : 'd').repeat(32),
+            name,
+            proxied: true,
+            type: 'CNAME',
+            content: `${tunnelId}.cfargotunnel.com`,
+          },
         ]);
       }
       if (path === `${zonePath}/workers/routes`) {
@@ -202,7 +221,8 @@ function fixture() {
         return apiResponse(routes);
       }
       if (path === `${accountPath}/workers/domains`) return apiResponse([]);
-      if (path === `${accountPath}/access/apps`)
+      if (path === `${accountPath}/access/apps`) {
+        const publicNow = state.accessPublic || (state.reflectDuringObservation && ++state.accessReads > 1);
         return apiResponse(
           apps.map(app =>
             app.domain === state.overrideHost
@@ -210,9 +230,21 @@ function fixture() {
                   ...app,
                   destinations: [{ type: 'public', uri: app.domain, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }],
                 }
-              : app,
+              : app.domain === hostname
+                ? {
+                    ...app,
+                    destinations: [
+                      {
+                        type: 'public',
+                        uri: hostname,
+                        ...(publicNow ? { overrides: protocolPaths.map(({ path }) => ({ behavior: 'public', path_pattern: path })) } : {}),
+                      },
+                    ],
+                  }
+                : app,
           ),
         );
+      }
       if (path.endsWith('/policies')) {
         const index = apps.findIndex(app => path === `${accountPath}/access/apps/${app.id}/policies`);
         assert.ok(index >= 0);
@@ -251,6 +283,16 @@ function fixture() {
               }),
           config: {
             ingress: [
+              ...(state.tunnelPublic || (state.reflectDuringObservation && ++state.tunnelReads > 1)
+                ? protocolPaths
+                    .filter(item => item.tunnelPath)
+                    .map(item => ({
+                      hostname,
+                      path: item.tunnelPath,
+                      service: 'unix:/run/codexia-ingress.sock',
+                      originRequest: { httpHostHeader: hostname },
+                    }))
+                : []),
               ...ingress,
               {
                 hostname: sshHostname,
@@ -283,6 +325,38 @@ test('edge observation refuses a public path override while the public protocol 
   state.overrideHost = hostname;
   await assert.rejects(client.observeIngress(), /public path overrides/u);
   assert.deepEqual(writes, []);
+});
+
+test('settling a public protocol recognizes only complete old/new observations across reads', async () => {
+  const request = { backendExpected: true, settlingPublicProtocol: true };
+  const inventory = fixture(false);
+  inventory.state.accessPublic = true;
+  inventory.state.tunnelPublic = true;
+  // The preceding independent inventory still reported old, the GET already reflects new.
+  assert.equal((await inventory.client.observeLifecycle(request)).publicProtocolEnabled, true);
+  await assert.rejects(inventory.client.observeLifecycle({ backendExpected: true }), /public path overrides/u);
+  const changing = fixture(false);
+  changing.state.reflectDuringObservation = true;
+  // The two edge snapshots straddle the exact old-to-new protocol transition.
+  const pending = await changing.client.observeLifecycle(request);
+  assert.equal(pending.ingressConverged, false);
+  const mixed = fixture(false);
+  mixed.state.tunnelPublic = true;
+  assert.equal((await mixed.client.observeLifecycle(request)).ingressConverged, false);
+  const drift = fixture(false);
+  drift.state.reflectDuringObservation = true;
+  drift.state.changeDnsDuringReflection = true;
+  await assert.rejects(drift.client.observeLifecycle(request), /Ingress changed during observation/u);
+  const converged = fixture(true);
+  converged.state.accessPublic = true;
+  converged.state.tunnelPublic = true;
+  assert.equal((await converged.client.observeLifecycle(request)).ingressConverged, true);
+  // Partial or foreign access, wrong gate, missing/invalid topology are not merely propagation.
+  converged.state.overrideHost = hostname;
+  await assert.rejects(converged.client.observeLifecycle(request), /public path overrides/u);
+  converged.state.overrideHost = null;
+  converged.state.bypassPublicationGate = true;
+  await assert.rejects(converged.client.observeLifecycle(request), /Tunnel ingress/u);
 });
 
 test('a read-only observation reports only HCL-repairable Tunnel ingress drift as unconverged', async () => {

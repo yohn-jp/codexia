@@ -29,7 +29,7 @@ STATEMENT: >>>
 | SETUP | **setup-only runtime**。新規DB・owner未登録・承認済み初期構築で発行した256-bit一回限りのgrantと短命setup transaction | 初回本人Passkey ceremonyとowner登録のみ | 通常owner login、原稿、IdP設定、MCP、VM管理 |
 | OWNER-SESSION | Better Authの同一Origin・権威的Cookie Session。危険操作はFresh Passkey再認証 | DesktopのOWNER-API操作、Passkey、session、本人のIdP/同意設定、OAuth認可、専用console | CookieをBearerに変換しない。MCPには使用しない |
 | OWNER-API | DesktopのOWNER-SESSION、または登録iOS clientのOpaque AT（非cache Introspectionでissuer/audience/expiry/client/owner subject/`codexia:api`検証） | PostgreSQL作品の参照・編集・レビュー承認/適用 | MCP登録client、任意IdP subject、Cookie/Bearerの曖昧な併用 |
-| MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、提案まで | 直接Persistence、承認・適用、owner-wide通知・認証設定 |
+| MCP-CLIENT | OAuth access token、登録client allowlist、server側project assignment、`mcp:read/compute/propose` | 指定作品の許可effect、既定は提案、許可した共同執筆Actionのみ同一取引で新規要求を適用 | 直接Persistence、既存提案の承認・適用、owner-wide通知・認証設定 |
 | SHARE-READER | 公開readerの非推測capabilityと対象範囲・失効の照合 | [LINK: DOC-DESIGN-PUBLISHING, 共有設計]が定める閲覧用投影（固定版ではない）のGETのみ | 下書き・別作品・履歴・private Evidence・mutation |
 | EDGE-CI | Cloudflare Service Authによる明示されたread-only identity probe | exact pathだけのHTTP観測 | 作者API、認証同意、作品、運用SSH |
 | OPERATOR | protected GitHub Environment、管理SSH専用Access Service Auth、pinned SSH、別途承認（移行目標） | IaC、DB保全、秘密管理、配備、Edge policy | Webのowner session/SETUPキーをインフラ資格として利用 |

@@ -92,13 +92,13 @@ POLICY = (r"共有Allow policyの選択.*to navigate|policy.*to navigate", [])
 def yes(title):
     return (title + r"(を実行)?してよいですか？.*中止する.*この内容で実行する", ["\\x1b[B", "\\r"])
 
-NORMAL = [yes("R4 基盤準備"), yes("connector をこの VM に配置して起動"), yes("R5 Frontend の初回公開"), yes("R5 Owner 登録の引渡し"), yes("R5 Owner 有効化の準備"), yes("R6 Backend の有効化")]
+NORMAL = [yes("R4 基盤準備"), yes("connector をこの VM に配置して起動"), yes("R5 Frontend の初回公開"), yes("R5 Owner 登録の引渡し"), ("登録を完了しましたか？.*中止する.*この内容で実行する", ["\\x1b[B", "\\r"]), yes("R5 Owner 有効化の準備"), yes("R6 Backend の有効化"), ("次のパスをインターネットに公開しますか？.*中止する.*この内容で実行する", ["\\x1b[B", "\\r"])]
 
 if __name__ == "__main__":
     cols = int(sys.argv[1]); name = sys.argv[2]; out = sys.argv[3]
     scenarios = {
-        # normal: every approval granted, owner registers, second run activates
-        "normal": (NORMAL, {"JOURNEY_RESUME": "1"}),
+        # normal: every approval granted, Owner registers during the same run
+        "normal": (NORMAL, {"JOURNEY_NORMAL": "1"}),
         # refuse the first approval: nothing is changed
         "refuse": ([(NORMAL[0][0], ["\\r"])], {}),
         # Ctrl+C at the first approval: the stop request makes the run 130 (never the refusal's 2)

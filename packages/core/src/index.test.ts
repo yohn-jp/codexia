@@ -339,6 +339,58 @@ test('approved native create exposes the authored scene ID, immutable body and r
   assert.deepEqual(await propose(), { changeSet: applied.changeSet, replayed: true });
 });
 
+test('coauthor hierarchy creation applies atomically with actor-bound receipt, and failure rolls all changes back', async () => {
+  const p = await project();
+  const { snapshot } = await core.observe(p.id);
+  const input = { kind: 'volume', id: 'coauthor-volume', title: 'Volume' } as const;
+  const actorId = 'mcp:fixture-client:owner';
+  const opts = {
+    actorId,
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent' as const,
+    projectVersion: snapshot.projectVersion,
+    coauthor: { subject: 'owner', clientId: 'fixture-client', grantRevision: 2, assertActive: () => {} },
+  };
+  const { changeSet } = await core.proposeHierarchyCreate(p.id, input, opts);
+  assert.equal(changeSet.status, 'applied');
+  assert.equal(changeSet.approvedBy, actorId);
+  assert.equal(changeSet.provenance.details.clientId, 'fixture-client');
+  assert.equal(changeSet.provenance.details.appliedProjectVersion, snapshot.projectVersion + 1);
+  assert.equal((await core.observe(p.id)).snapshot.projectVersion, snapshot.projectVersion + 1);
+  const receipt = present(await persistence.read(reader => reader.getChangeSetReceipt(p.id, changeSet.id)));
+  assert.equal(receipt.changeSet.id, changeSet.id);
+  assert.equal(receipt.results.length, 1);
+  assert.deepEqual(await core.proposeHierarchyCreate(p.id, input, { ...opts, projectVersion: snapshot.projectVersion + 1 }), {
+    changeSet,
+    replayed: true,
+  });
+  await assert.rejects(core.proposeHierarchyCreate(p.id, input, { ...opts, actorId: 'other-client' }), { code: 'idempotency_conflict' });
+  const aborted = { ...opts, idempotencyKey: randomUUID(), projectVersion: snapshot.projectVersion + 1 };
+  let checked = 0;
+  await assert.rejects(
+    core.proposeHierarchyCreate(
+      p.id,
+      { ...input, id: 'aborted-volume' },
+      {
+        ...aborted,
+        coauthor: {
+          ...opts.coauthor,
+          assertActive: () => {
+            if (++checked > 1) throw new Error('authorization expired before commit');
+          },
+        },
+      },
+    ),
+    /authorization expired/u,
+  );
+  assert.equal(await persistence.read(reader => reader.getChangeSetByIdempotencyKey(p.id, aborted.idempotencyKey)), undefined);
+  assert.equal((await core.observe(p.id)).snapshot.projectVersion, snapshot.projectVersion + 1);
+  assert.deepEqual(
+    (await core.tree(p.id)).volumes.map(volume => volume.id),
+    ['coauthor-volume'],
+  );
+});
+
 test('native hierarchy reorder keeps manuscript revisions and applies once after approval', async () => {
   const p = await hierarchy();
   const documents = await persistence.read(reader => reader.listDocuments(p.id));

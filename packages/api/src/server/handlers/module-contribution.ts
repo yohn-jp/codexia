@@ -46,6 +46,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       resolveNativeProposalActor,
       canReviewPrivateChangeSets,
       resolvePublishingAuthor,
+      withCoauthorGrant,
       signal,
       parsedBody,
     }) => {
@@ -109,6 +110,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         resolveNativeProposalActor,
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
+        withCoauthorGrant,
       );
       if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
         const { clientId, userId } = admittedMcpClient;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { consumeGrant, issueGrantToken, peekGrant } from './better-auth/grants.js';
-import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
+import { createLockedAuthHandler, withOAuthGrantMutationLock } from './better-auth/mutation-lock.js';
 import { createLegacyOidcPlugin } from './better-auth/oauth-provider.js';
 import { requiresRegistrationSession, resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
@@ -215,6 +215,52 @@ test('sign-out reports success only when authoritative admission confirms the ol
     assert.equal(response.status, outcome === 'ended' ? 200 : 503);
     assert.equal(response.headers.has('set-cookie'), outcome === 'ended');
   }
+});
+
+test('the existing OAuth writer lock orders a coauthor commit with mode changes and grant revocation', async () => {
+  const issuer = 'https://codexia.example.test/api/auth';
+  const events: string[] = [];
+  const handler = createLockedAuthHandler(
+    {
+      handler: async request => {
+        events.push(new URL(request.url).pathname);
+        return new Response('ok');
+      },
+      api: { getSession: async () => ({ user: { id: 'owner' } }) },
+    },
+    issuer,
+    true,
+  );
+  let release!: () => void;
+  let started!: () => void;
+  const hold = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const entered = new Promise<void>(resolve => {
+    started = resolve;
+  });
+  const writing = withOAuthGrantMutationLock(issuer, async () => {
+    started();
+    await hold;
+    events.push('committed');
+  });
+  await entered;
+  const changes = [
+    handler(new Request(`${issuer}/codexia/owner-security/mcp-clients/set`, { method: 'POST' })),
+    handler(new Request(`${issuer}/oauth2/token`, { method: 'POST' })),
+    handler(new Request(`${issuer}/oauth2/revoke`, { method: 'POST' })),
+    handler(new Request(`${issuer}/codexia/owner-security/revoke-consent`, { method: 'POST' })),
+  ];
+  assert.deepEqual(events, []);
+  release();
+  await Promise.all([writing, ...changes]);
+  assert.deepEqual(events, [
+    'committed',
+    '/api/auth/codexia/owner-security/mcp-clients/set',
+    '/api/auth/oauth2/token',
+    '/api/auth/oauth2/revoke',
+    '/api/auth/codexia/owner-security/revoke-consent',
+  ]);
 });
 
 test('Better Auth mutation locks serialize Passkey deletion per user and OAuth grants only for the normal owner runtime', async () => {
