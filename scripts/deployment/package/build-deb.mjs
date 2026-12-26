@@ -140,6 +140,7 @@ const runtimeAssets = [
   'deploy/systemd/codexia-cloudflared.service',
   'scripts/deployment/local/prestart-pins.json',
   'scripts/deployment/local/privilege-supervisor.py',
+  'scripts/deployment/local/uninstall.py',
   'scripts/deployment/lifecycle/runtime-continuity.policy.json',
   'scripts/deployment/ssh/cloudflared-proxy.sh',
   'scripts/shared/python-env.sh',

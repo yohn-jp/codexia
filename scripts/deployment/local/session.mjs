@@ -260,6 +260,46 @@ const intentOf = ({ host }) =>
     ? 'update'
     : 'install';
 
+/**
+ * An unfinished installation that this release cannot continue, or null. Without a plan only the recorded image is judged,
+ * so it can be asked before anything (State recovery, Cloudflare) is touched. Never offered: a serving, held or
+ * interrupted-transaction installation, or one with authored data. Removal is recommended only when emptiness is proven
+ * and the Backend state is known. A transient or Cloudflare-side unknown keeps its ordinary diagnosis.
+ */
+export function unresumableInstallation({ plan, host, image }) {
+  const { backend, database, transaction, topology } = host ?? {};
+  if (!database || transaction || topology?.releaseRecord || ['running', 'held'].includes(backend?.state)) return null;
+  if (database.authoringEmpty === false) return null;
+  if (['ready', 'legacy'].includes(database.authState) && database.authoringEmpty !== true) return null;
+  const recorded = database.setupImage ?? database.bootstrapIntent?.image ?? database.intentImage;
+  let reason = recorded && recorded !== image ? '導入記録の版が今回の版と異なります' : null;
+  // An expired registration key of this same release has its own reissue.
+  if (!reason && plan && routeOf(plan) === 'R0' && database.ownerGrant !== 'expired') {
+    const { D, A, H } = plan.observation.state;
+    if (D === 'incompatible') reason = 'データベースが導入記録とも今回の版とも一致しません';
+    else if (A === 'recovery' || A === 'incompatible' || (A === 'unknown' && recorded))
+      reason = '認証の初期化が途中か、今回の版と一致しません';
+    else if (H === 'drift') reason = 'VM の構成が認定済みの内容と一致しません';
+  }
+  const removable = database.authoringEmpty === true && backend?.state !== undefined && backend.state !== 'unknown';
+  return reason && { reason, removable };
+}
+
+export const uninstallGuide = ({ removable }) =>
+  removable
+    ? '原稿はまだありません。sudo codexia-bootstrap uninstall で撤去してから sudo codexia-bootstrap run を実行してください'
+    : '未稼働で原稿がないことを確認できないため、撤去は案内しません。VM と DB の状態、必要なバックアップを確認してください';
+
+function stopIfUnresumable(input) {
+  const stuck = unresumableInstallation(input);
+  if (stuck)
+    throw new NeedsAction(
+      'INITIAL_INSTALL_NOT_RESUMABLE',
+      `この導入途中の状態は引き継げません（${stuck.reason}）。何も変更していません`,
+      uninstallGuide(stuck),
+    );
+}
+
 // R5 and R6 approvals expire (the lifecycle contract's approval period); R4 and R8 are not given a window here.
 const WINDOW_FILES = Object.freeze({ R5: 'r5-approval-window.json', R6: 'r6-approval-window.json' });
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -906,7 +946,10 @@ export async function runLocalBootstrap({ command, deps }) {
         ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
-      if (await deps.recoverRetainedState?.({ command, target })) {
+      const assertResumable = host => {
+        if (!deps.recoverRestored) stopIfUnresumable({ plan: null, host, image: release.admission.certificate.image });
+      };
+      if (await deps.recoverRetainedState?.({ command, target, assertResumable })) {
         changeStarted = true;
         ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
       }
@@ -943,6 +986,8 @@ export async function runLocalBootstrap({ command, deps }) {
           );
           return EXIT.OK;
         }
+        // The recorded image alone already decides: stop before any Cloudflare migration or adoption.
+        if (!observed.probeRepair) assertResumable(observed.host);
         if (observed.retired) {
           changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
@@ -1014,14 +1059,17 @@ export async function runLocalBootstrap({ command, deps }) {
             next: '公開経路・Access 資格・配備済み identity を確認し、実観測から再実行する（状態は変更していない）',
           });
         }
+        const recoveryWindow = deps.recoverRestored ? (observed.host.recovery?.window ?? null) : null;
+        const first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
+        // A protected restore has its own admission; it is never redirected to removal.
+        if (!observed.probeRepair && !deps.recoverRestored)
+          stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
-        const recoveryWindow = deps.recoverRestored ? (observed.host.recovery?.window ?? null) : null;
-        const first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         // The host observer verifies an already published recovery against the live writer and the same protected operation.
         // The recovery entry point cannot authorize a second publication or a normal update, even after expiry.
         if (deps.recoverRestored && observed.host.backend?.state === 'running' && first.plan.observation.recoveryOperationId) {

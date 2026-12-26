@@ -38,6 +38,9 @@ export const actions = style({
   },
 });
 
+// Returning to the toolbar must not scroll the reader back to the first paragraph.
+export const readingActions = style([actions, { position: 'sticky', top: '0', zIndex: '2', background: themeVars.folio }]);
+
 /** Quiet action button inside the editor action bar. */
 export const actionButton = style({
   minBlockSize: '32px',

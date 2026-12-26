@@ -44,7 +44,11 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
     [socketDirectory, cliConfigFile, dataDirectory].every(absolute) && /^[A-Za-z0-9_./-]+$/u.test(socketDirectory),
     'OpenTofu paths must be absolute and the socket directory must be URI-safe',
   );
-  assert.ok(typeof token === 'string' && token.length >= 20 && !/\s/u.test(token), 'A temporary Cloudflare API token is required');
+  // Only a State read passes `null`: it never calls Cloudflare, so the child gets no credential at all.
+  assert.ok(
+    token === null || (typeof token === 'string' && token.length >= 20 && !/\s/u.test(token)),
+    'A temporary Cloudflare API token is required',
+  );
   return {
     PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin',
     HOME: dataDirectory,
@@ -54,7 +58,7 @@ export function tofuEnvironment({ serviceHome, socketDirectory, cliConfigFile, d
     TF_CLI_CONFIG_FILE: cliConfigFile,
     TF_DATA_DIR: dataDirectory,
     TF_IN_AUTOMATION: '1',
-    CLOUDFLARE_API_TOKEN: token,
+    ...(token === null ? {} : { CLOUDFLARE_API_TOKEN: token }),
   };
 }
 
@@ -647,5 +651,93 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
     );
     fs.rmSync(errored, { force: true });
     return { status: 'RECOVERED_REVIEW_REQUIRED' };
+  });
+}
+
+/**
+ * A configuration with the shipped providers, encryption and backend but no resource at all: planning it destroys exactly
+ * what the State records, in the State's own dependency order, and no deployment input or `prevent_destroy` applies.
+ * A retained `errored.tfstate` is never touched here: it stops every step until the existing recovery resolves it.
+ */
+function prepareRemovalWorkspace(workingDirectory, moduleDirectory) {
+  fs.mkdirSync(workingDirectory, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(workingDirectory);
+  assert.ok(stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o700, 'Unsafe State workspace');
+  assertNoErroredState(workingDirectory);
+  for (const name of ['versions.tf', '.terraform.lock.hcl'])
+    fs.copyFileSync(path.join(moduleDirectory, name), path.join(workingDirectory, name));
+  fs.writeFileSync(path.join(workingDirectory, 'variables.tf'), 'variable "state_passphrase_file" { type = string }\n');
+}
+
+async function removalSession(lock, config, moduleDirectory, operation) {
+  assert.ok(lock?.held?.(), 'State removal requires the host lock');
+  assertStateCredentials(config.serviceHome);
+  prepareRemovalWorkspace(config.workingDirectory, moduleDirectory);
+  return withPrivateDirectory('codexia-tofu-', async directory => {
+    const env = tofuEnvironment({ ...config, dataDirectory: path.join(directory, 'data') });
+    const run = async args => {
+      const result = await execTofu({ lock, config, args, env });
+      assertNoErroredState(config.workingDirectory);
+      if (result.code !== 0) throw new Error(`OpenTofu ${args[0]} failed (${failureDetail(result.stderr)})`);
+      return result;
+    };
+    await run(['init', '-input=false', '-lockfile=readonly']);
+    const records = async () => {
+      const text = (await run(['state', 'pull'])).stdout.trim();
+      return (text ? (JSON.parse(text).resources ?? []) : [])
+        .filter(resource => resource.mode === 'managed')
+        .flatMap(resource =>
+          (resource.instances ?? []).map(instance => ({
+            address: `${resource.type}.${resource.name}${instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`}`,
+            attributes: instance.attributes ?? {},
+          })),
+        );
+    };
+    return operation({ run, records, directory });
+  });
+}
+
+/** What the State records as this deployment's Cloudflare resources. Attributes can carry Secrets: never log or persist them. */
+export function readDeploymentResources(lock, config, { moduleDirectory }) {
+  return removalSession(lock, { ...config, token: null }, moduleDirectory, ({ records }) => records());
+}
+
+/**
+ * Delete what the State records, under the caller's host lock. A resource is deleted only when the independent observation
+ * identifies that very id as this deployment's own (import contract); one the observation calls absent must also be gone
+ * on refresh. The operator approves the digest of the saved Plan, the observation is repeated, and that Plan is applied.
+ */
+export function destroyDeployment(lock, config, { moduleDirectory, contract, approvedTarget, observe, confirm }) {
+  assert.equal(typeof confirm, 'function', 'An approval of the removal Plan is required before apply');
+  return removalSession(lock, config, moduleDirectory, async ({ run, records, directory }) => {
+    const recorded = await records();
+    const observation = await observe();
+    assertObservationTarget({ approvedTarget, observation });
+    const owned = new Set();
+    for (const { address, attributes } of recorded) {
+      for (const [key, expected] of [
+        ['account_id', approvedTarget.accountId],
+        ['zone_id', approvedTarget.zoneId],
+      ])
+        assert.ok(!attributes[key] || attributes[key] === expected, `${address} belongs to another Account or Zone`);
+      if (address in observation.existing) {
+        assert.equal(observation.existing[address], attributes.id, `State resource ${address} is not the observed resource`);
+        owned.add(address);
+      } else assert.ok(observation.absent.includes(address), `State resource ${address} was not observed`);
+    }
+    const planFile = path.join(directory, 'remove.plan');
+    await run(['plan', '-input=false', `-out=${planFile}`]);
+    const plan = JSON.parse((await run(['show', '-json', planFile])).stdout);
+    // A Plan with nothing to change omits `resource_changes`.
+    const review = guard({ resource_changes: [], ...plan }, { contract, allowDelete: owned, removal: true });
+    if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
+    const digest = planDigest({ plan, observation, approvedTarget });
+    const unrecorded = Object.keys(observation.existing).filter(address => !recorded.some(item => item.address === address));
+    if (!(await confirm({ digest, plan, recorded, unrecorded }))) return { status: 'NOT_APPROVED' };
+    const fresh = await observe();
+    assert.deepEqual(fresh.existing, observation.existing, 'The observed resources changed after the approval');
+    await run(['apply', '-input=false', planFile]);
+    assert.equal((await records()).length, 0, 'The State still records resources after the removal');
+    return { status: 'REMOVED', digest };
   });
 }

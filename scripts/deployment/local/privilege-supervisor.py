@@ -22,6 +22,8 @@ POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
 ACCOUNT_INTENT = Path("/var/lib/codexia-bootstrap/service-account.pending")
 SERVICE_HOME = "/home/codexia"
+# Exists only while an approved removal (uninstall.py) is deleting the VM side.
+UNINSTALL_MARKER = "var/lib/codexia-bootstrap/uninstall.started"
 STAGES = {b"B": "bootstrap", b"C": "connector"}
 RULE = "codexia ALL=(root) NOTAFTER={} NOPASSWD: ALL\n"
 STAMP = "%Y%m%d%H%M%SZ"
@@ -113,6 +115,32 @@ def ensure_original_sudo(*, ask=ask, run=subprocess.run, is_rs=sudo_is_rs):
         raise RuntimeError("sudo.ws への切替を確認できない")
 
 
+def write_record(marker, value, owner):
+    """Published whole or not at all: an interruption never leaves a partial record under its name."""
+    marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    require_intent_directory(marker.parent, owner)
+    staged = marker.with_name(marker.name + ".new")
+    staged.unlink(missing_ok=True)
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        json.dump(value, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(staged, marker)
+    # The rename (and a newly made directory) survives a power loss only once its directory is durable.
+    for directory in (marker.parent, marker.parent.parent):
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def unshared_group(group, gid, everyone, member=None):
+    """The contract group is this product's only while nothing but its own account (`member`) uses it."""
+    return (group.gr_gid == gid and all(name == member for name in group.gr_mem)
+            and all(entry.pw_name == member for entry in everyone() if entry.pw_gid == gid))
+
+
 def require_intent_directory(directory, owner):
     """The record proves provenance only while nobody else can place or replace it."""
     info = directory.lstat()
@@ -177,8 +205,7 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     else:
         group = find(grp.getgrnam, "codexia")
         # Only an interrupted creation may have left the contract's group behind, and only while nothing else uses it.
-        ours = (resumable and group is not None and group.gr_gid == gid and not group.gr_mem
-                and all(entry.pw_gid != gid for entry in pwd.getpwall()))
+        ours = resumable and group is not None and unshared_group(group, gid, pwd.getpwall)
         occupied = [("uid", find(pwd.getpwuid, uid))]
         if not ours:
             occupied += [("gid", find(grp.getgrgid, gid)), ("グループ名", group)]
@@ -188,15 +215,7 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     if not ask(f"Codexia 専用アカウント codexia（uid/gid {uid}/{gid}、パスワードロック）を作成する。", "codexia"):
         raise RuntimeError("承認されなかった。アカウントは作成していない。同じ入口を再実行すると再開できる")
     if not resumable:
-        marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        require_intent_directory(marker.parent, marker_owner)
-        staged = marker.with_name(marker.name + ".new")
-        staged.unlink(missing_ok=True)
-        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-            json.dump(identity, handle)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(staged, marker)
+        write_record(marker, identity, marker_owner)
     if account is None:
         if find(grp.getgrnam, "codexia") is None:
             run(["/usr/sbin/groupadd", "--gid", str(gid), "codexia"], check=True)
@@ -490,6 +509,8 @@ def main():
         checked = subprocess.run(["/bin/bash", f"{PACKAGE}/scripts/deployment/package/package-integrity.sh"], check=False)
         if checked.returncode != 0:
             raise RuntimeError("codexia-bootstrap パッケージが未構成・不完全、または整合性を確認できません。APT で署名済みパッケージを再導入してください")
+        if os.path.lexists(Path("/") / UNINSTALL_MARKER):
+            raise RuntimeError("撤去が途中です。sudo codexia-bootstrap uninstall を完了してください")
         prepare_host()
         service = service_identity()
         lease = Lease()

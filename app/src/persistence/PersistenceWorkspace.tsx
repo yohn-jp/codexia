@@ -225,6 +225,7 @@ export function PersistenceWorkspace({
   const { documents, readyProject: outlineReadyProject, error: outlineError } = outline;
   const {
     reading,
+    readingRef,
     setReading,
     readingDirection,
     setReadingDirection,
@@ -347,7 +348,6 @@ export function PersistenceWorkspace({
   const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
   const libraryHandle = useRef<LibraryPanelHandle>(null);
   const outlineHandle = useRef<OutlinePanelHandle>(null);
-  const readingRef = useRef<HTMLElement>(null);
   const openCreation = useCallback(
     (kind: 'project' | 'document') => {
       requestPanel({
