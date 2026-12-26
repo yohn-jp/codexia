@@ -772,6 +772,17 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(page.locator('.cm-line', { hasText: '追加の段落。' })).toBeInViewport();
   await expect(page.getByRole('status').filter({ hasText: '原稿が変わったため、再開位置を復元できません' })).toBeVisible();
+
+  // Continuing the same stale position by hand also reveals the caret instead of leaving the panel where it was.
+  const added = page.locator('.cm-line', { hasText: '追加の段落。' });
+  await page.locator('[data-workspace-panel="editor"] > .st-workspace-panel-body').evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(added).not.toBeInViewport();
+  await page.locator('.pg-library-continue > summary').click();
+  await page.getByRole('region', { name: '続きから' }).getByRole('button', { name: '続きを書く' }).click();
+  await expect(added).toBeInViewport();
+
   await editor(page).focus();
   await page.keyboard.insertText('冒頭。');
   await expect(page.locator('.cm-line').first()).toHaveText('冒頭。追加の段落。');
