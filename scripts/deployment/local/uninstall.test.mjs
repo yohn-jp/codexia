@@ -16,6 +16,7 @@ const resources = [
 
 function removal({ read = async () => resources, state = true, retained = false, absent = true, answer = 'codexia.example.com' } = {}) {
   const calls = [];
+  const notices = [];
   const run = uninstallCloudflare({
     hasState: () => state,
     stateAbsent: () => absent,
@@ -36,12 +37,17 @@ function removal({ read = async () => resources, state = true, retained = false,
       return { status: 'REMOVED' };
     },
     confirm: async expected => {
+      assert.ok(
+        notices.some(
+          line => line.includes('Cloudflare SSH') && line.includes('切断') && line.includes('別経路') && line.includes('再実行'),
+        ),
+      );
       calls.push(`confirm:${expected}`);
       return answer;
     },
     stopConnector: async () => calls.push('stop'),
     assertNoConnectors: async () => calls.push('connectors'),
-    notice: () => {},
+    notice: line => notices.push(line),
   });
   return { run, calls };
 }
@@ -189,14 +195,15 @@ def attempt(state, args=(), status=0, done=True, approve=False):
     def cloudflare(args, lock_fd):
         seen.append("cloudflare")
         return status, done
-    def ask(*_):
+    def ask(message, word):
+        assert word == "uninstall" and all(term in message for term in ("Cloudflare SSH", "切断", "別経路", "再実行"))
         seen.append("ask")
         return approve
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
                                     cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
-                                    identity=identity, path_check=lambda: None, remove=remove,
+                                    identity=identity, remove=remove,
                                     inspect=inspect, owner=identity[0], group=group,
                                     everyone=lambda: [])
     except RuntimeError:
@@ -244,23 +251,6 @@ results["markerRefused"] = attempt(interrupted)
 results["markerApproved"] = attempt(interrupted, approve=True)
 results["rerun"] = attempt(interrupted)
 
-def session(chain, address="192.0.2.1"):
-    # chain: command names from this process up to init.
-    names = dict(enumerate(chain.split(), start=2))
-    env = f"SSH_CONNECTION={address} 5 192.0.2.2 22".encode()
-    try:
-        module.require_independent_path(start=2, environment=lambda pid: env,
-                                        stat_of=lambda pid: (names[pid], pid + 1 if pid + 1 in names else 1))
-        return "allowed"
-    except RuntimeError:
-        return "refused"
-results["sessions"] = [session("python sudo bash sshd-session sshd"), session("python sudo bash sshd", "::1"),
-                       session("python sudo bash sshd-session", "127.0.0.1"), session("python sudo bash login"),
-                       # A multiplexer keeps the variables of a connection that may be long gone.
-                       session("python sudo bash tmux:server"),
-                       # Refused even with a login or sshd ancestor on either side of the multiplexer.
-                       session("python sudo bash tmux:server bash sshd-session"), session("python sudo bash SCREEN sshd"),
-                       session("python sudo bash login screen")]
 print(json.dumps(results))
 `;
 
@@ -294,5 +284,4 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
-  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed', 'refused', 'refused', 'refused', 'refused']);
 });

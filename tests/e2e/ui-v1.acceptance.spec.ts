@@ -1368,11 +1368,29 @@ preparedAuthorTest(
 );
 
 preparedAuthorTest('writing palette entries, shortcuts and named typography survive a reload', async ({ page, authorizeAuthor }) => {
-  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文…');
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文…');
   const input = editor(page);
   const palette = page.locator('.pg-editor-palette-menu');
   const display = page.locator('.pg-editor-display-menu');
+  const search = palette.getByRole('searchbox', { name: '操作を検索' });
   await palette.locator('summary').click();
+  await search.fill('ふりがな');
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+  await expect(palette).toHaveCount(0);
+  await page.getByRole('button', { name: persistenceLabels.backToEditing, exact: true }).click();
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
+  await search.fill('ふりがな');
+  await openManuscriptScene(page, second);
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
+  await search.fill('傍点');
+  await openManuscriptScene(page, scene);
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
   await palette.getByRole('button', { name: '登録と設定' }).click();
   await palette.getByLabel('名前').fill('注記');
   await palette.getByLabel('挿入する文字（囲む場合は前側）').fill('［');
@@ -1398,10 +1416,36 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await expectMarkdown(page, '本文…');
   await palette.locator('summary').click();
   await expect(palette.getByRole('group', { name: 'お気に入り' }).getByRole('button', { name: '注記を挿入' })).toBeVisible();
+  await input.press('Control+a');
+  await search.fill('ふりがな');
+  const ruby = palette.getByRole('button', { name: 'ルビ', exact: true });
+  await expect(ruby).toBeVisible();
+  await expect(palette.getByRole('button', { name: '傍点', exact: true })).not.toBeVisible();
+  await search.press('Tab');
+  await expect(ruby).toBeFocused();
+  await page.keyboard.press('Enter');
+  const rubyDialog = page.getByRole('dialog', { name: 'ルビ' });
+  await expect(rubyDialog.getByLabel('親文字')).toHaveValue('本文…');
+  await page.keyboard.press('Escape');
+  await expect(rubyDialog).not.toBeVisible();
+  await search.fill('Alt+1');
+  await expect(palette.getByRole('button', { name: '注記を挿入' })).toHaveCount(1);
+  await search.fill('存在しない操作');
+  await expect(palette.getByText('該当する操作がありません')).toBeVisible();
+  await search.press('Escape');
+  await expect(search).not.toBeVisible();
+  await expect(input).toBeFocused();
+  await input.press('Alt+Digit1');
+  await expectMarkdown(page, '［本文…］');
+  await input.press('Control+z');
+  await expectMarkdown(page, '本文…');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
   // The ellipsis filter doubles a lone mark; writing continues after what was actually inserted.
   await input.press('Control+End');
   await input.press('Enter');
-  await palette.getByRole('group', { name: '自作' }).getByRole('button', { name: '一点を挿入' }).click();
+  await search.fill('一点');
+  await palette.getByRole('button', { name: '一点を挿入' }).click();
   await page.keyboard.type('続');
   await expectMarkdown(page, '本文……\n……続');
 

@@ -911,6 +911,7 @@ export function PersistenceWorkspace({
         >
           <EditorActions
             coordinator={coordinator}
+            documentKey={`${active.document.projectId}:${active.document.id}`}
             reading={reading}
             toggleReading={toggleReading}
             editorRef={editorRef}
