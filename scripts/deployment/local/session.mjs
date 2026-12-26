@@ -798,7 +798,8 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
   });
 }
 
-const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000]);
+const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+const PROTOCOL_SETTLE_DEADLINE_MS = 5 * 60_000;
 
 /**
  * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes. The single
@@ -835,14 +836,34 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   // Cloudflare reflects an applied change with a delay, so the observation is repeated a bounded number of times.
   const wait = deps.wait ?? delay;
+  const deadline = performance.now() + PROTOCOL_SETTLE_DEADLINE_MS;
   for (let attempt = 0; ; attempt += 1) {
+    running(deps);
     const after = await deps.observeWorld();
+    const edge = after.edge;
+    const enabled = deps.protocol.enabled();
+    // Only a definite not-yet-converged edge is waitable. Unknown observations, lost runtime, and protected
+    // probe failures are not propagation evidence. No additional apply or approval may be issued here.
+    if (typeof edge?.publicProtocolEnabled !== 'boolean' || typeof edge.ingressConverged !== 'boolean' || typeof enabled !== 'boolean')
+      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開プロトコルの有効状態またはTunnel ingressの観測が不明です', '実観測から再実行');
+    if (
+      after.host.backend?.state !== 'running' ||
+      edge.frontendState !== 'running' ||
+      !edge.backend ||
+      Object.keys(edge.probeFailures ?? {}).length
+    )
+      throw new UnknownState(
+        'PUBLICATION_UNVERIFIED',
+        '公開適用後に通常Backend・Frontendまたは保護経路を確認できません',
+        '実観測から再実行',
+      );
     const unmet = [
-      ...(after.edge.publicProtocolEnabled === true && deps.protocol.enabled() ? [] : ['公開プロトコルの有効状態']),
-      ...(after.edge.ingressConverged === false ? ['Tunnel ingressの収束'] : []),
+      ...(edge.publicProtocolEnabled && enabled ? [] : ['公開プロトコルの有効状態']),
+      ...(edge.ingressConverged ? [] : ['Tunnel ingressの収束']),
     ];
     if (!unmet.length) return after;
-    if (attempt === PROTOCOL_SETTLE_MS.length) {
+    const remaining = deadline - performance.now();
+    if (attempt === PROTOCOL_SETTLE_MS.length || remaining <= 0) {
       throw new UnknownState(
         'PROTOCOL_UNVERIFIED',
         `適用後の再観測で${unmet.join('と')}を確認できない。UNKNOWNとして扱う（終了値 3）`,
@@ -850,7 +871,12 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
       );
     }
     ui.notice(`Cloudflareへの反映を待って再観測します（未確認: ${unmet.join('、')}）`);
-    await wait(PROTOCOL_SETTLE_MS[attempt]);
+    try {
+      await wait(Math.min(PROTOCOL_SETTLE_MS[attempt], remaining), undefined, { signal: deps.lifecycle?.signal });
+    } catch (error) {
+      running(deps);
+      throw error;
+    }
   }
 }
 

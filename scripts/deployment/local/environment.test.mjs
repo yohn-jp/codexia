@@ -187,18 +187,58 @@ describe('fresh VM state', () => {
     assert.equal(byId(checks, 'state.directory').status, 'OK');
     assert.ok(isEnvironmentReady(checks.filter(check => check.id.startsWith('state.') || check.id.startsWith('postgres.'))));
   });
-  test('an interrupted first run that wrote only owner-only first-run receipts stays resumable', async () => {
-    for (const name of ['bootstrap-secret-ids.json', 'state-adoption-preparing.json']) {
-      const options = freshOptions();
-      fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
-      const receipt = path.join(options.stateDirectory, name);
-      fs.writeFileSync(receipt, '{}', { mode: 0o600 });
-      for (const id of ['state.credentials', 'postgres.socket'])
-        assert.equal(byId(await checkEnvironment(options), id).status, 'PENDING', `${name} ${id}`);
-      fs.chmodSync(receipt, 0o644);
-      assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'a non-private receipt is no evidence');
+  test('an interrupted first run after the secrets stage (owner-only secret receipt) stays resumable', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(options.stateDirectory, 'host.lock'), '', { mode: 0o600 });
+    const receipt = path.join(options.stateDirectory, 'bootstrap-secret-ids.json');
+    fs.writeFileSync(receipt, '{}', { mode: 0o600 });
+    for (const id of ['state.credentials', 'postgres.socket'])
+      assert.equal(byId(await checkEnvironment(options), id).status, 'PENDING', id);
+    fs.chmodSync(receipt, 0o644);
+    assert.equal(byId(await checkEnvironment(options), 'state.credentials').status, 'MISSING', 'a non-private receipt is no evidence');
+  });
+  test('an interrupted initial State adoption accepts only its private same-host preparing binding', async () => {
+    const options = freshOptions();
+    fs.mkdirSync(options.stateDirectory, { recursive: true, mode: 0o700 });
+    const lock = path.join(options.stateDirectory, 'host.lock');
+    const receipt = path.join(options.stateDirectory, 'state-adoption-preparing.json');
+    fs.writeFileSync(lock, '', { mode: 0o600 });
+    const tunnel = '00000000-0000-4000-8000-000000000001';
+    const binding = {
+      target: { accountId: 'a'.repeat(32), zoneId: 'b'.repeat(32) },
+      hostId: localHostPin(),
+      tunnel,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel },
+      sourceSha: 'c'.repeat(40),
+      origin: 'https://example.org',
+    };
+    const statuses = async (expected, label) => {
+      const checks = await checkEnvironment(options);
+      for (const id of ['state.credentials', 'postgres.socket']) assert.equal(byId(checks, id).status, expected, label ?? id);
+    };
+    fs.writeFileSync(receipt, JSON.stringify(binding), { mode: 0o600 });
+    await statuses('PENDING', 'the approved adoption was interrupted before base');
+    const original = fs.readFileSync(receipt, 'utf8');
+    for (const [label, content] of [
+      ['malformed receipt', '{'],
+      ['wrong VM', JSON.stringify({ ...binding, hostId: '0'.repeat(64) })],
+      ['missing target', JSON.stringify({ ...binding, target: {} })],
+      ['inconsistent Tunnel', JSON.stringify({ ...binding, existing: {} })],
+    ]) {
+      fs.writeFileSync(receipt, content);
+      await statuses('MISSING', label);
     }
+    fs.writeFileSync(receipt, original);
+    fs.chmodSync(receipt, 0o644);
+    await statuses('MISSING', 'non-private receipt');
+    fs.chmodSync(receipt, 0o600);
+    fs.rmSync(lock);
+    await statuses('MISSING', 'preparing receipt without the engine lock');
+    fs.writeFileSync(lock, '', { mode: 0o600 });
+    const completed = path.join(options.stateDirectory, 'state-adoption.json');
+    fs.writeFileSync(completed, original, { mode: 0o600 });
+    await statuses('MISSING', 'completed adoption is not a fresh run');
   });
   test('an automatically saved diagnostics report does not turn an interrupted first run into lost State', async () => {
     const options = freshOptions();

@@ -2097,6 +2097,7 @@ test('public protocol: only a converged runtime may take the approved transition
       fs.writeFileSync(path.join(changed.dir, 'world.json'), JSON.stringify(world));
       return result;
     };
+    changed.deps.wait = async () => assert.fail('runtime drift is not a propagation wait');
     changed.deps.diagnostics = createDiagnostics({ command: 'run' });
     changed.notices.length = 0;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.UNKNOWN);
@@ -2104,6 +2105,28 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.doesNotMatch(changed.notices.join('\n'), /執筆を始める:|この実行では変更していない/u);
   } finally {
     changed.cleanup();
+  }
+
+  const unknown = scenario('r8');
+  try {
+    protocol.enabled = false;
+    protocol.requested = false;
+    unknown.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.OK);
+    deploy(unknown);
+    const apply = unknown.deps.engine.changeInfrastructure;
+    unknown.deps.engine.changeInfrastructure = async (...args) => {
+      const result = await apply(...args);
+      const world = unknown.readWorld();
+      world.edge.ingressConverged = null;
+      fs.writeFileSync(path.join(unknown.dir, 'world.json'), JSON.stringify(world));
+      return result;
+    };
+    unknown.deps.wait = async () => assert.fail('unknown evidence is not a propagation wait');
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: unknown.deps }), EXIT.UNKNOWN);
+    assert.match(unknown.notices.join('\n'), /観測が不明/u);
+  } finally {
+    unknown.cleanup();
   }
 
   // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.
@@ -2129,22 +2152,31 @@ test('public protocol: only a converged runtime may take the approved transition
       protocol.requested = false;
       late.deps.ui.approve = async request => request.id !== 'owner-registered';
       assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
-      deploy(late);
+      const convergence = deploy(late);
       const apply = late.deps.engine.changeInfrastructure;
       late.deps.engine.changeInfrastructure = async (...args) => {
         const result = await apply(...args);
         protocol.enabled = false;
+        const world = late.readWorld();
+        world.edge = { ...world.edge, publicProtocolEnabled: false, ingressConverged: false };
+        fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
         return result;
       };
       const waits = [];
       late.deps.wait = async milliseconds => {
         waits.push(milliseconds);
-        if (waits.length === reflectedAfter) protocol.enabled = true;
+        if (waits.length === reflectedAfter) {
+          protocol.enabled = true;
+          const world = late.readWorld();
+          world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: true };
+          fs.writeFileSync(path.join(late.dir, 'world.json'), JSON.stringify(world));
+        }
       };
       const exit = await runLocalBootstrap({ command: 'run', deps: late.deps });
       assert.equal(exit, reflectedAfter ? EXIT.OK : EXIT.UNKNOWN, late.notices.join('\n'));
-      assert.equal(waits.length, reflectedAfter ?? 4);
-      if (!reflectedAfter) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態を確認できない/u);
+      assert.equal(waits.length, reflectedAfter ?? 7);
+      assert.equal(convergence.length, 1, 'read-only settling may never reapply');
+      if (!reflectedAfter) assert.match(late.notices.join('\n'), /公開プロトコルの有効状態とTunnel ingressの収束を確認できない/u);
     } finally {
       late.cleanup();
     }

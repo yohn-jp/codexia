@@ -39,12 +39,7 @@ export const PHASE_CHANGES = Object.freeze({
   'owner-setup': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
   // Owner activation preparation closes the setup-only writer and fixes the owner subject: A unprepared → ready, B setup → absent.
   'prepare-activation': { state: ['A', 'B'], binding: ['authSha256', 'backendSha256', 'databaseSha256', 'transactionSha256'] },
-  // The first activation publishes the release record (`releaseRecord`), which the host observation then reports.
-  backend: {
-    state: ['B', 'A', 'T'],
-    binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'],
-    topology: ['releaseRecord'],
-  },
+  backend: { state: ['B', 'A', 'T'], binding: ['backendSha256', 'authSha256', 'transactionSha256', 'databaseSha256'] },
 });
 
 export class UnexpectedChange extends Error {
@@ -59,7 +54,7 @@ class ExternalChange extends Error {
   }
 }
 
-const retained = ({ observation, host }, phase, consumedResume = false) => {
+const retained = ({ observation, host }, phase, consumedResume, createdReleaseRecord) => {
   const { state, binding } = observation;
   const owned = PHASE_CHANGES[phase];
   const drop = (value, keys) => Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
@@ -78,7 +73,7 @@ const retained = ({ observation, host }, phase, consumedResume = false) => {
         containerHashes: drop(observed.containerHashes ?? {}, ['codexia-api']),
         systemUnits: drop(observed.systemUnits ?? {}, ['gateState']),
       },
-      owned.topology ?? [],
+      createdReleaseRecord ? ['releaseRecord'] : [],
     );
   }
   return {
@@ -401,7 +396,14 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       )
         throw new StateUnknown('The approved bootstrap Auth checkpoint was not consumed by the same database and image');
     }
-    const changed = changedEvidence(retained(before, phase, consumedResume), retained(after, phase, consumedResume));
+    // A successful first Backend publication creates deployed-release.json. Only this directional change is
+    // owned: an existing record may never disappear. The complete next checkpoint still binds the real topology.
+    const createdReleaseRecord =
+      phase === 'backend' && before.host.topology?.releaseRecord === undefined && after.host.topology?.releaseRecord === true;
+    const changed = changedEvidence(
+      retained(before, phase, consumedResume, createdReleaseRecord),
+      retained(after, phase, consumedResume, createdReleaseRecord),
+    );
     if (changed.length) throw new UnexpectedChange(phase, changed);
     if (phase === 'owner-setup' || phase === 'prepare-activation') {
       // Grant issuance and subject preparation may update their own checkpoint fields, not the installation or the enrolled owner.

@@ -380,7 +380,8 @@ export async function checkEnvironment({
       );
     else {
       const lock = files.lstat(path.join(stateDirectory, 'host.lock'));
-      // Evidence of an interrupted initial run: nothing but the engine's own host.lock was ever written here.
+      const privateLock = lock?.isFile() === true && ownedBy(lock, uid) && modeOf(lock) === 0o600;
+      // Evidence of an interrupted initial run: only the engine's own preparation records have been written here.
       // The automatic diagnostics directory (owner-only, regular report files only) is not State evidence.
       const diagnosticsOnly = entry => {
         const directory = files.lstat(path.join(stateDirectory, entry));
@@ -391,26 +392,57 @@ export async function checkEnvironment({
           files.readdir(path.join(stateDirectory, entry)).every(name => /^bootstrap-[0-9TZ]+-[0-9]+\.json$/u.test(name))
         );
       };
-      // The secrets stage records the Podman secret identities before the base stage starts PostgreSQL, and a State adoption records its
-      // target before it prepares the host. Both are the engine's own writes of the same first run, so an owner-only regular receipt
-      // does not turn an interruption in between into lost State.
-      const receipts = ['bootstrap-secret-ids.json', 'state-adoption-preparing.json'];
+      // The secrets stage records the Podman secret identities before the base stage starts PostgreSQL. That receipt is the engine's own
+      // write of the same first run, so an owner-only regular receipt does not turn an interruption in between into lost State.
       const privateReceipt = entry => {
         const receipt = files.lstat(path.join(stateDirectory, entry));
         return receipt?.isFile() === true && ownedBy(receipt, uid) && modeOf(receipt) === 0o600;
+      };
+      // Adoption writes its preparing binding under host.lock before R4 begins. Recognize only an intact private binding
+      // for this VM; it permits preflight to resume, never authorizes adoption. The existing observeWorld and locked
+      // prepareStateForAdoption path must still re-observe and compare the full target before changing anything.
+      const preparingAdoption = entry => {
+        if (!privateLock || !privateReceipt(entry)) return false;
+        const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const keys = (value, expected) =>
+          object(value) && Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key));
+        const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+        try {
+          const receipt = JSON.parse(files.readFile(path.join(stateDirectory, entry)));
+          if (!keys(receipt, ['target', 'hostId', 'tunnel', 'existing', 'sourceSha', 'origin'])) return false;
+          const { target, hostId, tunnel, existing, sourceSha, origin } = receipt;
+          const url = typeof origin === 'string' ? URL.parse(origin) : null;
+          return (
+            hostId === localHostPin({ readFile: files.readFile }) &&
+            keys(target, ['accountId', 'zoneId']) &&
+            matches(target.accountId, /^[0-9a-f]{32}$/u) &&
+            matches(target.zoneId, /^[0-9a-f]{32}$/u) &&
+            matches(tunnel, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u) &&
+            object(existing) &&
+            existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'] === tunnel &&
+            Object.values(existing).every(value => typeof value === 'string' && value.length > 0) &&
+            matches(sourceSha, /^[0-9a-f]{40}$/u) &&
+            url?.protocol === 'https:' &&
+            url.origin === origin &&
+            url.port === ''
+          );
+        } catch {
+          return false;
+        }
       };
       const onlyLock = files
         .readdir(stateDirectory)
         .every(
           entry =>
             entry === 'host.lock' ||
-            (receipts.includes(entry) && privateReceipt(entry)) ||
+            (entry === 'bootstrap-secret-ids.json' && privateReceipt(entry)) ||
+            (entry === 'state-adoption-preparing.json' && preparingAdoption(entry)) ||
             (entry === 'diagnostics' && diagnosticsOnly(entry)),
         );
       if (!lock) {
         add('state.directory', 'OK', '配備状態ディレクトリは所有者限定です（host.lock は初回取引で作成されます）。');
         checks.at(-1).initial = onlyLock;
-      } else if (lock.isFile() && ownedBy(lock, uid) && modeOf(lock) === 0o600) {
+      } else if (privateLock) {
         add('state.directory', 'OK', '配備状態ディレクトリと host.lock は所有者限定です。');
         checks.at(-1).initial = onlyLock;
         checks.at(-1).hasLock = true;
@@ -427,7 +459,7 @@ export async function checkEnvironment({
   }
 
   // A brand-new VM, or one whose first R4 run was interrupted before the base stage, has no State credentials and no PostgreSQL
-  // socket, and a State directory that is absent or holds only the engine's own host.lock. That is PENDING (resumable; the
+  // socket, and a State directory that is absent or holds only the engine's initial preparation records. That is PENDING (resumable; the
   // approved host/secrets/base stages create the rest). Any other State content (a transaction journal, release records) with
   // the credentials or socket gone is lost or anomalous State and stays MISSING/UNKNOWN: nothing is recreated silently.
   const byId = id => checks.find(check => check.id === id);
@@ -445,7 +477,7 @@ export async function checkEnvironment({
         directory.initial === true &&
         (socket?.absent === true || (socket?.status === 'OK' && directory.hasLock === true))));
   // The base stage starts PostgreSQL (socket) before it writes the State credentials, so an interruption in between leaves a
-  // socket without credentials. Evidence of an initial run is the State directory alone (absent or only host.lock): with the
+  // socket without credentials. Evidence of an initial run is the initial State directory and its preparation records: with the
   // credentials missing it is resumable whether or not the socket exists yet.
   if (credentials?.absent && initialDirectory && (socket?.absent || socket?.status === 'OK')) {
     for (const check of [
