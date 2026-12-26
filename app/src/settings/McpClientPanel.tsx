@@ -29,9 +29,11 @@ interface Work {
 /** The client being added or changed; `confirming` shows exactly what will be saved. */
 interface Draft {
   readonly existing: boolean;
+  readonly revision: number;
   readonly clientId: string;
   readonly projectIds: readonly string[];
   readonly coauthorProjectIds: readonly string[];
+  readonly previousCoauthorProjectIds: readonly string[];
   readonly confirming: boolean;
 }
 
@@ -68,7 +70,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const [loaded, setLoaded] = useState<{ list: McpClientList; works: Work[] } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ clientId: string; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -88,7 +90,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     void reload();
   }, []);
 
-  async function run(command: McpClientCommand, done: string) {
+  async function run(command: McpClientCommand, revision: number, done: string) {
     if (!loaded || busy) return;
     setBusy(true);
     setMessage('');
@@ -96,24 +98,25 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     let listFailure = `${done}一覧を更新できませんでした。`;
     try {
       await requireFreshOwnerPasskey();
-      await runMcpClientCommand(command, loaded.list.revision);
-      setDraft(null);
-      setRemoving(null);
+      await runMcpClientCommand(command, revision);
     } catch (error) {
       result = failureText(error);
       listFailure = outcomeWasUnconfirmed(error)
         ? '操作結果を確認できず、一覧も更新できませんでした。'
         : `${result}一覧を更新できませんでした。`;
     }
+    // A confirmation belongs to its observed revision. Discard it on every outcome, including a conflict or response loss,
+    // before reloading, so a stale grant can never be resubmitted with a newly observed revision.
+    setDraft(null);
+    setRemoving(null);
     setMessage((await reload()) ? result : listFailure);
     setBusy(false);
   }
 
-  const previousCoauthorProjectIds = loaded?.list.clients.find(client => client.clientId === draft?.clientId)?.coauthorProjectIds ?? [];
   const modeChanged =
     draft !== null &&
-    (draft.coauthorProjectIds.length !== previousCoauthorProjectIds.length ||
-      draft.coauthorProjectIds.some(projectId => !previousCoauthorProjectIds.includes(projectId)));
+    (draft.coauthorProjectIds.length !== draft.previousCoauthorProjectIds.length ||
+      draft.coauthorProjectIds.some(projectId => !draft.previousCoauthorProjectIds.includes(projectId)));
   const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
 
   return (
@@ -160,7 +163,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                   </p>
                 ))}
               </div>
-              {removing === client.clientId ? (
+              {removing?.clientId === client.clientId ? (
                 <div>
                   <p className={styles.hint}>
                     パスキーで再認証した後、{hostName(client.clientId)} の許可を削除します。接続と同意は失効します。
@@ -169,7 +172,9 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     tone="dangerOutline"
                     type="button"
                     disabled={busy}
-                    onClick={() => void run({ type: 'remove', clientId: client.clientId }, '許可を削除し、接続と同意を失効しました。')}
+                    onClick={() =>
+                      void run({ type: 'remove', clientId: client.clientId }, removing.revision, '許可を削除し、接続と同意を失効しました。')
+                    }
                   >
                     パスキーで認証して削除
                   </Button>
@@ -189,9 +194,11 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                       const projectIds = client.projectIds.filter(projectId => loaded.works.some(work => work.id === projectId));
                       setDraft({
                         existing: true,
+                        revision: loaded.list.revision,
                         clientId: client.clientId,
                         projectIds,
                         coauthorProjectIds: client.coauthorProjectIds.filter(projectId => projectIds.includes(projectId)),
+                        previousCoauthorProjectIds: client.coauthorProjectIds,
                         confirming: false,
                       });
                     }}
@@ -205,7 +212,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     onClick={() => {
                       setMessage('');
                       setDraft(null);
-                      setRemoving(client.clientId);
+                      setRemoving({ clientId: client.clientId, revision: loaded.list.revision });
                     }}
                   >
                     許可を削除
@@ -224,7 +231,15 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
           onClick={() => {
             setMessage('');
             setRemoving(null);
-            setDraft({ existing: false, clientId: '', projectIds: [], coauthorProjectIds: [], confirming: false });
+            setDraft({
+              existing: false,
+              revision: loaded.list.revision,
+              clientId: '',
+              projectIds: [],
+              coauthorProjectIds: [],
+              previousCoauthorProjectIds: [],
+              confirming: false,
+            });
           }}
         >
           クライアントを追加
@@ -345,6 +360,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
               onClick={() =>
                 void run(
                   { type: 'set', clientId: draft.clientId, projectIds: draft.projectIds, coauthorProjectIds: draft.coauthorProjectIds },
+                  draft.revision,
                   '許可を保存しました。',
                 )
               }
