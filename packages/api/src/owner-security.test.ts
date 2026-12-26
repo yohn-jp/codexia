@@ -6,6 +6,7 @@ import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
 import { testUtils } from 'better-auth/plugins';
 import { Pool } from 'pg';
+import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
 import { isOwnerSessionFresh, ownerSecurity } from './owner-security.js';
 
 const origin = 'https://codexia.example.test';
@@ -38,6 +39,7 @@ async function fixture(database?: Pool) {
       }),
     ],
   });
+  const lockedHandler = createLockedAuthHandler(auth, `${origin}/api/auth`, true);
   const context = await auth.$context;
   if (database) await context.runMigrations();
   const { createUser, saveUser, login } = context.test;
@@ -57,7 +59,7 @@ async function fixture(database?: Pool) {
     const init = new Headers(headers);
     if (suppliedOrigin !== null) init.set('origin', suppliedOrigin);
     if (body !== undefined) init.set('content-type', 'application/json');
-    return auth.handler(
+    return lockedHandler(
       new Request(`${origin}/api/auth${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: init,
@@ -124,16 +126,58 @@ test('the maintained session endpoints require a fresh owner to revoke other ses
 
 async function assertCompleteOtherSessionRevocation({ request, current, foreign, context }: Awaited<ReturnType<typeof fixture>>) {
   const additional = await Promise.all(Array.from({ length: 101 }, () => context.test.login({ userId: ownerId })));
-  assert.equal((await request('/revoke-other-sessions', { body: {} })).status, 200);
+  const expired = await context.test.login({ userId: ownerId });
+  await context.internalAdapter.updateSession(expired.token, { expiresAt: new Date(1) });
+  const response = await request('/revoke-other-sessions', { body: {} });
+  assert.equal(response.status, 200, await response.text());
   const left = await context.adapter.count({ model: 'session', where: [{ field: 'userId', value: ownerId }] });
-  assert.equal(left, 1);
+  assert.equal(left, 2, 'only the current and already expired Session are retained');
   assert.ok(await context.internalAdapter.findSession(current.token));
+  assert.ok(await context.internalAdapter.findSession(expired.token));
   assert.ok(await context.internalAdapter.findSession(foreign.token));
   for (const session of additional) assert.equal(await context.internalAdapter.findSession(session.token), null);
 }
 
 test('revoking other sessions reaches every active owner session beyond the provider default page', async () => {
   await assertCompleteOtherSessionRevocation(await fixture());
+});
+
+test('failed bulk session revocation never leaves a sibling deletion running beyond the writer lock, and can be retried', async () => {
+  const { request, current, other, context } = await fixture();
+  await context.test.login({ userId: ownerId });
+  const original = context.internalAdapter.deleteSession.bind(context.internalAdapter);
+  let entered!: () => void;
+  const firstStarted = new Promise<void>(resolve => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let starts = 0;
+  context.internalAdapter.deleteSession = async token => {
+    if (++starts === 1) {
+      entered();
+      await blocked;
+      throw new Error('fixture deletion failure');
+    }
+    await original(token);
+  };
+  const attempt = () => request('/revoke-other-sessions', { body: {} });
+  const failed = attempt();
+  await firstStarted;
+  const retry = attempt();
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(starts, 1, 'neither a sibling deletion nor a queued mutation can start before the first deletion completes');
+  } finally {
+    release();
+  }
+  assert.notEqual((await failed).status, 200);
+  assert.equal((await retry).status, 200);
+  assert.ok(await context.internalAdapter.findSession(current.token));
+  assert.equal(await context.internalAdapter.findSession(other.token), null);
+  assert.equal(await context.adapter.count({ model: 'session', where: [{ field: 'userId', value: ownerId }] }), 1);
 });
 
 test('[TEST-AUTH-005-001] passkey management requires the fresh owner and rejects deletion of their last passkey', async () => {

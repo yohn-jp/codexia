@@ -152,24 +152,20 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
                 { field: 'expiresAt', operator: 'gt' as const, value: new Date() },
               ];
               const adapter = ctx.context.adapter;
-              let after: string | undefined;
-              for (;;) {
-                const rows = await adapter.findMany<{ id: string; token: string }>({
-                  model: 'session',
-                  where: [...where, ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : [])],
-                  sortBy: { field: 'id', direction: 'asc' },
-                  limit: 100,
-                });
-                await Promise.all(rows.map(row => ctx.context.internalAdapter.deleteSession(row.token)));
-                if (rows.length < 100) break;
-                after = rows.at(-1)?.id;
+              let remaining = await adapter.count({ model: 'session', where });
+              while (remaining > 0) {
+                const rows = await adapter.findMany<{ token: string }>({ model: 'session', where, limit: 100 });
+                // A failure must not release the writer lock while a sibling deletion is still running.
+                for (const row of rows) await ctx.context.internalAdapter.deleteSession(row.token);
+                const observed = await adapter.count({ model: 'session', where });
+                if (observed >= remaining)
+                  throw new APIError(
+                    'INTERNAL_SERVER_ERROR',
+                    { code: 'OWNER_SECURITY_SESSION_REVOCATION_UNCONFIRMED', message: 'Session revocation could not be confirmed' },
+                    NO_STORE,
+                  );
+                remaining = observed;
               }
-              if (await adapter.count({ model: 'session', where }))
-                throw new APIError(
-                  'INTERNAL_SERVER_ERROR',
-                  { code: 'OWNER_SECURITY_SESSION_REVOCATION_UNCONFIRMED', message: 'Session revocation could not be confirmed' },
-                  NO_STORE,
-                );
             }
             // Keep the surrounding runtime deletion lock while adding this policy.
             if (
