@@ -49,13 +49,6 @@ const apiRuntime = running => {
   else delete topology.containerHashes['codexia-api'];
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
-if (stage === 'rebind-prepared-candidate.yml') {
-  const binding = vars.codexia_prepared_candidate;
-  if (world.host.database.setupImage) world.host.database.setupImage = binding.image;
-  if (world.host.database.bootstrapIntent) world.host.database.bootstrapIntent.image = binding.image;
-  fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
-  if (process.env.LOSE_REBIND_RESPONSE === '1') process.exit(11);
-}
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
   world.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
