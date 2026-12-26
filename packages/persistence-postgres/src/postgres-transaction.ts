@@ -196,7 +196,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   async *scanOpenWorkExport<K extends keyof OpenWorkExportRows>(
     projectId: ProjectId,
     section: K,
-    maximumRowBytes: number,
+    maximumRowBytes: number | null,
   ): AsyncIterable<OpenWorkExportRows[K]> {
     const sources: {
       [P in keyof OpenWorkExportRows]: {
@@ -248,7 +248,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     });
     const cursor = parameters.join(', ');
     let after: readonly (string | null)[] = source.key.map(() => null);
-    const pageBytes = Math.min(maximumRowBytes, 2 * 1024 * 1024);
+    const pageBytes = Math.min(maximumRowBytes ?? Infinity, 2 * 1024 * 1024);
     while (true) {
       const { rows } = await this.query(
         `WITH selected AS MATERIALIZED (
@@ -261,7 +261,7 @@ export class PostgresTransaction implements PersistenceTransaction {
            SELECT sizes.*, row_number() OVER (ORDER BY ${columns}) AS ordinal,
              sum(row_bytes) OVER (ORDER BY ${columns}) AS page_bytes FROM sizes
          ) SELECT ${columns},
-           CASE WHEN row_bytes <= $2 THEN to_jsonb(budget) - 'ordinal' - 'row_bytes' - 'page_bytes' END AS payload
+           CASE WHEN $2::int IS NULL OR row_bytes <= $2 THEN to_jsonb(budget) - 'ordinal' - 'row_bytes' - 'page_bytes' END AS payload
            FROM budget WHERE ordinal = 1 OR page_bytes <= $3 ORDER BY ${columns}`,
         [projectId, maximumRowBytes, pageBytes, ...after],
       );
@@ -1146,17 +1146,14 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async listPortableModuleRecords(
     projectId: ProjectId,
-  ): Promise<{ records: readonly ModuleRecord[]; omittedAuthorityModules: readonly string[] }> {
-    const records = await this.query(
-      "SELECT * FROM module_record WHERE project_id=$1 AND module_id NOT LIKE 'core.authority.%' ORDER BY module_id,key",
-      [projectId],
-    );
+  ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }> {
     const omitted = await this.query(
       "SELECT DISTINCT module_id FROM module_record WHERE project_id=$1 AND module_id LIKE 'core.authority.%' ORDER BY module_id",
       [projectId],
     );
     return {
-      records: records.rows.map(row => mapModuleRecord(row)),
+      // The JSON limit applies to retained output, not the stored row including metadata or excluded records.
+      records: this.scanOpenWorkExport(projectId, 'moduleRecords', null),
       omittedAuthorityModules: omitted.rows.map(row => asString(row.module_id)),
     };
   }

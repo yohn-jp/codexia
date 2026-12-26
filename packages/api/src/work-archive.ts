@@ -591,15 +591,32 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const unresolved = emptyUnresolved();
     const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId);
     omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
-    const previouslyUnresolved = modules.find(item => item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence');
-    if (previouslyUnresolved) {
-      const decoded = unresolvedSchema.safeParse(previouslyUnresolved.value);
-      if (!decoded.success) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Retained unresolved evidence is invalid');
-      addSizeFloor(decoded.data);
-      unresolved.anchors.push(...decoded.data.anchors);
-      unresolved.mentions.push(...decoded.data.mentions);
-      unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
+    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
+    for (const omitted of omittedRecords) addSizeFloor(omitted);
+    const moduleRecords: WorkArchive['moduleRecords'] = [];
+    for await (const item of modules) {
+      if (item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence') {
+        const decoded = unresolvedSchema.safeParse(item.value);
+        if (!decoded.success) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Retained unresolved evidence is invalid');
+        addSizeFloor(decoded.data);
+        unresolved.anchors.push(...decoded.data.anchors);
+        unresolved.mentions.push(...decoded.data.mentions);
+        unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
+      } else if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
+        if (item.moduleId !== 'core.portable.archive') {
+          const omitted = `${item.moduleId}:${item.key}`;
+          omittedRecords.push(omitted);
+          checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
+          addSizeFloor(omitted);
+        }
+      } else {
+        const record = { moduleId: item.moduleId, key: item.key, value: item.value };
+        moduleRecords.push(record);
+        checkSnapshotCount(moduleRecords.length, archiveLimit('moduleRecords') + 1, 'Module records');
+        addSizeFloor(record);
+      }
     }
+    await assertRetiredRecordsReplaced((moduleId, key) => reader.getModuleRecord(projectId, moduleId, key));
     const currentRevisions = new Map(documents.map(item => [item.id, item]));
     const linkReadLimits = { mentionsPerAnchor: 1000, assertionsPerAnchor: 200 };
     for await (const anchors of archiveAnchorBatches(reader, projectId)) {
@@ -667,20 +684,11 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       status: item.status,
     }));
     addSizeFloor(assertions);
-    await assertRetiredRecordsReplaced(async (moduleId, key) => modules.find(item => item.moduleId === moduleId && item.key === key));
-    const moduleRecords: WorkArchive['moduleRecords'] = [];
-    for (const item of modules) {
-      if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
-        if (!(item.moduleId === 'core.portable.archive')) omittedRecords.push(`${item.moduleId}:${item.key}`);
-        continue;
-      }
-      const record = { moduleId: item.moduleId, key: item.key, value: item.value };
-      addSizeFloor(record);
-      moduleRecords.push(record);
-    }
+    const settings = safeSettings(project.settings, omittedRecords);
+    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
     const result: WorkArchive = {
       format: WORK_ARCHIVE_FORMAT,
-      project: { title: project.title, settings: safeSettings(project.settings, omittedRecords) },
+      project: { title: project.title, settings },
       documents: documents.sort((a, b) => a.id.localeCompare(b.id)),
       knowledge: {
         nodes: nodes.sort((a, b) => a.id.localeCompare(b.id)),

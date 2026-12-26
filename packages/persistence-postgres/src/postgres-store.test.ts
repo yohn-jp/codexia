@@ -2171,11 +2171,23 @@ test('portable module inventory omits arbitrarily many retained authority record
   await persistence.transaction(tx =>
     tx.saveModuleRecord({ projectId: project.id, moduleId: 'story', key: 'author-note', value: { text: 'keep' }, expectedVersion: null }),
   );
-  const result = await persistence.read(reader => reader.listPortableModuleRecords(project.id));
+  await directPool.query(
+    `INSERT INTO module_record(project_id,module_id,key,value)
+    SELECT $1,'story','note:' || lpad(n::text, 3, '0'), jsonb_build_object('text', n)
+    FROM generate_series(1,130) AS n`,
+    [project.id],
+  );
+  const result = await persistence.read(async reader => {
+    const { records, omittedAuthorityModules } = await reader.listPortableModuleRecords(project.id);
+    return { records: await Array.fromAsync(records), omittedAuthorityModules };
+  });
   assert.deepEqual(result.omittedAuthorityModules, ['core.authority.snapshots']);
   assert.deepEqual(
     result.records.map(item => [item.moduleId, item.key, item.value]),
-    [['story', 'author-note', { text: 'keep' }]],
+    [
+      ['story', 'author-note', { text: 'keep' }],
+      ...Array.from({ length: 130 }, (_, index) => ['story', `note:${String(index + 1).padStart(3, '0')}`, { text: index + 1 }]),
+    ],
   );
 });
 
