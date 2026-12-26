@@ -535,14 +535,15 @@ export class NativeChangeSets {
     });
   }
   async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
-    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    const { projectVersion, actorId, idempotencyKey, origin = 'author', coauthor } = options;
     assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     if (!isHierarchyKind(input.target.kind) || (input.title === undefined && input.parent === undefined && input.position === undefined)) {
       fail(400, 'invalid_hierarchy_operation', 'A hierarchy target and at least one change are required');
     }
     const projectId = pid(project);
-    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
+    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input, ...coauthorRequestIdentity(coauthor) }));
     return this.persistence.transaction(async tx => {
+      coauthor?.assertActive();
       const replay = await this.hierarchyReplay(
         tx,
         projectId,
@@ -561,7 +562,7 @@ export class NativeChangeSets {
       }
       const parentId = this.resolveUpdateParent(documents, mappings, target, input);
       const operations = await this.planDocumentUpdate(tx, documents, target, parentId, input);
-      return tx.createChangeSet({
+      const proposal = await tx.createChangeSet({
         projectId,
         authorId: actorId,
         idempotencyKey,
@@ -572,16 +573,22 @@ export class NativeChangeSets {
           expectedVersion: command.expectedVersion,
         })),
         writeSet: operations.map(({ command }) => ({ resource: 'document', id: command.documentId })),
-        provenance: { source: HIERARCHY_UPDATE_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
+        provenance: {
+          source: HIERARCHY_UPDATE_SOURCE,
+          actorId,
+          details: { projectVersion, origin, requestDigest, ...coauthorDetails(coauthor, projectVersion) },
+        },
       });
+      return finishCoauthorChangeSet(tx, proposal, coauthor);
     });
   }
   async proposeNoteChange(project: string, input: NoteChangeInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
-    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    const { projectVersion, actorId, idempotencyKey, origin = 'author', coauthor } = options;
     assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
-    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input }));
+    const requestDigest = hash(canonicalJson({ projectVersion, actorId, origin, input, ...coauthorRequestIdentity(coauthor) }));
     return this.persistence.transaction(async tx => {
+      coauthor?.assertActive();
       const replay = await this.hierarchyReplay(
         tx,
         projectId,
@@ -668,15 +675,20 @@ export class NativeChangeSets {
           expectedVersion: operation.type === 'document.create' ? null : operation.command.expectedVersion,
         };
       });
-      return tx.createChangeSet({
+      const proposal = await tx.createChangeSet({
         projectId,
         authorId: actorId,
         idempotencyKey,
         operations,
         readSet,
         writeSet: readSet.map(({ resource, id }) => ({ resource, id })),
-        provenance: { source: NOTE_CHANGESET_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
+        provenance: {
+          source: NOTE_CHANGESET_SOURCE,
+          actorId,
+          details: { projectVersion, origin, requestDigest, ...coauthorDetails(coauthor, projectVersion) },
+        },
       });
+      return finishCoauthorChangeSet(tx, proposal, coauthor);
     });
   }
   async proposeManuscriptRestore(
@@ -758,14 +770,21 @@ export class NativeChangeSets {
   ): Promise<ChangeSetResult> {
     const projectId = pid(project);
     const { documentId, baseRevisionId, changes } = input;
-    const { actorId, idempotencyKey, origin = 'author', snapshot } = options;
+    const { actorId, idempotencyKey, origin = 'author', snapshot, coauthor } = options;
     if (snapshot && snapshot.projectId !== projectId) fail(409, 'snapshot_scope_mismatch', 'Snapshot belongs to another project');
     const source = 'native-manuscript-save';
-    const requestDigest = hash(canonicalJson({ actorId, origin, documentId, baseRevisionId, changes }));
+    const requestDigest = hash(
+      canonicalJson({ actorId, origin, documentId, baseRevisionId, changes, ...coauthorRequestIdentity(coauthor) }),
+    );
     return this.persistence.transaction(async tx => {
+      coauthor?.assertActive();
       await tx.assertProjectVersion(projectId);
       const existing = await replayedChangeSet(tx, projectId, idempotencyKey, actorId, source, requestDigest);
       if (existing) return { changeSet: existing, replayed: true };
+      if (coauthor) {
+        if (!snapshot) fail(409, 'snapshot_unavailable', 'A coauthor save requires a current project snapshot');
+        await tx.assertProjectVersion(projectId, snapshot.projectVersion);
+      }
       if (snapshot && (await tx.getProject(projectId))?.version !== snapshot.projectVersion) {
         const manifest = await this.snapshots.readStoredManifest(tx, projectId, snapshot.projectVersion);
         if (!manifest) fail(409, 'snapshot_unavailable', 'The requested immutable project snapshot is unavailable');
@@ -780,7 +799,7 @@ export class NativeChangeSets {
       if (!base) fail(404, 'revision_not_found', 'Manuscript base revision not found');
       const markdown = replayDocumentTextChanges(base.markdown, changes);
       if (/\p{Surrogate}/u.test(markdown)) throw new PersistenceError('validation', 'Document markdown must be well-formed Unicode');
-      return tx.createChangeSet({
+      const proposal = await tx.createChangeSet({
         projectId,
         authorId: actorId,
         idempotencyKey,
@@ -794,15 +813,26 @@ export class NativeChangeSets {
               changes,
               resultingSha256: hash(markdown),
               authorId: actorId,
-              clientId: 'core',
+              clientId: coauthor?.clientId ?? 'core',
               idempotencyKey: `save-change-set:${hash(idempotencyKey)}`,
             },
           },
         ],
         readSet: [{ resource: 'document', id: documentId, expectedVersion: document.version, expectedRevisionId: baseRevisionId }],
         writeSet: [{ resource: 'document', id: documentId }],
-        provenance: { source, actorId, details: { origin, requestDigest } },
+        provenance: {
+          source,
+          actorId,
+          details: {
+            origin,
+            requestDigest,
+            ...(coauthor && snapshot
+              ? { projectVersion: snapshot.projectVersion, ...coauthorDetails(coauthor, snapshot.projectVersion) }
+              : {}),
+          },
+        },
       });
+      return finishCoauthorChangeSet(tx, proposal, coauthor);
     });
   }
   async proposePublishingSnapshotRecord(
