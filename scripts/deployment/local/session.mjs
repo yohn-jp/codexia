@@ -1695,8 +1695,11 @@ function summarizeRun({
   const awaiting = outcome === 'AWAITING_OWNER';
   const activated = outcome === 'ACTIVATED';
   const readyToWrite = activated && status === EXIT.OK;
+  // Stopped after this run's own verified activation (e.g. at the external MCP publication): the start is history.
+  const activatedHere = !activated && completedStages.includes('R6');
   let reach = '';
-  if (!activated && servingAtStart === true)
+  if (activatedHere) reach = '（この実行で通常 Backend の有効化を確認済み。現在の状態は再観測で確認する）';
+  else if (!activated && servingAtStart === true)
     reach = `（実行開始時の観測では通常 Backend が稼働中。${changeStarted ? '現在の状態は再観測で確認する' : 'この実行では変更していない'}）`;
   else if (!activated && servingAtStart === false) reach = '（Owner 登録・有効化が済むまで通常利用は未開始）';
   else if (!activated) reach = '（稼働状態は未確認。再観測して確認する）';
@@ -1727,7 +1730,8 @@ function summarizeRun({
     ...(facts.managementHostname ? [`管理経路: ${facts.managementHostname}（Cloudflare Access で保護された SSH）`] : []),
     `この実行で未実施・未検証: ${[
       ...unfinishedStages,
-      activated || unfinishedStages.length ? null : servingAtStart ? '通常 Backend の更新' : '通常 Backend の有効化',
+      activated || activatedHere || unfinishedStages.length ? null : servingAtStart ? '通常 Backend の更新' : '通常 Backend の有効化',
+      activatedHere ? '外部 MCP 公開後の稼働確認' : null,
       '実環境の本番受入（#168 の独立確認。ここでは ACCEPTED としない）',
       '外部 MCP クライアントの到達（公開プロトコルを有効化した場合の実機確認）',
       cleanupUnknown ? '後始末（不明）' : null,

@@ -588,8 +588,17 @@ test('R4 connector completion never advances on unknown or mismatched retained h
 });
 
 test('[TEST-OPS-001-004] guided run completes a fresh installation in one invocation, and resumes registration after a refusal', async t => {
-  for (const resume of [false, true]) {
-    await t.test(resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation', async () => {
+  for (const [resume, unverified] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    const name = unverified
+      ? 'keeps the verified activation when the publication cannot be verified'
+      : resume
+        ? 'resumes registration after refusal'
+        : 'completes fresh installation in one invocation';
+    await t.test(name, async () => {
       const s = scenario('r4');
       try {
         const ids = [];
@@ -621,6 +630,7 @@ test('[TEST-OPS-001-004] guided run completes a fresh installation in one invoca
               return { status: 'NOT_APPROVED' };
             const world = s.readWorld();
             world.edge.publicProtocolEnabled = true;
+            if (unverified) world.host.backend = { state: 'absent' };
             fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
             enabled = true;
             return { status: 'APPLIED' };
@@ -640,6 +650,13 @@ test('[TEST-OPS-001-004] guided run completes a fresh installation in one invoca
           return registers;
         };
 
+        if (unverified) {
+          assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, s.notices.join('\n'));
+          const output = s.notices.join('\n');
+          assert.match(output, /この実行で通常 Backend の有効化を確認済み。現在の状態は再観測で確認する/u);
+          assert.doesNotMatch(output, /通常利用は未開始|この実行で未実施・未検証: 通常 Backend の有効化|執筆を始める:/u);
+          return;
+        }
         assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
         if (resume) {
           assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
