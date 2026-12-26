@@ -1310,6 +1310,16 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
   }
 
+  async appendOrderKey(previousKey: string | null): Promise<string | undefined> {
+    const key = nextOrderKey(previousKey === null ? [] : [previousKey]);
+    if (key.length > ORDER_KEY_MAX_LENGTH) return undefined;
+    if (previousKey !== null) {
+      const comparison = await this.query('SELECT $1::text > $2::text AS advances', [key, previousKey]);
+      if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
+    }
+    return key;
+  }
+
   async createDocument(command: CreateDocumentCommand): Promise<DocumentWriteResult> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
@@ -1362,17 +1372,13 @@ export class PostgresTransaction implements PersistenceTransaction {
          ORDER BY order_key DESC, id DESC LIMIT 1`,
         [command.projectId, parentId],
       );
-      let previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
-      orderKey = nextOrderKey(previousKey === null ? [] : [previousKey]);
+      const previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
       // An appended key must stay portable; compact the siblings without changing their order.
-      if (orderKey.length > ORDER_KEY_MAX_LENGTH) {
-        previousKey = (await this.renumberSiblings(command.projectId, parentId)).lastKey;
-        orderKey = nextOrderKey([previousKey]);
-      }
-      if (previousKey !== null) {
-        const comparison = await this.query('SELECT $1::text > $2::text AS advances', [orderKey, previousKey]);
-        if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
-      }
+      const appended =
+        (await this.appendOrderKey(previousKey)) ??
+        (await this.appendOrderKey((await this.renumberSiblings(command.projectId, parentId)).lastKey));
+      if (appended === undefined) throw validationError('Compacted sibling order exceeds the portable bound');
+      orderKey = appended;
     }
     await this.query(
       `INSERT INTO document(project_id, id, parent_id, kind, title, order_key)

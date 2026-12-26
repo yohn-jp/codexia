@@ -1641,6 +1641,85 @@ test('native note operations use the document list, mixed sibling placement and 
   assert.ok((await core.readDocumentsSnapshot(p.id, selected.snapshot)).documents.some(document => document.id === noteId));
 });
 
+test('note append and move follow PostgreSQL sibling order rather than UTF-16 order', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      orderKey: '1',
+      title: '親',
+      markdown: '',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const keys = ['\uE000', '\u{10000}'];
+  await Promise.all(
+    keys.map(orderKey =>
+      persistence.transaction(tx =>
+        tx.createDocument({
+          projectId: p.id,
+          parentId: parent.document.id,
+          kind: 'scene',
+          title: orderKey,
+          orderKey,
+          markdown: '',
+          authorId: 'owner',
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    ),
+  );
+  const siblings = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  const expectedKey = `${siblings.at(-1)?.orderKey}0`;
+  const observe = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = await core.proposeNoteChange(
+    p.id,
+    { operation: 'create', title: '追加', markdown: '', parentId: parent.document.id },
+    await observe(),
+  );
+  const result = await apply(create.changeSet);
+  const added = result.results[0];
+  assert.ok(added && 'revision' in added);
+  const current = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    current.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(current.at(-1)?.orderKey, expectedKey);
+  await apply(
+    (await core.proposeNoteChange(p.id, { operation: 'update', documentId: added.document.id, parentId: null }, await observe())).changeSet,
+  );
+  await apply(
+    (
+      await core.proposeNoteChange(
+        p.id,
+        { operation: 'update', documentId: added.document.id, parentId: parent.document.id },
+        await observe(),
+      )
+    ).changeSet,
+  );
+  const moved = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    moved.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(moved.at(-1)?.orderKey, expectedKey);
+});
+
 test('native manuscript restore requires approval, appends an attributed revision, and replays exactly', async () => {
   const p = await project();
   const originalText = '元の本文 😀\n';

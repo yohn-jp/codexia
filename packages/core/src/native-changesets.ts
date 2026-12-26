@@ -3,7 +3,6 @@ import {
   isPublishingRecordKey,
   type NativeChangeSetReference,
   nextOrderKey,
-  ORDER_KEY_MAX_LENGTH,
   type OwnModuleRecordProposal,
   orderKeyAt,
   PUBLISHING_EPISODES_KEY,
@@ -174,7 +173,8 @@ export class NativeChangeSets {
     return chapterId === undefined ? volume.id : this.resolveHierarchyParent(documents, mappings, chapterId, 'chapter', volume.id).id;
   }
 
-  private planDocumentUpdate(
+  private async planDocumentUpdate(
+    tx: PersistenceTransaction,
     documents: readonly Document[],
     target: Document,
     parentId: DocumentId | null,
@@ -193,18 +193,17 @@ export class NativeChangeSets {
     const siblings = documents.filter(
       document => document.parentId === parentId && (!sameKind || document.kind === target.kind) && document.id !== target.id,
     );
-    if (input.position === undefined) {
-      return [
-        update(target, {
-          ...changes,
-          ...(parentId === target.parentId ? {} : { orderKey: nextOrderKey(siblings.map(document => document.orderKey)) }),
-        }),
-      ];
+    let position = input.position;
+    if (position === undefined) {
+      if (parentId === target.parentId) return [update(target, changes)];
+      const orderKey = await tx.appendOrderKey(siblings.at(-1)?.orderKey ?? null);
+      if (orderKey !== undefined) return [update(target, { ...changes, orderKey })];
+      position = siblings.length + 1;
     }
-    if (!Number.isSafeInteger(input.position) || input.position < 1 || input.position > siblings.length + 1) {
+    if (!Number.isSafeInteger(position) || position < 1 || position > siblings.length + 1) {
       fail(422, 'invalid_hierarchy_order', 'The selected sibling position does not exist');
     }
-    siblings.splice(input.position - 1, 0, target);
+    siblings.splice(position - 1, 0, target);
     // A proposal declares every changed sibling as a native operation, not a hidden renumber side effect.
     return siblings.flatMap((document, index) => {
       const orderKey = orderKeyAt(index + 1);
@@ -490,7 +489,7 @@ export class NativeChangeSets {
         assertDocumentTitle(input.title, target.title);
       }
       const parentId = this.resolveUpdateParent(documents, mappings, target, input);
-      const operations = this.planDocumentUpdate(documents, target, parentId, input);
+      const operations = await this.planDocumentUpdate(tx, documents, target, parentId, input);
       return tx.createChangeSet({
         projectId,
         authorId: actorId,
@@ -543,8 +542,8 @@ export class NativeChangeSets {
         if (/\p{Surrogate}/u.test(input.markdown))
           throw new PersistenceError('validation', 'Document markdown must be well-formed Unicode');
         const siblings = documents.filter(document => document.parentId === input.parentId);
-        let orderKey = nextOrderKey(siblings.map(document => document.orderKey));
-        if (orderKey.length > ORDER_KEY_MAX_LENGTH) {
+        let orderKey = await tx.appendOrderKey(siblings.at(-1)?.orderKey ?? null);
+        if (orderKey === undefined) {
           for (const [index, document] of siblings.entries()) {
             const key = orderKeyAt(index + 1);
             if (key !== document.orderKey)
@@ -553,7 +552,8 @@ export class NativeChangeSets {
                 command: { projectId, documentId: document.id, expectedVersion: document.version, orderKey: key },
               });
           }
-          orderKey = orderKeyAt(siblings.length + 1);
+          orderKey = await tx.appendOrderKey(siblings.length ? orderKeyAt(siblings.length) : null);
+          if (orderKey === undefined) fail(500, 'invalid_note_plan', 'Compacted sibling order exceeds the portable bound');
         }
         operations.push({
           type: 'document.create',
@@ -585,21 +585,7 @@ export class NativeChangeSets {
           }
           const parentId = input.parentId === undefined ? target.parentId : input.parentId;
           assertParent(parentId, target.id);
-          const siblings = documents.filter(document => document.parentId === parentId && document.id !== target.id);
-          const position =
-            input.position ??
-            (parentId !== target.parentId && nextOrderKey(siblings.map(document => document.orderKey)).length > ORDER_KEY_MAX_LENGTH
-              ? siblings.length + 1
-              : undefined);
-          operations.push(
-            ...this.planDocumentUpdate(
-              documents,
-              target,
-              parentId,
-              { ...(input.title === undefined ? {} : { title: input.title }), ...(position === undefined ? {} : { position }) },
-              false,
-            ),
-          );
+          operations.push(...(await this.planDocumentUpdate(tx, documents, target, parentId, input, false)));
         }
       }
       const readSet = operations.map(operation => {
