@@ -1616,13 +1616,24 @@ test('a run that outlived a token revokes it and issues another instead of using
   const calls = [];
   const create = f.seams.createCloudflareSession;
   let lifetime = 3_600_000;
+  let authenticated = true;
+  let logins = 0;
   f.seams.createCloudflareSession = options => ({
     ...create(options),
+    isAuthenticated: async () => authenticated,
+    login: async () => {
+      authenticated = true;
+      logins += 1;
+    },
     issue: async ({ role }) => {
+      assert.ok(authenticated, 'OAuth must be valid before issuing a new role');
       calls.push(`issue ${role}`);
       return { role, token: `token-${calls.length}`, expiresOn: new Date(Date.now() + lifetime) };
     },
-    revoke: async handle => calls.push(`revoke ${handle.token}`),
+    revoke: async handle => {
+      calls.push(`revoke ${handle.token}`);
+      return 'REVOKED';
+    },
   });
   try {
     const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
@@ -1630,10 +1641,17 @@ test('a run that outlived a token revokes it and issues another instead of using
       await deps.cloudflare.select();
       assert.equal(await deps.cloudflare.token('observation'), 'token-1');
       assert.equal(await deps.cloudflare.token('observation'), 'token-1');
+      authenticated = false;
       lifetime = 60_000;
       assert.equal(await deps.cloudflare.token('infrastructure'), 'token-2');
+      assert.equal(logins, 1);
+      authenticated = false;
       assert.equal(await deps.cloudflare.token('infrastructure'), 'token-4');
       assert.deepEqual(calls, ['issue observation', 'issue infrastructure', 'revoke token-2', 'issue infrastructure']);
+      assert.equal(logins, 2);
+      authenticated = false;
+      await deps.cloudflare.verifyAuthorPolicy();
+      assert.equal(logins, 3);
     } finally {
       await deps.dispose();
     }

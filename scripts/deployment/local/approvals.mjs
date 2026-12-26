@@ -70,6 +70,7 @@ export function createTerminalApprover({
 export const MANUAL_GATES = Object.freeze([
   'public-protocol',
   'owner-registered',
+  'r5',
   'r8-auth-settings',
   'auth-settings-stage',
   'state-adoption',
@@ -77,32 +78,17 @@ export const MANUAL_GATES = Object.freeze([
   'state-recovery',
 ]);
 
-/** Initial-install steps that carry no decision of their own: an interactive `run` answers them itself and logs them. */
-export const ROUTINE_GATES = Object.freeze([
-  'cf-token:observation',
-  'cf-token:infrastructure',
-  'cf-token:publication',
-  'connector-install',
-  'r5',
-  'r5-owner-setup',
-  'r5-owner-publish',
-  'r5-prepare-activation',
-  'r6',
-]);
-
-const isManual = id => MANUAL_GATES.some(gate => id === gate || id.startsWith(`${gate}-`) || id.startsWith(`${gate}:`));
-
 /**
- * `--auto-approve` (and, for the routine gates only, the default `run`): answers the confirmation itself, and records what it approved (gate, digest, create/change/delete lines).
+ * `--auto-approve`: answers the confirmation itself, and records what it approved (gate, digest, create/change/delete lines).
  * It does not widen anything else: the ownership guard and the --allow-update/--allow-rotate/--allow-delete lists still decide
  * what may change, and MANUAL_GATES go to the person.
  */
-export function createAutoApprover(fallback, { notice = () => {}, isAuto = id => !isManual(id) } = {}) {
+export function createAutoApprover(fallback, { notice = () => {}, manualGates = MANUAL_GATES } = {}) {
   return async request => {
     const id = String(request.id);
-    if (!isAuto(id)) return fallback(request);
+    if (manualGates.some(gate => id === gate || id.startsWith(`${gate}-`) || id.startsWith(`${gate}:`))) return fallback(request);
     const digest = approvalDigest(request.id, request.binding);
-    notice(`自動承認: ${request.title ?? request.id}（${request.id} / digest ${digest.slice(0, 16)}）`);
+    notice(`自動承認（--auto-approve）: ${request.id} / digest ${digest.slice(0, 16)}`);
     for (const line of request.details ?? []) {
       if (/^\s*(新規作成|変更|更新|削除|置換|再作成|変更の内訳)/u.test(line)) notice(`  ${line.trim()}`);
     }

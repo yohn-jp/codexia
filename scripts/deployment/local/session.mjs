@@ -632,6 +632,7 @@ export async function convergeCloudflareWith({
         });
         if (!approved) return false;
         await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
+        approval?.onApproved?.();
         if (adoption) {
           // Recorded before apply, so an interrupted apply can be told apart from a resource made by someone else.
           const planned = (plan.resource_changes ?? []).filter(item => item.change.actions.includes('create'));
@@ -801,7 +802,7 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
  * approval names the public paths and the saved Plan; declining leaves them closed and is not a failure. Callers offer it
  * only for a converged, activated runtime. Other paths keep their Access/application authorisation.
  */
-export async function enablePublicProtocol({ deps, target }) {
+export async function enablePublicProtocol({ deps, target, onApproved }) {
   const { ui } = deps;
   running(deps);
   deps.protocol.request();
@@ -813,6 +814,7 @@ export async function enablePublicProtocol({ deps, target }) {
       limitUpdates: PROTOCOL_ATTRIBUTES,
       approval: {
         id: 'public-protocol',
+        onApproved,
         title: '外部 MCP の公開（任意。公開しなくても執筆は始められます）',
         question: '次のパスをインターネットに公開しますか？',
         impact: [
@@ -827,7 +829,6 @@ export async function enablePublicProtocol({ deps, target }) {
     ui.notice('外部 MCP は公開していません（変更なし）');
     return false;
   }
-  deps.diagnostics?.setActivation('UNKNOWN');
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   const after = await deps.observeWorld();
   if (after.edge.publicProtocolEnabled !== true || after.edge.ingressConverged === false || !deps.protocol.enabled()) {
@@ -837,9 +838,7 @@ export async function enablePublicProtocol({ deps, target }) {
       'Cloudflareの実状態を確認し、観測から再実行',
     );
   }
-  deps.diagnostics?.setActivation('ACTIVE');
-  ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
-  return true;
+  return after;
 }
 
 const describeSummary = summary =>
@@ -1254,9 +1253,34 @@ export async function runLocalBootstrap({ command, deps }) {
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
           outcome = 'ACTIVATED';
           if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
-            if (await enablePublicProtocol({ deps, target })) {
-              changeStarted = true;
+            const published = await enablePublicProtocol({
+              deps,
+              target,
+              onApproved: () => {
+                changeStarted = true;
+                outcome = null;
+                diagnostics?.setActivation('UNKNOWN');
+              },
+            });
+            if (published) {
+              const { plan: afterPlan } = currentPlan({
+                deps,
+                release,
+                observed: published,
+                intent: intentOf(published),
+                window: null,
+                createPlan: deps.createPlan,
+              });
+              if (observedActivation(afterPlan, published.host) !== 'ACTIVE' || !afterPlan.noOp)
+                throw new UnknownState(
+                  'PUBLICATION_UNVERIFIED',
+                  '公開経路変更後の通常BackendとFrontendの収束を確認できません',
+                  '実観測から再実行',
+                );
+              diagnostics?.setActivation('ACTIVE');
+              outcome = 'ACTIVATED';
               completedStages.push('public-protocol');
+              ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
             }
           } else ui.notice('変更なし: 収束済み');
           return EXIT.OK;

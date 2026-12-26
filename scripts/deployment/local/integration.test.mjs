@@ -587,74 +587,87 @@ test('R4 connector completion never advances on unknown or mismatched retained h
   }
 });
 
-test('[TEST-OPS-001-004] one guided run waits for the Owner and continues to activation; a declined wait resumes later', async () => {
-  const s = scenario('r4');
-  try {
-    const ids = [];
-    let selections = 0;
-    const select = s.deps.cloudflare.select;
-    s.deps.cloudflare.select = () => {
-      selections += 1;
-      return select();
-    };
-    s.deps.multiStage = true;
-    s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
-    s.deps.ui.approve = async request => {
-      ids.push(request.id);
-      return request.id !== 'owner-registered';
-    };
-    r4Infrastructure(s, { outputs: outputsOf });
-    s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
-    let requested = false;
-    s.deps.protocol = {
-      enabled: () => false,
-      request: () => {
-        requested = true;
-      },
-      paths: () => ['/mcp'],
-    };
-    const { changeInfrastructure } = s.deps.engine;
-    s.deps.engine = {
-      ...s.deps.engine,
-      changeInfrastructure: async (lock, config, input) => {
-        if (requested && !(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
-          return { status: 'NOT_APPROVED' };
-        return changeInfrastructure(lock, config, input);
-      },
-    };
-    let registers = false;
-    s.deps.ui.approve = async request => {
-      ids.push(request.id);
-      if (request.id !== 'owner-registered') return request.id !== 'public-protocol';
-      if (registers) {
-        const registered = s.readWorld();
-        registered.host.database.authState = 'unprepared';
-        fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+for (const resume of [false, true]) {
+  test(`[TEST-OPS-001-004] guided run ${resume ? 'resumes registration after refusal' : 'completes fresh installation in one invocation'}`, async () => {
+    const s = scenario('r4');
+    try {
+      const ids = [];
+      let selections = 0;
+      const select = s.deps.cloudflare.select;
+      s.deps.cloudflare.select = () => {
+        selections += 1;
+        return select();
+      };
+      s.deps.multiStage = true;
+      s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
+      r4Infrastructure(s, { outputs: outputsOf });
+      s.deps.summaryFacts = () => ({ origin: 'https://example.test' });
+      let requested = false;
+      let enabled = false;
+      s.deps.protocol = {
+        enabled: () => enabled,
+        request: () => {
+          requested = true;
+        },
+        paths: () => ['/mcp'],
+      };
+      const { changeInfrastructure } = s.deps.engine;
+      s.deps.engine = {
+        ...s.deps.engine,
+        changeInfrastructure: async (lock, config, input) => {
+          if (!requested) return changeInfrastructure(lock, config, input);
+          if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
+            return { status: 'NOT_APPROVED' };
+          const world = s.readWorld();
+          world.edge.publicProtocolEnabled = true;
+          fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+          enabled = true;
+          return { status: 'APPLIED' };
+        },
+      };
+      let registers = !resume;
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        if (request.id !== 'owner-registered') return true;
+        if (registers) {
+          const registered = s.readWorld();
+          assert.equal(registered.host.backend.state, 'setup');
+          assert.equal(registered.host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+          registered.host.database.authState = 'unprepared';
+          fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+        }
+        return registers;
+      };
+
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      if (resume) {
+        assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
+        assert.doesNotMatch(s.notices.join('\n'), /執筆を始める/u);
+        assert.equal(selections, 1);
+        assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
+        assert.equal(s.readWorld().host.backend.state, 'setup');
+        registers = true;
+        ids.length = 0;
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
       }
-      return registers;
-    };
-
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(ids, ['r4', 'connector-install', 'r5', 'r5-owner-setup', 'owner-registered']);
-    assert.doesNotMatch(s.notices.join('\n'), /執筆を始める/u);
-    assert.equal(selections, 1);
-    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256 !== null, true);
-    assert.equal(s.readWorld().host.backend.state, 'setup');
-
-    // The resumed run finds the registration API published, waits again and goes on to activation in the same run.
-    registers = true;
-    ids.length = 0;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(ids, ['owner-registered', 'r5-prepare-activation', 'r6', 'public-protocol']);
-    assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
-    assert.match(s.notices.join('\n'), /外部 MCP を使う場合は、run をもう一度実行/u);
-    assert.equal(selections, 2);
-    assert.equal(s.readWorld().host.backend.state, 'running');
-    assert.ok(hostLockFree(s.state));
-  } finally {
-    s.cleanup();
-  }
-});
+      assert.deepEqual(ids, [
+        ...(resume ? [] : ['r4', 'connector-install', 'r5', 'r5-owner-setup']),
+        'owner-registered',
+        'r5-prepare-activation',
+        'r6',
+        'public-protocol',
+      ]);
+      assert.match(s.notices.join('\n'), /執筆を始める: https:\/\/example\.test\/desktop\//u);
+      assert.equal(selections, resume ? 2 : 1);
+      assert.equal(s.readWorld().host.backend.state, 'running');
+      assert.equal(s.readWorld().edge.publicProtocolEnabled, true);
+      assert.equal(enabled, true);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  });
+}
 
 for (const emptyAuthSchema of [false, true]) {
   test(`markerless ${emptyAuthSchema ? 'empty Auth namespace' : 'absent Auth'} only resumes the same certified R4 and reaches R5`, async () => {
@@ -2064,6 +2077,31 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.ok(hostLockFree(s.state));
   } finally {
     s.cleanup();
+  }
+
+  // A public edge alone is not success if the Backend drifts during the approved apply.
+  const changed = scenario('r8');
+  try {
+    protocol.enabled = false;
+    protocol.requested = false;
+    changed.deps.ui.approve = async () => true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.OK);
+    deploy(changed);
+    const apply = changed.deps.engine.changeInfrastructure;
+    changed.deps.engine.changeInfrastructure = async (...args) => {
+      const result = await apply(...args);
+      const world = changed.readWorld();
+      world.host.backend = { state: 'absent' };
+      fs.writeFileSync(path.join(changed.dir, 'world.json'), JSON.stringify(world));
+      return result;
+    };
+    changed.deps.diagnostics = createDiagnostics({ command: 'run' });
+    changed.notices.length = 0;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: changed.deps }), EXIT.UNKNOWN);
+    assert.equal(changed.deps.diagnostics.report({ exit: EXIT.UNKNOWN }).activation, 'UNKNOWN');
+    assert.doesNotMatch(changed.notices.join('\n'), /執筆を始める:|この実行では変更していない/u);
+  } finally {
+    changed.cleanup();
   }
 
   // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.

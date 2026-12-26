@@ -341,7 +341,7 @@ STATEMENT: >>>
 
 **Release取得の契約。** 公開リポジトリのRelease取得は認証不要の公式GitHub HTTPS経路を通常経路とする。タグ・対象repo・不変Release・Draft/prereleaseの拒否・4成果物の取得を公式metadataと照合し、既存の署名、認定、digestの検証へ渡す。HTTPエラー、取得不能、不変性未確認、資産不足、署名不適合を区別する。リダイレクト先・サイズ・timeoutを制限し、認証資格を外部へ転送しない。認証が必要な非公開リポジトリまたは事前取得済み成果物は既存の認可済み取得経路または `--release-dir` を使う。取得経路の変更は検証の省略を許さない。`gh` は署名検証等の必要な責務を維持し、公開Release取得のためだけのログインを要求しない。
 
-各段階は新しい実観測から作った別のPlanとdigestに拘束する。初回導入は、対話runの一回の実行と一回のCloudflare認証で、R4から通常稼働と外部MCP公開の確認まで進む。段階の境界とOwner本人登録を理由に終了・再認証を要求しない。Owner本人登録はrunを維持したまま完了の確認を待つ。確認しなければ終了し、次のrunが登録待ちから再開する。待機中に期限が近づいた一時Tokenは失効して発行し直す。明示取消、阻害条件、cf認証の失効等の安全な境界では停止・再開する。非対話runの単一段階契約は維持する。**対話runの承認。** 運用者が判断するのは、R4基盤準備、Cloudflareの採用・変更、外部MCPの公開、工程直前の一時sudoである。判断を含まない定型段階（一時Account API Tokenの発行、connector配置、R5の各操作、R6）は `run` が自動で承認し、対象とdigestをログに残す。`plan`、復旧（R3）、State・資格の修復、R8、認証設定、撤去はこの自動承認の対象外である。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 18、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
+各段階は新しい実観測から作った別のPlanとdigestに拘束する。初回導入は、対話runの一回の実行と一回のCloudflare認証で、R4から通常稼働と外部MCP公開の確認まで進む。段階の境界とOwner本人登録を理由に終了・再認証を要求しない。Owner本人登録はrunを維持したまま完了の確認を待つ。確認しなければ終了し、次のrunが登録待ちから再開する。待機中に期限が近づいた一時Tokenは失効を確認して発行し直す。cf認証が失効した場合は同じrunで公式の本人認証を求める。明示取消、阻害条件、再認証の拒否では安全停止し再開する。非対話runの単一段階契約は維持する。**対話runの承認。** 各段階は独立して明示承認する。既存の `--auto-approve` 指定時の承認範囲を維持し、R5、Owner登録完了、外部MCP公開、保護修復・認証設定などの手動承認は残す。R6は実際に観測したOwner登録済みの状態でのみ計画され、承認ウィンドウを伴う。**R4の実行順序（新規VMで成立する依存順・2026-12-03運用者承認済み）。** (1) host・secrets・base: Host設定、秘密、PostgreSQL 18、State用DB・role・暗号資格まで（公開connectorの検証だけを `codexia_connector_deferred` で後段へ送る。閉じた公開gateは従来どおりこの段で配置する）。(2) Cloudflare収束: State DBが存在する状態で、承認済みのCloudflare HCL（OpenTofu）。(3) connector: 承認済みStateのoutput（`tunnel_token`）だけを0600の一時ファイル経由でAnsible `connector` 段階へ渡し、固定版cloudflaredと正規unitを配置・起動し、readinessと公開経路を検証する。各段はhost lockの下で別取引とし、host lock → State lockの順を守る。host観測は (1) 完了時点で `topology.hostReadyExceptConnector` を示し、エンジンのR4は connector 以外が収束していればhost-config段を完了とみなす（R5以降はconnectorを含む `H=ready` を厳密に要求する）。中断後の再実行は実観測から始まり、収束済みの段（Ansible・Cloudflare）は再実行されない。
 
 **Cloudflare承認の拘束。** `cloudflare-adopt`（既存資源のState取込み）の承認は対象Account/Zoneとholdした時点のState・観測から導出した取込みリスト（アドレスとimport ID）のdigestに、`cloudflare-change`（apply）の承認は対象・観測した実資源・具体的な差分（秘密値は伏せる）を含む保存Planのdigest（`planDigest`）に拘束する。digestはhost lockの下で同じ保存Planから再計算し、承認時と異なれば何も適用せず停止する。digestはlock下の保存Planからしか得られないため、この2つの承認はhost lockを保持したまま問い合わせる（拒否・不一致では何も変更せずlockを解放する）。
 
@@ -702,7 +702,7 @@ MID: 9c4afc4a07cdc65b3bdd424e45af7b88
 STATEMENT: >>>
 発行・引渡し・再発行は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う。Bootstrapは共通の登録操作を起動し、Ownerの本人登録を代行しない。
 
-Bootstrapは引渡し結果だけを判定し、本人登録を待たず終了する。再開時はOwner登録済みを実観測してR5の有効化準備へ進み、その後R6を別承認で実行する。
+Bootstrapは引渡しを確認し、対話runを維持して本人登録の完了確認を待つ。肯定後は登録済みを実観測してR5の有効化準備へ進み、R6と外部MCP公開の確認まで同じrunで続ける。拒否・中断・非対話では安全に終了し、再実行は実観測から再開する。
 <<<
 
 [[/SECTION]]
@@ -753,10 +753,10 @@ STATEMENT: >>>
 | 配備資源の観測（`plan`） | `plan`（配備資源は変更しない。観測 role の一時 Account API Token の作成・失効だけを例外として行う） | 一時 Token の作成前に既定拒否の明示肯定を得る（「`plan` の観測用 Token」）。Plan 提示自体は承認不要で、`run` の承認とは別 |
 | Cloudflare の採用・変更 | `run` の OpenTofu（`cloudflare-adopt`・`cloudflare-change`） | 操作ごとの明示肯定（対象と保存 Plan の digest に内部拘束） |
 | R4 | `run`（host・secrets・base → Cloudflare 収束 → connector） | 操作ごとの明示肯定 |
-| R5 Frontend | `run`（認定 Frontend archive の初回公開） | 対話runは自動承認・記録 |
-| R5 Owner 登録開始 | `run`（登録キーの引渡し） | 対話runは自動承認・記録。登録完了は本人が確認（`owner-registered`） |
-| R5 Owner 有効化の準備 | 登録完了の確認後の同じ `run`（既存 prepare-activation。grant の再発行なし） | 対話runは自動承認・記録 |
-| R6 | 同一対話run内のOwner有効化準備後（A=ready・B=absent の観測後）。非対話では別run | 対話runは自動承認・記録。承認ウィンドウ |
+| R5 Frontend | `run`（認定 Frontend archive の初回公開） | 操作ごとの明示肯定 |
+| R5 Owner 登録開始 | `run`（登録キーの引渡し） | 操作ごとの明示肯定。登録完了は本人が確認（`owner-registered`） |
+| R5 Owner 有効化の準備 | 登録完了の確認後の同じ `run`（既存 prepare-activation。grant の再発行なし） | 操作ごとの明示肯定 |
+| R6 | 同一対話run内のOwner有効化準備後（A=ready・B=absent の観測後）。非対話では別run | 操作ごとの明示肯定・承認ウィンドウ |
 | 公開プロトコルの有効化 | R6 収束を再観測した `run`（`public_protocol_enabled=true` の OpenTofu 遷移。収束前は提示しない） | 公開pathと保存Planを示す一回の明示肯定（`public-protocol`）。既定は公開せず、拒否は失敗にしない |
 
 承認は対話では表示した操作・対象・差分に対する既定拒否の明示肯定（digestは内部で拘束）、非対話では `--approve <gate>@<digest>` の完全一致だけで、包括承認はない。人間に approval phrase やdigestの転記を要求せず、preflight のみでは書込み承認にならない。DB 初期化の承認を既存データの破棄承認と混同しない。時刻枠は運用者が選択・承認した UTC start/end として明示し、無期限の window を設定しない。
@@ -806,7 +806,7 @@ Node.js の標準 crypto/https、Cloudflare 公式 `cf`（固定版）、OpenTof
 | CLI-01 | 署名付き製品配備ManifestとBootstrap `.deb` を SSH のみの新規 VM で取得・導入・実行できる。Node/Ansible/OpenTofu 等の事前導入やGit checkoutを前提とせず、固定配布物は供給検証して導入する。未導入・不一致は未構成として安全停止し、成功と扱わない |
 | CLI-02 | 公式 cf Device Flow の実ブラウザー認証（正常系で 1 回）、必要 scope の取得と Account API Token の実発行・検証・失効、SSH 転送・callback listener・手動 token 入力の不在。拒否・期限・権限不足・誤 account・中断時は安全停止し資格を残さない |
 | CLI-03 | 既存 production の値を維持し、不足入力を整備。Secrets 読み出し不可、鍵分離、host pin、既存 Token の保持、provider token の分離、実 SSH/probe |
-| CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡しで終了し、Owner 登録を待たず R6 を起動しない。未実行・古い観測・拒否された承認を成功にしない |
+| CLI-04 | 新規 install で R4→R5→R5 Owner 登録開始の段階を順に実行し、毎回新しい観測と digest の承認を使う。Grant 引き渡し後、本人登録完了を確認した同じ対話runでR5の有効化準備、R6、任意の外部MCP公開に進む。本人登録を実観測するまではR6を起動しない。拒否・中断・非対話では安全に終了して再開する。未実行・古い観測・拒否された承認を成功にしない |
 | CLI-05 | R4/R5 の各境界で切断/中断/応答喪失から再開。既存 owner/DB/有効鍵/資格を再生成しない。二重実行、別 VM、未知 DB、既存 writer、登録キーの引渡し不成立を安全に処理 |
 | CLI-06 | 終了後に管理 token/一時鍵が残らず、後続 Actions による通常配備が Bootstrap 非依存、ローカル R8 は共通 Engine を起動。保全未受入で R8 が停止し、独立受入後は既存の compatible update が成功 |
 | CLI-07 | `plan`/`doctor` は構成を変更せず、ログに秘密がない。失敗した実ステップ・不足する権限を表示し、不明状態を成功としない。版管理、安定した reason code、および `--diagnostics-file` の生成・権限・上書き禁止は [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU-ux-commands, 診断の意味契約] と照合する。旧 CLI 固有のコマンド構文は廃止 |

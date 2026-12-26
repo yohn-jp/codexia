@@ -32,14 +32,7 @@ import {
   planFromObservations,
   r4PublicationUnmet,
 } from '../preflight/observe.mjs';
-import {
-  createAutoApprover,
-  createGrantApprover,
-  createTerminalApprover,
-  createTerminalSelector,
-  parseGrants,
-  ROUTINE_GATES,
-} from './approvals.mjs';
+import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
@@ -120,13 +113,13 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
-R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
+R5のOwner登録開始: 登録キーをコンソールへ1回だけ表示（ログには残さない）。同じrunで登録完了の確認を待つ
 R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 外部MCP/OAuth公開: 稼働後の run が public-protocol-paths.json の限定pathと変更内容を示して確認する（既定は公開しない）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-承認: run の定型段階（一時Token発行・connector配置・R5・R6）は自動でログに残す。--auto-approve は基盤準備とCloudflare変更も自動にする（probe-repair・public-protocol・Owner登録の完了確認は常に手動）
+承認: 対話では段階ごとに確認する。既存の --auto-approve も使用可（R5・probe-repair・public-protocol・Owner登録完了などは常に手動）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -346,9 +339,7 @@ export async function buildDeps(
     ? createGrantApprover(parseGrants(values.approve), { notice: ui.notice })
     : values['auto-approve']
       ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice })
-      : command === 'run' && !values['recover-restored']
-        ? createAutoApprover(seam.createTerminalApprover(terminal), { notice: ui.notice, isAuto: id => ROUTINE_GATES.includes(id) })
-        : seam.createTerminalApprover(terminal);
+      : seam.createTerminalApprover(terminal);
   const selectCandidate = nonInteractive ? null : seam.createTerminalSelector(terminal);
   const presentation = createTerminalPresentation(terminal);
   const onDeviceCode = presentation.device;
@@ -627,6 +618,7 @@ export async function buildDeps(
       lifecycle.assertRunning();
       if (!state.selection || !state.authorPolicy)
         throw new NeedsAction('AUTHOR_POLICY_UNKNOWN', 'author policyの選択結果がありません', 'planを再実行してpolicyを選択');
+      await signIn();
       const observed = await cloudflareSession.getAccessPolicy(state.selection.accountId, state.authorPolicyId);
       if (
         observed.id !== state.authorPolicy.id ||
@@ -651,9 +643,10 @@ export async function buildDeps(
         await cloudflareSession.assertUsable(existing);
         return existing.token;
       }
+      await signIn();
       if (existing) {
-        await signIn();
-        await cloudflareSession.revoke(existing);
+        if ((await cloudflareSession.revoke(existing)) !== 'REVOKED')
+          throw new NeedsAction('TOKEN_UNVERIFIED', '一時トークンの失効を確認できません', 'Cloudflareの資格を確認し再実行');
         issued.delete(role);
       }
       const handle = await cloudflareSession.issue({ role, ...state.selection });
