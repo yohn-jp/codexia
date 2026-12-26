@@ -47,7 +47,7 @@ export function ansibleStages(requested) {
 
 /** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */
 export function playbookCommand({ inventory, playbook, target, extraVarsFile }) {
-  assert.ok(['prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
+  assert.ok(['prepare-owner-activation.yml', 'rebind-prepared-candidate.yml'].includes(playbook), 'Unsupported operator playbook');
   return {
     program: 'ansible-playbook',
     args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', `@${extraVarsFile}`],

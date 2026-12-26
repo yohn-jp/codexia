@@ -38,6 +38,28 @@ class AbsentHostIdentityTests(unittest.TestCase):
 
 
 
+class SetupWriterIdentityTests(unittest.TestCase):
+    def test_setup_slot_requires_the_certified_installation_image_and_running_container(self):
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        other = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64
+        database = {"setupImage": image}
+        unit = "Image=" + image + "\nEnvironment=CODEXIA_AUTH_MODE=setup-only\n"
+        wrong_unit = unit.replace(image, other)
+        for candidate, info, observed_db, expected in (
+            (unit, ["id", "true", image], database, {"state": "setup", "containerSha256": observer.digest(["id", "true", image])}),
+            (unit, ["id", "false", image], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (unit, [], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (wrong_unit, ["id", "true", other], database, {"state": "unknown"}),
+            (wrong_unit, [], database, {"state": "unknown"}),
+            (unit, ["id", "true", other], database, {"state": "unknown"}),
+            (unit, ["id", "unknown", image], database, {"state": "unknown"}),
+            (unit, ["id", "true", image], {}, {"state": "unknown"}),
+            (unit + "Image=" + other + "\n", ["id", "true", image], database, {"state": "unknown"}),
+        ):
+            with self.subTest(container=info, setup_image=observed_db):
+                self.assertEqual(observer.observe_setup_backend(candidate, info, observed_db), expected)
+
+
 class DeferredConnectorTests(unittest.TestCase):
     def test_observe_canonical_gate_before_connector_is_installed(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -325,7 +347,8 @@ class ObserveDatabaseTests(unittest.TestCase):
 
             def observe_initialized(**kwargs):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]):
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]), \
+                        patch.object(observer, "sql", return_value="t"):
                     return self.observe(directory=directory, **kwargs)
 
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True))
@@ -336,6 +359,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["databaseOid"], "456")
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
             self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
+            self.assertTrue(result["authoringEmpty"])
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
             handoff = directory / "owner-setup.grant"
             handoff.write_text("fixture-ciphertext")
@@ -358,10 +382,11 @@ class ObserveDatabaseTests(unittest.TestCase):
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "json_sql", side_effect=[cluster,
                         {"schemaBindingExists": True, "authExists": True, "appRelations": 5}, schemaFingerprint,
-                        {"empty": True}]), patch.object(observer, "sql", return_value=""):
+                        {"empty": True}]), patch.object(observer, "sql", side_effect=lambda _db, query: "t" if "public.project" in query else ""):
                 result = self.observe(directory=directory, resume_clean=True)
                 self.assertEqual(result["authState"], "absent")
                 self.assertTrue(result["emptyAuthSchema"])
+                self.assertTrue(result["authoringEmpty"])
                 self.assertEqual(result["bootstrapIntent"],
                     {"clusterId": "123", "databaseOid": "456", "image": image})
             with patch.object(observer, "command", return_value=(0, "true")), \
@@ -436,11 +461,12 @@ class ObserveDatabaseTests(unittest.TestCase):
             intent.write_text(f"yohn-jp/codexia:401:502:123:456:{image}\n")
             intent.chmod(0o600)
 
-            def observe_owner(owner):
+            def observe_owner(owner, *, resume_clean=False, authoring_empty=True):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "sql", side_effect=lambda _database, query:
+                                     ("t" if authoring_empty else "f") if "public.project" in query else "t"), \
                         patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
-                    return self.observe(directory=directory)
+                    return self.observe(directory=directory, resume_clean=resume_clean)
 
             before_marker = observe_owner(no_grant)
             self.assertEqual(before_marker["authState"], "pending")
@@ -490,9 +516,15 @@ class ObserveDatabaseTests(unittest.TestCase):
             preparing = observe_owner(enrolled)
             self.assertEqual(preparing["authState"], "unprepared")
             self.assertEqual(preparing["settingsSha256"], hashlib.sha256(runtime.read_bytes()).hexdigest())
+            self.assertNotIn("authoringEmpty", preparing)
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.write_text("activation-ready\n")
             promoted.chmod(0o600)
             self.assertEqual(observe_owner(enrolled)["authState"], "ready")
+            self.assertNotIn("authoringEmpty", observe_owner(enrolled))
+            self.assertTrue(observe_owner(enrolled, resume_clean=True, authoring_empty=True)["authoringEmpty"])
+            self.assertFalse(observe_owner(enrolled, resume_clean=True, authoring_empty=False)["authoringEmpty"])
             promoted.chmod(0o644)
             with self.assertRaises(ValueError):
                 observe_owner(enrolled)
@@ -705,7 +737,14 @@ class LockedCredentialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(expected, lock.fileno())
                 del ids[observer.OPTIONAL_SECRET]
+                for name in observer.AUTH_SECRETS:
+                    del ids[name]
+                observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
                 del ids[names[0]]
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
 

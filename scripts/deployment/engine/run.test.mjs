@@ -151,11 +151,18 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     bootstrap = { bootstrapMode: 'publish-frontend' };
     world.host = {
       H: 'ready',
-      database: { ...database, authState: 'pending', setupImage: certificate.image },
+      database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456' },
       backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
       topology: { systemUnits: { gateState: 'open' } },
     };
-    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
+    world.edge = {
+      deployment: null,
+      frontendState: 'absent',
+      frontend: null,
+      backend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+    };
   } else if (mode === 'bootstrap') {
     intent = 'install';
     bootstrap = { initializeDatabase: true };
@@ -997,6 +1004,49 @@ test('host configuration converges only when every admitted stage is observed do
     const result = await runDeployment({ request: request(s, state), ports: stalled, clock: s.clock });
     assert.equal(result.phases['host-config'], 'UNKNOWN', 'a missing secret is not a success even though the host and database look ready');
     assert.equal(result.verdict, 'UNKNOWN');
+  } finally {
+    cleanup();
+  }
+});
+
+test('host configuration rejects a newly observed, unapproved bootstrap checkpoint', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    s.world.host.H = 'partial';
+    s.world.host.database = {
+      state: 'initialized',
+      authState: 'pending',
+      authSchemaSha256: schema,
+      schemaFingerprint,
+      clusterId: '123',
+      databaseOid: '456',
+      setupImage: s.certificate.image,
+    };
+    s.preflightBase.initializeDatabase = false;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      now: s.clock(),
+      context: target,
+    });
+    assert.equal(plan.candidateRoute, 'R4');
+    s.approved = { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } };
+    const edge = ports(s, []);
+    const original = edge.ansible.run;
+    edge.ansible.run = async (...args) => {
+      await original(...args);
+      s.world.host.database = {
+        ...s.world.host.database,
+        authState: 'absent',
+        databaseOid: '456',
+        bootstrapIntent: { clusterId: '123', databaseOid: '456', image: s.certificate.image },
+      };
+    };
+    const result = await runDeployment({ request: request(s, state), ports: edge, clock: s.clock });
+    assert.equal(result.phases['host-config'], 'FAILED');
+    assert.match(result.errors['host-config'], /does not own/u);
   } finally {
     cleanup();
   }

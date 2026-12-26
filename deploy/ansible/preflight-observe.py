@@ -101,11 +101,12 @@ def verify_host_lock(state_dir, lock_fd):
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def verify_secret_identities(expected, lock_fd):
+def verify_secret_identities(expected, lock_fd, base_only=False):
     require(re.fullmatch(RAW_HASH, expected))
     verify_host_lock(Path.home() / ".local/state/codexia-deploy", lock_fd)
     hashes = secret_identities()
-    require(set(BASE_SECRETS + AUTH_SECRETS).issubset(hashes) and digest(hashes) == expected)
+    required = BASE_SECRETS if base_only else BASE_SECRETS + AUTH_SECRETS
+    require(set(required).issubset(hashes) and digest(hashes) == expected)
 
 
 def metadata(path):
@@ -510,6 +511,13 @@ def require_no_legacy_history():
     require(command(["podman", "volume", "exists", "codexia-history"], (0, 1))[0] == 1)
 
 
+def authoring_empty():
+    """Check only a positively observed unregistered or registered pre-activation checkpoint."""
+    empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+    require(empty in ("t", "f"))
+    return empty == "t"
+
+
 def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_query, auth_query, volume_layout,
                      resume_clean=False, inspect_restored=False, held_from=None):
     if not volumes["codexia-postgres"]:
@@ -563,6 +571,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
                 result["bootstrapIntent"] = intent
+                result["authoringEmpty"] = authoring_empty()
         return result
     namespace = json_sql("codexia", """SELECT json_build_object(
         'empty', n.nspowner = (SELECT oid FROM pg_roles WHERE rolname='codexia_auth_runtime')
@@ -587,7 +596,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
         if intent is not None:
             result.update({"authState": "absent", "emptyAuthSchema": True,
-                           "bootstrapIntent": intent})
+                           "bootstrapIntent": intent, "authoringEmpty": authoring_empty()})
     # Use the owning auth-schema catalog query supplied by the checked-out source.
     # Hash its ordered text definitions locally; never emit them.
     result["authSchemaSha256"] = read_auth_schema_fingerprint(auth_query)
@@ -664,6 +673,8 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     }
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
+        if resume_clean and has_marker:
+            result["authoringEmpty"] = authoring_empty()
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"
     elif owner["consumed"] and owner["ownerCount"] == 1 and owner["ownerBinding"]:
@@ -683,12 +694,33 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             result["authState"] = "ready"
             if intent is not None:
                 result["bootstrapIntent"] = intent
+        if intent is not None and resume_clean:
+            # The clean API slot and held host observation exclude ordinary writes during this check.
+            # Only the authoring project's authoritative absence is needed for edge-only repair admission.
+            result["bootstrapIntent"] = intent
+            result["authoringEmpty"] = authoring_empty()
     else:
         result["authState"] = "recovery"
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
         if has_marker and not promoted and owner["expired"] and owner["ownerCount"] == 0:
             result["ownerGrant"] = "expired"
     return result
+
+
+def observe_setup_backend(setup_unit, container, database):
+    # The active setup unit already matches the private template. That alone is not
+    # enough: bind its image to the observed DB installation intent before reporting setup.
+    images = [line.removeprefix("Image=") for line in setup_unit.splitlines() if line.startswith("Image=")]
+    if len(images) != 1 or not re.fullmatch(full_image_pattern(), images[0]) or images[0] != database.get("setupImage"):
+        return {"state": "unknown"}
+    if container:
+        if len(container) != 3 or container[2] != images[0] or container[1] not in ("true", "false"):
+            return {"state": "unknown"}
+        if container[1] == "true":
+            return {"state": "setup", "containerSha256": digest(container)}
+    # A valid unit without a running container is an eligible setup-only restart,
+    # never evidence that the grant is currently published.
+    return {"state": "setup", "unitSha256": digest(setup_unit)}
 
 
 def observe():
@@ -789,7 +821,9 @@ def observe():
                     "secrets": secrets, "containers": containers, "baseEvidence": facts["baseEvidence"],
                     "systemUnits": system_evidence, "legacyTunnelPresent": legacy_tunnel,
                     "unitHashes": unit_hashes, "networkHashes": network_hashes, "volumeHashes": volume_hashes,
-                    "secretHashes": secret_hashes, "containerHashes": container_hashes}
+                    "secretHashes": secret_hashes, "containerHashes": container_hashes,
+                    "preparedSecrets": {"base": set(BASE_SECRETS).issubset(secret_hashes),
+                                        "auth": set(AUTH_SECRETS).issubset(secret_hashes)}}
         # Reuse the already validated full-writer observation rather than
         # inferring authentication or a release identity from a container name.
         full = writer.get("writer") if writer and writer.get("hostId") == host_id else None
@@ -801,6 +835,7 @@ def observe():
             if "Environment=CODEXIA_AUTH_MODE=setup-only" in unit.splitlines() and unit == private_text(setup_file):
                 setup_unit = unit
         backend = {"state": "unknown"}
+        setup_container = None
         held_change = transaction and transaction.get("schemaChange")
         if held_change:
             # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
@@ -816,12 +851,12 @@ def observe():
             require(len(info) == 3)
             if full and info == [full["containerId"], "true", full["image"]]:
                 backend = {"state": "running", "writer": full}
-            elif setup_unit and re.fullmatch(full_image_pattern(), info[2]) and "Image=" + info[2] in setup_unit.splitlines():
-                backend = {"state": "setup", "containerSha256": digest(info)}
+            elif setup_unit:
+                setup_container = info
             else:
                 backend = {"state": "fault"} if info[1] == "false" else {"state": "unknown"}
         elif setup_unit:
-            backend = {"state": "setup", "unitSha256": digest(setup_unit)}
+            setup_container = []
         elif residue:
             backend = {"state": "fault"}
         else:
@@ -853,6 +888,8 @@ def observe():
                                     not containers["codexia-api"],
                                     inspect_restored=observe_restore and clean_restore,
                                     held_from=(transaction or {}).get("schemaChange", {}).get("from"))
+        if setup_container is not None:
+            backend = observe_setup_backend(setup_unit, setup_container, database)
         if database["state"] in ("missing", "absent"):
             # Verify the canonical residual slot independently of old DB health.
             if containers["codexia-api"]:
@@ -897,8 +934,8 @@ def observe():
 if __name__ == "__main__":
     try:
         if sys.argv[1:2] == ["verify-secret-identities"]:
-            require(len(sys.argv) == 3)
-            verify_secret_identities(sys.argv[2], 9)
+            require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] == "base-only"))
+            verify_secret_identities(sys.argv[2], 9, base_only=len(sys.argv) == 4)
             sys.exit(0)
         if sys.argv[1:2] == ["verify-recovery-handoff"]:
             require(len(sys.argv) == 6)

@@ -81,6 +81,7 @@ const runtimeAssets = [
     'provision-state-database.sql',
     'recover-passkey-owner.sh',
     'recreate-missing-app-database.yml',
+    'rebind-prepared-candidate.yml',
     'repository-vars.yml',
     'requirements.txt',
     'restore-drill.yml',
