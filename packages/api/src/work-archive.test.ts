@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal } from '@codexia/contracts';
+import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { CoreError, CoreStore } from '@codexia/core';
 import type {
   ChangeSet,
@@ -14,6 +15,7 @@ import type {
   ProjectId,
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import pg from 'pg';
 import { generateOpenWorkZip } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { exportWorkArchive, importWorkArchive, parseWorkArchive } from './work-archive.js';
@@ -460,6 +462,167 @@ test('invalid imported references fail without creating a partial work', async (
     [projectId],
     'a rejected import creates no partial copy',
   );
+});
+
+test('review decisions are checked against current evidence and survive a portable round trip with their history', async () => {
+  const projectId = randomUUID() as ProjectId;
+  const documentId = randomUUID() as DocumentId;
+  const evidenceId = randomUUID() as EvidenceId;
+  const assertionId = randomUUID() as import('@codexia/persistence-contracts').AssertionId;
+  const quoteSha256 = createHash('sha256').update('王都', 'utf8').digest('hex');
+  const proposition = { statement: '出生地：王都', fieldName: '出生地', fieldValue: '王都' };
+  await persistence.transaction(async tx => {
+    await tx.createProject({ id: projectId, title: 'Reviewed work', settings: {} });
+    const { revision } = await tx.createDocument({
+      projectId,
+      documentId,
+      kind: 'scene',
+      title: 'Reviewed',
+      orderKey: '0001',
+      markdown: '王都で生まれた。',
+      authorId: 'owner',
+      idempotencyKey: `review-${documentId}`,
+    });
+    await tx.saveEvidenceAnchor({
+      projectId,
+      id: evidenceId,
+      documentId,
+      revisionId: revision.id,
+      fromUtf16: 0,
+      toUtf16: 2,
+      quoteSha256,
+      status: 'confirmed',
+      expectedVersion: null,
+    });
+    await tx.saveAssertion({
+      projectId,
+      id: assertionId,
+      proposition,
+      modality: 'fact',
+      perspective: 'author',
+      narrativeTime: {},
+      confidence: null,
+      status: 'confirmed',
+      expectedVersion: null,
+    });
+    await tx.linkAssertionEvidence({ projectId, assertionId, evidenceId, role: 'supports' });
+  });
+  const basis = reviewBasis(await factDigest(proposition), 'supports', { documentId, quoteSha256 });
+  const record = (review: object, expectedVersion: number | null) =>
+    handlePersistenceOperation('persistence_assertion_reviews_post', {
+      persistence,
+      params: { projectId, assertionId },
+      query: new URLSearchParams(),
+      body: { review: { evidenceId, basis, ...review }, expectedVersion },
+      requestHeaders: {},
+      requireAuthor: async () => 'owner',
+    });
+  const code = async (response: ReturnType<typeof record>) => (required(await response).body as { code?: string }).code;
+  assert.equal(await code(record({ basis: 'invented', decision: 'keep' }, null)), 'FACT_REVIEW_STALE');
+  assert.equal(await code(record({ evidenceId: randomUUID(), decision: 'keep' }, null)), 'FACT_REVIEW_STALE');
+  assert.equal(required(await record({ decision: 'checked' }, null)).status, 201);
+  // Another screen holding the older history may repeat the choice but not replace it.
+  assert.equal(required(await record({ decision: 'checked' }, null)).status, 201);
+  assert.equal(await code(record({ decision: 'revise' }, null)), 'FACT_REVIEW_CONFLICT');
+
+  // Saving the assertion applies the same rule to the decisions it carries.
+  const put = (saved: object, reviews: object[], expectedVersion: number) =>
+    handlePersistenceOperation('persistence_assertion_put', {
+      persistence,
+      params: { projectId, assertionId },
+      query: new URLSearchParams(),
+      body: {
+        proposition: saved,
+        modality: 'fact',
+        perspective: 'author',
+        status: 'proposed',
+        expectedVersion,
+        reviews,
+      },
+      requestHeaders: {},
+      requireAuthor: async () => 'owner',
+    });
+  const overwrite = { evidenceId, basis, decision: 'revise' };
+  assert.equal(await code(put(proposition, [overwrite], 1)), 'FACT_REVIEW_CONFLICT');
+  assert.equal(await code(put(proposition, [overwrite, overwrite], 1)), 'PERSISTENCE_VALIDATION');
+  const next = { statement: '村', fieldName: '出生地', fieldValue: '村' };
+  const nextBasis = reviewBasis(await factDigest(next), 'supports', { documentId, quoteSha256 });
+
+  // A decision waits for a concurrent change of the value and is then judged against what was committed.
+  const observer = new pg.Client({ connectionString });
+  await observer.connect();
+  let release!: () => void;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let changed!: () => void;
+  const written = new Promise<void>(resolve => {
+    changed = resolve;
+  });
+  const change = persistence.transaction(async tx => {
+    await tx.saveAssertion({
+      projectId,
+      id: assertionId,
+      proposition: { statement: '都', fieldName: '出生地', fieldValue: '都' },
+      modality: 'fact',
+      perspective: 'author',
+      narrativeTime: {},
+      confidence: null,
+      status: 'proposed',
+      expectedVersion: 1,
+    });
+    changed();
+    await released;
+  });
+  try {
+    await written;
+    const late = code(record({ decision: 'checked' }, null));
+    const deadline = Date.now() + 5000;
+    while (!(await observer.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'")).rowCount) {
+      assert.ok(Date.now() < deadline, 'the decision never waited for the writer lock');
+    }
+    release();
+    assert.equal(await late, 'FACT_REVIEW_STALE');
+  } finally {
+    release();
+    await change;
+    await observer.end();
+  }
+  assert.equal(required(await put(next, [{ evidenceId, basis: nextBasis, decision: 'revise' }], 2)).status, 200);
+
+  const archive = await exportWorkArchive(persistence, projectId);
+  const stored = required(archive.moduleRecords.find(item => item.moduleId === 'core.fact-reviews'));
+  const earlier = { evidenceId, basis: reviewBasis('0'.repeat(64), 'context', { documentId, quoteSha256 }), decision: 'revise' };
+  (stored.value.reviews as object[]).push(earlier);
+  const imported = await importWorkArchive(persistence, archive, 'owner');
+  const restored = await exportWorkArchive(persistence, imported.project.id);
+  assert.deepEqual(restored.moduleRecords, archive.moduleRecords);
+
+  const withReviews = (key: string, reviews: object[]) => ({
+    ...archive,
+    moduleRecords: [{ moduleId: 'core.fact-reviews', key, value: { reviews } }],
+  });
+  for (const corrupt of [
+    withReviews(randomUUID(), [earlier]),
+    withReviews(assertionId, [{ ...earlier, evidenceId: randomUUID() }]),
+    withReviews(assertionId, [{ ...earlier, basis: 'invented' }]),
+    withReviews(assertionId, [{ ...earlier, decision: 'ignored' }]),
+    withReviews(assertionId, Array(1001).fill(earlier)),
+  ])
+    assert.throws(() => parseWorkArchive(corrupt), { code: 'INVALID_WORK_ARCHIVE' });
+
+  // A full history is reported, not truncated.
+  await persistence.transaction(async tx => {
+    const current = required(await tx.getModuleRecord(projectId, 'core.fact-reviews', assertionId));
+    await tx.saveModuleRecord({
+      projectId,
+      moduleId: 'core.fact-reviews',
+      key: assertionId,
+      value: { reviews: Array(1000).fill(earlier) },
+      expectedVersion: current.version,
+    });
+  });
+  assert.equal(await code(record({ basis: nextBasis, decision: 'keep' }, null)), 'FACT_REVIEW_LIMIT');
 });
 
 test('the longest module key and artifact path round-trip, counted in code points and in UTF-16 units', async () => {

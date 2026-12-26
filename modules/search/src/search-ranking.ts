@@ -31,11 +31,10 @@ export function normalizeSearchText(value: string): string {
   return value.normalize('NFKC').toLowerCase();
 }
 
-// Kana and ideographs. Japanese is written without spaces, so these have no word boundary to anchor on.
-const JAPANESE = '\\u3040-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff';
+// Kana and ideographs, including supplementary Han characters such as 𠮷.
+const JAPANESE = '\\u3040-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\p{Script=Han}';
 const JAPANESE_RUN = new RegExp(`^[${JAPANESE}]+$`, 'u');
-// Script=Han also covers the ideographs outside the BMP, such as 𠮷.
-const HAS_JAPANESE = new RegExp(`[${JAPANESE}\\p{Script=Han}]`, 'u');
+const HAS_JAPANESE = new RegExp(`[${JAPANESE}]`, 'u');
 
 export function lexicalTokens(value: string): string[] {
   const normalized = normalizeSearchText(value);

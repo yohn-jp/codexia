@@ -1,4 +1,5 @@
 import type { Assertion } from '@codexia/persistence-contracts';
+import type { PersistenceFactReview } from '../generated/http/schemas';
 
 export function factFields(proposition: Assertion['proposition']) {
   const { kind, statement, fieldName, fieldValue } = proposition;
@@ -19,7 +20,15 @@ export function reviseFact(proposition: Assertion['proposition'], name: string, 
   return { ...proposition, fieldName, fieldValue, statement };
 }
 
-export type FactDraft = { preview?: boolean; version: number; name: string; value: string };
+/** `reviews` are decisions on this unsaved value; editing the value or discarding the draft drops them. */
+export type FactDraft = {
+  preview?: boolean;
+  version: number;
+  name: string;
+  value: string;
+  reviews?: PersistenceFactReview[];
+  reviewsVersion?: number | null;
+};
 export type FactDrafts = Readonly<Record<string, FactDraft>>;
 
 export function updateFactDraft(drafts: FactDrafts, id: string, draft: FactDraft | null): FactDrafts {

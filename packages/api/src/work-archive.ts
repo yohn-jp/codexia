@@ -35,6 +35,7 @@ import {
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { z } from 'zod';
+import { FACT_REVIEW_MODULE, factReviewRecord } from './fact-reviews.js';
 import { httpContract } from './http-contract.js';
 
 /**
@@ -49,6 +50,8 @@ const nonEmpty = z.string().min(1).max(512);
 /** Longest module record key in Unicode code points, as TypeSpec declares it. An artifact key is also a project path. */
 export const ARCHIVE_RECORD_KEY_MAX_LENGTH = 1024;
 const jsonObject = z.record(z.string(), z.unknown());
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
+const reviewBasisSchema = z.tuple([sha256, z.enum(EVIDENCE_ROLES), id, sha256]);
 // The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {
   const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
@@ -229,6 +232,15 @@ function createExportSizeFloor(): (value: unknown) => void {
     bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
     if (bytes > MAX_ARCHIVE_BYTES) failTooLarge();
   };
+}
+/** The document a review basis names, or undefined when the basis is malformed. */
+function basisDocument(basis: string): string | undefined {
+  try {
+    const parsed = reviewBasisSchema.safeParse(JSON.parse(basis));
+    return parsed.success ? parsed.data[2] : undefined;
+  } catch {
+    return undefined;
+  }
 }
 function sensitiveKey(key: string): boolean {
   return /(?:secret|password|credential|token|api[-_]?key|private[-_]?key|session|share[-_]?grants)/iu.test(key);
@@ -413,7 +425,27 @@ function validateGraph(archive: WorkArchive): void {
       fail(400, 'INVALID_WORK_ARCHIVE', 'Unresolved assertion link references missing evidence or assertion');
     }
   }
+  const links = new Set(
+    [...archive.evidence.assertionEvidence, ...archive.evidence.unresolved.assertionEvidence].map(item =>
+      JSON.stringify([item.assertionId, item.evidenceId]),
+    ),
+  );
+  const anchorDocuments = new Map(
+    [...archive.evidence.anchors, ...archive.evidence.unresolved.anchors].map(item => [item.id, item.documentId]),
+  );
   for (const record of archive.moduleRecords) {
+    if (record.moduleId === FACT_REVIEW_MODULE) {
+      // Earlier values, roles and quotes are legitimate history; only the shape and the targets must hold.
+      const parsed = factReviewRecord.safeParse(record.value);
+      const targetsHeld =
+        parsed.success &&
+        assertions.has(record.key) &&
+        parsed.data.reviews.every(review => {
+          const documentId = anchorDocuments.get(review.evidenceId);
+          return links.has(JSON.stringify([record.key, review.evidenceId])) && basisDocument(review.basis) === documentId;
+        });
+      if (!targetsHeld) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid fact review record');
+    }
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }

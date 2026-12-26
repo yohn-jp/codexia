@@ -109,6 +109,8 @@ import {
   persistenceAssertionEvidencePost,
   persistenceAssertionGet,
   persistenceAssertionPut,
+  persistenceAssertionReviewsGet,
+  persistenceAssertionReviewsPost,
   persistenceChangesetApplyPost,
   persistenceChangesetApprovePost,
   persistenceChangesetGet,
@@ -127,6 +129,7 @@ import {
   persistenceNodesGet,
   persistenceReviewFeedGet,
 } from './generated/http/client';
+import type { PersistenceFactReview, PersistenceFactReviewCreateRequest } from './generated/http/schemas';
 
 function invalidResponse(): never {
   throw new ApiError('The server returned an invalid response', 502, 'INVALID_RESPONSE');
@@ -442,10 +445,20 @@ export const knowledgeApi = {
   savePersistenceAssertion: async (
     projectId: string,
     assertionId: string,
-    command: Omit<SaveAssertionCommand, 'projectId' | 'id'>,
+    command: Omit<SaveAssertionCommand, 'projectId' | 'id'> & { reviews?: PersistenceFactReview[]; reviewsVersion?: number | null },
     signal?: AbortSignal,
   ): Promise<{ assertion: Assertion }> =>
     (await persistenceAssertionPut(projectId, assertionId, command, options(signal))) as unknown as { assertion: Assertion },
+
+  persistenceAssertionReviews: async (projectId: string, assertionId: string, signal?: AbortSignal) =>
+    persistenceAssertionReviewsGet(projectId, assertionId, options(signal)),
+
+  recordPersistenceAssertionReview: async (
+    projectId: string,
+    assertionId: string,
+    command: PersistenceFactReviewCreateRequest,
+    signal?: AbortSignal,
+  ) => persistenceAssertionReviewsPost(projectId, assertionId, command, options(signal)),
 
   persistenceAssertionEvidence: async (
     projectId: string,

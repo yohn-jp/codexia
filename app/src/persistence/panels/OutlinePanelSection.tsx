@@ -1,7 +1,6 @@
 import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
 import { type Ref, useImperativeHandle, useRef } from 'react';
-import type { ManuscriptPosition } from '../../editor/ManuscriptInput';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
 import { Button } from '../../ui/Button';
@@ -14,6 +13,7 @@ import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
 import type { ActiveStructure } from '../useAuthoringProjection';
 import type { DocumentStructureUpdate } from '../useDocumentStructure';
+import type { ContinuePosition } from '../useManuscriptNavigation';
 import type { Outline } from '../useOutline';
 import type { WorkCreation } from '../useWorkCreation';
 
@@ -96,10 +96,7 @@ export function OutlinePanelSection({
   >;
   structureForm: StructureForm;
   handle?: Ref<OutlinePanelHandle>;
-  selectDocument: (
-    id: string,
-    position?: ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number },
-  ) => Promise<boolean>;
+  selectDocument: (id: string, position?: ContinuePosition) => Promise<boolean>;
   revealHeading: (documentId: string, offset: number) => void;
   editStructure: (update: DocumentStructureUpdate, remove?: boolean, requestedDocumentId?: string) => Promise<void>;
 }) {
@@ -189,14 +186,9 @@ export function OutlinePanelSection({
                       tone="outline"
                       size="control"
                       type="button"
-                      onClick={() =>
-                        void selectDocument(candidate.sceneId, {
-                          kind: 'reading',
-                          pageIndex: candidate.pageIndex ?? 0,
-                        })
-                      }
+                      onClick={() => void selectDocument(candidate.sceneId, { kind: 'reading' })}
                     >
-                      {persistenceLabels.openReadingPosition}
+                      {persistenceLabels.readDocument}
                     </Button>
                   )}
                 </span>
