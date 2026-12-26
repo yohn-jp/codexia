@@ -143,6 +143,30 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
               const target = typeof token === 'string' && (await ctx.context.internalAdapter.findSession(token));
               if (!target || target.session.userId !== user.id) reject('NOT_FOUND', 'OWNER_SECURITY_SESSION_NOT_FOUND');
             }
+            if (path === '/revoke-other-sessions') {
+              // The Provider lists at most its adapter default page. Revoke every other active Session through
+              // its existing deletion hooks while the normal auth writer lock is held; never delete the current one.
+              const where = [
+                { field: 'userId', value: user.id },
+                { field: 'id', operator: 'ne' as const, value: session.id },
+                { field: 'expiresAt', operator: 'gt' as const, value: new Date() },
+              ];
+              const adapter = ctx.context.adapter;
+              let remaining = await adapter.count({ model: 'session', where });
+              while (remaining > 0) {
+                const rows = await adapter.findMany<{ token: string }>({ model: 'session', where, limit: 100 });
+                // A failure must not release the writer lock while a sibling deletion is still running.
+                for (const row of rows) await ctx.context.internalAdapter.deleteSession(row.token);
+                const observed = await adapter.count({ model: 'session', where });
+                if (observed >= remaining)
+                  throw new APIError(
+                    'INTERNAL_SERVER_ERROR',
+                    { code: 'OWNER_SECURITY_SESSION_REVOCATION_UNCONFIRMED', message: 'Session revocation could not be confirmed' },
+                    NO_STORE,
+                  );
+                remaining = observed;
+              }
+            }
             // Keep the surrounding runtime deletion lock while adding this policy.
             if (
               path === '/passkey/delete-passkey' &&
