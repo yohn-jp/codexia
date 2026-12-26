@@ -1390,6 +1390,13 @@ preparedAuthorTest(
     await select(3, 5);
     await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
     await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('東京');
+    // After saving, the existing form retains its term type and accepts the next selected term.
+    await candidate.getByRole('button', { name: persistenceLabels.saveCandidate, exact: true }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('');
+    await expect(candidate.getByLabel('種類')).toHaveValue('term');
+    await select(3, 5);
+    await (await openMenu()).getByRole('button', { name: '用語登録' }).click();
+    await expect(candidate.getByLabel('知識候補を追加')).toHaveValue('秘密');
     await candidate.getByLabel('知識候補を追加').fill('');
     await candidate.getByLabel('種類').selectOption('place');
     await select(3, 5);

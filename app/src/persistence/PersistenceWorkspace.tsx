@@ -773,7 +773,7 @@ export function PersistenceWorkspace({
     if (!project || current?.document.projectId !== project.id || coordinator.isSessionBlocked()) return;
     const create = knowledge.create;
     // Preserve an existing candidate draft or uncertain write; selection is only a draft for the existing form.
-    if (create.name !== '' || create.type !== 'person' || create.pending || create.uncertain) {
+    if (create.name !== '' || (create.type !== 'person' && create.type !== 'term') || create.pending || create.uncertain) {
       setNotice('入力中の知識候補を保持しました。確認してから新しい用語を指定してください。');
     } else {
       create.setName(text);
