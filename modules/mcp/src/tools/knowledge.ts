@@ -1,4 +1,4 @@
-import { NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
+import { NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -14,6 +14,12 @@ const object = z
   .refine(value => Object.keys(value).length <= 128 && byteLength(value) <= 64_000, 'JSON object exceeds the native MCP input bound');
 const nullableVersion = z.number().int().positive().safe().nullable().meta({ id: 'ExpectedVersion' });
 const scope = { projectId: uuid };
+const nonempty = z
+  .string()
+  .min(NATIVE_OPERATION_TEXT.minLength)
+  .max(NATIVE_OPERATION_TEXT.maxLength)
+  .regex(new RegExp(NATIVE_OPERATION_TEXT.pattern, 'u'))
+  .meta({ id: 'NativeOperationText' });
 const ordinaryOperations = z.discriminatedUnion('type', [
   z
     .object({
@@ -22,8 +28,8 @@ const ordinaryOperations = z.discriminatedUnion('type', [
         .object({
           ...scope,
           id: uuid,
-          type: z.string().min(1).max(512),
-          name: z.string().min(1).max(512),
+          type: nonempty,
+          name: nonempty,
           attributes: object,
           status: z.enum(['proposed', 'confirmed', 'retired']),
           expectedVersion: nullableVersion,
@@ -39,9 +45,9 @@ const ordinaryOperations = z.discriminatedUnion('type', [
           ...scope,
           id: uuid,
           nodeId: uuid,
-          surface: z.string().min(1).max(512),
-          normalized: z.string().min(1).max(512),
-          scope: z.string().min(1).max(512).nullable(),
+          surface: nonempty,
+          normalized: nonempty,
+          scope: nonempty.nullable(),
           status: z.enum(['proposed', 'confirmed', 'ambiguous', 'retired']),
         })
         .strict(),
@@ -56,7 +62,7 @@ const ordinaryOperations = z.discriminatedUnion('type', [
           id: uuid,
           sourceId: uuid,
           targetId: uuid,
-          type: z.string().min(1).max(512),
+          type: nonempty,
           attributes: object,
           validity: object,
           status: z.enum(['proposed', 'confirmed', 'rejected', 'retired']),
@@ -93,9 +99,9 @@ const ordinaryOperations = z.discriminatedUnion('type', [
           evidenceId: uuid,
           nodeId: uuid,
           status: z.enum(['proposed', 'confirmed', 'ambiguous', 'rejected']),
-          source: z.string().min(1).max(512),
+          source: nonempty,
           confidence: z.number().min(0).max(1).nullable(),
-          extractorVersion: z.string().max(512).nullable(),
+          extractorVersion: nonempty.nullable(),
         })
         .strict(),
     })
@@ -108,8 +114,8 @@ const ordinaryOperations = z.discriminatedUnion('type', [
           ...scope,
           id: uuid,
           proposition: object,
-          modality: z.string().min(1).max(512),
-          perspective: z.string().min(1).max(512),
+          modality: nonempty,
+          perspective: nonempty,
           narrativeTime: object,
           confidence: z.number().min(0).max(1).nullable(),
           status: z.enum(['proposed', 'confirmed', 'rejected', 'retired']),

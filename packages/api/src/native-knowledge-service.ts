@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
+import { NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
 import type {
   ActorId,
   AssertionId,
@@ -425,9 +425,9 @@ export async function proposeNativeKnowledgeChange(
   const id = z.guid();
   const nonempty = z
     .string()
-    .min(1)
-    .max(512)
-    .refine(value => value.trim().length > 0);
+    .min(NATIVE_OPERATION_TEXT.minLength)
+    .max(NATIVE_OPERATION_TEXT.maxLength)
+    .regex(new RegExp(NATIVE_OPERATION_TEXT.pattern, 'u'));
   const object = z.record(z.string(), z.unknown());
   const version = z.number().int().positive().safe().nullable();
   const confidence = z.number().min(0).max(1).nullable();
