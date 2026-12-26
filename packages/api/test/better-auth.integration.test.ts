@@ -1433,6 +1433,87 @@ test('Better Auth sign-out racing a session-bound code exchange leaves no active
   assert.equal(survivors, 0, 'an access token issued while its Session was being deleted stays active after sign-out');
 });
 
+test('sign-out revokes every session-bound access token, not only the first adapter page', { timeout: 120_000 }, async t => {
+  const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
+  assert.ok(databaseUrl, 'CODEXIA_AUTH_TEST_DATABASE_URL must name an explicitly disposable PostgreSQL auth database');
+  const fixture = await startBetterAuthFixture({ databaseUrl });
+  t.after(() => fixture.close());
+  const database = new Pool({ connectionString: databaseUrl });
+  t.after(() => database.end());
+  const auth = `${fixture.apiOrigin}/api/auth`;
+  const cookie = await fixture.createFreshOwnerSession();
+  const tokens = await fixture.issueOwnerOAuthTokens();
+  const siblingCookie = await fixture.createFreshOwnerSession();
+  const sibling = await fixture.issueOwnerOAuthTokens();
+  const hash = (token: string) => createHash('sha256').update(token).digest('base64url');
+  // Use the actual issued row and the existing schema: only the identity and token hash differ.
+  // The provider's unsorted first page may contain any 100 rows, so inspect every seeded identity.
+  const rawTokens = Array.from({ length: 101 }, () => randomBytes(32).toString('base64url'));
+  const ids = rawTokens.map(() => randomUUID());
+  const inserted = await database.query(
+    `INSERT INTO codexia_auth."oauthAccessToken"
+     SELECT (jsonb_populate_record(NULL::codexia_auth."oauthAccessToken", to_jsonb(t) || jsonb_build_object('id', copy.id, 'token', copy.token))).*
+     FROM codexia_auth."oauthAccessToken" t CROSS JOIN unnest($2::text[], $3::text[]) AS copy(id, token)
+     WHERE t.token = $1`,
+    [hash(tokens.accessToken), ids, rawTokens.map(hash)],
+  );
+  assert.equal(inserted.rowCount, ids.length);
+  // A downscoped refresh grant can be session-bound; the original offline grant must survive.
+  const refreshIds = ids.map(() => randomUUID());
+  const insertedRefresh = await database.query(
+    `INSERT INTO codexia_auth."oauthRefreshToken"
+     SELECT (jsonb_populate_record(NULL::codexia_auth."oauthRefreshToken", to_jsonb(t) || jsonb_build_object('id', copy.id, 'token', copy.token, 'scopes', jsonb_build_array($4::text)))).*
+     FROM codexia_auth."oauthRefreshToken" t CROSS JOIN unnest($2::text[], $3::text[]) AS copy(id, token)
+     WHERE t.token = $1`,
+    [hash(tokens.refreshToken), refreshIds, refreshIds.map(hash), CODEXIA_OWNER_SCOPE],
+  );
+  assert.equal(insertedRefresh.rowCount, refreshIds.length);
+  const status = async (accessToken: string) => {
+    const response = await fetch(`${auth}/oauth2/introspect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: fixture.introspectionClientId,
+        client_secret: fixture.introspectionClientSecret,
+        token: accessToken,
+      }),
+    });
+    return ((await response.json()) as { active: boolean }).active;
+  };
+  const lastToken = rawTokens.at(-1);
+  assert.ok(lastToken);
+  assert.equal(await status(lastToken), true);
+  const response = await fetch(`${auth}/sign-out`, {
+    method: 'POST',
+    headers: { cookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(response.status, 200);
+  const remaining = await database.query<{ token: string }>(
+    'SELECT token FROM codexia_auth."oauthAccessToken" WHERE id = ANY($1::text[]) AND revoked IS NULL',
+    [ids],
+  );
+  assert.equal(remaining.rowCount, 0, 'every token bound to the deleted Session is revoked before its foreign key is cleared');
+  const remainingRefresh = await database.query(
+    'SELECT id FROM codexia_auth."oauthRefreshToken" WHERE id = ANY($1::text[]) AND revoked IS NULL',
+    [refreshIds],
+  );
+  assert.equal(remainingRefresh.rowCount, 0, 'session-bound refresh tokens are also revoked without disturbing the offline grant');
+  assert.equal(await status(tokens.accessToken), false);
+  assert.equal(await status(lastToken), false);
+  assert.equal(await status(sibling.accessToken), true);
+  assert.equal((await fetch(`${fixture.apiOrigin}/api/session`, { headers: { cookie: siblingCookie } })).status, 200);
+  // The offline grant remains usable and the Provider may issue a new, legitimately unbound access token.
+  const refresh = await fetch(`${auth}/oauth2/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', client_id: fixture.iosClientId, refresh_token: tokens.refreshToken }),
+  });
+  assert.equal(refresh.status, 200, await refresh.clone().text());
+  const refreshed = (await refresh.json()) as { access_token: string };
+  assert.equal(await status(refreshed.access_token), true);
+});
+
 for (const forceBackendClose of [true, false]) {
   const shutdownMode = forceBackendClose ? 'forced' : 'graceful';
   test(`Better Auth fixture teardown closes an active proxied response with ${shutdownMode} backend shutdown`, async () => {

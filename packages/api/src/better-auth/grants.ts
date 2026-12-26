@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
+import { OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 
 type InternalAdapter = GenericEndpointContext['context']['internalAdapter'];
 
@@ -56,6 +57,34 @@ export async function consumeGrant(internalAdapter: InternalAdapter, verificatio
 }
 
 type CredentialAdapter = Parameters<Parameters<GenericEndpointContext['context']['adapter']['transaction']>[0]>[0];
+
+/** Complete the provider's first-page-only logout cleanup before ON DELETE SET NULL removes the Session binding. */
+export async function revokeSessionCredentials(adapter: CredentialAdapter, sessionId: string): Promise<void> {
+  const revoked = new Date();
+  const where = [
+    { field: 'sessionId', value: sessionId },
+    { field: 'revoked', value: null },
+  ];
+  await adapter.updateMany({ model: 'oauthAccessToken', where, update: { revoked } });
+  let after: string | undefined;
+  for (;;) {
+    const rows = await adapter.findMany<{ id: string; scopes: string[] }>({
+      model: 'oauthRefreshToken',
+      where: [...where, ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : [])],
+      sortBy: { field: 'id', direction: 'asc' },
+      limit: 100,
+    });
+    const ids = rows.filter(row => !row.scopes.includes(OFFLINE_ACCESS_SCOPE)).map(row => row.id);
+    if (ids.length)
+      await adapter.updateMany({
+        model: 'oauthRefreshToken',
+        where: [...where, { field: 'id', operator: 'in', value: ids }],
+        update: { revoked },
+      });
+    if (rows.length < 100) break;
+    after = rows.at(-1)?.id;
+  }
+}
 
 /** Delete a client's unused codes, access tokens and whole refresh families; one user's, or every user's. */
 export async function revokeClientCredentials(transaction: CredentialAdapter, clientId: string, userId?: string): Promise<void> {

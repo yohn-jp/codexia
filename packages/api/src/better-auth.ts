@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
+import { getCurrentAdapter } from '@better-auth/core/context';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
@@ -14,6 +15,7 @@ import {
   type BetterAuthRuntimeConfig,
   resolveRuntimeConfiguration,
 } from './better-auth/configuration.js';
+import { revokeSessionCredentials } from './better-auth/grants.js';
 import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
 import { createLegacyOidcPlugin, createOAuthProviderPlugin, OIDC_PROVIDER_ID } from './better-auth/oauth-provider.js';
 import {
@@ -100,6 +102,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
                 before: async session => (session.userId === normalOwnerId ? { data: session } : false),
               },
               delete: {
+                before: async (session, hookContext) => {
+                  // Recovery already revokes the owner's grants before deleting sessions outside an endpoint.
+                  if (!hookContext) return;
+                  await revokeSessionCredentials(await getCurrentAdapter(hookContext.context.adapter), session.id);
+                },
                 after: async session => publishCredentialRevocation({ kind: 'session', sessionId: session.id }),
               },
             },
