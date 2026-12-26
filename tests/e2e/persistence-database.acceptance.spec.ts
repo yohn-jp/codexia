@@ -321,10 +321,16 @@ preparedAuthorTest('mixed line endings preserve source offsets for edits and sel
   const saved = `${original}A`;
   await expect.poll(async () => (await (await fixture.author.fetch(path)).json()).revision.markdown).toBe(saved);
   const { revision } = (await (await fixture.author.fetch(path)).json()) as { revision: { id: string } };
+  const focusWriting = page.getByRole('button', { name: workspaceLabels.focusWriting, exact: true });
+  await focusWriting.click();
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'true');
   await editor.press('Shift+Home');
   await page.locator('.pg-editor-command-menu > summary').click();
   await page.getByRole('button', { name: persistenceLabels.anchorSelection }).click();
   await expect(page.locator('.pg-notice')).toContainText('本文の根拠を保存しました: Last.A');
+  // Creating an anchor is a host request to the Inspector without a destination focus callback.
+  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-workspace-panel="inspector"]')).toBeFocused();
   await expect(editor.locator('.cm-text-anchor-current')).toHaveText('Last.A');
   const anchorReads = () => revisionsRead.filter(id => id === revision.id).length;
   expect(anchorReads()).toBe(1); // Editor-only save adds no read; creating the 本文の根拠 does.
@@ -1830,6 +1836,8 @@ preparedAuthorTest(
   'Knowledge candidate retries reconcile uncertain creates without blocking deliberate same-name candidates',
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
+    const setup = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+    const other = await seedWritingProject(setup.fetch, setup.origin, 'Knowledge retry B', 'B manuscript.');
     const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge create retry ${crypto.randomUUID()}`);
     const persistence = createPostgresPersistence(present(databaseUrl));
     const projectId = fixture.project.id as ProjectId;
@@ -1898,6 +1906,8 @@ preparedAuthorTest(
       expect(nodes).toHaveLength(existingIds.size + 1);
       expect(nodes.filter(node => node.name === normalName)).toMatchObject([{ type: 'person', status: 'proposed', attributes: {} }]);
 
+      const type = page.locator('.pg-knowledge-tools form').getByLabel('種類');
+      await type.selectOption('term');
       loseResponseFor = lostName;
       await save(lostName);
       await expect(page.getByRole('alert')).toContainText('結果を確認できません');
@@ -1906,8 +1916,34 @@ preparedAuthorTest(
       nodes = await readNodes();
       expect(nodes).toHaveLength(existingIds.size + 2);
       expect(nodes.filter(node => node.name === lostName)).toMatchObject([
-        { id: lostId, type: 'person', name: lostName, status: 'proposed', attributes: {} },
+        { id: lostId, type: 'term', name: lostName, status: 'proposed', attributes: {} },
       ]);
+
+      // Retrying another work must not overwrite this work's uncertain intent or expose its input there.
+      // The analysis layout has Knowledge selected in the right tab group; reveal the outline first.
+      await page.getByRole('button', { name: '構成へ', exact: true }).click();
+      const outline = page.locator('[data-workspace-panel="outline"]');
+      await expect(outline).toBeVisible();
+      const projects = outline.getByLabel('作品', { exact: true });
+      await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
+      await projects.selectOption(other.project.id);
+      await expect(manuscriptEditor(page)).toHaveText('B manuscript.');
+      await openResearchInspector(page);
+      if (!(await name.isVisible())) await page.locator('.pg-knowledge-tools > summary').click();
+      await expect(name).toHaveValue('');
+      await expect(type).toHaveValue('person');
+      await save('別作品の候補');
+      await expect(name).toHaveValue('');
+      await page.getByRole('button', { name: '構成へ', exact: true }).click();
+      await expect(outline).toBeVisible();
+      await projects.selectOption(fixture.project.id);
+      await expect(projects).toHaveValue(fixture.project.id);
+      await openResearchInspector(page);
+      if (!(await name.isVisible())) await page.locator('.pg-knowledge-tools > summary').click();
+      await expect(name).toHaveValue(lostName);
+      await expect(type).toHaveValue('term');
+      await expect(submit).toHaveText('保存結果を再確認');
+      await expect(submit).toBeEnabled();
 
       const lostReadsBeforeRetry = lostReconciliationIds.length;
       await submit.click();
@@ -1919,9 +1955,10 @@ preparedAuthorTest(
       nodes = await readNodes();
       expect(nodes).toHaveLength(existingIds.size + 2);
       expect(nodes.filter(node => node.name === lostName)).toMatchObject([
-        { id: lostId, type: 'person', name: lostName, status: 'proposed', attributes: {} },
+        { id: lostId, type: 'term', name: lostName, status: 'proposed', attributes: {} },
       ]);
 
+      await type.selectOption('person');
       failBeforeCommitFor = preCommitName;
       await save(preCommitName);
       await expect(page.getByRole('alert')).toContainText('temporary save failure');
@@ -1952,7 +1989,7 @@ preparedAuthorTest(
       expect(new Set(sameNameNodes.map(node => node.id)).size).toBe(2);
       expect(nodes).toHaveLength(existingIds.size + 5);
     } finally {
-      await page.unroute(nodeRoute, interceptNodeSave);
+      if (!page.isClosed()) await page.unroute(nodeRoute, interceptNodeSave);
       await persistence.close();
     }
   },
