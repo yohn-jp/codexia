@@ -2226,6 +2226,38 @@ preparedAuthorTest(
   },
 );
 
+test('a failed episode map read never enables a replacement proposal before retry succeeds', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the publishing panel belongs to the Full profile.
+  test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing contribution is selected by the full profile.');
+  await fixture(page, authorizeAuthor);
+  let failed = true;
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/api/projects/*/actions/publishing.episodes.read', async route => {
+    if (!failed) return route.continue();
+    await gate.promise;
+    return route.abort();
+  });
+  const menu = page.locator('.st-workspace-panel-menu');
+  await menu.locator('summary').click();
+  await menu.getByRole('button', { name: '公開回マッピングを表示', exact: true }).click();
+  const panel = page.locator('[data-workspace-panel="module:publishing.episode-map"]');
+  const save = panel.getByRole('button', { name: 'レビューに保存' });
+  try {
+    await expect(save).toBeDisabled();
+    await expect(panel.getByText('公開回はまだありません。', { exact: false })).toHaveCount(0);
+    gate.resolve();
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await expect(panel.getByText('公開回はまだありません。', { exact: false })).toHaveCount(0);
+    failed = false;
+    await panel.getByRole('button', { name: '再試行' }).click();
+    await expect(panel.getByText('公開回はまだありません。', { exact: false })).toBeVisible();
+    await expect(save).toBeEnabled();
+  } finally {
+    gate.resolve();
+  }
+});
+
 test('Desktop publishing preserves proposal, scope, expiration, reader isolation, and revocation', async ({
   page,
   browser,
