@@ -67,7 +67,14 @@ export function createTerminalApprover({
 }
 
 /** Gates that always need an explicit approval, even with --auto-approve. */
-export const MANUAL_GATES = Object.freeze(['public-protocol', 'r5', 'r8-auth-settings', 'auth-settings-stage', 'state-adoption']);
+export const MANUAL_GATES = Object.freeze([
+  'public-protocol',
+  'r5',
+  'r8-auth-settings',
+  'auth-settings-stage',
+  'state-adoption',
+  'probe-repair',
+]);
 
 /**
  * `--auto-approve`: answers the confirmation itself, and records what it approved (gate, digest, create/change/delete lines).

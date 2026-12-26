@@ -868,6 +868,23 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
+        if (Object.hasOwn(observed, 'probeRepair')) {
+          if (observed.probeRepair === null) {
+            ui.notice('既存の観測資格の実疎通を確認しました。再発行せず終了します');
+            outcome = 'CONTINUES';
+            return EXIT.OK;
+          }
+          ui.notice('観測用Service Tokenの資格が欠損しています。同一State・VMでの資格限定修復です');
+          if (command !== 'run') {
+            ui.notice('製品の配備は行いません。runで資格修復のPlanを独立承認してください');
+            return EXIT.OK;
+          }
+          changeStarted = true;
+          await deps.repairProbe(observed.probeRepair);
+          outcome = 'CONTINUES';
+          ui.notice('新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください');
+          return EXIT.OK;
+        }
         if (observed.retired) {
           changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });

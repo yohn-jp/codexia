@@ -394,6 +394,179 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
   }
 });
 
+test('a prepared VM with a missing probe secret only repairs the independently approved probe resource', async t => {
+  for (const interruption of ['none', 'response-lost', 'deleted'])
+    await t.test(interruption, async t => {
+      const f = fixture();
+      const createSession = f.seams.createCloudflareSession;
+      f.seams.createCloudflareSession = () => ({ ...createSession(), issue: async ({ role }) => ({ role, token: 't'.repeat(40) }) });
+      const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
+      const tunnel = '00000000-0000-4000-8000-000000000001';
+      const connector = '00000000-0000-4000-8000-000000000002';
+      const socket = path.join(f.home, '.local/share/codexia-backup-postgres/socket/.s.PGSQL.5432');
+      let socketPresent = true;
+      const lstat = fs.lstatSync;
+      t.mock.method(fs, 'lstatSync', (file, options) =>
+        file === socket && socketPresent ? { isSocket: () => true } : lstat(file, options),
+      );
+      const credentials = path.join(f.home, '.config/codexia-opentofu');
+      fs.mkdirSync(credentials, { recursive: true, mode: 0o700 });
+      for (const name of ['state.pgpass', 'state.passphrase']) fs.writeFileSync(path.join(credentials, name), 'test', { mode: 0o600 });
+      const stateFile = path.join(f.home, 'state.json');
+      const outputsFile = path.join(f.home, 'outputs.json');
+      const tofu = path.join(f.home, 'tofu');
+      fs.writeFileSync(
+        tofu,
+        `#!${process.execPath}
+const fs = require('node:fs');
+if (process.argv[2] === 'state') process.stdout.write(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
+if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.stringify(outputsFile)}, 'utf8'));
+`,
+        { mode: 0o700 },
+      );
+      f.seams.prepareToolchain = async () => ({ tofuBinary: tofu, cliConfigFile: tofu });
+      const writeProbe = (id, secret) => {
+        fs.writeFileSync(
+          stateFile,
+          JSON.stringify({
+            resources: id
+              ? [
+                  {
+                    mode: 'managed',
+                    type: 'cloudflare_zero_trust_access_service_token',
+                    name: 'purpose',
+                    instances: [{ index_key: 'probe', attributes: { id, client_id: 'client-id', client_secret: secret } }],
+                  },
+                ]
+              : [],
+          }),
+        );
+        fs.writeFileSync(
+          outputsFile,
+          JSON.stringify(
+            secret ? { service_token_credentials: { value: { probe: { client_id: 'client-id', client_secret: secret } } } } : {},
+          ),
+        );
+      };
+      let tokenId = 'old-token';
+      writeProbe(tokenId, null);
+      const createHost = f.seams.localHostObserver;
+      f.seams.localHostObserver = (...args) => ({
+        observe: async options => {
+          const observed = await createHost(...args).observe(options);
+          observed.host.H = 'ready';
+          observed.host.database = { state: 'initialized', authState: 'pending', clusterId: '123' };
+          observed.host.topology = { systemUnits: { unitsMatch: true, connectorActive: true, connectorReady: true, gateState: 'closed' } };
+          return observed;
+        },
+      });
+      f.seams.readLocalConnector = async () => ({ tunnelID: tunnel, connectorID: connector, connections: [{ isConnected: true }] });
+      f.seams.createCloudflareObserver = () => ({
+        observe: async target => ({
+          target,
+          existing: {
+            'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
+            'cloudflare_worker.frontend': 'worker',
+            ...(tokenId ? { [address]: tokenId } : {}),
+          },
+          absent: tokenId ? [] : [address],
+          workerNeverDeployed: false,
+          publicPathOverrides: [],
+        }),
+        assertTunnelConnectors: async (_account, id, local) => assert.deepEqual([id, local], [tunnel, connector]),
+      });
+      f.seams.createDeploymentEdge = ({ accessEnv }) => ({
+        observeDeployment: async () => ({ id: 'deployment' }),
+        observeLifecycle: async () => {
+          assert.equal(accessEnv.CODEXIA_ACCESS_CLIENT_SECRET, 'new-secret');
+          return { frontendState: 'running', backend: null, routesReady: true };
+        },
+      });
+      let approve = false;
+      const requests = [];
+      f.seams.createTerminalApprover = () => async request => {
+        requests.push(request);
+        return approve;
+      };
+      const deps = await buildDeps(
+        parseCli(['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home, '--allow-rotate', address]),
+        { ui: { notice() {} }, seams: f.seams },
+      );
+      try {
+        await deps.acquireRelease();
+        await deps.cloudflare.select();
+        socketPresent = false;
+        await assert.rejects(deps.observeWorld({ inspectAdoption: true }), { code: 'PROBE_REPAIR_STATE' });
+        socketPresent = true;
+        writeProbe('foreign-state-id', null);
+        await assert.rejects(deps.observeWorld({ inspectAdoption: true }), /同一性/u);
+        writeProbe(tokenId, 'old-valid-secret');
+        fs.writeFileSync(outputsFile, '{}');
+        await assert.rejects(deps.observeWorld({ inspectAdoption: true }), /同一性/u);
+        writeProbe(tokenId, null);
+        const observed = await deps.observeWorld({ inspectAdoption: true });
+        assert.equal(observed.probeRepair.tokenId, tokenId);
+        let applies = 0;
+        deps.engine.changeInfrastructure = async (lock, _config, options) => {
+          assert.ok(lock.held());
+          const replacing = tokenId !== null;
+          assert.deepEqual(options.allow, {
+            create: replacing ? [] : [address],
+            update: [],
+            rotate: replacing ? [address] : [],
+            delete: [],
+          });
+          assert.deepEqual(options.replace, replacing ? [address] : []);
+          const accepted = await options.confirm({
+            digest: '1'.repeat(64),
+            summary: { replace: 1 },
+            plan: { resource_changes: [{ mode: 'managed', address, change: { actions: replacing ? ['delete', 'create'] : ['create'] } }] },
+          });
+          if (!accepted) return { status: 'NOT_APPROVED' };
+          applies++;
+          if (interruption === 'deleted' && applies === 1) {
+            tokenId = null;
+            writeProbe(null, null);
+            throw new Error('create failed after delete');
+          }
+          tokenId = 'new-token';
+          writeProbe(tokenId, 'new-secret');
+          if (interruption === 'response-lost') throw new Error('apply response unknown');
+          return { status: 'APPLIED' };
+        };
+        await assert.rejects(deps.repairProbe(observed.probeRepair), /承認/u);
+        assert.equal(applies, 0);
+        approve = true;
+        if (interruption === 'none') await deps.repairProbe(observed.probeRepair);
+        else {
+          await assert.rejects(deps.repairProbe(observed.probeRepair), /after delete|response unknown/u);
+          await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
+          if (interruption === 'deleted') {
+            const next = await deps.observeWorld({ inspectAdoption: true });
+            assert.equal(next.probeRepair.tokenId, null);
+            await deps.repairProbe(next.probeRepair);
+          }
+        }
+        assert.equal(applies, interruption === 'deleted' ? 2 : 1);
+        assert.equal(requests[1].id, 'probe-repair');
+        assert.match(requests[1].impact.join(' '), /GitHub/u);
+        const verified = await deps.observeWorld({ inspectAdoption: true });
+        assert.equal(verified.probeRepair, null);
+        assert.equal(verified.edge.frontendState, 'running');
+        await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
+        assert.equal(applies, interruption === 'deleted' ? 2 : 1);
+        assert.doesNotMatch(deps.resumeCommand(), /--allow-rotate/u);
+        deps.engine.runDeployment = async () => assert.fail('probe-only repair cannot enter product deployment');
+        const { runLocalBootstrap } = await import('./session.mjs');
+        assert.equal(await runLocalBootstrap({ command: 'run', deps }), 0);
+        assert.equal(applies, interruption === 'deleted' ? 2 : 1);
+      } finally {
+        await deps.dispose();
+        f.cleanup();
+      }
+    });
+});
+
 test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run は State 作成前に停止する', async () => {
   const f = fixture();
   const createHost = f.seams.localHostObserver;
