@@ -68,7 +68,7 @@ export { buildEmbeddablePassages, type EmbeddablePassage } from './embeddablePas
 export type { SentenceOffset } from './sentenceSplit.js';
 export { splitIntoSentenceOffsets, splitIntoSentences } from './sentenceSplit.js';
 export type { TermVariantSuggestion } from './termVariants.js';
-export { expandSearchTerms, suggestTermVariants } from './termVariants.js';
+export { expandSearchTerms, shouldClusterByString, suggestTermVariants } from './termVariants.js';
 export {
   isSafeHuggingFaceModelId,
   MAX_TOKEN_COUNT_BATCH_BYTES,
@@ -94,6 +94,7 @@ export {
 } from './tokenizer/pos.js';
 export type { MorphologyAnalysis, MorphToken, SentenceSpan, Token, Tokenizer } from './tokenizer/types.js';
 export { tokenBase, tokenPosDetail1 } from './tokenizer/types.js';
+export { UnionFind } from './utils/disjointSet.js';
 
 const manifest: ModuleManifest = {
   id: 'nlp',

@@ -44,4 +44,4 @@ export * from './contracts.js';
 export { collectMentionGroups, detectSourceRuleContradictions, mergeContradictionCandidates } from './contradictions.js';
 export { invalidateSemanticIndexes } from './index-storage.js';
 export { combineHybridScores, searchSnapshotLexically } from './search.js';
-export { clusterSimilarTerms, shouldClusterByString } from './termClustering.js';
+export { clusterSimilarTerms } from './termClustering.js';
