@@ -18,10 +18,12 @@ import {
   openManuscriptScene,
   openProtectionDetails,
   openRevisionHistory,
+  openWritingProject,
   placeEditor,
   readManuscriptMarkdown,
   readPersistenceDrafts,
   replaceManuscript,
+  seedOAuthWritingFixture,
   seedWritingProject,
   useLayoutControl,
 } from './postgres-fixture';
@@ -130,7 +132,7 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
 
 preparedAuthorTest('preserves unsent Knowledge forms per node while switching A to B and back', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge draft isolation ${crypto.randomUUID()}`);
+  const fixture = await seedOAuthWritingFixture(authorizeAuthor, 'desktop', `Knowledge draft isolation ${crypto.randomUUID()}`);
   const nodeA = crypto.randomUUID() as KnowledgeNodeId;
   const nodeB = crypto.randomUUID() as KnowledgeNodeId;
   const persistence = createPostgresPersistence(present(databaseUrl));
@@ -158,8 +160,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
   } finally {
     await persistence.close();
   }
-  await page.reload();
-  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await openWritingProject(authorizeAuthor, page, 'desktop', fixture.project, fixture.scene);
   await openResearchInspector(page);
   const browse = page.locator('.pg-knowledge-list');
   const detail = page.getByRole('region', { name: persistenceLabels.nodeDetail });
@@ -776,7 +777,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   authorizeAuthor,
 }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', `Knowledge browse ${crypto.randomUUID()}`);
+  const fixture = await seedOAuthWritingFixture(authorizeAuthor, 'desktop', `Knowledge browse ${crypto.randomUUID()}`);
   const persistence = createPostgresPersistence(present(databaseUrl));
   const ids = Array.from({ length: 501 }, () => crypto.randomUUID() as KnowledgeNodeId);
   const duplicateIds = [present(ids[10]), present(ids[11])].sort();
@@ -828,7 +829,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
     await persistence.close();
   }
 
-  const base = new URL(page.url()).origin;
+  const base = fixture.author.origin;
   const url = (query: string) => {
     const params = new URLSearchParams({ limit: '50', q: query, type: '', status: '' });
     return new URL(`/api/v1/persistence/projects/${fixture.project.id}/nodes?${params}`, base).toString();
@@ -838,8 +839,7 @@ test('Knowledge browse searches literal aliases and pages the same project at wi
   const sameName = (await sameNameResponse.json()) as { nodes: Array<{ id: string }> };
   expect(sameName.nodes.map(node => node.id)).toEqual(duplicateIds);
 
-  await page.reload();
-  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await openWritingProject(authorizeAuthor, page, 'desktop', fixture.project, fixture.scene);
   await openResearchInspector(page);
   await expect(page.locator('.pg-knowledge-list li')).toHaveCount(50);
   await expect(page.getByRole('button', { name: persistenceLabels.loadMoreKnowledge })).toBeVisible();
@@ -1000,16 +1000,9 @@ preparedAuthorTest(
   'a committed delete response for B preserves edited C, its selection, route, and recovery status',
   async ({ page, authorizeAuthor }) => {
     expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-    const a = await createOAuthWritingFixture(
-      authorizeAuthor,
-      page,
-      'desktop',
-      `Delete response A ${crypto.randomUUID()}`,
-      'A manuscript.',
-    );
+    const a = await seedOAuthWritingFixture(authorizeAuthor, 'desktop', `Delete response A ${crypto.randomUUID()}`, 'A manuscript.');
     const c = await createAdditionalScene(a.author.fetch, a.project.id, 'Scene C', 'c', 'C manuscript.');
-    await page.reload();
-    await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+    await openWritingProject(authorizeAuthor, page, 'desktop', a.project, a.scene);
     await openManuscriptScene(page, c);
     await openManuscriptScene(page, a.second);
 
@@ -2671,9 +2664,9 @@ test('an assertion supported from another document can be confirmed and its open
   authorizeAuthor,
 }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
-  const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page);
+  const { project, scene, second, author } = await seedOAuthWritingFixture(authorizeAuthor, 'desktop');
   const root = `/api/v1/persistence/projects/${project.id}`;
-  const headers = { Origin: new URL(page.url()).origin };
+  const headers = { Origin: author.origin };
   const write = async (method: 'PUT' | 'POST', path: string, data: object) => {
     const response = await author.fetch(`${root}${path}`, { method, headers, data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -2699,8 +2692,7 @@ test('an assertion supported from another document can be confirmed and its open
   await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: sceneAnchor, role: 'context' });
   await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'supports' });
 
-  await page.reload();
-  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await openWritingProject(authorizeAuthor, page, 'desktop', project, scene);
   await expect(manuscriptEditor(page)).toBeVisible();
   await openResearchInspector(page);
   await page.getByLabel('本文の根拠の知識先').selectOption(nodeId);

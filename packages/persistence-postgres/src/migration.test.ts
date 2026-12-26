@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { Pool } from 'pg';
+import { packagedSchemaTemplate } from '../tests/schema-template.js';
 import {
   applyPostgresMigration,
   assertPostgresSchemaConverged,
@@ -23,8 +24,13 @@ function requiredDatabaseUrl(): string {
 
 const connectionString = requiredDatabaseUrl();
 const admin = new Pool({ connectionString });
+const template = packagedSchemaTemplate(admin, connectionString);
 after(async () => {
-  await admin.end();
+  try {
+    await template.close();
+  } finally {
+    await admin.end();
+  }
 });
 
 async function release(t: TestContext, base = schemaDirectory): Promise<string> {
@@ -57,24 +63,29 @@ async function nextRelease(
 async function installed(t: TestContext, directory = schemaDirectory) {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
   const database = `codexia_migration_${suffix}`;
-  const owner = `codexia_owner_${suffix}`;
+  const packaged = directory === schemaDirectory;
+  const owner = packaged ? template.owner : `codexia_owner_${suffix}`;
   const authRole = `codexia_auth_${suffix}`;
-  await admin.query(`CREATE ROLE ${owner} NOLOGIN`);
-  await admin.query(`CREATE ROLE ${authRole} NOLOGIN`);
-  await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
   const url = new URL(connectionString);
   url.pathname = `/${database}`;
-  await convergeApplication(url.toString(), { ownerRole: owner }, directory);
+  if (packaged) {
+    await template.clone(database);
+  } else {
+    // Historical declarations must be installed from their own release.
+    await admin.query(`CREATE ROLE ${owner} NOLOGIN`);
+    await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
+  }
   const pool = new Pool({ connectionString: url.toString() });
   // pool.end() resolves before the server drops the sockets; the forced database drop then terminates them.
   pool.on('error', () => undefined);
   t.after(async () => {
     await pool.end();
     await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
-    await admin.query(`DROP OWNED BY ${owner}, ${authRole}`).catch(() => undefined);
-    await admin.query(`DROP ROLE ${owner}`);
-    await admin.query(`DROP ROLE ${authRole}`);
+    if (!packaged) await admin.query(`DROP ROLE ${owner}`);
+    await admin.query(`DROP ROLE IF EXISTS ${authRole}`);
   });
+  if (!packaged) await convergeApplication(url.toString(), { ownerRole: owner }, directory);
+  await admin.query(`CREATE ROLE ${authRole} NOLOGIN`);
   await pool.query(`CREATE SCHEMA codexia_auth AUTHORIZATION ${authRole}`);
   const projectId = randomUUID();
   await pool.query("INSERT INTO public.project (id, title) VALUES ($1, 'kept')", [projectId]);
