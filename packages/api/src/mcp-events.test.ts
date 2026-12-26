@@ -71,3 +71,46 @@ test('listing reaches every stored subscription, and drops expired rows', async 
   assert.equal((await listed()).length, count);
   assert.equal(rows.size, count);
 });
+
+test('an unassignment and reassignment during a permission read does not pass for the earlier subscription', async () => {
+  const audience = 'https://codexia.example/api';
+  const consent = { id: 'consent', clientId: 'client', scopes: ['mcp:read'], updatedAt: new Date(1_000) };
+  const credential = { expiresAt: new Date(Date.now() + 60_000), scopes: ['mcp:read'], resources: [audience] };
+  let duringRead = () => {};
+  const models: Record<string, unknown[]> = {
+    oauthConsent: [consent],
+    mcpClientGrant: [{ id: 'client', projectIds: ['project'] }],
+    oauthClient: [
+      {
+        disabled: false,
+        clientDiscoveryId: 'cimd',
+        tokenEndpointAuthMethod: 'none',
+        grantTypes: ['authorization_code', 'refresh_token'],
+        responseTypes: ['code'],
+        scopes: ['mcp:read'],
+      },
+    ],
+    oauthClientResource: [{ resourceId: audience }],
+    oauthRefreshToken: [credential],
+  };
+  const context = {
+    adapter: {
+      findOne: async ({ model }: { model: string }) => models[model]?.[0] ?? null,
+      findMany: async ({ model }: { model: string }) => {
+        if (model === 'oauthRefreshToken') duringRead();
+        return structuredClone(models[model] ?? []);
+      },
+    },
+  } as unknown as McpEventAuthContext;
+  const access = createMcpEventAccess({ context: async () => context, secretKey: 'test-only', audience, ownerSubject: 'owner' });
+  const principal = await access.principal('client', 'owner', 'project');
+  assert.ok(principal);
+  assert.equal(await access.projectFor(principal), 'project');
+
+  duringRead = () => {
+    consent.updatedAt = new Date(consent.updatedAt.getTime() + 1);
+  };
+  assert.equal(await access.projectFor(principal), undefined);
+  duringRead = () => {};
+  assert.equal(await access.projectFor(principal), undefined);
+});

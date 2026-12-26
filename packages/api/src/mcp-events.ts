@@ -4,6 +4,7 @@ import type { ChangeSet, Persistence, ProjectId } from '@codexia/persistence-con
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
 import { readMcpClientProjects } from './mcp-clients.js';
 import { listNativeChangeSets } from './native-knowledge-service.js';
+import { consentRevision, type OAuthConsent } from './owner-security.js';
 import { isVisibleProposal } from './server/request-input.js';
 
 // MCP Events host ports (docs/architecture/MCP-OAUTH.sdoc). Subscriptions are typed verification records,
@@ -69,10 +70,13 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
       { field: 'clientId', value: clientId },
       { field: 'userId', value: userId },
     ];
-    const consents = await adapter.findMany<{ id: string; scopes?: string[]; updatedAt: Date }>({ model: 'oauthConsent', where: holder });
-    const consent = consents.find(item => item.scopes?.includes('mcp:read'));
-    if (!consent) return undefined;
-    // Read after the consent: a revision read before a withdrawal cannot pass with the assignment read after it.
+    const revisionInForce = async () => {
+      const consents = await adapter.findMany<OAuthConsent>({ model: 'oauthConsent', where: holder });
+      const consent = consents.find(item => item.scopes?.includes('mcp:read'));
+      return consent && consentRevision(consent);
+    };
+    const revision = await revisionInForce();
+    if (!revision) return undefined;
     if (!(await readMcpClientProjects(adapter, clientId, options.audience))?.includes(projectId)) return undefined;
     for (const model of ['oauthRefreshToken', 'oauthAccessToken']) {
       // Newest first: rotated and expired tokens accumulate past the adapter's default page.
@@ -89,7 +93,8 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
           item.scopes?.includes('mcp:read') &&
           item.resources?.includes(options.audience),
       );
-      if (usable) return `${consent.id}@${new Date(consent.updatedAt).getTime()}`;
+      // Read again: a withdrawal and reassignment during the reads above must not pass for an earlier revision.
+      if (usable) return (await revisionInForce()) === revision ? revision : undefined;
     }
     return undefined;
   }

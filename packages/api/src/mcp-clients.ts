@@ -122,6 +122,14 @@ async function storeGrant(transaction: TransactionAdapter, grant: GrantRecord, e
   else await transaction.create({ model: GRANT_MODEL, data: { id, projectIds }, forceAllowId: true });
 }
 
+/** Moves every consent of the client past its current revision, even within the same millisecond. */
+async function advanceConsentRevisions(transaction: TransactionAdapter, clientId: string): Promise<void> {
+  const where = [{ field: 'clientId', value: clientId }];
+  const consents = await transaction.findMany<{ updatedAt: Date }>({ model: 'oauthConsent', where });
+  const updatedAt = new Date(Math.max(Date.now(), ...consents.map(consent => new Date(consent.updatedAt).getTime() + 1)));
+  await transaction.updateMany({ model: 'oauthConsent', where, update: { updatedAt } });
+}
+
 async function recordAudit(
   transaction: TransactionAdapter,
   clientId: string,
@@ -164,13 +172,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
           await storeGrant(transaction, { id: body.clientId, projectIds }, previous !== null);
           await recordAudit(transaction, body.clientId, 'set', projectIds);
           // A new consent revision ends, permanently, what was bound to the earlier one (MCP event subscriptions).
-          if (withdrawn) {
-            await transaction.updateMany({
-              model: 'oauthConsent',
-              where: [{ field: 'clientId', value: body.clientId }],
-              update: { updatedAt: new Date() },
-            });
-          }
+          if (withdrawn) await advanceConsentRevisions(transaction, body.clientId);
         });
         // Long-running work admitted for a withdrawn project stops now; the next request reads the new assignment.
         if (withdrawn) revoked(body.clientId);

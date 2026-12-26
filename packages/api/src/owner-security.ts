@@ -47,7 +47,7 @@ interface OAuthClient {
   readonly disabled?: boolean;
 }
 
-interface OAuthConsent {
+export interface OAuthConsent {
   readonly id: string;
   readonly clientId: string;
   readonly scopes: string[];
@@ -71,7 +71,7 @@ export function isOwnerSessionFresh(createdAt: Date | string | number, now = Dat
 }
 
 // The OAuth Provider may write the same timestamp to multiple distinct consent revisions.
-function consentRevision(consent: OAuthConsent): string {
+export function consentRevision(consent: OAuthConsent): string {
   return createHash('sha256')
     .update(
       JSON.stringify([
