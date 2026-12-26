@@ -223,6 +223,66 @@ esac
         result = verify()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_prepared_candidate_rebind_preserves_db_and_atomically_changes_only_intent(self):
+        self.mock_host_postgres_socket()
+        new_image = IMAGE.replace("a" * 64, "f" * 64)
+        intent = self.state / "owner-setup.intent"
+        old = intent.read_bytes()
+        marker = self.state / "owner-setup.installation"
+        before = marker.read_bytes()
+        lock = self.state / "host.lock"
+        self.private_file(lock, "")
+        self.environment.update({
+            "CODEXIA_HOST_LOCK_HOLDER_PID": str(os.getpid()),
+            "CODEXIA_HOST_LOCK_VERIFIER": str(SCRIPT.with_name("host-lock-held.py")),
+            "CODEXIA_PRIVATE_AUTH_BEFORE_CONNECTOR": "1", "LEDGER": LEDGER,
+        })
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+query=$(cat)
+if [[ "$query" == *pg_control_system* ]]; then
+    [[ "$query" == *public.project* && "$query" == *codexia_auth.owner_setup* && "$query" == *grant_digest* ]] || exit 70
+    printf '%s\n' "${LIVE_DATABASE:-123:456}"
+elif [[ "$query" != *"DO "* ]]; then exit 71
+fi
+''')
+        self.executable("podman", r'''#!/usr/bin/env bash
+set -eu
+case "$1" in
+    secret) printf '%064d\n' 1 ;;
+    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == pending ]] || exit 70
+        echo verified-schema >>"$TRACE"
+        exit "${SCHEMA_STATUS:-0}" ;;
+    *) exit 71 ;;
+esac
+''')
+
+        self.executable("codexia-preflight-observe", '#!/usr/bin/env bash\n[[ "$1" == verify-secret-identities && "$2" == "${EXPECTED_SECRET_SET:-"$2"}" ]]\n')
+
+        def rebind():
+            return subprocess.run(
+                ["bash", str(AUTH_BOOTSTRAP), "rebind-prepared", str(lock), new_image, IMAGE, "123:456", LEDGER, "pending", "a" * 64],
+                env=self.environment, text=True, capture_output=True, check=False,
+            )
+
+        self.assertNotEqual(rebind().returncode, 0, "the actual lock is required")
+        with lock.open("r+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.environment["LIVE_DATABASE"] = "123:999"
+            self.assertNotEqual(rebind().returncode, 0)
+            self.assertEqual(intent.read_bytes(), old)
+            self.environment["LIVE_DATABASE"] = "123:456"
+            self.environment["SCHEMA_STATUS"] = "1"
+            self.assertNotEqual(rebind().returncode, 0)
+            self.assertEqual(intent.read_bytes(), old, "failed verification leaves the old candidate resumable")
+            self.environment["SCHEMA_STATUS"] = "0"
+            result = rebind()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
+            self.assertEqual(marker.read_bytes(), before)
+            self.assertNotEqual(rebind().returncode, 0, "the old intent cannot be changed twice")
+            self.assertEqual(intent.stat().st_mode & 0o777, 0o600)
+
     def test_empty_auth_resume_rechecks_catalog_under_the_lock_before_migrating(self):
         self.executable("codexia-auth-runtime-bootstrap", AUTH_BOOTSTRAP.read_text())
         self.executable("codexia-require-clean-api-target", '''#!/usr/bin/env bash

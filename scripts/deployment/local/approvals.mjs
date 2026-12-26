@@ -73,6 +73,7 @@ export const MANUAL_GATES = Object.freeze([
   'r8-auth-settings',
   'auth-settings-stage',
   'state-adoption',
+  'prepared-candidate',
   'state-recovery',
 ]);
 

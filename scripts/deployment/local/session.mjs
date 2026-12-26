@@ -896,6 +896,35 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
+        if (observed.preparedCandidate) {
+          const binding = observed.preparedCandidate;
+          const request = {
+            id: 'prepared-candidate',
+            title: '未登録の準備済みDBを同一schemaの新版認定へ引き継ぐ',
+            binding,
+            details: [
+              `DB ${binding.evidence.database}`,
+              `旧: ${binding.priorImage}`,
+              `新: ${binding.image}`,
+              `schema: ${binding.fingerprint}`,
+            ],
+            impact: ['Owner・grant未発行、閉鎖済みAPIと空原稿を再検証し、初期導入のimage記録だけ変更する。DBは初期化しない。'],
+          };
+          if (command !== 'run') {
+            showNote(ui, request.title, [...request.details, ...request.impact]);
+            throw new NeedsAction(
+              'PREPARED_CANDIDATE',
+              request.title,
+              `runで別承認してください（--approve ${request.id}@${approvalDigest(request.id, binding)}）`,
+            );
+          }
+          if (!(await ui.approve(request)))
+            throw new NeedsAction('NOT_APPROVED', '準備済みDBの引き継ぎを中止しました', '旧Releaseの記録は保持されています');
+          running(deps);
+          changeStarted = true;
+          await deps.rebindPreparedCandidate(binding);
+          observed = await deps.observeWorld({ inspectAdoption: true });
+        }
         if (observed.retired) {
           changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });

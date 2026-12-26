@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { compareComponentVersions } from '../../release/components/version.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
+import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
@@ -103,11 +105,11 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
-R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
+準備済みの候補を切り替える場合・R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。public-protocol と R5（Owner登録・初回有効化）は手動のまま）
+自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。prepared-candidate、public-protocol と R5（Owner登録・初回有効化）は手動のまま）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -270,6 +272,133 @@ export function currentReleaseSource(values, root = repositoryRoot) {
   assert.ok(values.repository, '--repository <owner>/codexia が必要');
   assert.ok(Boolean(directory) !== Boolean(tag), '--release-dir か --release-tag のいずれか一方が必要');
   return directory ? { directory } : { tag, repository: values.repository };
+}
+
+/** Bind the exact clean, unregistered preparation checkpoint. */
+function preparationEvidence(host, image, authSchemas) {
+  const database = host.database;
+  const secretHashes = host.topology?.secretHashes;
+  const checkpoint =
+    database.authState === 'pending' &&
+    database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+    database.ownerSetupCheckpoint.grantBindingSha256 === null &&
+    authSchemas.includes(database.authSchemaSha256)
+      ? 'pending'
+      : database.authState === 'absent' &&
+          database.bootstrapIntent?.image === image &&
+          database.bootstrapIntent.clusterId === database.clusterId &&
+          database.bootstrapIntent.databaseOid === database.databaseOid &&
+          !database.ownerSetupCheckpoint
+        ? database.emptyAuthSchema === true
+          ? 'empty-auth-schema'
+          : 'auth-absent'
+        : null;
+  const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
+  if (
+    prepared !== image ||
+    host.M !== 'ready' ||
+    host.backend.state !== 'absent' ||
+    host.transaction !== null ||
+    host.topology?.systemUnits?.gateState !== 'closed' ||
+    !(host.H === 'ready' || (host.H === 'partial' && host.topology?.hostReadyExceptConnector === true)) ||
+    !/^[a-f0-9]{64}$/u.test(host.hostId ?? '') ||
+    !/^[1-9][0-9]{0,19}$/u.test(database.clusterId ?? '') ||
+    !/^[1-9][0-9]{0,9}$/u.test(database.databaseOid ?? '') ||
+    database.state !== 'initialized' ||
+    database.authoringEmpty !== true ||
+    !checkpoint ||
+    database.ownerBindingSha256 != null ||
+    host.topology?.preparedSecrets?.base !== true ||
+    (checkpoint === 'pending' && host.topology.preparedSecrets.auth !== true) ||
+    !secretHashes ||
+    !Object.values(secretHashes).length ||
+    !Object.values(secretHashes).every(value => /^[a-f0-9]{64}$/u.test(value))
+  )
+    return null;
+  return {
+    checkpoint,
+    hostId: host.hostId,
+    hostState: host.H,
+    database: `${database.clusterId}:${database.databaseOid}`,
+    databaseEvidence: digestEvidence({
+      ...database,
+      setupImage: null,
+      bootstrapIntent: database.bootstrapIntent ? { ...database.bootstrapIntent, image: null } : null,
+    }),
+    secretSet: digestEvidence(secretHashes),
+  };
+}
+
+/** A fully prepared, unregistered database may move to a newer image without modifying its schema. */
+export function preparedCandidateBinding({ host, target, prior, candidate, authSchemas = certifiedAuthSchemas() }) {
+  const database = host.database;
+  const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
+  if (!prepared || prepared === candidate.image || !['absent', 'setup'].includes(host.backend?.state)) return null;
+  const stop = (message, next) => {
+    throw new NeedsAction('PREPARED_CANDIDATE', message, next);
+  };
+  if (!prior || prior.image !== prepared)
+    stop(
+      '準備済みBackendの署名済み旧Releaseが必要です',
+      '旧パッケージから同梱配備セットを取り出し、--prior-release-dir で指定してください',
+    );
+  const previous = validatePushDeploymentCertificate(prior, prior.verifiedMainSha, target);
+  const next = validatePushDeploymentCertificate(candidate, candidate.verifiedMainSha, target);
+  if (
+    previous.identity.profile !== 'full' ||
+    next.identity.profile !== 'full' ||
+    compareComponentVersions(next.identity.version, previous.identity.version) <= 0 ||
+    previous.identity.persistenceFormat !== next.identity.persistenceFormat ||
+    database.schemaFingerprint !== previous.identity.migrationFingerprint ||
+    next.identity.migrationFingerprint !== previous.identity.migrationFingerprint
+  )
+    stop(
+      '準備済みDBと候補のschemaが同一ではありません',
+      '旧認定と実適用済み移行ステップを照合する保護移行が必要です。再初期化しないでください',
+    );
+  const evidence = preparationEvidence(host, prepared, authSchemas);
+  if (!evidence)
+    stop('未登録・未発行の安全な準備状態を確認できません', '現在のOwner・grant・API公開状態を保全し、対応する保護再開を選択してください');
+  return {
+    target,
+    evidence,
+    priorImage: prepared,
+    priorSource: previous.verifiedMainSha,
+    image: candidate.image,
+    source: next.verifiedMainSha,
+    fingerprint: next.identity.migrationFingerprint,
+  };
+}
+
+/** Execute only the exact approved intent rebind under the canonical lock, then prove the same checkpoint. */
+export async function rebindPreparation({ binding, stateDirectory, observe, ansible, target, prior, candidate, authSchemas }) {
+  return withHostLock(stateDirectory, async lock => {
+    const current = await observe();
+    assert.deepEqual(
+      preparedCandidateBinding({ host: current.host, target, prior, candidate, authSchemas }),
+      binding,
+      '準備済み候補の承認後に観測が変わりました',
+    );
+    await withPrivateDirectory('codexia-preparation-', async directory => {
+      const extraVarsFile = path.join(directory, 'vars.json');
+      fs.writeFileSync(
+        extraVarsFile,
+        JSON.stringify({
+          codexia_prepared_candidate: binding,
+          codexia_host_lock_holder_pid: process.pid,
+        }),
+        { mode: 0o600, flag: 'wx' },
+      );
+      await ansible.playbook('rebind-prepared-candidate.yml', { target, extraVarsFile }, lock);
+    });
+    const verified = await observe();
+    assert.equal(verified.host.database.schemaFingerprint, binding.fingerprint);
+    assert.deepEqual(
+      preparationEvidence(verified.host, binding.image, authSchemas),
+      binding.evidence,
+      '準備候補の付け替えを観測できません。再観測してください',
+    );
+  });
 }
 
 export async function buildDeps(
@@ -903,6 +1032,17 @@ export async function buildDeps(
       return { ...host, retired, retiredIds };
     }
     if (receipt) assertSameResources(receipt.existing, observation.existing, readAdoption(creationsReceipt) ?? {});
+    // Candidate selection belongs to operator dispatch, not the postcondition observations of a protected operation.
+    // An adoption receipt must still match its Cloudflare resources before a separate candidate approval is offered.
+    if (inspectAdoption) {
+      const preparation = preparedCandidateBinding({
+        host: host.host,
+        target,
+        prior: state.prior,
+        candidate: state.release.admission.certificate,
+      });
+      if (preparation) return { ...host, preparedCandidate: preparation };
+    }
     if (rebuilding) {
       state.rebuilding = true;
       const binding = {
@@ -1189,6 +1329,17 @@ export async function buildDeps(
     observeWorld,
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
     probeTokenAddress: PROBE_TOKEN_ADDRESS,
+    rebindPreparedCandidate: binding =>
+      rebindPreparation({
+        binding,
+        stateDirectory,
+        observe: () => hostObserver({ skipSchemaPlan: true }),
+        ansible: ports.ansible,
+        target,
+        prior: state.prior,
+        candidate: state.release.admission.certificate,
+        authSchemas: certifiedAuthSchemas(),
+      }),
     async prepareStateForAdoption(binding) {
       return withHostLock(stateDirectory, async lock => {
         const fresh = await observeWorld({ inspectAdoption: true });
