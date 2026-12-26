@@ -162,6 +162,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
   const topology = {
     hostReady: true,
     hostReadyExceptConnector: host.hostReadyExceptConnector,
+    systemUnits: { gateState: backend.state === 'setup' ? 'open' : 'closed' },
     secrets: {
       'codexia-postgres-admin-password': true,
       'codexia-postgres-app-password': true,
@@ -188,6 +189,9 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         observedAt: at,
         origin,
         ingressDigest: `sha256:${hash}`,
+        routesReady: true,
+        ingressConverged: true,
+        publicProtocolEnabled: false,
         deployment: frontendReady ? { versionId: 'version' } : null,
         frontendState: frontendReady ? 'running' : 'absent',
         frontend: frontendReady
