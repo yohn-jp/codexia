@@ -596,7 +596,9 @@ async function checkAdoption(t, deployed) {
     const receipt = path.join(deps.stateDirectory, 'state-adoption.json');
     assert.ok(fs.existsSync(receipt));
     existing['cloudflare_dns_record.management'] = 'foreign';
+    interruptedImage = `${installedImage}0`;
     await assert.rejects(deps.observeWorld({ inspectAdoption: true }), /記録のない資源/u);
+    interruptedImage = installedImage;
     delete existing['cloudflare_dns_record.management'];
     deps.rememberProbe({ clientId: 'test-client', clientSecret: 'test-secret' });
     connected = '00000000-0000-4000-8000-000000000003';
@@ -1819,6 +1821,43 @@ test('a certified same-schema preparation can change image only before grant or 
     assert.equal(await run(['plan', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home], f.seams, lines), 2);
     assert.match(lines.join(''), /prepared-candidate@[a-f0-9]{64}/u);
     assert.match(lines.join(''), /未登録の準備済みDB/u);
+
+    // A genuine adoption interruption still permits the separately approved candidate change.
+    // After the image record is corrected, the same adoption receipt resumes without a new import.
+    let observedHost = {
+      ...host,
+      H: 'absent',
+      database: { state: 'absent', authState: 'absent' },
+      topology: { storagePresent: false },
+    };
+    f.seams.localHostObserver = (...args) => ({
+      observe: async options => ({ ...(await observe(...args).observe(options)), host: observedHost }),
+    });
+    f.seams.createCloudflareObserver = () => ({
+      observe: async target => ({
+        target,
+        existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel' },
+        absent: [],
+      }),
+      assertTunnelConnectors: async () => {},
+    });
+    const deps = await buildDeps(parseCli(['run', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home]), {
+      ui: { notice() {} },
+      seams: f.seams,
+    });
+    await deps.acquireRelease();
+    await deps.cloudflare.select();
+    const { adoption } = await deps.observeWorld({ inspectAdoption: true });
+    assert.ok(adoption);
+    const receipt = path.join(deps.stateDirectory, 'state-adoption-preparing.json');
+    fs.mkdirSync(deps.stateDirectory, { recursive: true, mode: 0o700 });
+    const recorded = JSON.stringify(adoption);
+    fs.writeFileSync(receipt, recorded, { mode: 0o600 });
+    observedHost = host;
+    assert.deepEqual((await deps.observeWorld({ inspectAdoption: true })).preparedCandidate, result);
+    observedHost = { ...host, database: { ...database, setupImage: candidate.image } };
+    assert.deepEqual((await deps.observeWorld({ inspectAdoption: true })).adoption, adoption);
+    assert.equal(fs.readFileSync(receipt, 'utf8'), recorded);
   } finally {
     f.cleanup();
   }

@@ -1001,13 +1001,6 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
-    const preparation = preparedCandidateBinding({
-      host: host.host,
-      target,
-      prior: state.prior,
-      candidate: state.release.admission.certificate,
-    });
-    if (preparation) return { ...host, preparedCandidate: preparation };
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1039,6 +1032,17 @@ export async function buildDeps(
       return { ...host, retired, retiredIds };
     }
     if (receipt) assertSameResources(receipt.existing, observation.existing, readAdoption(creationsReceipt) ?? {});
+    // Candidate selection belongs to operator dispatch, not the postcondition observations of a protected operation.
+    // An adoption receipt must still match its Cloudflare resources before a separate candidate approval is offered.
+    if (inspectAdoption) {
+      const preparation = preparedCandidateBinding({
+        host: host.host,
+        target,
+        prior: state.prior,
+        candidate: state.release.admission.certificate,
+      });
+      if (preparation) return { ...host, preparedCandidate: preparation };
+    }
     if (rebuilding) {
       state.rebuilding = true;
       const binding = {
