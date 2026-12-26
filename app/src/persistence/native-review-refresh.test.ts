@@ -34,6 +34,8 @@ test('a mixed application refreshes structure once and syncs the selected head i
   for (const type of ['document.create', 'document.update', 'document.delete'] as const) {
     assert.deepEqual(apply([type, 'document.save']), ['outline', 'knowledge', 'modules', 'head', 'work']);
   }
+  assert.deepEqual(apply(['document.update']), ['outline', 'knowledge', 'modules', 'head', 'evidence', 'work']);
+  assert.deepEqual(apply(['document.update'], { target: 'other' }), ['outline', 'knowledge', 'modules', 'evidence', 'work']);
   assert.deepEqual(apply(['document.restore']), ['knowledge', 'modules', 'head', 'work']);
 });
 

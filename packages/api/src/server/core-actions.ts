@@ -176,7 +176,11 @@ const hierarchyUpdateInput = declaredInput(
       projectVersion: z.int().min(1).describe('The project version from the latest hierarchy read'),
       title: z.string().optional(),
       parent: z.object({ volumeId: targetVolumeId, chapterId: z.string().optional() }).optional(),
-      position: z.int().min(1).optional().describe('One-based position among the destination siblings'),
+      position: z
+        .int()
+        .min(1)
+        .optional()
+        .describe('One-based position among destination siblings of the same hierarchy kind (get_volume_tree)'),
       idempotencyKey: idempotencyKey(updateKey),
     }),
     updateKey,

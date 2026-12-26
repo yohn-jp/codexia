@@ -190,6 +190,23 @@ test('native hierarchy update proposes an atomic move and rename without replaci
   const p = await hierarchy();
   await createHierarchy(p.id, { kind: 'volume', id: 'v2', title: 'Second volume' });
   await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v2' });
+  const volume = present(
+    (await persistence.read(reader => reader.listDocuments(p.id))).find(
+      document => document.kind === 'volume' && document.title === 'Second volume',
+    ),
+  );
+  const { document: note } = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      parentId: volume.id,
+      kind: 'note',
+      title: 'Scratch',
+      orderKey: '0000000000',
+      markdown: 'Separate note',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
   const before = await core.readTreeSnapshot(p.id);
   const original = await core.readSceneSnapshot(p.id, 's1');
   const options = {
@@ -202,7 +219,7 @@ test('native hierarchy update proposes an atomic move and rename without replaci
     target: { kind: 'chapter', id: 'c1', volumeId: 'v1' },
     title: '改題',
     parent: { volumeId: 'v2' },
-    position: 1,
+    position: 2,
   } as const;
   const proposed = await core.proposeHierarchyUpdate(p.id, input, options);
   assert.equal(proposed.changeSet.status, 'proposed');
@@ -224,12 +241,14 @@ test('native hierarchy update proposes an atomic move and rename without replaci
     [
       [],
       [
-        ['c1', '改題'],
         ['c2', 'Second chapter'],
+        ['c1', '改題'],
       ],
     ],
   );
-  assert.equal(after.tree.volumes[1]?.chapters[0]?.scenes[0]?.id, 's1');
+  assert.equal(after.tree.volumes[1]?.chapters[1]?.scenes[0]?.id, 's1');
+  assert.ok(!proposed.changeSet.writeSet.some(entry => entry.id === note.id));
+  assert.deepEqual(await persistence.read(reader => reader.getDocument(p.id, note.id)), note);
   assert.equal((await core.readSceneSnapshot(p.id, 's1')).document.revision, original.document.revision);
   assert.equal((await core.proposeHierarchyUpdate(p.id, input, options)).changeSet.status, 'applied');
 });

@@ -178,7 +178,9 @@ export class NativeChangeSets {
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(parentId === target.parentId ? {} : { parentId }),
     };
-    const siblings = documents.filter(document => document.parentId === parentId && document.id !== target.id);
+    const siblings = documents.filter(
+      document => document.parentId === parentId && document.kind === target.kind && document.id !== target.id,
+    );
     if (input.position === undefined) {
       return [
         update(target, {
