@@ -839,7 +839,8 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
   const deadline = performance.now() + PROTOCOL_SETTLE_DEADLINE_MS;
   for (let attempt = 0; ; attempt += 1) {
     running(deps);
-    const after = await deps.observeWorld();
+    const after = await deps.observeWorld({ settlingPublicProtocol: true });
+    running(deps);
     const edge = after.edge;
     const enabled = deps.protocol.enabled();
     // Only a definite not-yet-converged edge is waitable. Unknown observations, lost runtime, and protected

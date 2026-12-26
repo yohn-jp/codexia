@@ -1252,15 +1252,27 @@ test('an existing probe supports read-only observation without requesting a publ
       return { role, token: 'token-observation', expiresOn: new Date(Date.now() + 3_600_000) };
     },
   });
+  let publicPathOverrides = [];
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' },
+      absent: [],
+      publicPathOverrides,
+    }),
   });
   const observedEdge = { marker: 'observed' };
+  const settling = [];
   f.seams.createDeploymentEdge = options => {
     assert.equal(options.workerToken, undefined);
     assert.equal(options.readToken, 'token-observation');
     assert.equal(options.accessEnv.CODEXIA_ACCESS_CLIENT_ID, 'probe-id');
-    return { observeLifecycle: async () => observedEdge };
+    return {
+      observeLifecycle: async request => {
+        settling.push(request.settlingPublicProtocol);
+        return observedEdge;
+      },
+    };
   };
   try {
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
@@ -1269,6 +1281,10 @@ test('an existing probe supports read-only observation without requesting a publ
       await deps.cloudflare.select();
       deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
       assert.equal((await deps.observeWorld()).edge, observedEdge);
+      assert.equal((await deps.observeWorld({ settlingPublicProtocol: true })).edge, observedEdge);
+      assert.deepEqual(settling, [false, true]);
+      publicPathOverrides = ['public /api/projects'];
+      await assert.rejects(deps.observeWorld({ settlingPublicProtocol: true }), { code: 'PROTOCOL_UNVERIFIED' });
       assert.deepEqual(roles, ['observation']);
     } finally {
       await deps.dispose();

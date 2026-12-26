@@ -964,7 +964,12 @@ export async function buildDeps(
           '承認した適用計画が作成した記録のない資源があります',
         );
   };
-  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false, assertResumable } = {}) => {
+  const observeWorld = async ({
+    skipSchemaPlan = false,
+    inspectAdoption = false,
+    assertResumable,
+    settlingPublicProtocol = false,
+  } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
@@ -977,6 +982,8 @@ export async function buildDeps(
       state.prior = state.release.admission.certificate;
     }
     state.protocolEnabled = protocolObserved(observation);
+    if (settlingPublicProtocol && !state.protocolEnabled && !isDeepStrictEqual(observation.publicPathOverrides, []))
+      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
@@ -1164,6 +1171,7 @@ export async function buildDeps(
       ownerSetup: host.host.backend?.state === 'setup',
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
+      settlingPublicProtocol,
     });
     if (inspectAdoption && probeRepairRequested && readable) {
       const reachable = probeReachability(host.host, observedEdge);

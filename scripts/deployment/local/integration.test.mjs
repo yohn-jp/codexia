@@ -2153,6 +2153,11 @@ test('public protocol: only a converged runtime may take the approved transition
       late.deps.ui.approve = async request => request.id !== 'owner-registered';
       assert.equal(await runLocalBootstrap({ command: 'run', deps: late.deps }), EXIT.OK, late.notices.join('\n'));
       const convergence = deploy(late);
+      const observe = late.deps.observeWorld;
+      late.deps.observeWorld = async options => {
+        if (convergence.length) assert.equal(options?.settlingPublicProtocol, true);
+        return observe(options);
+      };
       const apply = late.deps.engine.changeInfrastructure;
       late.deps.engine.changeInfrastructure = async (...args) => {
         const result = await apply(...args);
