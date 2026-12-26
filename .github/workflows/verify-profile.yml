@@ -96,23 +96,6 @@ jobs:
       packages: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    services:
-      postgres:
-        image: ${{ inputs.postgres_image }}
-        env:
-          POSTGRES_DB: codexia_test
-          POSTGRES_USER: codexia
-          POSTGRES_PASSWORD: codexia
-        ports:
-          - '127.0.0.1:5432:5432'
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U codexia -d codexia_test"
-          --health-start-period 5s
-          --health-start-interval 1s
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql:rw,size=1g
     strategy:
       fail-fast: false
       matrix:
@@ -132,6 +115,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Start isolated PostgreSQL alongside browser setup
+        run: bash scripts/ci/browser/postgres.sh start
       - uses: ./.github/actions/setup-node-pnpm
       - name: Verify and mount read-only Chromium SquashFS
         id: chromium-input
@@ -161,6 +146,10 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
         run: node scripts/ci/evidence/profile-artifact.mjs restore "${{ inputs.profile }}" "$CODEXIA_CI_PROFILE_RECEIPT"
+      - name: Require healthy PostgreSQL
+        id: postgres
+        if: always() && !cancelled() && steps.chromium-input.outcome == 'success'
+        run: bash scripts/ci/browser/postgres.sh ready
       - name: Observe browser runner before validation
         if: always() && !cancelled()
         continue-on-error: true
@@ -177,10 +166,10 @@ jobs:
           path="$(node -p "require('@playwright/test').chromium.executablePath()")"
           test -x "$path"
           echo "CODEXIA_E2E_NATIVE_CHROMIUM=$path" >> "$GITHUB_ENV"
-      # Do not invoke any browser validation after an untrusted or absent Chromium image.
+      # Do not invoke any browser validation without verified Chromium and healthy PostgreSQL.
       # Other prerequisite failures are still handled as blocked tasks by group.mjs.
       - name: Run selected validations
-        if: always() && !cancelled() && steps.chromium-input.outcome == 'success'
+        if: always() && !cancelled() && steps.chromium-input.outcome == 'success' && steps.postgres.outcome == 'success'
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
@@ -189,7 +178,7 @@ jobs:
           # The virtual display lets the headful tab-visibility cases run instead of being skipped.
           CODEXIA_E2E_NATIVE_VISIBILITY: '1'
           # The Passkey recovery case runs pg_dump/pg_restore of the server's own version inside the service container.
-          CODEXIA_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          CODEXIA_TEST_POSTGRES_CONTAINER: ${{ steps.postgres.outputs.container }}
         run: xvfb-run -a node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
       - name: Observe browser runner after validation
         if: always() && !cancelled()
@@ -243,11 +232,15 @@ jobs:
             !${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}/requirements-trace/strictdoc/json/**
           if-no-files-found: ignore
           retention-days: 7
+      - name: Remove isolated PostgreSQL
+        if: always()
+        run: bash scripts/ci/browser/postgres.sh stop
       - name: Unmount Chromium SquashFS
         if: always()
         shell: bash
         run: bash scripts/ci/browser/squashfs.sh unmount
     env:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      POSTGRES_IMAGE: ${{ inputs.postgres_image }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}
       CODEXIA_E2E_DATABASE_URL: postgres://codexia:codexia@postgres:5432/codexia_test

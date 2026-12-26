@@ -296,3 +296,26 @@ test('Repowise native service image is deterministically derived from the Quadle
   assert.deepEqual(definition.on, { push: { branches: ['main'] }, workflow_dispatch: null });
   assert.ok(definition.jobs['runtime-evidence'].steps.every(step => !/podman run|docker run/u.test(step.run ?? '')));
 });
+
+test('browser setup overlaps PostgreSQL startup but validation requires the healthy isolated container', () => {
+  const profile = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
+  const browser = profile.jobs.browser;
+  const { steps } = browser;
+  const start = steps.findIndex(step => step.run === 'bash scripts/ci/browser/postgres.sh start');
+  const setup = steps.findIndex(step => step.uses === './.github/actions/setup-node-pnpm');
+  const ready = steps.findIndex(step => step.id === 'postgres');
+  const validate = steps.findIndex(step => step.env?.CODEXIA_TEST_POSTGRES_CONTAINER);
+  const stop = steps.findIndex(step => step.run === 'bash scripts/ci/browser/postgres.sh stop');
+  assert.deepEqual(browser.needs, ['build']);
+  assert.equal(browser.services?.postgres, undefined);
+  assert.ok(0 <= start && start < setup && setup < ready && ready < validate && validate < stop);
+  assert.equal(browser.env.POSTGRES_IMAGE, `\${{ inputs.postgres_image }}`);
+  assert.equal(steps[ready].run, 'bash scripts/ci/browser/postgres.sh ready');
+  assert.match(steps[validate].if, /steps\.postgres\.outcome == 'success'/u);
+  assert.equal(steps[validate].env.CODEXIA_TEST_POSTGRES_CONTAINER, `\${{ steps.postgres.outputs.container }}`);
+  assert.equal(steps[stop].if, 'always()');
+  const { postgres } = parse(readFileSync(new URL('../browser/postgres.yml', import.meta.url), 'utf8')).services;
+  assert.match(postgres.image, /^\$\{POSTGRES_IMAGE:\?/u);
+  assert.deepEqual(postgres.ports, ['127.0.0.1:5432:5432']);
+  assert.deepEqual(postgres.healthcheck.test, ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'codexia', '-d', 'codexia_test']);
+});
