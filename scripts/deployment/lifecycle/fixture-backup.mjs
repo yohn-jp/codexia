@@ -413,10 +413,13 @@ export async function verifyProductionRestore(ctx, key) {
 
   await gate(ctx, 'close');
   await ctx.systemctl(['stop', ...services]);
-  // A grant that the restore point carries must not be published again.
+  // Restored one-time authority grants must not be published again. Other verification state is retained.
   await sql(
     `INSERT INTO codexia_auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES ('restore-code', 'restore-code', '{"type":"authorization_code","userId":"fixture"}', now() + interval '1 day', now(), now())`,
+      VALUES ('restore-code', 'restore-code', '{"type":"authorization_code","userId":"fixture"}', now() + interval '1 day', now(), now()),
+             ('restore-owner-enrollment', 'codexia:first-owner-passkey:v1', 'digest-enrollment', now() + interval '1 day', now(), now()),
+             ('restore-owner-recovery', 'codexia:owner-passkey-recovery:v1:fixture-owner', 'digest-recovery', now() + interval '1 day', now(), now()),
+             ('restore-other-verification', 'unrelated-state', 'preserve-this', now() + interval '1 day', now(), now())`,
   );
   const committed = await output(
     ctx.rootless('bash', ['-s', '--', join(home, '.local/state/codexia-backup-mount'), ctx.state.backupRecipient], {
@@ -461,8 +464,12 @@ export async function verifyProductionRestore(ctx, key) {
   assert.equal(evidence.artifactSha256, artifactHash);
   assert.equal(evidence.quarantinedOid, replaced);
   assert.ok(evidence.revoked.authorizationCodes >= 1);
+  assert.equal(evidence.revoked.firstOwnerGrants, 1);
+  assert.equal(evidence.revoked.ownerRecoveryGrants, 1);
   assert.match(evidence.retainedFingerprint, /^[a-f0-9]{64}$/u);
   assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-code'"), '0');
+  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id IN ('restore-owner-enrollment', 'restore-owner-recovery')"), '0');
+  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-other-verification' AND value = 'preserve-this'"), '1');
   assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
   // Notify=healthy: the start returns only once the API is ready on the restored database.

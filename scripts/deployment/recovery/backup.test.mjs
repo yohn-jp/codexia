@@ -1125,5 +1125,22 @@ esac
     assert.match(restore(digest(sums)).stderr, /transaction is pending; it is left unchanged/u);
     assert.equal(await readFile(journal, 'utf8'), started);
   }
+  const legacyRevocation = JSON.stringify({
+    ...approved,
+    revocation: {
+      retainedFingerprint: 'f'.repeat(64),
+      revoked: {
+        sessions: 0,
+        consents: 0,
+        authorizationCodes: 0,
+        accessTokens: 0,
+        refreshTokens: 0,
+        mcpPermissions: 0,
+      },
+    },
+  });
+  await writeFile(journal, legacyRevocation);
+  assert.match(restore(digest(sums)).stderr, /revocation record is older or incomplete/u);
+  assert.equal(await readFile(journal, 'utf8'), legacyRevocation);
   assert.doesNotMatch(await readFile(statements, 'utf8'), /ALTER|CREATE|DROP|GRANT/u);
 });
