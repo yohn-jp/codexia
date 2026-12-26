@@ -493,6 +493,7 @@ export interface ChangeSetProvenance {
 }
 
 export const HIERARCHY_REORDER_SOURCE = 'native-hierarchy-reorder';
+export const HIERARCHY_UPDATE_SOURCE = 'native-hierarchy-update';
 export const HIERARCHY_DELETE_SOURCE = 'native-hierarchy-delete';
 export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';

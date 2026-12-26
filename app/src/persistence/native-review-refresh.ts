@@ -30,8 +30,11 @@ export function refreshAfterReview(changeSet: Pick<ChangeSet, 'projectId' | 'ope
         operation =>
           (operation.type === 'document.save' || operation.type === 'document.restore') && operation.command.documentId === open.id,
       );
-    if (headChanged) view.syncActiveDocument();
-    else view.reloadEvidence();
+    const metadataChanged =
+      open.id === view.documentId &&
+      operations.some(operation => operation.type === 'document.update' && operation.command.documentId === open.id);
+    if (headChanged || metadataChanged) view.syncActiveDocument();
+    if (!headChanged) view.reloadEvidence();
   }
   view.reloadProject(projectId).catch((error: unknown) => {
     view.notify(

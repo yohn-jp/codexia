@@ -11,6 +11,7 @@ export type {
   ProposeManuscriptRestoreInput,
   ProposeManuscriptRestoreOptions,
   ReorderHierarchyInput,
+  UpdateHierarchyInput,
 } from './native-changesets.js';
 export {
   type CoauthorGrant,

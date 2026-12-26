@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
 import { actionsRepository, assertReleaseRepositoryBinding } from '../../github/repository.mjs';
 import {
@@ -572,7 +573,7 @@ export function createDeploymentEdge({
     });
   }
 
-  async function observeIngress({ lifecycle = false, tolerateStaleIngress = false } = {}) {
+  async function observeIngress({ lifecycle = false, tolerateStaleIngress = false, settlingPublicProtocol = false } = {}) {
     const policyIds = [authorPolicyId, ciPolicyId, sshPolicyId];
     assert.ok(
       policyIds.every(id => uuid.test(id)) &&
@@ -583,13 +584,13 @@ export function createDeploymentEdge({
     );
     const host = target.hostname;
     // Match the canonical protocol entry order before the protected catch-all.
-    const enabledProtocols = publicProtocolEnabled
-      ? Object.keys(protocols)
-          .sort()
-          .map(key => protocols[key])
-      : [];
+    const canonicalProtocols = Object.keys(protocols)
+      .sort()
+      .map(key => protocols[key]);
+    const publicOverrides = canonicalProtocols.map(item => `public ${item.path}`).sort();
     const expectedPaths = ['', ...identityPaths];
-    const expectedOverrides = enabledProtocols.map(item => `public ${item.path}`).sort();
+    const expectedOverrides = publicProtocolEnabled ? publicOverrides : [];
+    let observedPublicProtocol = publicProtocolEnabled;
     // Positive absence requires an authenticated inventory, not a 404, failed
     // identity probe, or denied token.
     const workers = await readWorkerInventory();
@@ -695,11 +696,20 @@ export function createDeploymentEdge({
           .flatMap(destination => destination.overrides ?? [])
           .map(override => `${override.behavior} ${override.path_pattern}`)
           .sort();
-        assert.deepEqual(
-          overrides,
-          app.domain === host ? expectedOverrides : [],
-          'Cloudflare Access public path overrides differ from the reviewed topology',
-        );
+        if (settlingPublicProtocol && app.domain === host) {
+          // Authenticated reads can straddle the approved old/new transition. A partial or foreign override is never waitable.
+          assert.ok(
+            !overrides.length || isDeepStrictEqual(overrides, publicOverrides),
+            'Cloudflare Access public path overrides differ from the reviewed topology',
+          );
+          observedPublicProtocol = overrides.length > 0;
+        } else {
+          assert.deepEqual(
+            overrides,
+            app.domain === host ? expectedOverrides : [],
+            'Cloudflare Access public path overrides differ from the reviewed topology',
+          );
+        }
         const management = app.domain === managementHost;
         const path = management ? null : app.domain.slice(host.length);
         const policies = await list('Access policies', `${accountPath}/access/apps/${app.id}/policies`);
@@ -716,8 +726,8 @@ export function createDeploymentEdge({
       }),
     );
     const audits = Object.fromEntries(relevantPolicies.map(({ path, app }) => [path ?? managementHost, app.aud]));
-    const expectedIngress = [
-      ...enabledProtocols.filter(entry => entry.tunnelPath).map(entry => [entry.tunnelPath, null]),
+    const expectedIngress = enabled => [
+      ...(enabled ? canonicalProtocols.filter(entry => entry.tunnelPath).map(entry => [entry.tunnelPath, null]) : []),
       ...Object.values(identities).map(({ path, tunnelPath }) => [tunnelPath, [audits[path], audits['']].sort()]),
       [null, [audits['']]],
     ];
@@ -738,10 +748,10 @@ export function createDeploymentEdge({
     );
     // Reviewed HCL moves the Tunnel ingress (for example its origin service or Access audience). Only that drift, which the
     // approved OpenTofu run converges, is reported as unconverged to a read-only world observation; every acting caller stays strict.
-    let ingressConverged = true;
-    try {
-      assert.ok(ingress.length === expectedIngress.length + 2, 'Cloudflare Tunnel ingress list differs from the reviewed topology');
-      for (const [index, [path, aud]] of expectedIngress.entries()) {
+    const assertIngress = enabled => {
+      const expected = expectedIngress(enabled);
+      assert.ok(ingress.length === expected.length + 2, 'Cloudflare Tunnel ingress list differs from the reviewed topology');
+      for (const [index, [path, aud]] of expected.entries()) {
         const item = ingress[index];
         const access = item.originRequest?.access;
         assert.ok(
@@ -781,8 +791,18 @@ export function createDeploymentEdge({
         !ingress.at(-1).hostname && !ingress.at(-1).path && ingress.at(-1).service === 'http_status:404',
         'Cloudflare Tunnel must end with an unconditional 404',
       );
+    };
+    let ingressConverged = true;
+    let observedTunnelProtocol = observedPublicProtocol;
+    try {
+      assertIngress(observedPublicProtocol);
     } catch (error) {
-      if (!tolerateStaleIngress || !(error instanceof assert.AssertionError)) throw error;
+      if (!(error instanceof assert.AssertionError)) throw error;
+      if (settlingPublicProtocol) {
+        // Only the exact other canonical ingress is an in-flight reflection, not arbitrary HCL-repairable drift.
+        assertIngress(!observedPublicProtocol);
+        observedTunnelProtocol = !observedPublicProtocol;
+      } else if (!tolerateStaleIngress) throw error;
       ingressConverged = false;
     }
     const workerId = normalWorker?.id ?? null;
@@ -794,9 +814,34 @@ export function createDeploymentEdge({
       access: relevantPolicies.sort((a, b) => a.app.domain.localeCompare(b.app.domain)),
       tunnel: tunnel.config,
     };
-    const ingressDigest = `sha256:${createHash('sha256')
-      .update(JSON.stringify(canonical(topology)))
-      .digest('hex')}`;
+    const topologyDigest = value =>
+      `sha256:${createHash('sha256')
+        .update(JSON.stringify(canonical(value)))
+        .digest('hex')}`;
+    const ingressDigest = topologyDigest(topology);
+    // A transient comparison only: retain every existing DNS, policy, Worker, SSH, and protected Tunnel fact.
+    // Both removed fields have already been independently checked against the entire canonical old/new contract.
+    const protocolReflection = settlingPublicProtocol
+      ? {
+          access: observedPublicProtocol,
+          tunnel: observedTunnelProtocol,
+          retained: topologyDigest({
+            ...topology,
+            access: topology.access.map(item => {
+              if (item.app.domain !== host) return item;
+              const { updated_at: _updated, destinations, ...app } = item.app;
+              return {
+                ...item,
+                app: { ...app, destinations: destinations?.map(({ overrides: _overrides, ...destination }) => destination) },
+              };
+            }),
+            tunnel: {
+              ...topology.tunnel,
+              ingress: ingress.slice(observedTunnelProtocol ? canonicalProtocols.filter(item => item.tunnelPath).length : 0),
+            },
+          }),
+        }
+      : undefined;
     return {
       observedAt: new Date().toISOString(),
       origin: target.origin,
@@ -809,16 +854,17 @@ export function createDeploymentEdge({
             workerNeverDeployed: normalWorker?.deployed_on === null,
             routesReady: scriptPresent && routePlan.length > 0 && routesComplete,
             workerRoutesDeclared,
-            publicProtocolEnabled,
+            publicProtocolEnabled: observedPublicProtocol,
             ingressConverged,
+            ...(protocolReflection ? { protocolReflection } : {}),
           }
         : {}),
     };
   }
 
-  async function observeLifecycle({ backendExpected, ownerSetup = false, tolerateStaleIngress = false }) {
+  async function observeLifecycle({ backendExpected, ownerSetup = false, tolerateStaleIngress = false, settlingPublicProtocol = false }) {
     assert.ok(typeof backendExpected === 'boolean', 'Lifecycle backend observation mode is invalid');
-    const ingress = await observeIngress({ lifecycle: true, tolerateStaleIngress });
+    const ingress = await observeIngress({ lifecycle: true, tolerateStaleIngress, settlingPublicProtocol });
     const { origin: liveOrigin, clientId, clientSecret } = readFrontendReleaseConfiguration(accessEnv);
     assert.ok(liveOrigin.origin === target.origin, 'Protected identity origin differs from the pinned hostname');
     const credentials = { clientId, clientSecret };
@@ -888,13 +934,34 @@ export function createDeploymentEdge({
       probeFailures.backend = classifyEdgeFailure(error);
     }
     if (!backendExpected && backend !== null) throw new Error('Public backend contradicts observed host absence');
-    const after = await observeIngress({ lifecycle: true, tolerateStaleIngress });
-    assert.deepEqual(
-      { deployment: ingress.deployment, ingressDigest: ingress.ingressDigest, scriptPresent: ingress.scriptPresent },
-      { deployment: after.deployment, ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent },
-      'Ingress changed during observation',
-    );
-    return { ...after, frontendState, frontend, backend, ...(Object.keys(probeFailures).length ? { probeFailures } : {}) };
+    const after = await observeIngress({ lifecycle: true, tolerateStaleIngress, settlingPublicProtocol });
+    const { protocolReflection: first } = ingress;
+    const { protocolReflection: last, ...observed } = after;
+    const reflected =
+      settlingPublicProtocol &&
+      first &&
+      last &&
+      first.retained === last.retained &&
+      ((!first.access && last.access) || (!first.tunnel && last.tunnel)) &&
+      !(first.access && !last.access) &&
+      !(first.tunnel && !last.tunnel) &&
+      isDeepStrictEqual(ingress.deployment, after.deployment) &&
+      ingress.scriptPresent === after.scriptPresent;
+    if (!reflected)
+      assert.deepEqual(
+        { deployment: ingress.deployment, ingressDigest: ingress.ingressDigest, scriptPresent: ingress.scriptPresent },
+        { deployment: after.deployment, ingressDigest: after.ingressDigest, scriptPresent: after.scriptPresent },
+        'Ingress changed during observation',
+      );
+    // A probe between two different (otherwise canonical) snapshots is not a convergence proof. Re-observe in the existing wait.
+    return {
+      ...observed,
+      ingressConverged: observed.ingressConverged && !reflected,
+      frontendState,
+      frontend,
+      backend,
+      ...(Object.keys(probeFailures).length ? { probeFailures } : {}),
+    };
   }
 
   return {
