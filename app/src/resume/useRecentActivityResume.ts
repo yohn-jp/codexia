@@ -59,7 +59,7 @@ export interface RecentActivityResumeState {
 
 /**
  * Cross-device cursor/page sync. Local resume remains separate from the
- * IndexedDB manuscript journal and only numeric positions are sent remotely.
+ * IndexedDB manuscript journal and only positions and their saved Revision IDs are sent remotely.
  */
 export function useRecentActivityResume({
   binding,
@@ -114,11 +114,11 @@ export function useRecentActivityResume({
     pendingReadRef.current = null;
     if (!pending) return;
     const { binding: captured, sceneId, read } = pending;
-    const { cursorSentenceIndex, scrollTop, textHash } = read();
-    const position: WritingResumePosition = { sceneId, cursorSentenceIndex, scrollTop: Math.max(0, scrollTop), textHash };
+    const { cursorSentenceIndex, scrollTop, textHash, baseRevisionId } = read();
+    const position: WritingResumePosition = { sceneId, cursorSentenceIndex, baseRevisionId, scrollTop: Math.max(0, scrollTop), textHash };
     lastWritingRef.current = { bindingKey: captured.projectIdentityKey, position };
     pendingLocalRef.current = { ...pendingLocalRef.current, binding: captured, writing: position };
-    pendingServerRef.current = { binding: captured, input: { sceneId, sentenceOffset: cursorSentenceIndex, deviceType } };
+    pendingServerRef.current = { binding: captured, input: { sceneId, sentenceOffset: cursorSentenceIndex, baseRevisionId, deviceType } };
   }, []);
 
   const localFlush = useCallback(() => {
@@ -313,12 +313,13 @@ export function useRecentActivityResume({
       const localWriting = lastWritingRef.current?.bindingKey === active.projectIdentityKey ? lastWritingRef.current.position : null;
       const serverWriting =
         itemsProjectIdentityKey === active.projectIdentityKey
-          ? items.find(item => item.deviceType === deviceType && item.sceneId === sceneId)?.sentenceOffset
+          ? items.find(item => item.deviceType === deviceType && item.sceneId === sceneId)
           : null;
-      const writing = localWriting?.sceneId === sceneId ? localWriting.cursorSentenceIndex : (serverWriting ?? null);
+      const local = localWriting?.sceneId === sceneId ? localWriting : null;
       const input: RecentActivityInput = {
         sceneId,
-        sentenceOffset: writing,
+        sentenceOffset: local ? local.cursorSentenceIndex : (serverWriting?.sentenceOffset ?? null),
+        baseRevisionId: local ? local.baseRevisionId : serverWriting?.baseRevisionId,
         pageIndex,
         deviceType,
       };

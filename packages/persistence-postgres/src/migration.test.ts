@@ -10,7 +10,6 @@ import {
   assertPostgresSchemaConverged,
   convergeApplication,
   type HeldMigration,
-  initializeFreshPostgresSchema,
   planPostgresMigration,
   resolvePostgresMigration,
 } from './schema.js';
@@ -54,8 +53,8 @@ async function nextRelease(
   return directory;
 }
 
-/** A database installed from the packaged release, which `release(t)` copies unchanged. */
-async function installed(t: TestContext) {
+/** A database installed from `directory`, by default the packaged release, which `release(t)` copies unchanged. */
+async function installed(t: TestContext, directory = schemaDirectory) {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
   const database = `codexia_migration_${suffix}`;
   const owner = `codexia_owner_${suffix}`;
@@ -65,7 +64,7 @@ async function installed(t: TestContext) {
   await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);
   const url = new URL(connectionString);
   url.pathname = `/${database}`;
-  await initializeFreshPostgresSchema(url.toString(), { ownerRole: owner });
+  await convergeApplication(url.toString(), { ownerRole: owner }, directory);
   const pool = new Pool({ connectionString: url.toString() });
   // pool.end() resolves before the server drops the sockets; the forced database drop then terminates them.
   pool.on('error', () => undefined);
@@ -126,6 +125,26 @@ test('steps of several releases run in order in one pass, keeping and converting
   await assertPostgresSchemaConverged(db.url, third);
   // A certified release is only re-proven; its steps never run again.
   assert.deepEqual(await db.migrate(first, third), { applied: [] });
+});
+
+test('the packaged step adds the cursor Revision column and keeps the recorded positions', async t => {
+  const previous = await release(t);
+  const list = path.join(previous, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+  await writeFile(list, JSON.stringify(steps.filter(step => step !== 'recent-activity-base-revision')));
+  await rm(path.join(previous, 'migrations/recent-activity-base-revision.sql'));
+  const activity = path.join(previous, 'codexia_activity.sql');
+  await writeFile(activity, (await readFile(activity, 'utf8')).replace('  base_revision_id uuid,\n', ''));
+  const db = await installed(t, previous);
+  await db.pool.query(
+    `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, sentence_offset, updated_at)
+     VALUES ($1, 'kept-project', 'desktop', 'kept-scene', 7, now())`,
+    ['0'.repeat(64)],
+  );
+  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['recent-activity-base-revision'] });
+  const rows = await db.pool.query('SELECT scene_id, sentence_offset::int, base_revision_id FROM codexia_activity.cursor');
+  assert.deepEqual(rows.rows, [{ scene_id: 'kept-scene', sentence_offset: 7, base_revision_id: null }]);
+  await assertPostgresSchemaConverged(db.url);
 });
 
 test('a failing step leaves the installed release and its receipt unchanged', async t => {
