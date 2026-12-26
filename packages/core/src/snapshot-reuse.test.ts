@@ -256,6 +256,30 @@ test('body references avoid cold hydration and keep old and new pins readable af
   }
 });
 
+test('a pinned snapshot rejects missing or malformed part lists instead of returning an empty projection', async () => {
+  const project = await createProject();
+  const { snapshot } = await core.readTreeSnapshot(project.id);
+  const moduleId = 'core.authority.snapshots';
+  const key = `snapshot:${snapshot.projectVersion}`;
+  const head = present(await persistence.read(reader => reader.getModuleRecord(project.id, moduleId, key)));
+  const original = head.value.parts as JsonObject;
+  const replaceParts = async (parts: JsonValue) => {
+    await persistence.transaction(async tx => {
+      const current = present(await tx.getModuleRecord(project.id, moduleId, key));
+      await tx.saveModuleRecord({ ...current, value: { ...head.value, parts }, expectedVersion: current.version });
+    });
+    await assert.rejects(core.reader(project.id, snapshot), { code: 'snapshot_unavailable', status: 409 });
+  };
+  for (const field of ['files', 'documents', 'documentMappings', 'entries']) {
+    const incomplete = { ...original };
+    delete incomplete[field];
+    await replaceParts(incomplete);
+  }
+  await replaceParts(null);
+  await replaceParts({ ...original, documents: 'not a list' });
+  await replaceParts({ ...original, files: [null] });
+});
+
 test('a later version stores only the parts that changed and earlier versions read unchanged', async () => {
   const project = await createProject();
   const authority = 'core.authority.snapshots';

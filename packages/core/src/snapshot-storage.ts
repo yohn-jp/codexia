@@ -79,23 +79,35 @@ export async function saveParts(tx: PersistenceTransaction, projectId: ProjectId
   }
 }
 
+// An empty collection has an explicit empty list. A missing list is a damaged snapshot.
+function partReferences(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every(key => typeof key === 'string' && /^part:[a-f0-9]{64}$/u.test(key))) {
+    fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot has invalid part references');
+  }
+  return value;
+}
+
 /** Reassemble a stored record into the manifest value. A missing or altered part makes the snapshot unavailable. */
 export async function joinManifest(reader: PersistenceReader, projectId: ProjectId, value: unknown): Promise<unknown> {
   if (!value || typeof value !== 'object' || !('parts' in value)) return value;
   const { parts, knowledge, ...rest } = value as Omit<Manifest, 'files' | 'documents'> & { parts: Parts };
-  const keys = [...new Set(Object.values(parts).flat())];
+  const files = partReferences(parts?.files);
+  const documents = partReferences(parts?.documents);
+  const mappings = knowledge ? partReferences(parts.documentMappings) : [];
+  const entries = knowledge ? partReferences(parts.entries) : [];
+  const keys = [...new Set([...files, ...documents, ...mappings, ...entries])];
   const records = await reader.getModuleRecords(projectId, SNAPSHOT_MODULE, keys);
   const stored = new Map(
     records.flatMap(({ key, value: { items } }) =>
       Array.isArray(items) && partKey(items) === key ? [[key, items as unknown[]] as const] : [],
     ),
   );
-  const join = (references: readonly string[] = []) =>
+  const join = (references: readonly string[]) =>
     references.flatMap(key => stored.get(key) ?? fail(409, 'snapshot_unavailable', 'The stored immutable project snapshot is incomplete'));
   return {
     ...rest,
-    files: Object.fromEntries(join(parts.files) as FileEntry[]),
-    documents: join(parts.documents),
-    ...(knowledge ? { knowledge: { ...knowledge, documentMappings: join(parts.documentMappings), entries: join(parts.entries) } } : {}),
+    files: Object.fromEntries(join(files) as FileEntry[]),
+    documents: join(documents),
+    ...(knowledge ? { knowledge: { ...knowledge, documentMappings: join(mappings), entries: join(entries) } } : {}),
   };
 }
