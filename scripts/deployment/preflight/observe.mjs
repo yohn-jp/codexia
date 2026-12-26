@@ -343,7 +343,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
 }
 
 /** The database the recorded installation intent of this exact image initialized, or null. */
-function freshInstallation(database, image) {
+export function freshInstallation(database, image) {
   const intent = database?.bootstrapIntent;
   return intent &&
     typeof database.clusterId === 'string' &&

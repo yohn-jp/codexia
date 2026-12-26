@@ -6,12 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { compareComponentVersions } from '../../release/components/version.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
-import { runDeployment } from '../engine/run.mjs';
+import { registeredOwnerCheckpointReady, runDeployment } from '../engine/run.mjs';
 import {
   assertStateCredentials,
   changeInfrastructure,
@@ -22,7 +23,14 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import {
+  authResumeCheckpoint,
+  backendExpectedByHost,
+  freshInstallation,
+  initialPublicationBoundaryReady,
+  planFromObservations,
+  r4PublicationReady,
+} from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -64,6 +72,7 @@ const optionSpec = {
   'release-tag': { type: 'string' },
   'prior-release-dir': { type: 'string' },
   'prior-release-tag': { type: 'string' },
+  'complete-prior-setup': { type: 'boolean' },
   repository: { type: 'string' },
   'repository-id': { type: 'string' },
   'owner-id': { type: 'string' },
@@ -103,6 +112,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
+旧認定セットの未完R5/R6: --complete-prior-setup と --prior-release-dir <dir>（または --prior-release-tag <tag>）で旧導入記録を完遂。新候補の更新は別run
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
@@ -154,6 +164,18 @@ export function parseCli(argv, env = {}) {
     ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
     '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
   );
+  if (values['complete-prior-setup']) {
+    assert.ok(
+      ['plan', 'run'].includes(command) && Boolean(values['prior-release-dir']) !== Boolean(values['prior-release-tag']),
+      '旧認定完遂は plan/run と署名済み prior-release の明示を要求します',
+    );
+    assert.ok(
+      !values['enable-public-protocol'] &&
+        values['oidc-allowed-origins'] === undefined &&
+        !['allow-update', 'allow-rotate', 'allow-delete'].some(key => values[key]?.length),
+      '旧認定完遂と別の公開・資格・認証設定変更を同時に要求できません',
+    );
+  }
   return { command, values, env };
 }
 
@@ -164,6 +186,49 @@ const certifiedAuthSchemas = () => {
   assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
   return values;
 };
+
+/** Only a proved first-installation grant may continue with its own older signed candidate. */
+export function assertPriorSetupHost({ host, hostPinSha256 }, certificate, authSchemas) {
+  const database = host?.database;
+  const gate = host?.topology?.systemUnits?.gateState;
+  const backend = host?.backend;
+  const checkpoint = database?.ownerSetupCheckpoint;
+  const setupSlot =
+    backend?.state === 'setup' &&
+    /^[a-f0-9]{64}$/u.test(backend.containerSha256 ?? backend.unitSha256 ?? '') &&
+    ['open', 'closed'].includes(gate);
+  const closedSlot = backend?.state === 'absent' && gate === 'closed';
+  // The explicitly observed expired unused grant is read-only: the existing session stops and displays the separate reissue procedure.
+  const pending =
+    (database?.authState === 'pending' || (database?.authState === 'recovery' && database.ownerGrant === 'expired')) &&
+    database.ownerBindingSha256 == null &&
+    database.settingsSha256 == null;
+  const enrolled = ['unprepared', 'ready'].includes(database?.authState) && registeredOwnerCheckpointReady(host);
+  if (
+    !(
+      host?.M === 'ready' &&
+      host.H === 'ready' &&
+      /^[a-f0-9]{64}$/u.test(host.hostId ?? '') &&
+      /^[a-f0-9]{64}$/u.test(hostPinSha256 ?? '') &&
+      host.transaction === null &&
+      database?.state === 'initialized' &&
+      database.setupImage === certificate.image &&
+      freshInstallation(database, certificate.image) &&
+      database.schemaFingerprint === certificate.identity.migrationFingerprint &&
+      authSchemas.includes(database.authSchemaSha256) &&
+      checkpoint?.setupMarkerPresent === true &&
+      /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '') &&
+      (pending || enrolled) &&
+      (setupSlot || closedSlot) &&
+      (database.authState !== 'ready' || (closedSlot && /^[a-f0-9]{64}$/u.test(database.settingsSha256 ?? '')))
+    )
+  )
+    throw new NeedsAction(
+      'PRIOR_SETUP_UNVERIFIED',
+      '旧認定の未完導入・同一DB・発行済みgrant・保護API slotを確認できません',
+      '署名済み旧セットと実観測を確認してください。通常Backendがすでに稼働している場合は --complete-prior-setup を外します',
+    );
+}
 
 const connectorPin = () => {
   const vars = fs.readFileSync(path.join(repositoryRoot, 'deploy/ansible/repository-vars.yml'), 'utf8');
@@ -657,8 +722,9 @@ export async function buildDeps(
   const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
   const acquireRelease = async () => {
     const source = currentReleaseSource(values, seams.runtimeRoot ?? repositoryRoot);
-    state.release = await acquire(source);
-    cleanups.push(() => state.release.cleanup());
+    const current = await acquire(source);
+    state.release = current;
+    cleanups.push(() => current.cleanup());
     target.repository ??= state.release.summary.repository;
     target.repositoryId ??= state.release.summary.repositoryId;
     target.ownerId ??= state.release.summary.ownerId;
@@ -673,6 +739,16 @@ export async function buildDeps(
       });
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
+      if (values['complete-prior-setup']) {
+        const candidate = current.admission.certificate;
+        assert.ok(
+          state.prior.image !== candidate.image &&
+            state.prior.identity.sourceSha !== candidate.identity.sourceSha &&
+            compareComponentVersions(state.prior.identity.version, candidate.identity.version) < 0,
+          '完遂対象は現在のセットとは異なる、より古い署名済み認定セットである必要があります',
+        );
+        state.release = prior;
+      }
     }
     return state.release;
   };
@@ -872,6 +948,8 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    if (inspectAdoption && values['complete-prior-setup'])
+      assertPriorSetupHost(host, state.release.admission.certificate, certifiedAuthSchemas());
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -895,6 +973,12 @@ export async function buildDeps(
     // The edge topology of an earlier per-path deployment cannot be read: with a State the session migrates it first;
     // without one the rebuild imports and deletes those resources.
     const retired = retiredProtocolResources(observation);
+    if (inspectAdoption && values['complete-prior-setup'] && (!readable || !tunnel || receipt || retired.length))
+      throw new NeedsAction(
+        'PRIOR_SETUP_STATE',
+        '旧認定完遂には同一VMの既存Stateと保護されたTunnelが必要です',
+        'Stateや公開経路の復旧を別承認で完了してください',
+      );
     if (inspectAdoption && retired.length && !rebuilding && credentialDirectory) {
       // Reading the State outputs also restores the Service Token secret version, without which the migration plan would change it.
       if (readable) await readProbe();
@@ -935,6 +1019,8 @@ export async function buildDeps(
     const hostSettled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
     const probe = state.probe ?? (hostSettled && readable ? await readProbe() : null);
     if (!probe) {
+      if (inspectAdoption && values['complete-prior-setup'])
+        throw new NeedsAction('PRIOR_SETUP_PROBE', '旧認定完遂の保護公開を観測できません', '観測資格を別承認で復旧してください');
       // The authenticated inventory already proved Worker absence. Never query deployments of a nonexistent script.
       if (observation.absent.includes('cloudflare_worker.frontend'))
         return { ...host, edge: absentEdge(state.origin.origin, observation, clock()) };
@@ -988,15 +1074,15 @@ export async function buildDeps(
     };
     const edge = seam.createDeploymentEdge(edgeOptions);
     state.edgeOptions = edgeOptions;
-    return {
-      ...host,
-      edge: await edge.observeLifecycle({
-        backendExpected: backendExpectedByHost(host.host),
-        ownerSetup: host.host.backend?.state === 'setup',
-        // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
-        tolerateStaleIngress: true,
-      }),
-    };
+    const observedEdge = await edge.observeLifecycle({
+      backendExpected: backendExpectedByHost(host.host),
+      ownerSetup: host.host.backend?.state === 'setup',
+      // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
+      tolerateStaleIngress: true,
+    });
+    if (inspectAdoption && values['complete-prior-setup'] && !initialPublicationBoundaryReady(observedEdge))
+      throw new NeedsAction('PRIOR_SETUP_EDGE', '旧認定完遂の保護経路を確認できません', '公開経路を別承認で復旧してください');
+    return { ...host, edge: observedEdge };
   };
 
   const toolchain = async () => {
@@ -1127,6 +1213,7 @@ export async function buildDeps(
     diagnostics,
     progress,
     acquireRelease,
+    completePriorSetup: values['complete-prior-setup'] === true,
     configureTarget,
     enableBackup: () =>
       enableBackup({
@@ -1161,6 +1248,7 @@ export async function buildDeps(
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
       else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
+      if (values['complete-prior-setup']) parts.push('--complete-prior-setup');
       // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
       for (const flag of ['service-home', 'state-dir', 'socket-dir'])
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
@@ -1180,6 +1268,7 @@ export async function buildDeps(
     // Local-only host observation (no Cloudflare, no credential): lets the session show the host state before authentication.
     preflightHost: async () => {
       const observed = await hostObserver();
+      if (values['complete-prior-setup']) assertPriorSetupHost(observed, state.release.admission.certificate, certifiedAuthSchemas());
       // The first world observation of this run reuses it (nothing can change the VM between the two: only the read-only
       // Cloudflare sign-in and selection run in between). It is used once and only while recent; every later observation is fresh.
       preflight = { observed, at: clock().getTime(), stageRuns };
@@ -1310,6 +1399,12 @@ export async function buildDeps(
     async recoverRetainedState({ command, target }) {
       const retained = path.join(stateWorkspace, 'errored.tfstate');
       if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
+      if (values['complete-prior-setup'])
+        throw new NeedsAction(
+          'PRIOR_SETUP_STATE',
+          '退避Stateを先に復旧してください',
+          '--complete-prior-setup を外し、保護State復旧を別承認で完了してください',
+        );
       if (command !== 'run')
         throw new NeedsAction(
           'STATE_RETAINED',

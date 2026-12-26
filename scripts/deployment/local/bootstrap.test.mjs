@@ -7,7 +7,7 @@ import { withHostLock } from '../engine/lock.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
-import { buildDeps, main, parseCli } from './bootstrap.mjs';
+import { assertPriorSetupHost, buildDeps, main, parseCli } from './bootstrap.mjs';
 import { BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 
 const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
@@ -1601,4 +1601,126 @@ test('a retained snapshot interrupts read-only planning before the first product
   } finally {
     f.cleanup();
   }
+});
+
+test('explicit prior setup completion selects the independently acquired old full set, never a package fallback', async () => {
+  const f = fixture();
+  const acquire = f.seams.acquireBootstrapRelease;
+  const current = await acquire();
+  const prior = structuredClone({ summary: current.summary, admission: { certificate: current.admission.certificate } });
+  prior.admission.certificate.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'1'.repeat(64)}`;
+  prior.admission.certificate.identity.version = '0.1.1';
+  prior.admission.certificate.identity.sourceSha = 'b'.repeat(40);
+  prior.summary.sourceSha = 'b'.repeat(40);
+  prior.admission.frontend = { ...current.admission.frontend, identity: { ...current.admission.frontend.identity, version: '0.1.1' } };
+  prior.cleanup = async () => {};
+  const selected = [];
+  f.seams.acquireBootstrapRelease = async ({ source }) => {
+    selected.push(source.directory);
+    return source.directory === '/old' ? prior : current;
+  };
+  try {
+    assert.throws(() => parseCli(['run', ...flags, '--complete-prior-setup']), /prior-release/u);
+    assert.throws(
+      () => parseCli(['run', ...flags, '--prior-release-dir', '/old', '--complete-prior-setup', '--enable-public-protocol']),
+      /同時/u,
+    );
+    const args = ['run', ...flags, '--service-home', f.home, '--prior-release-dir', '/old'];
+    const normal = await buildDeps(parseCli(args), { ui: { notice() {} }, seams: f.seams });
+    try {
+      assert.equal(await normal.acquireRelease(), current);
+    } finally {
+      await normal.dispose();
+    }
+    const finish = await buildDeps(parseCli([...args, '--complete-prior-setup']), { ui: { notice() {} }, seams: f.seams });
+    try {
+      assert.equal(await finish.acquireRelease(), prior);
+      assert.deepEqual(selected, ['/unused', '/old', '/unused', '/old']);
+      assert.match(finish.resumeCommand(), /--complete-prior-setup/u);
+      await assert.rejects(finish.preflightHost(), { code: 'PRIOR_SETUP_UNVERIFIED' });
+    } finally {
+      await finish.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('older setup accepts only its exact observed installation and never reconstructs grant or owner', () => {
+  const image = `ghcr.io/yohn-jp/codexia-backend@sha256:${'1'.repeat(64)}`;
+  const hash = 'a'.repeat(64);
+  const schema = `sha256:${hash}`;
+  const cert = { image, identity: { migrationFingerprint: schema } };
+  const base = {
+    hostPinSha256: hash,
+    host: {
+      M: 'ready',
+      H: 'ready',
+      hostId: hash,
+      transaction: null,
+      database: {
+        state: 'initialized',
+        clusterId: '123',
+        databaseOid: '456',
+        setupImage: image,
+        schemaFingerprint: schema,
+        authSchemaSha256: schema,
+        bootstrapIntent: { image, clusterId: '123', databaseOid: '456' },
+        authState: 'pending',
+        ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: hash },
+      },
+      backend: { state: 'setup', containerSha256: hash },
+      topology: { systemUnits: { gateState: 'open' } },
+    },
+  };
+  assert.doesNotThrow(() => assertPriorSetupHost(base, cert, [schema]));
+  for (const mutate of [
+    o => {
+      o.host.M = 'unknown';
+    },
+    o => {
+      o.host.database.setupImage = 'foreign';
+    },
+    o => {
+      o.host.database.bootstrapIntent.databaseOid = '789';
+    },
+    o => {
+      o.host.database.authSchemaSha256 = 'foreign';
+    },
+    o => {
+      o.host.database.ownerSetupCheckpoint.grantBindingSha256 = null;
+    },
+    o => {
+      o.host.database.ownerBindingSha256 = schema;
+    },
+    o => {
+      o.host.transaction = {};
+    },
+    o => {
+      o.host.backend = { state: 'running' };
+    },
+    o => {
+      o.host.backend = { state: 'absent' };
+    },
+    o => {
+      o.host.backend = { state: 'setup' };
+    },
+  ]) {
+    const value = structuredClone(base);
+    mutate(value);
+    assert.throws(() => assertPriorSetupHost(value, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
+  }
+  const stopped = structuredClone(base);
+  stopped.host.backend = { state: 'setup', unitSha256: hash };
+  stopped.host.topology.systemUnits.gateState = 'closed';
+  assert.doesNotThrow(() => assertPriorSetupHost(stopped, cert, [schema]));
+  stopped.host.database.authState = 'unprepared';
+  assert.throws(() => assertPriorSetupHost(stopped, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
+  stopped.host.database.ownerBindingSha256 = schema;
+  assert.doesNotThrow(() => assertPriorSetupHost(stopped, cert, [schema]));
+  stopped.host.database.authState = 'ready';
+  stopped.host.backend = { state: 'absent' };
+  assert.throws(() => assertPriorSetupHost(stopped, cert, [schema]), { code: 'PRIOR_SETUP_UNVERIFIED' });
+  stopped.host.database.settingsSha256 = hash;
+  assert.doesNotThrow(() => assertPriorSetupHost(stopped, cert, [schema]));
 });

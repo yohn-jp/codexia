@@ -262,6 +262,38 @@ export function scenario(kind) {
       verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: main, ...target }),
     },
   };
+  // A separately certified earlier set, built only by tests exercising an actual old-to-new transition.
+  const priorRelease = () => {
+    const oldArchive = zipOf({ ...archiveFiles, 'desktop/update-identity.json': JSON.stringify(old) });
+    const oldDigest = createHash('sha256').update(oldArchive).digest('hex');
+    const priorCertificate = structuredClone(certificate);
+    priorCertificate.verifiedMainSha = previous;
+    priorCertificate.verifyRun.headSha = previous;
+    priorCertificate.producer.sourceSha = priorCertificate.producer.receipt.sourceSha = previous;
+    priorCertificate.producer.receipt.version = oldIdentity.version;
+    priorCertificate.image = installedImage;
+    priorCertificate.identity = oldIdentity;
+    return {
+      ...release,
+      summary: { sourceSha: previous, backendImage: installedImage, frontendSha256: oldDigest },
+      admission: {
+        ...release.admission,
+        certificate: priorCertificate,
+        expectedMainSha: previous,
+        main: previous,
+        frontend: {
+          ...release.admission.frontend,
+          archive: oldArchive,
+          certifiedArchiveSha256: oldDigest,
+          identity: old,
+          certifiedSourceSha: previous,
+          producer: { ...release.admission.frontend.producer, artifactDigest: oldDigest },
+        },
+        bootstrapRelease: { archiveSha256: h('a') },
+        verifyRelease: async () => ({ archiveSha256: h('a'), sourceSha: previous, ...target }),
+      },
+    };
+  };
   const revealed = [];
   const deps = {
     revealed,
@@ -326,6 +358,7 @@ export function scenario(kind) {
     readWorld,
     archiveFiles,
     archive,
+    priorRelease,
     state,
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
   };

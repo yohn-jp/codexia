@@ -7,6 +7,7 @@ import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
+import { assertPriorSetupHost } from './bootstrap.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
@@ -1739,4 +1740,81 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   await assert.rejects(reissued({ [token]: null }, null), /承認していない資源/u);
   await assert.rejects(reissued({ [token]: null }, 'token-other'), /承認していない資源/u);
   assert.equal(await reissued({ [token]: null }), 'NOOP');
+});
+
+test('an explicit older certified setup completes its existing issued grant and R6, then a separate R8 updates to the new set', async () => {
+  const s = scenario('r5');
+  try {
+    const current = await s.deps.acquireRelease();
+    const prior = s.priorRelease();
+    const old = prior.admission.certificate;
+    assert.notEqual(current.admission.certificate.image, old.image);
+    assert.notEqual(current.admission.certificate.identity.sourceSha, old.identity.sourceSha);
+    assert.notEqual(current.admission.frontend.certifiedArchiveSha256, prior.admission.frontend.certifiedArchiveSha256);
+    const world = s.readWorld();
+    world.host.database.setupImage = world.host.database.bootstrapIntent.image = old.image;
+    world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('a');
+    delete world.host.database.ownerBindingSha256;
+    world.host.backend = { state: 'setup', unitSha256: h('c') };
+    world.host.topology.systemUnits.gateState = 'closed';
+    world.edge.frontend = prior.admission.frontend.identity;
+    world.edge.frontendState = 'running';
+    world.edge.deployment = { versionId: 'old-certified' };
+    fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+    s.deps.acquireRelease = async () => prior;
+    s.deps.completePriorSetup = true;
+    s.deps.priorBackend = old;
+    const observe = s.deps.observeWorld;
+    s.deps.preflightHost = async () => {
+      const fresh = await observe();
+      if (s.deps.completePriorSetup) assertPriorSetupHost(fresh, old, s.deps.authSchemas);
+      return fresh;
+    };
+    const requests = [];
+    s.deps.ui.approve = approvePlan(s, requests);
+    s.deps.multiStage = true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls().length, 1);
+    assert.equal(s.calls()[0].vars.codexia_owner_setup_operation, 'owner-setup-resume');
+    assert.equal(s.calls()[0].vars.codexia_auth_bootstrap_image, old.image);
+    assert.deepEqual(s.deps.revealed, []);
+    assert.equal(s.uploads.length, 0);
+    const registered = s.readWorld();
+    registered.host.database.authState = 'unprepared';
+    registered.host.database.ownerBindingSha256 = `sha256:${h('d')}`;
+    fs.writeFileSync(s.env.WORLD, JSON.stringify(registered));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    const active = s.readWorld();
+    assert.deepEqual(
+      requests.map(r => r.id),
+      ['r5-owner-publish', 'r5-prepare-activation', 'r6'],
+    );
+    assert.deepEqual(
+      s.calls().map(c => c.stage),
+      ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy'],
+    );
+    assert.equal(active.host.backend.writer.image, old.image);
+    assert.equal(active.host.database.ownerBindingSha256, registered.host.database.ownerBindingSha256);
+    assert.deepEqual(active.host.database.ownerSetupCheckpoint, registered.host.database.ownerSetupCheckpoint);
+    assert.equal(active.host.database.databaseOid, registered.host.database.databaseOid);
+    assert.equal(active.host.topology.systemUnits.gateState, 'open');
+    assert.equal(s.uploads.length, 0);
+    assert.deepEqual(s.deps.revealed, []);
+    // The old set must not run R8 implicitly; removing the explicit flag opts in to the new signed set with its own approval.
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 3);
+    s.deps.completePriorSetup = false;
+    s.deps.acquireRelease = async () => current;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.deepEqual(
+      requests.map(r => r.id),
+      ['r5-owner-publish', 'r5-prepare-activation', 'r6', 'r8'],
+    );
+    assert.equal(s.readWorld().host.backend.writer.image, current.admission.certificate.image);
+    assert.deepEqual(s.readWorld().host.database, active.host.database);
+    assert.equal(s.uploads.length, 1);
+    assert.ok(hostLockFree(s.state));
+  } finally {
+    s.cleanup();
+  }
 });
