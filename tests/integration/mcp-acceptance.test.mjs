@@ -1489,6 +1489,46 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     changeSetId: proposal.data.changeSet.id,
     replayed: true,
   });
+  const manuscript = await host.store.persistence.transaction(tx =>
+    tx.createDocument({
+      projectId,
+      kind: 'note',
+      title: 'メモ',
+      orderKey: '1',
+      markdown: '原稿 😀\n',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const saveAction = success(
+    await http.client.callTool({
+      name: 'discover_actions',
+      arguments: { action_id: 'core.operation.save' },
+    }),
+    'raw Markdown save discovery',
+  );
+  assert.equal(saveAction.data.effect, 'propose');
+  const saveProposal = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: {
+        action_id: 'core.operation.save',
+        input: {
+          documentId: manuscript.document.id,
+          baseRevisionId: manuscript.revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
+          idempotencyKey: randomUUID(),
+        },
+      },
+    }),
+    'MCP native Markdown proposal',
+  );
+  assert.equal(saveProposal.data.changeSet.status, 'proposed');
+  assert.equal(saveProposal.data.changeSet.operations[0].type, 'document.save');
+  assert.equal(
+    (await host.store.persistence.read(reader => reader.getDocument(projectId, manuscript.document.id)))?.headRevisionId,
+    manuscript.revision.id,
+  );
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });
 

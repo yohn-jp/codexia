@@ -10,6 +10,7 @@ export type {
   ProposeHierarchyReorderOptions,
   ProposeManuscriptRestoreInput,
   ProposeManuscriptRestoreOptions,
+  ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
 } from './native-changesets.js';
 export type {
