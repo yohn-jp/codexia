@@ -33,7 +33,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   const { authorScope } = coordinator;
   const [reading, setReading] = useState(false);
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
-  const editorPositionRef = useRef<() => { scrollTop: number }>(() => ({ scrollTop: 0 }));
+  const readingRef = useRef<HTMLElement>(null);
   const editorPositionVersionRef = useRef(0);
   // A continue request travels from the selection command to the event that opens the document; it is never read while
   // rendering. Once the document is open it is applied: reading selects the view, a writing position waits
@@ -122,12 +122,31 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   function toggleReading(): void {
     void protectTransition().then(allowed => {
       if (!allowed) return;
+      const session = coordinator.readSession();
+      const reader = readingRef.current;
+      const offset = reader && visibleReadingOffset(reader, readingDirection);
       setReading(!reading);
-      // The hidden editor still holds the author's selection; only the scroll position is restored.
-      if (reading)
-        requestAnimationFrame(() =>
-          editorRef.current?.restorePosition({ cursorSentenceIndex: null, scrollTop: editorPositionRef.current().scrollTop }),
-        );
+      if (!reading || !session) return;
+      const { document, generation, markdown } = session;
+      const intent = coordinator.currentSelectionIntent();
+      requestAnimationFrame(() => {
+        const current = coordinator.readSession();
+        if (
+          readingRef.current ||
+          coordinator.currentSelectionIntent() !== intent ||
+          current?.document.id !== document.id ||
+          current.document.projectId !== document.projectId
+        )
+          return;
+        if (
+          current.generation !== generation ||
+          current.markdown !== markdown ||
+          offset === null ||
+          !editorRef.current?.revealReadingOffset(markdown, offset)
+        ) {
+          setPageError('読んでいた段落を編集画面に表示できませんでした。');
+        }
+      });
     });
   }
 
@@ -198,12 +217,12 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
 
   const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {
     if (coordinator.readSession()?.document.id === reportedDocumentId) editorPositionVersionRef.current += 1;
-    editorPositionRef.current = read;
     resume.onWritingPosition(reportedDocumentId, read);
   };
 
   return {
     reading,
+    readingRef,
     setReading,
     readingDirection,
     setReadingDirection,
@@ -218,4 +237,37 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     consumeWritingContinue,
     hideEditor: pendingContinue !== undefined && pendingContinue === coordinator.currentSelectionIntent(),
   };
+}
+
+/** Find the first visible paragraph in flow order, preferring the end when the reader has reached it. */
+function visibleReadingOffset(reader: HTMLElement, direction: 'horizontal' | 'vertical'): number | null {
+  const panel = reader.closest('.st-workspace-panel-body,.st-workspace-float-content');
+  const bounds = panel?.getBoundingClientRect();
+  if (!bounds) return null;
+  const left = Math.max(0, bounds.left);
+  const right = Math.min(window.innerWidth, bounds.right);
+  const toolbar = panel?.querySelector('.pg-editor-actions');
+  const top = Math.max(0, bounds.top, toolbar?.getBoundingClientRect().bottom ?? 0);
+  const bottom = Math.min(window.innerHeight, bounds.bottom);
+  if (left >= right || top >= bottom) return null;
+
+  const lines = reader.getElementsByClassName('ruby-line');
+  const visible = (line: Element | undefined) => {
+    const rect = line?.getBoundingClientRect();
+    return rect && rect.right > left && rect.left < right && rect.bottom > top && rect.top < bottom;
+  };
+  let low = 0;
+  let high = lines.length - 1;
+  if (!visible(lines[0]) && visible(lines[high])) low = high;
+  // Avoid measuring every paragraph of a long manuscript.
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const rect = lines[mid].getBoundingClientRect();
+    if (direction === 'vertical' ? rect.left >= right : rect.bottom <= top) low = mid + 1;
+    else high = mid;
+  }
+  const line = lines[low];
+  if (!visible(line)) return null;
+  const start = line.getAttribute('data-source-start');
+  return start === null ? null : Number(start);
 }

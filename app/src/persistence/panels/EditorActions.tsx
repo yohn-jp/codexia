@@ -62,7 +62,7 @@ export function EditorActions({
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
   const menuGroup = useId();
   return (
-    <fieldset className={`pg-editor-actions ${editorStyle.actions}`} aria-label="原稿の操作">
+    <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
       <legend className={visuallyHidden}>原稿の操作</legend>
       <ManualSaveButton coordinator={coordinator} className={editorStyle.actionButton} onSave={saveDocument} />
       <button className={editorStyle.actionButton} type="button" data-ux-control="WRT-01.B" aria-pressed={reading} onClick={toggleReading}>
