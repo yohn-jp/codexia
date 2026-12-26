@@ -248,7 +248,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         topology: {},
         ...value.host,
       },
-      edge: { observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ...value.edge },
+      edge: { observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ingressConverged: true, ...value.edge },
       hostPinSha256: h('f'),
       authSchemaQuery: 'select 1',
     };

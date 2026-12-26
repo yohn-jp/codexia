@@ -89,7 +89,6 @@ const optionSpec = {
   'allow-delete': { type: 'string', multiple: true },
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
-  'enable-public-protocol': { type: 'boolean' },
   'recover-restored': { type: 'boolean' },
   'oidc-allowed-origins': { type: 'string' },
   'diagnostics-file': { type: 'string' },
@@ -114,13 +113,13 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 設定: --public-origin <FQDN または https-origin> --management-hostname <host>（対話では未指定の値だけ入力）
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
-R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
+R5のOwner登録開始: 登録キーをコンソールへ1回だけ表示（ログには残さない）。同じrunで登録完了の確認を待つ
 R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
-通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
+外部MCP/OAuth公開: 稼働後の run が public-protocol-paths.json の限定pathと変更内容を示して確認する（既定は公開しない）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
-自動承認: --auto-approve（確認入力を省略し、承認内容をログに残す。--allow-* と所有権ガードは有効。probe-repair、public-protocol と R5（Owner登録・初回有効化）は手動のまま）
+承認: 対話では段階ごとに確認する。既存の --auto-approve も使用可（R5・probe-repair・public-protocol・Owner登録完了などは常に手動）
 非対話: --non-interactive --approve <gate>@<digest>（plan/対話実行で表示されるdigestに拘束。包括承認なし）
 対象の明示（任意。観測済みの候補との一致を確認）: --account-id <id> --zone-id <id>
 個別承認（既定は変更しない）: --allow-update/--allow-rotate/--allow-delete <address>（対象を限定して許可）
@@ -176,7 +175,6 @@ export function parseCli(argv, env = {}) {
         !values['allow-update'] &&
         !values['allow-rotate'] &&
         !values['allow-delete'] &&
-        !values['enable-public-protocol'] &&
         values['oidc-allowed-origins'] === undefined,
       'R3 --recover-restored は plan/run の対話・個別承認専用です。他の変更や自動承認とは組み合わせられません',
     );
@@ -205,6 +203,8 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
+/** Longer than the longest single apply that uses one token. */
+const TOKEN_RENEWAL_MS = 15 * 60_000;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
@@ -441,15 +441,19 @@ export async function buildDeps(
     return preparing;
   };
 
+  const signIn = async () => {
+    if (await cloudflareSession.isAuthenticated()) return;
+    await cloudflareSession.login({
+      scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(['run', 'uninstall'].includes(command) ? CF_WRITE_SCOPES : [])],
+    });
+  };
+
   const cloudflare = {
     async select() {
       await configureTarget();
       await lazy();
       lifecycle.assertRunning();
-      if (!(await cloudflareSession.isAuthenticated()))
-        await cloudflareSession.login({
-          scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...(['run', 'uninstall'].includes(command) ? CF_WRITE_SCOPES : [])],
-        });
+      await signIn();
       // The operator sees names and the reason for the choice; the UUID is an aid (hint), never the primary label.
       const choose = async ({ id, list, selected, title, noun, basis, empty }) => {
         const known = item => `${item.name}（ID ${item.id}）`;
@@ -614,6 +618,7 @@ export async function buildDeps(
       lifecycle.assertRunning();
       if (!state.selection || !state.authorPolicy)
         throw new NeedsAction('AUTHOR_POLICY_UNKNOWN', 'author policyの選択結果がありません', 'planを再実行してpolicyを選択');
+      await signIn();
       const observed = await cloudflareSession.getAccessPolicy(state.selection.accountId, state.authorPolicyId);
       if (
         observed.id !== state.authorPolicy.id ||
@@ -633,9 +638,16 @@ export async function buildDeps(
     },
     async token(role) {
       const existing = issued.get(role);
-      if (existing) {
+      // A run can wait for the Owner for longer than a token lives: one near its end is revoked and issued again.
+      if (existing && existing.expiresOn.getTime() - clock().getTime() > TOKEN_RENEWAL_MS) {
         await cloudflareSession.assertUsable(existing);
         return existing.token;
+      }
+      await signIn();
+      if (existing) {
+        if ((await cloudflareSession.revoke(existing)) !== 'REVOKED')
+          throw new NeedsAction('TOKEN_UNVERIFIED', '一時トークンの失効を確認できません', 'Cloudflareの資格を確認し再実行');
+        issued.delete(role);
       }
       const handle = await cloudflareSession.issue({ role, ...state.selection });
       issued.set(role, handle);
@@ -952,7 +964,12 @@ export async function buildDeps(
           '承認した適用計画が作成した記録のない資源があります',
         );
   };
-  const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false, assertResumable } = {}) => {
+  const observeWorld = async ({
+    skipSchemaPlan = false,
+    inspectAdoption = false,
+    assertResumable,
+    settlingPublicProtocol = false,
+  } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
@@ -965,6 +982,8 @@ export async function buildDeps(
       state.prior = state.release.admission.certificate;
     }
     state.protocolEnabled = protocolObserved(observation);
+    if (settlingPublicProtocol && !state.protocolEnabled && !isDeepStrictEqual(observation.publicPathOverrides, []))
+      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
@@ -1152,6 +1171,7 @@ export async function buildDeps(
       ownerSetup: host.host.backend?.state === 'setup',
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
+      settlingPublicProtocol,
     });
     if (inspectAdoption && probeRepairRequested && readable) {
       const reachable = probeReachability(host.host, observedEdge);
@@ -1404,7 +1424,7 @@ export async function buildDeps(
       }
     },
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair, stateRecovery = false } = {}) => {
+    resumeCommand: ({ privileged = true, probeRepair, stateRecovery = false } = {}) => {
       const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
@@ -1423,7 +1443,6 @@ export async function buildDeps(
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
-      if (!repairOnly && publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
       if (!repairOnly && !stateRecovery && values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
@@ -1657,7 +1676,6 @@ export async function buildDeps(
         `\n  ${label}\n  ${'─'.repeat(40)}\n  ${value}\n  ${'─'.repeat(40)}\n  （この表示は 1 回です。上の URL に、すぐに貼り付けてください）\n\n`,
       );
     },
-    enablePublicProtocol: values['enable-public-protocol'] === true,
     recoverRestored: values['recover-restored'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,

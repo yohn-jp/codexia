@@ -72,12 +72,12 @@ if (has('--version')) done(0, '${CF_PINNED_VERSION}');
 else if (has('auth', 'whoami')) {
   const profile = { name: 'default', source: 'default', overridden: false };
   if (!state.loggedIn) done(0, JSON.stringify({ authenticated: false, error: 'Not logged in', profile }));
-  else done(0, JSON.stringify({ authenticated: true, authSource: 'OAuth token from default', tokenValid: true,
+  else done(0, JSON.stringify({ authenticated: true, authSource: 'OAuth token from default', tokenValid: !state.oauthExpired,
     scopes: [...state.scopes, 'openid', 'offline_access'], accounts: CFG.accounts.map((a) => ({ id: a.id })), profile }));
 }
 else if (has('auth', 'login')) {
   if (S.loginFails) done(1, '', 'code expired');
-  else { state.loggedIn = true; state.scopes = args.slice(args.indexOf('--scopes') + 1); done(0, ''); }
+  else { state.loggedIn = true; state.oauthExpired = false; state.scopes = args.slice(args.indexOf('--scopes') + 1); done(0, ''); }
 }
 else if (has('auth', 'logout')) { state.loggedIn = false; done(0, ''); }
 else if (!state.loggedIn) done(1, '', 'HTTP 401 unauthorized');
@@ -279,6 +279,17 @@ describe('login', () => {
     const again = await h.session.login({ scopes: LOGIN_SCOPES });
     assert.equal(again.status, 'ALREADY_AUTHENTICATED');
     assert.equal((await h.calls('auth login')).length, 1);
+  });
+
+  it('authenticates again if the isolated profile exists but its OAuth token expired', async () => {
+    const h = await harness();
+    await loggedIn(h);
+    const state = await h.state();
+    state.oauthExpired = true;
+    await writeFile(join(h.dir, 'state.json'), JSON.stringify(state));
+    assert.equal(await h.session.isAuthenticated(), false);
+    assert.equal((await h.session.login({ scopes: LOGIN_SCOPES })).status, 'LOGGED_IN');
+    assert.equal((await h.calls('auth login')).length, 2);
   });
 
   it('keeps the ambient CLOUDFLARE_API_TOKEN out of every child', async () => {

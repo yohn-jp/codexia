@@ -27,7 +27,19 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
       signal: lifecycle.signal,
       onInterrupt: () => lifecycle.requestStop(),
     });
-    const ui = { ...terminal, approve: request => lifecycle.guard(() => terminal.approve(request)) };
+    const ui = {
+      ...terminal,
+      approve: async request => {
+        const approved = await lifecycle.guard(() => terminal.approve(request));
+        if (approved && request.id === 'owner-registered') {
+          const registered = s.readWorld();
+          if (registered.host.backend.state !== 'setup') throw new Error('Owner 登録前に通常Backendを起動してはならない');
+          registered.host.database.authState = 'unprepared';
+          fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
+        }
+        return approved;
+      },
+    };
     s.deps.ui = ui;
     s.deps.lifecycle = lifecycle;
     s.deps.progress = { sink: null };
@@ -39,6 +51,24 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
     s.deps.diagnostics = createDiagnostics({ command: 'run' });
     s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
     r4Infrastructure(s, { outputs: outputsOf });
+    let requested = false;
+    s.deps.protocol = {
+      enabled: () => s.readWorld().edge.publicProtocolEnabled === true,
+      paths: () => ['/mcp'],
+      request: () => {
+        requested = true;
+      },
+    };
+    const changeInfrastructure = s.deps.engine.changeInfrastructure;
+    s.deps.engine.changeInfrastructure = async (lock, config, input) => {
+      if (!requested) return changeInfrastructure(lock, config, input);
+      if (!(await input.confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } })))
+        return { status: 'NOT_APPROVED' };
+      const world = s.readWorld();
+      world.edge.publicProtocolEnabled = true;
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+      return { status: 'APPLIED' };
+    };
     if (process.env.JOURNEY_FAIL_CONNECTOR === '1')
       s.deps.ports.ansible.run = async () => {
         throw Object.assign(new Error('x'), {
@@ -61,18 +91,14 @@ if (process.env.CODEXIA_PTY_FIXTURE !== '1') {
           },
         });
       };
-    const first = await runLocalBootstrap({ command: 'run', deps: s.deps });
-    process.stdout.write(`\n[journey] 1回目の終了値 ${first}\n`);
-    let last = first;
-    if (first === EXIT.OK && process.env.JOURNEY_RESUME === '1') {
-      const registered = s.readWorld();
-      registered.host.database.authState = 'unprepared';
-      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
-      process.stdout.write('\n[journey] Owner の登録完了を模擬（A=unprepared）。再開します\n');
-      last = await runLocalBootstrap({ command: 'run', deps: s.deps });
-      process.stdout.write(`\n[journey] 2回目の終了値 ${last}\n`);
+    const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+    if (status === EXIT.OK && process.env.JOURNEY_NORMAL === '1') {
+      const world = s.readWorld();
+      if (world.host.backend.state !== 'running' || world.edge.publicProtocolEnabled !== true)
+        throw new Error('通常稼働と外部MCPの公開が同一runで完了していない');
     }
-    process.exitCode = finalExit(lifecycle.stopping, last);
+    process.stdout.write(`\n[journey] 終了値 ${status}\n`);
+    process.exitCode = finalExit(lifecycle.stopping, status);
   } finally {
     s.cleanup();
   }
