@@ -61,6 +61,7 @@ interface SemanticSettings {
   rerankerEnabled: boolean;
 }
 interface TaskState {
+  projectId: string;
   taskId: string;
   phase: string;
   completed: number;
@@ -178,6 +179,7 @@ const settingsUpdateInput = declaredInput(z.object({ rerankerEnabled: z.boolean(
 
 function createTaskRegistry() {
   const active = new Map<string, TaskState>();
+  const keyFor = (projectId: string, taskId: string) => JSON.stringify([projectId, taskId]);
   function begin(
     context: ModuleActionContext,
     taskId: string,
@@ -185,10 +187,12 @@ function createTaskRegistry() {
     total = 0,
   ): { signal: AbortSignal; update(phase: string, completed?: number, total?: number): void; finish(): void } {
     if (context.signal.aborted) throw context.signal.reason ?? codeError('job_cancelled', 'Semantic action was cancelled');
-    if (active.has(taskId)) throw codeError('semantic_task_exists', `Semantic task ${taskId} is already running`);
+    const { projectId } = context.reader.snapshot;
+    const key = keyFor(projectId, taskId);
+    if (active.has(key)) throw codeError('semantic_task_exists', `Semantic task ${taskId} is already running`);
     const controller = new AbortController();
-    const task: TaskState = { taskId, phase, completed: 0, total, controller };
-    active.set(taskId, task);
+    const task: TaskState = { projectId, taskId, phase, completed: 0, total, controller };
+    active.set(key, task);
     const signal = AbortSignal.any([context.signal, controller.signal]);
     return {
       signal,
@@ -198,20 +202,22 @@ function createTaskRegistry() {
         task.total = nextTotal;
       },
       finish() {
-        if (active.get(taskId) === task) active.delete(taskId);
+        if (active.get(key) === task) active.delete(key);
       },
     };
   }
   return {
     begin,
-    cancel(taskId: string): boolean {
-      const task = active.get(taskId);
+    cancel(projectId: string, taskId: string): boolean {
+      const task = active.get(keyFor(projectId, taskId));
       if (!task) return false;
       task.controller.abort(codeError('job_cancelled', 'Semantic task was cancelled'));
       return true;
     },
-    list() {
-      return [...active.values()].map(({ taskId, phase, completed, total }) => ({ taskId, phase, completed, total }));
+    list(projectId: string) {
+      return [...active.values()]
+        .filter(task => task.projectId === projectId)
+        .map(({ taskId, phase, completed, total }) => ({ taskId, phase, completed, total }));
     },
   };
 }
@@ -484,7 +490,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
         data: {
           ...status,
           taskId: null,
-          activeTasks: tasks.list(),
+          activeTasks: tasks.list(context.reader.snapshot.projectId),
           privacy: {
             locality: 'local',
             projectDataTransmission: 'none',
@@ -771,11 +777,20 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       'semantic.task.status',
       'read',
       emptyInput,
-      async (_raw, context) => ({ ok: true, snapshot: context.reader.snapshot, data: { activeTasks: tasks.list() } }) as ActionResult,
+      async (_raw, context) =>
+        ({
+          ok: true,
+          snapshot: context.reader.snapshot,
+          data: { activeTasks: tasks.list(context.reader.snapshot.projectId) },
+        }) as ActionResult,
     ),
     defineModuleAction('semantic.task.cancel', 'compute', taskInput, async (raw, context) => {
       const { taskId } = raw as { taskId: string };
-      return { ok: true, snapshot: context.reader.snapshot, data: { taskId, cancelled: tasks.cancel(taskId) } } as ActionResult;
+      return {
+        ok: true,
+        snapshot: context.reader.snapshot,
+        data: { taskId, cancelled: tasks.cancel(context.reader.snapshot.projectId, taskId) },
+      } as ActionResult;
     }),
   ];
   return actions;
