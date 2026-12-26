@@ -5,7 +5,7 @@ import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
-import { dispatchManuscriptTransactions } from './cm/editability';
+import { dispatchManuscriptTransactions, replaceManuscript } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
@@ -357,10 +357,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       return;
     }
     sourceTextRef.current = value;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-      annotations: [Transaction.addToHistory.of(false), externalDocumentSync.of(true)],
-    });
+    view.dispatch(replaceManuscript(view.state, value));
     // The render's edit count is read once per render; the effect re-runs when the prop changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
