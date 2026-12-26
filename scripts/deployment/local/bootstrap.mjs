@@ -159,6 +159,7 @@ export function parseCli(argv, env = {}) {
   if (values['reset-empty-initial-database'])
     assert.ok(
       ['plan', 'run'].includes(command) &&
+        (command === 'plan' || (!values['non-interactive'] && !values['auto-approve'] && !values.approve?.length)) &&
         !values['enable-public-protocol'] &&
         values['oidc-allowed-origins'] === undefined &&
         !values['allow-update']?.length &&

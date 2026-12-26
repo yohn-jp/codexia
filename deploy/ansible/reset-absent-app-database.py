@@ -197,7 +197,7 @@ def dispose_initial(expected, home, observer):
         if expected["setupSlot"] is not None:
             stop_slot("codexia-api", units)
         current = verify(home)
-        require(current == {**expected, "gateState": "closed"} and not exists("container", "codexia-api"),
+        require(current == {**expected, "gateState": "closed", "setupContainer": None} and not exists("container", "codexia-api"),
                 "Initial database identity changed or setup still runs")
         _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (3, 4))
         require(active in ("inactive", "unknown"), "The setup service is not stopped")

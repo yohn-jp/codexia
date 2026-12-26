@@ -527,6 +527,52 @@ fixture_admin_psql -X -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'ALTER S
 apply_base > "$tmp/init-recovery.log" || { cat "$tmp/init-recovery.log"; exit 1; }
 test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='codexia'")" = codexia_owner
 
+# The explicit initial-empty disposal uses the actual PostgreSQL host socket and leaves all other DBs/volume unchanged.
+# Keep this before the adoption fixture creates its persistent data.
+reset_state="$service_home/.local/state/codexia-deploy"
+as_service mkdir -p -m 0700 "$reset_state"
+if ! as_service test -e "$reset_state/host.lock"; then
+  as_service install -m 0600 /dev/null "$reset_state/host.lock"
+fi
+reset_cluster="$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c 'SELECT system_identifier FROM pg_control_system()')"
+reset_oid="$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT oid FROM pg_database WHERE datname='codexia'")"
+reset_other="$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT datname || ':' || oid FROM pg_database WHERE datname <> 'codexia' ORDER BY datname")"
+reset_volume="$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)"
+reset_image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/codexia-backend@sha256:$(printf '%064d' 1)"
+as_service install -m 0600 /dev/null "$reset_state/owner-setup.intent"
+printf '%s:%s:%s:%s:%s:%s
+' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY_ID" "$GITHUB_REPOSITORY_OWNER_ID" "$reset_cluster" "$reset_oid" "$reset_image" |
+  as_service tee "$reset_state/owner-setup.intent" >/dev/null
+reset_env=(env CODEXIA_TARGET_REPOSITORY="$GITHUB_REPOSITORY" CODEXIA_TARGET_REPOSITORY_ID="$GITHUB_REPOSITORY_ID"
+  CODEXIA_TARGET_OWNER_ID="$GITHUB_REPOSITORY_OWNER_ID" CODEXIA_IMAGE_REPOSITORY="${reset_image%@*}")
+reset_observer="$repo_root/deploy/ansible/preflight-observe.py"
+reset_helper="$repo_root/deploy/ansible/reset-absent-app-database.py"
+reset_proof() {
+  as_service "${reset_env[@]}" python3 -c 'import json, runpy, sys; from pathlib import Path
+print(json.dumps(runpy.run_path(sys.argv[1])["initial_reset_binding"](Path.home())))' "$reset_observer"
+}
+fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c   'CREATE SCHEMA codexia_activity; CREATE TABLE codexia_activity.reset_probe(id int); INSERT INTO codexia_activity.reset_probe VALUES(1)' >/dev/null
+if reset_proof >"$tmp/initial-reset-denied.log" 2>&1; then
+  echo 'Initial reset wrongly admitted independent non-project data' >&2; exit 1
+fi
+fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c   'DELETE FROM codexia_activity.reset_probe; CREATE SCHEMA codexia_auth; CREATE TABLE codexia_auth.passkey(id int); INSERT INTO codexia_auth.passkey VALUES(1)' >/dev/null
+reset_binding="$(reset_proof)"
+# A change to enrollment after approval must fail before DROP.
+fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'INSERT INTO codexia_auth.passkey VALUES(2)' >/dev/null
+if as_service "${reset_env[@]}" python3 "$reset_helper" --dispose-initial "$reset_binding" "$reset_observer"; then
+  echo 'Initial reset admitted changed Auth proof' >&2; exit 1
+fi
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT oid FROM pg_database WHERE datname='codexia'")" = "$reset_oid"
+reset_binding="$(reset_proof)"
+as_service "${reset_env[@]}" python3 "$reset_helper" --dispose-initial "$reset_binding" "$reset_observer"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT count(*) FROM pg_database WHERE datname='codexia'")" = 0
+as_service "${reset_env[@]}" python3 "$reset_helper" "$reset_cluster"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT oid FROM pg_database WHERE datname='codexia'")" != "$reset_oid"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c 'SELECT system_identifier FROM pg_control_system()')" = "$reset_cluster"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d postgres -c "SELECT datname || ':' || oid FROM pg_database WHERE datname <> 'codexia' ORDER BY datname")" = "$reset_other"
+test "$(podman volume inspect --format '{{.CreatedAt}}|{{.Mountpoint}}' codexia-postgres)" = "$reset_volume"
+test "$(fixture_admin_psql -qAt -U codexia_admin -d codexia -c "SELECT to_regclass('codexia_auth.passkey') IS NULL")" = t
+
 # Seed the disposable adoption fixture directly from the sole declarative source.
 # The production planner and atomic application are exercised by the DB contract tests.
 schema_directory="$repo_root/packages/persistence-postgres/schema"

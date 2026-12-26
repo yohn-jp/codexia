@@ -605,7 +605,7 @@ class AbsentDatabaseResetTests(unittest.TestCase):
             state = home / ".local/state/codexia-deploy"
             state.mkdir(parents=True)
             (state / "host.lock").touch(mode=0o600)
-            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "gateState": "closed"}
+            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "setupContainer": None, "gateState": "closed"}
             with patch.object(reset.runpy, "run_path", return_value={"initial_reset_binding": lambda _: {**expected, "databaseOid": "457"}}), \
                     patch.object(reset, "stop_slot") as stop, patch.object(reset, "admin_sql") as sql:
                 with self.assertRaises(ValueError):
@@ -622,7 +622,7 @@ class AbsentDatabaseResetTests(unittest.TestCase):
             (state / "host.lock").touch(mode=0o600)
             intent = state / "owner-setup.intent"
             intent.write_text("retained until ordinary R4")
-            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "gateState": "closed"}
+            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "setupContainer": None, "gateState": "closed"}
             events = []
             def proof(_):
                 events.append("proof")

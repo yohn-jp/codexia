@@ -735,6 +735,7 @@ def initial_reset_binding(home):
         "deployed-release.json", "deployed-release.json.tmp", "rollback-api.container",
         "rollback-release.json", "deploy-transaction.json.tmp", "recovery-handoff.json")))
     require(not any(state.glob("restore-*.json")) and
+            metadata(home / ".config/codexia-backup/executor.json") is None and
             metadata(units / "default.target.wants/codexia-api.service") is None)
     cluster = json_sql("codexia", """SELECT json_build_object('clusterId', system_identifier::text,
         'databaseOid', (SELECT oid::text FROM pg_database WHERE datname=current_database()))
@@ -748,6 +749,25 @@ def initial_reset_binding(home):
     sql("codexia", """DO $empty$
     DECLARE relation record; populated boolean;
     BEGIN
+      -- Ordinary OAuth/MCP use is not first-owner enrollment. Check any existing
+      -- table by catalog, including interrupted/older partial Auth schemas.
+      FOR relation IN SELECT n.nspname, c.relname, c.relkind
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='codexia_auth'
+          AND c.relname IN ('oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant','verification')
+          AND c.relkind IN ('r','p','m','f')
+      LOOP
+        IF relation.relkind = 'f' THEN RAISE EXCEPTION 'Unknown Auth table'; END IF;
+        IF relation.relname = 'verification' THEN
+          EXECUTE $query$SELECT EXISTS (SELECT FROM codexia_auth.verification
+            WHERE value LIKE '{"type":"authorization_code",%' OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%')$query$
+            INTO populated;
+        ELSE
+          EXECUTE format('SELECT EXISTS (SELECT FROM %I.%I)', relation.nspname, relation.relname)
+            INTO populated;
+        END IF;
+        IF populated THEN RAISE EXCEPTION 'Ordinary Auth credentials exist'; END IF;
+      END LOOP;
       IF EXISTS (SELECT FROM pg_namespace WHERE nspname !~ '^pg_'
                  AND nspname NOT IN ('information_schema','public','codexia_auth',
                    'codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')) THEN
@@ -781,6 +801,7 @@ def initial_reset_binding(home):
     require("LoadState" in properties and "ActiveState" in properties)
     has_container = command(["podman", "container", "exists", "codexia-api"], (0, 1))[0] == 0
     slot = None
+    container_binding = None
     if metadata(unit) is not None:
         setup = private_text(unit)
         require(setup == private_text(auth / "owner-setup.container") and
@@ -795,6 +816,7 @@ def initial_reset_binding(home):
                 "codexia-api"])[1] == "true")
         require(properties["LoadState"] == "not-found" or properties.get("SourcePath") == str(unit))
         slot = digest(setup)
+        container_binding = digest(info) if info else None
     else:
         require(not has_container and properties["LoadState"] == "not-found" and properties["ActiveState"] == "inactive")
     require(gate == "closed" or (slot is not None and has_container and info[1] == "true"))
@@ -808,7 +830,7 @@ def initial_reset_binding(home):
       ORDER BY c.relname
       \gexec""")
     return {"hostId": machine_identity(), **intent, "setupSlot": slot,
-            "gateState": gate, "authRowsSha256": digest(auth_rows.splitlines())}
+            "setupContainer": container_binding, "gateState": gate, "authRowsSha256": digest(auth_rows.splitlines())}
 
 
 def observe():

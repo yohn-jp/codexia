@@ -862,12 +862,16 @@ export async function runLocalBootstrap({ command, deps }) {
         const observed = await deps.preflightHost();
         if (observed.host.database.state === 'missing') {
           deps.completeInitialReset?.();
-          outcome = 'CONTINUES';
-          ui.notice('アプリDBは既に不在です。破棄せず通常のrunでR4から再開してください。');
-          return EXIT.OK;
+          throw new NeedsAction(
+            'INITIAL_RESET_ALREADY_ABSENT',
+            'アプリDBは不在です。破棄完了とは認定しません',
+            '通常runで実観測し、初回導入の場合だけR4へ進んでください。復元・旧運用は保護復旧経路を使用してください',
+          );
         }
         const binding = observed.host.initialReset;
         if (!binding) throw new NeedsAction('INITIAL_RESET_UNPROVEN', '未稼働の空DBを証明できません', '通常の復旧経路を確認してください');
+        if (binding.image === release.admission.certificate.image)
+          throw new NeedsAction('INITIAL_RESET_SAME_RELEASE', '同一認定の初回導入は破棄しません', '通常runで継続してください');
         const request = {
           id: 'initial-db-reset',
           title: '未稼働の空アプリDBだけを破棄する',
@@ -882,7 +886,7 @@ export async function runLocalBootstrap({ command, deps }) {
           throw new NeedsAction(
             'INITIAL_RESET_APPROVAL',
             '別承認が必要です',
-            `run --reset-empty-initial-database --approve ${request.id}@${approvalDigest(request.id, binding)}`,
+            'run --reset-empty-initial-database で独立対話承認してください',
           );
         }
         if (!(await ui.approve(request))) throw new NeedsAction('NOT_APPROVED', '初回DB破棄を中止しました', '変更はありません');
