@@ -19,6 +19,7 @@ import type { RevisionHistory } from '../useRevisionHistory';
  */
 export function EditorActions({
   coordinator,
+  documentKey,
   reading,
   toggleReading,
   editorRef,
@@ -36,6 +37,7 @@ export function EditorActions({
   editorReadOnly,
 }: {
   coordinator: WorkspaceAuthoringCoordinator;
+  documentKey: string;
   reading: boolean;
   toggleReading: () => void;
   editorRef: RefObject<ManuscriptInputHandle | null>;
@@ -53,7 +55,6 @@ export function EditorActions({
   editorReadOnly: boolean;
 }) {
   const [fontSizeDraft, setFontSizeDraft] = useState<string | null>(null);
-  const [paletteQuery, setPaletteQuery] = useState('');
   const menuGroup = useId();
   return (
     <fieldset className={`pg-editor-actions ${reading ? editorStyle.readingActions : editorStyle.actions}`} aria-label="原稿の操作">
@@ -142,36 +143,56 @@ export function EditorActions({
           )}
         </div>
       </details>
-      {!reading && (
-        <details
-          name={menuGroup}
-          className={`pg-editor-palette-menu ${editorStyle.menu}`}
-          onToggle={event => {
-            if (!event.currentTarget.open) setPaletteQuery('');
-          }}
-          onKeyDown={event => {
-            if (event.key !== 'Escape' || event.nativeEvent.isComposing || editorRef.current?.isComposing() || !event.currentTarget.open)
-              return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.currentTarget.open = false;
-            setPaletteQuery('');
-            editorRef.current?.focus();
-          }}
-        >
-          <summary className={editorStyle.menuSummary}>記号と定型文</summary>
-          <div className={`pg-editor-symbol-menu ${editorStyle.menuPanel}`}>
-            <WritingPalette
-              disabled={editorReadOnly}
-              buttonClassName={editorStyle.actionButton}
-              query={paletteQuery}
-              onQueryChange={setPaletteQuery}
-              onInsert={entry => editorRef.current?.insert(entry)}
-              onFormat={kind => editorRef.current?.format(kind)}
-            />
-          </div>
-        </details>
-      )}
+      {!reading && <WritingPaletteMenu key={documentKey} menuGroup={menuGroup} editorRef={editorRef} editorReadOnly={editorReadOnly} />}
     </fieldset>
+  );
+}
+
+/** Menu-local search state is discarded with the editing surface or its document. */
+function WritingPaletteMenu({
+  menuGroup,
+  editorRef,
+  editorReadOnly,
+}: {
+  menuGroup: string;
+  editorRef: RefObject<ManuscriptInputHandle | null>;
+  editorReadOnly: boolean;
+}) {
+  const [paletteQuery, setPaletteQuery] = useState('');
+  return (
+    <details
+      name={menuGroup}
+      className={`pg-editor-palette-menu ${editorStyle.menu}`}
+      onToggle={event => {
+        if (!event.currentTarget.open) setPaletteQuery('');
+      }}
+      onKeyDown={event => {
+        if (
+          event.key !== 'Escape' ||
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229 ||
+          editorRef.current?.isComposing() ||
+          !event.currentTarget.open
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        setPaletteQuery('');
+        editorRef.current?.focus();
+      }}
+    >
+      <summary className={editorStyle.menuSummary}>記号と定型文</summary>
+      <div className={`pg-editor-symbol-menu ${editorStyle.menuPanel}`}>
+        <WritingPalette
+          disabled={editorReadOnly}
+          buttonClassName={editorStyle.actionButton}
+          query={paletteQuery}
+          onQueryChange={setPaletteQuery}
+          onInsert={entry => editorRef.current?.insert(entry)}
+          onFormat={kind => editorRef.current?.format(kind)}
+        />
+      </div>
+    </details>
   );
 }

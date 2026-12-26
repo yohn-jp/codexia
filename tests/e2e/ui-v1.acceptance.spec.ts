@@ -1368,11 +1368,29 @@ preparedAuthorTest(
 );
 
 preparedAuthorTest('writing palette entries, shortcuts and named typography survive a reload', async ({ page, authorizeAuthor }) => {
-  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文…');
+  const { scene, second } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文…');
   const input = editor(page);
   const palette = page.locator('.pg-editor-palette-menu');
   const display = page.locator('.pg-editor-display-menu');
+  const search = palette.getByRole('searchbox', { name: '操作を検索' });
   await palette.locator('summary').click();
+  await search.fill('ふりがな');
+  await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+  await expect(palette).toHaveCount(0);
+  await page.getByRole('button', { name: persistenceLabels.backToEditing, exact: true }).click();
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
+  await search.fill('ふりがな');
+  await openManuscriptScene(page, second);
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
+  await search.fill('傍点');
+  await openManuscriptScene(page, scene);
+  await expect(palette).not.toHaveAttribute('open', '');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
   await palette.getByRole('button', { name: '登録と設定' }).click();
   await palette.getByLabel('名前').fill('注記');
   await palette.getByLabel('挿入する文字（囲む場合は前側）').fill('［');
@@ -1398,7 +1416,6 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await expectMarkdown(page, '本文…');
   await palette.locator('summary').click();
   await expect(palette.getByRole('group', { name: 'お気に入り' }).getByRole('button', { name: '注記を挿入' })).toBeVisible();
-  const search = palette.getByRole('searchbox', { name: '操作を検索' });
   await input.press('Control+a');
   await search.fill('ふりがな');
   const ruby = palette.getByRole('button', { name: 'ルビ', exact: true });
