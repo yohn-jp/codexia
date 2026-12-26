@@ -553,15 +553,19 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     checkSnapshotCount(documentRows.length, documentReadLimit, 'Documents');
     const orderKeys = portableOrderKeys(documentRows);
     const documents: WorkArchive['documents'] = [];
-    // Bound each fetch of full manuscript bodies without reopening the snapshot.
+    const heads = documentRows.map(document => {
+      if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
+      return { documentId: document.id, revisionId: document.headRevisionId };
+    });
+    // Raw UTF-8 Markdown bytes are a lower bound of the final serialized archive.
+    const markdownBytes = await reader.getDocumentHeadMarkdownBytes(projectId, heads);
+    if (markdownBytes === null) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A canonical manuscript revision is missing');
+    if (markdownBytes > MAX_ARCHIVE_BYTES) failTooLarge();
+    // Keep the exact size check below and batch body lookups in the same snapshot.
     const headBatchSize = 100;
     for (let offset = 0; offset < documentRows.length; offset += headBatchSize) {
       const batch = documentRows.slice(offset, offset + headBatchSize);
-      const heads = batch.map(document => {
-        if (!document.headRevisionId) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'A document has no canonical revision');
-        return { documentId: document.id, revisionId: document.headRevisionId };
-      });
-      const revisions = await reader.getDocumentHeadRevisions(projectId, heads);
+      const revisions = await reader.getDocumentHeadRevisions(projectId, heads.slice(offset, offset + headBatchSize));
       for (const [index, document] of batch.entries()) {
         const head = revisions[index];
         if (head?.documentId !== document.id || head.revisionId !== document.headRevisionId || !head.revision)

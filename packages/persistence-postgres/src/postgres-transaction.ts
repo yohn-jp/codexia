@@ -356,18 +356,27 @@ export class PostgresTransaction implements PersistenceTransaction {
     return result.rows[0] ? mapRevision(result.rows[0]) : undefined;
   }
 
-  private async selectDocumentHeadRevisions(projectId: ProjectId, heads: readonly DocumentRevisionKey[], includeBody: boolean) {
+  private async selectDocumentHeadRevisions(
+    projectId: ProjectId,
+    heads: readonly DocumentRevisionKey[],
+    projection: 'body' | 'hash' | 'bytes',
+  ) {
     if (heads.length === 0) return [];
-    const fields = includeBody
-      ? 'revision.project_id, revision.document_id, revision.id, revision.parent_revision_id, revision.markdown, revision.sha256, revision.author_id, revision.created_at'
-      : 'revision.sha256';
+    const fields =
+      projection === 'body'
+        ? 'revision.project_id, revision.document_id, revision.id, revision.parent_revision_id, revision.markdown, revision.sha256, revision.author_id, revision.created_at'
+        : 'revision.sha256';
+    const selection =
+      projection === 'bytes'
+        ? 'CASE WHEN count(revision.id) = count(*) THEN sum(octet_length(revision.markdown)) END AS markdown_bytes'
+        : `requested.document_id AS requested_document_id, requested.revision_id AS requested_revision_id, ${fields}`;
     const result = await this.query(
-      `SELECT requested.document_id AS requested_document_id, requested.revision_id AS requested_revision_id, ${fields}
+      `SELECT ${selection}
        FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
          AS requested(document_id, revision_id, request_order)
        LEFT JOIN document_revision AS revision
          ON revision.project_id = $1 AND revision.document_id = requested.document_id AND revision.id = requested.revision_id
-       ORDER BY requested.request_order`,
+       ${projection === 'bytes' ? '' : 'ORDER BY requested.request_order'}`,
       [projectId, heads.map(head => head.documentId), heads.map(head => head.revisionId)],
     );
     return result.rows;
@@ -377,18 +386,24 @@ export class PostgresTransaction implements PersistenceTransaction {
     projectId: ProjectId,
     heads: readonly DocumentRevisionKey[],
   ): Promise<readonly DocumentHeadRevisionLookup[]> {
-    return (await this.selectDocumentHeadRevisions(projectId, heads, true)).map(row => ({
+    return (await this.selectDocumentHeadRevisions(projectId, heads, 'body')).map(row => ({
       documentId: asString(row.requested_document_id) as DocumentId,
       revisionId: asString(row.requested_revision_id) as RevisionId,
       revision: row.id === null ? null : mapRevision(row),
     }));
   }
 
+  async getDocumentHeadMarkdownBytes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<number | null> {
+    if (heads.length === 0) return 0;
+    const [row] = await this.selectDocumentHeadRevisions(projectId, heads, 'bytes');
+    return row?.markdown_bytes == null ? null : asNumber(row.markdown_bytes);
+  }
+
   async getDocumentHeadRevisionHashes(
     projectId: ProjectId,
     heads: readonly DocumentRevisionKey[],
   ): Promise<readonly DocumentHeadRevisionHash[]> {
-    return (await this.selectDocumentHeadRevisions(projectId, heads, false)).map(row => ({
+    return (await this.selectDocumentHeadRevisions(projectId, heads, 'hash')).map(row => ({
       documentId: asString(row.requested_document_id) as DocumentId,
       revisionId: asString(row.requested_revision_id) as RevisionId,
       sha256: row.sha256 === null ? null : asString(row.sha256).trim(),

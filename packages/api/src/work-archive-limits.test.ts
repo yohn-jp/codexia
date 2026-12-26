@@ -83,6 +83,7 @@ function persistence(
     listDocuments: async () => [
       { id: documentId, parentId: null, kind: 'scene', title: 'Scene', orderKey: '0', headRevisionId: revisionId },
     ],
+    getDocumentHeadMarkdownBytes: async (_scope: ProjectId, heads: readonly unknown[]) => heads.length,
     getDocumentHeadRevisions: async () => [{ documentId, revisionId, revision: { id: revisionId, markdown: 'x' } }],
     listAllKnowledgeNodes: async () => [{ id: nodeId, type: 'person', name: 'A', attributes: {}, status: 'confirmed' }],
     async *scanKnowledgeGraphBatches(project: ProjectId, nodes: readonly KnowledgeNodeId[], limits: KnowledgeGraphBatchLimits) {
@@ -262,7 +263,7 @@ test('portable export accepts exactly 8 MiB of emitted JSON without charging exc
   await assert.rejects(archiveWith(`${text}a`), { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' });
 });
 
-test('portable export looks up 100 exact canonical revisions in one read', async () => {
+test('portable export checks the byte total once and reads 100 exact canonical revision bodies in one batch', async () => {
   const documents = Array.from({ length: 100 }, () => ({
     id: randomUUID(),
     headRevisionId: randomUUID(),
@@ -273,6 +274,7 @@ test('portable export looks up 100 exact canonical revisions in one read', async
   }));
   const heads = documents.map(({ id, headRevisionId }) => ({ documentId: id, revisionId: headRevisionId }));
   let revisionReads = 0;
+  let byteReads = 0;
   const archive = await exportWorkArchive(
     persistence({
       listDocuments: async () => documents,
@@ -280,6 +282,12 @@ test('portable export looks up 100 exact canonical revisions in one read', async
       getRevision: async (_project: unknown, _document: unknown, id: string) => {
         revisionReads++;
         return { id, markdown: id };
+      },
+      getDocumentHeadMarkdownBytes: async (scope: ProjectId, requested: typeof heads) => {
+        byteReads++;
+        assert.equal(scope, projectId);
+        assert.deepEqual(requested, heads);
+        return heads.reduce((sum, head) => sum + Buffer.byteLength(head.revisionId, 'utf8'), 0);
       },
       getDocumentHeadRevisions: async (scope: ProjectId, requested: typeof heads) => {
         revisionReads++;
@@ -296,10 +304,22 @@ test('portable export looks up 100 exact canonical revisions in one read', async
       .toSorted((a, b) => a.documentId.localeCompare(b.documentId))
       .map(({ documentId, revisionId }) => [documentId, revisionId, revisionId]),
   );
+  assert.equal(byteReads, 1);
   assert.equal(revisionReads, 1);
 });
 
-test('portable export rejects a missing canonical revision returned by the batch read', async () => {
+test('portable export rejects missing canonical revisions before requesting bodies and on lookup', async () => {
+  await assert.rejects(
+    exportWorkArchive(
+      persistence({
+        getDocumentHeadMarkdownBytes: async () => null,
+        getDocumentHeadRevisions: async () => assert.fail('missing head must not read any bodies'),
+      }),
+      projectId,
+    ),
+    { status: 409, code: 'WORK_ARCHIVE_INCOMPLETE' },
+  );
+
   await assert.rejects(
     exportWorkArchive(
       persistence({
@@ -323,6 +343,7 @@ function sizedDocumentStore(documentCount: number, markdownFor: (index: number) 
   }));
   let position = 0;
   return persistence({
+    getDocumentHeadMarkdownBytes: async () => documents.reduce((sum, _, index) => sum + Buffer.byteLength(markdownFor(index), 'utf8'), 0),
     listDocuments: async () => documents,
     listEvidenceDocumentIds: async () => {
       reads.later++;
@@ -347,11 +368,11 @@ const archiveOverhead = async (markdown: string) => {
   return Buffer.byteLength(JSON.stringify(await exportWorkArchive(store, projectId)), 'utf8');
 };
 
-test('archive export stops reading once the 8 MiB floor is certain', async () => {
+test('archive export rejects oversized UTF-8 manuscripts before reading any revision bodies', async () => {
   const reads = { heads: 0, later: 0 };
   await assert.rejects(
     exportWorkArchive(
-      sizedDocumentStore(201, () => 'a'.repeat(100_000), reads),
+      sizedDocumentStore(9, () => '𠮷'.repeat(MiB / 4), reads),
       projectId,
     ),
     {
@@ -359,7 +380,7 @@ test('archive export stops reading once the 8 MiB floor is certain', async () =>
       code: 'WORK_ARCHIVE_TOO_LARGE',
     },
   );
-  assert.equal(reads.heads, 1);
+  assert.equal(reads.heads, 0);
   assert.equal(reads.later, 0);
 });
 

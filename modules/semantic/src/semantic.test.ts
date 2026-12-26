@@ -446,6 +446,16 @@ test('semantic index commit retains the committed and newest other snapshot and 
     await writeVectorCollection(seedDirectory, EMBEDDING_DIMENSIONS, seedRows, undefined, seedVectors, new AbortController().signal);
     await writeFile(cacheFile, JSON.stringify(seeded));
     service = await supervisor.createService('semantic', '0.1.0', workerEntry);
+    // The read-only collection used by point lookup must be released before the next generation can commit.
+    assert.deepEqual(
+      await run(2, 'semantic.contradiction-pairs', {
+        key: keyOf(2),
+        groups: [{ entityId: 'character', anchors: [{ sceneId: 'scene-1', sentenceIndex: 0 }] }],
+        minimum: -1,
+        maximum: 1,
+      }),
+      { pairs: [] },
+    );
     const stored = async () => {
       const store = JSON.parse(await readFile(cacheFile, 'utf8'));
       const directory = `${cacheFile}.${store.generation}.zvec`;

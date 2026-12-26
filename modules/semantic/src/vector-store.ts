@@ -8,7 +8,9 @@ import {
   ZVecIndexType,
   ZVecMetricType,
   ZVecOpen,
+  ZVecQuantizeType,
 } from '@zvec/zvec';
+import { EMBEDDING_DIMENSIONS } from './contracts.js';
 
 const BATCH_SIZE = 512;
 // Bound filter parsing separately from the number of FP32 vectors returned across the native boundary.
@@ -55,13 +57,25 @@ export function readVectors(collection: ZVecCollection, keys: string[], dimensio
   return result;
 }
 
-export function openVectorCollection(directory: string, expectedCount: number): ZVecCollection {
+export function openVectorCollection(directory: string, expectedCount: number, dimensions = EMBEDDING_DIMENSIONS): ZVecCollection {
   const collection = ZVecOpen(directory, { readOnly: true });
-  if (collection.stats.docCount !== expectedCount || collection.stats.indexCompleteness.embedding !== 1) {
+  try {
+    const { dataType, dimension, indexParams } = collection.schema.vector('embedding');
+    if (
+      dataType !== ZVecDataType.VECTOR_FP32 ||
+      dimension !== dimensions ||
+      indexParams?.indexType !== ZVecIndexType.FLAT ||
+      indexParams.metricType !== ZVecMetricType.COSINE ||
+      (indexParams.quantizeType ?? ZVecQuantizeType.UNDEFINED) !== ZVecQuantizeType.UNDEFINED ||
+      collection.stats.docCount !== expectedCount ||
+      collection.stats.indexCompleteness.embedding !== 1
+    )
+      throw stale();
+    return collection;
+  } catch {
     collection.closeSync();
     throw stale();
   }
-  return collection;
 }
 
 function vectorDigest(vector: Float32Array): string {
@@ -128,7 +142,7 @@ export async function writeVectorCollection(
   } finally {
     previous?.closeSync();
   }
-  const verified = openVectorCollection(directory, rows.length);
+  const verified = openVectorCollection(directory, rows.length, dimensions);
   try {
     await verifyVectorMemberships(verified, rows, dimensions, signal, digests);
   } finally {
