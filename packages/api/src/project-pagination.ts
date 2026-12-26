@@ -44,7 +44,9 @@ export function decodeProjectAuditCursor(cursor: string | null): ProjectAuditCur
       typeof value[0] === 'string' &&
       typeof value[1] === 'string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(value[0]) &&
+      !value[0].startsWith('0000-') &&
       Number.isFinite(Date.parse(value[0])) &&
+      new Date(value[0]).toISOString().slice(0, 23) === value[0].slice(0, 23) &&
       value[1].length > 0 &&
       value[1].length <= 1024 &&
       !value[1].includes('\0')

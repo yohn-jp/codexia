@@ -14,8 +14,11 @@ test('cursor preflight does not classify valid input as a rejection', async () =
 test('audit cursor preflight rejects malformed input but admits a valid continuation', async () => {
   const operation = 'GET /api/v1/persistence/projects/{projectId}/audit';
   assert.equal((await expectedDomainRejection({ ...base, operation, query: 'cursor=' })).code, 'INVALID_CURSOR');
-  const cursor = Buffer.from(JSON.stringify(['2026-11-20T00:00:00.000000Z', 'native:fixture'])).toString('base64url');
-  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor}` }), null);
+  const cursor = time => Buffer.from(JSON.stringify([time, 'native:fixture'])).toString('base64url');
+  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor('2026-11-20T00:00:00.000123Z')}` }), null);
+  for (const invalid of ['2026-02-30T00:00:00.000123Z', '2026-01-01T24:00:00.000000Z', '0000-01-01T00:00:00.000000Z']) {
+    assert.equal((await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor(invalid)}` })).code, 'INVALID_CURSOR');
+  }
 });
 test('duplicate archive graph identity is semantic; malformed shape is not', async () => {
   const operation = 'POST /api/v1/persistence/import';

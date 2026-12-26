@@ -70,7 +70,6 @@ export {
   OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
-export { operationDigestText } from './proposal-normalization.js';
 export { exceedsProposalByteLimit, MAX_PROPOSAL_BYTES, normalizedOperation, normalizedProposal };
 /** PostgreSQL project revision; never a Git object identity. */
 export interface SnapshotId {
