@@ -12,6 +12,7 @@ import {
   type ChangeSetWriteSetEntry,
   CORE_DOCUMENT_PATHS,
   HIERARCHY_CREATE_SOURCE,
+  HIERARCHY_UPDATE_SOURCE,
   type JsonObject,
   type KnowledgeMergeChangeCommand,
   type ProjectId,
@@ -170,6 +171,22 @@ export function validateChangeSetOperations(
   const first = operations[0];
   if (provenance.source === HIERARCHY_CREATE_SOURCE && (operations.length !== 1 || first?.type !== 'document.create' || !first.hierarchy)) {
     throw validationError('A hierarchy create must be the only operation in its native ChangeSet');
+  }
+  if (
+    provenance.source === HIERARCHY_UPDATE_SOURCE &&
+    operations.some(
+      operation =>
+        operation.type !== 'document.update' ||
+        operation.command.position !== undefined ||
+        !readSet.some(
+          entry =>
+            entry.resource === 'document' &&
+            entry.id === operation.command.documentId &&
+            entry.expectedVersion === operation.command.expectedVersion,
+        ),
+    )
+  ) {
+    throw validationError('A hierarchy update must contain explicit, versioned document updates');
   }
   if (provenance.source === PUBLISHING_CHANGESET_SOURCE) {
     const observation = readSet[0];
