@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownerSetupVerdict } from '../engine/run.mjs';
+import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationUnmet } from '../preflight/observe.mjs';
@@ -950,16 +950,35 @@ export async function runLocalBootstrap({ command, deps }) {
         const interactiveRun = command === 'run' && deps.multiStage;
         const axes = plan.observation.state;
         const grantBinding = observed.host.database?.ownerSetupCheckpoint?.grantBindingSha256;
-        const hasIssuedGrant = typeof grantBinding === 'string';
+        const hasIssuedGrant = /^[a-f0-9]{64}$/u.test(grantBinding ?? '');
         if (shape?.bootstrapMode === 'owner-setup' && !hasIssuedGrant && grantBinding !== null)
           throw new UnknownState(
             'OWNER_SETUP_CHECKPOINT_UNKNOWN',
             '登録キーの発行状態を確認できません。発行も公開再開も行いません',
             'VM の登録状態を確認して同じ設定で再実行',
           );
+        if (planRoute === 'R5' && ['ready', 'unprepared'].includes(axes.A) && !registeredOwnerCheckpointReady(observed.host))
+          throw new UnknownState(
+            'OWNER_SETUP_CHECKPOINT_UNKNOWN',
+            '登録済みOwnerの消費済みgrantまたは本人性を確認できません',
+            'VM の登録状態を確認して同じ設定で再実行',
+          );
         const resumePublication = shape?.bootstrapMode === 'owner-setup' && hasIssuedGrant;
         // Already converged by the engine's own rule: there is nothing to republish, so nothing to approve.
-        const published = resumePublication && ownerSetupVerdict(axes, observed.host) === 'converged';
+        const setupVerdict =
+          shape?.bootstrapMode === 'owner-setup'
+            ? ownerSetupVerdict(axes, observed.host, observed.edge, {
+                image: release.admission.certificate.image,
+                authSchemas: deps.authSchemas,
+              })
+            : null;
+        if (setupVerdict === 'unknown')
+          throw new UnknownState(
+            'OWNER_SETUP_PUBLICATION_UNKNOWN',
+            '登録専用APIの保護された公開経路と認定済み登録状態を確認できません',
+            'VMとCloudflareの登録状態を確認し再観測する',
+          );
+        const published = resumePublication && setupVerdict === 'converged';
         // Kept from the first observation only; null when it does not show whether the ordinary Backend serves.
         if (servingAtStart === undefined) {
           const backend = observed.host.backend?.state;

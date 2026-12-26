@@ -151,11 +151,18 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     bootstrap = { bootstrapMode: 'publish-frontend' };
     world.host = {
       H: 'ready',
-      database: { ...database, authState: 'pending', setupImage: certificate.image },
+      database: { ...database, authState: 'pending', setupImage: certificate.image, databaseOid: '456' },
       backend: { state: 'setup', containerSha256: 'c'.repeat(64) },
       topology: { systemUnits: { gateState: 'open' } },
     };
-    world.edge = { deployment: null, frontendState: 'absent', frontend: null, backend: null };
+    world.edge = {
+      deployment: null,
+      frontendState: 'absent',
+      frontend: null,
+      backend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+    };
   } else if (mode === 'bootstrap') {
     intent = 'install';
     bootstrap = { initializeDatabase: true };
