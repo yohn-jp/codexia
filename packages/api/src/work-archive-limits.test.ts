@@ -114,8 +114,9 @@ function persistence(
       }
     },
     listAssertions: async () => [],
+    getModuleRecord: async () => undefined,
     listModuleRecords: async () => [],
-    listPortableModuleRecords: async () => ({ records: [], omittedAuthorityModules: [] }),
+    listPortableModuleRecords: async () => ({ records: (async function* () {})(), omittedAuthorityModules: [] }),
     ...overrides,
   };
   return {
@@ -192,7 +193,10 @@ test('archive export rejects an incomplete retained-evidence document inventory'
 test('portable archive reports internal authority namespaces without one omission per snapshot', async () => {
   const archive = await exportWorkArchive(
     persistence({
-      listPortableModuleRecords: async () => ({ records: [], omittedAuthorityModules: ['core.authority.snapshots'] }),
+      listPortableModuleRecords: async () => ({
+        records: (async function* () {})(),
+        omittedAuthorityModules: ['core.authority.snapshots'],
+      }),
       listModuleRecords: async () => {
         assert.fail('export must not load historical authority bodies');
       },
@@ -200,6 +204,62 @@ test('portable archive reports internal authority namespaces without one omissio
     projectId,
   );
   assert.deepEqual(archive.omittedRecords, ['core.authority.snapshots:*']);
+});
+
+test('portable export counts retained and omitted records separately and stops at the first excess', async () => {
+  for (const count of [10_000, 10_001]) {
+    let read = 0;
+    const records = (async function* () {
+      yield { moduleId: 'story', key: 'secret-note', value: { text: 'excluded' } };
+      for (let index = 0; index < count; index++) {
+        read++;
+        yield { moduleId: 'story', key: `note:${index}`, value: {} };
+      }
+      if (count > 10_000) assert.fail('export must stop reading at the first excess record');
+    })();
+    const pending = exportWorkArchive(
+      persistence({ listPortableModuleRecords: async () => ({ records, omittedAuthorityModules: [] }) }),
+      projectId,
+    );
+    if (count === 10_000) {
+      const archive = await pending;
+      assert.equal(archive.moduleRecords.length, count);
+      assert.deepEqual(archive.omittedRecords, ['story:secret-note']);
+    } else await assert.rejects(pending, { status: 413, code: 'WORK_ARCHIVE_LIMIT' });
+    assert.equal(read, count);
+  }
+});
+
+test('portable export stops scanning module records when the retained JSON exceeds 8 MiB', async () => {
+  const records = (async function* () {
+    yield { moduleId: 'story', key: 'secret-note', value: { text: 'x'.repeat(9 * MiB) } };
+    yield { moduleId: 'story', key: 'note', value: { text: String.fromCharCode(92).repeat(4 * MiB + 1) } };
+    assert.fail('export must not consume a record after certain byte overflow');
+  })();
+  await assert.rejects(
+    exportWorkArchive(persistence({ listPortableModuleRecords: async () => ({ records, omittedAuthorityModules: [] }) }), projectId),
+    { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' },
+  );
+});
+
+test('portable export accepts exactly 8 MiB of emitted JSON without charging excluded values or stored metadata', async () => {
+  const archiveWith = (text: string) =>
+    exportWorkArchive(
+      persistence({
+        listPortableModuleRecords: async () => ({
+          records: (async function* () {
+            yield { moduleId: 'story', key: 'secret-note', value: { text: 'x'.repeat(9 * MiB) } };
+            yield { moduleId: 'story', key: 'note', value: { text }, version: 1 };
+          })(),
+          omittedAuthorityModules: [],
+        }),
+      }),
+      projectId,
+    );
+  const overhead = Buffer.byteLength(JSON.stringify(await archiveWith('')), 'utf8');
+  const text = 'a'.repeat(8 * MiB - overhead);
+  assert.equal(Buffer.byteLength(JSON.stringify(await archiveWith(text)), 'utf8'), 8 * MiB);
+  await assert.rejects(archiveWith(`${text}a`), { status: 413, code: 'WORK_ARCHIVE_TOO_LARGE' });
 });
 
 test('portable export looks up 100 exact canonical revisions in one read', async () => {

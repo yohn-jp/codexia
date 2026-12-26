@@ -7,7 +7,7 @@ import type { WorkspacePanelRequest } from '../workspace/contracts';
 import type { WorkspaceAuthoringCoordinator } from './authoring-composition';
 import { navigationBlockMessage } from './saveMessages';
 
-type ContinuePosition = ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading'; pageIndex: number };
+export type ContinuePosition = ({ kind: 'writing' } & ManuscriptPosition) | { kind: 'reading' };
 
 export interface ContinueRequest {
   projectId: string;
@@ -36,7 +36,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   const editorPositionRef = useRef<() => { scrollTop: number }>(() => ({ scrollTop: 0 }));
   const editorPositionVersionRef = useRef(0);
   // A continue request travels from the selection command to the event that opens the document; it is never read while
-  // rendering. Once the document is open it is applied: a reading position sets the view, a writing position waits
+  // rendering. Once the document is open it is applied: reading selects the view, a writing position waits
   // in `writingContinue` for the editor to take it.
   const continueRequestRef = useRef<ContinueRequest | undefined>(undefined);
   const [writingContinue, setWritingContinue] = useState<ContinueRequest>();

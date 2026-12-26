@@ -240,7 +240,7 @@ for (const kind of ['writing', 'stale writing', 'legacy writing', 'reading', 'su
     const response = page.waitForResponse(item => new URL(item.url()).pathname === path && item.request().method() === 'GET');
     try {
       const resumeAction = candidate.getByRole('button', {
-        name: kind.endsWith('writing') ? '続きを書く' : persistenceLabels.openReadingPosition,
+        name: kind.endsWith('writing') ? '続きを書く' : persistenceLabels.readDocument,
       });
       await expect(resumeAction).toHaveAccessibleDescription(second.title);
       await resumeAction.click();
@@ -264,7 +264,9 @@ for (const kind of ['writing', 'stale writing', 'legacy writing', 'reading', 'su
     }
     await expect(page.getByRole('heading', { name: second.title, exact: true })).toBeVisible();
     if (kind === 'reading') {
-      await expect(page.getByRole('region', { name: persistenceLabels.manuscriptReading })).toBeVisible();
+      const reader = page.getByRole('region', { name: persistenceLabels.manuscriptReading });
+      await expect(reader).toBeVisible();
+      await expect(reader).toContainText(prefix);
     } else {
       if (kind !== 'writing') await expect(page.getByText('原稿が変わったため、再開位置を復元できません。')).toBeVisible();
       await expect
@@ -525,7 +527,7 @@ test('Desktop keeps its device identity across resize without writing a reading 
   const secondCandidate = panel.locator('p').filter({ hasText: f.second.title });
   await expect(secondCandidate).toBeVisible();
   await expect(secondCandidate.getByRole('button', { name: '続きを書く' })).toBeVisible();
-  await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toHaveCount(0);
+  await expect(secondCandidate.getByRole('button', { name: persistenceLabels.readDocument })).toHaveCount(0);
 });
 
 test('recent activity ignores a delayed response for a document that is no longer selected', async ({ page, authorizeAuthor }) => {
@@ -563,7 +565,7 @@ test('recent activity ignores a delayed response for a document that is no longe
     const panel = await openContinuePanel(page);
     const secondCandidate = panel.locator('p').filter({ hasText: f.second.title });
     await expect(secondCandidate).toBeVisible();
-    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toBeVisible();
+    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.readDocument })).toBeVisible();
     await page.locator(`.pg-outline-item[data-document-id="${f.second.id}"] .pg-outline-document`).click();
     await expect(page.getByRole('heading', { name: f.second.title, exact: true })).toBeVisible();
 
@@ -578,7 +580,7 @@ test('recent activity ignores a delayed response for a document that is no longe
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
     await expect(secondCandidate).toBeVisible();
-    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.openReadingPosition })).toBeVisible();
+    await expect(secondCandidate.getByRole('button', { name: persistenceLabels.readDocument })).toBeVisible();
     await expect
       .poll(async () => {
         const item = (await activity(f.author, f.project.id)).items.find(candidate => candidate.deviceType === 'desktop');
@@ -638,7 +640,7 @@ test('recent activity ignores a delayed write response from an earlier visit to 
     const secondCandidate = panel
       .locator('p')
       .filter({ hasText: f.second.title })
-      .getByRole('button', { name: persistenceLabels.openReadingPosition });
+      .getByRole('button', { name: persistenceLabels.readDocument });
     await page.locator(`.pg-outline-item[data-document-id="${f.second.id}"] > .pg-outline-row > .pg-outline-document`).click();
     await expect(page).toHaveURL(f.author.origin + writingFixturePath('desktop', f.project, f.second));
     await expect(page.getByRole('heading', { name: f.second.title, exact: true })).toBeVisible();
@@ -709,7 +711,7 @@ test('an older refresh failure does not override a successful current refresh', 
     await refresh();
     await current;
     await expect(
-      panel.locator('p').filter({ hasText: f.second.title }).getByRole('button', { name: persistenceLabels.openReadingPosition }),
+      panel.locator('p').filter({ hasText: f.second.title }).getByRole('button', { name: persistenceLabels.readDocument }),
     ).toBeVisible();
 
     const outdated = refreshResponse(500);

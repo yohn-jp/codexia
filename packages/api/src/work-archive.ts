@@ -35,6 +35,7 @@ import {
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { z } from 'zod';
+import { FACT_REVIEW_MODULE, factReviewRecord } from './fact-reviews.js';
 import { httpContract } from './http-contract.js';
 
 /**
@@ -49,6 +50,8 @@ const nonEmpty = z.string().min(1).max(512);
 /** Longest module record key in Unicode code points, as TypeSpec declares it. An artifact key is also a project path. */
 export const ARCHIVE_RECORD_KEY_MAX_LENGTH = 1024;
 const jsonObject = z.record(z.string(), z.unknown());
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
+const reviewBasisSchema = z.tuple([sha256, z.enum(EVIDENCE_ROLES), id, sha256]);
 // The portable wire models own collection limits; Zod validates the retained records.
 function archiveArrayLimits(model: string) {
   const schema = httpContract.schemas.find(({ $id }) => $id === `urn:codexia:http-contract:${model}`);
@@ -229,6 +232,15 @@ function createExportSizeFloor(): (value: unknown) => void {
     bytes += Buffer.byteLength(JSON.stringify(value), 'utf8');
     if (bytes > MAX_ARCHIVE_BYTES) failTooLarge();
   };
+}
+/** The document a review basis names, or undefined when the basis is malformed. */
+function basisDocument(basis: string): string | undefined {
+  try {
+    const parsed = reviewBasisSchema.safeParse(JSON.parse(basis));
+    return parsed.success ? parsed.data[2] : undefined;
+  } catch {
+    return undefined;
+  }
 }
 function sensitiveKey(key: string): boolean {
   return /(?:secret|password|credential|token|api[-_]?key|private[-_]?key|session|share[-_]?grants)/iu.test(key);
@@ -413,7 +425,27 @@ function validateGraph(archive: WorkArchive): void {
       fail(400, 'INVALID_WORK_ARCHIVE', 'Unresolved assertion link references missing evidence or assertion');
     }
   }
+  const links = new Set(
+    [...archive.evidence.assertionEvidence, ...archive.evidence.unresolved.assertionEvidence].map(item =>
+      JSON.stringify([item.assertionId, item.evidenceId]),
+    ),
+  );
+  const anchorDocuments = new Map(
+    [...archive.evidence.anchors, ...archive.evidence.unresolved.anchors].map(item => [item.id, item.documentId]),
+  );
   for (const record of archive.moduleRecords) {
+    if (record.moduleId === FACT_REVIEW_MODULE) {
+      // Earlier values, roles and quotes are legitimate history; only the shape and the targets must hold.
+      const parsed = factReviewRecord.safeParse(record.value);
+      const targetsHeld =
+        parsed.success &&
+        assertions.has(record.key) &&
+        parsed.data.reviews.every(review => {
+          const documentId = anchorDocuments.get(review.evidenceId);
+          return links.has(JSON.stringify([record.key, review.evidenceId])) && basisDocument(review.basis) === documentId;
+        });
+      if (!targetsHeld) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid fact review record');
+    }
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }
@@ -591,15 +623,32 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
     const unresolved = emptyUnresolved();
     const { records: modules, omittedAuthorityModules } = await reader.listPortableModuleRecords(projectId);
     omittedRecords.push(...omittedAuthorityModules.map(moduleId => `${moduleId}:*`));
-    const previouslyUnresolved = modules.find(item => item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence');
-    if (previouslyUnresolved) {
-      const decoded = unresolvedSchema.safeParse(previouslyUnresolved.value);
-      if (!decoded.success) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Retained unresolved evidence is invalid');
-      addSizeFloor(decoded.data);
-      unresolved.anchors.push(...decoded.data.anchors);
-      unresolved.mentions.push(...decoded.data.mentions);
-      unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
+    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
+    for (const omitted of omittedRecords) addSizeFloor(omitted);
+    const moduleRecords: WorkArchive['moduleRecords'] = [];
+    for await (const item of modules) {
+      if (item.moduleId === 'core.portable.archive' && item.key === 'unresolved-evidence') {
+        const decoded = unresolvedSchema.safeParse(item.value);
+        if (!decoded.success) fail(409, 'WORK_ARCHIVE_INCOMPLETE', 'Retained unresolved evidence is invalid');
+        addSizeFloor(decoded.data);
+        unresolved.anchors.push(...decoded.data.anchors);
+        unresolved.mentions.push(...decoded.data.mentions);
+        unresolved.assertionEvidence.push(...decoded.data.assertionEvidence);
+      } else if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
+        if (item.moduleId !== 'core.portable.archive') {
+          const omitted = `${item.moduleId}:${item.key}`;
+          omittedRecords.push(omitted);
+          checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
+          addSizeFloor(omitted);
+        }
+      } else {
+        const record = { moduleId: item.moduleId, key: item.key, value: item.value };
+        moduleRecords.push(record);
+        checkSnapshotCount(moduleRecords.length, archiveLimit('moduleRecords') + 1, 'Module records');
+        addSizeFloor(record);
+      }
     }
+    await assertRetiredRecordsReplaced((moduleId, key) => reader.getModuleRecord(projectId, moduleId, key));
     const currentRevisions = new Map(documents.map(item => [item.id, item]));
     const linkReadLimits = { mentionsPerAnchor: 1000, assertionsPerAnchor: 200 };
     for await (const anchors of archiveAnchorBatches(reader, projectId)) {
@@ -667,20 +716,11 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
       status: item.status,
     }));
     addSizeFloor(assertions);
-    await assertRetiredRecordsReplaced(async (moduleId, key) => modules.find(item => item.moduleId === moduleId && item.key === key));
-    const moduleRecords: WorkArchive['moduleRecords'] = [];
-    for (const item of modules) {
-      if (omitPortableModuleRecord(item.moduleId, item.key, item.value)) {
-        if (!(item.moduleId === 'core.portable.archive')) omittedRecords.push(`${item.moduleId}:${item.key}`);
-        continue;
-      }
-      const record = { moduleId: item.moduleId, key: item.key, value: item.value };
-      addSizeFloor(record);
-      moduleRecords.push(record);
-    }
+    const settings = safeSettings(project.settings, omittedRecords);
+    checkSnapshotCount(omittedRecords.length, archiveLimit('omittedRecords') + 1, 'Omitted records');
     const result: WorkArchive = {
       format: WORK_ARCHIVE_FORMAT,
-      project: { title: project.title, settings: safeSettings(project.settings, omittedRecords) },
+      project: { title: project.title, settings },
       documents: documents.sort((a, b) => a.id.localeCompare(b.id)),
       knowledge: {
         nodes: nodes.sort((a, b) => a.id.localeCompare(b.id)),

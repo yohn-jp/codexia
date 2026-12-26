@@ -696,7 +696,7 @@ export interface PersistenceReader {
   /** Portable exchange excludes internal authority payloads at the SQL boundary. */
   listPortableModuleRecords(
     projectId: ProjectId,
-  ): Promise<{ records: readonly ModuleRecord[]; omittedAuthorityModules: readonly string[] }>;
+  ): Promise<{ records: AsyncIterable<ModuleRecord>; omittedAuthorityModules: readonly string[] }>;
   getProject(projectId: ProjectId): Promise<Project | undefined>;
   /** Recent-project keyset page; `limit` includes the optional lookahead row. `ids` restricts the set before paging. */
   listProjectPage?(limit: number, after?: ProjectPageCursor, ids?: readonly ProjectId[]): Promise<readonly Project[]>;

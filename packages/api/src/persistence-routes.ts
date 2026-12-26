@@ -19,6 +19,7 @@ import {
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { applyKnowledgeMerge, planKnowledgeMerge } from '@codexia/persistence-postgres/knowledge-merge';
+import { type FactReview, FactReviewError, readFactReviews, saveFactReviews } from './fact-reviews.js';
 import {
   applyNativeChangeSet,
   approveNativeChangeSet,
@@ -146,6 +147,7 @@ function knowledgeCursor(cursor: KnowledgeCursor): string {
 }
 
 function errorResponse(error: unknown): PersistenceRouteResponse {
+  if (error instanceof FactReviewError) return { status: 409, body: { error: error.message, code: error.code } };
   if (error instanceof WorkArchiveError) return { status: error.status, body: { error: error.message, code: error.code } };
   if (error instanceof NativeKnowledgeServiceError)
     return { status: error.code === 'snapshot_unavailable' ? 409 : 400, body: { error: error.message, code: error.code.toUpperCase() } };
@@ -831,7 +833,7 @@ const handlers: Record<string, PersistenceHandler> = {
         if (node?.status !== 'confirmed' || node.deletedAt)
           failure(409, 'KNOWLEDGE_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the Knowledge node before confirming this assertion');
       }
-      return transaction.saveAssertion({
+      const saved = await transaction.saveAssertion({
         projectId,
         id: assertionId,
         proposition,
@@ -842,8 +844,28 @@ const handlers: Record<string, PersistenceHandler> = {
         status: allowedStatus(body.status, ASSERTION_STATUSES, 'status'),
         expectedVersion: body.expectedVersion === null ? null : integer(body.expectedVersion, 'expectedVersion', 1),
       });
+      // Decisions on an unsaved change become history in the same transaction as the change itself.
+      const reviews = body.reviews as FactReview[] | undefined;
+      if (reviews?.length)
+        await saveFactReviews(transaction, projectId, assertionId, reviews, (body.reviewsVersion as number | null) ?? null);
+      return saved;
     });
     return { status: 200, body: { assertion } };
+  },
+  persistence_assertion_reviews_get: async (input, persistence) => {
+    const projectId = input.params.projectId as ProjectId;
+    const assertionId = input.params.assertionId as AssertionId;
+    return { status: 200, body: await persistence.read(reader => readFactReviews(reader, projectId, assertionId)) };
+  },
+  persistence_assertion_reviews_post: async (input, persistence) => {
+    const projectId = input.params.projectId as ProjectId;
+    const assertionId = input.params.assertionId as AssertionId;
+    await input.requireAuthor();
+    const body = input.body as { review: FactReview; expectedVersion: number | null };
+    const history = await persistence.transaction(transaction =>
+      saveFactReviews(transaction, projectId, assertionId, [body.review], body.expectedVersion),
+    );
+    return { status: 201, body: history };
   },
   persistence_assertion_evidence_get: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
