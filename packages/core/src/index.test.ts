@@ -143,7 +143,10 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
   const initial = (await core.observe(id)).snapshot;
   const grant = { clientId: 'client-a', subject: 'owner', grantRevision: 3, assertActive() {} };
   const a = operation(initial, 'bible/a.yaml', 'A');
-  const b = operation(initial, 'bible/b.yaml', 'B');
+  const b = {
+    ...operation(initial, 'meta/scriptorium/modules/semantic/settings.json', JSON.stringify({ schemaVersion: 1, rerankerEnabled: false })),
+    effect: 'project-settings' as const,
+  };
   const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
   await core.propose(id, batch, grant);
   const applied = present(await core.getProposal(id, batch.id));
@@ -196,6 +199,13 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
   );
   assert.equal(await core.getProposal(id, revoked.id), null);
   assert.deepEqual((await core.observe(id)).snapshot, before);
+  const restricted: ChangeProposal = {
+    ...revoked,
+    id: randomUUID(),
+    operations: [{ ...operation(before, 'meta/scriptorium/modules/story/v1/series.json', '{}'), effect: 'settings' }],
+  };
+  await assert.rejects(core.propose(id, restricted, grant), /permits only admitted project writing operations/u);
+  assert.equal(await core.getProposal(id, restricted.id), null);
   const existing: ChangeProposal = { ...revoked, id: randomUUID() };
   await core.propose(id, existing);
   await assert.rejects(core.propose(id, existing, grant), /different actor/u);

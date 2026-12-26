@@ -291,7 +291,7 @@ function operation(context: ModuleActionContext, path: string, revision: string 
     generation: 0,
     projectId: context.reader.snapshot.projectId,
     baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'settings',
+    effect: 'metadata',
     reads: [{ path, revision }],
     writes: [{ path, revision, content }],
     message,
