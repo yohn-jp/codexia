@@ -1009,6 +1009,49 @@ test('host configuration converges only when every admitted stage is observed do
   }
 });
 
+test('host configuration rejects a newly observed, unapproved bootstrap checkpoint', async () => {
+  const { s, state, cleanup } = setup('bootstrap');
+  try {
+    s.world.host.H = 'partial';
+    s.world.host.database = {
+      state: 'initialized',
+      authState: 'pending',
+      authSchemaSha256: schema,
+      schemaFingerprint,
+      clusterId: '123',
+      databaseOid: '456',
+      setupImage: s.certificate.image,
+    };
+    s.preflightBase.initializeDatabase = false;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      now: s.clock(),
+      context: target,
+    });
+    assert.equal(plan.candidateRoute, 'R4');
+    s.approved = { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } };
+    const edge = ports(s, []);
+    const original = edge.ansible.run;
+    edge.ansible.run = async (...args) => {
+      await original(...args);
+      s.world.host.database = {
+        ...s.world.host.database,
+        authState: 'absent',
+        databaseOid: '456',
+        bootstrapIntent: { clusterId: '123', databaseOid: '456', image: s.certificate.image },
+      };
+    };
+    const result = await runDeployment({ request: request(s, state), ports: edge, clock: s.clock });
+    assert.equal(result.phases['host-config'], 'FAILED');
+    assert.match(result.errors['host-config'], /does not own/u);
+  } finally {
+    cleanup();
+  }
+});
+
 test('the deploy variables name the approved prior release so the native admission can bind to it', async () => {
   for (const [mode, expected] of [
     ['update', installedImage],

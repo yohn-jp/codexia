@@ -44,6 +44,8 @@
         CODEXIA_TARGET_REPOSITORY: "{{ codexia_target_repository }}"
         CODEXIA_TARGET_REPOSITORY_ID: "{{ codexia_target_repository_id }}"
         CODEXIA_TARGET_OWNER_ID: "{{ codexia_target_owner_id }}"
+        CODEXIA_HOST_LOCK_HOLDER_PID: "{{ codexia_host_lock_holder_pid | default('') | string }}"
+        CODEXIA_HOST_LOCK_VERIFIER: "{{ playbook_dir }}/host-lock-held.py"
       register: codexia_schema_plan
       changed_when: false
       no_log: true
