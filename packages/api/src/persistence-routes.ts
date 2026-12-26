@@ -19,7 +19,7 @@ import {
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { applyKnowledgeMerge, planKnowledgeMerge } from '@codexia/persistence-postgres/knowledge-merge';
-import { type FactReview, readFactReviews, saveFactReviews } from './fact-reviews.js';
+import { type FactReview, FactReviewError, readFactReviews, saveFactReviews } from './fact-reviews.js';
 import {
   applyNativeChangeSet,
   approveNativeChangeSet,
@@ -147,6 +147,7 @@ function knowledgeCursor(cursor: KnowledgeCursor): string {
 }
 
 function errorResponse(error: unknown): PersistenceRouteResponse {
+  if (error instanceof FactReviewError) return { status: 409, body: { error: error.message, code: error.code } };
   if (error instanceof WorkArchiveError) return { status: error.status, body: { error: error.message, code: error.code } };
   if (error instanceof NativeKnowledgeServiceError)
     return { status: error.code === 'snapshot_unavailable' ? 409 : 400, body: { error: error.message, code: error.code.toUpperCase() } };

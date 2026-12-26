@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { factDigest, type Review, reviewBasis, reviewState, reviewsByEvidence } from './fact-review';
+import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
+import { type Review, reviewState, reviewsByEvidence } from './fact-review';
 
 test('reopen a preview as a saved fact, keeping unreviewed and changed passages separate without persisting prose', async () => {
   const fact = { statement: '出生地：王都', fieldName: '出生地', fieldValue: '王都' };

@@ -1,7 +1,8 @@
+import { factDigest } from '@codexia/contracts/fact-review';
 import type { Assertion } from '@codexia/persistence-contracts';
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../api';
-import { factDigest, type Review } from './fact-review';
+import { factReviewFailure, type Review } from './fact-review';
 
 type Saved = Awaited<ReturnType<typeof api.persistenceAssertionReviews>>;
 
@@ -39,7 +40,7 @@ export function useFactReviews(projectId: string, assertionId: string, propositi
       setLoaded({ ...saved, digest: loaded.digest });
     } catch (cause) {
       const stale = cause instanceof ApiError && cause.status === 409;
-      setError(stale ? '判断が別の操作で更新されました。内容を確認して選び直してください。' : '判断を保存できませんでした。');
+      setError((cause instanceof ApiError && factReviewFailure(cause.code)) || '判断を保存できませんでした。');
       if (stale) setAttempt(previous => previous + 1);
     } finally {
       setSaving(false);

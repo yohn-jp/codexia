@@ -121,7 +121,7 @@ export function FactEditor({
               evidenceVersion={evidenceVersion}
               documentLabels={documentLabels}
               onOpenEvidence={onOpenEvidence}
-              onSave={() => onSave(next, draft?.reviews)}
+              onSave={reviews => onSave(next, reviews)}
               unsaved={{
                 reviews: draft?.reviews ?? noReviews,
                 record: review => {

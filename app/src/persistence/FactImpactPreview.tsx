@@ -1,3 +1,4 @@
+import { reviewBasis } from '@codexia/contracts/fact-review';
 import type { Assertion } from '@codexia/persistence-contracts';
 import { useMemo } from 'react';
 import type { PersistenceAnchorView } from '../api';
@@ -5,7 +6,7 @@ import { Button } from '../ui/Button';
 import { quoteSourceLabel, revealableEvidence } from './evidence-source';
 import { FactReview } from './FactReview';
 import { groupImpact } from './fact-impact';
-import { type Review, reviewBasis, reviewState, reviewsByEvidence } from './fact-review';
+import { type Review, reviewState, reviewsByEvidence } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
 import { useFactReviews } from './useFactReviews';
@@ -32,7 +33,8 @@ export function FactImpactPreview({
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   busy: boolean;
-  onSave?: () => void;
+  /** Receives the decisions on the unsaved change that still match what the review shows. */
+  onSave?: (reviews: Review[]) => void;
   /** Present for a change that is not saved yet: its decisions stay with the draft. */
   unsaved?: { reviews: readonly Review[]; record: (review: Review) => void };
 }) {
@@ -46,7 +48,11 @@ export function FactImpactPreview({
       const draft = unsaved?.reviews.find(review => review.evidenceId === link.evidenceId);
       return { link, evidence, review: reviewState(history.get(link.evidenceId) ?? [], basis, draft) };
     });
-    return { ...groupImpact(candidates), count: candidates.length };
+    const decided = candidates.flatMap(({ link, review }) => {
+      const current = unsaved?.reviews.find(item => item.evidenceId === link.evidenceId);
+      return current && review.current === current ? [current] : [];
+    });
+    return { ...groupImpact(candidates), count: candidates.length, decided };
   }, [rows, digest, history, unsaved?.reviews]);
   const record = unsaved?.record ?? save;
   const disabled = busy || saving;
@@ -109,7 +115,7 @@ export function FactImpactPreview({
       {onSave !== undefined && (
         <>
           <p className={styles.guidance}>保存すると確定済みの命題を置き換え、候補に戻します。本文は変更しません。</p>
-          <Button type="button" disabled={busy} className={styles.button} onClick={onSave}>
+          <Button type="button" disabled={busy} className={styles.button} onClick={() => onSave(result.decided)}>
             変更を候補として保存
           </Button>
         </>

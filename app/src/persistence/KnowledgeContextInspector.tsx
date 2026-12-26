@@ -16,6 +16,7 @@ import { AssertionEvidenceList } from './AssertionEvidenceList';
 import { revealableEvidence } from './evidence-source';
 import { FactEditor } from './FactEditor';
 import { type FactDraft, type FactDrafts, updateFactDraft } from './fact-fields';
+import { factReviewFailure } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 import { KnowledgeEvidenceList } from './KnowledgeEvidenceList';
 import { KnowledgeRelationProjection } from './KnowledgeRelationProjection';
@@ -211,6 +212,8 @@ export function KnowledgeContextInspector({
       } catch (error) {
         if (error instanceof ApiError && error.code === 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION')
           throw new Error('現在の本文を支持する根拠を確認してから、命題を確定してください。');
+        const reviewFailure = error instanceof ApiError && error.code?.startsWith('FACT_REVIEW_') && factReviewFailure(error.code);
+        if (reviewFailure) throw new Error(reviewFailure);
         throw error;
       }
       onDraftChange(previous =>
