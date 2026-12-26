@@ -118,6 +118,8 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 既にパッケージだけを更新していた場合は、実際に配備した旧版を既存の署名済みAPT配布元から版指定で取得し、再インストールせず `dpkg-deb --extract` で展開します。展開先の `usr/lib/codexia-bootstrap/deploy/default-release` をサービスアカウントが読み取れる非公開の場所に置き、`--prior-release-dir` に指定します。パッケージ公開の `bootstrap-v*` タグを `--prior-release-tag` に指定しても製品配備セットは取得できません。別発行の署名済み製品配備Releaseがある場合にだけ、そのタグを使えます。旧セットを確認できない場合は別の版を推測して渡さず、更新を止めます。
 
+旧版の登録専用APIが残るなど未完の初回導入を完遂する場合は、同じ方法で旧署名済みセットを保全し、`sudo codexia-bootstrap run --complete-prior-setup --prior-release-dir <dir>` を明示します。旧認定のR5/R6をそれぞれ承認し、通常Backendが稼働した後は `--complete-prior-setup` を外した別のrunで新候補へ更新します。
+
 ## 独立復元後の保護公開（R3）
 
 [保護された復旧](../../../docs/deployment/PROTECTED-RECOVERY.sdoc) の手順で復旧担当者が独立復元と失効、元writer・executorの遮断を完了し、対象VMに保護記録を配置した場合だけ、配備運用者は対話で次の入口を使います。

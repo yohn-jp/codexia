@@ -229,6 +229,22 @@ test('a certified but unpublished release is proven physically before the residu
   assert.equal(await db.receipt(), certified);
 });
 
+test('a separately certified intermediate receipt proves the old prefix before continuing with that installed release', async t => {
+  const first = await release(t);
+  const second = await nextRelease(t, first, addProbe, declareProbe);
+  const third = await nextRelease(t, second, { name: 'retitle', app: "UPDATE project SET title = 'converted';" });
+  const db = await installed(t);
+  await db.migrate(first, second);
+  assert.deepEqual((await db.plan(first, second)).steps, [], 'the old intent may still name the first image after the receipt commits');
+  await assert.rejects(db.plan(first, third), /neither the installed release nor this migration/);
+  assert.deepEqual((await db.plan(second, third)).steps, ['retitle']);
+  const rewritten = await release(t, third);
+  await writeFile(path.join(rewritten, 'migrations/add-probe.sql'), probeTable);
+  await assert.rejects(db.plan(second, rewritten), /not the beginning/);
+  assert.deepEqual(await db.migrate(second, third), { applied: ['retitle'] });
+  assert.equal(await db.title(), 'converted');
+});
+
 test('a release without steps still has the installed release proven while planning', async t => {
   const first = await release(t);
   const reworded = await release(t, first);

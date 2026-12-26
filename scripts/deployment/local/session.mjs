@@ -77,6 +77,9 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
+export const probeRepairGuide = address =>
+  `同じVM・State・公開先の設定で --allow-rotate '${address}' のみを指定して再実行し、資格限定のPlanを別承認してください。旧Tokenとそれに依存するActions資格は失効します`;
+
 // The protected recovery roles have their own approvals and evidence. A normal bootstrap rerun cannot authorize them.
 const RECOVERY_HANDOFF = Object.freeze({
   R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
@@ -101,6 +104,8 @@ const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
     ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
+    ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
+    ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
@@ -227,7 +232,7 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
 }
 
 /** The independently approved reissue of an expired enrollment grant. It names public identities only; no key or digest. */
-function ownerGrantReissue(target, image, uid) {
+export function ownerGrantReissue(target, image, uid) {
   const environment = [
     `XDG_RUNTIME_DIR=/run/user/${uid}`,
     `CODEXIA_IMAGE_REPOSITORY=${image.split('@')[0]}`,
@@ -667,18 +672,23 @@ export async function installConnector({ deps, target, adoption, expected, asser
         `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
+    // A missing probe may prevent the observation itself; both paths name the same independently approved recovery.
+    const probeMissing = !probe?.client_secret && Boolean(observation.existing[deps.probeTokenAddress]);
+    const probeUnavailable = reason =>
+      new NeedsAction(
+        adoption ? 'PROBE_ADOPTION_CREDENTIAL' : 'PROBE_REPAIR_REQUIRED',
+        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${reason}）。対象: ${deps.probeTokenAddress}`,
+        adoption
+          ? '取込み記録を保持し、同じ取込みを再観測して表示された保護再開の手順に従ってください'
+          : probeRepairGuide(deps.probeTokenAddress),
+      );
     const verified = await deps.observeWorld().catch(error => {
+      if (probeMissing && ['PROBE_CREDENTIAL', 'PROBE_REPAIR_REQUIRED'].includes(error?.code)) throw probeUnavailable('観測資格の欠損');
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
     await assertHost?.(verified);
     const unmet = r4PublicationUnmet(verified.host, verified.edge, expected);
-    // An imported probe Service Token has no recoverable secret. Name the exact address and grant instead of a generic retry.
-    if (unmet.length && probe?.client_id && !probe.client_secret && observation.existing[deps.probeTokenAddress])
-      throw new NeedsAction(
-        'PROBE_CREDENTIAL_UNRECOVERABLE',
-        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
-        '秘密を失った Token は、旧 VM の connector を停止した建て直しでだけ作り直します。新しい VM へ建て直してください',
-      );
+    if (unmet.length && probeMissing) throw probeUnavailable(unmet.join('、'));
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
@@ -872,6 +882,7 @@ export async function runLocalBootstrap({ command, deps }) {
       ui.step?.('認定 Release を照合');
       release = await deps.acquireRelease();
       ui.notice(`認定Release検証済み: ${deps.target.repository} / source ${release.summary.sourceSha.slice(0, 12)}`);
+      if (deps.completePriorSetup) ui.notice('旧認定セットの未完R4/R5/R6のみを完遂します。現認定候補への更新は別のrun・別承認です');
       running(deps);
       await deps.configureTarget?.();
       running(deps);
@@ -905,8 +916,70 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored })),
         );
-        if (deps.recoverRestored && (observed.retired || observed.adoption))
+        if (
+          deps.recoverRestored &&
+          (observed.retired || observed.adoption || observed.preparedCandidate || Object.hasOwn(observed, 'probeRepair'))
+        )
           throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
+        if (Object.hasOwn(observed, 'probeRepair')) {
+          if (observed.probeRepair === null) {
+            ui.notice(
+              observed.probeReachability
+                ? '既存の観測資格の実疎通を確認しました。再発行せず終了します'
+                : 'Stateの観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。再発行せず終了します',
+            );
+            outcome = 'CONTINUES';
+            return EXIT.OK;
+          }
+          ui.notice('観測用Service Tokenの資格が欠損しています。同一State・VMでの資格限定修復です');
+          if (command !== 'run') {
+            ui.notice('製品の配備は行いません。runで資格修復のPlanを独立承認してください');
+            return EXIT.OK;
+          }
+          changeStarted = true;
+          const repaired = await deps.repairProbe(observed.probeRepair);
+          outcome = 'CONTINUES';
+          ui.notice(
+            repaired.probeReachability
+              ? '新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください'
+              : '新しい観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。製品配備後に独立確認してください',
+          );
+          return EXIT.OK;
+        }
+        if (observed.preparedCandidate) {
+          const binding = observed.preparedCandidate;
+          const request = {
+            id: 'prepared-candidate',
+            title: binding.migration ? '未登録の準備済みDBを認定schema移行で新版へ引き継ぐ' : '準備済みDBを同一schemaの新版認定へ引き継ぐ',
+            binding,
+            details: [
+              `DB ${binding.evidence.database}`,
+              `旧: ${binding.priorImage}`,
+              `新: ${binding.image}`,
+              `schema: ${binding.fingerprint}`,
+              ...(binding.migration ? [`移行ステップ ${binding.migration.steps} / ${binding.migration.digest}`] : []),
+            ],
+            impact: [
+              binding.migration
+                ? '空DBへ認定済みの残りの移行だけを適用し、物理schemaを検証して導入image記録を変更する。再初期化やOwner操作は行わない。'
+                : 'Owner・grantの現状と既存資格、閉鎖済みAPI・空原稿を再検証し、初期導入のimage記録だけ変更する。DB初期化・再登録・grant再発行はしない。',
+            ],
+          };
+          if (command !== 'run') {
+            showNote(ui, request.title, [...request.details, ...request.impact]);
+            throw new NeedsAction(
+              'PREPARED_CANDIDATE',
+              request.title,
+              `runで別承認してください（--approve ${request.id}@${approvalDigest(request.id, binding)}）`,
+            );
+          }
+          if (!(await ui.approve(request)))
+            throw new NeedsAction('NOT_APPROVED', '準備済みDBの引き継ぎを中止しました', '旧Releaseの記録は保持されています');
+          running(deps);
+          changeStarted = true;
+          await deps.rebindPreparedCandidate(binding);
+          observed = await deps.observeWorld({ inspectAdoption: true });
+        }
         if (observed.retired) {
           changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
@@ -1022,6 +1095,12 @@ export async function runLocalBootstrap({ command, deps }) {
         const { plan, planSha256 } = window ? currentPlan({ deps, release, observed, intent, window, createPlan: deps.createPlan }) : first;
         const planRoute = routeOf(plan);
         const shapeId = shapeKey(plan);
+        if (deps.completePriorSetup && ROUTES[shapeId] && !['R4', 'R5', 'R6'].includes(planRoute))
+          throw new NeedsAction(
+            'PRIOR_SETUP_ROUTE',
+            '旧認定の完遂はR4/R5/R6だけを許可します',
+            '別の保護復旧や通常更新は --complete-prior-setup を外して独立承認してください',
+          );
         const shape = shapeId === 'R3' && !deps.recoverRestored ? null : ROUTES[shapeId];
         let enrollmentKey;
         const interactiveRun = command === 'run' && deps.multiStage;
@@ -1390,6 +1469,8 @@ export async function runLocalBootstrap({ command, deps }) {
           } else if (planRoute === 'R6') {
             outcome = 'ACTIVATED';
             ui.notice('初回配備の有効化を確認しました');
+            if (deps.completePriorSetup)
+              ui.notice('旧認定の初回配備が完了しました。新認定へは --complete-prior-setup を外して別のrunと承認で更新してください');
           } else if (planRoute === 'R8') {
             outcome = 'ACTIVATED';
             ui.notice('通常更新を確認しました');

@@ -7,10 +7,11 @@ import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
+import { assertPriorSetupHost, preparedCandidateBinding, rebindPreparation, resolvePreparedCandidate } from './bootstrap.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
-import { EXIT, migratePublicProtocol, runLocalBootstrap } from './session.mjs';
+import { EXIT, migratePublicProtocol, NeedsAction, runLocalBootstrap } from './session.mjs';
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
@@ -158,6 +159,14 @@ for (const previousFrontend of [false, true])
       assert.equal(s.calls().length, 0);
       s.deps.recoverRestored = true;
       s.deps.recoverRetainedState = async () => assert.fail('R3 must not restore OpenTofu State');
+      const observeWorld = s.deps.observeWorld;
+      for (const unrelated of [{ preparedCandidate: {} }, { probeRepair: {} }]) {
+        s.deps.observeWorld = async options => ({ ...(await observeWorld(options)), ...unrelated });
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+        assert.equal(requests.length, 0);
+        assert.equal(s.calls().length, 0);
+      }
+      s.deps.observeWorld = observeWorld;
       for (const mutate of [
         value => {
           delete value.host.recovery;
@@ -461,6 +470,62 @@ test('R4 runs host configuration (connector deferred), then approved Cloudflare 
   }
 });
 
+test('the explicit old certified setup resumes R4 before, during, or after application DDL', async () => {
+  for (const state of ['pristine', 'unconverged', 'initialized']) {
+    const s = scenario('r4');
+    try {
+      const prior = s.priorRelease();
+      const old = prior.admission.certificate;
+      const world = s.readWorld();
+      world.host.H = 'partial';
+      world.host.topology = {
+        hostReadyExceptConnector: true,
+        systemUnits: { gateState: 'closed' },
+        secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true },
+      };
+      world.host.database = {
+        state,
+        authState: 'absent',
+        ...(state === 'initialized' ? { schemaFingerprint: old.identity.migrationFingerprint } : {}),
+        clusterId: '123',
+        databaseOid: '456',
+        bootstrapIntent: { image: old.image, clusterId: '123', databaseOid: '456' },
+      };
+      fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      s.deps.acquireRelease = async () => prior;
+      s.deps.completePriorSetup = true;
+      const observe = s.deps.observeWorld;
+      s.deps.preflightHost = async () => {
+        const fresh = await observe();
+        assertPriorSetupHost(fresh, old, s.deps.authSchemas);
+        return fresh;
+      };
+      const approvals = [];
+      s.deps.ui.approve = async request => {
+        approvals.push(request.id);
+        return true;
+      };
+      s.env.SETUP_IMAGE = old.image;
+      r4Infrastructure(s, { outputs: outputsOf });
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.deepEqual(approvals, ['r4', 'connector-install']);
+      assert.equal(s.calls()[0].vars.codexia_auth_bootstrap_image, old.image);
+      assert.equal(s.calls()[0].vars.codexia_database_initialization_approved, state !== 'initialized');
+      if (state === 'initialized') assert.equal(s.calls()[0].vars.codexia_auth_continuation_approved, true);
+      assert.equal(s.readWorld().host.database.setupImage, old.image);
+      assert.equal(s.readWorld().host.database.databaseOid, '456');
+      assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.grantBindingSha256, null);
+      assert.equal(s.readWorld().host.backend.state, 'absent');
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.ok(approvals.includes('r5'));
+      assert.equal(s.readWorld().host.database.setupImage, old.image);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R4 stays unknown when connector execution succeeds but protected publication is not verified', async () => {
   const s = scenario('r4');
   try {
@@ -617,6 +682,7 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
 
     const registered = s.readWorld();
     registered.host.database.authState = 'unprepared';
+    registered.host.database.ownerBindingSha256 = `sha256:${h('d')}`;
     fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(ids.slice(4), ['r5-prepare-activation', 'r6']);
@@ -626,6 +692,285 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
     assert.equal(selections, 2);
     assert.equal(s.readWorld().host.backend.state, 'running');
     assert.ok(hostLockFree(s.state));
+  } finally {
+    s.cleanup();
+  }
+});
+
+for (const authState of ['pending', 'pending-markerless', 'pending-issued', 'unprepared', 'ready']) {
+  test(`same-schema ${authState} rebind preserves identity and resumes through R5 after a lost response`, async () => {
+    const s = scenario('r5');
+    try {
+      const release = await s.deps.acquireRelease();
+      const candidate = release.admission.certificate;
+      const awaitedFrontend = release.admission.frontend.identity;
+      const prior = structuredClone(candidate);
+      prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
+      prior.verifiedMainSha =
+        prior.verifyRun.headSha =
+        prior.identity.sourceSha =
+        prior.producer.sourceSha =
+        prior.producer.receipt.sourceSha =
+          release.admission.git('rev-parse', 'HEAD~2').trim();
+      prior.identity.version = prior.producer.receipt.version = '0.1.1';
+      const worldPath = path.join(s.dir, 'world.json');
+      const edit = update => {
+        const world = s.readWorld();
+        update(world);
+        fs.writeFileSync(worldPath, JSON.stringify(world));
+      };
+      edit(world => {
+        world.host.backend = { state: 'absent' };
+        world.host.topology.systemUnits.gateState = 'closed';
+        world.host.topology.preparedSecrets = { base: true, auth: true };
+        world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+        world.host.database.authState = authState.startsWith('pending') ? 'pending' : authState;
+        world.host.database.ownerBindingSha256 = authState.startsWith('pending') ? null : `sha256:${h('d')}`;
+        if (authState === 'pending-markerless') world.host.database.ownerSetupCheckpoint.setupMarkerPresent = false;
+        if (!['pending', 'pending-markerless'].includes(authState)) {
+          world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('e');
+          world.host.database.preparedOwnerSha256 = h('2');
+          world.edge.frontendState = 'running';
+          world.edge.frontend = { ...awaitedFrontend, sourceSha: prior.identity.sourceSha, version: prior.identity.version };
+          world.edge.deployment = { versionId: 'v-old' };
+        }
+        if (authState === 'ready') world.host.database.settingsSha256 = h('a');
+        world.host.database.authoringEmpty = true;
+      });
+      const observe = s.deps.observeWorld;
+      const args = {
+        stateDirectory: s.state,
+        observe,
+        ansible: s.deps.ports.ansible,
+        target: s.deps.target,
+        prior,
+        candidate,
+        authSchemas: s.deps.authSchemas,
+      };
+      s.deps.observeWorld = async () => {
+        const observed = await observe();
+        const binding = preparedCandidateBinding({ ...args, host: observed.host });
+        return binding ? { ...observed, preparedCandidate: binding } : observed;
+      };
+      s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
+      const ids = [];
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        if (request.id === 'prepared-candidate')
+          edit(world => {
+            if (['pending', 'pending-markerless'].includes(authState)) world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
+            else world.host.database.preparedOwnerSha256 = h('3');
+          });
+        return true;
+      };
+      assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+      assert.equal(s.calls().length, 0, 'changed secret or Owner proof must stop before the host operation');
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        return true;
+      };
+      const before = structuredClone(s.readWorld().host.database);
+      s.env.LOSE_REBIND_RESPONSE = '1';
+      assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+      assert.deepEqual(s.readWorld().host.database, {
+        ...before,
+        setupImage: candidate.image,
+        bootstrapIntent: { ...before.bootstrapIntent, image: candidate.image },
+      });
+      assert.deepEqual(
+        s.calls().map(call => call.stage),
+        ['rebind-prepared-candidate.yml'],
+      );
+      assert.equal(s.calls()[0].locked, true);
+      delete s.env.LOSE_REBIND_RESPONSE;
+      if (authState === 'pending-markerless') s.deps.multiStage = true;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
+      assert.ok(ids.includes('r5'), ids.join(','));
+      assert.equal(s.uploads.length, 1);
+      if (authState === 'pending-markerless') {
+        assert.ok(ids.includes('r5-owner-setup'), ids.join(','));
+        assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.setupMarkerPresent, true);
+        assert.equal(s.readWorld().host.backend.state, 'setup');
+      } else assert.deepEqual(s.deps.revealed, []);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  });
+}
+
+for (const emptyAuthSchema of [false, true]) {
+  test(`markerless ${emptyAuthSchema ? 'empty Auth namespace' : 'absent Auth'} rebind resumes R4 and reaches R5`, async () => {
+    const s = scenario('r4');
+    try {
+      const candidate = (await s.deps.acquireRelease()).admission.certificate;
+      const prior = structuredClone(candidate);
+      prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
+      prior.verifiedMainSha =
+        prior.verifyRun.headSha =
+        prior.identity.sourceSha =
+        prior.producer.sourceSha =
+        prior.producer.receipt.sourceSha =
+          'a'.repeat(40);
+      prior.identity.version = prior.producer.receipt.version = '0.1.1';
+      const world = s.readWorld();
+      world.host.H = 'partial';
+      world.host.topology = {
+        hostReadyExceptConnector: true,
+        systemUnits: { gateState: 'closed' },
+        preparedSecrets: { base: true, auth: false },
+        secretHashes: { 'codexia-postgres-admin-password': h('1') },
+      };
+      world.host.database = {
+        state: 'initialized',
+        authState: 'absent',
+        clusterId: '123',
+        databaseOid: '456',
+        schemaFingerprint: candidate.identity.migrationFingerprint,
+        authoringEmpty: true,
+        ...(emptyAuthSchema ? { emptyAuthSchema: true } : {}),
+        bootstrapIntent: { image: prior.image, clusterId: '123', databaseOid: '456' },
+      };
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+      const observe = s.deps.observeWorld;
+      const args = {
+        stateDirectory: s.state,
+        observe,
+        ansible: s.deps.ports.ansible,
+        target: s.deps.target,
+        prior,
+        candidate,
+        authSchemas: s.deps.authSchemas,
+      };
+      s.deps.observeWorld = async () => {
+        const observed = await observe();
+        const binding = preparedCandidateBinding({ ...args, host: observed.host });
+        return binding ? { ...observed, preparedCandidate: binding } : observed;
+      };
+      s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
+      const ids = [];
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        return true;
+      };
+      s.env.SETUP_IMAGE = candidate.image;
+      s.deps.multiStage = true;
+      r4Infrastructure(s, { outputs: outputsOf });
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.deepEqual(ids, ['prepared-candidate', 'r4', 'connector-install', 'r5', 'r5-owner-setup']);
+      assert.equal(s.calls()[0].stage, 'rebind-prepared-candidate.yml');
+      assert.equal(s.readWorld().host.database.setupImage, candidate.image);
+      assert.equal(s.readWorld().host.backend.state, 'setup');
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  });
+}
+
+test('new-schema prepared migration uses the certified prefix and resumes a receipt written before the intent', async () => {
+  const s = scenario('r5');
+  try {
+    const candidate = (await s.deps.acquireRelease()).admission.certificate;
+    const certified = (character, version, fingerprint) => {
+      const certificate = structuredClone(candidate);
+      certificate.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h(character)}`;
+      certificate.verifiedMainSha =
+        certificate.verifyRun.headSha =
+        certificate.identity.sourceSha =
+        certificate.producer.sourceSha =
+        certificate.producer.receipt.sourceSha =
+          character.repeat(40);
+      certificate.identity.version = certificate.producer.receipt.version = version;
+      certificate.identity.migrationFingerprint = fingerprint;
+      return certificate;
+    };
+    const prior = certified('a', '0.1.0', `sha256:${h('7')}`);
+    const intermediate = certified('b', '0.1.1', `sha256:${h('8')}`);
+    const known = new Map([prior, intermediate, candidate].map(c => [c.image, c]));
+    const worldFile = path.join(s.dir, 'world.json');
+    const edit = update => {
+      const world = s.readWorld();
+      update(world);
+      fs.writeFileSync(worldFile, JSON.stringify(world));
+    };
+    edit(world => {
+      world.host.backend = { state: 'absent' };
+      world.host.topology.systemUnits.gateState = 'closed';
+      world.host.topology.preparedSecrets = { base: true, auth: true };
+      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+      world.host.database.ownerBindingSha256 = null;
+      world.host.database.authoringEmpty = true;
+      world.host.database.schemaFingerprint = prior.identity.migrationFingerprint;
+    });
+    const observe = s.deps.observeWorld;
+    const plans = [];
+    const plan = async ({ priorImage, candidateImage }) => {
+      const from = known.get(priorImage).identity.migrationFingerprint;
+      const target = known.get(candidateImage).identity.migrationFingerprint;
+      const { schemaFingerprint, migrationStepsDigest } = s.readWorld().host.database;
+      const steps =
+        schemaFingerprint === target
+          ? 0
+          : schemaFingerprint === from || migrationStepsDigest === `sha256:${h('9')}`
+            ? 1
+            : assert.fail('unrecognized migration prefix');
+      const result = { from, target, steps, digest: `sha256:${h(steps ? 'a' : 'b')}`, stepsDigest: `sha256:${h('9')}`, auth: false };
+      plans.push({ priorImage, candidateImage, steps });
+      return result;
+    };
+    let middle = null;
+    const args = () => ({
+      stateDirectory: s.state,
+      observe,
+      ansible: s.deps.ports.ansible,
+      target: s.deps.target,
+      prior,
+      candidate,
+      intermediate: middle,
+      authSchemas: s.deps.authSchemas,
+      plan,
+    });
+    s.deps.observeWorld = async () => {
+      const observed = await observe();
+      const binding = await resolvePreparedCandidate({ ...args(), host: observed.host });
+      return binding ? { ...observed, preparedCandidate: binding } : observed;
+    };
+    s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args(), binding });
+    s.deps.ui.approve = async () => true;
+    edit(world => {
+      world.host.database.schemaFingerprint = null;
+      world.host.database.migrationStepsDigest = `sha256:${h('0')}`;
+    });
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.calls().length, 0, 'unknown prefix is never applied');
+    edit(world => {
+      world.host.database.migrationStepsDigest = `sha256:${h('9')}`;
+    });
+    s.env.LOSE_SCHEMA_RECEIPT = '1';
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.readWorld().host.database.schemaFingerprint, candidate.identity.migrationFingerprint);
+    assert.equal(s.readWorld().host.database.setupImage, prior.image);
+    assert.equal(s.calls()[0].vars.codexia_prepared_candidate.migration.steps, 1);
+    delete s.env.LOSE_SCHEMA_RECEIPT;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls()[1].vars.codexia_prepared_candidate.migration.steps, 0, 'a candidate receipt does not run DDL again');
+    assert.equal(s.readWorld().host.database.setupImage, candidate.image);
+    assert.ok(hostLockFree(s.state));
+    // A still-old intent with a certified intermediate receipt can advance only after proving that signed release.
+    edit(world => {
+      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+      world.host.database.schemaFingerprint = intermediate.identity.migrationFingerprint;
+    });
+    const current = await observe();
+    await assert.rejects(resolvePreparedCandidate({ ...args(), host: current.host }), /中間schema/u);
+    middle = intermediate;
+    const binding = await resolvePreparedCandidate({ ...args(), host: current.host });
+    assert.equal(binding.migration.priorImage, intermediate.image);
+    assert.equal(binding.migration.prefix.steps, 0);
+    assert.equal(plans.at(-2).priorImage, prior.image);
+    assert.equal(plans.at(-1).priorImage, intermediate.image);
   } finally {
     s.cleanup();
   }
@@ -1109,8 +1454,9 @@ test('an expired enrollment grant stops with the separately approved reissue and
 
 test('an unrecoverable probe secret names the exact token and grant; a usable or unidentified one does not', async () => {
   const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-  for (const [secret, identified] of [
+  for (const [secret, identified, probeObservationFailed] of [
     [undefined, true],
+    [undefined, true, true],
     ['probe-secret', true],
     [undefined, false],
   ]) {
@@ -1129,20 +1475,25 @@ test('an unrecoverable probe secret names the exact token and grant; a usable or
         },
       });
       s.deps.probeTokenAddress = address;
-      s.deps.resumeCommand = () => 'sudo /usr/bin/codexia-bootstrap run';
+      s.deps.resumeCommand = ({ probeRepair } = {}) =>
+        `sudo /usr/bin/codexia-bootstrap run${probeRepair ? ` --allow-rotate '${address}'` : ''}`;
       s.deps.ui.approve = async () => true;
       s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
       const observe = s.deps.observeWorld;
       s.deps.observeWorld = async () => {
         const observed = await observe();
-        if (observed.host.H === 'ready') observed.edge.routesReady = false;
+        if (observed.host.H === 'ready') {
+          if (probeObservationFailed) throw new NeedsAction('PROBE_REPAIR_REQUIRED', 'probe secret unavailable', '資格を確認');
+          observed.edge.routesReady = false;
+        }
         return observed;
       };
       const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
       const output = s.notices.join('\n');
       const unrecoverable = !secret && identified;
       assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
-      assert.equal(output.includes('新しい VM へ建て直してください'), unrecoverable, output);
+      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
+      assert.doesNotMatch(output, /新しい VM へ建て直してください/u);
       assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
     } finally {
       s.cleanup();
@@ -2081,4 +2432,97 @@ test('a rebuild deletes only approved resources: a recreated or newly appeared o
   await assert.rejects(reissued({ [token]: null }, null), /承認していない資源/u);
   await assert.rejects(reissued({ [token]: null }, 'token-other'), /承認していない資源/u);
   assert.equal(await reissued({ [token]: null }), 'NOOP');
+});
+
+test('an explicit older certified setup completes its existing issued grant and R6, then a separate R8 updates to the new set', async t => {
+  for (const incompatible of [false, true])
+    await t.test(incompatible ? 'new epoch and physical schema differ' : 'compatible new set', async () => {
+      const s = scenario('r5', { candidateIdentity: incompatible ? { apiEpoch: 2, migrationFingerprint: `sha256:${h('9')}` } : {} });
+      try {
+        const current = await s.deps.acquireRelease();
+        const prior = s.priorRelease();
+        const old = prior.admission.certificate;
+        if (incompatible) {
+          assert.notEqual(current.admission.certificate.identity.apiEpoch, old.identity.apiEpoch);
+          assert.notEqual(current.admission.certificate.identity.migrationFingerprint, old.identity.migrationFingerprint);
+        }
+        assert.notEqual(current.admission.certificate.image, old.image);
+        assert.notEqual(current.admission.certificate.identity.sourceSha, old.identity.sourceSha);
+        assert.notEqual(current.admission.frontend.certifiedArchiveSha256, prior.admission.frontend.certifiedArchiveSha256);
+        const world = s.readWorld();
+        world.host.database.setupImage = world.host.database.bootstrapIntent.image = old.image;
+        world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('a');
+        delete world.host.database.ownerBindingSha256;
+        world.host.backend = { state: 'setup', unitSha256: h('c') };
+        world.host.topology.systemUnits.gateState = 'closed';
+        world.edge.frontend = prior.admission.frontend.identity;
+        world.edge.frontendState = 'running';
+        world.edge.deployment = { versionId: 'old-certified' };
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+        s.deps.acquireRelease = async () => prior;
+        s.deps.completePriorSetup = true;
+        s.deps.priorBackend = old;
+        const observe = s.deps.observeWorld;
+        s.deps.preflightHost = async () => {
+          const fresh = await observe();
+          if (s.deps.completePriorSetup) assertPriorSetupHost(fresh, old, s.deps.authSchemas);
+          return fresh;
+        };
+        const requests = [];
+        s.deps.ui.approve = approvePlan(s, requests);
+        s.deps.multiStage = true;
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        assert.equal(s.calls().length, 1);
+        assert.equal(s.calls()[0].vars.codexia_owner_setup_operation, 'owner-setup-resume');
+        assert.equal(s.calls()[0].vars.codexia_auth_bootstrap_image, old.image);
+        assert.deepEqual(s.deps.revealed, []);
+        assert.equal(s.uploads.length, 0);
+        const registered = s.readWorld();
+        registered.host.database.authState = 'unprepared';
+        registered.host.database.ownerBindingSha256 = `sha256:${h('d')}`;
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(registered));
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        const active = s.readWorld();
+        assert.deepEqual(
+          requests.map(r => r.id),
+          ['r5-owner-publish', 'r5-prepare-activation', 'r6'],
+        );
+        assert.deepEqual(
+          s.calls().map(c => c.stage),
+          ['prepare-owner-activation.yml', 'prepare-owner-activation.yml', 'deploy'],
+        );
+        assert.equal(active.host.backend.writer.image, old.image);
+        assert.equal(active.host.database.ownerBindingSha256, registered.host.database.ownerBindingSha256);
+        assert.deepEqual(active.host.database.ownerSetupCheckpoint, registered.host.database.ownerSetupCheckpoint);
+        assert.equal(active.host.database.databaseOid, registered.host.database.databaseOid);
+        assert.equal(active.host.topology.systemUnits.gateState, 'open');
+        assert.equal(s.uploads.length, 0);
+        assert.deepEqual(s.deps.revealed, []);
+        // The old set must not run R8 implicitly; removing the explicit flag opts in to the new signed set with its own approval.
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+        assert.equal(s.calls().length, 3);
+        s.deps.completePriorSetup = false;
+        s.deps.acquireRelease = async () => current;
+        const update = await runLocalBootstrap({ command: 'run', deps: s.deps });
+        if (incompatible) {
+          assert.equal(update, EXIT.NEEDS_ACTION, s.notices.join('\n'));
+          assert.equal(requests.length, 3);
+          assert.equal(s.calls().length, 3);
+          assert.equal(s.uploads.length, 0);
+          assert.deepEqual(s.readWorld(), active);
+          return;
+        }
+        assert.equal(update, EXIT.OK, s.notices.join('\n'));
+        assert.deepEqual(
+          requests.map(r => r.id),
+          ['r5-owner-publish', 'r5-prepare-activation', 'r6', 'r8'],
+        );
+        assert.equal(s.readWorld().host.backend.writer.image, current.admission.certificate.image);
+        assert.deepEqual(s.readWorld().host.database, active.host.database);
+        assert.equal(s.uploads.length, 1);
+        assert.ok(hostLockFree(s.state));
+      } finally {
+        s.cleanup();
+      }
+    });
 });

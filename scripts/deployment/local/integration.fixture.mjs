@@ -49,6 +49,20 @@ const apiRuntime = running => {
   else delete topology.containerHashes['codexia-api'];
   topology.systemUnits = { ...topology.systemUnits, gateState: running ? 'open' : 'closed' };
 };
+if (stage === 'rebind-prepared-candidate.yml') {
+  const binding = vars.codexia_prepared_candidate;
+  if (binding.migration) {
+    world.host.database.schemaFingerprint = binding.fingerprint;
+    world.host.database.authSchemaSha256 = ${JSON.stringify(schema)};
+    delete world.host.database.migrationStepsDigest;
+    fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
+    if (process.env.LOSE_SCHEMA_RECEIPT === '1') process.exit(12);
+  }
+  if (world.host.database.setupImage) world.host.database.setupImage = binding.image;
+  if (world.host.database.bootstrapIntent) world.host.database.bootstrapIntent.image = binding.image;
+  fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
+  if (process.env.LOSE_REBIND_RESPONSE === '1') process.exit(11);
+}
 if (stage === 'prepare-owner-activation.yml' && vars.codexia_owner_setup_operation.startsWith('owner-setup') && !process.env.NO_HANDOFF) {
   world.host.database = { ...world.host.database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'a'.repeat(64) } };
   world.host.backend = { state: 'setup', containerSha256: 'c'.repeat(64) };
@@ -68,11 +82,16 @@ if (stage === 'connector') {
 if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
     database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaFingerprint, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
+  if (vars.codexia_expected_bootstrap_resume) {
+    delete world.host.database.emptyAuthSchema;
+    world.host.database.ownerBindingSha256 = null;
+  }
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
   const setupImage = process.env.SETUP_IMAGE ?? vars.codexia_auth_bootstrap_image;
   world.host.database = { ...world.host.database, setupImage, databaseOid: '456',
     bootstrapIntent: { clusterId: '123', databaseOid: '456', image: setupImage },
     ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
+  if (process.env.SETUP_IMAGE) Object.assign(world.host.database, { authoringEmpty: true, ownerBindingSha256: null });
 }
 if (stage === 'deploy') {
   const certificate = JSON.parse(fs.readFileSync(vars.codexia_deployment_certificate_file, 'utf8'));
@@ -84,7 +103,7 @@ if (stage === 'deploy') {
 fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
 `;
 
-export function scenario(kind, { frontendConfiguration = {} } = {}) {
+export function scenario(kind, { candidateIdentity = {}, frontendConfiguration = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-int-'));
   const gitEnv = {
     PATH: process.env.PATH,
@@ -118,7 +137,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     version: '0.1.2',
     sourceSha: main,
     profile: 'full',
-    apiEpoch: 1,
+    apiEpoch: candidateIdentity.apiEpoch ?? 1,
     ...frontendConfiguration,
   };
   const archive = zipOf({ ...archiveFiles, 'desktop/update-identity.json': JSON.stringify(frontendIdentity) });
@@ -149,7 +168,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
       },
     },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
-    identity: identity(main),
+    identity: identity(main, candidateIdentity),
   };
   const oldIdentity = identity(previous, { version: '0.1.1' });
   const database = {
@@ -160,7 +179,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
   };
-  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1' };
+  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1', apiEpoch: oldIdentity.apiEpoch };
   const worlds = {
     r8: {
       host: {
@@ -222,7 +241,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
       value.edge = {
         ...value.edge,
         deployment: { versionId: 'v2' },
-        frontend: frontendIdentity,
+        frontend: JSON.parse(uploads.at(-1).assets.get('desktop/update-identity.json').toString('utf8')),
         ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}),
       };
       fs.writeFileSync(world, JSON.stringify(value));
@@ -269,6 +288,38 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
       bootstrapRelease: { archiveSha256: h('b') },
       verifyRelease: async () => ({ archiveSha256: h('b'), sourceSha: main, ...target }),
     },
+  };
+  // A separately certified earlier set, built only by tests exercising an actual old-to-new transition.
+  const priorRelease = () => {
+    const oldArchive = zipOf({ ...archiveFiles, 'desktop/update-identity.json': JSON.stringify(old) });
+    const oldDigest = createHash('sha256').update(oldArchive).digest('hex');
+    const priorCertificate = structuredClone(certificate);
+    priorCertificate.verifiedMainSha = previous;
+    priorCertificate.verifyRun.headSha = previous;
+    priorCertificate.producer.sourceSha = priorCertificate.producer.receipt.sourceSha = previous;
+    priorCertificate.producer.receipt.version = oldIdentity.version;
+    priorCertificate.image = installedImage;
+    priorCertificate.identity = oldIdentity;
+    return {
+      ...release,
+      summary: { sourceSha: previous, backendImage: installedImage, frontendSha256: oldDigest },
+      admission: {
+        ...release.admission,
+        certificate: priorCertificate,
+        expectedMainSha: previous,
+        main: previous,
+        frontend: {
+          ...release.admission.frontend,
+          archive: oldArchive,
+          certifiedArchiveSha256: oldDigest,
+          identity: old,
+          certifiedSourceSha: previous,
+          producer: { ...release.admission.frontend.producer, artifactDigest: oldDigest },
+        },
+        bootstrapRelease: { archiveSha256: h('a') },
+        verifyRelease: async () => ({ archiveSha256: h('a'), sourceSha: previous, ...target }),
+      },
+    };
   };
   const revealed = [];
   const deps = {
@@ -334,6 +385,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     readWorld,
     archiveFiles,
     archive,
+    priorRelease,
     state,
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
   };

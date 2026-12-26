@@ -102,6 +102,7 @@ export async function planLifecycleSchema({
   candidateImage,
   priorImage,
   held = null,
+  lockHolderPid = null,
   onProgress = null,
 }) {
   const scratch = await mkdtemp(join(scratchRoot, 'codexia-schema-plan-'));
@@ -115,6 +116,7 @@ export async function planLifecycleSchema({
         codexia_schema_plan_candidate_image: candidateImage,
         codexia_schema_plan_prior_image: priorImage,
         ...(held && { codexia_schema_plan_held: held }),
+        ...(lockHolderPid && { codexia_host_lock_holder_pid: lockHolderPid }),
       }),
       { mode: 0o600, flag: 'wx' },
     );
