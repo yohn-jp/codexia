@@ -9,6 +9,7 @@ import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm
 import {
   assignShortcut,
   BUILTIN_PALETTE,
+  defaultEntryLabel,
   entryForShortcut,
   normalizePaletteSettings,
   paletteSettings,
@@ -121,6 +122,10 @@ test('palette entries wrap or replace the selection and keep the cursor where wr
   assert.ok(quotes && paragraph);
   assert.deepEqual(planPaletteInsert('本文', 0, 2, quotes), { from: 0, to: 2, insert: '「本文」', cursor: 3 });
   assert.equal(planPaletteInsert('本文', 0, 2, paragraph).insert, '\n\n');
+});
+
+test('an unnamed palette entry is labelled by whole characters', () => {
+  assert.equal(defaultEntryLabel('一二三四五六七𠮟', '八'), '一二三四五六七𠮟');
 });
 
 test('palette shortcuts require Alt, move between entries and ignore invalid stored values', () => {

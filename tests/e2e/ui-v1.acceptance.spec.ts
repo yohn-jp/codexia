@@ -1300,7 +1300,7 @@ preparedAuthorTest(
       page,
       'desktop',
       undefined,
-      '東京の秘密\n｜東京《とうきょう》と《《重要》》',
+      '東京の秘密\n｜東京《とうきょう》と《《重要》》\nそして…',
     );
     const input = editor(page);
     const firstLine = input.locator('.cm-line').first();
@@ -1313,12 +1313,18 @@ preparedAuthorTest(
     const openMenu = async () => {
       const box = await page.locator('.cm-selectionBackground').first().boundingBox();
       if (!box) throw new Error('selection is not drawn');
+      // The native menu with copy and paste stays: the event is not cancelled and the editor keeps focus.
+      const cancelled = page.evaluate(
+        () => new Promise<boolean>(resolve => window.addEventListener('contextmenu', e => resolve(e.defaultPrevented), { once: true })),
+      );
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
-      return page.getByRole('menu', { name: '書式' });
+      expect(await cancelled).toBe(false);
+      await expect(input).toBeFocused();
+      return page.getByRole('toolbar', { name: '書式' });
     };
 
     await select(0, 2);
-    await (await openMenu()).getByRole('menuitem', { name: 'ルビ' }).click();
+    await (await openMenu()).getByRole('button', { name: 'ルビ' }).click();
     const dialog = page.getByRole('dialog', { name: 'ルビ' });
     await expect(dialog.getByLabel('親文字')).toHaveValue('東京');
     await dialog.getByLabel('読み').fill('とうきょう');
@@ -1329,21 +1335,25 @@ preparedAuthorTest(
     await input.press('Control+Shift+z');
 
     await select(11, 13);
-    await (await openMenu()).getByRole('menuitem', { name: '傍点' }).click();
+    await (await openMenu()).getByRole('button', { name: '傍点' }).click();
     await expect(firstLine).toHaveText('｜東京《とうきょう》の《《秘密》》');
     await expect(firstLine.locator('.cm-bouten')).toHaveText('秘密');
-    const saved = '｜東京《とうきょう》の《《秘密》》\n｜東京《とうきょう》と《《重要》》';
+    // Formatting a selection leaves a lone ellipsis the author already has.
+    await input.press('Control+End');
+    await input.press('Shift+Home');
+    await (await openMenu()).getByRole('button', { name: '傍点' }).click();
+    const saved = '｜東京《とうきょう》の《《秘密》》\n｜東京《とうきょう》と《《重要》》\n《《そして…》》';
     await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(saved);
 
     await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
     const reader = page.getByRole('region', { name: persistenceLabels.manuscriptReading });
     await expect(reader.locator('ruby')).toHaveCount(2);
-    await expect(reader.locator('.ruby-line').last()).toHaveText('東京とうきょうと重要');
+    await expect(reader.locator('.ruby-line').nth(1)).toHaveText('東京とうきょうと重要');
   },
 );
 
 preparedAuthorTest('writing palette entries, shortcuts and named typography survive a reload', async ({ page, authorizeAuthor }) => {
-  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文');
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '本文…');
   const input = editor(page);
   const palette = page.locator('.pg-editor-palette-menu');
   const display = page.locator('.pg-editor-display-menu');
@@ -1362,21 +1372,23 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await page.getByLabel('組版プリセット').selectOption('bunko');
   await page.getByLabel('組版の名前').fill('推敲');
   await display.getByRole('button', { name: '現在の組版を保存' }).click();
-  await expectMarkdown(page, '本文');
+  await expectMarkdown(page, '本文…');
 
   await page.reload();
   await input.press('Control+a');
   await input.press('Alt+Digit1');
-  await expectMarkdown(page, '［本文］');
+  // Wrapping adds only the marks; the lone ellipsis inside the selection is not rewritten.
+  await expectMarkdown(page, '［本文…］');
   await input.press('Control+z');
-  await expectMarkdown(page, '本文');
+  await expectMarkdown(page, '本文…');
   await palette.locator('summary').click();
   await expect(palette.getByRole('group', { name: 'お気に入り' }).getByRole('button', { name: '注記を挿入' })).toBeVisible();
   // The ellipsis filter doubles a lone mark; writing continues after what was actually inserted.
   await input.press('Control+End');
+  await input.press('Enter');
   await palette.getByRole('group', { name: '自作' }).getByRole('button', { name: '一点を挿入' }).click();
   await page.keyboard.type('続');
-  await expectMarkdown(page, '本文……続');
+  await expectMarkdown(page, '本文……\n……続');
 
   // A named preset can be applied again after a setting changed.
   await display.locator('summary').click();

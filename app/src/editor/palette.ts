@@ -31,6 +31,13 @@ export const BUILTIN_PALETTE: readonly (PaletteEntry & { ariaLabel: string })[] 
   { id: 'scene-break', label: '◇', ariaLabel: '場面の区切りを挿入', before: '\n\n　　　◇\n\n' },
 ];
 
+/** 名前を省いた項目の表示名。文字の途中で切らないようにコードポイントで数える。 */
+export function defaultEntryLabel(before: string, after: string): string {
+  return Array.from(before + after)
+    .slice(0, 8)
+    .join('');
+}
+
 export interface InsertPlan {
   from: number;
   to: number;

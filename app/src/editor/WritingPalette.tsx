@@ -3,6 +3,7 @@ import { TextArea, TextInput } from '../ui/Field';
 import {
   assignShortcut,
   BUILTIN_PALETTE,
+  defaultEntryLabel,
   type PaletteEntry,
   paletteEntries,
   paletteSettings,
@@ -83,7 +84,7 @@ export function WritingPalette({
     const data = new FormData(event.currentTarget);
     const before = String(data.get('before'));
     const after = String(data.get('after'));
-    const label = String(data.get('label')).trim() || (before + after).slice(0, 8);
+    const label = String(data.get('label')).trim() || defaultEntryLabel(before, after);
     if (!before && !after) return;
     storePaletteSettings({
       ...settings,
