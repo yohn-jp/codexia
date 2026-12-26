@@ -44,7 +44,7 @@ async function readReviewFiles(projectId: string, paths: readonly string[]): Pro
   }
 }
 
-async function createReviewProject(author: AuthorSession): Promise<Project> {
+async function createReviewProject(author: AuthorSession, includeSecondScene = false): Promise<Project> {
   const { origin } = author;
   const title = `Review Contributions ${randomUUID()}`;
   const projectResponse = await author.fetch(`${origin}/api/projects`, { method: 'POST', headers: { Origin: origin }, data: { title } });
@@ -127,6 +127,17 @@ async function createReviewProject(author: AuthorSession): Promise<Project> {
     },
     ...Object.entries(fixtureFiles).map(([path, content]) => ({ path, revision: null, content })),
   ];
+  if (includeSecondScene) {
+    const otherManuscript = 'manuscript/vol-review/ch-review/scene-other.md';
+    writes.push(
+      {
+        path: 'plot/volumes/vol-review/chapters/ch-review/scenes/scene-other.yaml',
+        revision: null,
+        content: `id: scene-other\ntype: scene\nname: Other Scene\nvolume: vol-review\nchapter: ch-review\norder: 2\nmanuscript: ${otherManuscript}\n`,
+      },
+      { path: otherManuscript, revision: null, content: '# Other Scene\n\nOther scene.\n' },
+    );
+  }
   const operation = {
     id: randomUUID(),
     generation: 0,
@@ -252,6 +263,129 @@ coreOnlyTest('Core presents native Knowledge review without Story or Speaker con
   await expect(card.getByRole('button', { name: persistenceLabels.approve })).toBeEnabled();
   const canonicalNode = await author.fetch(`${projectPath}/nodes/${nodeId}`);
   expect(canonicalNode.status()).toBe(404);
+});
+
+test('Story selections isolate late detail, relationship and save responses', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
+  test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story is selected by the full profile.');
+  const initial = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+  const project = await createReviewProject(initial, true);
+  await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
+  const panel = await openWorkspaceContributionPanel(page, 'story.inspector', '作品の設定');
+  const selection = panel.getByRole('combobox', { name: '作品の設定項目' });
+  await expect(selection.locator('option').filter({ hasText: 'Akari' })).toBeAttached();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/api/projects/*/actions/story.entities.get', async route => {
+    const body = route.request().postDataJSON() as { input: { id: string } };
+    if (body.input.id !== 'char-akari') return route.continue();
+    await gate;
+    return route.continue();
+  });
+  try {
+    await selection.selectOption('char-akari');
+    await selection.selectOption('char-sumi');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    const late = page.waitForResponse(
+      response =>
+        actionResponse(response, 'story.entities.get') &&
+        (response.request().postDataJSON() as { input: { id: string } }).input.id === 'char-akari',
+    );
+    release();
+    await (await late).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(selection).toHaveValue('char-sumi');
+  } finally {
+    release();
+  }
+  let releaseLinks!: () => void;
+  const linksGate = new Promise<void>(resolve => {
+    releaseLinks = resolve;
+  });
+  await page.route('**/api/projects/*/actions/story.entities.backlinks', async route => {
+    const body = route.request().postDataJSON() as { input: { id: string } };
+    if (body.input.id === 'char-akari') await linksGate;
+    return route.continue();
+  });
+  let failAppearances = true;
+  await page.route('**/api/projects/*/actions/story.entities.appearances', route =>
+    failAppearances && (route.request().postDataJSON() as { input: { id: string } }).input.id === 'char-sumi'
+      ? route.abort()
+      : route.continue(),
+  );
+  try {
+    await selection.selectOption('char-akari');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Akari');
+    await selection.selectOption('char-sumi');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(panel.getByRole('region', { name: '登場する場面' }).getByRole('alert')).toBeVisible();
+    const previousLinks = page.waitForResponse(
+      response =>
+        actionResponse(response, 'story.entities.backlinks') &&
+        (response.request().postDataJSON() as { input: { id: string } }).input.id === 'char-akari',
+    );
+    releaseLinks();
+    await (await previousLinks).finished();
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(panel.getByRole('button', { name: '変更を提案' })).toBeEnabled();
+    failAppearances = false;
+    await selection.selectOption('');
+    await expect(selection).toHaveValue('');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveCount(0);
+    await selection.selectOption('char-sumi');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(panel.getByRole('region', { name: '登場する場面' }).getByRole('alert')).toHaveCount(0);
+  } finally {
+    releaseLinks();
+  }
+
+  const navigator = await openWorkspaceContributionPanel(page, 'story.navigator', '物語の構成');
+  let releaseOldSave!: () => void;
+  let releaseNewSave!: () => void;
+  const oldSave = new Promise<void>(resolve => {
+    releaseOldSave = resolve;
+  });
+  const newSave = new Promise<void>(resolve => {
+    releaseNewSave = resolve;
+  });
+  const action = 'story.scene.metadata.update';
+  await page.route(`**/api/projects/*/actions/${action}`, async route => {
+    const body = route.request().postDataJSON() as { input: { sceneId: string } };
+    await (body.input.sceneId === 'scene-review' ? oldSave : newSave);
+    return route.continue();
+  });
+  const submit = navigator.getByRole('button', { name: '場面情報の変更を提案' });
+  const selected = navigator.getByRole('region', { name: '選択した場面' });
+  const responseFor = (sceneId: string) =>
+    page.waitForResponse(
+      response =>
+        actionResponse(response, action) && (response.request().postDataJSON() as { input: { sceneId: string } }).input.sceneId === sceneId,
+    );
+  try {
+    await navigator.getByRole('button', { name: 'Review Scene', exact: true }).click();
+    await expect(selected.getByRole('heading', { name: 'Review Scene' })).toBeVisible();
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    await navigator.getByRole('button', { name: 'Other Scene', exact: true }).click();
+    await expect(selected.getByRole('heading', { name: 'Other Scene' })).toBeVisible();
+    await submit.click();
+    await expect(submit).toBeDisabled();
+    const prior = responseFor('scene-review');
+    releaseOldSave();
+    await (await prior).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(submit).toBeDisabled();
+    const current = responseFor('scene-other');
+    releaseNewSave();
+    await (await current).finished();
+    await expect(submit).toBeEnabled();
+  } finally {
+    releaseOldSave();
+    releaseNewSave();
+  }
 });
 
 test('full profile renders Story and Speaker review queues and turns both author decisions into unapproved Core proposals', async ({
