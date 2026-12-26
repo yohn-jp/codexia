@@ -40,23 +40,27 @@ curl --proto '=https' --proto-redir '=https' -fsSL https://raw.githubusercontent
   version=$(dpkg-query -W -f='${Version}' codexia-bootstrap)
   sudo apt-get -o APT::Update::Error-Mode=any update
   sudo apt-get install --reinstall "codexia-bootstrap=$version"
-  sudo dpkg --verify codexia-bootstrap
+  sudo /bin/bash /usr/lib/codexia-bootstrap/scripts/deployment/package/package-integrity.sh
 )
 ```
 
-版を確認できない、同じ版を取得できない、検証が完了しない場合は配備を開始せず停止します。Gitのcheckoutやパッケージ内ファイルの手作業による補完は行いません。
+最後の検査は `doctor` と同じパッケージ整合性検査です。設定済み状態（`ii`）であり、かつ `dpkg --verify` の出力が空である場合にだけ成功します。版を確認できない、同じ版を取得できない、検査が失敗する場合は配備を開始せず停止します。Gitのcheckoutやパッケージ内ファイルの手作業による補完は行いません。
 
 ### 初回配備が未完了のまま新しいBootstrap版へ更新する
 
 署名済みの新しい版が公開されていることを確認したうえで、まずパッケージだけを更新します。初回配備の再開中は、稼働済みBackend向けの通常更新（R8）の手順と混同しません。
 
 ```bash
-sudo apt-get -o APT::Update::Error-Mode=any update
-sudo apt-get install --only-upgrade codexia-bootstrap
-dpkg-query -W codexia-bootstrap
+(
+  set -e
+  sudo apt-get -o APT::Update::Error-Mode=any update
+  sudo apt-get install --only-upgrade codexia-bootstrap
+  dpkg-query -W codexia-bootstrap
+  sudo /bin/bash /usr/lib/codexia-bootstrap/scripts/deployment/package/package-integrity.sh
+)
 ```
 
-新しい版の `sudo codexia-bootstrap run` で観測し、再開可能ならそのまま続けます。`INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合に限り、表示された理由と原稿の有無を確認し、後述の「撤去してやり直す」を別承認で実行します。既存の稼働済みBackendを更新する場合は必ず手順6に従います。
+更新と整合性検査が成功した場合にだけ、新しい版の `sudo codexia-bootstrap run` で観測し、再開可能ならそのまま続けます。`INITIAL_INSTALL_NOT_RESUMABLE` で停止しても、撤去が明示的に案内され、原稿がないことを確認できた場合にだけ、後述の「撤去してやり直す」を別承認で実行します。撤去を案内されない場合や原稿の有無が不明な場合は停止し、保存済み原稿とバックアップの状態を確認します。既存の稼働済みBackendを更新する場合は必ず手順6に従います。
 
 ## 2. 起動条件だけを確認する（任意）
 
