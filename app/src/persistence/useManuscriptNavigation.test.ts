@@ -35,11 +35,12 @@ function Probe({ coordinator, scope, mounted }: { coordinator: WorkspaceAuthorin
 /** Returns to editing from the reader; `change` happens while the transition check is pending. */
 async function returnToEditing(
   change: Partial<typeof shown>,
-  { selected = false, refused = false, invalidate = 'never', opening = false } = {},
+  { selected = false, refused = false, invalidate = 'never', opening = false, localResume = false, composeBeforePaint = false } = {},
 ) {
   let session: typeof shown = shown;
   let intent = 1;
   let epoch = 1;
+  let composing = false;
   let confirmations = 0;
   const revealed: number[] = [];
   const errors: string[] = [];
@@ -64,7 +65,13 @@ async function returnToEditing(
       }),
   } as unknown as WorkspaceAuthoringCoordinator;
   const frames: FrameRequestCallback[] = [];
-  globalThis.window = { innerWidth: 100, innerHeight: 100 } as Window & typeof globalThis;
+  globalThis.window = {
+    innerWidth: 100,
+    innerHeight: 100,
+    ...(localResume && {
+      localStorage: { getItem: () => JSON.stringify({ sceneId: document.id, cursorSentenceIndex: 2, scrollTop: 37, textHash: 'same' }) },
+    }),
+  } as unknown as Window & typeof globalThis;
   globalThis.requestAnimationFrame = frame => frames.push(frame);
   const mounted: Navigation[] = [];
   const scope: Scope = {
@@ -75,6 +82,8 @@ async function returnToEditing(
       current: {
         revealReadingOffset: (_source: string, offset: number) => revealed.push(offset) > 0,
         revealCaret: () => revealed.push(0) > 0,
+        restorePosition: (position: { cursorSentenceIndex: number }) => revealed.push(position.cursorSentenceIndex) > 0,
+        isComposing: () => composing,
       } as never,
     },
     setPageError: message => errors.push(message),
@@ -105,6 +114,7 @@ async function returnToEditing(
   allow({ allowed: true });
   await new Promise(resolve => setImmediate(resolve));
   if (invalidate === 'beforePaint') epoch += 1;
+  composing = composeBeforePaint;
   for (const frame of frames) frame(0);
   return { revealed, errors, confirmations };
 }
@@ -131,8 +141,21 @@ test('reopening identical text invalidates previous navigation work even with th
   assert.deepEqual(await returnToEditing({}, { opening: true, invalidate: 'beforePaint' }), dropped);
 });
 
+function ResumeProbe({
+  coordinator,
+  scope,
+  onNavigation,
+}: {
+  coordinator: WorkspaceAuthoringCoordinator;
+  scope: Scope;
+  onNavigation: (navigation: Navigation) => void;
+}) {
+  onNavigation(useManuscriptNavigation(coordinator, scope));
+  return null;
+}
+
 /** Keep the editor mounted while the same author loses and regains authentication before the next frame. */
-async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthenticated' | 'refreshed') {
+async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthenticated' | 'refreshed' | 'composing') {
   const position = { kind: 'writing' as const, cursorSentenceIndex: 2, scrollTop: 37 };
   const opened = {
     type: 'document-opened' as const,
@@ -145,6 +168,7 @@ async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthent
     recovery: 'clean' as const,
   };
   let epoch = 0;
+  let composing = false;
   let navigation: Navigation;
   let selection: Promise<boolean> | undefined;
   const coordinator = {
@@ -173,7 +197,7 @@ async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthent
     projectId: document.projectId,
     documentId: alreadyOpen ? document.id : 'other',
     projectIdRef: { current: document.projectId },
-    editorRef: { current: null },
+    editorRef: { current: { isComposing: () => composing } as never },
     setPageError: assert.fail,
     onPositionMismatch: assert.fail,
     setEvidenceJump: () => undefined,
@@ -181,11 +205,12 @@ async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthent
   };
   let refreshed = false;
   const applied: boolean[] = [];
-  function ResumeProbe() {
-    navigation = useManuscriptNavigation(coordinator, scope);
+  const onNavigation = (next: Navigation) => {
+    navigation = next;
     if (!selection) selection = navigation.selectDocument(document.id, position);
     else if (timing !== 'normal' && !refreshed) {
-      epoch += 1;
+      if (timing === 'composing') composing = true;
+      else epoch += 1;
       refreshed = true;
       if (timing === 'refreshed') navigation.documentOpened({ ...opened, sameDocument: true, intent: undefined });
       // Render once more with the same mounted editor, as the shell does when authentication resumes.
@@ -194,9 +219,8 @@ async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthent
       assert.equal(navigation.writingContinue.position, position);
       applied.push(navigation.consumeWritingContinue(position));
     }
-    return null;
-  }
-  renderToStaticMarkup(createElement(ResumeProbe));
+  };
+  renderToStaticMarkup(createElement(ResumeProbe, { coordinator, scope, onNavigation }));
   assert.equal(await selection, true);
   return applied;
 }
@@ -207,4 +231,16 @@ test('explicit writing resume belongs to the target session and cannot be reboun
     assert.deepEqual(await resumeWriting(alreadyOpen, 'reauthenticated'), [false]);
     assert.deepEqual(await resumeWriting(alreadyOpen, 'refreshed'), [false]);
   }
+});
+
+test('explicit writing resume is discarded when an IME composition starts before application', async () => {
+  for (const alreadyOpen of [false, true]) {
+    assert.deepEqual(await resumeWriting(alreadyOpen, 'composing'), [false]);
+  }
+});
+
+test('a local writing position cannot overwrite a composition started before paint', async () => {
+  const opened = { opening: true, localResume: true };
+  assert.deepEqual(await returnToEditing({}, opened), { revealed: [2], errors: [], confirmations: 0 });
+  assert.deepEqual(await returnToEditing({}, { ...opened, composeBeforePaint: true }), { revealed: [], errors: [], confirmations: 0 });
 });

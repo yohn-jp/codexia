@@ -88,7 +88,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
             editorPositionVersionRef.current === positionVersion
           ) {
             const editor = editorRef.current;
-            if (!editor) return;
+            if (!editor || editor.isComposing()) return;
             if (restoreResume && resumePosition) {
               if (!editor.restorePosition(resumePosition)) {
                 onPositionMismatch();
@@ -206,10 +206,12 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       const request = writingContinue;
       if (!request || request.position !== position) return false;
       setWritingContinue(pending => (pending === request ? undefined : pending));
+      const editor = editorRef.current;
+      if (!editor || editor.isComposing()) return false;
       const current = coordinator.readSession();
       return request.isCurrent() && current?.document.id === request.documentId && current.document.projectId === request.projectId;
     },
-    [coordinator, writingContinue],
+    [coordinator, editorRef, writingContinue],
   );
 
   const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {
