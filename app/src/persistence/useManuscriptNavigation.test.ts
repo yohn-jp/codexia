@@ -130,3 +130,81 @@ test('reopening identical text invalidates previous navigation work even with th
   assert.deepEqual(await returnToEditing({}, { opening: true }), { ...dropped, revealed: [0] });
   assert.deepEqual(await returnToEditing({}, { opening: true, invalidate: 'beforePaint' }), dropped);
 });
+
+/** Keep the editor mounted while the same author loses and regains authentication before the next frame. */
+async function resumeWriting(alreadyOpen: boolean, timing: 'normal' | 'reauthenticated' | 'refreshed') {
+  const position = { kind: 'writing' as const, cursorSentenceIndex: 2, scrollTop: 37 };
+  const opened = {
+    type: 'document-opened' as const,
+    projectId: document.projectId,
+    documentId: document.id,
+    revision: shown.revision as never,
+    intent: 1,
+    replaceRoute: false,
+    sameDocument: false,
+    recovery: 'clean' as const,
+  };
+  let epoch = 0;
+  let navigation: Navigation;
+  let selection: Promise<boolean> | undefined;
+  const coordinator = {
+    authorScope: 'author',
+    readSession: () => shown,
+    selection: () => document,
+    beginSelection: () => 1,
+    currentSelectionIntent: () => 1,
+    isSelectionCurrent: (intent: number) => intent === 1,
+    isSessionBlocked: () => false,
+    capture: () => {
+      const start = epoch;
+      return { isCurrent: () => start === epoch };
+    },
+    selectDocument: async (command: Parameters<WorkspaceAuthoringCoordinator['selectDocument']>[0]) => {
+      command.onProtected?.(command.intent);
+      if (!command.alreadyOpen) {
+        epoch += 1;
+        navigation.documentOpened(opened);
+      }
+      command.onSettled?.(command.intent);
+      return { opened: true, current: true, blocked: null };
+    },
+  } as unknown as WorkspaceAuthoringCoordinator;
+  const scope: Scope = {
+    projectId: document.projectId,
+    documentId: alreadyOpen ? document.id : 'other',
+    projectIdRef: { current: document.projectId },
+    editorRef: { current: null },
+    setPageError: assert.fail,
+    onPositionMismatch: assert.fail,
+    setEvidenceJump: () => undefined,
+    requestPanel: () => undefined,
+  };
+  let refreshed = false;
+  const applied: boolean[] = [];
+  function ResumeProbe() {
+    navigation = useManuscriptNavigation(coordinator, scope);
+    if (!selection) selection = navigation.selectDocument(document.id, position);
+    else if (timing !== 'normal' && !refreshed) {
+      epoch += 1;
+      refreshed = true;
+      if (timing === 'refreshed') navigation.documentOpened({ ...opened, sameDocument: true, intent: undefined });
+      // Render once more with the same mounted editor, as the shell does when authentication resumes.
+      navigation.setReading(false);
+    } else if (navigation.writingContinue) {
+      assert.equal(navigation.writingContinue.position, position);
+      applied.push(navigation.consumeWritingContinue(position));
+    }
+    return null;
+  }
+  renderToStaticMarkup(createElement(ResumeProbe));
+  assert.equal(await selection, true);
+  return applied;
+}
+
+test('explicit writing resume belongs to the target session and cannot be rebound by a refresh after reauthentication', async () => {
+  for (const alreadyOpen of [false, true]) {
+    assert.deepEqual(await resumeWriting(alreadyOpen, 'normal'), [true]);
+    assert.deepEqual(await resumeWriting(alreadyOpen, 'reauthenticated'), [false]);
+    assert.deepEqual(await resumeWriting(alreadyOpen, 'refreshed'), [false]);
+  }
+});
