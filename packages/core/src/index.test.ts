@@ -1784,6 +1784,26 @@ test('native manuscript restore requires approval, appends an attributed revisio
   assert.equal((await persistence.read(reader => reader.getDocument(p.id, documentId)))?.headRevisionId, intervening.revision.id);
   assert.equal(await persistence.read(reader => reader.getChangeSetReceipt(p.id, stale.id)), undefined);
   assert.equal((await persistence.read(reader => reader.getChangeSet(p.id, stale.id)))?.status, 'approved');
+  const delegatedInput = { documentId, baseRevisionId: intervening.revision.id, sourceRevisionId: restored.revision.id };
+  const delegatedOptions = {
+    ...options,
+    actorId: 'mcp:writer:subject',
+    idempotencyKey: randomUUID(),
+    snapshot: (await core.observe(p.id)).snapshot,
+    coauthor: { subject: 'subject', clientId: 'writer', grantRevision: 2, assertActive: () => {} },
+  };
+  const delegated = await core.proposeManuscriptRestore(p.id, delegatedInput, delegatedOptions);
+  assert.equal(delegated.changeSet.status, 'applied');
+  assert.equal(delegated.changeSet.provenance.details.mode, 'coauthor');
+  const delegatedReceipt = present(await persistence.read(reader => reader.getChangeSetReceipt(p.id, delegated.changeSet.id)));
+  const delegatedResult = present(delegatedReceipt.results[0]);
+  assert.ok('revision' in delegatedResult);
+  assert.equal(delegatedResult.revision.markdown, originalText);
+  assert.equal(delegatedResult.revision.authorId, delegatedOptions.actorId);
+  assert.deepEqual(
+    await core.proposeManuscriptRestore(p.id, delegatedInput, { ...delegatedOptions, snapshot: (await core.observe(p.id)).snapshot }),
+    { changeSet: delegated.changeSet, replayed: true },
+  );
 });
 test('unsafe paths and unbound manuscript artifacts cannot bypass canonical documents', async () => {
   const p = await project(),

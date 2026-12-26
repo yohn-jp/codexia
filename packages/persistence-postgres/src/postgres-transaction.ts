@@ -2002,7 +2002,9 @@ export class PostgresTransaction implements PersistenceTransaction {
         details.sourceId === command.sourceId &&
         details.targetId === command.targetId &&
         details.previewDigest === command.previewDigest &&
-        details.origin === command.origin;
+        details.origin === command.origin &&
+        details.mode === command.coauthorAudit?.mode &&
+        details.clientId === command.coauthorAudit?.clientId;
       if (!same) throw idempotencyConflict(command.idempotencyKey);
       return { changeSet: stored, replayed: true };
     }
@@ -2039,6 +2041,7 @@ export class PostgresTransaction implements PersistenceTransaction {
         targetId: command.targetId,
         previewDigest: command.previewDigest,
         origin: command.origin,
+        ...command.coauthorAudit,
       },
     };
     return this.createChangeSetInternal(

@@ -1,6 +1,7 @@
 import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
 import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
 import type {
+  CoauthorGrant,
   CoreStore,
   CreateHierarchyInput,
   HierarchyTarget,
@@ -15,6 +16,7 @@ import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/
 import { z } from 'zod/v4';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
 import { actionFailure } from './action-result.js';
+import { invokeNativeChange } from './coauthor-action.js';
 import type { WithCoauthorGrant } from './handler-context.js';
 import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
@@ -360,7 +362,7 @@ export function createCoreActionBuilder(deps: {
           actorId: string;
           idempotencyKey: string;
           origin: 'author' | 'external-agent';
-          coauthor?: { subject: string; clientId: string; grantRevision: number; assertActive: () => void };
+          coauthor?: CoauthorGrant;
         },
       ) => Promise<ChangeSetResult>,
       resolveActor: () => Promise<string>,
@@ -388,24 +390,9 @@ export function createCoreActionBuilder(deps: {
             idempotencyKey,
             origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
           };
-          const result =
-            id === 'core.hierarchy.create' && source === 'mcp' && withCoauthorGrant
-              ? await withCoauthorGrant(grant => {
-                  checkCancelled();
-                  if (!grant) return propose(command as Input, options);
-                  return propose(command as Input, {
-                    ...options,
-                    actorId: `mcp:${grant.clientId}:${grant.subject}`,
-                    coauthor: {
-                      ...grant,
-                      assertActive: () => {
-                        checkCancelled();
-                        grant.assertActive();
-                      },
-                    },
-                  });
-                })
-              : await propose(command as Input, options);
+          const result = await invokeNativeChange(options, source === 'mcp' ? withCoauthorGrant : undefined, checkCancelled, selected =>
+            propose(command as Input, selected),
+          );
           checkCancelled();
           return { ok: true, snapshot, data: result };
         } catch (error) {
@@ -611,6 +598,7 @@ export function createCoreActionBuilder(deps: {
         actorId: actorId as ActorId,
         origin: source === 'mcp' ? 'external-agent' : 'author',
         canReviewPrivateChangeSets,
+        ...(source === 'mcp' && withCoauthorGrant ? { withCoauthorGrant } : {}),
         authorizeProposal:
           authorizeProposal ??
           (async () => {

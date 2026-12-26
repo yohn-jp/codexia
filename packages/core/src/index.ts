@@ -14,6 +14,13 @@ export type {
   ReorderHierarchyInput,
   UpdateHierarchyInput,
 } from './native-changesets.js';
+export {
+  type CoauthorGrant,
+  coauthorDetails,
+  coauthorRequestIdentity,
+  finishCoauthorChangeSet,
+  replayedChangeSet,
+} from './native-changesets.js';
 export type {
   ChapterWritingStats,
   Commit,

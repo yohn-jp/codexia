@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -182,6 +183,75 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     const payload = result.structuredContent?.data as { changeSet: { status: string; provenance: { details: { clientId: string } } } };
     assert.equal(payload.changeSet.status, 'applied');
     assert.equal(payload.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    const invoke = async (action_id: string, input: Record<string, unknown>) => {
+      const result = await client.callTool({ name: 'invoke_action', arguments: { action_id, input } });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      return result.structuredContent?.data as {
+        changeSet: { status: string; id: string; provenance: { details: { clientId: string } } };
+        replayed: boolean;
+      };
+    };
+    const reordered = await invoke('core.hierarchy.reorder', {
+      kind: 'volume',
+      orderedIds: ['coauthor-volume'],
+      idempotencyKey: 'coauthor-reorder',
+    });
+    assert.equal(reordered.changeSet.status, 'applied');
+    const reorderReplay = await invoke('core.hierarchy.reorder', {
+      kind: 'volume',
+      orderedIds: ['coauthor-volume'],
+      idempotencyKey: 'coauthor-reorder',
+    });
+    assert.equal(reorderReplay.replayed, true);
+    assert.equal(reorderReplay.changeSet.id, reordered.changeSet.id);
+    const deleted = await invoke('core.hierarchy.delete', {
+      target: { kind: 'chapter', id: 'coauthor-chapter', volumeId: 'coauthor-volume' },
+      idempotencyKey: 'coauthor-delete',
+    });
+    assert.equal(deleted.changeSet.status, 'applied');
+    const sourceId = randomUUID();
+    const targetId = randomUUID();
+    const status = await client.callTool({ name: 'get_status', arguments: {} });
+    assert.notEqual(status.isError, true, JSON.stringify(status.structuredContent));
+    const observed = status.structuredContent?.snapshot as { projectVersion: number } | undefined;
+    assert.ok(observed);
+    const version = observed.projectVersion;
+    const knowledge = await client.callTool({
+      name: 'propose_knowledge',
+      arguments: {
+        project_version: version,
+        idempotency_key: 'coauthor-knowledge',
+        operations: [sourceId, targetId].map((id, index) => ({
+          type: 'knowledge.node.save',
+          command: {
+            projectId: mcpProjectId,
+            id,
+            type: 'character',
+            name: index === 0 ? 'Source' : 'Target',
+            attributes: {},
+            status: 'confirmed',
+            expectedVersion: null,
+          },
+        })),
+      },
+    });
+    assert.notEqual(knowledge.isError, true, JSON.stringify(knowledge.structuredContent));
+    assert.equal((knowledge.structuredContent?.data as { changeSet: { status: string } } | undefined)?.changeSet.status, 'applied');
+    const preview = await client.callTool({ name: 'preview_knowledge_merge', arguments: { source_id: sourceId, target_id: targetId } });
+    assert.notEqual(preview.isError, true, JSON.stringify(preview.structuredContent));
+    const plan = preview.structuredContent?.data as { previewDigest: string; projectVersion: number };
+    const merged = await client.callTool({
+      name: 'propose_knowledge_merge',
+      arguments: {
+        source_id: sourceId,
+        target_id: targetId,
+        project_version: plan.projectVersion,
+        preview_digest: plan.previewDigest,
+        idempotency_key: 'coauthor-merge',
+      },
+    });
+    assert.notEqual(merged.isError, true, JSON.stringify(merged.structuredContent));
+    assert.equal((merged.structuredContent?.data as { changeSet: { status: string } } | undefined)?.changeSet.status, 'applied');
   } finally {
     await client.close();
     await transport.close();
