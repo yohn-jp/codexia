@@ -941,7 +941,7 @@ async function speakerRetrainAction(
       generation: 0,
       projectId: context.reader.snapshot.projectId,
       baseProjectVersion: context.reader.snapshot.projectVersion,
-      effect: 'settings',
+      effect: 'project-settings',
       reads: [{ path: ADOPTED_MODEL_PATH, revision: existing?.revision ?? null }],
       writes: [{ path: ADOPTED_MODEL_PATH, revision: existing?.revision ?? null, content }],
       message: 'Adopt speaker attribution model after held-out evaluation',

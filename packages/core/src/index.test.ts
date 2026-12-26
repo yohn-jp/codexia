@@ -138,6 +138,79 @@ function operation(snapshot: SnapshotId, path: string, content: string | null, r
     message: 'Write approved data',
   };
 }
+test('coauthor module proposal applies a new batch atomically and never upgrades an existing proposal', async () => {
+  const { id } = await project();
+  const initial = (await core.observe(id)).snapshot;
+  const grant = { clientId: 'client-a', subject: 'owner', grantRevision: 3, assertActive() {} };
+  const a = operation(initial, 'bible/a.yaml', 'A');
+  const b = {
+    ...operation(initial, 'meta/scriptorium/modules/semantic/settings.json', JSON.stringify({ schemaVersion: 1, rerankerEnabled: false })),
+    effect: 'project-settings' as const,
+  };
+  const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
+  await core.propose(id, batch, grant);
+  const applied = present(await core.getProposal(id, batch.id));
+  assert.equal(applied.state, 'applied');
+  assert.deepEqual(applied.coauthor, {
+    clientId: 'client-a',
+    subject: 'owner',
+    grantRevision: 3,
+    beforeProjectVersion: initial.projectVersion,
+    afterProjectVersion: initial.projectVersion + 1,
+  });
+  assert.deepEqual(applied.approvedByOperationId, { [a.id]: 'mcp:client-a:owner', [b.id]: 'mcp:client-a:owner' });
+  assert.equal(applied.applications.length, 2);
+  const history = await persistence.read(reader => reader.listProjectAudit(id, 30));
+  const entries = history.entries.filter(entry => entry.proposalId === batch.id);
+  assert.equal(entries.length, 2);
+  assert.ok(
+    entries.every(
+      entry =>
+        entry.actorKind === 'external-agent' &&
+        entry.actorId === 'owner' &&
+        entry.clientId === 'client-a' &&
+        entry.beforeVersion === initial.projectVersion &&
+        entry.afterVersion === initial.projectVersion + 1,
+    ),
+  );
+  assert.deepEqual(await core.propose(id, batch, grant), batch);
+  await assert.rejects(core.propose(id, batch, { ...grant, clientId: 'client-b' }), /different actor/u);
+  const before = (await core.observe(id)).snapshot;
+  const rollback: ChangeProposal = {
+    id: randomUUID(),
+    source: 'mcp',
+    snapshot: before,
+    operations: [operation(before, 'bible/c.yaml', 'C'), operation(before, 'bible/c.yaml', 'conflict')],
+  };
+  await assert.rejects(core.propose(id, rollback, grant), /revision changed/u);
+  assert.equal(await core.getProposal(id, rollback.id), null);
+  assert.equal(await (await core.reader(id)).read('bible/c.yaml'), null);
+  assert.deepEqual((await core.observe(id)).snapshot, before);
+  let assertions = 0;
+  const revoked: ChangeProposal = { ...rollback, id: randomUUID(), operations: [operation(before, 'bible/d.yaml', 'D')] };
+  await assert.rejects(
+    core.propose(id, revoked, {
+      ...grant,
+      assertActive() {
+        if (++assertions > 1) throw new Error('grant revoked');
+      },
+    }),
+    /grant revoked/u,
+  );
+  assert.equal(await core.getProposal(id, revoked.id), null);
+  assert.deepEqual((await core.observe(id)).snapshot, before);
+  const restricted: ChangeProposal = {
+    ...revoked,
+    id: randomUUID(),
+    operations: [{ ...operation(before, 'meta/scriptorium/modules/story/v1/series.json', '{}'), effect: 'settings' }],
+  };
+  await assert.rejects(core.propose(id, restricted, grant), /permits only admitted project writing operations/u);
+  assert.equal(await core.getProposal(id, restricted.id), null);
+  const existing: ChangeProposal = { ...revoked, id: randomUUID() };
+  await core.propose(id, existing);
+  await assert.rejects(core.propose(id, existing, grant), /different actor/u);
+  assert.equal((await core.getProposal(id, existing.id))?.state, 'proposed');
+});
 const proposeDelete = async (projectId: ProjectId, input: Parameters<CoreStore['proposeHierarchyDelete']>[1]) => {
   const { snapshot } = await core.observe(projectId);
   return core.proposeHierarchyDelete(projectId, input, {
@@ -1661,6 +1734,166 @@ test('native manuscript save proposes exact raw Markdown changes, and rejects st
   await assert.rejects(() => core.proposeManuscriptSave(p.id, input, { ...options, idempotencyKey: randomUUID() }), {
     code: 'revision_conflict',
   });
+});
+
+test('native note operations use the document list, mixed sibling placement and existing ChangeSet lifecycle', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      title: '親',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const sibling = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      parentId: parent.document.id,
+      kind: 'scene',
+      title: '場面',
+      orderKey: '1',
+      markdown: '',
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const options = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+    origin: 'external-agent' as const,
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = { operation: 'create' as const, parentId: parent.document.id, title: 'ノート', markdown: '原稿 😀\n' };
+  const createOptions = await options();
+  const proposed = await core.proposeNoteChange(p.id, create, createOptions);
+  assert.equal(proposed.changeSet.status, 'proposed');
+  assert.equal((await core.readDocumentsSnapshot(p.id)).documents.length, 2);
+  const created = await apply(proposed.changeSet);
+  const note = created.results[0];
+  assert.ok(note && 'revision' in note);
+  assert.equal(note.revision.markdown, create.markdown);
+  const noteId = note.document.id;
+  assert.deepEqual(await core.proposeNoteChange(p.id, create, createOptions), { changeSet: created.changeSet, replayed: true });
+  const selected = await core.readDocumentsSnapshot(p.id);
+  assert.ok(selected.documents.some(document => document.id === noteId && document.headRevisionId === note.revision.id));
+  const update = await core.proposeNoteChange(
+    p.id,
+    { operation: 'update', documentId: noteId, title: '改名', position: 1 },
+    await options(),
+  );
+  await apply(update.changeSet);
+  const children = (await core.readDocumentsSnapshot(p.id)).documents.filter(document => document.parentId === parent.document.id);
+  assert.deepEqual(
+    children.map(document => document.id),
+    [noteId, sibling.document.id],
+  );
+  assert.equal(children[0]?.title, '改名');
+  assert.equal(children[0]?.headRevisionId, note.revision.id);
+  const cycleOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: noteId }, cycleOptions), {
+    code: 'invalid_note_parent',
+  });
+  const wrongKindOptions = await options();
+  await assert.rejects(() => core.proposeNoteChange(p.id, { operation: 'delete', documentId: sibling.document.id }, wrongKindOptions), {
+    code: 'note_not_found',
+  });
+  const moved = await core.proposeNoteChange(p.id, { operation: 'update', documentId: noteId, parentId: null }, await options());
+  await apply(moved.changeSet);
+  const removed = await core.proposeNoteChange(p.id, { operation: 'delete', documentId: noteId }, await options());
+  await apply(removed.changeSet);
+  assert.ok(!(await core.readDocumentsSnapshot(p.id)).documents.some(document => document.id === noteId));
+  assert.ok((await core.readDocumentsSnapshot(p.id, selected.snapshot)).documents.some(document => document.id === noteId));
+});
+
+test('note append and move follow PostgreSQL sibling order rather than UTF-16 order', async () => {
+  const p = await project();
+  const parent = await persistence.transaction(tx =>
+    tx.createDocument({
+      projectId: p.id,
+      kind: 'chapter',
+      orderKey: '1',
+      title: '親',
+      markdown: '',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const keys = ['\uE000', '\u{10000}'];
+  await Promise.all(
+    keys.map(orderKey =>
+      persistence.transaction(tx =>
+        tx.createDocument({
+          projectId: p.id,
+          parentId: parent.document.id,
+          kind: 'scene',
+          title: orderKey,
+          orderKey,
+          markdown: '',
+          authorId: 'owner',
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    ),
+  );
+  const siblings = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  const expectedKey = `${siblings.at(-1)?.orderKey}0`;
+  const observe = async () => ({
+    projectVersion: (await core.observe(p.id)).snapshot.projectVersion,
+    actorId: 'agent',
+    idempotencyKey: randomUUID(),
+  });
+  const apply = async (proposal: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: proposal.id, expectedVersion: proposal.version, approvedBy: 'owner' }),
+    );
+    return persistence.transaction(tx =>
+      tx.applyChangeSet({ projectId: p.id, changeSetId: approved.id, expectedVersion: approved.version }),
+    );
+  };
+  const create = await core.proposeNoteChange(
+    p.id,
+    { operation: 'create', title: '追加', markdown: '', parentId: parent.document.id },
+    await observe(),
+  );
+  const result = await apply(create.changeSet);
+  const added = result.results[0];
+  assert.ok(added && 'revision' in added);
+  const current = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    current.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(current.at(-1)?.orderKey, expectedKey);
+  await apply(
+    (await core.proposeNoteChange(p.id, { operation: 'update', documentId: added.document.id, parentId: null }, await observe())).changeSet,
+  );
+  await apply(
+    (
+      await core.proposeNoteChange(
+        p.id,
+        { operation: 'update', documentId: added.document.id, parentId: parent.document.id },
+        await observe(),
+      )
+    ).changeSet,
+  );
+  const moved = await persistence.read(reader => reader.listDocuments(p.id, parent.document.id));
+  assert.deepEqual(
+    moved.map(document => document.id),
+    [...siblings.map(sibling => sibling.id), added.document.id],
+  );
+  assert.equal(moved.at(-1)?.orderKey, expectedKey);
 });
 
 test('native manuscript restore requires approval, appends an attributed revision, and replays exactly', async () => {

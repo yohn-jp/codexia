@@ -1,4 +1,5 @@
 import { NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
+import { factReviewBatchInput } from '@codexia/contracts/fact-review';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -132,6 +133,10 @@ const ordinaryOperations = z.discriminatedUnion('type', [
         .strict(),
     })
     .strict(),
+  z.strictObject({
+    type: z.literal('evidence.fact-review.save'),
+    command: z.strictObject({ ...scope, assertionId: uuid, reviews: factReviewBatchInput, expectedVersion: nullableVersion }),
+  }),
 ]);
 
 async function invokeNative(client: McpActionClient, actionId: string, input: Record<string, unknown>) {
@@ -240,7 +245,8 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'get_assertion',
     {
-      description: 'Get a native assertion and its evidence links',
+      description:
+        'Get a native assertion and its evidence links; invoke core.evidence.assertion.reviews to read review decisions and current basis',
       inputSchema: z.strictObject({
         assertion_id: uuid.describe('Assertion ID'),
         project_version: version,

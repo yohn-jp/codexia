@@ -235,6 +235,15 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
       ];
     },
   },
+  'evidence.fact-review.save': {
+    label: '根拠への判断を記録',
+    target: operation => operation.command.assertionId,
+    fields: operation =>
+      operation.command.reviews.map(review => ({
+        label: review.evidenceId,
+        value: { revise: '要修正', checked: '確認済み', keep: '維持' }[review.decision],
+      })),
+  },
   'knowledge.merge': {
     label: '知識を統合',
     target: operation => `${mergePlanName(operation.command.plan, 'source')} → ${mergePlanName(operation.command.plan, 'target')}`,

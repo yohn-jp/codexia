@@ -115,6 +115,8 @@ Native ChangeSetの計画は既存PersistenceのChangeSet登録・承認・適�
 
 原稿・ノートの生Markdown編集はCore Actionのcore.operation.saveでNative ChangeSetへ登録できる。変更範囲は固定Revisionに対するUTF-16位置であり、既存のPersistenceのdocument.saveと同じ再生・Hash・証拠位置更新を使用する。変更の承認・適用は既存の経路に従う。
 
+Coreのcore.documentsは固定Snapshotの正規文書一覧を返す。巻・章・場面の論理ツリーとは別に、ノートを含む全ての文書の物理IDと親・Revision・Versionを観測できる。ノートの作成・改名・移動・配置・削除はcore.note.changeから既存Native ChangeSetへ接続する。配置はDesktopと同じく全兄弟を対象とし、変更する文書は一つずつ宣言する。子が残るノートの削除や循環は拒否する。
+
 正規化、Digest、Fingerprintは永続データと承認・再実行の互換性を担う。意味・入力領域・エラー・生成バイト列が等価な処理のみ共有し、異なる正規化規則を同名という理由だけで統合しない。
 <<<
 

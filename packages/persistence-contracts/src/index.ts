@@ -496,6 +496,7 @@ export const HIERARCHY_REORDER_SOURCE = 'native-hierarchy-reorder';
 export const HIERARCHY_UPDATE_SOURCE = 'native-hierarchy-update';
 export const HIERARCHY_DELETE_SOURCE = 'native-hierarchy-delete';
 export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
+export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
 
@@ -521,6 +522,16 @@ export function hierarchyDocumentPaths(scope: HierarchyDocumentCreate): { metada
   };
 }
 
+/** Author-owned review history, used by direct owner and typed ChangeSet writes. */
+export const FACT_REVIEW_MODULE = 'core.fact-reviews';
+export type FactReview = { evidenceId: string; basis: string; decision: 'revise' | 'checked' | 'keep' };
+export interface SaveFactReviewsCommand {
+  projectId: ProjectId;
+  assertionId: AssertionId;
+  reviews: readonly FactReview[];
+  expectedVersion: number | null;
+}
+
 export type ChangeSetOperation =
   | { type: 'document.update'; command: UpdateDocumentCommand }
   | { type: 'document.delete'; command: DeleteDocumentCommand }
@@ -535,6 +546,7 @@ export type ChangeSetOperation =
   | { type: 'evidence.mention.save'; command: SaveMentionLinkCommand }
   | { type: 'evidence.assertion.save'; command: SaveAssertionCommand }
   | { type: 'evidence.assertion.link'; command: LinkAssertionEvidenceCommand }
+  | { type: 'evidence.fact-review.save'; command: SaveFactReviewsCommand }
   | { type: 'knowledge.merge'; command: KnowledgeMergeChangeCommand };
 
 /** Server-derived immutable proposal payload for one atomic Knowledge merge. */
@@ -845,6 +857,8 @@ export interface PersistenceTransaction extends PersistenceReader {
   recordProjectAudit(command: RecordProjectAuditCommand): Promise<void>;
   /** Lock and fence a project revision before applying a snapshot-bound mutation. */
   assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void>;
+  /** Derive a key after the PostgreSQL-ordered last sibling, or signal that sibling compaction is required. */
+  appendOrderKey(previousKey: string | null): Promise<string | undefined>;
   /** Return candidates for Core's exact approval and replay checks under the project writer lock. */
   listProposalApplicationCandidates(projectId: ProjectId, moduleId: string, operationId: string): Promise<readonly ModuleRecord[]>;
   /** Write pending content versions inside the transaction before creating a durable receipt. */

@@ -5,12 +5,14 @@ import {
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
 } from '@codexia/contracts';
+import { factReviewBatchInput } from '@codexia/contracts/fact-review';
 import {
   type ChangeSetOperation,
   type ChangeSetReadSetEntry,
   type ChangeSetResource,
   type ChangeSetWriteSetEntry,
   CORE_DOCUMENT_PATHS,
+  FACT_REVIEW_MODULE,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_UPDATE_SOURCE,
   type JsonObject,
@@ -89,6 +91,8 @@ export function operationWriteTargets(operation: ChangeSetOperation): readonly C
           id: `${operation.command.assertionId}:${operation.command.evidenceId}`,
         },
       ];
+    case 'evidence.fact-review.save':
+      return [{ resource: 'module_record', id: JSON.stringify([FACT_REVIEW_MODULE, operation.command.assertionId]) }];
     case 'knowledge.merge':
       return knowledgeMergeWriteSet(operation.command);
     default: {
@@ -216,6 +220,14 @@ export function validateChangeSetOperations(
     if (operation.type === 'document.create' && operation.hierarchy !== undefined && provenance.source !== HIERARCHY_CREATE_SOURCE) {
       throw validationError('Hierarchy documents require a native hierarchy ChangeSet');
     }
+    if (
+      operation.type === 'evidence.fact-review.save' &&
+      (provenance.source !== 'native-knowledge-service' ||
+        !factReviewBatchInput.safeParse(operation.command.reviews).success ||
+        (operation.command.expectedVersion !== null &&
+          (!Number.isSafeInteger(operation.command.expectedVersion) || operation.command.expectedVersion < 1)))
+    )
+      throw validationError('Fact reviews require a typed native Knowledge ChangeSet');
     if (operation.type === 'knowledge.merge' && !allowKnowledgeMerge)
       throw validationError('Knowledge merge operations require the native merge proposal entrypoint');
     if (operation.type === 'module.record.save' && operation.command.moduleId.startsWith('core.'))

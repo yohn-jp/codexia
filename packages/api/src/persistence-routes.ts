@@ -18,6 +18,7 @@ import {
   type ProjectId,
   type RevisionId,
 } from '@codexia/persistence-contracts';
+import { assertKnowledgeConfirmation, KnowledgeConfirmationError } from '@codexia/persistence-postgres';
 import { applyKnowledgeMerge, planKnowledgeMerge } from '@codexia/persistence-postgres/knowledge-merge';
 import { type FactReview, FactReviewError, readFactReviews, saveFactReviews } from './fact-reviews.js';
 import {
@@ -185,7 +186,8 @@ function knowledgeCursor(cursor: KnowledgeCursor): string {
 }
 
 function errorResponse(error: unknown): PersistenceRouteResponse {
-  if (error instanceof FactReviewError) return { status: 409, body: { error: error.message, code: error.code } };
+  if (error instanceof FactReviewError || error instanceof KnowledgeConfirmationError)
+    return { status: 409, body: { error: error.message, code: error.code } };
   if (error instanceof WorkArchiveError) return { status: error.status, body: { error: error.message, code: error.code } };
   if (error instanceof NativeKnowledgeServiceError)
     return { status: error.code === 'snapshot_unavailable' ? 409 : 400, body: { error: error.message, code: error.code.toUpperCase() } };
@@ -892,34 +894,14 @@ const handlers: Record<string, PersistenceHandler> = {
       const proposition = (
         isRecord(body.proposition) ? body.proposition : failure(400, 'INVALID_BODY', 'proposition must be an object')
       ) as JsonObject;
-      // The guard covers what this request stores, including a new assertion.
-      if (
-        (existing?.proposition.kind === 'knowledge-statement/v1' || proposition.kind === 'knowledge-statement/v1') &&
-        body.status === 'confirmed'
-      ) {
-        const links = await transaction.listAssertionEvidence(projectId, assertionId);
-        let currentEvidence = false;
-        for (const link of links) {
-          const anchor = await transaction.getEvidenceAnchor(projectId, link.evidenceId);
-          const document = anchor && (await transaction.getDocument(projectId, anchor.documentId));
-          if (
-            anchor &&
-            document?.headRevisionId === anchor.revisionId &&
-            anchor.status === 'confirmed' &&
-            anchor.fromUtf16 < anchor.toUtf16 &&
-            link.role === 'supports'
-          )
-            currentEvidence = true;
-        }
-        if (!currentEvidence)
-          failure(409, 'ANCHOR_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm a current supporting Text Anchor before confirming this assertion');
-        const node =
-          typeof proposition.nodeId === 'string'
-            ? await transaction.getKnowledgeNode(projectId, proposition.nodeId as KnowledgeNodeId)
-            : undefined;
-        if (node?.status !== 'confirmed' || node.deletedAt)
-          failure(409, 'KNOWLEDGE_REQUIRES_AUTHOR_CONFIRMATION', 'Confirm the Knowledge node before confirming this assertion');
-      }
+      await assertKnowledgeConfirmation(
+        transaction,
+        projectId,
+        assertionId,
+        proposition,
+        body.status,
+        existing?.proposition.kind === 'knowledge-statement/v1',
+      );
       const saved = await transaction.saveAssertion({
         projectId,
         id: assertionId,

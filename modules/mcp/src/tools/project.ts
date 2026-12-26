@@ -34,7 +34,7 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
     'discover_actions',
     {
       description:
-        'List action IDs callable through invoke_action, grouped by effect. Inspect core.hierarchy.create to propose a new volume, chapter or scene, or core.hierarchy.update to propose a rename, move or placement. Pass action_id for one action input schema. Prefer a named tool when one exists',
+        'List action IDs callable through invoke_action, grouped by effect. Inspect core.hierarchy.create to request a new volume, chapter or scene, core.hierarchy.update for a rename, move or placement, core.documents for document identities, core.note.change for note structure, and core.operation.save for raw manuscript edits. Pass action_id for one action input schema. Prefer a named tool when one exists',
       inputSchema: z.strictObject({
         module: z.string().max(64).optional().describe('Only actions of this module, for example story or core'),
         action_id: z.string().min(1).max(256).optional().describe('Return this action with its input JSON Schema'),

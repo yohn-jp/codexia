@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalJsonText, NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
+import { factReviewBatchInput } from '@codexia/contracts/fact-review';
 import { type CoauthorGrant, coauthorDetails, coauthorRequestIdentity, finishCoauthorChangeSet, replayedChangeSet } from '@codexia/core';
 import type {
   ActorId,
@@ -28,6 +29,7 @@ import {
   ASSERTION_STATUSES,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
+  FACT_REVIEW_MODULE,
   KNOWLEDGE_ALIAS_STATUSES,
   KNOWLEDGE_NODE_STATUSES,
   KNOWLEDGE_RELATION_STATUSES,
@@ -389,6 +391,12 @@ function target(operation: ChangeSetOperation): { resource: ChangeSetResource; i
       return { resource: 'assertion', id: operation.command.id, expected: operation.command.expectedVersion };
     case 'evidence.assertion.link':
       return { resource: 'assertion_evidence', id: `${operation.command.assertionId}:${operation.command.evidenceId}`, expected: null };
+    case 'evidence.fact-review.save':
+      return {
+        resource: 'module_record',
+        id: JSON.stringify([FACT_REVIEW_MODULE, operation.command.assertionId]),
+        expected: operation.command.expectedVersion,
+      };
     default:
       throw new NativeKnowledgeServiceError('invalid_input', 'Only native Knowledge and Evidence operations can be proposed');
   }
@@ -531,6 +539,10 @@ export async function proposeNativeKnowledgeChange(
         command: z.object({ ...scope, assertionId: id, evidenceId: id, role: z.enum(EVIDENCE_ROLES) }).strict(),
       })
       .strict(),
+    z.strictObject({
+      type: z.literal('evidence.fact-review.save'),
+      command: z.strictObject({ ...scope, assertionId: id, reviews: factReviewBatchInput, expectedVersion: version }),
+    }),
   ]);
   const parsed = z.array(schema).safeParse(input.operations);
   if (!parsed.success) throw new NativeKnowledgeServiceError('invalid_input', 'Native operation contains malformed or unauthorized fields');
