@@ -26,6 +26,7 @@ import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
+import { readRecentChangeSets } from './mcp-events.js';
 import type { OAuthMcpOptions } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
@@ -219,6 +220,13 @@ function createApiServer(
       jobEventStreams.revokeCredential(revocation);
       localInferenceBridges.revokeCredential(revocation);
     }) ?? (() => {});
+  const eventAccess = options.oauthMcp && options.betterAuth.mcpEventAccess?.(options.oauthMcp.ownerSubject);
+  const hostDatabase = options.hostDatabase;
+  const mcpEvents = eventAccess && {
+    subscriptions: eventAccess.subscriptions,
+    projectFor: eventAccess.projectFor,
+    recentChanges: (projectId: string, windowMs: number) => readRecentChangeSets(hostDatabase, projectId, windowMs),
+  };
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);
   const runtime: RuntimeHttpHost =
@@ -230,6 +238,7 @@ function createApiServer(
       hostCapabilities,
       capabilityProviders,
       speakerState: createPostgresSpeakerState(options.hostDatabase),
+      ...(mcpEvents ? { mcpEvents } : {}),
       cacheDirectory:
         options.runtimeOptions?.cacheDirectory ?? readCodexiaEnvironment('MODULE_CACHE_DIR') ?? resolveDataPath('module-cache'),
     });
@@ -246,6 +255,18 @@ function createApiServer(
     routerOptions: { maxParamLength: 128 },
     schemaController: httpContractSchemaController,
   });
+  // A restart resumes delivery to stored subscriptions without waiting for the next MCP request.
+  if (mcpEvents)
+    app.addHook('onReady', async () => {
+      try {
+        for await (const _ of mcpEvents.subscriptions.listByName('changeset.status_changed')) {
+          await runtime.activate('mcp');
+          break;
+        }
+      } catch {
+        console.error('Codexia MCP event delivery could not resume at startup.');
+      }
+    });
   const publishJobEvent = (event: JobEvent): void => {
     jobEventStreams.publish(`data: ${JSON.stringify(event)}\n\n`);
   };
@@ -449,6 +470,7 @@ function createApiServer(
     actionHost,
     access,
     localInferenceForProject: (projectId, authorization) => localInferenceBridges.forProject(projectId, authorization),
+    ...(eventAccess ? { eventPrincipalFor: eventAccess.principal } : {}),
     trustProxy,
   });
   const moduleHttpRoutes = deriveModuleHttpRoutes(runtime.httpRegistrationManifests());

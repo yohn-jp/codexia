@@ -33,7 +33,9 @@ import { assertPersistedProposal, assertUserOperationPaths, operationDigest, pro
 import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 
-const AUTHORITY = 'core.authority.proposals';
+/** module_record owner of the persisted proposal journal. */
+export const PROPOSAL_AUTHORITY = 'core.authority.proposals';
+const AUTHORITY = PROPOSAL_AUTHORITY;
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
   if (content === null || !isStoryMetadataPath(path)) return null;
   try {

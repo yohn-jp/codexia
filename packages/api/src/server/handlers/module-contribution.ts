@@ -14,6 +14,8 @@ export interface ContributionHandlerDependencies {
   access: Pick<ProjectAccess, 'findAuthorizedProject' | 'freshReader'>;
   localInferenceForProject?: (projectId: string, authorization?: EventStreamAuthorization) => LocalInference | undefined;
   trustProxy: boolean;
+  /** Subscriber identity for MCP Events; null when the client may not subscribe to this project. */
+  eventPrincipalFor?: (clientId: string, userId: string, projectId: string) => Promise<string | null>;
 }
 
 export type ContributionInvoker = (
@@ -22,7 +24,7 @@ export type ContributionInvoker = (
 ) => Handler;
 
 export function createContributionInvoker(deps: ContributionHandlerDependencies): ContributionInvoker {
-  const { runtime, actionHost, localInferenceForProject, trustProxy } = deps;
+  const { runtime, actionHost, localInferenceForProject, trustProxy, eventPrincipalFor } = deps;
   const { findAuthorizedProject, freshReader } = deps.access;
   return (
     contribution: Pick<FastifyHttpContributionRoute, 'moduleId' | 'contributionId' | 'effect' | 'access' | 'relativePath'>,
@@ -108,6 +110,10 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
       );
+      if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
+        const { clientId, userId } = admittedMcpClient;
+        host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
+      }
       const canUseLocalInference =
         mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
       const inference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;

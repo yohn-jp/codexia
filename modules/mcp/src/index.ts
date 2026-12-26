@@ -1,4 +1,5 @@
 import type { ModuleContext, ModuleDefinition, ModuleManifest } from '@codexia/contracts';
+import { createChangeSetEvents } from './events.js';
 import { createMcpHttpContribution } from './http.js';
 
 export const mcpManifest: ModuleManifest = {
@@ -15,13 +16,19 @@ export const mcpManifest: ModuleManifest = {
 };
 
 /** Register the external MCP transport without allocating models or persistent storage. */
-export async function createModule(_context: ModuleContext): Promise<ModuleDefinition> {
+export async function createModule(
+  context: ModuleContext,
+  eventOptions?: Parameters<typeof createChangeSetEvents>[1],
+): Promise<ModuleDefinition> {
+  const events = context.mcpEvents ? createChangeSetEvents(context.mcpEvents, eventOptions) : undefined;
   return {
     manifest: mcpManifest,
     actions: [],
     ui: [],
-    http: [createMcpHttpContribution()],
-    async dispose() {},
+    http: [createMcpHttpContribution(events ? { events } : {})],
+    async dispose() {
+      events?.dispose();
+    },
   };
 }
 
