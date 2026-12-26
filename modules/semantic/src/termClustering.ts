@@ -1,6 +1,6 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import type { SnapshotId } from '@codexia/contracts';
-import type { CandidateTerm } from '@codexia/module-nlp';
+import { type CandidateTerm, shouldClusterByString, UnionFind } from '@codexia/module-nlp';
 import type { SemanticEmbeddingCapability } from './contracts.js';
 import { cosineSimilarityDense } from './cosine.js';
 
@@ -19,54 +19,6 @@ export interface ClusterSimilarTermsOptions {
   embedding?: SemanticEmbeddingCapability;
   snapshot?: SnapshotId;
   signal?: AbortSignal;
-}
-
-class UnionFind {
-  private parent = new Map<number, number>();
-  find(value: number): number {
-    if (!this.parent.has(value)) this.parent.set(value, value);
-    const parent = this.parent.get(value) ?? value;
-    if (parent !== value) this.parent.set(value, this.find(parent));
-    return this.parent.get(value) ?? value;
-  }
-  union(a: number, b: number): void {
-    const rootA = this.find(a);
-    const rootB = this.find(b);
-    if (rootA !== rootB) this.parent.set(rootA, rootB);
-  }
-}
-
-/** 編集距離が max 以下かを、対角線から max 以内の帯だけを計算して判定する。 */
-function withinEditDistance(a: string, b: string, max: number): boolean {
-  if (Math.abs(a.length - b.length) > max) return false;
-  const over = max + 1;
-  let previous = Array.from({ length: b.length + 1 }, (_, j) => Math.min(j, over));
-  let current = new Array<number>(b.length + 1).fill(over);
-  for (let i = 1; i <= a.length; i++) {
-    const from = Math.max(1, i - max);
-    const to = Math.min(b.length, i + max);
-    current[from - 1] = from === 1 ? Math.min(i, over) : over;
-    let best = current[from - 1] ?? over;
-    for (let j = from; j <= to; j++) {
-      const diagonal = previous[j - 1] ?? over;
-      const distance = a[i - 1] === b[j - 1] ? diagonal : 1 + Math.min(previous[j] ?? over, current[j - 1] ?? over, diagonal);
-      current[j] = distance;
-      best = Math.min(best, distance);
-    }
-    if (best > max) return false;
-    if (to < b.length) current[to + 1] = over;
-    [previous, current] = [current, previous];
-  }
-  return (previous[b.length] ?? over) <= max;
-}
-
-/** Source substring, edit-distance, and reading rules, unchanged. */
-export function shouldClusterByString(termA: string, termB: string): boolean {
-  if (termA.includes(termB) || termB.includes(termA)) {
-    if (Math.abs(termA.length - termB.length) <= 3) return true;
-  }
-  const threshold = Math.min(Math.floor(Math.min(termA.length, termB.length) * 0.3), 2);
-  return withinEditDistance(termA, termB, threshold);
 }
 
 function shouldCluster(a: CandidateTerm, b: CandidateTerm): boolean {

@@ -141,20 +141,7 @@ export async function requestApiEventStream(
   const lifecycle = documentLifecycle;
   return withDocumentDepartureClassification(lifecycle, streamInit, async () => {
     const response = await fetchApiRequest(path, streamInit, policy, fetcher);
-    if (!response.ok) {
-      let body: unknown = null;
-      try {
-        body = await response.json();
-      } catch {
-        /* preserve the status and fallback error below */
-      }
-      const details = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-      throw new ApiError(
-        typeof details.error === 'string' ? details.error : `Request failed (${response.status})`,
-        response.status,
-        typeof details.code === 'string' ? details.code : 'REQUEST_FAILED',
-      );
-    }
+    if (!response.ok) return readApiResponse(response, (_value): _value is never => false);
     if (!response.body) throw new ApiError('Job event stream is unavailable', response.status, 'STREAM_UNAVAILABLE');
     return response;
   });

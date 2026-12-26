@@ -231,6 +231,11 @@ export function requiresWorkspacePreparation(tasks) {
   );
 }
 
+/** @param {unknown} file */
+export function isChangedPath(file) {
+  return typeof file === 'string' && Boolean(file) && !file.startsWith('/') && !file.split('/').includes('..') && !file.includes('\\');
+}
+
 // The caller owns revision identity, merge semantics and the failure policy.
 /**
  * @param {(args: string[]) => string} git

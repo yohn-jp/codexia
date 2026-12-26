@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
-import type {
-  KnowledgeProjectionData,
-  KnowledgeProjectionEntry,
-  KnowledgeProjectionEvidence,
-  SnapshotId,
-  SnapshotKnowledgeProjection,
+import {
+  canonicalJsonText,
+  type KnowledgeProjectionData,
+  type KnowledgeProjectionEntry,
+  type KnowledgeProjectionEvidence,
+  type SnapshotId,
+  type SnapshotKnowledgeProjection,
 } from '@codexia/contracts';
 import type { Document, KnowledgeProjectionBatch, PersistenceReader, ProjectId } from '@codexia/persistence-contracts';
-import { canonicalJson } from './operation-records.js';
 
 const MAX_PROJECTED_QUOTE_BYTES = 4096;
 const MAX_PROJECTED_QUOTES_TOTAL_BYTES = 256 * 1024;
@@ -31,7 +31,7 @@ function groupBy<T, K>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> 
 
 export function makeKnowledgeProjection(snapshot: SnapshotId, data: KnowledgeProjectionData): SnapshotKnowledgeProjection {
   const revision = createHash('sha256')
-    .update(canonicalJson({ projectId: snapshot.projectId, data }))
+    .update(canonicalJsonText({ projectId: snapshot.projectId, data }))
     .digest('hex');
   return { ...data, source: { kind: 'knowledge-projection', snapshot: { ...snapshot }, revision } };
 }

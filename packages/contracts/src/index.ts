@@ -31,6 +31,22 @@ export function codePointLength(value: string): number {
 export function codePointLimitMessage(value: string, maximum: number): string {
   return codePointLength(value) > maximum ? `${maximum}文字以内で入力してください。` : '';
 }
+/** Ordering for persisted JSON.stringify-based digests: sort object names, retain JS numeric-key and array serialization. */
+export function canonicalJsonText(value: unknown): string {
+  const normalize = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(normalize);
+    if (item !== null && typeof item === 'object') {
+      const record = item as Record<string, unknown>;
+      return Object.fromEntries(
+        Object.keys(record)
+          .sort()
+          .map(key => [key, normalize(record[key])]),
+      );
+    }
+    return item;
+  };
+  return JSON.stringify(normalize(value));
+}
 export const BUILTIN_MODULE_IDS = Object.freeze([
   'story',
   'diagnostics',

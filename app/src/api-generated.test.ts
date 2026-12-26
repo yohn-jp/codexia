@@ -151,6 +151,13 @@ test('generated job events leave the response stream readable and retain admissi
 
   reply = Response.json({ error: 'Busy', code: 'STREAM_BUSY' }, { status: 503 });
   await assert.rejects(api.jobEventStream(controller.signal), { status: 503, code: 'STREAM_BUSY' });
+  reply = new Response('Bad gateway', { status: 502 });
+  await assert.rejects(api.jobEventStream(controller.signal), { status: 502, code: 'REQUEST_FAILED' });
+
+  // The response headers can arrive before an aborted error body. Preserve the original cancellation.
+  const cancelled = new DOMException('The operation was aborted.', 'AbortError');
+  reply = new Response(new ReadableStream({ start: stream => stream.error(cancelled) }), { status: 503 });
+  await assert.rejects(api.jobEventStream(controller.signal), error => error === cancelled);
 });
 
 test('generated document anchor reads keep the maximum page independent of cancellation', async t => {

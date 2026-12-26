@@ -3,38 +3,25 @@ import { declaredInput } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import {
   analyzeThreadLifecycles,
-  buildSceneContext,
-  buildSceneLocationInfos,
   collectSceneTextInputs,
   computeThreadForgetRisks,
   diffReaderAndCharacterKnowledge,
   extractReaderDisclosures,
   getVolumeTree,
   listRuleStateEvents,
-  type SceneTextForDisclosure,
 } from '../domain/index.js';
-import type { LoadedStorySnapshot } from '../snapshot.js';
 import { readStorySnapshot } from '../snapshot.js';
 import { requiredText } from './support.js';
 
 export const readerModelInput = declaredInput(z.looseObject({ chapterId: requiredText.describe('Chapter ID') }));
-
-function sceneTextInputs(story: LoadedStorySnapshot): SceneTextForDisclosure[] {
-  const infos = buildSceneLocationInfos(story).data;
-  return infos.map(info => {
-    const ctx = buildSceneContext({ ...story, sceneId: info.sceneId }).data;
-    return { sceneId: info.sceneId, order: info.order, text: ctx?.manuscriptBody ?? '', characterIds: info.characterIds };
-  });
-}
 
 export async function buildReaderModel(input: ReturnType<typeof readerModelInput.parse>, context: ModuleActionContext): Promise<unknown> {
   const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
   const { chapterId } = input;
   const chapter = story.entities.get(chapterId);
   if (chapter?.type !== 'chapter') return null;
-  const allScenes = sceneTextInputs(story);
-  const sceneIdsInOrder = buildSceneLocationInfos(story).data;
-  const orderBySceneId = new Map(sceneIdsInOrder.map(info => [info.sceneId, info.order]));
+  const allScenes = collectSceneTextInputs(story).data;
+  const orderBySceneId = new Map(allScenes.map(scene => [scene.sceneId, scene.order]));
   const tree = getVolumeTree(story).data;
   let upToOrder = 0;
   let reached = false;
@@ -58,7 +45,7 @@ export async function buildReaderModel(input: ReturnType<typeof readerModelInput
     scenes: allScenes,
     upToOrder,
   }).data;
-  const threadLife = await analyzeThreadLifecycles({ ...story, scenes: collectSceneTextInputs(story).data });
+  const threadLife = await analyzeThreadLifecycles({ ...story, scenes: allScenes });
   const forgetRisks = computeThreadForgetRisks({
     snapshot: context.reader.snapshot,
     snapshots: threadLife.data.snapshots,

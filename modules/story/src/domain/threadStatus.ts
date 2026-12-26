@@ -1,4 +1,5 @@
 import { buildSceneContext, orderedStoryScenes } from './graph.js';
+import type { SceneTextForDisclosure } from './readerKnowledge.js';
 import { analyzeThreadLifecycles, type ThreadLifecycleSnapshot, type ThreadSceneTextInput } from './threadLifecycle.js';
 import { type StoryGraphInput, type StorySnapshotResult, snapshotResult } from './types.js';
 
@@ -13,13 +14,17 @@ export interface ThreadStatusEntry {
   mentions: ThreadLifecycleSnapshot['mentions'];
 }
 
-export function collectSceneTextInputs(input: StoryGraphInput): StorySnapshotResult<ThreadSceneTextInput[]> {
-  const scenes = orderedStoryScenes(input).map(({ scene, volumeId }, index) => ({
-    sceneId: scene.id,
-    order: index + 1,
-    text: buildSceneContext({ ...input, sceneId: scene.id }).data?.manuscriptBody ?? '',
-    ...(volumeId ? { volumeId } : {}),
-  }));
+export function collectSceneTextInputs(input: StoryGraphInput): StorySnapshotResult<Array<ThreadSceneTextInput & SceneTextForDisclosure>> {
+  const scenes = orderedStoryScenes(input).map(({ scene, volumeId }, index) => {
+    const context = buildSceneContext({ ...input, sceneId: scene.id }).data;
+    return {
+      sceneId: scene.id,
+      order: index + 1,
+      text: context?.manuscriptBody ?? '',
+      characterIds: context?.appears.filter(entity => entity.type === 'character').map(entity => entity.id) ?? [],
+      ...(volumeId ? { volumeId } : {}),
+    };
+  });
   return snapshotResult(input.snapshot, scenes);
 }
 

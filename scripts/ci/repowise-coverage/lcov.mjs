@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-
-export function inRuntimeSourceScope(relative) {
-  return /^(?:packages\/[^/]+\/src|modules\/[^/]+\/src|scripts)\//u.test(relative);
-}
-
-function isReportableSource(relative) {
-  if (!inRuntimeSourceScope(relative) || relative.endsWith('.d.ts')) return false;
-  if (/\.(?:test|spec)\.(?:js|cjs|mjs|jsx|ts|tsx)$/u.test(relative)) return false;
-  if (relative.startsWith('scripts/ci/repowise-coverage/')) return false;
-  return !relative.split('/').some(segment => ['node_modules', 'dist', 'build', 'coverage'].includes(segment));
-}
+import { inRuntimeSourceScope } from './coverage-contract.mjs';
 
 export function validateLcov(report, repositoryRoot) {
   assert.ok(Buffer.isBuffer(report) && report.length > 0, 'Repowise LCOV report is missing');
@@ -34,8 +24,7 @@ export function validateLcov(report, repositoryRoot) {
           !source.split('/').includes('..'),
         'LCOV source path is absolute or unsafe',
       );
-      assert.ok(isReportableSource(source), 'LCOV source is outside the documented runtime coverage scope');
-      assert.ok(/\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u.test(source), 'LCOV source has an unsupported extension');
+      assert.ok(inRuntimeSourceScope(source), 'LCOV source is outside the documented runtime coverage scope');
       sourceFiles.push(source);
       current = { source, lines: new Map() };
     } else if (line.startsWith('DA:')) {
@@ -70,7 +59,7 @@ export function validateLcov(report, repositoryRoot) {
   for (const source of sourceFiles) {
     const absolute = path.resolve(repositoryRoot, source);
     const relative = path.relative(repositoryRoot, absolute);
-    assert.ok(relative && !relative.startsWith('..') && isReportableSource(relative), 'LCOV path escapes the checkout');
+    assert.ok(relative && !relative.startsWith('..') && inRuntimeSourceScope(relative), 'LCOV path escapes the checkout');
   }
   const output = Buffer.from(`${sanitized.join('\n')}\n`, 'utf8');
   return {

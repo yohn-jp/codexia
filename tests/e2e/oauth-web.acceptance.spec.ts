@@ -272,6 +272,8 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
 
     await page.goto(`${origin}/console/identity`);
     await page.getByRole('button', { name: 'クライアントを追加', exact: true }).click();
+    await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
+    await expect(page.getByLabel('クライアントURL')).toHaveValue('https://chatgpt.com/oauth/client.json');
     await page.getByLabel('クライアントURL').fill(clientId);
     await page.getByLabel(first).check();
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
