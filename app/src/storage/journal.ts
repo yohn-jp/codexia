@@ -148,8 +148,12 @@ export function persistenceDraftKey(projectId: string, documentId: string, autho
 interface ScratchRecord {
   key: string;
   text: string;
-  revision?: string;
+  revision: string;
   updatedAt: number;
+}
+
+function hasScratchRevision(record: ScratchRecord): boolean {
+  return typeof record.revision === 'string' && record.revision.trim().length > 0;
 }
 
 export interface ScratchPayloadReference {
@@ -998,13 +1002,17 @@ export class BrowserJournal {
         await done;
         return null;
       }
+      if (!hasScratchRevision(record)) {
+        await done;
+        throw new JournalError('The scratch note has no valid revision.');
+      }
       const payloads = (await requestValue(
         transaction.objectStore(SCRATCH_PAYLOAD_STORE).index('scratchKey').getAll(key),
       )) as ScratchPayloadRecord[];
       await done;
       return {
         text: record.text,
-        revision: record.revision ?? record.text,
+        revision: record.revision,
         payloads: payloads.map(({ kind, id, value }) => ({ kind, id, value })),
       };
     } catch (error) {
@@ -1039,7 +1047,7 @@ export class BrowserJournal {
       const done = transactionDone(transaction);
       const store = transaction.objectStore(SCRATCH_STORE);
       const existing = (await requestValue(store.get(key))) as ScratchRecord | undefined;
-      if ((existing?.revision ?? existing?.text ?? '') !== expectedRevision) {
+      if (existing ? !hasScratchRevision(existing) || existing.revision !== expectedRevision : expectedRevision !== '') {
         await done;
         return null;
       }
@@ -1053,7 +1061,7 @@ export class BrowserJournal {
       }
       store.put(record);
       await done;
-      return record.revision ?? null;
+      return record.revision;
     } catch (error) {
       throw storageMessage(error, 'scratch note');
     }
