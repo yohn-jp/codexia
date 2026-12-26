@@ -16,7 +16,7 @@ try {
 } finally {
   endFileScope();
 }
-const { documentBody, parseRubySegments, replaceDocumentBody } = await import('./editor/ruby');
+const { documentBody, replaceDocumentBody } = await import('./editor/ruby');
 
 test('writing input retains Japanese bracket pairing and skips an existing closer', () => {
   const empty = Text.of(['']);
@@ -100,15 +100,7 @@ test('read-only editor rejects local transactions but permits external sync', ()
   assert.equal(state.doc.toString(), '同期');
 });
 
-test("ruby parsing keeps the source's explicit Aozora syntax and frontmatter bytes", () => {
-  const segments = parseRubySegments('彼は|東京《とうきょう》へ行く。');
-  assert.deepEqual(
-    segments.map(segment => (segment.kind === 'ruby' ? [segment.base, segment.reading] : segment.value)),
-    ['彼は', ['東京', 'とうきょう'], 'へ行く。'],
-  );
-  const fullwidth = parseRubySegments('｜東京《とうきょう》');
-  assert.equal(fullwidth.length, 1);
-  assert.equal(fullwidth[0]?.kind === 'text' && fullwidth[0].value, '｜東京《とうきょう》');
+test('frontmatter bytes are kept around the manuscript body', () => {
   const document = '---\ntitle: 試験\n---\n\n本文\n';
   assert.deepEqual(documentBody(document), { prefix: '---\ntitle: 試験\n---\n\n', body: '本文\n' });
   assert.equal(replaceDocumentBody(document, '新しい本文'), '---\ntitle: 試験\n---\n\n新しい本文');

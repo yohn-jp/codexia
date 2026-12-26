@@ -1,6 +1,6 @@
 import type { RefObject } from 'react';
 import { Button } from '../../ui/Button';
-import * as revisionPanel from '../PersistenceRevisions.css';
+import * as modal from '../../ui/dialog.css';
 
 /**
  * The confirmation of restoring a Revision or discarding the recovery draft. The dialog element is owned by the
@@ -20,11 +20,11 @@ export function RevisionConfirmationDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={`pg-revision-confirmation ${revisionPanel.dialog}`}
+      className={`pg-revision-confirmation ${modal.dialog}`}
       aria-labelledby={titleId}
       onClose={event => onFinish(event.currentTarget.returnValue === 'confirm')}
     >
-      <h2 className={revisionPanel.dialogTitle} id={titleId}>
+      <h2 className={modal.dialogTitle} id={titleId}>
         {kind === 'discard' ? '回復Draftの破棄' : 'Revisionの復元'}
       </h2>
       <p>
@@ -32,7 +32,7 @@ export function RevisionConfirmationDialog({
           ? 'このブラウザーの回復Draftを破棄し、PostgreSQLの最新版を開きます。'
           : '選んだ内容を新しいRevisionとして保存します。現在のRevisionも履歴に残ります。'}
       </p>
-      <form className={revisionPanel.dialogActions} method="dialog">
+      <form className={modal.dialogActions} method="dialog">
         <Button tone="outline" size="control" type="submit" value="cancel" autoFocus>
           キャンセル
         </Button>

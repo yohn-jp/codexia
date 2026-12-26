@@ -1291,3 +1291,53 @@ preparedAuthorTest('save details keep the confirmed work version separate from l
     releaseSecond();
   }
 });
+
+preparedAuthorTest(
+  'ruby and emphasis are added from the selection menu and read through the shared notation',
+  async ({ page, authorizeAuthor }) => {
+    const { author, project, scene } = await createOAuthWritingFixture(
+      authorizeAuthor,
+      page,
+      'desktop',
+      undefined,
+      '東京の秘密\n｜東京《とうきょう》と《《重要》》',
+    );
+    const input = editor(page);
+    const firstLine = input.locator('.cm-line').first();
+    const select = async (from: number, to: number) => {
+      await input.press('Control+Home');
+      for (let index = 0; index < from; index++) await input.press('ArrowRight');
+      for (let index = from; index < to; index++) await input.press('Shift+ArrowRight');
+    };
+    // Right-click inside the selection, as a pointer would: the caret boxes of the selected characters.
+    const openMenu = async () => {
+      const box = await page.locator('.cm-selectionBackground').first().boundingBox();
+      if (!box) throw new Error('selection is not drawn');
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+      return page.getByRole('menu', { name: '書式' });
+    };
+
+    await select(0, 2);
+    await (await openMenu()).getByRole('menuitem', { name: 'ルビ' }).click();
+    const dialog = page.getByRole('dialog', { name: 'ルビ' });
+    await expect(dialog.getByLabel('親文字')).toHaveValue('東京');
+    await dialog.getByLabel('読み').fill('とうきょう');
+    await dialog.getByLabel('読み').press('Enter');
+    await expect(firstLine).toHaveText('｜東京《とうきょう》の秘密');
+    await input.press('Control+z');
+    await expect(firstLine).toHaveText('東京の秘密');
+    await input.press('Control+Shift+z');
+
+    await select(11, 13);
+    await (await openMenu()).getByRole('menuitem', { name: '傍点' }).click();
+    await expect(firstLine).toHaveText('｜東京《とうきょう》の《《秘密》》');
+    await expect(firstLine.locator('.cm-bouten')).toHaveText('秘密');
+    const saved = '｜東京《とうきょう》の《《秘密》》\n｜東京《とうきょう》と《《重要》》';
+    await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(saved);
+
+    await page.getByRole('button', { name: persistenceLabels.read, exact: true }).click();
+    const reader = page.getByRole('region', { name: persistenceLabels.manuscriptReading });
+    await expect(reader.locator('ruby')).toHaveCount(2);
+    await expect(reader.locator('.ruby-line').last()).toHaveText('東京とうきょうと重要');
+  },
+);

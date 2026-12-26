@@ -1,45 +1,29 @@
+import { type ManuscriptMarkupNode, parseManuscriptMarkup } from '@codexia/contracts/manuscript';
 import type { ReactNode } from 'react';
 import * as styles from './ruby.css';
 import type { EditorTermSpan } from './terms';
 
-/** Source behavior from app/src/features/editor/manuscriptRuby.tsx: explicit Aozora `|漢字《よみ》` only. */
-const RUBY_RE = /\|([^《|\n]+?)《([^》]+)》/g;
-
-export type RubySegment = { kind: 'text'; value: string; key: string } | { kind: 'ruby'; base: string; reading: string; key: string };
-
-export function parseRubySegments(line: string): RubySegment[] {
-  const segments: RubySegment[] = [];
-  let last = 0;
-  RUBY_RE.lastIndex = 0;
-  let match = RUBY_RE.exec(line);
-  while (match !== null) {
-    if (match.index > last) segments.push({ kind: 'text', value: line.slice(last, match.index), key: `text-${last}` });
-    segments.push({ kind: 'ruby', base: match[1] ?? '', reading: match[2] ?? '', key: `ruby-${match.index}` });
-    last = match.index + match[0].length;
-    match = RUBY_RE.exec(line);
-  }
-  if (last < line.length) segments.push({ kind: 'text', value: line.slice(last), key: `text-${last}` });
-  return segments.length > 0 ? segments : [{ kind: 'text', value: line, key: 'text-0' }];
-}
-
-export function renderRubySegmentNodes(
-  line: string,
-  lineOffset = 0,
+function renderNodes(
+  nodes: ManuscriptMarkupNode[],
   termSpans?: readonly EditorTermSpan[],
   onTermNavigate?: (targetPath: string, termId: string) => void,
 ): ReactNode[] {
-  return parseRubySegments(line).map(segment => {
-    const localStart = Number(segment.key.slice(segment.key.lastIndexOf('-') + 1));
-    if (segment.kind === 'ruby') {
-      const baseStart = lineOffset + localStart + 1;
+  return nodes.map(node => {
+    if (node.kind === 'text') return <span key={node.start}>{renderTermText(node.value, node.start, termSpans, onTermNavigate)}</span>;
+    if (node.kind === 'ruby') {
       return (
-        <ruby className={styles.ruby} key={segment.key}>
-          {renderTermText(segment.base, baseStart, termSpans, onTermNavigate)}
-          <rt className={styles.reading}>{segment.reading}</rt>
+        <ruby className={styles.ruby} key={node.start}>
+          {/* 親文字は区切りの「|」1文字の直後から始まる。 */}
+          {renderTermText(node.base, node.start + 1, termSpans, onTermNavigate)}
+          <rt className={styles.reading}>{node.reading}</rt>
         </ruby>
       );
     }
-    return <span key={segment.key}>{renderTermText(segment.value || '\u00a0', lineOffset + localStart, termSpans, onTermNavigate)}</span>;
+    return (
+      <span className={styles.bouten} key={node.start}>
+        {renderNodes(node.children, termSpans, onTermNavigate)}
+      </span>
+    );
   });
 }
 
@@ -67,7 +51,7 @@ export function RubyText({
             data-source-start={lineOffset}
             data-source-end={lineOffset + line.length}
           >
-            {renderRubySegmentNodes(line, lineOffset, termSpansByLine?.get(lineOffset), onTermNavigate)}
+            {line ? renderNodes(parseManuscriptMarkup(line, lineOffset), termSpansByLine?.get(lineOffset), onTermNavigate) : '\u00a0'}
           </p>
         );
       })}
