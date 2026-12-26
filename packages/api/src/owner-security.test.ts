@@ -122,6 +122,20 @@ test('the maintained session endpoints require a fresh owner to revoke other ses
   assert.ok(await context.internalAdapter.findSession(foreign.token));
 });
 
+async function assertCompleteOtherSessionRevocation({ request, current, foreign, context }: Awaited<ReturnType<typeof fixture>>) {
+  const additional = await Promise.all(Array.from({ length: 101 }, () => context.test.login({ userId: ownerId })));
+  assert.equal((await request('/revoke-other-sessions', { body: {} })).status, 200);
+  const left = await context.adapter.count({ model: 'session', where: [{ field: 'userId', value: ownerId }] });
+  assert.equal(left, 1);
+  assert.ok(await context.internalAdapter.findSession(current.token));
+  assert.ok(await context.internalAdapter.findSession(foreign.token));
+  for (const session of additional) assert.equal(await context.internalAdapter.findSession(session.token), null);
+}
+
+test('revoking other sessions reaches every active owner session beyond the provider default page', async () => {
+  await assertCompleteOtherSessionRevocation(await fixture());
+});
+
 test('[TEST-AUTH-005-001] passkey management requires the fresh owner and rejects deletion of their last passkey', async () => {
   const { request, current, foreign, context } = await fixture();
   const createPasskey = (name: string, credentialID: string) =>
@@ -228,6 +242,15 @@ async function createIsolatedAuthSchema(t: TestContext): Promise<Pool> {
   await admin.query(`CREATE SCHEMA ${schema}`);
   return scoped;
 }
+
+test('PostgreSQL revokes every other active owner session beyond the provider default page', {
+  skip:
+    process.env.CI === 'true' || (authTestDatabase && process.env.CODEXIA_AUTH_TEST_DISPOSABLE === '1')
+      ? false
+      : 'requires a disposable auth database',
+}, async t => {
+  await assertCompleteOtherSessionRevocation(await fixture(await createIsolatedAuthSchema(t)));
+});
 
 test('withdrawing stored consent compares the owner, iOS client, scopes and exact version before revoking the grant', {
   // CIでは接続先の設定漏れをskipで隠さず、本体のassertで失敗させる。
