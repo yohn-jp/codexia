@@ -30,6 +30,10 @@ export function admitBootstrap({
     assertOwnerSetupState(state, mode);
     return { route, stages: [], installIntent: false };
   }
+  if (plan.observation.bootstrapEdgeRepair) {
+    assert.ok(!initializeDatabase && !resumeAuthOnly, 'Protected edge-only repair does not admit database or owner changes');
+    return { route, stages: [], installIntent: false };
+  }
   if (plan.observation.bootstrapResume) return { route, stages: ['auth-runtime'], installIntent: true };
   const needsHost = topology?.hostReady !== true;
   const needsSecrets = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'].some(

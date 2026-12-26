@@ -550,6 +550,8 @@ STATEMENT: >>>
 
 **計画契約:** `plan` と `run` は同じ観測・差分算出・安全判定を使う。plan は作成/変更/再利用/変更なし/停止/不明をリソース単位に提示し、未確認のものを確定計画にしない。read-only scope で得られない差分は理由と run での認証を示す。`doctor` は原因と次の操作を示し、過去の run の成功・失敗を現在の配備の成立/矛盾と推定しない。Bootstrap は設定のためだけに source file の編集や PR を要求しない。
 
+**登録済み・空の初回DBの保護経路再収束:** 初回導入の記録と同じ認定Backend・DB識別子・Auth・Ownerを実観測し、DBに作品が存在せず、公開ゲート閉鎖、Frontend・Backend不在、未完了操作不在、connector以外のVM基盤が収束済みである場合に限り、既存R4のCloudflare収束とconnector配置だけを再実行できる。DB・Owner登録・資格情報・host/base設定には触れず、承認をPlan digestに束縛して各host lockの開始・終了で同一のDB・Owner・Backend不在・閉鎖状態を再観測する。作品の存在または不明、証拠の変更、公衆到達を観測した場合は空DBの例外を適用せず、既存の保全・独立復旧経路に戻す。connector後の収束判定ではVM管理接続・認定DB/Auth・未完了操作不在も確認する。
+
 **空の VM と復旧:** 新規 VM では Codexia 固有の helper/unit/connector/DB/API が存在しないのが正常。独立管理接続上で公開 listener・unit・旧 writer が存在しないことを観測し、製品到達が遮断されることを確認して管理基盤だけを準備できる。Ansible が後続の canonical gate を配備し、API 起動前にその永続閉鎖を証明する。未導入の gate helper を新規導入の前提にしない。既存・旧構成に gate がない場合は不在を閉鎖とみなさない。独立管理経路と既存の承認済み保全・遮断/復旧手順で旧公開を安全に止め、確認できない場合は具体的な復旧経路を提示して停止する。別 VM の connector が残る場合も同一 writer と製品到達を確認し、無断停止・削除・再初期化しない。初回の独立 SSH を、実疎通が成功するまで維持する。
 
 Owner 未登録のまま通常 Backend を起動してはならない。R6 は Owner 登録済みの観測を前提とする。

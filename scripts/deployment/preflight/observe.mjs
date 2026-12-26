@@ -250,8 +250,19 @@ function deriveFrontend(edge, target, ctx) {
 
 // The local R4 connector completion and the next preflight must use the same publication evidence.
 // Each unmet condition is named by the same owner that decides readiness, so a diagnosis never drifts from the decision.
-export const r4PublicationUnmet = (host, edge) =>
+export const r4PublicationUnmet = (host, edge, expected = null) =>
   [
+    ['VMの管理接続が確認できない', host?.M === 'ready'],
+    ['初期化済みデータベースが確認できない', host?.database?.state === 'initialized'],
+    ['登録状態が確認できない', ['pending', 'unprepared', 'ready'].includes(host?.database?.authState)],
+    ['未完了操作の不存在を確認できない', host?.transaction === null],
+    ...(expected
+      ? [
+          ['認定済みDBスキーマが一致しない', host?.database?.schemaFingerprint === expected.migrationFingerprint],
+          ['認定済みAuthスキーマが一致しない', expected.authSchemas.includes(host?.database?.authSchemaSha256)],
+          ['Owner登録の期待状態が一致しない', host?.database?.authState === expected.authState],
+        ]
+      : []),
     ['VM基盤が収束していない', host?.H === 'ready'],
     ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
     ['Backendが未配備ではない', host?.backend?.state === 'absent'],
@@ -286,9 +297,27 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   );
   const installation = freshInstallation(database, target.image);
   const matchesFreshInstallation = installation !== null;
+  let bootstrapEdgeRepair = null;
   if (intent === 'install' && state.B === 'absent' && state.A === 'ready') {
     if (!matchesFreshInstallation) blockers.push('unverified-fresh-installation');
-    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) blockers.push('unverified-bootstrap-publication');
+    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) {
+      if (
+        state.M === 'ready' &&
+        ['ready', 'partial'].includes(state.H) &&
+        state.D === 'compatible' &&
+        state.T === 'none' &&
+        database.setupImage === target.image &&
+        host.topology?.hostReadyExceptConnector === true &&
+        host.topology.systemUnits?.gateState === 'closed' &&
+        state.F === 'absent' &&
+        edge?.backend === null &&
+        edge.publicProtocolEnabled === false
+      ) {
+        // Edge-only continuation: the observed database and owner never enter host/configuration stages.
+        bootstrapEdgeRepair = { ...installation, image: target.image, authoringEmpty: database.authoringEmpty === true };
+        ctx.changeAxes.push('infrastructure');
+      } else blockers.push('unverified-bootstrap-publication');
+    }
   }
   if (
     host?.database?.state === 'initialized' &&
@@ -333,6 +362,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
     restored,
     ...(restored ? { recoveryOperationId: recovery.operationId } : {}),
     ...(bootstrapResume ? { bootstrapResume } : {}),
+    ...(bootstrapEdgeRepair ? { bootstrapEdgeRepair } : {}),
   };
 }
 

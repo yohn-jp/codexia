@@ -42,6 +42,7 @@ export function selectRoute(
   restored = false,
   infrastructurePending = false,
   frontendPending = false,
+  bootstrapEdgeRepair = false,
 ) {
   requireCondition(
     validAxes(state) && intents.includes(intent) && ['allowed', 'denied', 'not-applicable', 'unknown'].includes(frontendAdmission),
@@ -96,9 +97,9 @@ export function selectRoute(
   if (
     infrastructurePending &&
     intent === 'install' &&
-    H === 'ready' &&
+    ['ready', 'partial'].includes(H) &&
     D === 'compatible' &&
-    A === 'pending' &&
+    (A === 'pending' || (A === 'ready' && bootstrapEdgeRepair)) &&
     B === 'absent' &&
     F === 'absent'
   )
