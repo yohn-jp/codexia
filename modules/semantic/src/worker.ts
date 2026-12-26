@@ -15,6 +15,7 @@ import {
   type SemanticPassageHit,
 } from './contracts.js';
 import { cosineSimilarityDense } from './cosine.js';
+import { semanticIndexDirectory } from './index-storage.js';
 import { MAX_QUERY_LENGTH } from './limits.js';
 import { openVectorCollection, rankVectors, readVectors, verifyVectorMemberships, writeVectorCollection } from './vector-store.js';
 
@@ -110,7 +111,7 @@ function safePathPart(value: string): string {
 function cacheFileFor(cacheDirectory: string, projectId: string): string {
   const modelPart = safePathPart(`${EMBEDDING_MODEL_ID}@${EMBEDDING_MODEL_VERSION}`).slice(0, 24);
   const repositoryPart = safePathPart(projectId);
-  return path.join(path.resolve(cacheDirectory), 'semantic', 'indexes', `${repositoryPart}-${modelPart}.json`);
+  return path.join(semanticIndexDirectory(cacheDirectory), `${repositoryPart}-${modelPart}.json`);
 }
 
 function emptyStore(): IndexStore {

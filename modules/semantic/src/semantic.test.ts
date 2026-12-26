@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -13,6 +13,7 @@ import type { StoryEntity } from '@codexia/module-story';
 import { createSemanticActions } from './actions.js';
 import { EMBEDDING_DIMENSIONS, EMBEDDING_MODEL_ID, EMBEDDING_MODEL_VERSION, type SemanticEmbeddingCapability } from './contracts.js';
 import { collectMentionGroups, detectSourceRuleContradictions, embeddingContradictionsToCandidates } from './contradictions.js';
+import { invalidateSemanticIndexes, semanticIndexDirectory } from './index-storage.js';
 import { buildSearchDocuments, combineHybridScores, searchSnapshotLexically } from './search.js';
 import { clusterSimilarTerms } from './termClustering.js';
 import { openVectorCollection, readVectors, writeVectorCollection } from './vector-store.js';
@@ -497,6 +498,61 @@ test('semantic index commit retains the committed and newest other snapshot and 
     assert.deepEqual(Object.keys(recovered.snapshots), [keyOf(5)]);
     const recoveredCollection = openVectorCollection(`${cacheFile}.${recovered.generation}.zvec`, 0);
     recoveredCollection.closeSync();
+
+    // A PG restore can reuse the same project ID and version on a different history.
+    // The old native cache is a valid index for the discarded v10, not for the new v10.
+    await service.dispose();
+    const discarded = passage('discarded manuscript from the old v10');
+    const discardedKey = vectorKeyOf(discarded.text);
+    const oldVector = new Float32Array(EMBEDDING_DIMENSIONS);
+    oldVector[0] = 1;
+    recovered.snapshots = {
+      [keyOf(10)]: {
+        snapshot: { projectId, projectVersion: 10 },
+        passages: [{ ...discarded, reference: { key: discardedKey } }],
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    const oldGeneration = `${cacheFile}.${recovered.generation}.zvec`;
+    await rm(oldGeneration, { recursive: true });
+    await writeVectorCollection(
+      oldGeneration,
+      EMBEDDING_DIMENSIONS,
+      [{ key: discardedKey, versions: ['10'] }],
+      undefined,
+      new Map([[discardedKey, oldVector]]),
+      new AbortController().signal,
+    );
+    await writeFile(cacheFile, JSON.stringify(recovered));
+    service = await supervisor.createService('semantic', '0.1.0', workerEntry);
+    const old = (await run(10, 'semantic.status', { key: keyOf(10) })) as { indexAvailable: boolean; passageCount: number };
+    assert.equal(old.indexAvailable, true);
+    assert.equal(old.passageCount, 1);
+    await service.dispose();
+    const keptModels = path.join(cacheDirectory, 'semantic', 'models');
+    const sibling = path.join(cacheDirectory, 'other-module-cache');
+    await mkdir(keptModels, { recursive: true });
+    await mkdir(sibling);
+    await writeFile(path.join(keptModels, 'keep'), 'pinned model');
+    await writeFile(path.join(sibling, 'keep'), 'other data');
+    await invalidateSemanticIndexes(cacheDirectory);
+    await invalidateSemanticIndexes(cacheDirectory);
+    assert.equal(await readFile(path.join(keptModels, 'keep'), 'utf8'), 'pinned model');
+    assert.equal(await readFile(path.join(sibling, 'keep'), 'utf8'), 'other data');
+    // Simulate returning to v8, then saving a different v10 after a protected restore.
+    service = await supervisor.createService('semantic', '0.1.0', workerEntry);
+    const rewound = (await run(8, 'semantic.status', { key: keyOf(8) })) as { indexAvailable: boolean };
+    assert.equal(rewound.indexAvailable, false);
+    const repeated = (await run(10, 'semantic.status', { key: keyOf(10) })) as { indexAvailable: boolean };
+    assert.equal(repeated.indexAvailable, false, 'a protected restore must invalidate discarded-history indexes before version reuse');
+    await index(10, []);
+    const rebuilt = (await run(10, 'semantic.status', { key: keyOf(10) })) as { indexAvailable: boolean; passageCount: number };
+    assert.deepEqual([rebuilt.indexAvailable, rebuilt.passageCount], [true, 0]);
+    await service.dispose();
+    await rm(semanticIndexDirectory(cacheDirectory), { recursive: true });
+    await symlink(sibling, semanticIndexDirectory(cacheDirectory));
+    await assert.rejects(invalidateSemanticIndexes(cacheDirectory), /Unverified/);
+    assert.equal(await readFile(path.join(sibling, 'keep'), 'utf8'), 'other data');
   } finally {
     await supervisor.shutdown();
     await rm(cacheDirectory, { recursive: true, force: true });
