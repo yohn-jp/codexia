@@ -50,6 +50,48 @@ export function documentMoveTargets(
   return targets.map(target => (labelCounts.get(target.label) === 1 ? target : { ...target, label: `${target.label} · ${target.id}` }));
 }
 
+/**
+ * The tree may omit siblings (search/zoom) or append virtual Markdown headings. Resolve a displayed gap
+ * by its adjacent document IDs in PostgreSQL order, never by the displayed child index itself.
+ * A drop on a document (no child index) appends. The API counts positions after removing the source.
+ */
+export function outlineDropPlacement(
+  documents: readonly PersistenceDocument[],
+  sourceId: string,
+  parentId: string | null,
+  children: readonly Pick<OutlineTreeDocument, 'id' | 'headingOffset'>[],
+  childIndex: number | undefined,
+): { parentId: string | null; position: number } | null {
+  const source = documents.find(item => item.id === sourceId);
+  if (!source) return null;
+  const projectDocuments = documents.filter(item => item.projectId === source.projectId);
+  const visited = new Set([sourceId]);
+  let ancestor = parentId;
+  while (ancestor !== null) {
+    const document = projectDocuments.find(item => item.id === ancestor);
+    if (!document || visited.has(ancestor)) return null;
+    visited.add(ancestor);
+    ancestor = document.parentId;
+  }
+  const siblings = projectDocuments.filter(item => item.parentId === parentId);
+  let gap = siblings.length;
+  if (childIndex !== undefined) {
+    if (childIndex < 0 || childIndex > children.length) return null;
+    const previous = children[childIndex - 1];
+    const next = children[childIndex];
+    // Headings are not movable documents. The gap before the first heading may be the end of the documents.
+    if (previous?.headingOffset !== undefined) return null;
+    const previousIndex = previous ? siblings.findIndex(item => item.id === previous.id) : -1;
+    if (previous && previousIndex < 0) return null;
+    if (next && next.headingOffset === undefined) {
+      gap = siblings.findIndex(item => item.id === next.id);
+      if (gap < 0 || gap <= previousIndex) return null;
+    } else if (previous) gap = previousIndex + 1;
+  }
+  const sourceIndex = siblings.findIndex(item => item.id === sourceId);
+  return { parentId, position: gap + 1 - Number(sourceIndex >= 0 && sourceIndex < gap) };
+}
+
 /** One choice per document for a single-document scope, named by its place in the outline. */
 export function documentScopeOptions(documents: readonly PersistenceDocument[]): Array<{ id: string; label: string }> {
   const options: Array<{ id: string; label: string }> = [];

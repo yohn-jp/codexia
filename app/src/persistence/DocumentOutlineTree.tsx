@@ -1,13 +1,19 @@
+import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
 import {
+  AssistiveDndState,
+  type DragTarget,
   dragAndDropFeature,
   hotkeysCoreFeature,
+  type ItemInstance,
   keyboardDragAndDropFeature,
   renamingFeature,
   syncDataLoaderFeature,
 } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { type ReactNode, useEffect, useMemo } from 'react';
+import { visuallyHidden } from '../ui/visually-hidden.css';
 import * as outline from './DocumentOutlineTree.css';
+import { outlineDropPlacement } from './outline-projection';
 
 const ROOT_ID = 'codexia:outline-root';
 
@@ -25,6 +31,7 @@ export interface OutlineTreeDocument {
 
 interface Props {
   items: OutlineTreeDocument[];
+  documents: readonly PersistenceDocument[];
   selectedId: string;
   focusedId: string;
   onFocusedIdChange: (id: string) => void;
@@ -37,13 +44,14 @@ interface Props {
   onZoom: (id: string) => void;
   onActions: (id: string) => void;
   onRename: (id: string, title: string) => void;
-  onMove: (id: string, parentId: string | null) => Promise<void>;
+  onMove: (id: string, parentId: string | null, position: number) => Promise<void>;
   kindLabel: (kind: string) => string;
 }
 
 /** A projection of PostgreSQL's document hierarchy. Headless Tree never owns the data. */
 export function DocumentOutlineTree({
   items,
+  documents,
   selectedId,
   focusedId,
   onFocusedIdChange,
@@ -79,6 +87,20 @@ export function DocumentOutlineTree({
 
   const effectiveFocusedId =
     focusedId && index.byId.has(focusedId) ? focusedId : selectedId && index.byId.has(selectedId) ? selectedId : (index.roots[0] ?? null);
+
+  const dropPlacement = (dragged: ItemInstance<OutlineTreeDocument>[], target: DragTarget<OutlineTreeDocument>) => {
+    const source = dragged[0];
+    if (busy || dragged.length !== 1 || !source || source.getItemData().headingOffset !== undefined) return null;
+    if (target.item.getItemData().headingOffset !== undefined) return null;
+    const parentId = target.item.getId() === ROOT_ID ? null : target.item.getId();
+    return outlineDropPlacement(
+      documents,
+      source.getId(),
+      parentId,
+      'childIndex' in target ? target.item.getChildren().map(item => item.getItemData()) : [],
+      'childIndex' in target ? target.childIndex : undefined,
+    );
+  };
 
   const tree = useTree<OutlineTreeDocument>({
     rootItemId: ROOT_ID,
@@ -122,42 +144,54 @@ export function DocumentOutlineTree({
     },
     canRename: item => !busy && item.getId() !== ROOT_ID && item.getItemData().headingOffset === undefined,
     indent: 20,
-    canReorder: false, // A sibling reorder needs a canonical atomic server operation.
+    canReorder: true,
     seperateDragHandle: true,
+    hotkeys: {
+      // The library default Ctrl+Shift+D opens the Chromium bookmark-all-tabs command.
+      startDrag: { hotkey: 'Shift+Space', isEnabled: current => !current.getState().dnd },
+      cancelDrag: {
+        hotkey: 'Escape',
+        isEnabled: current => Boolean(current.getState().dnd),
+        handler: (_event, current) => {
+          const source = current.getState().dnd?.draggedItems?.[0];
+          current.stopKeyboardDrag();
+          source?.setFocused();
+          source?.getElement()?.focus();
+        },
+      },
+    },
     canDrag: dragged =>
       !busy && dragged.length === 1 && dragged[0]?.getId() !== ROOT_ID && dragged[0]?.getItemData().headingOffset === undefined,
-    canDrop: (dragged, target) => {
-      // Only reparenting is safe through the current single-document metadata API.
-      if (busy || dragged.length !== 1 || 'childIndex' in target) return false;
+    canDrop: (dragged, target) => dropPlacement(dragged, target) !== null,
+    onDrop: (dragged, target) => {
+      const placement = dropPlacement(dragged, target);
       const source = dragged[0];
-      if (!source) return false;
-      if (source.getItemData().headingOffset !== undefined || target.item.getItemData().headingOffset !== undefined) return false;
-      const parentId = target.item.getId();
-      return (
-        parentId !== source.getId() && (parentId === ROOT_ID || index.byId.has(parentId)) && !target.item.isDescendentOf(source.getId())
-      );
-    },
-    onDrop: async (dragged, target) => {
-      const source = dragged[0];
-      if (
-        !source ||
-        dragged.length !== 1 ||
-        'childIndex' in target ||
-        source.getItemData().headingOffset !== undefined ||
-        target.item.getItemData().headingOffset !== undefined
-      )
-        return;
-      const targetParentId = target.item.getId();
-      await onMove(source.getId(), targetParentId === ROOT_ID ? null : targetParentId);
+      if (!source || !placement) return;
+      const document = documents.find(item => item.id === source.getId());
+      if (!document) return;
+      const currentPosition =
+        documents
+          .filter(item => item.projectId === document.projectId && item.parentId === document.parentId)
+          .findIndex(item => item.id === document.id) + 1;
+      if (placement.parentId === document.parentId && placement.position === currentPosition) return;
+      // Headless Tree restores focus when onDrop returns; finish that interaction before the asynchronous write.
+      // The structure command owns focus retained across the write and must not reclaim a newer editor focus.
+      void onMove(source.getId(), placement.parentId, placement.position);
     },
     features: [syncDataLoaderFeature, hotkeysCoreFeature, renamingFeature, dragAndDropFeature, keyboardDragAndDropFeature],
   });
 
   // Reconcile the immutable PostgreSQL projection after a committed refresh.
   useEffect(() => {
+    if (tree.getState().dnd?.draggedItems) tree.stopKeyboardDrag();
     tree.rebuildTree();
   }, [items, tree]);
   tree.getItems(); // Populate stable item metadata before requesting ARIA properties.
+  const dragTarget = tree.getDragTarget();
+  const dragged = tree.getState().dnd?.draggedItems;
+  const placement = dragTarget && dragged ? dropPlacement(dragged, dragTarget) : null;
+  const keyboardDrag =
+    tree.getState().assistiveDndState === AssistiveDndState.Started || tree.getState().assistiveDndState === AssistiveDndState.Dragging;
 
   const renderBranch = (nodeIds: string[]): ReactNode =>
     nodeIds.map(id => {
@@ -275,7 +309,9 @@ export function DocumentOutlineTree({
                 className={`pg-outline-drag ${outline.drag}`}
                 tabIndex={id === effectiveFocusedId ? 0 : -1}
                 aria-label={`${node.title}を移動`}
+                title="ドラッグ、または Shift+Space で移動（↑↓・Enter・Esc）"
                 disabled={busy}
+                onFocus={() => item.setFocused()}
               >
                 ⋮⋮
               </button>
@@ -307,8 +343,30 @@ export function DocumentOutlineTree({
     });
 
   return (
-    <ul {...tree.getContainerProps('作品の構成')} className={`pg-document-list pg-document-outline-tree ${outline.list}`}>
-      {renderBranch(index.roots)}
-    </ul>
+    <>
+      <ul
+        {...tree.getContainerProps('作品の構成')}
+        className={`pg-document-list pg-document-outline-tree ${outline.list}`}
+        onKeyDownCapture={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) event.stopPropagation();
+        }}
+      >
+        {renderBranch(index.roots)}
+        {placement !== null && dragTarget !== null && 'childIndex' in dragTarget ? (
+          <li
+            role="none"
+            aria-hidden="true"
+            className={`pg-outline-insert-line ${outline.insertLine}`}
+            // biome-ignore lint/style/noInlineStyles: Headless Tree calculates the transient drop geometry.
+            style={tree.getDragLineStyle()}
+          />
+        ) : null}
+      </ul>
+      <span role="status" className={visuallyHidden}>
+        {keyboardDrag && placement
+          ? `移動先：${documents.find(item => item.id === placement.parentId)?.title ?? '作品の直下'} の ${placement.position} 番目。上下キーで選択、Enterで確定、Escで取消し。`
+          : ''}
+      </span>
+    </>
   );
 }
