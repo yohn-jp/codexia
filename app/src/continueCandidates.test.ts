@@ -74,7 +74,15 @@ test('continue candidates keep distinct device scenes and prefer the local curso
       scrollTop: 120,
       textHash: '811c9dc5',
     },
-    { sceneId: 'scene-2', sentenceOffset: 2, pageIndex: null, source: 'server', deviceType: 'desktop', updatedAt: '2026-10-17T01:02:00Z' },
+    {
+      sceneId: 'scene-2',
+      sentenceOffset: 2,
+      baseRevisionId: null,
+      pageIndex: null,
+      source: 'server',
+      deviceType: 'desktop',
+      updatedAt: '2026-10-17T01:02:00Z',
+    },
   ]);
 });
 

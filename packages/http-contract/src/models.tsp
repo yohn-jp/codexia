@@ -225,6 +225,7 @@ model InboxReadItemBody {
 model RecentActivityItemBody {
   sceneId: string;
   sentenceOffset: int32 | null;
+  baseRevisionId?: string;
   pageIndex?: int32 | null;
   deviceType: "desktop" | "mobile";
   updatedAt: utcDateTime;

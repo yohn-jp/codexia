@@ -901,6 +901,8 @@ export interface RecentActivityInput {
   sceneId: string;
   /** Source-compatible 1-based UI sentence position, or null when unknown. */
   sentenceOffset: number | null;
+  /** Saved Revision of this sentence position. Omitted when the source text is unverified. */
+  baseRevisionId?: string;
   /** Omission preserves this device's previous reading page; null clears it. */
   pageIndex?: number | null;
   deviceType: RecentActivityDeviceType;

@@ -50,7 +50,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { convergeCloudflareWith, EXIT, NeedsAction, runLocalBootstrap } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -177,9 +177,6 @@ const connectorPin = () => {
   };
 };
 const PROBE_PURPOSES = ['probe'];
-// After a rotation the previous secret stays accepted until previous_client_secret_expires_at, long enough to verify and place
-// the new credential. The expiry counts from the rotation itself, never from the version number.
-const PROBE_PREVIOUS_SECRET_GRACE_SECONDS = 24 * 60 * 60;
 const PROBE_TOKEN_ADDRESS = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
 const protocolPaths = () =>
   Object.values(JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'deploy/cloudflare/public-protocol-paths.json'), 'utf8')))
@@ -857,7 +854,7 @@ export async function buildDeps(
   const assertSameResources = (recorded, observed, created) => {
     const retired = new Set(retiredProtocolResources({ existing: recorded }));
     for (const [address, id] of Object.entries(recorded))
-      if (!(retired.has(address) && observed[address] === undefined))
+      if (!(retired.has(address) && observed[address] === undefined) && !replacedBy(created, address, observed[address]))
         assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');
     for (const [address, id] of Object.entries(observed))
       if (!Object.hasOwn(recorded, address))
@@ -1334,32 +1331,36 @@ export async function buildDeps(
           token,
         };
       },
-      reconcileProbeRotation: async ({ lock, config, observation, rotate }) => {
-        if (!observation.existing[PROBE_TOKEN_ADDRESS]) return;
+      /** The addresses the plan must replace: a Service Token whose Secret this State cannot hand out. */
+      reconcileProbeRotation: async ({ lock, config, observation, rotate, rebuild }) => {
+        if (!observation.existing[PROBE_TOKEN_ADDRESS]) return [];
         // The API returns neither the version nor the previous secret's expiry: the State's resource is their only record, and
         // the configuration must carry both or the Provider default (version 1) replaces a rotated token's version.
         const recorded = await readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS);
-        const current = Number.isInteger(recorded?.client_secret_version) ? recorded.client_secret_version : 0;
+        const version = recorded?.client_secret_version;
         const previousExpiresAt = recorded?.previous_client_secret_expires_at;
-        const incomplete = current > 1 && !previousExpiresAt;
-        if (rotate.includes(PROBE_TOKEN_ADDRESS) && (!recorded?.client_secret || incomplete)) {
-          // An imported token has no secret in the State. The regular Cloudflare change confirmation still binds the rotation to
-          // the exact saved plan. Without a recorded version nothing is assumed about the current number: the time in seconds is
-          // above any counted or earlier time-based version. The expiry belongs to this rotation, never to an earlier one.
-          const now = clock().getTime();
-          state.probeRotation = {
-            version: current > 0 ? current + 1 : Math.floor(now / 1000),
-            previousExpiresAt: new Date(now + PROBE_PREVIOUS_SECRET_GRACE_SECONDS * 1000).toISOString(),
-          };
-          return;
+        // An imported token has no secret, and an update can only rotate it with a version number that import never records.
+        // Only a rebuild, whose old connector is observed stopped, issues it anew (the old secret stops at once) and without a
+        // version: the Access policy admits the new token by tag, not by id.
+        if (rotate.includes(PROBE_TOKEN_ADDRESS) && !recorded?.client_secret) {
+          if (!rebuild)
+            throw new NeedsAction(
+              'PROBE_REISSUE_REQUIRES_REBUILD',
+              `観測用 Service Token の秘密がありません。旧 VM の停止を確認できない経路では作り直しません。対象: ${PROBE_TOKEN_ADDRESS}`,
+              '旧 VM の connector を停止し、新しい VM への建て直しを実行してください',
+            );
+          state.probeRotation = undefined;
+          return [PROBE_TOKEN_ADDRESS];
         }
-        if (incomplete)
+        // A token that still has its secret is never destroyed to repair a record.
+        if (Number.isInteger(version) && version > 1 && !previousExpiresAt)
           throw new NeedsAction(
             'PROBE_ROTATION_UNKNOWN',
             `State の観測用 Service Token に旧秘密の失効日時がなく、回転済みの版を維持できないため停止しました。対象: ${PROBE_TOKEN_ADDRESS}`,
-            `この Token の資格更新を承認する場合だけ、--allow-rotate '${PROBE_TOKEN_ADDRESS}' を付けて再実行し、変更計画を確認してください`,
+            'State の client_secret_version と previous_client_secret_expires_at を確認してください',
           );
-        state.probeRotation = current > 0 && previousExpiresAt ? { version: current, previousExpiresAt } : undefined;
+        state.probeRotation = version > 0 && previousExpiresAt ? { version, previousExpiresAt } : undefined;
+        return [];
       },
       prepare: toolchain,
       get prepared() {
