@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { redo, undo } from '@codemirror/commands';
 import { EditorState, Text, type Transaction } from '@codemirror/state';
 import { endFileScope, setFileScope } from '@vanilla-extract/css/fileScope';
 import { resolveBracketInput } from './editor/cm/bracketLogic';
-import { dispatchManuscriptTransactions } from './editor/cm/editability';
+import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
-import { externalDocumentSync } from './editor/cm/textAnchorDecorations';
 import { normalizeTypographySettings, parseFontSizeInput } from './editor/typography';
 import { planWritingSymbol } from './editor/writingSymbols';
 
@@ -51,11 +51,37 @@ test('normalizing an ellipsis preserves the input event and the caret for the ne
 
 test('external manuscript sync preserves the persisted ellipsis spelling', () => {
   const state = EditorState.create({ doc: '旧稿', extensions: [ellipsisNormalizeExtension()] });
-  const updated = state.update({
-    changes: { from: 0, to: state.doc.length, insert: '以前…の原稿' },
-    annotations: externalDocumentSync.of(true),
-  }).state;
+  const updated = replaceManuscript(state, '以前…の原稿')[1].state;
   assert.equal(updated.doc.toString(), '以前…の原稿');
+});
+
+test('replacing a manuscript clears the old selection before the next input', () => {
+  for (const selection of [{ anchor: 2 }, { anchor: 0, head: 2 }, { anchor: 2, head: 0 }]) {
+    const state = EditorState.create({ doc: '旧稿', selection });
+    const restored = replaceManuscript(state, '復元した本文')[1].state;
+    assert.equal(restored.update(restored.replaceSelection('追記')).newDoc.toString(), '追記復元した本文');
+  }
+});
+
+test('replacing a manuscript drops the undo and redo history of the old text', () => {
+  let state = EditorState.create({ doc: 'ABC', extensions: [manuscriptHistory()] });
+  const target = () => ({
+    state,
+    dispatch: (transaction: Transaction) => {
+      state = transaction.state;
+    },
+  });
+  state = state.update({ changes: { from: 0, to: 1 }, userEvent: 'delete' }).state;
+  state = state.update({ changes: { from: 2, insert: 'D' }, userEvent: 'input.type' }).state;
+  assert.equal(undo(target()), true);
+
+  state = replaceManuscript(state, 'NEW')[1].state;
+  assert.equal(undo(target()), false);
+  assert.equal(redo(target()), false);
+  state = state.update({ changes: { from: 3, insert: '追記' }, userEvent: 'input.type' }).state;
+  assert.equal(undo(target()), true);
+  assert.equal(state.doc.toString(), 'NEW');
+  assert.equal(undo(target()), false);
 });
 
 test('read-only editor rejects local transactions but permits external sync', () => {
@@ -70,8 +96,7 @@ test('read-only editor rejects local transactions but permits external sync', ()
   assert.equal(state.doc.toString(), '本文');
   dispatchManuscriptTransactions([state.update({ selection: { anchor: 2 } })], view);
   assert.equal(state.selection.main.head, 2);
-  const external = state.update({ changes: { from: 0, to: 2, insert: '同期' }, annotations: externalDocumentSync.of(true) });
-  dispatchManuscriptTransactions([external], view);
+  dispatchManuscriptTransactions(replaceManuscript(state, '同期'), view);
   assert.equal(state.doc.toString(), '同期');
 });
 

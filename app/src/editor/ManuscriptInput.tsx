@@ -1,11 +1,11 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
-import { dispatchManuscriptTransactions } from './cm/editability';
+import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
@@ -268,7 +268,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const state = EditorState.create({
       doc: value,
       extensions: [
-        history(),
+        manuscriptHistory(),
         editabilityCompartment.of(editabilityExtensions(readOnly)),
         drawSelection(),
         highlightActiveLine(),
@@ -357,10 +357,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       return;
     }
     sourceTextRef.current = value;
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: value },
-      annotations: [Transaction.addToHistory.of(false), externalDocumentSync.of(true)],
-    });
+    view.dispatch(replaceManuscript(view.state, value));
     // The render's edit count is read once per render; the effect re-runs when the prop changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
