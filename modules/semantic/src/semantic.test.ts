@@ -134,7 +134,11 @@ test('semantic task status, cancellation and caller-chosen task IDs are scoped t
   const indexStatus = get('semantic.index.status');
   const taskId = 'same-client-task';
   const fixture = (projectId: string) => {
-    const gate = Promise.withResolvers<void>();
+    let resolve!: () => void;
+    const promise = new Promise<void>(release => {
+      resolve = release;
+    });
+    const gate = { promise, resolve };
     const readerSnapshot = { ...snapshot, projectId };
     const context = {
       projectId,
