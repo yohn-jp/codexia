@@ -185,11 +185,25 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
 }
 
 async function resolveProducer(find, { github, releases, sources, context, override, component, main, git }) {
+  // Adding an earlier equivalent source can make an already observed producer eligible.
+  // Re-evaluate that same inventory; do not repeat API requests for each added interval.
+  const inventory = new Map();
+  const cached = (method, ...args) => {
+    const key = JSON.stringify([method, ...args]);
+    if (!inventory.has(key)) inventory.set(key, github[method](...args));
+    return inventory.get(key);
+  };
+  const lookup = {
+    runs: (workflow, sha) => cached('runs', workflow, sha),
+    jobs: id => cached('jobs', id),
+    artifacts: id => cached('artifacts', id),
+    attemptJobs: (id, attempt) => cached('attemptJobs', id, attempt),
+  };
   const search = async eligible => {
     for (let index = eligible.length - 1; index >= 0; index -= 1) {
       const workflowSha = eligible[index];
       // A workflow_run can be scheduled after its content was certified. Both SHAs must have current component inputs.
-      const producer = await find({ github, releases, workflowSha, sources: eligible.slice(0, index + 1), context, override });
+      const producer = await find({ github: lookup, releases, workflowSha, sources: eligible.slice(0, index + 1), context, override });
       if (producer) return { source: producer.sourceSha, producer };
     }
     return null;

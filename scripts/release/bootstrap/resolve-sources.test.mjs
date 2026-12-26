@@ -177,6 +177,18 @@ test('a revert recovers the newest usable certification of identical component i
     },
   });
   const queried = [];
+  const runIds = [];
+  const artifactRuns = [];
+  const jobs = github.jobs;
+  github.jobs = async id => {
+    runIds.push(id);
+    return jobs(id);
+  };
+  const artifacts = github.artifacts;
+  github.artifacts = async id => {
+    artifactRuns.push(id);
+    return artifacts(id);
+  };
   const runs = github.runs;
   github.runs = async (workflow, sha) => {
     queried.push([workflow, sha]);
@@ -187,6 +199,9 @@ test('a revert recovers the newest usable certification of identical component i
   assert.equal(result.backendPublisherRunId, 12);
   assert.equal(result.frontendSource, h.frontend, 'expired newer equivalent Frontend does not hide older valid evidence');
   assert.equal(result.frontendArtifactId, 31);
+  assert.equal(new Set(queried.map(pair => JSON.stringify(pair))).size, queried.length, 'a workflow/SHA inventory is queried only once');
+  assert.equal(new Set(runIds).size, runIds.length, 'a producer job inventory is queried only once');
+  assert.equal(new Set(artifactRuns).size, artifactRuns.length, 'an artifact inventory is queried only once');
   assert.ok(!queried.some(([workflow, sha]) => workflow === 'frontend-release.yml' && [differentFrontend, differentBackend].includes(sha)));
   assert.ok(!queried.some(([workflow, sha]) => workflow === 'backend-release.yml' && [differentBackend, equivalentFrontend].includes(sha)));
 });
