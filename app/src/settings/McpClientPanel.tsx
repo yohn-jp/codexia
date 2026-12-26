@@ -14,6 +14,13 @@ import {
   runMcpClientCommand,
 } from './owner-security-client';
 
+/** Published CIMD document URLs, offered so the owner does not have to copy them. Choosing one saves nothing. */
+const KNOWN_CLIENTS = [
+  { name: 'Claude', clientId: 'https://claude.ai/oauth/mcp-oauth-client-metadata' },
+  { name: 'Claude Code', clientId: 'https://claude.ai/oauth/claude-code-client-metadata' },
+  { name: 'ChatGPT', clientId: 'https://chatgpt.com/oauth/client.json' },
+] as const;
+
 interface Work {
   readonly id: string;
   readonly title: string;
@@ -215,6 +222,22 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
             }
           }}
         >
+          {!draft.existing && (
+            <fieldset className={styles.providerActions}>
+              <legend>よく使うクライアント</legend>
+              {KNOWN_CLIENTS.map(client => (
+                <Button
+                  key={client.clientId}
+                  tone="outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setDraft({ ...draft, clientId: client.clientId })}
+                >
+                  {client.name}
+                </Button>
+              ))}
+            </fieldset>
+          )}
           <label htmlFor={`${id}-client`}>クライアントURL</label>
           <TextInput
             id={`${id}-client`}
