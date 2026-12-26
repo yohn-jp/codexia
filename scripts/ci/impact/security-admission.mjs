@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedPaths, isOpenApiGenerationInput } from './contract.mjs';
+import { changedPaths, isChangedPath, isOpenApiGenerationInput } from './contract.mjs';
 
 const sha = /^[0-9a-f]{40}$/u;
 const compiledCode = /\.(?:mjs|cjs|js|jsx|mts|cts|ts|tsx|vue|svelte|html)$/iu;
@@ -51,11 +51,7 @@ export function trivyInput(file) {
 }
 
 export function selectScanAdmission(files, event = 'pull_request') {
-  if (
-    event !== 'pull_request' ||
-    !Array.isArray(files) ||
-    files.some(f => typeof f !== 'string' || !f || f.startsWith('/') || f.includes('\\') || f.split('/').includes('..'))
-  ) {
+  if (event !== 'pull_request' || !Array.isArray(files) || !files.every(isChangedPath)) {
     return { codeql: true, trivy: true, reason: 'main, merge group, scheduled, invalid or unavailable PR diff' };
   }
   return {
@@ -72,6 +68,20 @@ export function exactPullRequestFiles({ base, head, checkoutSha, runGit = (...ar
     throw new Error('Checkout is not the exact two-parent PR merge result');
   }
   return changedPaths(args => runGit(...args), base, checkoutSha);
+}
+
+export function observePullRequestFiles(event) {
+  if (event !== 'pull_request') return null;
+  try {
+    return exactPullRequestFiles({
+      base: process.env.CODEXIA_PR_BASE_SHA,
+      head: process.env.CODEXIA_PR_HEAD_SHA,
+      checkoutSha: process.env.GITHUB_SHA,
+    });
+  } catch (error) {
+    console.log(`PR scan scope unavailable; scan conservatively: ${String(error.message)}`);
+    return null;
+  }
 }
 
 /** Merge Queue candidates are verified at their generated group head; reject anything else. */
@@ -91,18 +101,7 @@ export function main() {
       checkoutSha: process.env.GITHUB_SHA,
     });
   }
-  let files = null;
-  if (event === 'pull_request') {
-    try {
-      files = exactPullRequestFiles({
-        base: process.env.CODEXIA_PR_BASE_SHA,
-        head: process.env.CODEXIA_PR_HEAD_SHA,
-        checkoutSha: process.env.GITHUB_SHA,
-      });
-    } catch (error) {
-      console.log(`PR scan scope unavailable; scan conservatively: ${String(error.message)}`);
-    }
-  }
+  const files = observePullRequestFiles(event);
   const choice = selectScanAdmission(files, event);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `codeql=${choice.codeql}\ntrivy=${choice.trivy}\n`);

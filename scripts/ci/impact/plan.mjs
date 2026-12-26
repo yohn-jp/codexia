@@ -23,6 +23,7 @@ import {
   CONFORMANCE_TASKS,
   changedPaths,
   DISTRIBUTED_PROFILE,
+  isChangedPath,
   isFastifyGenerationInput,
   isOpenApiGenerationInput,
   PROFILES,
@@ -353,10 +354,6 @@ function isSwiftLinuxInput(file) {
     /^ios\/(?:CodexiaEditor|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(file) ||
     file.startsWith('packages/http-contract/openapi/')
   );
-}
-
-function isChangedPath(file) {
-  return typeof file === 'string' && Boolean(file) && !file.startsWith('/') && !file.split('/').includes('..') && !file.includes('\\');
 }
 
 // Shared author fixtures are consumed by browser acceptance and root preview/performance scripts.
