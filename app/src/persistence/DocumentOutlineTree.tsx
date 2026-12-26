@@ -163,7 +163,7 @@ export function DocumentOutlineTree({
     canDrag: dragged =>
       !busy && dragged.length === 1 && dragged[0]?.getId() !== ROOT_ID && dragged[0]?.getItemData().headingOffset === undefined,
     canDrop: (dragged, target) => dropPlacement(dragged, target) !== null,
-    onDrop: async (dragged, target) => {
+    onDrop: (dragged, target) => {
       const placement = dropPlacement(dragged, target);
       const source = dragged[0];
       if (!source || !placement) return;
@@ -174,7 +174,9 @@ export function DocumentOutlineTree({
           .filter(item => item.projectId === document.projectId && item.parentId === document.parentId)
           .findIndex(item => item.id === document.id) + 1;
       if (placement.parentId === document.parentId && placement.position === currentPosition) return;
-      await onMove(source.getId(), placement.parentId, placement.position);
+      // Headless Tree restores focus when onDrop returns; finish that interaction before the asynchronous write.
+      // The structure command owns focus retained across the write and must not reclaim a newer editor focus.
+      void onMove(source.getId(), placement.parentId, placement.position);
     },
     features: [syncDataLoaderFeature, hotkeysCoreFeature, renamingFeature, dragAndDropFeature, keyboardDragAndDropFeature],
   });

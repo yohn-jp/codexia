@@ -1268,7 +1268,7 @@ async function renameOpenDocument(page: Page, title: string) {
 preparedAuthorTest(
   'outline actions place a different scene before the open scene without changing selection',
   async ({ page, authorizeAuthor }) => {
-    const { chapter, scene, second } = await openSceneUnderChapter(page, authorizeAuthor);
+    const { project, chapter, scene, second } = await openSceneUnderChapter(page, authorizeAuthor);
     const trigger = page.getByRole('button', { name: `${second.title}の名前・移動先を変更`, exact: true });
     const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
     await trigger.click();
@@ -1326,9 +1326,45 @@ preparedAuthorTest(
     await expect(source).toBeFocused();
     await expect(children).toHaveCount(1);
     await chooseGap();
+    // The database commits the move but its response is late. Returning to the manuscript must win the focus race.
+    let markCommitted!: () => void;
+    let release!: () => void;
+    const committed = new Promise<void>(resolve => {
+      markCommitted = resolve;
+    });
+    const delivery = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(`**/api/v1/persistence/projects/${project.id}/documents/${second.id}/metadata`, async route => {
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      markCommitted();
+      await delivery;
+      await route.fulfill({ response });
+    });
     await page.keyboard.press('Enter');
+    const editor = manuscriptEditor(page);
+    let refreshed: Promise<unknown> | undefined;
+    try {
+      await committed;
+      await editor.focus();
+      await expect(editor).toBeFocused();
+      refreshed = Promise.all(
+        ['modules', 'contributions', 'snapshot', 'proposals'].map(path =>
+          page
+            .waitForResponse(response => new URL(response.url()).pathname === `/api/projects/${project.id}/${path}`)
+            .then(response => response.finished()),
+        ),
+      );
+    } finally {
+      release();
+    }
+    // The real post-mutation rereads complete before the library would restore its stale focus.
+    await refreshed;
     await expect(children.first()).toHaveAttribute('data-document-id', second.id);
     await expect(children.nth(1)).toHaveAttribute('data-document-id', scene.id);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(editor).toBeFocused();
     await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
   },
 );
