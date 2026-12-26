@@ -435,6 +435,10 @@ class ObserveDatabaseTests(unittest.TestCase):
                             ]):
                         result = self.observe(directory=directory)
                         self.assertEqual(result["authState"], expected)
+                        if intent_database:
+                            self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
+                        else:
+                            self.assertNotIn("bootstrapIntent", result)
             intent.write_text(f"yohn-jp/codexia:401:502:123:999:{image}\n")
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "sql", return_value="t"), \
@@ -478,6 +482,8 @@ class ObserveDatabaseTests(unittest.TestCase):
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
+            expected_intent = {"clusterId": "123", "databaseOid": "456", "image": image}
+            self.assertEqual(after_grant["bootstrapIntent"], expected_intent)
             self.assertNotIn("ownerGrant", after_grant)
             expired = observe_owner({**issued, "grant": False, "expired": True})
             self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))
@@ -511,6 +517,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             runtime.write_text(settings + f"CODEXIA_OAUTH_OWNER_SUBJECT={subject}\n")
             preparing = observe_owner(enrolled)
             self.assertEqual(preparing["authState"], "unprepared")
+            self.assertEqual(preparing["bootstrapIntent"], expected_intent)
             self.assertEqual(preparing["settingsSha256"], hashlib.sha256(runtime.read_bytes()).hexdigest())
             promoted.write_text("activation-ready\n")
             promoted.chmod(0o600)

@@ -83,7 +83,7 @@ if (stage === 'deploy') {
 fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
 `;
 
-export function scenario(kind) {
+export function scenario(kind, { candidateIdentity = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-int-'));
   const gitEnv = {
     PATH: process.env.PATH,
@@ -112,7 +112,13 @@ export function scenario(kind) {
   const binary = path.join(dir, 'ansible-playbook');
   fs.writeFileSync(binary, fakeAnsible, { mode: 0o700 });
   const archiveFiles = { 'index.html': '<html>certified</html>', _headers: '/*\n  X-Test: 1\n', _redirects: '/ /index.html 200\n' };
-  const frontendIdentity = { format: 'codexia-frontend-identity/v1', version: '0.1.2', sourceSha: main, profile: 'full', apiEpoch: 1 };
+  const frontendIdentity = {
+    format: 'codexia-frontend-identity/v1',
+    version: '0.1.2',
+    sourceSha: main,
+    profile: 'full',
+    apiEpoch: candidateIdentity.apiEpoch ?? 1,
+  };
   const archive = zipOf({ ...archiveFiles, 'desktop/update-identity.json': JSON.stringify(frontendIdentity) });
   const archiveSha256 = createHash('sha256').update(archive).digest('hex');
   const certificate = {
@@ -141,7 +147,7 @@ export function scenario(kind) {
       },
     },
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
-    identity: identity(main),
+    identity: identity(main, candidateIdentity),
   };
   const oldIdentity = identity(previous, { version: '0.1.1' });
   const database = {
@@ -152,7 +158,7 @@ export function scenario(kind) {
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
   };
-  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1' };
+  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1', apiEpoch: oldIdentity.apiEpoch };
   const worlds = {
     r8: {
       host: {

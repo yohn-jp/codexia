@@ -624,7 +624,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     if intent is None:
         result["authState"] = "recovery"
         return result
-    result["setupImage"] = intent["image"]
+    result.update({"setupImage": intent["image"], "bootstrapIntent": intent})
     if sql("codexia", "SELECT to_regclass('codexia_auth.owner_setup') IS NOT NULL;") != "t":
         return result
     owner = json_sql("codexia", """SELECT json_build_object(
@@ -681,8 +681,6 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             # The marker is created only after the canonical prepare-activation
             # operation verifies owner and clients. Actual admission rechecks them.
             result["authState"] = "ready"
-            if intent is not None:
-                result["bootstrapIntent"] = intent
     else:
         result["authState"] = "recovery"
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
