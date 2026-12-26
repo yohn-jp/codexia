@@ -119,7 +119,7 @@ function AuditHistory({
                     </time>
                   </header>
                   <p className={styles.coreNote}>
-                    適用済み · {entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明'}:{' '}
+                    {entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明'}:{' '}
                     {entry.actorId ?? '記録なし'}
                   </p>
                   {entry.clientId !== null && <p className={styles.rowTarget}>クライアント: {entry.clientId}</p>}

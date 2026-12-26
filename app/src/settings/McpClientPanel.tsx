@@ -338,9 +338,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       )}
       {loaded !== null && draft?.confirming === true && (
         <div className={styles.providerForm}>
-          <p className={styles.confirmText}>
-            {hostName(draft.clientId)} に次の作品を許可します: {draft.projectIds.map(titleOf).join('、')}
-          </p>
+          <p className={styles.confirmText}>{hostName(draft.clientId)} に次の作品を許可します:</p>
           <p className={styles.meta}>{draft.clientId}</p>
           <ul>
             {draft.projectIds.map(projectId => (

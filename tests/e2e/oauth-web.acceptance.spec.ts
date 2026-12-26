@@ -278,7 +278,8 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByLabel(first, { exact: true }).check();
     await expect(page.getByLabel(`共同執筆を許可: ${first}`, { exact: true })).not.toBeChecked();
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
-    await expect(page.getByText(`${host} に次の作品を許可します: ${first}`)).toBeVisible();
+    await expect(page.getByText(`${host} に次の作品を許可します:`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${first}（提案モード）`, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
 

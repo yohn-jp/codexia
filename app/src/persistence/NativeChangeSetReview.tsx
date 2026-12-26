@@ -775,14 +775,6 @@ export function NativeChangeSetReview({
                       <strong className={styles.factValue}>{current.approvedBy}</strong>
                     </p>
                   )}
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>結果</span>
-                    <strong className={styles.factValue}>{statusLabel(current.status)}</strong>
-                  </p>
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>作成日時</span>
-                    <strong className={styles.factValue}>{formatDateTime(current.createdAt)}</strong>
-                  </p>
                   {current.appliedAt !== null && (
                     <p className={styles.factItem}>
                       <span className={styles.factLabel}>適用日時</span>
@@ -810,14 +802,6 @@ export function NativeChangeSetReview({
                       </p>
                     </>
                   )}
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>操作</span>
-                    <strong className={styles.factValue}>{[...new Set(current.operations.map(operationLabel))].join(' / ')}</strong>
-                  </p>
-                  <p className={styles.factItem}>
-                    <span className={styles.factLabel}>対象</span>
-                    <strong className={styles.factValue}>{[...new Set(current.operations.map(operationTarget))].join(' / ')}</strong>
-                  </p>
                   <p className={styles.factItem}>
                     <span className={styles.factLabel}>提案元</span>
                     <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>

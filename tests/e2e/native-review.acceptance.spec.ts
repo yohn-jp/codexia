@@ -200,13 +200,17 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(page.getByRole('region', { name: persistenceLabels.applyReceipt })).toBeVisible();
   const audit = review.getByRole('region', { name: '変更操作の記録' });
   await expect(audit).toContainText('作者');
-  await expect(audit).toContainText('適用済み');
+  await expect(page.locator('.native-changeset-card').getByText('適用済み', { exact: true })).toHaveCount(1);
+  for (const label of ['結果', '作成日時', '操作', '対象']) {
+    await expect(audit.getByText(label, { exact: true })).toHaveCount(0);
+  }
   await expect(audit).toContainText('適用日時');
   await expect(audit).toContainText('変更記録の版');
   await page.getByText('変更監査ログ', { exact: true }).click();
   const auditLog = page.getByRole('region', { name: '保存済みの変更監査ログ' });
   const appliedRecord = auditLog.getByRole('listitem').filter({ hasText: proposal.id });
-  await expect(appliedRecord).toContainText('適用済み');
+  await expect(auditLog.getByText(/確定した変更を表示します/)).toBeVisible();
+  await expect(appliedRecord).not.toContainText('適用済み');
   await expect(appliedRecord).toContainText('作者');
   await expect(auditLog.getByRole('listitem').filter({ hasText: scene.id }).first()).toBeVisible();
   await appliedRecord.getByRole('button', { name: '変更の詳細を確認' }).click();
