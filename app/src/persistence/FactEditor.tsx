@@ -28,7 +28,7 @@ export function FactEditor({
   evidenceVersion: object;
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
-  onSave: (proposition: Assertion['proposition'], reviews?: FactDraft['reviews']) => void;
+  onSave: (proposition: Assertion['proposition'], reviews?: FactDraft['reviews'], reviewsVersion?: number | null) => void;
 }) {
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
@@ -121,13 +121,14 @@ export function FactEditor({
               evidenceVersion={evidenceVersion}
               documentLabels={documentLabels}
               onOpenEvidence={onOpenEvidence}
-              onSave={reviews => onSave(next, reviews)}
+              onSave={(reviews, reviewsVersion) => onSave(next, reviews, reviewsVersion)}
               unsaved={{
                 reviews: draft?.reviews ?? noReviews,
-                record: review => {
+                version: draft?.reviewsVersion ?? null,
+                record: (review, reviewsVersion) => {
                   if (!draft) return;
                   const others = draft.reviews?.filter(item => item.evidenceId !== review.evidenceId) ?? [];
-                  onDraft({ ...draft, reviews: [...others, review] });
+                  onDraft({ ...draft, reviews: [...others, review], reviewsVersion });
                 },
               }}
             />

@@ -445,7 +445,7 @@ export const knowledgeApi = {
   savePersistenceAssertion: async (
     projectId: string,
     assertionId: string,
-    command: Omit<SaveAssertionCommand, 'projectId' | 'id'> & { reviews?: PersistenceFactReview[] },
+    command: Omit<SaveAssertionCommand, 'projectId' | 'id'> & { reviews?: PersistenceFactReview[]; reviewsVersion?: number | null },
     signal?: AbortSignal,
   ): Promise<{ assertion: Assertion }> =>
     (await persistenceAssertionPut(projectId, assertionId, command, options(signal))) as unknown as { assertion: Assertion },

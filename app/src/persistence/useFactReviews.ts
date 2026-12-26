@@ -6,7 +6,13 @@ import { factReviewFailure, type Review } from './fact-review';
 
 type Saved = Awaited<ReturnType<typeof api.persistenceAssertionReviews>>;
 
-export function useFactReviews(projectId: string, assertionId: string, proposition: Assertion['proposition'], active: boolean) {
+export function useFactReviews(
+  projectId: string,
+  assertionId: string,
+  proposition: Assertion['proposition'],
+  active: boolean,
+  version: object,
+) {
   const { statement, fieldName, fieldValue } = proposition;
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<Saved & { digest: string }>();
@@ -29,7 +35,7 @@ export function useFactReviews(projectId: string, assertionId: string, propositi
       },
     );
     return () => controller.abort();
-  }, [active, projectId, assertionId, statement, fieldName, fieldValue, attempt]);
+  }, [active, projectId, assertionId, statement, fieldName, fieldValue, attempt, version]);
 
   async function save(review: Review) {
     if (!loaded) return;
@@ -46,7 +52,7 @@ export function useFactReviews(projectId: string, assertionId: string, propositi
       setSaving(false);
     }
   }
-  return { entries: loaded?.reviews ?? noReviews, digest: loaded?.digest, error, saving, save };
+  return { entries: loaded?.reviews ?? noReviews, digest: loaded?.digest, version: loaded?.version ?? null, error, saving, save };
 }
 
 const noReviews: Review[] = [];

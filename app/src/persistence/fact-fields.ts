@@ -21,7 +21,14 @@ export function reviseFact(proposition: Assertion['proposition'], name: string, 
 }
 
 /** `reviews` are decisions on this unsaved value; editing the value or discarding the draft drops them. */
-export type FactDraft = { preview?: boolean; version: number; name: string; value: string; reviews?: PersistenceFactReview[] };
+export type FactDraft = {
+  preview?: boolean;
+  version: number;
+  name: string;
+  value: string;
+  reviews?: PersistenceFactReview[];
+  reviewsVersion?: number | null;
+};
 export type FactDrafts = Readonly<Record<string, FactDraft>>;
 
 export function updateFactDraft(drafts: FactDrafts, id: string, draft: FactDraft | null): FactDrafts {

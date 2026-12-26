@@ -1085,7 +1085,10 @@ model PersistenceAssertionUpdateRequest {
   status: "proposed" | "confirmed" | "rejected" | "retired";
   expectedVersion: PositiveVersion | null;
   /** Review decisions made on this unsaved change, recorded only when the assertion is saved. */
+  @maxItems(500)
   reviews?: PersistenceFactReview[];
+  /** History version the author saw when deciding `reviews`. */
+  reviewsVersion?: PositiveVersion | null;
   ...Record<never>;
 }
 

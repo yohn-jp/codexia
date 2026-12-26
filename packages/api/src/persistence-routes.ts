@@ -846,7 +846,8 @@ const handlers: Record<string, PersistenceHandler> = {
       });
       // Decisions on an unsaved change become history in the same transaction as the change itself.
       const reviews = body.reviews as FactReview[] | undefined;
-      if (reviews?.length) await saveFactReviews(transaction, projectId, assertionId, reviews);
+      if (reviews?.length)
+        await saveFactReviews(transaction, projectId, assertionId, reviews, (body.reviewsVersion as number | null) ?? null);
       return saved;
     });
     return { status: 200, body: { assertion } };

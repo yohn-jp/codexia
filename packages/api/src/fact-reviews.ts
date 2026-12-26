@@ -18,7 +18,7 @@ export const factReviewRecord = z.object({ reviews: z.array(review).max(FACT_REV
 
 export class FactReviewError extends Error {
   constructor(
-    readonly code: 'FACT_REVIEW_STALE' | 'FACT_REVIEW_LIMIT',
+    readonly code: 'FACT_REVIEW_STALE' | 'FACT_REVIEW_CONFLICT' | 'FACT_REVIEW_LIMIT',
     message: string,
   ) {
     super(message);
@@ -73,20 +73,23 @@ export function overwritesFactReview(history: readonly FactReview[], entry: Fact
 
 /**
  * `expectedVersion` is the history the author chose against. A change elsewhere only conflicts when this write
- * would replace it. Omit it when the assertion version already orders the write.
+ * would replace it.
  */
 export async function saveFactReviews(
   transaction: PersistenceTransaction,
   projectId: ProjectId,
   assertionId: AssertionId,
   entries: readonly FactReview[],
-  expectedVersion?: number | null,
+  expectedVersion: number | null,
 ) {
+  if (new Set(entries.map(entry => entry.evidenceId)).size !== entries.length)
+    throw new PersistenceError('validation', 'Review decisions must name each evidence once');
+  // The writer lock first: the value and passages checked below cannot change before the history is stored.
+  await transaction.assertProjectVersion(projectId);
   await assertCurrentBasis(transaction, projectId, assertionId, entries);
   const current = await readFactReviews(transaction, projectId, assertionId);
-  const changedElsewhere = expectedVersion !== undefined && expectedVersion !== current.version;
-  if (changedElsewhere && entries.some(entry => overwritesFactReview(current.reviews, entry)))
-    throw new PersistenceError('conflict', 'This decision was changed elsewhere');
+  if (expectedVersion !== current.version && entries.some(entry => overwritesFactReview(current.reviews, entry)))
+    throw new FactReviewError('FACT_REVIEW_CONFLICT', 'This decision was changed elsewhere');
   const reviews = entries.reduce(withFactReview, current.reviews);
   if (reviews.length > FACT_REVIEW_HISTORY_MAX)
     throw new FactReviewError('FACT_REVIEW_LIMIT', `An assertion retains at most ${FACT_REVIEW_HISTORY_MAX} review decisions`);

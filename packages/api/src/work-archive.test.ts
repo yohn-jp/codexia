@@ -15,6 +15,7 @@ import type {
   ProjectId,
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import pg from 'pg';
 import { generateOpenWorkZip } from './open-work-export.js';
 import { handlePersistenceOperation } from './persistence-routes.js';
 import { exportWorkArchive, importWorkArchive, parseWorkArchive } from './work-archive.js';
@@ -522,7 +523,72 @@ test('review decisions are checked against current evidence and survive a portab
   assert.equal(required(await record({ decision: 'checked' }, null)).status, 201);
   // Another screen holding the older history may repeat the choice but not replace it.
   assert.equal(required(await record({ decision: 'checked' }, null)).status, 201);
-  assert.equal(await code(record({ decision: 'revise' }, null)), 'PERSISTENCE_CONFLICT');
+  assert.equal(await code(record({ decision: 'revise' }, null)), 'FACT_REVIEW_CONFLICT');
+
+  // Saving the assertion applies the same rule to the decisions it carries.
+  const put = (saved: object, reviews: object[], expectedVersion: number) =>
+    handlePersistenceOperation('persistence_assertion_put', {
+      persistence,
+      params: { projectId, assertionId },
+      query: new URLSearchParams(),
+      body: {
+        proposition: saved,
+        modality: 'fact',
+        perspective: 'author',
+        status: 'proposed',
+        expectedVersion,
+        reviews,
+      },
+      requestHeaders: {},
+      requireAuthor: async () => 'owner',
+    });
+  const overwrite = { evidenceId, basis, decision: 'revise' };
+  assert.equal(await code(put(proposition, [overwrite], 1)), 'FACT_REVIEW_CONFLICT');
+  assert.equal(await code(put(proposition, [overwrite, overwrite], 1)), 'PERSISTENCE_VALIDATION');
+  const next = { statement: '村', fieldName: '出生地', fieldValue: '村' };
+  const nextBasis = reviewBasis(await factDigest(next), 'supports', { documentId, quoteSha256 });
+
+  // A decision waits for a concurrent change of the value and is then judged against what was committed.
+  const observer = new pg.Client({ connectionString });
+  await observer.connect();
+  let release!: () => void;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let changed!: () => void;
+  const written = new Promise<void>(resolve => {
+    changed = resolve;
+  });
+  const change = persistence.transaction(async tx => {
+    await tx.saveAssertion({
+      projectId,
+      id: assertionId,
+      proposition: { statement: '都', fieldName: '出生地', fieldValue: '都' },
+      modality: 'fact',
+      perspective: 'author',
+      narrativeTime: {},
+      confidence: null,
+      status: 'proposed',
+      expectedVersion: 1,
+    });
+    changed();
+    await released;
+  });
+  try {
+    await written;
+    const late = code(record({ decision: 'checked' }, null));
+    const deadline = Date.now() + 5000;
+    while (!(await observer.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'")).rowCount) {
+      assert.ok(Date.now() < deadline, 'the decision never waited for the writer lock');
+    }
+    release();
+    assert.equal(await late, 'FACT_REVIEW_STALE');
+  } finally {
+    release();
+    await change;
+    await observer.end();
+  }
+  assert.equal(required(await put(next, [{ evidenceId, basis: nextBasis, decision: 'revise' }], 2)).status, 200);
 
   const archive = await exportWorkArchive(persistence, projectId);
   const stored = required(archive.moduleRecords.find(item => item.moduleId === 'core.fact-reviews'));
@@ -556,7 +622,7 @@ test('review decisions are checked against current evidence and survive a portab
       expectedVersion: current.version,
     });
   });
-  assert.equal(await code(record({ decision: 'keep' }, null)), 'FACT_REVIEW_LIMIT');
+  assert.equal(await code(record({ basis: nextBasis, decision: 'keep' }, null)), 'FACT_REVIEW_LIMIT');
 });
 
 test('the longest module key and artifact path round-trip, counted in code points and in UTF-16 units', async () => {

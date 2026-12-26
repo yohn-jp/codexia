@@ -7,7 +7,7 @@ export const decisionLabels: Record<Decision, string> = { revise: '要修正', c
 export function factReviewFailure(code: string | undefined) {
   if (code === 'FACT_REVIEW_LIMIT') return 'この命題の判断の履歴が上限に達したため、新しい判断は保存できません。';
   if (code === 'FACT_REVIEW_STALE') return '設定や根拠が更新されています。内容を確認して選び直してください。';
-  if (code === 'PERSISTENCE_CONFLICT') return '判断が別の操作で更新されました。内容を確認して選び直してください。';
+  if (code === 'FACT_REVIEW_CONFLICT') return '判断が別の操作で更新されました。内容を確認して選び直してください。';
 }
 
 export function reviewsByEvidence(entries: readonly Review[]) {

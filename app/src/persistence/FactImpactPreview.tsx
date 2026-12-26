@@ -34,11 +34,11 @@ export function FactImpactPreview({
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   busy: boolean;
   /** Receives the decisions on the unsaved change that still match what the review shows. */
-  onSave?: (reviews: Review[]) => void;
+  onSave?: (reviews: Review[], reviewsVersion: number | null) => void;
   /** Present for a change that is not saved yet: its decisions stay with the draft. */
-  unsaved?: { reviews: readonly Review[]; record: (review: Review) => void };
+  unsaved?: { reviews: readonly Review[]; version: number | null; record: (review: Review, version: number | null) => void };
 }) {
-  const { entries, digest, save, saving, error } = useFactReviews(projectId, assertionId, proposition, active);
+  const { entries, digest, version, save, saving, error } = useFactReviews(projectId, assertionId, proposition, active, evidenceVersion);
   const history = useMemo(() => reviewsByEvidence(entries), [entries]);
   const { rows, retry } = useAssertionEvidence(projectId, assertionId, evidenceVersion, active);
   const result = useMemo(() => {
@@ -54,7 +54,7 @@ export function FactImpactPreview({
     });
     return { ...groupImpact(candidates), count: candidates.length, decided };
   }, [rows, digest, history, unsaved?.reviews]);
-  const record = unsaved?.record ?? save;
+  const record = unsaved ? (review: Review) => unsaved.record(review, version) : save;
   const disabled = busy || saving;
   if (!result && active) return <p role="status">関連する本文を調べています。</p>;
   if (!result || result === 'error')
@@ -115,7 +115,7 @@ export function FactImpactPreview({
       {onSave !== undefined && (
         <>
           <p className={styles.guidance}>保存すると確定済みの命題を置き換え、候補に戻します。本文は変更しません。</p>
-          <Button type="button" disabled={busy} className={styles.button} onClick={() => onSave(result.decided)}>
+          <Button type="button" disabled={busy} className={styles.button} onClick={() => onSave(result.decided, unsaved?.version ?? null)}>
             変更を候補として保存
           </Button>
         </>
