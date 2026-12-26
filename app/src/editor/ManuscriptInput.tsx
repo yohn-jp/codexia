@@ -36,6 +36,8 @@ export interface ManuscriptPosition {
   scrollTop: number;
   /** The manuscript the position was read from. A position of another text is not applied; without it the text is unknown. */
   textHash?: string;
+  /** Remote writing requests require a verified Revision. null means a legacy or unsaved position. */
+  remoteRevisionId?: string | null;
 }
 
 export interface EvidenceRangeRequest {
@@ -49,6 +51,7 @@ export interface ManuscriptCaret {
   cursorSentenceIndex: number | null;
   scrollTop: number;
   textHash: string;
+  baseRevisionId?: string;
 }
 
 export interface ManuscriptInputProps {
@@ -124,6 +127,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const navigatorRef = useRef<((targetPath: string, termId: string) => void) | undefined>(onTermNavigate);
   const evidenceRef = useRef<DocumentEvidenceState | null>(evidenceState);
   const documentRevisionRef = useRef(documentRevision);
+  const revisionTextRef = useRef(evidenceSourceText);
+  // The Revision of the last reported caret; null while the author has reported none.
+  const reportedCaretRef = useRef<{ revisionId: string | undefined } | null>(null);
   const evidenceCallbackRef = useRef(onEvidenceChange);
   const lastEvidenceLoadKeyRef = useRef(evidenceLoadKey);
   const latestRef = useRef({ onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch });
@@ -133,6 +139,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     navigatorRef.current = onTermNavigate;
     evidenceRef.current = evidenceState;
     documentRevisionRef.current = documentRevision;
+    revisionTextRef.current = evidenceSourceText;
     evidenceCallbackRef.current = onEvidenceChange;
     latestRef.current = { onChange, onSelectionLengthChange, onSelectionChange, onCursorPositionChange, onPositionMismatch };
   });
@@ -146,6 +153,12 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     (position: ManuscriptPosition) => {
       const view = viewRef.current;
       if (!view) return true;
+      if (
+        position.remoteRevisionId !== undefined &&
+        (position.remoteRevisionId !== documentRevisionRef.current ||
+          readSourceText(view, sourceTextRef.current) !== revisionTextRef.current)
+      )
+        return false;
       if (position.textHash !== undefined && position.textHash !== fnv1aHash(view.state.doc.toString())) return false;
       const offset =
         position.cursorSentenceIndex === null ? null : sentencePositionIndex(view.state.doc).offsetAtIndex(position.cursorSentenceIndex);
@@ -178,19 +191,27 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   // The caret is reported as a reader of its position. The sentence ordinal needs the sentence segmentation of the
   // whole manuscript, which is O(n) after every edit; its only consumer, the resume position, reads it when it
   // flushes. The reader holds the immutable editor state of the report, so it stays exact after the editor is gone.
-  function reportPosition(view: EditorView): void {
-    if (suppressPositionRef.current) return;
-    const report = latestRef.current.onCursorPositionChange;
-    if (!report) return;
-    const { doc, selection } = view.state;
-    const head = selection.main.head;
-    const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
-    report(() => ({
-      cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head),
-      scrollTop,
-      textHash: fnv1aHash(doc.toString()),
-    }));
-  }
+  const reportPosition = useCallback(
+    (view: EditorView): void => {
+      if (suppressPositionRef.current) return;
+      const report = latestRef.current.onCursorPositionChange;
+      if (!report) return;
+      const { doc, selection } = view.state;
+      const head = selection.main.head;
+      const scrollTop = Math.max(0, view.scrollDOM.scrollTop);
+      const source = sourceTextRef.current;
+      const revisionId = documentRevisionRef.current;
+      const baseRevisionId = source === revisionTextRef.current ? revisionId || undefined : undefined;
+      reportedCaretRef.current = { revisionId: baseRevisionId };
+      report(() => ({
+        baseRevisionId,
+        cursorSentenceIndex: sentencePositionIndex(doc).indexAtOffset(head),
+        scrollTop,
+        textHash: fnv1aHash(doc.toString()),
+      }));
+    },
+    [sentencePositionIndex],
+  );
 
   useImperativeHandle(
     ref,
@@ -371,6 +392,15 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     // The render's edit count is read once per render; the effect re-runs when the prop changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalTextRevision, value]);
+
+  // A save gives the text in the editor a new Revision without moving the caret. Report the caret again, so that the
+  // resume position names the Revision it can be restored on. Declared after the text sync, which it reads.
+  useEffect(() => {
+    const view = viewRef.current;
+    const reported = reportedCaretRef.current;
+    if (!view || !reported || reported.revisionId === documentRevision) return;
+    if (readSourceText(view, sourceTextRef.current) === evidenceSourceText) reportPosition(view);
+  }, [documentRevision, evidenceSourceText, reportPosition]);
 
   useEffect(() => {
     if (!requestedPosition || !consumeRequestedPosition) return;

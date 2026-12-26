@@ -6,6 +6,7 @@ import type {
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { PoolClient } from 'pg';
 import type { JobHistoryDatabase } from './job-history-store.js';
+import { isPostgresRevisionId } from './postgres-revision-id.js';
 
 export type RecentActivityInput = ContractRecentActivityInput;
 export type RecentActivityItem = ContractRecentActivityItem;
@@ -13,7 +14,7 @@ export type RecentActivityItem = ContractRecentActivityItem;
 const MAX_PARTITIONS = 20_000;
 // Logical size of the cursor state and of the writer-order state, each bounded like the retired stored documents.
 const MAX_STATE_BYTES = 16 * 1024 * 1024;
-const INPUT_FIELDS = new Set(['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType']);
+const INPUT_FIELDS = new Set(['sceneId', 'baseRevisionId', 'sentenceOffset', 'pageIndex', 'deviceType']);
 
 interface RecentActivityOrder {
   writer: string;
@@ -23,6 +24,7 @@ interface RecentActivityOrder {
 interface CursorRow {
   device_type: 'desktop' | 'mobile';
   scene_id: string;
+  base_revision_id: string | null;
   sentence_offset: string | null;
   page_index: string | null;
   updated_at: Date;
@@ -148,11 +150,11 @@ export class RecentActivityStore {
             ? Number(existing.page_index)
             : null;
       await client.query(
-        `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, sentence_offset, page_index, updated_at, current_writer)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,NULL)
+        `INSERT INTO codexia_activity.cursor (owner_key, project_id, device_type, scene_id, sentence_offset, page_index, updated_at, current_writer, base_revision_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,$8)
          ON CONFLICT (owner_key, project_id, device_type) DO UPDATE SET
            scene_id=EXCLUDED.scene_id, sentence_offset=EXCLUDED.sentence_offset, page_index=EXCLUDED.page_index,
-           updated_at=EXCLUDED.updated_at, current_writer=NULL`,
+           updated_at=EXCLUDED.updated_at, current_writer=NULL, base_revision_id=EXCLUDED.base_revision_id`,
         [
           ownerKey,
           identity,
@@ -161,6 +163,7 @@ export class RecentActivityStore {
           normalizedInput.sentenceOffset,
           pageIndex,
           new Date().toISOString(),
+          normalizedInput.baseRevisionId ?? null,
         ],
       );
       if (order && writerKey) {
@@ -223,7 +226,7 @@ async function assertWithinCapacity(client: PoolClient): Promise<void> {
 async function loadCursors(client: PoolClient, ownerKey: string, projectId: string): Promise<CursorRow[]> {
   return (
     await client.query<CursorRow>(
-      `SELECT device_type, scene_id, sentence_offset::text, page_index::text, updated_at, current_writer
+      `SELECT device_type, scene_id, base_revision_id, sentence_offset::text, page_index::text, updated_at, current_writer
        FROM codexia_activity.cursor WHERE owner_key=$1 AND project_id=$2`,
       [ownerKey, projectId],
     )
@@ -233,6 +236,7 @@ async function loadCursors(client: PoolClient, ownerKey: string, projectId: stri
 function toItem(row: CursorRow): RecentActivityItem {
   return {
     sceneId: row.scene_id,
+    ...(row.base_revision_id === null ? {} : { baseRevisionId: row.base_revision_id }),
     sentenceOffset: row.sentence_offset === null ? null : Number(row.sentence_offset),
     pageIndex: row.page_index === null ? null : Number(row.page_index),
     deviceType: row.device_type,
@@ -243,6 +247,8 @@ function toItem(row: CursorRow): RecentActivityItem {
 function normalizeInput(value: unknown): RecentActivityInput {
   if (!isRecord(value) || !hasOnlyKeys(value, INPUT_FIELDS)) invalidRecord('Recent activity input is invalid');
   const sceneId = boundedText(value.sceneId, 1, 512, 'scene ID');
+  if (value.baseRevisionId !== undefined && !isPostgresRevisionId(value.baseRevisionId))
+    invalidRecord('Recent activity revision is invalid');
   const sentenceOffset = value.sentenceOffset;
   if (sentenceOffset !== null && !Number.isSafeInteger(sentenceOffset)) invalidRecord('Recent activity sentence offset is invalid');
   if (value.deviceType !== 'desktop' && value.deviceType !== 'mobile') invalidRecord('Recent activity device type is invalid');
@@ -256,6 +262,7 @@ function normalizeInput(value: unknown): RecentActivityInput {
   return {
     sceneId,
     sentenceOffset: sentenceOffset as number | null,
+    ...(value.baseRevisionId === undefined ? {} : { baseRevisionId: value.baseRevisionId }),
     ...(value.pageIndex === undefined ? {} : { pageIndex: value.pageIndex as number | null }),
     deviceType: value.deviceType,
   };

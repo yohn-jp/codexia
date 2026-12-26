@@ -7,6 +7,7 @@ export interface WritingResumePosition {
   scrollTop: number;
   /** The manuscript the position was read from. */
   textHash: string;
+  baseRevisionId?: string;
 }
 
 export interface ContinueCandidate {
@@ -18,6 +19,7 @@ export interface ContinueCandidate {
   updatedAt?: string;
   scrollTop?: number;
   textHash?: string;
+  baseRevisionId?: string | null;
 }
 
 export type ContinueSceneSource = Tree | { documents: ReadonlyArray<{ id: string }> };
@@ -67,6 +69,7 @@ export function mergeContinueCandidates(
     byScene.set(item.sceneId, {
       sceneId: item.sceneId,
       sentenceOffset: item.sentenceOffset,
+      baseRevisionId: item.baseRevisionId ?? null,
       pageIndex: item.pageIndex ?? null,
       source: 'server',
       deviceType: item.deviceType,
@@ -145,6 +148,7 @@ export function loadWritingResume(authorScope: string, repositoryKey: string): W
       cursorSentenceIndex: record.cursorSentenceIndex as number | null,
       scrollTop: record.scrollTop,
       textHash: record.textHash,
+      ...(typeof record.baseRevisionId === 'string' ? { baseRevisionId: record.baseRevisionId } : {}),
     };
   } catch {
     return null;
