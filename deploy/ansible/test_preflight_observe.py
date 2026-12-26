@@ -361,6 +361,16 @@ class ObserveDatabaseTests(unittest.TestCase):
                 self.assertEqual(observe_unbound(resume_clean=True)["bootstrapIntent"],
                                  {"clusterId": "123", "databaseOid": "456", "image": image})
                 self.assertNotIn("bootstrapIntent", observe_unbound(resume_clean=True, writer={"authMode": "legacy"}))
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "json_sql", side_effect=[cluster,
+                        {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
+                    pristine = self.observe(directory=directory, resume_clean=True)
+                self.assertEqual(pristine["state"], "pristine")
+                self.assertEqual(pristine["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "json_sql", side_effect=[cluster,
+                        {"schemaBindingExists": False, "authExists": False, "appRelations": 0, "managedSchemas": 0}]):
+                    self.assertEqual(self.observe(directory=directory)["state"], "unknown")
         with patch.object(observer, "command", return_value=(0, "true")), patch.object(observer, "json_sql", side_effect=[
                 cluster, {"schemaBindingExists": False, "authExists": True, "appRelations": 1, "managedSchemas": 1}]):
             with self.assertRaises(ValueError):
@@ -642,6 +652,57 @@ class AbsentDatabaseResetTests(unittest.TestCase):
             "reset_absent_db", Path(__file__).with_name("reset-absent-app-database.py"))
         cls.reset = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.reset)
+
+    def test_initial_disposal_rechecks_exact_proof_before_any_mutation(self):
+        reset = self.reset
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            state = home / ".local/state/codexia-deploy"
+            state.mkdir(parents=True)
+            (state / "host.lock").touch(mode=0o600)
+            expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456", "setupSlot": "b" * 64, "setupContainer": None, "gateState": "closed"}
+            with patch.object(reset.runpy, "run_path", return_value={"initial_reset_binding": lambda _: {**expected, "databaseOid": "457"}}), \
+                    patch.object(reset, "stop_slot") as stop, patch.object(reset, "admin_sql") as sql:
+                with self.assertRaises(ValueError):
+                    reset.dispose_initial(expected, home, "observer")
+                stop.assert_not_called()
+                sql.assert_not_called()
+
+    def test_initial_disposal_drops_only_the_exact_empty_db_after_stopping_setup(self):
+        reset = self.reset
+        for gate, changed in (("closed", False), ("open", False), ("open", True)):
+            with self.subTest(gate=gate, changed=changed), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                state = home / ".local/state/codexia-deploy"
+                state.mkdir(parents=True)
+                (state / "host.lock").touch(mode=0o600)
+                intent = state / "owner-setup.intent"
+                intent.write_text("retained until ordinary R4")
+                expected = {"hostId": "a" * 64, "clusterId": "123", "databaseOid": "456",
+                            "setupSlot": "b" * 64, "setupContainer": "c" * 64, "gateState": gate,
+                            "authRowsSha256": "d" * 64}
+                events = []
+                def proof(_):
+                    events.append("proof")
+                    if len(events) == 1:
+                        return expected
+                    return {**expected, "gateState": "closed", "setupContainer": None,
+                            "authRowsSha256": "e" * 64 if changed else expected["authRowsSha256"]}
+                with patch.object(reset.runpy, "run_path", return_value={"initial_reset_binding": proof}), \
+                        patch.object(reset, "close_publication_gate", side_effect=lambda: events.append("gate")), \
+                        patch.object(reset, "stop_slot", side_effect=lambda *_: events.append("stop")), \
+                        patch.object(reset, "exists", return_value=False), \
+                        patch.object(reset, "command", return_value=(3, "inactive")), \
+                        patch.object(reset, "admin_sql", side_effect=lambda query, read_only: events.append(query)), \
+                        patch.object(reset, "verify_absent", side_effect=lambda cluster: events.append(cluster)):
+                    if changed:
+                        with self.assertRaises(ValueError):
+                            reset.dispose_initial(expected, home, "observer")
+                    else:
+                        reset.dispose_initial(expected, home, "observer")
+                self.assertEqual(events, ["proof", *(["gate"] if gate == "open" else []), "stop", "proof",
+                                          *(["DROP DATABASE codexia", "123"] if not changed else [])])
+                self.assertTrue(intent.exists())
 
     def test_recheck_blocks_existing_database_before_slot_mutation(self):
         reset = self.reset

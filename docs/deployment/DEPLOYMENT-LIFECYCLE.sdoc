@@ -85,7 +85,7 @@ STATEMENT: >>>
 | 操作・発火条件 | 誰が・どこから操作 | 実行先・使用する入力 | 成功・失敗時の行き先 |
 | --- | --- | --- | --- |
 | 外部基盤準備・VM交換 | インフラ管理者／VM提供元・Cloudflare管理面 | 対応OS、SSH管理者/sudo、独立確認済みhost pin、対象Account/Zone。S3・Actions資格は初回不要 | 管理接続と公開経路の観測。失敗はR0 |
-| 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在とinstall意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
+| 新規installの判断 | 配備運用者／VMローカルPreflight | 検証済み配備先identity、認定済みFull成果物、DBの真の不在または限定初回破棄の承認、install意図・初期化承認 | R4またはR0/R2。到達不能を空と見なさない |
 | Bootstrap (R4) | 配備運用者／VMローカルBootstrap | Ansible host/secrets/base、State専用DB/Role、OpenTofu、Tunnel、閉鎖gateを収束 | BOOTSTRAPPED。既存秘密・DBを勝手に再生成しない。S3/復号鍵/バックアップreceipt/Actions資格を要求しない |
 | 初回Frontend、登録キー、本人登録 (R5) | VMローカル配備／Owner本人のブラウザー操作 | 同じ認定済みFull pair。通常Frontendと登録専用APIを公開し、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ-initial-setup-admission-and-installation-state-contract, 初回登録の認証契約]に従う | Owner登録を観測後、activation準備へ |
 | 初回Backend (R6) | 配備運用者／VMローカル共通Backend handoff | 認定済みFull、互換Frontend、DB/Auth/owner、clean API slot、承認、host lock、readiness・公開検証 | ACTIVE。純新規に事前backup/restore receipt不要。既存データ採用は保全・同一性確認。失敗はR1/R3 |
@@ -100,7 +100,7 @@ STATEMENT: >>>
 | 監視・再起動・障害調査 (R1/R3) | 所有者／Console、配備運用者／既存Actions・VMのhealth/log、インフラ管理者／外部管理面 | systemd/Quadlet、API readiness、DB、Tunnel、Access、release identityと既存運用記録 | writer二重起動なし。既知transactionを再開/切戻し。不明はR0、必要ならR2 |
 | 認証・資格情報管理/紛失 | 所有者／ /console/security・/console/identity、配備/復旧担当／保護運用 | owner Passkey・session・OIDC/OAuthは本人UI。外部接続credentialは元の管理面。VM内秘密の変更は役割とDB/サービスの整合を明示承認 | 既存ownerを保持。端末喪失時は本人確認した既存owner回復。初回setupを流用しない。無承認の一括rotationはしない |
 | 災害復旧・VM/DB喪失 (R2) | 復旧担当／独立ホスト＋保護されたoperator手順、配備運用者／既存Ansible | 元VMなし・Console停止でも復元可能。新VM基盤収束、外部保管から選択backupと独立秘密を取得、writer停止・DB/roles/Auth復元、同一ownerと認定releaseを検証 | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された引き渡し]をPreflightで再観測し、R3で既存ownerの通常起動、外部疎通とbackup運用を再確認。復元点以後の書込み喪失は明示判断。無断上書き・新owner作成禁止 |
-| 非互換変更・意図的初期化 | 配備運用者／別途明示的に承認された個別保守 | 通常updateは停止。既存DB削除はBootstrap外。必要な保全と具体的な移行/破棄を別承認し実行後に再観測 | 真のDB不在＋install承認ならR4。復旧意図ならR2。汎用Cutover・互換fallbackは作らない |
+| 非互換変更・意図的初期化 | 配備運用者／別途明示的に承認された個別保守 | 通常updateは停止。本書の限定初回破棄以外の既存DB削除はBootstrap外。必要な保全と具体的な移行/破棄を別承認し実行後に再観測 | 真のDB不在または承認済み限定初回破棄ならR4。復旧意図ならR2。汎用Cutover・互換fallbackは作らない |
 | 作品持ち出し・終了 | 所有者／製品の作品エクスポート、配備/インフラ担当／個別承認 | [LINK: DOC-AUTHORING-PORTABLE, 作品可搬性]の開放形式はDRと別。停止、保存/復旧点確認、データ破棄・外部資源/資格失効は各責任者が個別承認 | 既存データや独立backupを暗黙削除しない。新しい廃止controllerは設けない |
 <<<
 
@@ -188,7 +188,7 @@ STATEMENT: >>>
 | R1 RESUME / RECOVER | Tに既知の未完了操作あり | 同一操作の記録・現状態を照合して再開または切戻し。未知記録はR0 |
 | R2 RESTORE | 既存環境の復旧意図があり必要な保存状態が欠落・故障 | 独立backup・外部秘密管理から復元。必要なら先に基盤構築するが初回owner発行は禁止 |
 | R3 MAINTENANCE | H drift、A回復必要、B/F障害、または R2 後の検証済み復元先（既存データ・認証の非互換はR0） | 明示的な基盤修復、通常deploy復旧、既存owner回復、または[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Preflightで再照合した復元先の公開] |
-| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity/schema binding/資格情報保持 |
+| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先。別認定の未完導入では下記限定初回破棄の条件と別承認を確認 | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。限定初回破棄以外は既存identity/schema binding/資格情報保持 |
 | R5 OWNER_SETUP | 承認済み新規installでA登録待ちまたはactivation未準備、あるいはB setup-only | 通常Frontendの認定済みFullアーカイブを必要時に先行配備。同じFull Backendのsetup-only APIと一回限りgrantで本人登録、client検証、保護されたactivation preparation。既存ownerを再発行しない |
 | R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | VMローカルの共通Backend-only初回deploy。初回・DB使用・公開承認。純新規にbackup/restore不要。既存データ採用は `intent=adopt` と独立保全・同一性確認、`database-adoption`/`publication`承認、`ADOPT_EXISTING_CODEXIA_BACKEND`。DB初期化禁止 |
 | R7 廃止 | 選択禁止 | 旧番号を再利用しない。非互換または未配備Frontendで通常Admissionが成立しない場合はR0 |
@@ -200,16 +200,18 @@ R0は観測不明・不整合・非互換・必要な証明不足を含む。R1�
 [[SECTION]]
 MID: 183eac0decaa8b39c75dc8790345363c
 UID: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-db不在時の再初期化r4
-TITLE: DB不在時の再初期化（R4）
+TITLE: DB不在と未稼働初回導入の再初期化（R4）
 
 [TEXT]
 MID: 2cbd542d2fe55a0d90f28873e0332a9f
 STATEMENT: >>>
-VMの利用履歴や旧API epochではなく現在のDB状態を判定する。新規installの明示と既存のdatabase-initialization承認がある場合、管理接続・canonical基盤の確認と正常なPostgreSQL管理接続による専用logical DBの不存在確認（または新規基盤での確認済み未作成）を根拠に、R4へ収束する。接続不能・認証失敗・観測不明は不存在と見なさずR0で停止する。restore意図はR2を維持する。既存DBを削除・上書きする操作は一切含めない。
+VMの利用履歴や旧API epochではなく現在のDB状態を判定する。新規installの明示と既存のdatabase-initialization承認がある場合、管理接続・canonical基盤の確認と正常なPostgreSQL管理接続による専用logical DBの不存在確認（または新規基盤での確認済み未作成）を根拠に、R4へ収束する。接続不能・認証失敗・観測不明は不存在と見なさずR0で停止する。restore意図はR2を維持する。DB不在の収束自体は既存DBを削除・上書きする操作を含まない。
 
-DB不在が確定した旧配備では、旧epoch・旧owner・旧API稼働記録は新しいDBの互換条件としない。既知の未完了操作はR1を優先し、不明な操作記録・基盤drift・対象所有者不一致は停止する。R4の保護された実行系統はproduction queueとcanonical host lockの下でDB不在を再検証し、製品公開ゲート/APIを停止して旧API slotおよびDBに束縛された旧owner/setup/release状態だけを整理し、既存のclean target検証を満たす。PostgreSQL cluster・他DB・role・Secret・外部Tunnel/Access設定・独立backupは保持する。処理中断時は再観測し、不在が維持されている場合に限り整理を再開できること。既に作成・初期化されたDBは通常の新規空・install intentに束縛された再開契約に従い、暗黙に破棄しない。
+DB不在が確定した旧配備では、旧epoch・旧owner・旧API稼働記録は新しいDBの互換条件としない。既知の未完了操作はR1を優先し、不明な操作記録・基盤drift・対象所有者不一致は停止する。R4の保護された実行系統はproduction queueとcanonical host lockの下でDB不在を再検証し、製品公開ゲート/APIを停止して旧API slotおよびDBに束縛された旧owner/setup/release状態だけを整理し、既存のclean target検証を満たす。PostgreSQL cluster・他DB・role・Secret・外部Tunnel/Access設定・独立backupは保持する。処理中断時は再観測し、不在が維持されている場合に限り整理を再開できること。既に作成・初期化されたDBは同じ認定image・install intentに束縛された再開契約に従い、暗黙に破棄しない。
 
-既存BootstrapのDB初期化承認を用い、DB再作成固有の重複承認や旧epoch移行契約を要求しない。認定済みFull imageで現行の宣言的schemaとBetter Authを初期化し、R5で通常Frontendを配備してownerを登録、R6で既に互換なFrontendを維持してBackend activationを行う。旧Frontendの存在はR4の妨げではない。通常update/adoptではDB不在を自動的な新規installへ読み替えない。
+**別認定の未完導入の限定初回破棄。** 同じ認定候補のR4/R5/R6は既存の中断再開を使用する。認定候補が異なる場合、旧版の完遂・互換層・認定intentの再束縛を行わない。初回installを実証する同一repo/owner・管理接続/VM・PostgreSQL cluster/OID・導入intent・空のアプリデータ、および通常Backendの有効化前であることを正に観測し、通常writer・配備記録・復元/backup証拠・保留中の取引がない場合に限り、対象論理DBと当該初回登録・Passkey・grantの破棄を明示した独立承認により再初期化できる。setup-only API以外の公開writer、未知・別identity・非空・ACTIVE経験または復旧意図は許可しない。既存host lockの下で公開gateを閉鎖してsetup-onlyを止め、同一性・停止・空・保護条件を再検証してから対象logical `codexia` DBだけを破棄する。VM/OS・PostgreSQL cluster/volume・role・共有Secret・OpenTofu State・Cloudflare/管理connector・独立backupを維持する。確実にDB不在となった後は既存のDB不在収束とR4からやり直す。途中失敗・応答不明は再観測し、破棄済みなら不在処理、既存DBなら同一対象の新しい保護承認へ戻す。別のDBや不明な状態を再破棄しない。
+
+既存BootstrapのDB初期化承認を用い、DB不在の再作成固有の重複承認や旧epoch移行契約を要求しない。限定初回破棄をDB初期化承認と混同しない。認定済みFull imageで現行の宣言的schemaとBetter Authを初期化し、R5で通常Frontendを配備してownerを登録、R6で既に互換なFrontendを維持してBackend activationを行う。旧Frontendの存在はR4の妨げではない。通常update/adoptではDB不在を自動的な新規installへ読み替えない。
 <<<
 
 [[/SECTION]]
@@ -268,7 +270,7 @@ STATEMENT: >>>
 
 API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。アプリschemaと認証schemaの版差は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] で導入済み版から候補版まで適用できる場合に、R8の明示承認付き変更として扱う。それ以外の互換性のない既存環境は無変更で停止する。API epochや永続化形式の非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。移行ステップは既存の配備トランザクションで適用し、汎用的な移行契約catalog、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
 
-DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
+DBが真に不在で新規installが明示承認された場合はR4を利用する。本書の限定初回破棄以外のDB削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 
 Preflightは観測、候補identity、変更軸、必要な操作・承認・保全/復旧・受入条件を非秘密の計画として返す。計画は環境/host/DB/旧・候補identity/証拠/意図/有効期間に束縛しdigestで固定する。承認は別環境・別artifact・変更後のsourceに流用できない。queue/host lock取得後に対象と現状態を再照合する。drift・期限切れ・未知transactionでは停止する。
 

@@ -1,35 +1,64 @@
 ---
-# The controller binds positive absence to the reviewed R4 plan. This is not
-# an extra approval; the existing database-initialization approval authorizes it.
-- name: Require approved new installation on the pinned absent database
-  ansible.builtin.assert:
-    that:
-      - codexia_stage == 'bootstrap'
-      - codexia_database_initialization_approved | default(false) | bool
-      - codexia_auth_runtime_approved | default(false) | bool
-      - codexia_owner_setup_install_intent | default(false) | bool
-      - codexia_expected_absent_database is string
-      - codexia_expected_absent_database is match('^(absent|[1-9][0-9]{0,19})$')
-      - not ansible_check_mode
-    fail_msg: DB absence convergence requires the reviewed R4 installation and initialization approval.
+- name: Dispose of only the approved unactivated empty logical database
+  when: codexia_expected_initial_reset is defined
+  block:
+    - name: Require an independent initial reset approval under the existing host lock
+      ansible.builtin.assert:
+        that:
+          - codexia_stage == 'bootstrap'
+          - codexia_bootstrap_stages == []
+          - codexia_expected_absent_database is not defined
+          - codexia_expected_initial_reset is mapping
+          - codexia_host_lock_holder_pid | int > 0
+          - not (codexia_managed_bootstrap_secrets | default(false) | bool)
+          - not ansible_check_mode
+    - name: Recheck the exact first-install proof, stop the setup-only slot and dispose of the logical database
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - '-'
+          - --dispose-initial
+          - "{{ codexia_expected_initial_reset | to_json }}"
+          - "{{ repo_root }}/deploy/ansible/preflight-observe.py"
+        stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/reset-absent-app-database.py', rstrip=false) }}"
+        expand_argument_vars: false
+      register: initial_database_reset
+      changed_when: "'DISPOSED_INITIAL_DATABASE' in initial_database_reset.stdout"
 
-- name: Verify the existing PostgreSQL container before logical database recreation
-  ansible.builtin.include_tasks: verify-base-db-container.yml
-  when: codexia_expected_absent_database != 'absent'
+- name: Recreate a positively absent application database
+  when: codexia_expected_absent_database is defined
+  block:
+    # The controller binds positive absence to the reviewed R4 plan. This is not
+    # an extra approval; the existing database-initialization approval authorizes it.
+    - name: Require approved new installation on the pinned absent database
+      ansible.builtin.assert:
+        that:
+          - codexia_stage == 'bootstrap'
+          - codexia_database_initialization_approved | default(false) | bool
+          - codexia_auth_runtime_approved | default(false) | bool
+          - codexia_owner_setup_install_intent | default(false) | bool
+          - codexia_expected_absent_database is string
+          - codexia_expected_absent_database is match('^(absent|[1-9][0-9]{0,19})$')
+          - not ansible_check_mode
+        fail_msg: DB absence convergence requires the reviewed R4 installation and initialization approval.
 
-- name: Ensure the deployment lock directory exists
-  ansible.builtin.file:
-    path: "{{ home }}/.local/state/codexia-deploy"
-    state: directory
-    mode: '0700'
+    - name: Verify the existing PostgreSQL container before logical database recreation
+      ansible.builtin.include_tasks: verify-base-db-container.yml
+      when: codexia_expected_absent_database != 'absent'
 
-- name: Verify and prepare the publication gate before absent database recovery
-  ansible.builtin.include_tasks: prepare-api-gate.yml
+    - name: Ensure the deployment lock directory exists
+      ansible.builtin.file:
+        path: "{{ home }}/.local/state/codexia-deploy"
+        state: directory
+        mode: '0700'
 
-- name: Recheck database absence, clean the obsolete API slot and recreate only the missing logical database
-  ansible.builtin.command:
-    argv: [/usr/bin/python3, '-', "{{ codexia_expected_absent_database }}"]
-    stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/reset-absent-app-database.py', rstrip=false) }}"
-    expand_argument_vars: false
-  register: absent_database_reset
-  changed_when: "'CONVERGED_ABSENT_DATABASE' in absent_database_reset.stdout"
+    - name: Verify and prepare the publication gate before absent database recovery
+      ansible.builtin.include_tasks: prepare-api-gate.yml
+
+    - name: Recheck database absence, clean the obsolete API slot and recreate only the missing logical database
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, '-', "{{ codexia_expected_absent_database }}"]
+        stdin: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/ansible/reset-absent-app-database.py', rstrip=false) }}"
+        expand_argument_vars: false
+      register: absent_database_reset
+      changed_when: "'CONVERGED_ABSENT_DATABASE' in absent_database_reset.stdout"

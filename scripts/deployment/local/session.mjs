@@ -866,6 +866,49 @@ export async function runLocalBootstrap({ command, deps }) {
         return environmentExit(checks);
       }
 
+      // The reset is an independent local operation. Never enter Cloudflare, State adoption or ordinary stages.
+      if (deps.initialResetRequested) {
+        release = await deps.acquireRelease();
+        const observed = await deps.preflightHost();
+        if (observed.host.database.state === 'missing') {
+          deps.completeInitialReset?.();
+          throw new NeedsAction(
+            'INITIAL_RESET_ALREADY_ABSENT',
+            'アプリDBは不在です。破棄完了とは認定しません',
+            '通常runで実観測し、初回導入の場合だけR4へ進んでください。復元・旧運用は保護復旧経路を使用してください',
+          );
+        }
+        const binding = observed.host.initialReset;
+        if (!binding) throw new NeedsAction('INITIAL_RESET_UNPROVEN', '未稼働の空DBを証明できません', '通常の復旧経路を確認してください');
+        if (binding.image === release.admission.certificate.image)
+          throw new NeedsAction('INITIAL_RESET_SAME_RELEASE', '同一認定の初回導入は破棄しません', '通常runで継続してください');
+        const request = {
+          id: 'initial-db-reset',
+          title: '未稼働の空アプリDBだけを破棄する',
+          binding,
+          details: [`DB ${binding.clusterId}:${binding.databaseOid}`, `旧image: ${binding.image}`],
+          impact: [
+            'この初回導入のOwner・Passkey・登録キーを破棄する。OS、PostgreSQL volume、State、Cloudflare、共通の秘密、独立backupは変更しない。',
+          ],
+        };
+        if (command !== 'run') {
+          showNote(ui, request.title, [...request.details, ...request.impact]);
+          throw new NeedsAction(
+            'INITIAL_RESET_APPROVAL',
+            '別承認が必要です',
+            'run --reset-empty-initial-database で独立対話承認してください',
+          );
+        }
+        if (!(await ui.approve(request))) throw new NeedsAction('NOT_APPROVED', '初回DB破棄を中止しました', '変更はありません');
+        running(deps);
+        changeStarted = true;
+        await deps.disposeInitialDatabase(binding);
+        completedStages.push('initial-db-reset');
+        outcome = 'CONTINUES';
+        ui.notice('空アプリDBの不在を再確認しました。通常のrunでR4から再開してください。');
+        return EXIT.OK;
+      }
+
       // Staging comes before every observation: the ordinary `auth-settings` change axis then drives the separately approved R8.
       if (deps.stageAuthSettings) {
         running(deps);
@@ -916,10 +959,7 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: !deps.recoverRestored })),
         );
-        if (
-          deps.recoverRestored &&
-          (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair'))
-        )
+        if (deps.recoverRestored && (observed.retired || observed.adoption || Object.hasOwn(observed, 'probeRepair')))
           throw new NeedsAction('RECOVERY_NOT_READY', '復旧専用入口で基盤や State の変更は行いません', RECOVERY_HANDOFF.R3);
         if (Object.hasOwn(observed, 'probeRepair')) {
           if (observed.probeRepair === null) {
@@ -1557,6 +1597,7 @@ export async function runLocalBootstrap({ command, deps }) {
 
 const STAGE_NAME = {
   'public-protocol': '公開プロトコル有効化',
+  'initial-db-reset': '未稼働空アプリDB破棄',
   'host-config': 'ホスト設定',
   cloudflare: 'Cloudflare 収束',
   connector: 'connector 配置',

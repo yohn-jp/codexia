@@ -2066,6 +2066,7 @@ test('R3 is an explicit interactive recovery-only entry, not a combination of ot
     ['run', '--allow-rotate', 'probe'],
     ['run', '--allow-update', 'probe'],
     ['run', '--allow-delete', 'probe'],
+    ['run', '--reset-empty-initial-database'],
   ])
     assert.throws(() => parseCli([...flags, '--recover-restored']), /R3 --recover-restored/u);
 });

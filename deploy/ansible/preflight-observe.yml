@@ -145,6 +145,7 @@
           'baseEvidence': {'database': lifecycle_database_verified}} | to_json,
         'CODEXIA_WRITER_OBSERVATION': lifecycle_writer | to_json,
         'CODEXIA_OBSERVE_RECOVERY': (codexia_preflight_recovery | default(false) | bool) | ternary('true', 'false'),
+        'CODEXIA_OBSERVE_INITIAL_RESET': (codexia_preflight_initial_reset | default(false) | bool) | ternary('true', 'false'),
         'CODEXIA_OBSERVE_ADOPTION': (codexia_preflight_adoption | default(false) | bool) | ternary('true', 'false'),
         'CODEXIA_POSTGRES_CLUSTER_QUERY': lookup('ansible.builtin.file', playbook_dir + '/observe-postgres-cluster.sql', rstrip=false),
         'CODEXIA_AUTH_SCHEMA_QUERY': codexia_preflight_auth_schema_query

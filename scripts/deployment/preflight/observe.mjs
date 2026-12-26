@@ -103,20 +103,20 @@ export async function observeRecoveryFrontend(reader, edge, candidate, prior = n
 
 function stateDatabase(database, target, intent, installedFingerprints = []) {
   if (!database) return 'unknown';
+  // Every positively recorded initial checkpoint belongs to the same immutable image.
+  // Reject a different candidate before any R4/R5 approval or side effect, even when its schema matches.
+  if (
+    intent === 'install' &&
+    ((Object.hasOwn(database, 'bootstrapIntent') && !freshInstallation(database, target.image)) ||
+      (database.setupImage !== undefined && database.setupImage !== target.image))
+  )
+    return 'incompatible';
   if (database.state === 'absent') return intent === 'restore' ? 'lost' : 'absent';
   if (database.state === 'missing') return intent === 'restore' ? 'lost' : intent === 'install' ? 'absent' : 'unknown';
-  if (database.state === 'pristine') return 'pristine';
-  // An interrupted first initialization is resumable only through the recorded installation intent of this
-  // exact database and image; without it the database is an unexplained, unconverged state and nothing runs.
-  if (database.state === 'unconverged') {
-    const { bootstrapIntent: recorded } = database;
-    return recorded &&
-      recorded.clusterId === database.clusterId &&
-      recorded.databaseOid === database.databaseOid &&
-      recorded.image === target.image
-      ? 'pristine'
-      : 'incompatible';
-  }
+  if (database.state === 'pristine' && !Object.hasOwn(database, 'bootstrapIntent')) return 'pristine';
+  // A recorded intent binds even the pristine DB before the first DDL; only the same image may resume.
+  if (database.state === 'unconverged' || database.state === 'pristine')
+    return freshInstallation(database, target.image) ? 'pristine' : 'incompatible';
   if (database.state !== 'initialized') return 'unknown';
   assert(taggedHash.test(database.schemaFingerprint ?? ''), 'Invalid schema release binding');
   // The database is compatible with the target, or is exactly the certified release the installed writer runs (for a
