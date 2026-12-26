@@ -2547,6 +2547,14 @@ test('an assertion supported from another document can be confirmed and its open
   await statements.getByRole('button', { name: '変更の影響を確認' }).click();
   const preview = statements.getByRole('region', { name: '見直し候補' });
   await expect(preview).toContainText('支持 ·');
+  const other = preview.locator('details').filter({ hasText: second.title });
+  await other.locator('summary').click();
+  await other.getByLabel('見直しの判断').selectOption('checked');
+  await expect(other).toContainText('未確認・要修正 0件');
+  const first = preview.locator('details').filter({ hasText: scene.title });
+  await first.locator('summary').click();
+  await first.getByLabel('見直しの判断').selectOption('keep');
+  await expect(first).toContainText('未確認・要修正 0件');
   const save = statements.getByRole('button', { name: '変更を候補として保存' });
   await expect(save).toBeEnabled();
   const path = `**/assertions/${assertionId}/evidence*`;
@@ -2574,6 +2582,8 @@ test('an assertion supported from another document can be confirmed and its open
     await page.unroute(path);
   }
   await expect(preview).toContainText('反証 ·');
+  await expect(other).toContainText('前回の判断は「確認済み」');
+  await expect(first).toContainText('未確認・要修正 0件');
   await expect(save).toBeEnabled();
   await expect(statements).toContainText(`反証 · ${second.title}`);
 
@@ -2582,6 +2592,7 @@ test('an assertion supported from another document can be confirmed and its open
   await replaceManuscript(page, '書き直した本文。');
   await expectServerSaved(page);
   await expect(preview).toContainText('書き直した本文。');
+  await expect(first).toContainText('前回の判断は「意図的に維持」');
   await expect(statements.getByText('関連する根拠を確認', { exact: true }).locator('..')).toContainText('書き直した本文。');
 
   // Retiring the assertion elsewhere must leave the unsaved change readable and discardable.

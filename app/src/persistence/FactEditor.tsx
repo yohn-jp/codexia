@@ -8,6 +8,7 @@ import { type FactDraft, factFields, reviseFact } from './fact-fields';
 import * as styles from './KnowledgeContextInspector.css';
 
 export function FactEditor({
+  reviewScope,
   assertion,
   draft,
   onDraft,
@@ -18,6 +19,7 @@ export function FactEditor({
   onOpenEvidence,
   onSave,
 }: {
+  reviewScope: string;
   assertion: Assertion;
   draft: FactDraft | undefined;
   onDraft: (edit: FactDraft | null) => void;
@@ -31,6 +33,7 @@ export function FactEditor({
   const fields = factFields(assertion.proposition);
   const confirmed = assertion.status === 'confirmed';
   const [expanded, setExpanded] = useState(Boolean(draft?.preview));
+  const [showSaved, setShowSaved] = useState(false);
   const editable = canEdit && fields !== null && (confirmed || assertion.status === 'proposed');
   if (draft && (!editable || draft.version !== assertion.version))
     return (
@@ -91,10 +94,27 @@ export function FactEditor({
         ) : (
           <p className={styles.guidance}>項目と値を入力してください。区切りを含めて4,000文字以内で変更できます。</p>
         )}
+        {!draft && (
+          <FactImpactPreview
+            key="saved"
+            reviewScope={reviewScope}
+            proposition={assertion.proposition}
+            projectId={assertion.projectId}
+            assertionId={assertion.id}
+            busy={busy}
+            active={showSaved}
+            onRequest={() => setShowSaved(true)}
+            evidenceVersion={evidenceVersion}
+            documentLabels={documentLabels}
+            onOpenEvidence={onOpenEvidence}
+          />
+        )}
         {confirmed ? (
           next && (
             <FactImpactPreview
               key={JSON.stringify([name, value])}
+              reviewScope={reviewScope}
+              proposition={next}
               projectId={assertion.projectId}
               assertionId={assertion.id}
               busy={busy}

@@ -1,12 +1,18 @@
+import type { Assertion } from '@codexia/persistence-contracts';
 import { useMemo } from 'react';
 import type { PersistenceAnchorView } from '../api';
 import { Button } from '../ui/Button';
 import { quoteSourceLabel, revealableEvidence } from './evidence-source';
+import { FactReview } from './FactReview';
 import { groupImpact } from './fact-impact';
+import { reviewBasis, reviewKey, reviewState, reviewsByEvidence } from './fact-review';
 import * as styles from './KnowledgeContextInspector.css';
 import { evidenceRoles, useAssertionEvidence } from './useAssertionEvidence';
+import { useFactReviews } from './useFactReviews';
 
 export function FactImpactPreview({
+  reviewScope,
+  proposition,
   projectId,
   assertionId,
   active,
@@ -17,6 +23,8 @@ export function FactImpactPreview({
   busy,
   onSave,
 }: {
+  reviewScope: string;
+  proposition: Assertion['proposition'];
   projectId: string;
   assertionId: string;
   active: boolean;
@@ -25,17 +33,26 @@ export function FactImpactPreview({
   documentLabels: Record<string, string>;
   onOpenEvidence: (item: PersistenceAnchorView) => void;
   busy: boolean;
-  onSave: () => void;
+  onSave?: () => void;
 }) {
+  const { entries, digest, save, error } = useFactReviews(reviewKey(reviewScope, assertionId), proposition, active);
+  const history = useMemo(() => reviewsByEvidence(entries), [entries]);
   const { rows, retry } = useAssertionEvidence(projectId, assertionId, evidenceVersion, active);
-  const result = useMemo(() => (Array.isArray(rows) ? { ...groupImpact(rows), count: rows.length } : rows), [rows]);
+  const result = useMemo(() => {
+    if (!Array.isArray(rows)) return rows;
+    const candidates = rows.map(({ link, evidence }) => {
+      const basis = digest && evidence && revealableEvidence(evidence) ? reviewBasis(digest, link.role, evidence.anchor) : null;
+      return { link, evidence, review: reviewState(history.get(link.evidenceId) ?? [], basis) };
+    });
+    return { ...groupImpact(candidates), count: candidates.length };
+  }, [rows, digest, history]);
   if (!result && active) return <p role="status">関連する本文を調べています。</p>;
   if (!result || result === 'error')
     return (
       <>
         {result === 'error' && <p role="alert">見直し候補を取得できませんでした。</p>}
         <Button type="button" className={styles.button} onClick={active ? retry : onRequest}>
-          {result === 'error' ? '再試行' : '変更の影響を確認'}
+          {result === 'error' ? '再試行' : onSave ? '変更の影響を確認' : '保存済みの設定を見直す'}
         </Button>
       </>
     );
@@ -46,14 +63,23 @@ export function FactImpactPreview({
         見直し候補 · {result.documents.size}文書
       </p>
       <p className={styles.guidance}>この命題に直接結び付けた根拠だけを表示します。未登録の場面は含みません。</p>
+      <p className={styles.guidance}>判断はこのブラウザーだけに保存します。設定や根拠の内容が変わると再確認が必要です。</p>
+      {Boolean(error) && <p role="alert">{error}</p>}
       {result.count >= 500 && <p className={styles.guidance}>取得上限の500件を表示しています。</p>}
       {result.missing.length > 0 && <p className={styles.guidance}>参照先不明の根拠が{result.missing.length}件あります。</p>}
+      {result.missing.map(({ link, review }) => (
+        <div key={link.evidenceId} className={styles.item}>
+          <p>{evidenceRoles[link.role]} · 参照先不明</p>
+          {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} save={save} />}
+        </div>
+      ))}
       {[...result.documents].map(([id, rows]) => (
         <details className={styles.item} key={id}>
           <summary>
             {documentLabels[id] ?? '文書名を確認できません'} · {rows.length}件
+            {digest !== undefined && ` · 未確認・要修正 ${rows.filter(row => row.review.pending).length}件`}
           </summary>
-          {rows.map(({ link, evidence }) =>
+          {rows.map(({ link, evidence, review }) =>
             evidence ? (
               <div key={link.evidenceId}>
                 <p className={styles.guidance}>
@@ -67,15 +93,20 @@ export function FactImpactPreview({
                 >
                   {revealableEvidence(evidence) ? '原稿を開く' : '引用と位置を確認'} · {evidence.quote || '引用なし'}
                 </Button>
+                {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} save={save} />}
               </div>
             ) : null,
           )}
         </details>
       ))}
-      <p className={styles.guidance}>保存すると確定済みの命題を置き換え、候補に戻します。本文は変更しません。</p>
-      <Button type="button" disabled={busy} className={styles.button} onClick={onSave}>
-        変更を候補として保存
-      </Button>
+      {onSave !== undefined && (
+        <>
+          <p className={styles.guidance}>保存すると確定済みの命題を置き換え、候補に戻します。本文は変更しません。</p>
+          <Button type="button" disabled={busy} className={styles.button} onClick={onSave}>
+            変更を候補として保存
+          </Button>
+        </>
+      )}
     </section>
   );
 }

@@ -79,6 +79,7 @@ function documentPaths(documents: PersistenceDocuments): Record<string, string> 
 }
 
 export function KnowledgeContextInspector({
+  reviewScope,
   node,
   nodes,
   documentId,
@@ -102,6 +103,7 @@ export function KnowledgeContextInspector({
   draft = emptyKnowledgeDraft,
   onDraftChange,
 }: {
+  reviewScope: string;
   node: KnowledgeNode;
   nodes: KnowledgeNode[];
   documentId?: string;
@@ -552,6 +554,7 @@ export function KnowledgeContextInspector({
                         {knowledgeStatusLabel(assertion.status)}
                       </p>
                       <FactEditor
+                        reviewScope={reviewScope}
                         canEdit={canEdit}
                         key={`fact:${projectId}:${assertion.id}:${assertion.version}`}
                         assertion={assertion}

@@ -313,6 +313,7 @@ export function KnowledgeSection({
       {selectedNode !== null && knowledge.draftKey !== null && (
         <KnowledgeContextInspector
           key={knowledge.draftKey}
+          reviewScope={knowledge.draftKey}
           node={selectedNode}
           nodes={nodes}
           draft={knowledge.draft}
