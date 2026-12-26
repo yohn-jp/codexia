@@ -992,7 +992,12 @@ export async function buildDeps(
     if (
       inspectAdoption &&
       values['complete-prior-setup'] &&
-      (receipt || retired.length || state.protocolEnabled || (!readable && tunnel) || (!priorUnregistered && (!readable || !tunnel)))
+      (receipt ||
+        retired.length ||
+        state.protocolEnabled ||
+        (!readable && Object.keys(observation.existing).length > 0) ||
+        (!tunnel && observation.workerNeverDeployed !== true && !observation.absent.includes('cloudflare_worker.frontend')) ||
+        (!priorUnregistered && (!readable || !tunnel)))
     )
       throw new NeedsAction(
         'PRIOR_SETUP_STATE',

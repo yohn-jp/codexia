@@ -1616,6 +1616,7 @@ test('explicit prior setup completion selects the independently acquired old ful
   prior.cleanup = async () => {};
   let previousHost = null;
   let existingTunnel = false;
+  let existingWorker = false;
   const hostObserver = f.seams.localHostObserver;
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
@@ -1629,9 +1630,16 @@ test('explicit prior setup completion selects the independently acquired old ful
     return {
       ...read,
       observe: async target =>
-        existingTunnel
-          ? { target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'existing' }, absent: [] }
-          : read.observe(target),
+        existingTunnel || existingWorker
+          ? {
+              target,
+              existing: {
+                [existingTunnel ? 'cloudflare_zero_trust_tunnel_cloudflared.codexia' : 'cloudflare_worker.frontend']: 'existing',
+              },
+              absent: [],
+              workerNeverDeployed: false,
+            }
+          : { ...(await read.observe(target)), workerNeverDeployed: true },
     };
   };
   const selected = [];
@@ -1680,6 +1688,9 @@ test('explicit prior setup completion selects the independently acquired old ful
       const clean = await finish.observeWorld({ inspectAdoption: true });
       assert.equal(clean.edge.frontendState, 'absent');
       assert.equal(clean.host.database.bootstrapIntent.image, image);
+      existingWorker = true;
+      await assert.rejects(finish.observeWorld({ inspectAdoption: true }), { code: 'PRIOR_SETUP_STATE' });
+      existingWorker = false;
       existingTunnel = true;
       await assert.rejects(finish.observeWorld({ inspectAdoption: true }), { code: 'PRIOR_SETUP_STATE' });
     } finally {
