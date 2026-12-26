@@ -556,6 +556,18 @@ if reset_proof >"$tmp/initial-reset-denied.log" 2>&1; then
   echo 'Initial reset wrongly admitted independent non-project data' >&2; exit 1
 fi
 fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c   'DELETE FROM codexia_activity.reset_probe; CREATE SCHEMA codexia_auth; CREATE TABLE codexia_auth.passkey(id int); INSERT INTO codexia_auth.passkey VALUES(1)' >/dev/null
+# The backup initializer's exact default singleton is metadata, not an enabled backup.
+# Source its tables directly from the owning DDL (before unrelated operational tables/GRANTs).
+{
+  printf 'CREATE SCHEMA codexia_backup; SET search_path TO codexia_backup, pg_catalog;\n'
+  awk '/^CREATE TABLE operations /{exit}{print}' "$repo_root/packages/persistence-postgres/schema/backup/codexia_backup.sql"
+  printf 'INSERT INTO state DEFAULT VALUES;\n'
+} | fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia >/dev/null
+fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'UPDATE codexia_backup.state SET executor_seen_at=now()' >/dev/null
+if reset_proof >"$tmp/initial-reset-backup-denied.log" 2>&1; then
+  echo 'Initial reset accepted a non-default backup state' >&2; exit 1
+fi
+fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'UPDATE codexia_backup.state SET executor_seen_at=NULL' >/dev/null
 reset_binding="$(reset_proof)"
 # A change to enrollment after approval must fail before DROP.
 fixture_admin_psql -v ON_ERROR_STOP=1 -U codexia_admin -d codexia -c 'INSERT INTO codexia_auth.passkey VALUES(2)' >/dev/null
