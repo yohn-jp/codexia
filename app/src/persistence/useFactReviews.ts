@@ -15,7 +15,9 @@ export function useFactReviews(
 ) {
   const { statement, fieldName, fieldValue } = proposition;
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<Saved & { digest: string }>();
+  const [read, setRead] = useState<{ evidenceVersion: object; result: (Saved & { digest: string }) | 'error' } | null>(null);
+  const result = read?.evidenceVersion === version ? read.result : null;
+  const loaded = result === 'error' ? null : result;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -28,14 +30,19 @@ export function useFactReviews(
       api.persistenceAssertionReviews(projectId, assertionId, signal),
     ]).then(
       ([digest, saved]) => {
-        if (!signal.aborted) setLoaded({ ...saved, digest });
+        if (!signal.aborted) setRead({ evidenceVersion: version, result: { ...saved, digest } });
       },
       () => {
-        if (!signal.aborted) setError('判断を読み込めませんでした。');
+        if (!signal.aborted) setRead({ evidenceVersion: version, result: 'error' });
       },
     );
     return () => controller.abort();
   }, [active, projectId, assertionId, statement, fieldName, fieldValue, attempt, version]);
+
+  function retry() {
+    setRead(null);
+    setAttempt(previous => previous + 1);
+  }
 
   async function save(review: Review) {
     if (!loaded) return;
@@ -43,16 +50,29 @@ export function useFactReviews(
     setError('');
     try {
       const saved = await api.recordPersistenceAssertionReview(projectId, assertionId, { review, expectedVersion: loaded.version });
-      setLoaded({ ...saved, digest: loaded.digest });
+      setRead(previous =>
+        previous?.evidenceVersion === version && previous.result === loaded
+          ? { evidenceVersion: version, result: { ...saved, digest: loaded.digest } }
+          : previous,
+      );
     } catch (cause) {
       const stale = cause instanceof ApiError && cause.status === 409;
       setError((cause instanceof ApiError && factReviewFailure(cause.code)) || '判断を保存できませんでした。');
-      if (stale) setAttempt(previous => previous + 1);
+      if (stale) retry();
     } finally {
       setSaving(false);
     }
   }
-  return { entries: loaded?.reviews ?? noReviews, digest: loaded?.digest, version: loaded?.version ?? null, error, saving, save };
+  return {
+    entries: loaded?.reviews ?? noReviews,
+    digest: loaded?.digest,
+    version: loaded?.version ?? null,
+    readFailed: result === 'error',
+    retry,
+    error,
+    saving,
+    save,
+  };
 }
 
 const noReviews: Review[] = [];
