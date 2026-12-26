@@ -662,7 +662,7 @@ test('a document evidence list reuses its rows and Revision, and reads history o
   assert.equal(calls.getEvidenceAnchor, undefined);
 
   for (const index of [0, 500, 501]) {
-    const listed = result.anchors[index];
+    const listed: (typeof result.anchors)[number] | undefined = result.anchors[index];
     assert.ok(listed);
     const detail = await getNativeEvidenceAnchor(counted, 'project' as ProjectId, listed.anchor.id as EvidenceId, undefined, 1);
     assert.ok(detail);
