@@ -30,7 +30,7 @@ export function admitBootstrap({
     assertOwnerSetupState(state, mode);
     return { route, stages: [], installIntent: false };
   }
-  if (plan.observation.bootstrapEdgeRepair) {
+  if (plan.observation.bootstrapEdgeRepair !== undefined) {
     assert.ok(!initializeDatabase && !resumeAuthOnly, 'Protected edge-only repair does not admit database or owner changes');
     return { route, stages: [], installIntent: false };
   }

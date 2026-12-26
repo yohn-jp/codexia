@@ -331,7 +331,9 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
         edge.publicProtocolEnabled === false
       ) {
         // Edge-only continuation: the observed database and owner never enter host/configuration stages.
-        bootstrapEdgeRepair = { ...installation, image: target.image, authoringEmpty: database.authoringEmpty === true };
+        // Presence selects only the protected-edge path; the boolean proves authoring emptiness.
+        // DB, Owner, image and host identity already belong to the Plan binding.
+        bootstrapEdgeRepair = database.authoringEmpty === true;
         ctx.changeAxes.push('infrastructure');
       } else if (!blockers.includes('unverified-bootstrap-publication')) blockers.push('unverified-bootstrap-publication');
     }
@@ -379,7 +381,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
     restored,
     ...(restored ? { recoveryOperationId: recovery.operationId } : {}),
     ...(bootstrapResume ? { bootstrapResume } : {}),
-    ...(bootstrapEdgeRepair ? { bootstrapEdgeRepair } : {}),
+    ...(bootstrapEdgeRepair !== null ? { bootstrapEdgeRepair } : {}),
   };
 }
 

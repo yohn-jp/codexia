@@ -1111,7 +1111,7 @@ export async function runLocalBootstrap({ command, deps }) {
           plan.observation.state.A !== 'unknown';
         let assertEdgeRepairHost;
         const edgeRepair = plan.observation.bootstrapEdgeRepair;
-        if (edgeRepair) {
+        if (edgeRepair !== undefined) {
           assert.ok(baseReady, 'Protected edge-only recovery cannot run host configuration');
           if (
             !(await ui.approve({

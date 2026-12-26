@@ -106,14 +106,7 @@ function validateObservation(observation) {
     const proof = observation.bootstrapEdgeRepair;
     const { M, H, D, A, B, F, T } = observation.state;
     requireCondition(
-      record(proof, ['clusterId', 'databaseOid', 'image', 'authoringEmpty']) &&
-        typeof proof.clusterId === 'string' &&
-        typeof proof.databaseOid === 'string' &&
-        typeof proof.image === 'string' &&
-        /^[1-9][0-9]{0,19}$/u.test(proof.clusterId) &&
-        /^[1-9][0-9]{0,9}$/u.test(proof.databaseOid) &&
-        /^ghcr\.io\/[a-z0-9-]+\/codexia-backend@sha256:[a-f0-9]{64}$/u.test(proof.image) &&
-        typeof proof.authoringEmpty === 'boolean' &&
+      typeof proof === 'boolean' &&
         M === 'ready' &&
         ['ready', 'partial'].includes(H) &&
         D === 'compatible' &&
@@ -239,7 +232,7 @@ export function createDeploymentPlan({
     (candidateRoute === 'R4' &&
       state.D === 'compatible' &&
       ['ready', 'unprepared'].includes(state.A) &&
-      !(intent === 'install' && observation.bootstrapEdgeRepair?.authoringEmpty === true)) ||
+      !(intent === 'install' && observation.bootstrapEdgeRepair === true)) ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
   if (['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) && (window === null || timestamp(window.notAfter) < now.getTime()))
