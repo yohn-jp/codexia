@@ -12,7 +12,7 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import type { CoauthorGrant, CoreStore } from '@codexia/core';
+import { canApplyCoauthorProposal, type CoauthorGrant, type CoreStore } from '@codexia/core';
 import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module-runtime';
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
@@ -135,7 +135,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         const proposal =
           source === 'mcp' && withCoauthorGrant
             ? await withCoauthorGrant(grant => {
-                const included = operations.every(operation => ['manuscript', 'structure', 'metadata'].includes(operation.effect));
+                const included = canApplyCoauthorProposal(operations);
                 if (!grant || !included) return propose();
                 return propose({
                   ...grant,
@@ -157,8 +157,14 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         const find = async (grant?: CoauthorGrant) => {
           const status = await store.getProposal?.(projectId, proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
-          if (grant && (status.coauthor?.clientId !== grant.clientId || status.coauthor?.subject !== grant.subject)) {
-            throw httpFailure(409, 'proposal_identity_conflict', 'Proposal identity belongs to another actor or mode');
+          const effectiveGrant = canApplyCoauthorProposal(status.proposal.operations) ? grant : undefined;
+          if (
+            source === 'mcp' &&
+            (Boolean(status.coauthor) !== Boolean(effectiveGrant) ||
+              (effectiveGrant &&
+                (status.coauthor?.clientId !== effectiveGrant.clientId || status.coauthor?.subject !== effectiveGrant.subject)))
+          ) {
+            throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
           }
           grant?.assertActive();
           return status.proposal;

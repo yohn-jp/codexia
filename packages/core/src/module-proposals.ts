@@ -36,6 +36,10 @@ import type { CoreReadModel } from './read-model.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 
 const AUTHORITY = 'core.authority.proposals';
+/** The delegated project-writing boundary is shared by registration and replay. */
+export function canApplyCoauthorProposal(operations: readonly ChangeOperation[]): boolean {
+  return operations.every(operation => ['manuscript', 'structure', 'metadata'].includes(operation.effect));
+}
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
   if (content === null || !isStoryMetadataPath(path)) return null;
   try {
@@ -229,11 +233,7 @@ export class ModuleProposals {
       fail(409, 'proposal_scope_mismatch', 'Proposal belongs to another project');
     }
 
-    if (
-      coauthor &&
-      (proposal.source !== 'mcp' ||
-        proposal.operations.some(operation => !['manuscript', 'structure', 'metadata'].includes(operation.effect)))
-    )
+    if (coauthor && (proposal.source !== 'mcp' || !canApplyCoauthorProposal(proposal.operations)))
       fail(403, 'proposal_scope_mismatch', 'Coauthor grant permits only admitted project writing operations');
     return this.persistence.transaction(async transaction => {
       coauthor?.assertActive();
