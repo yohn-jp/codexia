@@ -300,6 +300,18 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   const matchesFreshInstallation = installation !== null;
   let bootstrapEdgeRepair = null;
   if (intent === 'install' && state.B === 'absent' && ['ready', 'unprepared'].includes(state.A)) {
+    // A retained served Frontend is not the closed, absent-Frontend exception. An inconsistent
+    // protected ingress must be recovered by the owning preservation path instead of generic R4.
+    if (
+      state.H === 'partial' &&
+      state.F !== 'absent' &&
+      (edge?.routesReady !== true ||
+        edge.ingressConverged === false ||
+        edge.publicProtocolEnabled !== false ||
+        edge.backend !== null ||
+        host.topology?.systemUnits?.gateState !== 'closed')
+    )
+      blockers.push('unverified-bootstrap-publication');
     if (state.A === 'ready' && !matchesFreshInstallation) blockers.push('unverified-fresh-installation');
     else if ((state.A === 'ready' || state.F === 'absent') && ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) {
       if (
@@ -321,7 +333,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
         // Edge-only continuation: the observed database and owner never enter host/configuration stages.
         bootstrapEdgeRepair = { ...installation, image: target.image, authoringEmpty: database.authoringEmpty === true };
         ctx.changeAxes.push('infrastructure');
-      } else blockers.push('unverified-bootstrap-publication');
+      } else if (!blockers.includes('unverified-bootstrap-publication')) blockers.push('unverified-bootstrap-publication');
     }
   }
   if (

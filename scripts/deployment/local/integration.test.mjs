@@ -1139,6 +1139,8 @@ test('a registered owner with an empty work database recovers missing protected 
       'connector-absent-nonempty',
       'open-gate',
       'setup-writer',
+      'running-nonempty',
+      'running-unknown',
     ]) {
       await t.test(`${authState}/${String(empty)}`, async () => {
         const s = scenario('r5');
@@ -1156,15 +1158,24 @@ test('a registered owner with an empty work database recovers missing protected 
             'setup-writer',
           ].includes(empty)
             ? true
-            : empty === 'connector-absent-nonempty'
+            : ['connector-absent-nonempty', 'running-nonempty'].includes(empty)
               ? false
-              : empty;
-          if (['connector-absent', 'connector-absent-nonempty', 'setup-writer'].includes(empty)) world.host.H = 'partial';
+              : empty === 'running-unknown'
+                ? undefined
+                : empty;
+          if (['connector-absent', 'connector-absent-nonempty', 'setup-writer', 'running-nonempty', 'running-unknown'].includes(empty))
+            world.host.H = 'partial';
           if (empty === 'owner-unknown') world.host.database.ownerBindingSha256 = null;
           world.host.backend = empty === 'setup-writer' ? { state: 'setup', containerSha256: 'c'.repeat(64) } : { state: 'absent' };
           world.host.topology.hostReadyExceptConnector = true;
           world.host.topology.systemUnits.gateState = ['open-gate', 'setup-writer'].includes(empty) ? 'open' : 'closed';
           world.edge.routesReady = false;
+          if (['running-nonempty', 'running-unknown'].includes(empty)) {
+            world.edge.frontendState = 'running';
+            world.edge.routesReady = empty === 'running-nonempty';
+            world.edge.deployment = { versionId: 'retained' };
+            world.edge.frontend = (await s.deps.acquireRelease()).admission.frontend.identity;
+          }
           const database = structuredClone(world.host.database);
           fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
           r4Infrastructure(s, { outputs: outputsOf });
@@ -1206,6 +1217,7 @@ test('a registered owner with an empty work database recovers missing protected 
             assert.equal(infrastructureCalls, 1);
           } else {
             assert.notEqual(result, EXIT.OK, s.notices.join('\n'));
+            if (['running-nonempty', 'running-unknown'].includes(empty)) assert.deepEqual(approvals, []);
             assert.equal(infrastructureCalls, 0);
             assert.deepEqual(s.calls(), []);
             assert.deepEqual(s.uploads, []);

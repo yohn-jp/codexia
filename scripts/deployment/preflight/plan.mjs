@@ -238,7 +238,7 @@ export function createDeploymentPlan({
     ['R3', 'R2'].includes(candidateRoute) ||
     (candidateRoute === 'R4' &&
       state.D === 'compatible' &&
-      (state.A === 'ready' || observation.bootstrapEdgeRepair !== undefined) &&
+      ['ready', 'unprepared'].includes(state.A) &&
       !(intent === 'install' && observation.bootstrapEdgeRepair?.authoringEmpty === true)) ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
