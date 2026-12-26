@@ -725,6 +725,25 @@ test('Desktop keeps the caret and selection through reading and back', async ({ 
   }
 });
 
+test('Desktop opens a different document at its own viewport start', async ({ page, authorizeAuthor }) => {
+  const manuscript = Array.from({ length: 100 }, (_, index) => `第${index + 1}段落。本文の位置を確認するための長い段落です。`).join('\n');
+  const { project, second, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  // Seed B without opening it or creating a saved position for it. Only visible lines exist in CodeMirror's DOM.
+  await seedManuscriptRevisions(author, `/api/v1/persistence/projects/${project.id}/documents/${second.id}`, [`次の原稿。\n${manuscript}`]);
+
+  const panelBody = page.locator('[data-workspace-panel="editor"] > .st-workspace-panel-body');
+  const firstLine = page.locator('.cm-line', { hasText: '第1段落。' });
+  await expect(firstLine).toBeInViewport();
+  await panelBody.evaluate(element => {
+    element.scrollTop = 420;
+  });
+  await expect.poll(() => panelBody.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+  await expect(firstLine).not.toBeInViewport();
+
+  await openManuscriptScene(page, second);
+  await expect(page.locator('.cm-line', { hasText: '次の原稿。' })).toBeInViewport();
+});
+
 test('Desktop reveals the resumed caret of a long manuscript after reload', async ({ page, authorizeAuthor }) => {
   const manuscript = Array.from({ length: 80 }, (_, index) => `第${index + 1}段落。`).join('\n');
   const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
@@ -753,6 +772,17 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
   await expect(page.locator('.cm-line', { hasText: '追加の段落。' })).toBeInViewport();
   await expect(page.getByRole('status').filter({ hasText: '原稿が変わったため、再開位置を復元できません' })).toBeVisible();
+
+  // Continuing the same stale position by hand also reveals the caret instead of leaving the panel where it was.
+  const added = page.locator('.cm-line', { hasText: '追加の段落。' });
+  await page.locator('[data-workspace-panel="editor"] > .st-workspace-panel-body').evaluate(element => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(added).not.toBeInViewport();
+  await page.locator('.pg-library-continue > summary').click();
+  await page.getByRole('region', { name: '続きから' }).getByRole('button', { name: '続きを書く' }).click();
+  await expect(added).toBeInViewport();
+
   await editor(page).focus();
   await page.keyboard.insertText('冒頭。');
   await expect(page.locator('.cm-line').first()).toHaveText('冒頭。追加の段落。');
