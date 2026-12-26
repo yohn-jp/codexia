@@ -661,14 +661,16 @@ test('a document evidence list reuses its rows and Revision, and reads history o
   assert.equal(calls.listEvidenceHistory, 3);
   assert.equal(calls.getEvidenceAnchor, undefined);
 
-  for (const index of [0, 500, 501]) {
-    const listed: (typeof result.anchors)[number] | undefined = result.anchors[index];
-    assert.ok(listed);
-    const detail = await getNativeEvidenceAnchor(counted, 'project' as ProjectId, listed.anchor.id as EvidenceId, undefined, 1);
+  for (const [index, id] of [
+    [0, 'current-0'],
+    [500, 'removed'],
+    [501, 'lost'],
+  ] as const) {
+    const detail = await getNativeEvidenceAnchor(counted, 'project' as ProjectId, id as EvidenceId, undefined, 1);
     assert.ok(detail);
     const { history, ...view } = detail;
-    assert.deepEqual(view, listed);
-    assert.equal(history.length, listed.anchor.id === 'lost' ? 0 : 1);
+    assert.deepEqual(view, result.anchors[index]);
+    assert.equal(history.length, id === 'lost' ? 0 : 1);
   }
   assert.equal(calls.listEvidenceHistory, 6, 'one history read per detail, including historical quote fallback');
   assert.equal(calls.scanEvidenceLinkPages, 4, 'detail and list use the same bounded projection');
