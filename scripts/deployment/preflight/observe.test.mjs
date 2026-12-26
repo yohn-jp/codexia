@@ -12,7 +12,14 @@ const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexi
 const planFromObservations = evidence => observeWithContext({ ...evidence, context });
 
 test('R4 publication readiness and its diagnosis come from one decision and require converged Tunnel ingress', () => {
-  const host = { H: 'ready', topology: { systemUnits: { gateState: 'closed' } }, backend: { state: 'absent' } };
+  const host = {
+    M: 'ready',
+    H: 'ready',
+    database: { state: 'initialized', authState: 'pending' },
+    transaction: null,
+    topology: { systemUnits: { gateState: 'closed' } },
+    backend: { state: 'absent' },
+  };
   const edge = { routesReady: true, ingressConverged: true, publicProtocolEnabled: false, backend: null };
   assert.equal(r4PublicationReady(host, edge), true);
   assert.deepEqual(r4PublicationUnmet(host, edge), []);
