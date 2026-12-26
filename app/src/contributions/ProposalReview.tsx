@@ -12,6 +12,7 @@ import {
 } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
+import { formatDateTime } from '../ui/date-time';
 import * as styles from './ProposalReview.css';
 
 function operationKey(operation: ChangeOperation): string {
@@ -55,11 +56,6 @@ function fileChangeLabel(operation: ChangeOperation, path: string, content: stri
 /** The retry fingerprint is bookkeeping, not grounds the author reviews. */
 function reviewEvidence(proposal: JournalProposal['proposal']) {
   return (proposal.evidence ?? []).filter(evidence => evidence.kind !== 'retry_request');
-}
-
-function dateLabel(value: number): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? '日時を確認できません' : parsed.toLocaleString('ja-JP');
 }
 
 function PreviewRegion({ label, children, placement = 'block' }: { label: string; children: string; placement?: 'block' | 'definition' }) {
@@ -252,7 +248,7 @@ export function ProposalReview({
                     <p className={styles.origin}>{proposalSourceLabel(record.proposal.source)}</p>
                   </div>
                   <time className={styles.cardTime} dateTime={new Date(record.createdAt).toISOString()}>
-                    {dateLabel(record.createdAt)}
+                    {formatDateTime(record.createdAt)}
                   </time>
                 </header>
                 <div className={styles.cardSummary}>

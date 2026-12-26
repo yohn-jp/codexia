@@ -3,6 +3,7 @@ import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '..
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
+import { formatDateTime } from '../ui/date-time';
 import {
   detail,
   detailSize,
@@ -31,11 +32,6 @@ type StreamState = 'connected' | 'reconnecting' | 'unavailable';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function formatWhen(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('ja-JP');
 }
 
 function statusLabel(status: PublicJob['status']): string {
@@ -112,7 +108,7 @@ function JobRecord({ job }: { job: PublicJob }) {
       <Badge tone={job.status === 'error' ? 'neutral' : 'current'} className={listMeta}>
         {statusLabel(job.status)}
       </Badge>
-      <small className={listMeta}>{formatWhen(job.updatedAt)}</small>
+      <small className={listMeta}>{formatDateTime(job.updatedAt)}</small>
       {job.status === 'running' || job.status === 'queued' ? (
         typeof progress === 'number' ? (
           <div className={jobProgress}>
@@ -445,7 +441,7 @@ export function JobInbox({ canWrite = true, sessionBlocked = false }: { canWrite
                       </Badge>{' '}
                       {!item.read ? <Badge className={listMeta}>未読</Badge> : null}
                       <p className={`${notificationBody} ${detail}`}>{item.body}</p>
-                      <small className={listMeta}>{formatWhen(item.createdAt)}</small>
+                      <small className={listMeta}>{formatDateTime(item.createdAt)}</small>
                     </div>
                     {!item.read ? (
                       <Button
