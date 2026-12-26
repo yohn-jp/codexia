@@ -69,8 +69,9 @@ if (stage === 'bootstrap') {
   world.host = { ...world.host, H: 'partial', topology: { hostReadyExceptConnector: true, ...world.host.topology, secrets: { 'codexia-postgres-admin-password': true, 'codexia-postgres-app-password': true } },
     database: { ...world.host.database, state: 'initialized', clusterId: '123', schemaFingerprint, authSchemaSha256: ${JSON.stringify(schema)}, ownerBindingSha256: ${JSON.stringify(digest('d'))}, authState: 'pending' } };
   // After first-time base the next operation is the Owner-setup route (R5), which needs the setup image and its checkpoint.
-  if (process.env.SETUP_IMAGE) world.host.database = { ...world.host.database, setupImage: process.env.SETUP_IMAGE, databaseOid: '456',
-    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: process.env.SETUP_IMAGE },
+  const setupImage = process.env.SETUP_IMAGE ?? vars.codexia_auth_bootstrap_image;
+  world.host.database = { ...world.host.database, setupImage, databaseOid: '456',
+    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: setupImage },
     ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null } };
 }
 if (stage === 'deploy') {
@@ -102,6 +103,8 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     return git('rev-parse', 'HEAD').trim();
   };
   commit('docs/readme.md', 'base');
+  commit('app/src/main.tsx', 'previous frontend');
+  const previous = commit('packages/api/src/server.ts', 'previous backend');
   commit('app/src/main.tsx', 'frontend');
   const main = commit('packages/api/src/server.ts', 'backend');
   const state = path.join(dir, 'state');
@@ -148,7 +151,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
     identity: identity(main),
   };
-  const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
+  const oldIdentity = identity(previous, { version: '0.1.1' });
   const database = {
     state: 'initialized',
     clusterId: '123',
@@ -157,7 +160,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
   };
-  const old = { ...frontendIdentity, version: '0.1.1' };
+  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1' };
   const worlds = {
     r8: {
       host: {
@@ -293,7 +296,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     },
     observeWorld,
     authSchemas: [schema],
-    priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: 'a'.repeat(40) } : null,
+    priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: previous } : null,
     createPlan: input => planFromObservations(input),
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: {

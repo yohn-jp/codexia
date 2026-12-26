@@ -56,7 +56,7 @@ function inputs(
       format: 'codexia-backend-deployment-certificate/v1',
       verifiedMainSha: backendSource,
       image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'f'.repeat(64)}`,
-      identity: { sourceSha: backendSource },
+      identity: { sourceSha: backendSource, apiEpoch: 1 },
       ...certificate,
     }),
   );
@@ -107,7 +107,7 @@ test('a docs/CI-only main after the certified sources is released: signed at mai
   const main = repo.commit('docs/later.md', 'docs only');
   const ci = repo.commit('.github/workflows/other.yml', 'ci only');
   assert.notEqual(main, ci);
-  const input = inputs(repo, { main: ci, certificate: { identity: { sourceSha: 'b'.repeat(40) } } });
+  const input = inputs(repo, { main: ci, certificate: { identity: { sourceSha: 'b'.repeat(40), apiEpoch: 1 } } });
   const { manifest } = await assembleBootstrapRelease(input);
   assert.equal(manifest.sourceSha, ci, 'the signature source is the released main');
   assert.equal(manifest.mainSha, ci);
@@ -135,8 +135,10 @@ test('a Backend certificate with an invalid certified SHA, a non-Full Frontend o
   const repo = repository();
   for (const [options, message] of [
     [{ certificate: { verifiedMainSha: 'invalid' } }, /certificate source is invalid/u],
-    [{ identity: { profile: 'minimal' } }, /Full/u],
-    [{ identity: { sourceSha: 'a'.repeat(40) } }, /selected producer source/u],
+    [{ identity: { profile: 'core' } }, /Full/u],
+    [{ identity: { sourceSha: 'a'.repeat(40) } }, /not bound to the certified source/u],
+    [{ identity: { apiEpoch: 2 } }, /Frontend and Backend API epochs differ/u],
+    [{ identity: { version: 'unknown' } }, /Frontend version is invalid/u],
   ]) {
     const input = inputs(repo, options);
     await assert.rejects(assembleBootstrapRelease(input), message);
@@ -144,7 +146,7 @@ test('a Backend certificate with an invalid certified SHA, a non-Full Frontend o
   }
   await assert.rejects(
     assembleBootstrapRelease({ ...inputs(repo), producer: { runId: 0, attempt: 1, artifactId: 1 } }),
-    /RELEASE_MANIFEST_INVALID|正の/u,
+    /producer receipt is invalid/u,
   );
 });
 

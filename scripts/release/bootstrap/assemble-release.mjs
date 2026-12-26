@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readArtifactFiles } from '../../ci/evidence/artifact-zip.mjs';
-import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
+import { assertCertifiedFrontend, assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import {
   BOOTSTRAP_RELEASE_FORMAT,
   BOOTSTRAP_RELEASE_MANIFEST,
@@ -52,15 +52,21 @@ export async function assembleBootstrapRelease({
   const identityFile = files.get(FRONTEND_IDENTITY_PATH);
   assert.ok(identityFile, 'The Frontend archive carries no identity');
   const frontendIdentity = JSON.parse(identityFile.toString('utf8'));
-  assert.equal(frontendIdentity.profile, 'full', 'Only the Full Frontend is released');
-  assert.equal(frontendIdentity.sourceSha, expectedFrontendSource, 'Frontend archive source differs from the selected producer source');
+  const archiveSha256 = sha256(archive);
+  assertCertifiedFrontend({
+    archive,
+    certifiedArchiveSha256: archiveSha256,
+    identity: frontendIdentity,
+    certifiedSourceSha: expectedFrontendSource,
+    backendIdentity: certificate.identity,
+    producer: { runId: producer.runId, producerAttempt: producer.attempt, artifactId: producer.artifactId, artifactDigest: archiveSha256 },
+  });
   assertCertifiedSources({
     backendSourceSha: certificate.verifiedMainSha,
     frontendSourceSha: frontendIdentity.sourceSha,
     main: mainSha,
     git,
   });
-  const archiveSha256 = sha256(archive);
   const manifest = {
     format: BOOTSTRAP_RELEASE_FORMAT,
     repository,

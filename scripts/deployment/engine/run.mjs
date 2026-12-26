@@ -4,7 +4,12 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { planFromObservations, publicFrontendEvidence, r4PublicationReady } from '../preflight/observe.mjs';
+import {
+  initialPublicationBoundaryReady,
+  planFromObservations,
+  publicFrontendEvidence,
+  r4PublicationReady,
+} from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
@@ -74,17 +79,42 @@ const retained = ({ observation, host }, phase) => {
   });
 };
 
-/** Whether the Owner setup handoff is already in effect. The one rule for the engine and for what the session asks to approve. */
-export const ownerSetupVerdict = (state, host) => {
-  if (axisUnknown(state, ['A', 'B'])) return 'unknown';
-  const checkpoint = host.database?.ownerSetupCheckpoint;
-  const issued = checkpoint?.setupMarkerPresent === true && /^[a-f0-9]{64}$/u.test(checkpoint.grantBindingSha256 ?? '');
-  if (!(state.A === 'pending' && state.B === 'setup' && issued)) return 'pending';
+// Every R5 completion requires the same protected ingress, gate, and certified installation.
+const protectedEnrollmentReady = (state, host, edge, { image, authSchemas }) => {
+  const database = host.database;
   const gate = host.topology?.systemUnits?.gateState;
+  return (
+    initialPublicationBoundaryReady(edge) &&
+    ['open', 'closed'].includes(gate) &&
+    (state.B !== 'absent' || gate === 'closed') &&
+    typeof database?.clusterId === 'string' &&
+    /^[1-9][0-9]{0,19}$/u.test(database.clusterId) &&
+    typeof database.databaseOid === 'string' &&
+    /^[1-9][0-9]{0,9}$/u.test(database.databaseOid) &&
+    database.setupImage === image &&
+    authSchemas.includes(database.authSchemaSha256)
+  );
+};
+
+/** Registration consumes one issued grant; the observer always retains the consumed binding and the registered subject. */
+export const registeredOwnerCheckpointReady = host =>
+  /^sha256:[a-f0-9]{64}$/u.test(host.database?.ownerBindingSha256 ?? '') &&
+  host.database?.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+  /^[a-f0-9]{64}$/u.test(host.database.ownerSetupCheckpoint.grantBindingSha256 ?? '');
+
+/** Whether the Owner setup handoff is already in effect. The one rule for the engine and for what the session asks to approve. */
+export const ownerSetupVerdict = (state, host, edge, enrollment) => {
+  if (axisUnknown(state, ['A', 'B']) || !protectedEnrollmentReady(state, host, edge, enrollment)) return 'unknown';
+  const checkpoint = host.database?.ownerSetupCheckpoint;
+  const binding = checkpoint?.grantBindingSha256;
+  const issued = typeof binding === 'string' && /^[a-f0-9]{64}$/u.test(binding);
+  const gate = host.topology?.systemUnits?.gateState;
+  if (binding !== null && (!issued || checkpoint.setupMarkerPresent !== true)) return 'unknown';
+  if (!(state.A === 'pending' && state.B === 'setup' && issued)) return 'pending';
   // A unit without its container (e.g. after a VM reboot) is not running even though the gate stayed open.
   if (gate === 'open') return host.backend?.containerSha256 ? 'converged' : 'pending';
   // A grant whose setup-only API is not published yet is the publication-only resume.
-  return gate === 'closed' ? 'pending' : 'unknown';
+  return 'pending';
 };
 
 /**
@@ -229,7 +259,10 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     assert.ok(phases.includes('backend'), 'Changing Auth settings requires an approved Backend phase');
     approvedAuthSettings = { stagedSha256, priorUnitSha256: priorUnit.slice(7) };
   }
-  const admittedStages = first.admission?.stages ?? [];
+  const expectedBootstrapAuth = first.admission?.installIntent ? 'pending' : first.state.A;
+  const certifiedAuthCatalog = fresh => input.authSchemas.includes(fresh.host.database?.authSchemaSha256);
+  // Owner repair is a separate admitted operation. Publishing any ordinary Backend keeps the owner observed before this deployment.
+  const ownerBinding = first.host.database?.ownerBindingSha256;
 
   // Each admitted bootstrap stage has its own convergence condition; an unknown relevant axis is never a success.
   const stageVerdicts = fresh => {
@@ -239,34 +272,61 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     // complete when the host observation says so. Later routes observe H strictly and still require the connector.
     const hostSettled = state.H === 'ready' || (state.H === 'partial' && fresh.host.topology?.hostReadyExceptConnector === true);
     return {
-      host: axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
+      host: state.M !== 'ready' || axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
       secrets: secretNames.every(name => secrets?.[name] === true) ? 'converged' : 'pending',
-      base: axisUnknown(state, ['H', 'D']) ? 'unknown' : hostSettled && state.D === 'compatible' ? 'converged' : 'pending',
-      'auth-runtime': axisUnknown(state, ['A']) ? 'unknown' : state.A !== 'absent' ? 'converged' : 'pending',
+      base:
+        state.M !== 'ready' || axisUnknown(state, ['H', 'D'])
+          ? 'unknown'
+          : hostSettled && state.D === 'compatible'
+            ? 'converged'
+            : 'pending',
+      'auth-runtime': axisUnknown(state, ['A'])
+        ? 'unknown'
+        : state.A === expectedBootstrapAuth &&
+            certifiedAuthCatalog(fresh) &&
+            (!['ready', 'unprepared'].includes(first.state.A) || fresh.host.database?.ownerBindingSha256 === ownerBinding)
+          ? 'converged'
+          : 'pending',
     };
   };
+  const enrollment = { image: admitted.certificate.image, authSchemas: input.authSchemas };
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
     const gate = fresh.host.topology?.systemUnits?.gateState;
     if (phase === 'host-config') {
       const verdicts = stageVerdicts(fresh);
-      const wanted = admittedStages.map(stage => verdicts[stage]);
+      // Every host stage must still be converged after the selected changes, including stages not run this time.
+      const wanted = Object.values(verdicts);
       if (wanted.includes('unknown')) return 'unknown';
       return wanted.every(verdict => verdict === 'converged') ? 'converged' : 'pending';
     }
     if (phase === 'frontend') {
       if (axisUnknown(state, ['F'])) return 'unknown';
-      return state.F === 'compatible' &&
+      if (
+        mode === 'bootstrap' &&
+        (!protectedEnrollmentReady(state, fresh.host, edge, enrollment) ||
+          (['ready', 'unprepared'].includes(state.A) && !registeredOwnerCheckpointReady(fresh.host)))
+      )
+        return 'unknown';
+      if (
+        state.F === 'compatible' &&
         edge?.frontend &&
         isDeepStrictEqual(publicFrontendEvidence(edge.frontend), publicFrontendEvidence(candidateFrontend.identity))
-        ? 'converged'
-        : 'pending';
+      )
+        return 'converged';
+      return 'pending';
     }
-    if (phase === 'owner-setup') return ownerSetupVerdict(state, fresh.host);
+    if (phase === 'owner-setup') return ownerSetupVerdict(state, fresh.host, edge, enrollment);
     if (phase === 'prepare-activation') {
-      if (axisUnknown(state, ['A', 'B'])) return 'unknown';
+      if (
+        axisUnknown(state, ['A', 'B']) ||
+        !protectedEnrollmentReady(state, fresh.host, edge, enrollment) ||
+        !registeredOwnerCheckpointReady(fresh.host)
+      )
+        return 'unknown';
       // Converged once the host itself observes the activation-ready owner marker with the setup-only writer closed.
-      if (state.A === 'ready' && state.B === 'absent') return gate === 'closed' ? 'converged' : 'unknown';
+      if (state.A === 'ready' && state.B === 'absent')
+        return /^[a-f0-9]{64}$/u.test(fresh.host.database?.settingsSha256 ?? '') ? 'converged' : 'unknown';
       return 'pending';
     }
     if (phase === 'backend') {
@@ -275,9 +335,13 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const writer = fresh.host.backend?.writer;
       if (approvedAuthSettings && fresh.host.database?.settingsSha256 !== approvedAuthSettings.stagedSha256) return 'unknown';
       const authConverged =
-        !approvedAuthSettings || (state.A === 'ready' && writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
+        state.A === 'ready' &&
+        certifiedAuthCatalog(fresh) &&
+        /^sha256:[a-f0-9]{64}$/u.test(ownerBinding ?? '') &&
+        fresh.host.database?.ownerBindingSha256 === ownerBinding &&
+        (!approvedAuthSettings || writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
       if (state.B === 'compatible' && writer?.image === admitted.certificate.image && state.T === 'none' && authConverged) {
-        return gate === 'open' ? 'converged' : 'unknown';
+        return gate === 'open' && fresh.edge?.ingressConverged !== false ? 'converged' : 'unknown';
       }
       return 'pending';
     }
@@ -298,6 +362,24 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   const settle = async (phase, before) => {
     const after = await observeState();
     if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
+    if (phase === 'owner-setup' || phase === 'prepare-activation') {
+      // Grant issuance and subject preparation may update their own checkpoint fields, not the installation or the enrolled owner.
+      const prior = before.host.database;
+      const current = after.host.database;
+      const unchanged = ['clusterId', 'databaseOid', 'schemaFingerprint', 'setupImage', 'authSchemaSha256', 'ownerBindingSha256'];
+      const preserveGrant = phase === 'prepare-activation' || request.ownerSetup?.resume === true;
+      // A resumed preparation may already have written the owner subject, which must not be replaced.
+      const preserveSettings = phase === 'owner-setup' || prior.settingsSha256 != null;
+      if (
+        unchanged.some(key => prior[key] !== current?.[key]) ||
+        (preserveGrant &&
+          (!prior.ownerSetupCheckpoint?.setupMarkerPresent ||
+            !/^[a-f0-9]{64}$/u.test(prior.ownerSetupCheckpoint.grantBindingSha256 ?? '') ||
+            !isDeepStrictEqual(prior.ownerSetupCheckpoint, current?.ownerSetupCheckpoint))) ||
+        (preserveSettings && prior.settingsSha256 !== current?.settingsSha256)
+      )
+        throw new StateUnknown(`${phase} did not preserve the approved installation and Owner checkpoint`);
+    }
     if (phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
     completed.add(phase);
