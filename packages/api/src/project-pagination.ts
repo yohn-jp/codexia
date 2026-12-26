@@ -6,17 +6,21 @@ export function encodeProjectPageCursor(cursor: ProjectPageCursor): string {
   return Buffer.from(JSON.stringify({ updatedAt: cursor.updatedAt, id: cursor.id }), 'utf8').toString('base64url');
 }
 
-export function decodeProjectPageCursor(value: string | null): ProjectPageCursor | undefined {
-  if (value === null) return undefined;
+// Both project and audit continuations are bounded canonical base64url JSON.
+function decodeCursorJson(value: string): unknown {
   if (value.length < 1 || value.length > 512 || !/^[A-Za-z0-9_-]+$/u.test(value)) throw new Error('Invalid project cursor');
   const bytes = Buffer.from(value, 'base64url');
   if (bytes.toString('base64url') !== value) throw new Error('Invalid project cursor');
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new Error('Invalid project cursor');
   }
+}
+
+export function decodeProjectPageCursor(value: string | null): ProjectPageCursor | undefined {
+  if (value === null) return undefined;
+  const parsed = decodeCursorJson(value);
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid project cursor');
   const cursor = parsed as Record<string, unknown>;
   if (
@@ -37,7 +41,7 @@ export function decodeProjectPageCursor(value: string | null): ProjectPageCursor
 export function decodeProjectAuditCursor(cursor: string | null): ProjectAuditCursor | undefined {
   if (cursor === null) return undefined;
   try {
-    const value: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    const value = decodeCursorJson(cursor);
     if (
       Array.isArray(value) &&
       value.length === 2 &&
