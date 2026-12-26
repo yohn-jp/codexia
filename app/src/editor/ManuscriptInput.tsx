@@ -1,11 +1,11 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { placeholder as cmPlaceholder, drawSelection, EditorView, highlightActiveLine, keymap } from '@codemirror/view';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import { type CSSProperties, forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { bracketPairsExtension } from './cm/bracketPairs';
 import { editorCompositionExtension, isViewComposing } from './cm/compositionGuard';
-import { dispatchManuscriptTransactions, replaceManuscript } from './cm/editability';
+import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './cm/editability';
 import { ellipsisNormalizeExtension } from './cm/ellipsisNormalize';
 import { refreshTermAdornments, termAdornmentsExtension } from './cm/termAdornments';
 import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtension } from './cm/textAnchorDecorations';
@@ -268,7 +268,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const state = EditorState.create({
       doc: value,
       extensions: [
-        history(),
+        manuscriptHistory(),
         editabilityCompartment.of(editabilityExtensions(readOnly)),
         drawSelection(),
         highlightActiveLine(),
