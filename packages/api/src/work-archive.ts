@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   assertProjectPath,
+  canonicalJsonText,
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
@@ -252,17 +253,6 @@ function containsSensitiveObjectKeys(value: unknown, depth = 0): boolean {
     return Object.entries(value).some(([key, item]) => sensitiveKey(key) || containsSensitiveObjectKeys(item, depth + 1));
   }
   return false;
-}
-function canonicalJsonValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalJsonValue);
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value)
-      .filter(([, item]) => item !== undefined)
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([key, item]) => [key, canonicalJsonValue(item)] as const);
-    return Object.fromEntries(entries);
-  }
-  return value;
 }
 function excludedRecord(moduleId: string, key: string, value: unknown): boolean {
   return (
@@ -754,7 +744,7 @@ export async function exportWorkArchive(persistence: Persistence, projectId: Pro
 }
 
 function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string } {
-  const serialized = JSON.stringify(canonicalJsonValue(archive));
+  const serialized = canonicalJsonText(archive);
   const hash = digest(`codexia-work/v1-import\0${serialized}`);
   const id = (hash.slice(0, 8) +
     '-' +
