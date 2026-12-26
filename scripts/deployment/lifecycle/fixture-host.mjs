@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
+import { must } from './fixture-process.mjs';
 
 const read = file => readFile(file, 'utf8');
 const put = (file, data) => writeFile(file, data, { mode: 0o600 });
@@ -505,8 +506,12 @@ export async function verifyUninstall(ctx) {
     s.backupMounted = false;
   }
   const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
-  const result = await sudo(ctx, ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken]);
+  const argv = ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid), s.disposableToken];
+  const result = await sudo(ctx, argv, { allowFailure: true });
   process.stdout.write(result.stdout);
+  // A refused or failed removal states its reason only on stderr.
+  if (result.code !== 0) process.stderr.write(result.stderr);
+  must(result, 'uninstall acceptance');
   // The account, its containers and its files are gone: cleanup only removes what the fixture itself added.
   s.runtimeReady = false;
   s.registryConfigured = false;
