@@ -207,15 +207,17 @@ async function prepareBindings(ast, file, root, analyzeFile) {
     if (declaration.importKind === 'type') continue;
     const source = declaration.source.value;
     const directRunner = RUNNERS.get(source);
+    // A local fixture module may export a runner under any name, such as `preparedAuthorTest`.
+    const local = !directRunner && source.startsWith('.');
     const relevantSpecifiers = importPath.get('specifiers').filter(specifierPath => {
       const names = importNames(specifierPath);
-      return names && (names.imported === '*' || names.imported === 'default' || names.imported === 'test' || names.imported === 'it');
+      return names && (local || ['*', 'default', 'test', 'it'].includes(names.imported));
     });
     if (relevantSpecifiers.length === 0) continue;
     let localExports;
-    if (!directRunner && source.startsWith('.')) {
+    if (local) {
       const target = await modulePath(root, file, source);
-      if (target) localExports = await analyzeFile(target);
+      if (target && /\.[cm]?[jt]sx?$/u.test(target)) localExports = await analyzeFile(target);
     }
     for (const specifierPath of relevantSpecifiers) {
       if (specifierPath.node.importKind === 'type') continue;
