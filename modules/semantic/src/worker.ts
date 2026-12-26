@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { assertProjectPath, codePointLength, type JobRequest, type SnapshotId, snapshotKey } from '@codexia/contracts';
@@ -104,7 +104,7 @@ function vectorKey(entityId: string, sentenceIndex: number, text: string): strin
 }
 
 function safePathPart(value: string): string {
-  return createHash('sha256').update(value, 'utf8').digest('hex');
+  return hash('sha256', value, 'hex');
 }
 
 function cacheFileFor(cacheDirectory: string, projectId: string): string {
@@ -162,7 +162,7 @@ function validSnapshotPassage(value: unknown): value is SnapshotMembership['pass
   return true;
 }
 
-function validIndexStore(value: unknown, projectId: string): value is IndexStore {
+function validIndexStore(value: unknown, projectId: string, keys: Set<string>): value is IndexStore {
   if (
     !isRecord(value) ||
     value.format !== INDEX_FORMAT ||
@@ -195,6 +195,7 @@ function validIndexStore(value: unknown, projectId: string): value is IndexStore
       const location = stableKey(rawPassage.entityId, rawPassage.sentenceIndex);
       if (locations.has(location)) return false;
       locations.add(location);
+      keys.add(rawPassage.reference.key);
     }
   }
 
@@ -220,18 +221,32 @@ function vectorMemberships(snapshots: IndexStore['snapshots']): Array<{ key: str
   return [...keys].map(([key, versions]) => ({ key, versions }));
 }
 
-async function loadStore(cacheFile: string, projectId: string, verifySignal?: AbortSignal): Promise<IndexStore> {
+async function openStore(cacheFile: string, projectId: string) {
   try {
     const parsed = JSON.parse(await readFile(cacheFile, 'utf8')) as unknown;
-    if (!validIndexStore(parsed, projectId) || !parsed.generation) return emptyStore();
-    const rows = vectorMemberships(parsed.snapshots);
-    const collection = openVectorCollection(collectionPath(cacheFile, parsed.generation), rows.length);
-    try {
-      if (verifySignal) await verifyVectorMemberships(collection, rows, EMBEDDING_DIMENSIONS, verifySignal);
-    } finally {
-      collection.closeSync();
+    const keys = new Set<string>();
+    if (validIndexStore(parsed, projectId, keys) && parsed.generation) {
+      const count = keys.size;
+      keys.clear();
+      return { store: parsed, collection: openVectorCollection(collectionPath(cacheFile, parsed.generation), count) };
     }
-    return parsed;
+  } catch {
+    // A missing or invalid published marker/collection is rebuildable, not authoritative data.
+  }
+  return { store: emptyStore(), collection: undefined };
+}
+
+async function loadStore(cacheFile: string, projectId: string, verifySignal?: AbortSignal): Promise<IndexStore> {
+  try {
+    const { store, collection } = await openStore(cacheFile, projectId);
+    try {
+      verifySignal?.throwIfAborted();
+      if (collection && verifySignal)
+        await verifyVectorMemberships(collection, vectorMemberships(store.snapshots), EMBEDDING_DIMENSIONS, verifySignal);
+    } finally {
+      collection?.closeSync();
+    }
+    return store;
   } catch {
     verifySignal?.throwIfAborted();
     return emptyStore();
@@ -503,30 +518,22 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
   if (scope !== undefined) assertProjectPath(scope);
   if (!input.query.trim()) return { hits: [] };
   const cacheFile = cacheFileFor(input.cacheDirectory, request.snapshot.projectId);
-  const store = await loadStore(cacheFile, request.snapshot.projectId);
-  const membership = store.snapshots[input.key];
-  if (!membership)
-    throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot; rebuild the index first');
-  const vectors = await embedPassages([input.query], input.cacheDirectory, signal);
-  const query = vectors[0];
-  if (!query) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned no query vector');
-  const excluded = new Set(input.excludeSceneIds as string[]);
-  const eligible = new Map(
-    membership.passages
-      .filter(
-        passage =>
-          !excluded.has(passage.sceneId) &&
-          (scope === undefined ||
-            Boolean(
-              passage.reference.filePath && (passage.reference.filePath === scope || passage.reference.filePath.startsWith(`${scope}/`)),
-            )),
-      )
-      .map(passage => [passage.reference.key, passage]),
-  );
-  if (!store.generation) throw errorWithCode('semantic_index_missing', 'No semantic vector collection exists');
-  const collection = openVectorCollection(collectionPath(cacheFile, store.generation), vectorMemberships(store.snapshots).length);
-  const hits: SemanticPassageHit[] = [];
+  const { store, collection } = await openStore(cacheFile, request.snapshot.projectId);
   try {
+    const membership = store.snapshots[input.key];
+    if (!membership || !collection)
+      throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot; rebuild the index first');
+    const vectors = await embedPassages([input.query], input.cacheDirectory, signal);
+    const query = vectors[0];
+    if (!query) throw errorWithCode('semantic_invalid_model_output', 'Embedding model returned no query vector');
+    const excluded = new Set(input.excludeSceneIds as string[]);
+    const eligible = new Map<string, SnapshotMembership['passages'][number]>();
+    for (const passage of membership.passages) {
+      if (excluded.has(passage.sceneId)) continue;
+      if (scope !== undefined && !(passage.reference.filePath === scope || passage.reference.filePath?.startsWith(`${scope}/`))) continue;
+      eligible.set(passage.reference.key, passage);
+    }
+    const hits: SemanticPassageHit[] = [];
     for (const { key, embedding } of rankVectors(
       collection,
       Float32Array.from(query),
@@ -549,11 +556,11 @@ async function nearest(request: JobRequest, input: Record<string, unknown>, sign
         ...(passage.reference.filePath ? { filePath: passage.reference.filePath } : {}),
       });
     }
+    hits.sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId) || a.sentenceIndex - b.sentenceIndex);
+    return { hits: hits.slice(0, input.limit as number) };
   } finally {
-    collection.closeSync();
+    collection?.closeSync();
   }
-  hits.sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId) || a.sentenceIndex - b.sentenceIndex);
-  return { hits: hits.slice(0, input.limit as number) };
 }
 
 async function contradictionPairs(
@@ -579,19 +586,17 @@ async function contradictionPairs(
     throw errorWithCode('invalid_contradiction_pair_request', 'Contradiction pair request is invalid');
   }
   const cacheFile = cacheFileFor(input.cacheDirectory, request.snapshot.projectId);
-  const store = await loadStore(cacheFile, request.snapshot.projectId);
-  const membership = store.snapshots[input.key];
-  if (!membership) throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot');
-  const memberByLocation = new Map(membership.passages.map(passage => [stableKey(passage.entityId, passage.sentenceIndex), passage]));
-  const output: Array<{
-    entityId: string;
-    evidenceA: { sceneId: string; sentenceIndex: number; text: string };
-    evidenceB: { sceneId: string; sentenceIndex: number; text: string };
-    score: number;
-  }> = [];
-  if (!store.generation) throw errorWithCode('semantic_index_missing', 'No semantic vector collection exists');
-  const collection = openVectorCollection(collectionPath(cacheFile, store.generation), vectorMemberships(store.snapshots).length);
+  const { store, collection } = await openStore(cacheFile, request.snapshot.projectId);
   try {
+    const membership = store.snapshots[input.key];
+    if (!membership || !collection) throw errorWithCode('semantic_index_missing', 'No semantic passage index exists for this snapshot');
+    const memberByLocation = new Map(membership.passages.map(passage => [stableKey(passage.entityId, passage.sentenceIndex), passage]));
+    const output: Array<{
+      entityId: string;
+      evidenceA: { sceneId: string; sentenceIndex: number; text: string };
+      evidenceB: { sceneId: string; sentenceIndex: number; text: string };
+      score: number;
+    }> = [];
     for (const groupValue of input.groups) {
       if (signal.aborted) throw errorWithCode('job_cancelled', 'Contradiction candidate generation was cancelled');
       const group = parseRecord(groupValue, 'mention group', 'invalid_semantic_input');
@@ -633,10 +638,10 @@ async function contradictionPairs(
           });
         }
     }
+    return { pairs: output };
   } finally {
-    collection.closeSync();
+    collection?.closeSync();
   }
-  return { pairs: output };
 }
 
 async function getReranker(cacheDirectory: string): Promise<ScorePipeline> {
