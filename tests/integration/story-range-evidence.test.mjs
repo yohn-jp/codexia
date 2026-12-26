@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { buildSceneLocationInfos, createStoryActions, readStorySnapshot } from '../../modules/story/dist/index.js';
-import { buildNarrativeChangeProposal } from '../../modules/story/dist/narrativeChangeSet.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '../../packages/persistence-postgres/dist/index.js';
 import { postgresFixture } from '../helpers/postgres-fixture.mjs';
@@ -149,8 +148,9 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       projectId: project.id,
       reader,
       signal: new AbortController().signal,
-      async invoke() {
-        throw new Error('Unexpected Story action delegation');
+      async invoke(actionId) {
+        assert.equal(actionId, 'core.proposals.get');
+        return { ok: false, snapshot: reader.snapshot, error: { code: 'proposal_not_found', message: 'missing', retryable: false } };
       },
       async listActions() {
         return [];
@@ -158,15 +158,28 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       async linkedReader() {
         throw new Error('Unexpected linked project read');
       },
-      async propose(operations, evidence, proposalId) {
-        return { id: proposalId, snapshot: reader.snapshot, operations, source: 'module', evidence };
-      },
       async runJob() {
         throw new Error('Unexpected Story job');
       },
     };
-    const generated = await buildNarrativeChangeProposal(context, rawChangeSet);
-    const operation = generated.operations[0];
+    const generateProposal = async (selectedReader, input) => {
+      const selectedContext = {
+        ...context,
+        reader: selectedReader,
+        async propose(operations, evidence, proposalId) {
+          return { id: proposalId, snapshot: selectedReader.snapshot, operations, source: 'module', evidence };
+        },
+      };
+      const action = createStoryActions(selectedContext).find(candidate => candidate.id === 'story.changes.propose');
+      assert.ok(action);
+      const result = await action.invoke(input, selectedContext);
+      assert.equal(result.ok, true, result.ok ? undefined : result.error.message);
+      const proposal = result.proposals?.[0];
+      assert.ok(proposal);
+      return proposal;
+    };
+    const proposal = await generateProposal(reader, rawChangeSet);
+    const operation = proposal.operations[0];
     assert.deepEqual(operation.writes[0].textChanges, [
       {
         fromUtf16: baseText.indexOf(overlapQuote),
@@ -174,13 +187,6 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
         insert: replacement,
       },
     ]);
-    const proposal = {
-      id: generated.proposalId,
-      snapshot: reader.snapshot,
-      operations: generated.operations,
-      source: 'module',
-      evidence: generated.evidence,
-    };
     await core.propose(project.id, proposal);
     await core.approve(project.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'story-range-owner' });
 
@@ -230,22 +236,15 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       nextInput.operations[0].range = range;
       nextInput.operations[0].replacement = replacementText;
       nextInput.evidence[0].revision = (await nextReader.read(manuscriptPath)).revision;
-      const nextGenerated = await buildNarrativeChangeProposal({ ...context, reader: nextReader }, nextInput);
-      mutateOperation?.(nextGenerated.operations[0], nextContent);
-      const nextProposal = {
-        id: nextGenerated.proposalId,
-        snapshot: nextReader.snapshot,
-        operations: nextGenerated.operations,
-        source: 'module',
-        evidence: nextGenerated.evidence,
-      };
+      const nextProposal = await generateProposal(nextReader, nextInput);
+      mutateOperation?.(nextProposal.operations[0], nextContent);
       await core.propose(project.id, nextProposal);
       await core.approve(project.id, {
         proposalId: nextProposal.id,
-        operationIds: [nextGenerated.operations[0].id],
+        operationIds: [nextProposal.operations[0].id],
         authorScope: 'story-range-owner',
       });
-      return nextGenerated.operations[0];
+      return nextProposal.operations[0];
     };
 
     const latestText = current.content.trim();
