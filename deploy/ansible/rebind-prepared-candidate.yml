@@ -14,7 +14,8 @@
           - codexia_host_lock_holder_pid | int > 0
           - codexia_prepared_candidate.priorImage is match(codexia_image_pattern)
           - codexia_prepared_candidate.image is match(codexia_image_pattern)
-          - codexia_prepared_candidate.database is match('^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$')
+          - codexia_prepared_candidate.evidence.database is match('^[1-9][0-9]{0,19}:[1-9][0-9]{0,9}$')
+          - codexia_prepared_candidate.evidence.checkpoint in ['pending', 'auth-absent', 'empty-auth-schema']
           - codexia_prepared_candidate.fingerprint is match('^sha256:[a-f0-9]{64}$')
     - name: Read the canonical service home
       ansible.builtin.setup:
@@ -31,8 +32,10 @@
           - "{{ ansible_facts.user_dir }}/.local/state/codexia-deploy/host.lock"
           - "{{ codexia_prepared_candidate.image }}"
           - "{{ codexia_prepared_candidate.priorImage }}"
-          - "{{ codexia_prepared_candidate.database }}"
+          - "{{ codexia_prepared_candidate.evidence.database }}"
           - "{{ codexia_prepared_candidate.fingerprint }}"
+          - "{{ codexia_prepared_candidate.evidence.checkpoint }}"
+          - "{{ codexia_prepared_candidate.evidence.secretSet }}"
         stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/provision-auth-database.sh') }}"
         expand_argument_vars: false
       become: true

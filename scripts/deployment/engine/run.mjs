@@ -65,7 +65,7 @@ const retained = ({ observation, host }, phase) => {
     });
   }
   return JSON.stringify({
-    ...observation,
+    ...(phase === 'host-config' ? drop(observation, ['bootstrapResume']) : observation),
     observedAt: null,
     changeAxes: null,
     frontendAdmission: null,
@@ -296,6 +296,21 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
     const after = await observeState();
+    if (phase === 'host-config' && before.observation.bootstrapResume) {
+      const resume = before.observation.bootstrapResume;
+      const database = after.host.database;
+      if (
+        after.observation.bootstrapResume ||
+        database.clusterId !== resume.clusterId ||
+        database.databaseOid !== resume.databaseOid ||
+        database.schemaFingerprint !== resume.migrationFingerprint ||
+        database.setupImage !== resume.image ||
+        after.state.A !== 'pending' ||
+        database.ownerSetupCheckpoint?.setupMarkerPresent !== true ||
+        database.ownerSetupCheckpoint.grantBindingSha256 !== null
+      )
+        throw new StateUnknown('The approved bootstrap Auth checkpoint was not consumed by the same database and image');
+    }
     if (retained(before, phase) !== retained(after, phase)) throw new UnexpectedChange(phase);
     if (phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });

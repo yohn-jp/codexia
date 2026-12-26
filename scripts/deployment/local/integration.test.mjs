@@ -7,6 +7,7 @@ import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
+import { preparedCandidateBinding, rebindPreparation } from './bootstrap.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
@@ -327,6 +328,152 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
     s.cleanup();
   }
 });
+
+test('old signed preparation is rebound before R5, including a lost response and changed approval evidence', async () => {
+  const s = scenario('r5');
+  try {
+    const candidate = (await s.deps.acquireRelease()).admission.certificate;
+    const prior = structuredClone(candidate);
+    prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
+    prior.verifiedMainSha =
+      prior.verifyRun.headSha =
+      prior.identity.sourceSha =
+      prior.producer.sourceSha =
+      prior.producer.receipt.sourceSha =
+        'a'.repeat(40);
+    prior.identity.version = prior.producer.receipt.version = '0.1.1';
+    const worldPath = path.join(s.dir, 'world.json');
+    const edit = update => {
+      const world = s.readWorld();
+      update(world);
+      fs.writeFileSync(worldPath, JSON.stringify(world));
+    };
+    edit(world => {
+      world.host.backend = { state: 'absent' };
+      world.host.topology.systemUnits.gateState = 'closed';
+      world.host.topology.preparedSecrets = { base: true, auth: true };
+      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+      world.host.database.ownerBindingSha256 = null;
+      world.host.database.authoringEmpty = true;
+    });
+    const observe = s.deps.observeWorld;
+    const args = {
+      stateDirectory: s.state,
+      observe,
+      ansible: s.deps.ports.ansible,
+      target: s.deps.target,
+      prior,
+      candidate,
+      authSchemas: s.deps.authSchemas,
+    };
+    s.deps.observeWorld = async () => {
+      const observed = await observe();
+      const binding = preparedCandidateBinding({ ...args, host: observed.host });
+      return binding ? { ...observed, preparedCandidate: binding } : observed;
+    };
+    s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
+    const ids = [];
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      if (request.id === 'prepared-candidate')
+        edit(world => {
+          world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
+        });
+      return true;
+    };
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.calls().length, 0, 'changed secret proof must stop before the host operation');
+    s.deps.ui.approve = async request => {
+      ids.push(request.id);
+      return true;
+    };
+    s.env.LOSE_REBIND_RESPONSE = '1';
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.readWorld().host.database.setupImage, candidate.image);
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['rebind-prepared-candidate.yml'],
+    );
+    assert.equal(s.calls()[0].locked, true);
+    delete s.env.LOSE_REBIND_RESPONSE;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
+    assert.ok(ids.includes('r5'), ids.join(','));
+    assert.equal(s.uploads.length, 1);
+    assert.ok(hostLockFree(s.state));
+  } finally {
+    s.cleanup();
+  }
+});
+
+for (const emptyAuthSchema of [false, true]) {
+  test(`markerless ${emptyAuthSchema ? 'empty Auth namespace' : 'absent Auth'} rebind resumes R4 and reaches R5`, async () => {
+    const s = scenario('r4');
+    try {
+      const candidate = (await s.deps.acquireRelease()).admission.certificate;
+      const prior = structuredClone(candidate);
+      prior.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h('a')}`;
+      prior.verifiedMainSha =
+        prior.verifyRun.headSha =
+        prior.identity.sourceSha =
+        prior.producer.sourceSha =
+        prior.producer.receipt.sourceSha =
+          'a'.repeat(40);
+      prior.identity.version = prior.producer.receipt.version = '0.1.1';
+      const world = s.readWorld();
+      world.host.H = 'partial';
+      world.host.topology = {
+        hostReadyExceptConnector: true,
+        systemUnits: { gateState: 'closed' },
+        preparedSecrets: { base: true, auth: false },
+        secretHashes: { 'codexia-postgres-admin-password': h('1') },
+      };
+      world.host.database = {
+        state: 'initialized',
+        authState: 'absent',
+        clusterId: '123',
+        databaseOid: '456',
+        schemaFingerprint: candidate.identity.migrationFingerprint,
+        authoringEmpty: true,
+        ...(emptyAuthSchema ? { emptyAuthSchema: true } : {}),
+        bootstrapIntent: { image: prior.image, clusterId: '123', databaseOid: '456' },
+      };
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+      const observe = s.deps.observeWorld;
+      const args = {
+        stateDirectory: s.state,
+        observe,
+        ansible: s.deps.ports.ansible,
+        target: s.deps.target,
+        prior,
+        candidate,
+        authSchemas: s.deps.authSchemas,
+      };
+      s.deps.observeWorld = async () => {
+        const observed = await observe();
+        const binding = preparedCandidateBinding({ ...args, host: observed.host });
+        return binding ? { ...observed, preparedCandidate: binding } : observed;
+      };
+      s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args, binding });
+      const ids = [];
+      s.deps.ui.approve = async request => {
+        ids.push(request.id);
+        return true;
+      };
+      s.env.SETUP_IMAGE = candidate.image;
+      s.deps.multiStage = true;
+      r4Infrastructure(s, { outputs: outputsOf });
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.deepEqual(ids, ['prepared-candidate', 'r4', 'connector-install', 'r5', 'r5-owner-setup']);
+      assert.equal(s.calls()[0].stage, 'rebind-prepared-candidate.yml');
+      assert.equal(s.readWorld().host.database.setupImage, candidate.image);
+      assert.equal(s.readWorld().host.backend.state, 'setup');
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
+  });
+}
 
 test('an interrupted R4 (connector refused) resumes: the rerun converges the remaining stage without redoing approved work', async () => {
   const s = scenario('r4');

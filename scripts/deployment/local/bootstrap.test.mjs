@@ -1640,6 +1640,9 @@ test('a certified same-schema preparation can change image only before grant or 
   const database = {
     state: 'initialized',
     authState: 'pending',
+    authSchemaSha256: /const EXPECTED_SETUP_AUTH_SCHEMA = ['"](sha256:[a-f0-9]{64})/u.exec(
+      fs.readFileSync(new URL('../../../packages/api/src/auth-schema.ts', import.meta.url), 'utf8'),
+    )[1],
     schemaFingerprint: prior.identity.migrationFingerprint,
     setupImage: prior.image,
     clusterId: '123',
@@ -1648,17 +1651,38 @@ test('a certified same-schema preparation can change image only before grant or 
     ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
   };
   const host = {
+    M: 'ready',
     H: 'ready',
     hostId: h('a'),
     backend: { state: 'absent' },
     transaction: null,
     database,
-    topology: { systemUnits: { gateState: 'closed' } },
+    topology: {
+      systemUnits: { gateState: 'closed' },
+      secretHashes: { 'codexia-auth-secret': h('a') },
+      preparedSecrets: { base: true, auth: true },
+    },
   };
   const result = preparedCandidateBinding({ host, target: context, prior, candidate });
   assert.equal(result.priorImage, prior.image);
   assert.equal(result.image, candidate.image);
-  assert.equal(result.database, '123:456');
+  assert.equal(result.evidence.database, '123:456');
+  assert.equal(result.evidence.checkpoint, 'pending');
+  const { authResumeCheckpoint } = await import('../preflight/observe.mjs');
+  for (const emptyAuthSchema of [false, true]) {
+    const restored = {
+      ...database,
+      authState: 'absent',
+      ownerSetupCheckpoint: undefined,
+      setupImage: undefined,
+      emptyAuthSchema: emptyAuthSchema || undefined,
+      bootstrapIntent: { image: prior.image, clusterId: '123', databaseOid: '456' },
+    };
+    const binding = preparedCandidateBinding({ host: { ...host, database: restored }, target: context, prior, candidate });
+    assert.equal(binding.evidence.checkpoint, emptyAuthSchema ? 'empty-auth-schema' : 'auth-absent');
+    const rebound = { ...restored, bootstrapIntent: { ...restored.bootstrapIntent, image: candidate.image } };
+    assert.ok(authResumeCheckpoint(rebound, candidate.image, candidate.identity.migrationFingerprint));
+  }
   assert.equal(
     preparedCandidateBinding({
       host: { ...host, database: { ...database, setupImage: candidate.image } },
@@ -1671,6 +1695,11 @@ test('a certified same-schema preparation can change image only before grant or 
   for (const changed of [
     { ...host, backend: { state: 'setup' } },
     { ...host, topology: { systemUnits: { gateState: 'open' } } },
+    { ...host, M: 'unknown' },
+    { ...host, H: 'drift', topology: { ...host.topology, hostReadyExceptConnector: true } },
+    { ...host, topology: { systemUnits: { gateState: 'closed' } } },
+    { ...host, database: { ...database, authSchemaSha256: `sha256:${h('f')}` } },
+    { ...host, database: { ...database, ownerBindingSha256: `sha256:${h('f')}` } },
     { ...host, database: { ...database, authoringEmpty: false } },
     { ...host, database: { ...database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: h('e') } } },
     { ...host, database: { ...database, authState: 'ready' } },

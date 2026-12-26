@@ -325,7 +325,8 @@ class ObserveDatabaseTests(unittest.TestCase):
 
             def observe_initialized(**kwargs):
                 with patch.object(observer, "command", return_value=(0, "true")), \
-                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]):
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint]), \
+                        patch.object(observer, "sql", return_value="t"):
                     return self.observe(directory=directory, **kwargs)
 
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True))
@@ -336,6 +337,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             self.assertEqual(result["databaseOid"], "456")
             self.assertEqual(result["bootstrapIntent"], {"clusterId": "123", "databaseOid": "456", "image": image})
             self.assertEqual(result["schemaFingerprint"], schemaFingerprint)
+            self.assertTrue(result["authoringEmpty"])
             self.assertNotIn("bootstrapIntent", observe_initialized(resume_clean=True, writer={"authMode": "legacy"}))
             handoff = directory / "owner-setup.grant"
             handoff.write_text("fixture-ciphertext")
@@ -358,10 +360,11 @@ class ObserveDatabaseTests(unittest.TestCase):
             with patch.object(observer, "command", return_value=(0, "true")), \
                     patch.object(observer, "json_sql", side_effect=[cluster,
                         {"schemaBindingExists": True, "authExists": True, "appRelations": 5}, schemaFingerprint,
-                        {"empty": True}]), patch.object(observer, "sql", return_value=""):
+                        {"empty": True}]), patch.object(observer, "sql", side_effect=lambda _db, query: "t" if "public.project" in query else ""):
                 result = self.observe(directory=directory, resume_clean=True)
                 self.assertEqual(result["authState"], "absent")
                 self.assertTrue(result["emptyAuthSchema"])
+                self.assertTrue(result["authoringEmpty"])
                 self.assertEqual(result["bootstrapIntent"],
                     {"clusterId": "123", "databaseOid": "456", "image": image})
             with patch.object(observer, "command", return_value=(0, "true")), \
@@ -705,7 +708,14 @@ class LockedCredentialTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(expected, lock.fileno())
                 del ids[observer.OPTIONAL_SECRET]
+                for name in observer.AUTH_SECRETS:
+                    del ids[name]
+                observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
                 del ids[names[0]]
+                with self.assertRaises(ValueError):
+                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
 

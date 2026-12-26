@@ -101,11 +101,12 @@ def verify_host_lock(state_dir, lock_fd):
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def verify_secret_identities(expected, lock_fd):
+def verify_secret_identities(expected, lock_fd, base_only=False):
     require(re.fullmatch(RAW_HASH, expected))
     verify_host_lock(Path.home() / ".local/state/codexia-deploy", lock_fd)
     hashes = secret_identities()
-    require(set(BASE_SECRETS + AUTH_SECRETS).issubset(hashes) and digest(hashes) == expected)
+    required = BASE_SECRETS if base_only else BASE_SECRETS + AUTH_SECRETS
+    require(set(required).issubset(hashes) and digest(hashes) == expected)
 
 
 def metadata(path):
@@ -563,6 +564,9 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
             if intent is not None:
                 result["bootstrapIntent"] = intent
+                empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+                require(empty in ("t", "f"))
+                result["authoringEmpty"] = empty == "t"
         return result
     namespace = json_sql("codexia", """SELECT json_build_object(
         'empty', n.nspowner = (SELECT oid FROM pg_roles WHERE rolname='codexia_auth_runtime')
@@ -586,8 +590,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
                 "owner-setup.grant.pending"))):
         intent = read_owner_installation_intent(state_dir / "owner-setup.intent", cluster)
         if intent is not None:
+            empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+            require(empty in ("t", "f"))
             result.update({"authState": "absent", "emptyAuthSchema": True,
-                           "bootstrapIntent": intent})
+                           "bootstrapIntent": intent, "authoringEmpty": empty == "t"})
     # Use the owning auth-schema catalog query supplied by the checked-out source.
     # Hash its ordered text definitions locally; never emit them.
     result["authSchemaSha256"] = read_auth_schema_fingerprint(auth_query)
@@ -793,7 +799,9 @@ def observe():
                     "secrets": secrets, "containers": containers, "baseEvidence": facts["baseEvidence"],
                     "systemUnits": system_evidence, "legacyTunnelPresent": legacy_tunnel,
                     "unitHashes": unit_hashes, "networkHashes": network_hashes, "volumeHashes": volume_hashes,
-                    "secretHashes": secret_hashes, "containerHashes": container_hashes}
+                    "secretHashes": secret_hashes, "containerHashes": container_hashes,
+                    "preparedSecrets": {"base": set(BASE_SECRETS).issubset(secret_hashes),
+                                        "auth": set(AUTH_SECRETS).issubset(secret_hashes)}}
         # Reuse the already validated full-writer observation rather than
         # inferring authentication or a release identity from a container name.
         full = writer.get("writer") if writer and writer.get("hostId") == host_id else None
@@ -901,8 +909,8 @@ def observe():
 if __name__ == "__main__":
     try:
         if sys.argv[1:2] == ["verify-secret-identities"]:
-            require(len(sys.argv) == 3)
-            verify_secret_identities(sys.argv[2], 9)
+            require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] == "base-only"))
+            verify_secret_identities(sys.argv[2], 9, base_only=len(sys.argv) == 4)
             sys.exit(0)
         if sys.argv[1:2] == ["verify-recovery-handoff"]:
             require(len(sys.argv) == 6)

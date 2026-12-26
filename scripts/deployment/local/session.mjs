@@ -874,7 +874,12 @@ export async function runLocalBootstrap({ command, deps }) {
             id: 'prepared-candidate',
             title: '未登録の準備済みDBを同一schemaの新版認定へ引き継ぐ',
             binding,
-            details: [`DB ${binding.database}`, `旧: ${binding.priorImage}`, `新: ${binding.image}`, `schema: ${binding.fingerprint}`],
+            details: [
+              `DB ${binding.evidence.database}`,
+              `旧: ${binding.priorImage}`,
+              `新: ${binding.image}`,
+              `schema: ${binding.fingerprint}`,
+            ],
             impact: ['Owner・grant未発行、閉鎖済みAPIと空原稿を再検証し、初期導入のimage記録だけ変更する。DBは初期化しない。'],
           };
           if (command !== 'run') {

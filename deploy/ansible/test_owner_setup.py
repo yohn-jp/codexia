@@ -250,16 +250,18 @@ fi
 set -eu
 case "$1" in
     secret) printf '%064d\n' 1 ;;
-    run) [[ "${*: -2:1}" == verify-prepared && "${*: -1}" == "$LEDGER" ]] || exit 70
+    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == pending ]] || exit 70
         echo verified-schema >>"$TRACE"
         exit "${SCHEMA_STATUS:-0}" ;;
     *) exit 71 ;;
 esac
 ''')
 
+        self.executable("codexia-preflight-observe", '#!/usr/bin/env bash\n[[ "$1" == verify-secret-identities && "$2" == "${EXPECTED_SECRET_SET:-"$2"}" ]]\n')
+
         def rebind():
             return subprocess.run(
-                ["bash", str(AUTH_BOOTSTRAP), "rebind-prepared", str(lock), new_image, IMAGE, "123:456", LEDGER],
+                ["bash", str(AUTH_BOOTSTRAP), "rebind-prepared", str(lock), new_image, IMAGE, "123:456", LEDGER, "pending", "a" * 64],
                 env=self.environment, text=True, capture_output=True, check=False,
             )
 
