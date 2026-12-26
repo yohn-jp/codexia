@@ -207,6 +207,12 @@ test('a portable work round trip reconstitutes manuscript, hierarchy, knowledge,
   const repeat = await importWorkArchive(persistence, archive, 'owner');
   assert.equal(repeat.replayed, true);
   assert.equal(repeat.project.id, result.project.id);
+  const audit = await persistence.read(reader => reader.listProjectAudit(result.project.id, 100));
+  assert.equal(audit.entries.length, 1, 'an imported work is one local operation, not one per imported revision');
+  assert.equal(audit.entries[0]?.operation, 'project.import');
+  assert.equal(audit.entries[0]?.actorId, 'owner');
+  assert.equal(audit.entries[0]?.afterVersion, result.project.version);
+
   const restored = await exportWorkArchive(persistence, result.project.id);
   assert.equal(restored.project.title, archive.project.title);
   assert.deepEqual(restored.project.settings, archive.project.settings);

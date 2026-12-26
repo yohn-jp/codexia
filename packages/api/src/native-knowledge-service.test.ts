@@ -841,4 +841,64 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(coreRows.entries[0]?.actorId, 'verified-owner');
   assert.equal(coreRows.entries[0]?.proposalId, proposal.id);
   assert.ok(!JSON.stringify(coreRows).includes('private core notes'));
+  // An untrusted idempotency key resembling an applied Core operation must not hide a verified owner edit.
+  const separate = await handlePersistenceOperation('persistence_documents_post', {
+    ...createInput,
+    requestHeaders: { 'idempotency-key': `${receipt.operationDigest}:different-document` },
+  });
+  assert.equal(separate.status, 201);
+  const finalRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
+    .body as import('@codexia/persistence-contracts').ProjectAuditPage;
+  assert.equal(finalRows.entries.length, 7);
+  assert.equal(finalRows.entries[0]?.source, 'edit-operation');
+  assert.equal(finalRows.entries[0]?.actorId, 'verified-owner');
+  const createdProject = await invoke('persistence_projects_post', {}, { title: 'new audited work' });
+  assert.equal(createdProject.status, 201);
+  const newProjectId = (createdProject.body as { project: { id: string } }).project.id;
+  const newProjectRows = (await invoke('persistence_project_audit_get', { projectId: newProjectId }, undefined))
+    .body as import('@codexia/persistence-contracts').ProjectAuditPage;
+  assert.equal(newProjectRows.entries.length, 1);
+  assert.equal(newProjectRows.entries[0]?.operation, 'project.create');
+  assert.equal(newProjectRows.entries[0]?.beforeVersion, null);
+  assert.equal(newProjectRows.entries[0]?.afterVersion, 1);
+  // Simulate a pre-audit Core receipt by removing only the new metadata from an actual applied document operation.
+  const documentId = (created.body as { document: { id: string } }).document.id;
+  const legacySnapshot = (await core.observe(p.id)).snapshot;
+  const path = `documents/${documentId}.md`;
+  const file = await (await core.reader(p.id, legacySnapshot)).read(path);
+  assert.ok(file);
+  const legacyOperation: import('@codexia/contracts').ChangeOperation = {
+    id: randomUUID(),
+    generation: 1,
+    projectId: p.id,
+    baseProjectVersion: legacySnapshot.projectVersion,
+    effect: 'manuscript',
+    reads: [{ path, revision: file.revision }],
+    writes: [{ path, revision: file.revision, content: 'historical core save' }],
+    message: 'legacy receipt fixture',
+  };
+  const legacyProposal = { id: randomUUID(), snapshot: legacySnapshot, source: 'author' as const, operations: [legacyOperation] };
+  await core.propose(p.id, legacyProposal);
+  await core.approve(p.id, { proposalId: legacyProposal.id, operationIds: [legacyOperation.id], authorScope: 'verified-owner' });
+  await core.apply(p.id, legacyOperation);
+  await persistence.transaction(async tx => {
+    const record = await tx.getModuleRecord(p.id, 'core.authority.proposals', `proposal:${legacyProposal.id}`);
+    assert.ok(record);
+    const value = structuredClone(record.value);
+    const applications = value.applications as import('@codexia/persistence-contracts').JsonObject[];
+    for (const application of applications) {
+      delete application.operationDigest;
+      delete application.appliedAt;
+      delete application.appliedBy;
+      delete application.beforeProjectVersion;
+    }
+    await tx.saveModuleRecord({ projectId: p.id, moduleId: record.moduleId, key: record.key, value, expectedVersion: record.version });
+  });
+  const legacyRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
+    .body as import('@codexia/persistence-contracts').ProjectAuditPage;
+  assert.equal(legacyRows.entries.length, 8, 'legacy edit receipt proven by exact Core operation digest must not be repeated');
+  const historical = legacyRows.entries.find(row => row.proposalId === legacyProposal.id);
+  assert.equal(historical?.occurredAt, null);
+  assert.equal(historical?.actorKind, 'unknown');
+  assert.equal(legacyRows.entries.at(-1)?.id, historical?.id, 'unknown dates use a stable ordering, not mutable module updatedAt');
 });

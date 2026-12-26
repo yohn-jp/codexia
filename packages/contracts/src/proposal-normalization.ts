@@ -40,6 +40,11 @@ export function normalizedOperation(operation: ChangeOperation): ChangeOperation
   };
 }
 
+/** Existing Core operation digest input, also used to relate historical application receipts. */
+export function operationDigestText(operation: ChangeOperation): string {
+  return JSON.stringify(normalizedOperation(operation));
+}
+
 /**
  * The logical proposal shape shared by Core persistence, browser submission, the journal and recovery comparison.
  * Keys inside `snapshot` and `evidence` are kept and count toward the persisted size limit.

@@ -36,7 +36,7 @@ import {
   readNativeKnowledge,
   rejectNativeChangeSet,
 } from './native-knowledge-service.js';
-import { decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
+import { decodeProjectAuditCursor, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
 import { exportWorkArchive, importWorkArchive, WorkArchiveError } from './work-archive.js';
 
 export interface PersistenceRouteInput {
@@ -272,32 +272,31 @@ const handlers: Record<string, PersistenceHandler> = {
     const body = input.body as Record<string, unknown>;
     const title = requiredString(body.title, 'title');
     if (body.settings !== undefined && !isRecord(body.settings)) failure(400, 'INVALID_BODY', 'settings must be a JSON object');
-    const project = await persistence.transaction(async transaction => {
-      const created = await transaction.createProject({
-        ...(typeof body.id === 'string' ? { id: body.id as ProjectId } : {}),
-        title,
-        settings: (body.settings ?? {}) as JsonObject,
-      });
-      await transaction.recordProjectAudit({
-        projectId: created.id,
-        actorId: authorId,
-        operation: 'project.create',
-        targets: [{ resource: 'project', id: created.id }],
-        beforeVersion: null,
-        afterVersion: created.version,
-      });
-      return created;
-    });
+    const project = await persistence.transaction(
+      transaction =>
+        transaction.createProject({
+          ...(typeof body.id === 'string' ? { id: body.id as ProjectId } : {}),
+          title,
+          settings: (body.settings ?? {}) as JsonObject,
+        }),
+      { ownerActorId: authorId },
+    );
     return { status: 201, body: { project } };
   },
   persistence_project_audit_get: async (input, persistence) => {
     await input.requireAuthor();
     const projectId = input.params.projectId as ProjectId;
+    let cursor: ReturnType<typeof decodeProjectAuditCursor>;
+    try {
+      cursor = decodeProjectAuditCursor(input.query.get('cursor'));
+    } catch {
+      failure(400, 'INVALID_CURSOR', 'Project audit cursor is invalid');
+    }
     return {
       status: 200,
       body: await persistence.read(async reader => {
         if (!(await reader.getProject(projectId))) failure(404, 'PERSISTENCE_NOT_FOUND', 'Project was not found');
-        return reader.listProjectAudit(projectId, requestLimit(input.query.get('limit'), 50, 200), input.query.get('cursor') ?? undefined);
+        return reader.listProjectAudit(projectId, requestLimit(input.query.get('limit'), 50, 200), cursor);
       }),
     };
   },
@@ -810,13 +809,11 @@ const handlers: Record<string, PersistenceHandler> = {
     const targetId = requiredString(body.targetId, 'targetId') as KnowledgeNodeId;
     const projectVersion = integer(body.projectVersion, 'projectVersion', 0);
     const previewDigest = requiredString(body.previewDigest, 'previewDigest');
-    const write = auditedOwnerWrite(persistence, projectId, authorId, 'knowledge.merge', [
-      { resource: 'knowledge_node', id: nodeId },
-      { resource: 'knowledge_node', id: targetId },
-    ]);
     return {
       status: 200,
-      body: await write(tx => applyKnowledgeMerge(tx, projectId, nodeId, targetId, projectVersion, previewDigest, authorId)),
+      body: await persistence.transaction(tx =>
+        applyKnowledgeMerge(tx, projectId, nodeId, targetId, projectVersion, previewDigest, authorId),
+      ),
     };
   },
   persistence_node_aliases_post: async (input, persistence) => {

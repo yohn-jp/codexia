@@ -533,6 +533,12 @@ test('direct author merge continues to use the shared planner and executor', { s
   );
   assert.equal(result.source.status, 'retired');
   assert.equal((await persistence.read(reader => reader.listModuleRecords(project.id, 'core.knowledge-merge'))).length, 1);
+  const audit = await persistence.read(reader => reader.listProjectAudit(project.id, 100));
+  assert.equal(audit.entries.length, 1);
+  assert.equal(audit.entries[0]?.operation, 'knowledge.merge');
+  assert.equal(audit.entries[0]?.actorId, 'author');
+  assert.equal(audit.entries[0]?.beforeVersion, version);
+  assert.equal(audit.entries[0]?.afterVersion, version + 1);
 });
 
 test('merge preview and write-set handle an already existing source-name alias and retired target collisions', {

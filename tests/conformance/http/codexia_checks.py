@@ -14,6 +14,7 @@ WORKER = Path(__file__).with_name("semantic-worker.mjs")
 EVIDENCE = Path(os.environ["CODEXIA_HTTP_SEMANTIC_EVIDENCE"])
 OPERATIONS = {
     "GET /api/v1/persistence/projects",
+    "GET /api/v1/persistence/projects/{projectId}/audit",
     "GET /api/v1/persistence/projects/{projectId}/nodes",
     "POST /api/v1/persistence/import",
     "POST /api/v1/persistence/projects/{projectId}/changesets",

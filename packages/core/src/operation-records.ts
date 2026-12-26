@@ -8,8 +8,8 @@ import {
   canonicalJsonText,
   exceedsProposalByteLimit,
   MAX_PROPOSAL_EVIDENCE_BYTES,
-  normalizedOperation,
   normalizedProposal,
+  operationDigestText,
   type ProposalEvidence,
   type SnapshotId,
   snapshotKey,
@@ -71,9 +71,7 @@ export function assertUserOperationPaths(operation: ChangeOperation): void {
 }
 
 export function operationDigest(operation: ChangeOperation): string {
-  return createHash('sha256')
-    .update(JSON.stringify(normalizedOperation(operation)))
-    .digest('hex');
+  return createHash('sha256').update(operationDigestText(operation)).digest('hex');
 }
 
 export function proposalDigest(proposal: ChangeProposal): string {
