@@ -134,8 +134,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO codexia_preflight;
 GRANT USAGE ON SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia_preflight;
 GRANT SELECT ON ALL TABLES IN SCHEMA codexia_job_history, codexia_activity, codexia_speaker_state TO codexia_preflight;
 DELETE FROM module_record WHERE project_id IN (:'legacy', :'incompatible') AND module_id='core.authority.snapshots' AND key LIKE 'proof:projection:%';
-UPDATE module_record SET value=value - 'knowledge'
- WHERE project_id=:'incompatible' AND module_id='core.authority.snapshots' AND key LIKE 'snapshot:%' AND value ? 'knowledge';
+UPDATE module_record SET value=value - 'publishingRecords'
+ WHERE project_id=:'incompatible' AND module_id='core.authority.snapshots' AND key LIKE 'snapshot:%' AND value ? 'publishingRecords';
 SQL
 db_state() {
   "$engine" exec "$database_container" psql -X -A -t -v ON_ERROR_STOP=1 -U codexia -d codexia_verify \
