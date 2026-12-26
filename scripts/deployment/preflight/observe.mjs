@@ -260,6 +260,7 @@ export const r4PublicationUnmet = (host, edge, expected = null) =>
       ? [
           ['認定済みDBスキーマが一致しない', host?.database?.schemaFingerprint === expected.migrationFingerprint],
           ['認定済みAuthスキーマが一致しない', expected.authSchemas.includes(host?.database?.authSchemaSha256)],
+          ['認定済みOwner登録イメージが一致しない', host?.database?.setupImage === expected.setupImage],
           ['Owner登録の期待状態が一致しない', host?.database?.authState === expected.authState],
         ]
       : []),

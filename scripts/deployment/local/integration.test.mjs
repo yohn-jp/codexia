@@ -323,6 +323,12 @@ test('R4 connector completion never advances on unknown or mismatched retained h
         host.database.authSchemaSha256 = 'f'.repeat(64);
       },
     ],
+    [
+      'wrong setup image',
+      ({ host }) => {
+        host.database.setupImage = 'unknown';
+      },
+    ],
   ]) {
     await t.test(name, async () => {
       const s = scenario('r4');

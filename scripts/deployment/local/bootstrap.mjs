@@ -1258,20 +1258,28 @@ export async function buildDeps(
         assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
         const unmet = r4PublicationUnmet(verified.host, verified.edge, {
           migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
+          setupImage: state.release.admission.certificate.image,
           authSchemas: certifiedAuthSchemas(),
           authState: 'pending',
         });
         assert.ok(
           verified.host?.hostId === binding.hostId &&
             isDeepStrictEqual(verified.host.database, resumed.host.database) &&
-            verified.host.database.setupImage === state.release.admission.certificate.image &&
             verified.host.database.ownerSetupCheckpoint?.grantBindingSha256 === null &&
             unmet.length === 0,
           `公開経路または新 VM の準備が完了していません（${unmet.join('、') || 'VM・DB・Owner登録の証拠が一致しない'}）`,
         );
-        fs.rmSync(creationsReceipt, { force: true });
+        // Commit completion durably before removing the evidence needed to resume an unfinished adoption.
+        // A crash after this point may leave only the now irrelevant creation record; a new adoption clears it.
         fs.unlinkSync(adoptionReceipt);
+        const directory = fs.openSync(stateDirectory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+        try {
+          fs.fsyncSync(directory);
+        } finally {
+          fs.closeSync(directory);
+        }
         state.rebuilding = false;
+        fs.rmSync(creationsReceipt, { force: true });
         return verified;
       });
     },

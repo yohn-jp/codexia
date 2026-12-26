@@ -516,7 +516,17 @@ async function checkAdoption(t, deployed) {
   });
   f.seams.createDeploymentEdge = () => ({
     observeDeployment: async () => ({ id: 'deployment' }),
-    observeLifecycle: async () => ({ frontendState, routesReady: true, publicProtocolEnabled: false, backend: null }),
+    observeLifecycle: async () => ({
+      frontendState,
+      observedAt: new Date().toISOString(),
+      origin: 'https://example.test',
+      ingressDigest: `sha256:${'c'.repeat(64)}`,
+      deployment: frontendState === 'absent' ? null : { versionId: 'fixture' },
+      frontend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+      backend: null,
+    }),
   });
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
@@ -636,10 +646,46 @@ async function checkAdoption(t, deployed) {
       );
     }
     corruptFinalHost = undefined;
-    const verified = await deps.completeStateAdoption(adoption);
-    assert.equal(verified.edge.frontendState, deployed);
-    assert.equal(fs.existsSync(receipt), false);
-    assert.equal(fs.existsSync(creations), false);
+    if (deployed === 'absent') {
+      // A crash between the durable completion marker and cleanup of the now irrelevant creation evidence.
+      const address = 'cloudflare_dns_record.management';
+      existing[address] = 'approved-created';
+      fs.writeFileSync(creations, JSON.stringify({ [address]: existing[address] }));
+      const rm = fs.rmSync;
+      const fault = t.mock.method(fs, 'rmSync', (file, options) => {
+        if (file === creations) throw new Error('Interrupted after durable completion');
+        return rm(file, options);
+      });
+      try {
+        await assert.rejects(deps.completeStateAdoption(adoption), /Interrupted after durable completion/u);
+      } finally {
+        fault.mock.restore();
+      }
+      assert.equal(fs.existsSync(receipt), false, 'the creation evidence must not be deleted before adoption is durably completed');
+      assert.equal(fs.existsSync(creations), true, 'leftover creation evidence is harmless without an unfinished adoption');
+      const observed = await deps.observeWorld({ inspectAdoption: true });
+      assert.equal(observed.adoption, undefined);
+      assert.equal(observed.edge.frontendState, 'absent');
+      const { admission } = await deps.acquireRelease();
+      const now = new Date();
+      const next = deps.createPlan({
+        ...observed,
+        candidateBackend: admission.certificate,
+        candidateFrontend: { identity: admission.frontend.identity, artifactDigest: admission.frontend.certifiedArchiveSha256 },
+        authSchemas: deps.authSchemas,
+        intent: 'install',
+        context: deps.target,
+        now,
+        window: { id: 'resume', notBefore: now.toISOString(), notAfter: new Date(now.getTime() + 60000).toISOString() },
+      });
+      assert.equal(next.plan.candidateRoute, 'R5');
+      assert.deepEqual(next.plan.blockers, ['approval-required']);
+    } else {
+      const verified = await deps.completeStateAdoption(adoption);
+      assert.equal(verified.edge.frontendState, deployed);
+      assert.equal(fs.existsSync(receipt), false);
+      assert.equal(fs.existsSync(creations), false);
+    }
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
   } finally {
     await deps.dispose();

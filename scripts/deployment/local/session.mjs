@@ -926,6 +926,7 @@ export async function runLocalBootstrap({ command, deps }) {
               adoption: binding,
               expected: {
                 migrationFingerprint: release.admission.certificate.identity.migrationFingerprint,
+                setupImage: release.admission.certificate.image,
                 authSchemas: deps.authSchemas,
                 authState: 'pending',
               },
@@ -1246,6 +1247,7 @@ export async function runLocalBootstrap({ command, deps }) {
             target,
             expected: {
               migrationFingerprint: release.admission.certificate.identity.migrationFingerprint,
+              setupImage: release.admission.certificate.image,
               authSchemas: deps.authSchemas,
               authState: plan.requiredApprovals.includes('database-initialization') ? 'pending' : plan.observation.state.A,
             },
