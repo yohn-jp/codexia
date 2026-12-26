@@ -158,7 +158,8 @@ for (const previousFrontend of [false, true])
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
       assert.equal(s.calls().length, 0);
       s.deps.recoverRestored = true;
-      s.deps.recoverRetainedState = async () => assert.fail('R3 must not restore OpenTofu State');
+      // The real local port checks for retained State; in an ordinary R3 observation none is present.
+      s.deps.recoverRetainedState = async () => false;
       const observeWorld = s.deps.observeWorld;
       for (const unrelated of [{ preparedCandidate: {} }, { probeRepair: {} }]) {
         s.deps.observeWorld = async options => ({ ...(await observeWorld(options)), ...unrelated });

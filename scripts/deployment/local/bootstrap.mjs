@@ -1310,6 +1310,17 @@ export async function buildDeps(
       inspectAdoption && values['complete-prior-setup']
         ? assertPriorSetupHost(host, state.release.admission.certificate, certifiedAuthSchemas())
         : false;
+    if (
+      inspectAdoption &&
+      values['complete-prior-setup'] &&
+      host.host.database?.authState === 'recovery' &&
+      host.host.database.ownerGrant === 'expired'
+    )
+      throw new NeedsAction(
+        'OWNER_GRANT_EXPIRED',
+        '旧認定の本人登録キーの期限が切れています。変更はしていません',
+        `${ownerGrantReissue(target, host.host.database.setupImage, process.getuid())}\n旧認定の完遂は元の --complete-prior-setup で再開してください。`,
+      );
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1503,7 +1514,9 @@ export async function buildDeps(
       throw new NeedsAction(
         readable ? 'PROBE_REPAIR_REQUIRED' : 'PROBE_CREDENTIAL',
         '公開経路の実観測に必要なprobe Service Tokenの資格がStateにない。無断で再発行しない',
-        readable ? probeRepairGuide(PROBE_TOKEN_ADDRESS) : 'State復旧後にCloudflare収束（承認）からやり直す',
+        readable
+          ? `${probeRepairGuide(PROBE_TOKEN_ADDRESS)}${values['recover-restored'] ? ' 資格修復後は --recover-restored を再度指定し、保護復旧を別承認してください。' : ''}`
+          : 'State復旧後にCloudflare収束（承認）からやり直す',
       );
     }
     const edgeOptions = {
@@ -1724,7 +1737,7 @@ export async function buildDeps(
         },
       }),
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
-    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair } = {}) => {
+    resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair, stateRecovery = false } = {}) => {
       const repairOnly = probeRepair ?? (probeRepairRequested && !probeRepairSettled);
       const quote = value => (/^[A-Za-z0-9._:/@=+-]+$/u.test(value) ? value : `'${String(value).replace(/'/gu, `'\\''`)}'`);
       // R4（host/connector の特権 Ansible）が未収束の再開は、特権 supervisor を通る運用者の sudo 入口でなければならない。
@@ -1750,7 +1763,7 @@ export async function buildDeps(
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       if (!repairOnly && publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
       if (repairOnly) parts.push('--allow-rotate', quote(PROBE_TOKEN_ADDRESS));
-      if (values['recover-restored']) parts.push('--recover-restored');
+      if (!repairOnly && !stateRecovery && values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -2020,6 +2033,12 @@ export async function buildDeps(
     async recoverRetainedState({ command, target }) {
       const retained = path.join(stateWorkspace, 'errored.tfstate');
       if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
+      if (values['recover-restored'])
+        throw new NeedsAction(
+          'RECOVERY_STATE_RETAINED',
+          '退避Stateを先に復旧してください',
+          '--recover-restored を外し、保護State復旧だけを別承認で完了してください。その後元の --recover-restored で再観測してください',
+        );
       if (values['complete-prior-setup'])
         throw new NeedsAction(
           'PRIOR_SETUP_STATE',
