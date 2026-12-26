@@ -2589,16 +2589,42 @@ test('an assertion supported from another document can be confirmed and its open
       });
   });
 
-  // A link added elsewhere arrives with the next project version; the open list reads it.
-  await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'contradicts' });
+  const reviewPath = `**/assertions/${assertionId}/reviews`;
+  let failReviews!: () => void;
+  const pendingReviews = new Promise<void>(resolve => {
+    failReviews = resolve;
+  });
+  await page.route(reviewPath, async route => {
+    await pendingReviews;
+    if (!route.request().failure())
+      await route.fulfill({ status: 500 }).catch(error => {
+        if (!route.request().failure() && !String(error).includes('Route is already handled')) throw error;
+      });
+  });
+
   try {
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    await expect(statements).toContainText('関連する本文を調べています。');
+    // A link added elsewhere arrives with the next project version; both evidence and review history must be reread.
+    await write('POST', `/assertions/${assertionId}/evidence`, { evidenceId: otherAnchor, role: 'contradicts' });
+    try {
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      await expect(statements).toContainText('関連する本文を調べています。');
+      await expect(save).toHaveCount(0);
+    } finally {
+      releaseEvidence();
+      await page.unroute(path);
+    }
+    await expect(statements).toContainText('判断を読み込んでいます。');
     await expect(save).toHaveCount(0);
+    failReviews();
+    await expect(statements).toContainText('判断を読み込めませんでした。');
+    await expect(save).toHaveCount(0);
+    await expect(statements.getByLabel('見直しの判断')).toHaveCount(0);
   } finally {
-    releaseEvidence();
-    await page.unroute(path);
+    failReviews();
+    await page.unroute(reviewPath);
   }
+  await statements.getByRole('button', { name: '再試行' }).click();
+  await expect(statements).not.toContainText('判断を読み込めませんでした。');
   await expect(preview).toContainText('反証 ·');
   await expect(other).toContainText('前回の判断は「確認済み」');
   await expect(first).toContainText('未確認・要修正 0件');

@@ -38,7 +38,16 @@ export function FactImpactPreview({
   /** Present for a change that is not saved yet: its decisions stay with the draft. */
   unsaved?: { reviews: readonly Review[]; version: number | null; record: (review: Review, version: number | null) => void };
 }) {
-  const { entries, digest, version, save, saving, error } = useFactReviews(projectId, assertionId, proposition, active, evidenceVersion);
+  const {
+    entries,
+    digest,
+    version,
+    save,
+    saving,
+    error,
+    readFailed,
+    retry: retryReviews,
+  } = useFactReviews(projectId, assertionId, proposition, active, evidenceVersion);
   const history = useMemo(() => reviewsByEvidence(entries), [entries]);
   const { rows, retry } = useAssertionEvidence(projectId, assertionId, evidenceVersion, active);
   const result = useMemo(() => {
@@ -67,6 +76,18 @@ export function FactImpactPreview({
       </>
     );
 
+  if (digest === undefined)
+    return readFailed ? (
+      <>
+        <p role="alert">判断を読み込めませんでした。</p>
+        <Button type="button" className={styles.button} onClick={retryReviews}>
+          再試行
+        </Button>
+      </>
+    ) : (
+      <p role="status">判断を読み込んでいます。</p>
+    );
+
   return (
     <section aria-label="見直し候補" className={styles.section}>
       <p role="status" className={styles.assertionSummary}>
@@ -83,14 +104,14 @@ export function FactImpactPreview({
       {result.missing.map(({ link, review }) => (
         <div key={link.evidenceId} className={styles.item}>
           <p>{evidenceRoles[link.role]} · 参照先不明</p>
-          {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />}
+          <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />
         </div>
       ))}
       {[...result.documents].map(([id, rows]) => (
         <details className={styles.item} key={id}>
           <summary>
             {documentLabels[id] ?? '文書名を確認できません'} · {rows.length}件
-            {digest !== undefined && ` · 未確認・要修正 ${rows.filter(row => row.review.pending).length}件`}
+            {` · 未確認・要修正 ${rows.filter(row => row.review.pending).length}件`}
           </summary>
           {rows.map(({ link, evidence, review }) =>
             evidence ? (
@@ -106,7 +127,7 @@ export function FactImpactPreview({
                 >
                   {revealableEvidence(evidence) ? '原稿を開く' : '引用と位置を確認'} · {evidence.quote || '引用なし'}
                 </Button>
-                {digest !== undefined && <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />}
+                <FactReview evidenceId={link.evidenceId} review={review} disabled={disabled} save={record} />
               </div>
             ) : null,
           )}
