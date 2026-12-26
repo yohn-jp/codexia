@@ -40,6 +40,8 @@ PATHS = (
     "var/lib/codexia-bootstrap",
 )
 HOME = "home/codexia"
+# Only a disk of this machine is deleted from; a network or unknown filesystem may be shared with others.
+LOCAL_FILESYSTEMS = ("ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs")
 
 
 def refuse(reason):
@@ -58,10 +60,13 @@ def contract_identity():
     return contract["serviceUid"], contract["serviceGid"]
 
 
-def owned_account(root, run, lookup, identity):
+def owned_account(root, run, lookup, identity, group=grp.getgrnam, everyone=pwd.getpwall):
     """The account is removed only when it is the product's own: contract uid/gid, the fixed home, locked and private."""
     account = find(lookup, "codexia")
     home = root / HOME
+    shared = find(group, "codexia")
+    if shared is not None and not supervisor.unshared_group(shared, identity[1], everyone, member="codexia"):
+        refuse("codexia グループを他の利用者が使っているか、gid が製品契約と一致しない")
     if account is None:
         if os.path.lexists(home) and os.lstat(home).st_uid != identity[0]:
             refuse(f"{home} がこの製品のサービスアカウントの所有ではない")
@@ -74,12 +79,25 @@ def owned_account(root, run, lookup, identity):
 
 
 def require_no_mounts(root, mountinfo):
-    """A mount inside a removed tree (an NFS or SSHFS backup destination, a shared disk) is never traversed."""
-    targets = [str(root / name) for name in (HOME, *PATHS)]
-    points = [line.split()[4].encode().decode("unicode_escape") for line in mountinfo().splitlines() if line.strip()]
-    inside = sorted(point for point in points if any(point == base or point.startswith(base + "/") for base in targets))
-    if inside:
-        refuse(f"削除対象の中にマウントがある（{', '.join(inside)}）。外してから再実行する")
+    """A mount inside a removed tree (an NFS or SSHFS backup destination, a shared disk) is never traversed, and the
+    filesystem that holds a tree (an NFS /home) must be a local disk."""
+    mounts = []
+    for line in mountinfo().splitlines():
+        if line.strip():
+            fields = line.split()
+            mounts.append((fields[4].encode().decode("unicode_escape"), fields[fields.index("-") + 1]))
+    for target in (root / name for name in (HOME, *PATHS)):
+        base = str(target)
+        inside = sorted(point for point, _ in mounts if point == base or point.startswith(base + "/"))
+        if inside:
+            refuse(f"削除対象の中にマウントがある（{', '.join(inside)}）。外してから再実行する")
+        if any(parent.is_symlink() for parent in target.parents if parent.is_relative_to(root) and parent != root):
+            refuse(f"{target} の親がシンボリックリンクである")
+        # The longest mount point above the target holds it; a later entry on the same point hides the earlier one.
+        holding = [(len(point), index, kind) for index, (point, kind) in enumerate(mounts)
+                   if base.startswith(point.rstrip("/") + "/")]
+        if not holding or max(holding)[2] not in LOCAL_FILESYSTEMS:
+            refuse(f"{target} を保持する filesystem がこの VM のローカルディスクと確認できない")
 
 
 def inspect_vm(root, mountinfo=None, system_owner=0):
@@ -109,9 +127,10 @@ def read_mountinfo():
     return Path("/proc/self/mountinfo").read_text()
 
 
-def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None, mountinfo=None, system_owner=0):
+def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None, mountinfo=None, system_owner=0,
+              everyone=pwd.getpwall):
     identity = identity or contract_identity()
-    account = owned_account(root, run, lookup, identity)
+    account = owned_account(root, run, lookup, identity, group, everyone)
     inspect_vm(root, mountinfo, system_owner)
     for unit in UNITS:
         stop_unit(unit, run)
@@ -150,26 +169,34 @@ def process_environment(pid):
     return Path(f"/proc/{pid}/environ").read_bytes()
 
 
-def parent_of(pid):
-    return int(Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[1])
+def process_stat(pid):
+    """(command name, parent pid) as the kernel reports them."""
+    head, tail = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)
+    return head.split(b"(", 1)[1].decode(errors="replace"), int(tail.split()[1])
 
 
-def require_independent_path(start=None, environment=process_environment, parent=parent_of):
-    """The removal stops the connector, so a session that arrived through it (a loopback SSH client) is refused. A session
-    with no SSH ancestor is a console. An ancestor that cannot be read proves nothing."""
-    pid = start or os.getpid()
-    while pid > 1:
-        try:
-            entries = environment(pid).split(b"\0")
-            for entry in entries:
-                if entry.startswith(b"SSH_CONNECTION="):
-                    client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
-                    if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
-                        refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
-                    return
-            pid = parent(pid)
-        except (OSError, ValueError, IndexError):
-            refuse("接続経路を確認できない")
+def require_independent_path(start=None, environment=process_environment, stat_of=process_stat):
+    """The removal stops the connector, so the current connection must be proven not to use it. Only the process ancestry
+    proves it: under `login` this is a console; under sshd the session it started names the client, and a loopback client
+    came through the Tunnel. A multiplexer (tmux, screen) is detached from both and its variables are stale."""
+    pid, child = start or os.getpid(), None
+    try:
+        while pid > 1:
+            name, parent = stat_of(pid)
+            if name == "login":
+                return
+            if name in ("sshd", "sshd-session") and child is not None:
+                for entry in environment(child).split(b"\0"):
+                    if entry.startswith(b"SSH_CONNECTION="):
+                        client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
+                        if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
+                            refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
+                        return
+                break
+            pid, child = parent, pid
+    except (OSError, ValueError, IndexError):
+        pass
+    refuse("現在の接続経路を確認できない。tmux や screen を使わず、独立した SSH かコンソールで直接実行する")
 
 
 def hold_host_lock(account, run):
@@ -240,7 +267,7 @@ def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Po
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
               cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
-              remove=remove_vm, inspect=inspect_vm, owner=0):
+              remove=remove_vm, inspect=inspect_vm, owner=0, group=grp.getgrnam, everyone=pwd.getpwall):
     if "-h" in args or "--help" in args:
         print(USAGE)
         return 0
@@ -249,7 +276,7 @@ def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, l
         print("撤去するものはありません。", file=sys.stderr)
         return 0
     identity = identity or contract_identity()
-    account = owned_account(root, run, lookup, identity)
+    account = owned_account(root, run, lookup, identity, group, everyone)
     path_check()
     target = {"uid": identity[0], "gid": identity[1]}
     # The record of an interrupted removal is trusted only under the same rules as the account creation record.

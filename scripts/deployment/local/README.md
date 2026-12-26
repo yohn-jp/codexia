@@ -144,7 +144,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup
 
 ## 撤去してやり直す
 
-稼働後と導入途中のどちらでも実行できます。Tunnelを経由しないSSHかコンソールから実行してください。
+稼働後と導入途中のどちらでも実行できます。Tunnelを経由しないSSHかコンソールで直接実行してください。tmuxやscreenの中では、現在の接続経路を確認できないため停止します。
 
 ```bash
 sudo codexia-bootstrap uninstall

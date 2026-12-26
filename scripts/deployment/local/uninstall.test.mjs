@@ -129,6 +129,9 @@ test('the removal shares the parent lock and excludes every other holder', () =>
     assert.ok(shared.held());
     assert.throws(() => acquireHostLock(directory), HostLockBusy);
     shared.release();
+    // A removal that began after the entry check is still seen once the lock is held, and the lock is given back.
+    assert.throws(() => acquireHostLock(directory, { removing: () => true }), /撤去が途中/u);
+    acquireHostLock(directory).release();
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -144,7 +147,7 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 identity = (os.getuid(), os.getgid())
 
-def machine(active="inactive", mount=None, owner=identity[0]):
+def machine(active="inactive", mount=None, owner=identity[0], filesystem="ext4", member=None):
     root = Path(tempfile.mkdtemp())
     for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared", "usr/bin"):
         (root / name).mkdir(parents=True)
@@ -162,13 +165,19 @@ def machine(active="inactive", mount=None, owner=identity[0]):
         if name == "passwd":
             return SimpleNamespace(returncode=0, stdout="codexia L")
         return SimpleNamespace(returncode=1 if name == "pgrep" else 0, stdout="")
-    table = "" if mount is None else f"1 2 0:1 / {root / mount} rw - nfs server:/backup rw"
-    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table, system_owner=owner)
+    table = f"1 0 8:1 / / rw - {filesystem} /dev/sda1 rw"
+    if mount is not None:
+        table += chr(10) + f"2 1 0:1 / {root / mount} rw - nfs server:/backup rw"
+    shared = SimpleNamespace(gr_gid=identity[1], gr_mem=[member] if member else [])
+    group = lambda _: shared
+    everyone = lambda: []
+    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table, system_owner=owner,
+                                                     group=group, everyone=everyone)
     inspect = lambda base: module.inspect_vm(base, lambda: table, owner)
-    return root, accounts, commands, run, remove, inspect
+    return root, accounts, commands, run, remove, inspect, group
 
 def attempt(state, args=(), status=0, done=True, approve=False):
-    root, accounts, commands, run, remove, inspect = state
+    root, accounts, commands, run, remove, inspect, group = state
     seen = []
     def cloudflare(args, lock_fd):
         seen.append("cloudflare")
@@ -181,7 +190,8 @@ def attempt(state, args=(), status=0, done=True, approve=False):
             code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
                                     cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
                                     identity=identity, path_check=lambda: None, remove=remove,
-                                    inspect=inspect, owner=identity[0])
+                                    inspect=inspect, owner=identity[0], group=group,
+                                    everyone=lambda: [])
     except RuntimeError:
         code = "refused"
     return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
@@ -196,6 +206,9 @@ results = {
     "active": attempt(machine(active="active")),
     "unknown": attempt(machine(active="")),
     "mounted": attempt(machine(mount="home/codexia/backup")),
+    "sharedHome": attempt(machine(mount="home")),
+    "remoteDisk": attempt(machine(filesystem="nfs4")),
+    "sharedGroup": attempt(machine(member="operator")),
     "foreign": attempt(machine(owner=identity[0] + 1)),
     "done": attempt(machine()),
 }
@@ -220,14 +233,20 @@ results["markerRefused"] = attempt(interrupted)
 results["markerApproved"] = attempt(interrupted, approve=True)
 results["rerun"] = attempt(interrupted)
 
-def session(entries):
+def session(chain, address="192.0.2.1"):
+    # chain: command names from this process up to init.
+    names = dict(enumerate(chain.split(), start=2))
+    env = f"SSH_CONNECTION={address} 5 192.0.2.2 22".encode()
     try:
-        module.require_independent_path(start=2, environment=lambda pid: entries, parent=lambda pid: 1)
+        module.require_independent_path(start=2, environment=lambda pid: env,
+                                        stat_of=lambda pid: (names[pid], pid + 1 if pid + 1 in names else 1))
         return "allowed"
     except RuntimeError:
         return "refused"
-results["sessions"] = [session(b"SSH_CONNECTION=192.0.2.1 5 192.0.2.2 22"), session(b"SSH_CONNECTION=::1 5 ::1 22"),
-                       session(b"SSH_CONNECTION=127.0.0.1 5 127.0.0.1 22"), session(b"TERM=linux")]
+results["sessions"] = [session("python sudo bash sshd-session sshd"), session("python sudo bash sshd", "::1"),
+                       session("python sudo bash sshd-session", "127.0.0.1"), session("python sudo bash login"),
+                       # A multiplexer keeps the variables of a connection that may be long gone.
+                       session("python sudo bash tmux:server")]
 print(json.dumps(results))
 `;
 
@@ -248,12 +267,12 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.deepEqual(outcome('failed'), kept(3));
   for (const name of ['active', 'unknown']) assert.deepEqual(outcome(name), kept('refused'), name);
   // A preservation problem known in advance stops before anything in Cloudflare changes.
-  for (const name of ['mounted', 'foreign', 'orphaned', 'homeless', 'partialMarker'])
+  for (const name of ['mounted', 'sharedHome', 'remoteDisk', 'sharedGroup', 'foreign', 'orphaned', 'homeless', 'partialMarker'])
     assert.deepEqual(outcome(name), kept('refused', []), name);
   assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
   assert.deepEqual(outcome('staged'), [0, ['cloudflare'], true, false]);
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
-  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed']);
+  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed', 'refused']);
 });

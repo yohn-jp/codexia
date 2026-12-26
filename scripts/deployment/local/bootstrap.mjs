@@ -10,7 +10,7 @@ import { createDeploymentEdge } from '../../release/frontend/initial-publication
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { deploymentConfigIdentity } from '../bootstrap/public-env.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { acquireHostLock, currentHostLock, withHostLock } from '../engine/lock.mjs';
+import { acquireHostLock, currentHostLock, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import {
@@ -236,9 +236,8 @@ const absentEdge = (origin, observation, now) => ({
 /** Real wiring of every port to the canonical implementation. Nothing here reimplements Cloudflare, State or locking. */
 /** The process-boundary collaborators (external tools and networks); tests substitute only these, never the wiring. */
 export const defaultSeams = Object.freeze({
-  // Written by the root half of `uninstall` while it deletes the VM side (uninstall.py).
   stateVolumeAbsent,
-  removalStarted: () => Boolean(fs.lstatSync('/var/lib/codexia-bootstrap/uninstall.started', { throwIfNoEntry: false })),
+  removalStarted,
   acquireBootstrapRelease,
   loadCfApproval,
   prepareCfRuntime: options =>

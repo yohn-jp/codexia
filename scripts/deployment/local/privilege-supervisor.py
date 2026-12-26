@@ -126,6 +126,19 @@ def write_record(marker, value, owner):
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(staged, marker)
+    # The rename (and a newly made directory) survives a power loss only once its directory is durable.
+    for directory in (marker.parent, marker.parent.parent):
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def unshared_group(group, gid, everyone, member=None):
+    """The contract group is this product's only while nothing but its own account (`member`) uses it."""
+    return (group.gr_gid == gid and all(name == member for name in group.gr_mem)
+            and all(entry.pw_name == member for entry in everyone() if entry.pw_gid == gid))
 
 
 def require_intent_directory(directory, owner):
@@ -192,8 +205,7 @@ def ensure_service_account(contract_file=None, *, ask=ask, run=subprocess.run, l
     else:
         group = find(grp.getgrnam, "codexia")
         # Only an interrupted creation may have left the contract's group behind, and only while nothing else uses it.
-        ours = (resumable and group is not None and group.gr_gid == gid and not group.gr_mem
-                and all(entry.pw_gid != gid for entry in pwd.getpwall()))
+        ours = resumable and group is not None and unshared_group(group, gid, pwd.getpwall)
         occupied = [("uid", find(pwd.getpwuid, uid))]
         if not ours:
             occupied += [("gid", find(grp.getgrgid, gid)), ("グループ名", group)]
