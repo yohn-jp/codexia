@@ -11,8 +11,10 @@ import {
   BUILTIN_PALETTE,
   entryForShortcut,
   normalizePaletteSettings,
+  paletteSettings,
   planPaletteInsert,
   shortcutFromEvent,
+  storePaletteSettings,
 } from './editor/palette';
 import { normalizeTypographyPresets, normalizeTypographySettings, parseFontSizeInput, withTypographyPreset } from './editor/typography';
 
@@ -122,9 +124,13 @@ test('palette entries wrap or replace the selection and keep the cursor where wr
 });
 
 test('palette shortcuts require Alt, move between entries and ignore invalid stored values', () => {
-  const key = { code: 'KeyV', altKey: false, ctrlKey: true, metaKey: false, shiftKey: false };
-  assert.equal(shortcutFromEvent(key), null);
-  assert.equal(shortcutFromEvent({ ...key, ctrlKey: false, altKey: true, shiftKey: true }), 'Alt+Shift+V');
+  const key = { code: 'KeyV', altKey: true, ctrlKey: false, metaKey: false, shiftKey: true, getModifierState: () => false };
+  assert.equal(shortcutFromEvent(key), 'Alt+Shift+V');
+  assert.equal(shortcutFromEvent({ ...key, altKey: false, ctrlKey: true }), null);
+  assert.equal(shortcutFromEvent({ ...key, ctrlKey: true }), null);
+  assert.equal(shortcutFromEvent({ ...key, getModifierState: () => true }), null);
+  assert.equal(shortcutFromEvent({ ...key, shiftKey: false, code: 'KeyD' }), null);
+  assert.deepEqual(normalizePaletteSettings({ shortcuts: { x: 'Alt+F', y: 'Ctrl+Alt+1' } }).shortcuts, {});
   const stored = normalizePaletteSettings({ custom: [{ id: 'x', label: '定型', before: '文' }, { id: 1 }], shortcuts: { x: 'Alt+1' } });
   assert.equal(stored.custom.length, 1);
   assert.equal(entryForShortcut(stored, 'Alt+1')?.id, 'x');
@@ -140,6 +146,24 @@ test('named typography presets replace the same name and normalize stored values
     [['推敲', 22]],
   );
   assert.equal(normalizeTypographyPresets([{ name: '壊れた値', values: { fontSize: 100 } }, { name: '' }])[0]?.values.fontSize, 16);
+});
+
+test('a palette change that the browser cannot save still drives the shortcuts', () => {
+  const previous = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    },
+  } as unknown as Window & typeof globalThis;
+  try {
+    storePaletteSettings(assignShortcut(paletteSettings(), 'quotes', 'Alt+1'));
+    assert.equal(entryForShortcut(paletteSettings(), 'Alt+1')?.id, 'quotes');
+  } finally {
+    globalThis.window = previous;
+  }
 });
 
 test('typography preferences retain source ranges and reject invalid values', () => {

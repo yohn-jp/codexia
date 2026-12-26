@@ -1355,6 +1355,9 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await palette.getByRole('button', { name: '登録', exact: true }).click();
   await palette.getByRole('button', { name: '注記をお気に入りにする' }).click();
   await palette.getByLabel('注記のショートカット').press('Alt+Digit1');
+  await palette.getByLabel('名前').fill('一点');
+  await palette.getByLabel('挿入する文字（囲む場合は前側）').fill('…');
+  await palette.getByRole('button', { name: '登録', exact: true }).click();
   await display.locator('summary').click();
   await page.getByLabel('組版プリセット').selectOption('bunko');
   await page.getByLabel('組版の名前').fill('推敲');
@@ -1369,6 +1372,19 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await expectMarkdown(page, '本文');
   await palette.locator('summary').click();
   await expect(palette.getByRole('group', { name: 'お気に入り' }).getByRole('button', { name: '注記を挿入' })).toBeVisible();
+  // The ellipsis filter doubles a lone mark; writing continues after what was actually inserted.
+  await input.press('Control+End');
+  await palette.getByRole('group', { name: '自作' }).getByRole('button', { name: '一点を挿入' }).click();
+  await page.keyboard.type('続');
+  await expectMarkdown(page, '本文……続');
+
+  // A named preset can be applied again after a setting changed.
   await display.locator('summary').click();
-  await expect(display.getByRole('option', { name: '推敲' })).toBeAttached();
+  const presets = page.getByLabel('組版プリセット');
+  const size = page.getByLabel('原稿の文字サイズ');
+  await presets.selectOption({ label: '推敲' });
+  await size.fill('20');
+  await size.blur();
+  await presets.selectOption({ label: '推敲' });
+  await expect(size).toHaveValue('16');
 });

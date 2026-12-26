@@ -13,7 +13,7 @@ import { externalDocumentSync, setDocumentEvidence, textAnchorDecorationsExtensi
 import { manuscriptInput } from './codemirror.css';
 import { type DocumentEvidenceState, emptyDocumentEvidence, markEvidenceNeedsReview, type TextChange } from './evidence';
 import { MarkupCommands, type MarkupCommandsHandle, type MarkupKind } from './MarkupCommands';
-import { entryForShortcut, loadPaletteSettings, type PaletteEntry, planPaletteInsert, shortcutFromEvent } from './palette';
+import { entryForShortcut, type PaletteEntry, paletteSettings, planPaletteInsert, shortcutFromEvent } from './palette';
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
@@ -308,8 +308,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         markupDecorationsExtension,
         EditorView.domEventHandlers({
           keydown: (event, view) => {
-            const shortcut = event.isComposing || isViewComposing(view) ? null : shortcutFromEvent(event);
-            const entry = shortcut ? entryForShortcut(loadPaletteSettings(), shortcut) : undefined;
+            const writable = !view.state.readOnly && !event.isComposing && !isViewComposing(view);
+            const shortcut = writable ? shortcutFromEvent(event) : null;
+            const entry = shortcut ? entryForShortcut(paletteSettings(), shortcut) : undefined;
             if (!entry) return false;
             event.preventDefault();
             insertPaletteEntry(view, entry);
@@ -482,8 +483,9 @@ function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
     userEvent: 'input.type',
   });
   view.focus();
-  view.dispatch({ selection: { anchor: plan.cursor }, scrollIntoView: true });
-  const cursorDomPosition = view.domAtPos(plan.cursor);
+  // Input filters (ellipsis pairs) may have moved the caret with their own edit, so it is read from the result.
+  view.dispatch({ scrollIntoView: true });
+  const cursorDomPosition = view.domAtPos(view.state.selection.main.head);
   view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
 }
 

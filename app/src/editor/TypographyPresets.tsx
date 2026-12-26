@@ -33,18 +33,27 @@ export function TypographyPresets({
     setPresets(next);
     storeTypographyPresets(next);
   };
+  const valuesOf = (value: string): Partial<TypographySettings> | undefined => {
+    if (value.startsWith(OWN)) return presets.find(preset => preset.name === value.slice(OWN.length))?.values;
+    return value ? typographyPresetValues(value as TypographyPresetId) : undefined;
+  };
   const apply = (value: string) => {
     setSelected(value);
-    const values = value.startsWith(OWN)
-      ? presets.find(preset => preset.name === value.slice(OWN.length))?.values
-      : typographyPresetValues(value as TypographyPresetId);
+    const values = valuesOf(value);
     if (values) onApply(values);
   };
+  // A preset is shown as chosen only while its values are in effect, so choosing it again after a change applies it.
+  const inEffect = Object.entries(valuesOf(selected) ?? {}).every(([key, value]) => typography[key as keyof TypographySettings] === value);
   return (
     <>
       <label className={settingClassName}>
         組版
-        <Select data-ux-control="WRT-01.D" aria-label="組版プリセット" value={selected} onChange={event => apply(event.target.value)}>
+        <Select
+          data-ux-control="WRT-01.D"
+          aria-label="組版プリセット"
+          value={inEffect ? selected : ''}
+          onChange={event => apply(event.target.value)}
+        >
           <option value="" disabled>
             表示設定
           </option>
@@ -62,7 +71,7 @@ export function TypographyPresets({
       </label>
       <label className={settingClassName}>
         名前
-        <TextInput aria-label="組版の名前" maxLength={20} value={name} onChange={event => setName(event.target.value)} />
+        <TextInput aria-label="組版の名前" value={name} onChange={event => setName(event.target.value)} />
       </label>
       <button
         className={buttonClassName}

@@ -47,20 +47,28 @@ export function planPaletteInsert(value: string, from: number, to: number, entry
   return { from: start, to: end, insert: entry.before + selected + entry.after, cursor: start + entry.before.length + selected.length };
 }
 
+/** WindowsのChromiumがメニュー、アドレス欄、ツールバーの操作に使う組み合わせ。 */
+const BROWSER_SHORTCUTS = new Set(['Alt+D', 'Alt+E', 'Alt+F', 'Alt+Shift+A', 'Alt+Shift+B', 'Alt+Shift+I', 'Alt+Shift+T']);
+
 /**
- * Altを含む組み合わせだけをショートカットにする。コピー、貼り付け、Undoなどの標準操作と通常の入力は奪わない。
+ * 登録、読込、実行が共用する判定。AltかAlt+Shiftと英数字だけを使う。Ctrl+AltはAltGrと区別できないため使わない。
  */
+export function isUsableShortcut(shortcut: string): boolean {
+  return /^Alt\+(?:Shift\+)?[A-Z0-9]$/.test(shortcut) && !BROWSER_SHORTCUTS.has(shortcut);
+}
+
 export function shortcutFromEvent(event: {
   code: string;
   altKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
   shiftKey: boolean;
+  getModifierState(key: 'AltGraph'): boolean;
 }): string | null {
   const key = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code);
-  if (!event.altKey || !key) return null;
-  const modifiers = [event.ctrlKey && 'Ctrl', event.metaKey && 'Meta', 'Alt', event.shiftKey && 'Shift'].filter(Boolean);
-  return [...modifiers, key[1] ?? key[2]].join('+');
+  if (!key || !event.altKey || event.ctrlKey || event.metaKey || event.getModifierState('AltGraph')) return null;
+  const shortcut = `Alt+${event.shiftKey ? 'Shift+' : ''}${key[1] ?? key[2]}`;
+  return isUsableShortcut(shortcut) ? shortcut : null;
 }
 
 const STORAGE_KEY = 'scriptorium:writing-palette';
@@ -81,24 +89,53 @@ export function normalizePaletteSettings(value: unknown): PaletteSettings {
   return {
     custom: Array.isArray(record.custom) ? record.custom.filter(isEntry) : [],
     favorites: Array.isArray(record.favorites) ? record.favorites.filter(id => typeof id === 'string') : [],
-    shortcuts: Object.fromEntries(shortcuts.filter((pair): pair is [string, string] => typeof pair[1] === 'string')),
+    shortcuts: Object.fromEntries(
+      shortcuts.filter((pair): pair is [string, string] => typeof pair[1] === 'string' && isUsableShortcut(pair[1])),
+    ),
   };
 }
 
-export function loadPaletteSettings(): PaletteSettings {
-  try {
-    return normalizePaletteSettings(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null'));
-  } catch {
-    return normalizePaletteSettings(null);
+/*
+ * パレットの表示とショートカットの実行は、この1つの値を読む。ブラウザーへの保存に失敗しても、
+ * 画面に表示した登録内容とキーの動作は食い違わない。
+ */
+let shared: PaletteSettings | undefined;
+const listeners = new Set<() => void>();
+
+export function paletteSettings(): PaletteSettings {
+  if (!shared) {
+    try {
+      shared = normalizePaletteSettings(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null'));
+    } catch {
+      shared = normalizePaletteSettings(null);
+    }
   }
+  return shared;
 }
 
 export function storePaletteSettings(settings: PaletteSettings): void {
+  shared = settings;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // Writing preferences are best-effort and never block writing.
   }
+  for (const listener of listeners) listener();
+}
+
+export function subscribePaletteSettings(listener: () => void): () => void {
+  // Another tab of this browser saved the settings.
+  const reload = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY) return;
+    shared = undefined;
+    listener();
+  };
+  listeners.add(listener);
+  window.addEventListener('storage', reload);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', reload);
+  };
 }
 
 export function paletteEntries(settings: PaletteSettings): PaletteEntry[] {

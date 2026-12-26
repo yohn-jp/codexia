@@ -1,14 +1,14 @@
-import { type FormEvent, type KeyboardEvent, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useState, useSyncExternalStore } from 'react';
 import { TextArea, TextInput } from '../ui/Field';
 import {
   assignShortcut,
   BUILTIN_PALETTE,
-  loadPaletteSettings,
   type PaletteEntry,
-  type PaletteSettings,
   paletteEntries,
+  paletteSettings,
   shortcutFromEvent,
   storePaletteSettings,
+  subscribePaletteSettings,
 } from './palette';
 import * as styles from './WritingPalette.css';
 
@@ -26,12 +26,8 @@ export function WritingPalette({
   onInsert: (entry: PaletteEntry) => void;
   onFormat: (kind: 'ruby' | 'bouten') => void;
 }) {
-  const [settings, setSettings] = useState(loadPaletteSettings);
+  const settings = useSyncExternalStore(subscribePaletteSettings, paletteSettings);
   const [editing, setEditing] = useState(false);
-  const update = (next: PaletteSettings) => {
-    setSettings(next);
-    storePaletteSettings(next);
-  };
   const entries = paletteEntries(settings);
   const chip = (entry: PaletteEntry) => (
     <button
@@ -55,23 +51,23 @@ export function WritingPalette({
   ];
 
   const toggleFavorite = (id: string) =>
-    update({
+    storePaletteSettings({
       ...settings,
       favorites: settings.favorites.includes(id) ? settings.favorites.filter(other => other !== id) : [...settings.favorites, id],
     });
   const recordShortcut = (id: string, event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Backspace' || event.key === 'Delete') {
       event.preventDefault();
-      update(assignShortcut(settings, id, null));
+      storePaletteSettings(assignShortcut(settings, id, null));
       return;
     }
-    const shortcut = shortcutFromEvent(event);
+    const shortcut = shortcutFromEvent(event.nativeEvent);
     if (!shortcut) return;
     event.preventDefault();
-    update(assignShortcut(settings, id, shortcut));
+    storePaletteSettings(assignShortcut(settings, id, shortcut));
   };
   const remove = (id: string) =>
-    update(
+    storePaletteSettings(
       assignShortcut(
         {
           ...settings,
@@ -89,7 +85,10 @@ export function WritingPalette({
     const after = String(data.get('after'));
     const label = String(data.get('label')).trim() || (before + after).slice(0, 8);
     if (!before && !after) return;
-    update({ ...settings, custom: [...settings.custom, { id: crypto.randomUUID(), label, before, ...(after && { after }) }] });
+    storePaletteSettings({
+      ...settings,
+      custom: [...settings.custom, { id: crypto.randomUUID(), label, before, ...(after && { after }) }],
+    });
     event.currentTarget.reset();
   };
 
@@ -130,7 +129,7 @@ export function WritingPalette({
               </button>
               <TextInput
                 aria-label={`${entry.label}のショートカット`}
-                placeholder="Alt+キー"
+                placeholder="Alt+英数字"
                 readOnly
                 value={settings.shortcuts[entry.id] ?? ''}
                 onKeyDown={event => recordShortcut(entry.id, event)}
@@ -147,15 +146,15 @@ export function WritingPalette({
           <form className={styles.form} onSubmit={add}>
             <label className={styles.field}>
               名前
-              <TextInput name="label" maxLength={20} />
+              <TextInput name="label" />
             </label>
             <label className={styles.field}>
               挿入する文字（囲む場合は前側）
-              <TextArea name="before" rows={2} maxLength={1000} />
+              <TextArea name="before" rows={2} />
             </label>
             <label className={styles.field}>
               後側（囲む場合のみ）
-              <TextInput name="after" maxLength={100} />
+              <TextInput name="after" />
             </label>
             <button className={buttonClassName} type="submit">
               登録
