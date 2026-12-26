@@ -1314,11 +1314,19 @@ preparedAuthorTest(
       const box = await page.locator('.cm-selectionBackground').first().boundingBox();
       if (!box) throw new Error('selection is not drawn');
       // The native menu with copy and paste stays: the event is not cancelled and the editor keeps focus.
-      const cancelled = page.evaluate(
-        () => new Promise<boolean>(resolve => window.addEventListener('contextmenu', e => resolve(e.defaultPrevented), { once: true })),
-      );
+      await page.evaluate(() => {
+        const probe = window as Window & { __menuCancelled?: boolean };
+        probe.__menuCancelled = undefined;
+        window.addEventListener(
+          'contextmenu',
+          event => {
+            probe.__menuCancelled = event.defaultPrevented;
+          },
+          { once: true },
+        );
+      });
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
-      expect(await cancelled).toBe(false);
+      await expect.poll(() => page.evaluate(() => (window as Window & { __menuCancelled?: boolean }).__menuCancelled)).toBe(false);
       await expect(input).toBeFocused();
       return page.getByRole('toolbar', { name: '書式' });
     };
