@@ -173,7 +173,11 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   });
   assert.equal(bearerWrite.status, 403);
   assert.equal(((await bearerWrite.json()) as { code: string }).code, 'OAUTH_CLIENT_NOT_ALLOWED');
-  assert.ok(!(await persistence.read(reader => reader.listProjectPage!(200))).some(project => project.title === forbiddenTitle));
+  const listed = await persistence.read(async reader => {
+    assert.ok(reader.listProjectPage);
+    return reader.listProjectPage(200);
+  });
+  assert.ok(!listed.some(project => project.title === forbiddenTitle));
 
   const mixedCaseId = `aBCd${randomUUID().slice(4)}`;
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
@@ -333,7 +337,8 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
     (await anchorsWithAssertion.json()) as {
       anchors: Array<{ anchor: { id: string }; assertions: Array<{ assertion: { status: string } | null; link: { role: string } }> }>;
     }
-  ).anchors.find(entry => entry.anchor.id === anchorId)!;
+  ).anchors.find(entry => entry.anchor.id === anchorId);
+  assert.ok(assertionAnchor);
   assert.equal(assertionAnchor.assertions[0]?.assertion?.status, 'proposed');
   assert.equal(assertionAnchor.assertions[0]?.link.role, 'supports');
 
@@ -357,7 +362,8 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   const shiftedAnchors = (
     (await shiftedEvidence.json()) as { anchors: Array<{ anchor: { id: string; fromUtf16: number; status: string } }> }
   ).anchors;
-  const shiftedAnchor = shiftedAnchors.find(item => item.anchor.id === anchorId)!.anchor;
+  const shiftedAnchor = shiftedAnchors.find(item => item.anchor.id === anchorId)?.anchor;
+  assert.ok(shiftedAnchor);
   assert.equal(shiftedAnchor.fromUtf16, quoteStart + '💠'.length);
   assert.equal(shiftedAnchor.status, 'confirmed');
 
@@ -689,8 +695,11 @@ test('concurrent document POSTs stay within 999 active documents and deletion fr
   assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
   const successfulIndex = attempts.findIndex(response => response.status === 201);
   const failedIndex = 1 - successfulIndex;
-  const created = (await attempts[successfulIndex]!.json()) as { document: { id: string }; replayed: boolean };
-  const rejected = (await attempts[failedIndex]!.json()) as { code: string; error: string };
+  const succeeded = attempts[successfulIndex];
+  const failed = attempts[failedIndex];
+  assert.ok(succeeded && failed);
+  const created = (await succeeded.json()) as { document: { id: string }; replayed: boolean };
+  const rejected = (await failed.json()) as { code: string; error: string };
   assert.equal(created.replayed, false);
   assert.equal(rejected.code, 'PERSISTENCE_CONFLICT');
   assert.match(rejected.error, /at most 999 active documents/u);
