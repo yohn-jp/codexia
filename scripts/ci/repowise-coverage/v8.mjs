@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-
-export function inRuntimeSourceScope(relative) {
-  if (!/^(?:packages\/[^/]+\/src|modules\/[^/]+\/src|scripts)\//u.test(relative)) return false;
-  if (!/\.(?:js|cjs|mjs|jsx|ts|tsx)$/u.test(relative) || /\.d\.ts$/u.test(relative)) return false;
-  if (/\.(?:test|spec)\.(?:js|cjs|mjs|jsx|ts|tsx)$/u.test(relative)) return false;
-  if (/(?:^|\/)(?:node_modules|dist|build|coverage)(?:\/|$)/u.test(relative)) return false;
-  return !relative.startsWith('scripts/ci/repowise-coverage/');
-}
+import { inRuntimeSourceScope } from './coverage-contract.mjs';
 
 function inGeneratedRuntimeScope(relative) {
   return inRuntimeSourceScope(relative) || /^(?:packages\/[^/]+|modules\/[^/]+)\/dist\//u.test(relative);

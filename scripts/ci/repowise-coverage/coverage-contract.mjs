@@ -5,21 +5,32 @@ import { VERIFICATION_GROUPS, VERIFICATION_TASKS } from '../impact/contract.mjs'
 import { planDigest, validateVerificationPlan } from '../impact/plan.mjs';
 
 export const NODE_COVERAGE_GROUPS = Object.freeze(Object.keys(VERIFICATION_GROUPS).filter(group => group.startsWith('unit-')));
-export const COVERAGE_SOURCE_PATTERNS = Object.freeze([
-  'packages/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-  'modules/*/src/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-  'scripts/**/*.{js,cjs,mjs,jsx,ts,tsx}',
-]);
+// c8's include/exclude globs and the producer/collector whitelist describe the same source scope.
+const sourceRoots = ['packages/*/src', 'modules/*/src', 'scripts'];
+const sourceExtensions = ['js', 'cjs', 'mjs', 'jsx', 'ts', 'tsx'];
+const testSuffixes = ['test', 'spec'];
+const excludedDirectories = ['node_modules', 'dist', 'build', 'coverage'];
+const ownDirectory = 'scripts/ci/repowise-coverage';
+const extensionGlob = `{${sourceExtensions.join(',')}}`;
+export const COVERAGE_SOURCE_PATTERNS = Object.freeze(sourceRoots.map(root => `${root}/**/*.${extensionGlob}`));
 export const COVERAGE_EXCLUDE_PATTERNS = Object.freeze([
-  '**/*.test.{js,cjs,mjs,jsx,ts,tsx}',
-  '**/*.spec.{js,cjs,mjs,jsx,ts,tsx}',
+  ...testSuffixes.map(suffix => `**/*.${suffix}.${extensionGlob}`),
   '**/*.d.ts',
-  '**/node_modules/**',
-  '**/dist/**',
-  '**/build/**',
-  '**/coverage/**',
-  'scripts/ci/repowise-coverage/**',
+  ...excludedDirectories.map(directory => `**/${directory}/**`),
+  `${ownDirectory}/**`,
 ]);
+
+// Compile once; the producer and collector classify many source paths.
+const sourcePattern = new RegExp(
+  `^(?:${sourceRoots.map(root => root.replace('*', '[^/]+')).join('|')})/.*\\.(?:${sourceExtensions.join('|')})$`,
+  'su',
+);
+const excludedSourcePattern = new RegExp(`\\.(?:(?:${testSuffixes.join('|')})\\.(?:${sourceExtensions.join('|')})|d\\.ts)$`, 'u');
+const excludedDirectoryPattern = new RegExp(`(?:^|/)(?:${excludedDirectories.join('|')})(?:/|$)|^${ownDirectory}/`, 'u');
+
+export function inRuntimeSourceScope(relative) {
+  return sourcePattern.test(relative) && !excludedSourcePattern.test(relative) && !excludedDirectoryPattern.test(relative);
+}
 
 const sourceShaPattern = /^[a-f0-9]{40}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;
@@ -84,7 +95,7 @@ export function c8ReportArgs(mergeDirectory, reportDirectory) {
   ];
   for (const pattern of COVERAGE_SOURCE_PATTERNS) args.push('--include', pattern);
   for (const pattern of COVERAGE_EXCLUDE_PATTERNS) args.push('--exclude', pattern);
-  for (const extension of ['.js', '.cjs', '.mjs', '.jsx', '.ts', '.tsx']) args.push('--extension', extension);
+  for (const extension of sourceExtensions) args.push('--extension', `.${extension}`);
   return args;
 }
 

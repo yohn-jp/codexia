@@ -230,30 +230,22 @@ test('Repowise export strips source-adjacent function and branch metadata and ke
   assert.ok(!report.includes('exampleFunction'));
   assert.ok(!report.includes('BRDA'));
   assert.throws(() => validateLcov(Buffer.from('SF:/etc/passwd\nDA:1,1\nend_of_record\n'), '/workspace/codexia'), /absolute or unsafe/);
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:docs/private.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:app/src/main.tsx\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:edge/frontend/src/index.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:scripts/ci/repowise-coverage/lcov.mjs\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:packages/api/src/server.test.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
-  assert.throws(
-    () => validateLcov(Buffer.from('SF:packages/api/src/types.d.ts\nDA:1,1\nend_of_record\n'), '/workspace/codexia'),
-    /outside the documented runtime coverage scope/,
-  );
+  for (const source of [
+    'docs/private.ts',
+    'app/src/main.tsx',
+    'edge/frontend/src/index.ts',
+    'scripts/ci/repowise-coverage/lcov.mjs',
+    'packages/api/src/server.test.ts',
+    'packages/api/src/types.d.ts',
+    'packages/api/src/server.mts',
+    'packages/api/src/server.cts',
+  ]) {
+    assert.throws(
+      () => validateLcov(Buffer.from(`SF:${source}\nDA:1,1\nend_of_record\n`), '/workspace/codexia'),
+      /outside the documented runtime coverage scope/,
+      source,
+    );
+  }
 });
 
 test('the current reporter accepts its in-progress Verify run only by exact source/event/repository identity', () => {
