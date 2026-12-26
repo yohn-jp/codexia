@@ -209,6 +209,95 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       idempotencyKey: 'coauthor-delete',
     });
     assert.equal(deleted.changeSet.status, 'applied');
+    const readDocuments = async () => {
+      const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.documents', input: {} } });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      return result.structuredContent?.data as {
+        snapshot: { projectVersion: number };
+        documents: { id: string; kind: string; title: string; parentId: string | null; headRevisionId: string }[];
+      };
+    };
+    const readBefore = await readDocuments();
+    const volume = readBefore.documents.find(document => document.kind === 'volume');
+    assert.ok(volume);
+    const renamed = await invoke('core.hierarchy.update', {
+      target: { kind: 'volume', id: 'coauthor-volume' },
+      title: 'Renamed',
+      projectVersion: readBefore.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-rename',
+    });
+    assert.equal(renamed.changeSet.status, 'applied');
+    const renamedList = await readDocuments();
+    assert.equal(renamedList.documents.find(document => document.id === volume.id)?.title, 'Renamed');
+    const createNote = {
+      operation: 'create',
+      parentId: volume.id,
+      title: 'Note',
+      markdown: '原稿 😀\n',
+      projectVersion: renamedList.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-note-create',
+    };
+    const noteCreated = await invoke('core.note.change', createNote);
+    assert.equal(noteCreated.changeSet.status, 'applied');
+    assert.equal(noteCreated.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal((await invoke('core.note.change', createNote)).changeSet.id, noteCreated.changeSet.id);
+    const notes = await readDocuments();
+    const note = notes.documents.find(document => document.kind === 'note');
+    assert.ok(note?.headRevisionId);
+    const saveInput = {
+      documentId: note.id,
+      baseRevisionId: note.headRevisionId,
+      changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
+      idempotencyKey: 'coauthor-save',
+    };
+    const saved = await invoke('core.operation.save', saveInput);
+    assert.equal(saved.changeSet.status, 'applied');
+    assert.equal(saved.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal((await invoke('core.operation.save', saveInput)).changeSet.id, saved.changeSet.id);
+    const afterSave = await readDocuments();
+    const revision = afterSave.documents.find(document => document.id === note.id)?.headRevisionId;
+    assert.ok(revision !== undefined && revision !== note.headRevisionId);
+    const raw = await client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: note.id, snapshotId: revision } },
+    });
+    assert.notEqual(raw.isError, true, JSON.stringify(raw.structuredContent));
+    assert.equal(
+      (raw.structuredContent?.data as { manuscriptSnapshot: { document: { content: string } } } | undefined)?.manuscriptSnapshot.document
+        .content,
+      '改稿 😀\n',
+    );
+    const staleSave = await client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.operation.save', input: { ...saveInput, idempotencyKey: 'coauthor-stale-save' } },
+    });
+    assert.equal(staleSave.isError, true);
+    const moved = await invoke('core.note.change', {
+      operation: 'update',
+      documentId: note.id,
+      parentId: null,
+      title: 'Moved',
+      projectVersion: afterSave.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-move-note',
+    });
+    assert.equal(moved.changeSet.status, 'applied');
+    const afterMove = await readDocuments();
+    assert.equal(afterMove.documents.find(document => document.id === note.id)?.parentId, null);
+    const noteDeleted = await invoke('core.note.change', {
+      operation: 'delete',
+      documentId: note.id,
+      projectVersion: afterMove.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-delete-note',
+    });
+    assert.equal(noteDeleted.changeSet.status, 'applied');
+    assert.ok(!(await readDocuments()).documents.some(document => document.id === note.id));
+    const savedReceipt = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: saved.changeSet.id } });
+    assert.notEqual(savedReceipt.isError, true, JSON.stringify(savedReceipt.structuredContent));
+    assert.equal(
+      (savedReceipt.structuredContent?.data as { receipt: { changeSet: { id: string; status: string } } } | undefined)?.receipt.changeSet
+        .id,
+      saved.changeSet.id,
+    );
     const sourceId = randomUUID();
     const targetId = randomUUID();
     const status = await client.callTool({ name: 'get_status', arguments: {} });
