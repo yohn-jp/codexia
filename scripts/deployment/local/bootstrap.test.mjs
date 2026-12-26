@@ -568,7 +568,7 @@ async function checkAdoption(t, deployed) {
     // Evidence of another image never becomes a new initialization approval.
     const installedImage = interruptedImage;
     interruptedImage = `${installedImage}0`;
-    await assert.rejects(deps.prepareStateForAdoption(adoption), /導入記録が一致しません/u);
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /署名済み旧Releaseが必要/u);
     assert.deepEqual(calls, ['bootstrap']);
     assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
     interruptedImage = installedImage;
@@ -1582,6 +1582,118 @@ test('the probe token version and previous-secret expiry come from the State res
     assert.deepEqual(await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]), reissued);
   } finally {
     await deps.dispose();
+    f.cleanup();
+  }
+});
+
+test('a certified same-schema preparation can change image only before grant or owner creation', async () => {
+  const h = value => value.repeat(64);
+  const { preparedCandidateBinding } = await import('./bootstrap.mjs');
+  const { buildPushDeploymentCertificate } = await import('../admission/certificate.mjs');
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+  const repo = { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } };
+  const certified = (i, version) => {
+    const sha = i.repeat(40);
+    return buildPushDeploymentCertificate({
+      context,
+      verifiedMainSha: sha,
+      verifiedMainTree: 'c'.repeat(40),
+      verifyRun: {
+        path: '.github/workflows/verify.yml',
+        event: 'push',
+        head_branch: 'main',
+        status: 'completed',
+        conclusion: 'success',
+        repository: repo,
+        head_repository: repo,
+        head_sha: sha,
+        id: 10,
+        run_attempt: 1,
+      },
+      producerReceipt: {
+        ...context,
+        format: 'codexia-backend-build/v1',
+        event: 'workflow_run',
+        sourceSha: sha,
+        version,
+        workflowRunId: 11,
+        workflowRunNumber: 12,
+        sourceTree: 'c'.repeat(40),
+        artifacts: { full: { id: 13, digest: `sha256:${h('d')}`, producerAttempt: 1, archiveSha256: h('e') } },
+      },
+      profile: 'full',
+      image: `ghcr.io/yohn-jp/codexia-backend@sha256:${h(i)}`,
+      identity: {
+        format: 'codexia-backend-identity/v1',
+        sourceSha: sha,
+        version,
+        profile: 'full',
+        platform: 'linux/amd64',
+        migrationFingerprint: `sha256:${h('b')}`,
+        persistenceFormat: 1,
+        apiEpoch: 1,
+      },
+    });
+  };
+  const prior = certified('a', '0.1.1');
+  const candidate = certified('f', '0.1.2');
+  const database = {
+    state: 'initialized',
+    authState: 'pending',
+    schemaFingerprint: prior.identity.migrationFingerprint,
+    setupImage: prior.image,
+    clusterId: '123',
+    databaseOid: '456',
+    authoringEmpty: true,
+    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
+  };
+  const host = {
+    H: 'ready',
+    hostId: h('a'),
+    backend: { state: 'absent' },
+    transaction: null,
+    database,
+    topology: { systemUnits: { gateState: 'closed' } },
+  };
+  const result = preparedCandidateBinding({ host, target: context, prior, candidate });
+  assert.equal(result.priorImage, prior.image);
+  assert.equal(result.image, candidate.image);
+  assert.equal(result.database, '123:456');
+  assert.equal(
+    preparedCandidateBinding({
+      host: { ...host, database: { ...database, setupImage: candidate.image } },
+      target: context,
+      prior,
+      candidate,
+    }),
+    null,
+  );
+  for (const changed of [
+    { ...host, backend: { state: 'setup' } },
+    { ...host, topology: { systemUnits: { gateState: 'open' } } },
+    { ...host, database: { ...database, authoringEmpty: false } },
+    { ...host, database: { ...database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: h('e') } } },
+    { ...host, database: { ...database, authState: 'ready' } },
+    { ...host, database: { ...database, schemaFingerprint: `sha256:${h('c')}` } },
+  ])
+    assert.throws(() => preparedCandidateBinding({ host: changed, target: context, prior, candidate }));
+  assert.throws(() => preparedCandidateBinding({ host, target: context, prior: null, candidate }));
+  const f = fixture();
+  const acquire = f.seams.acquireBootstrapRelease;
+  f.seams.acquireBootstrapRelease = async input => {
+    const release = await acquire(input);
+    return { ...release, admission: { ...release.admission, certificate: input.source.directory === '/prior' ? prior : candidate } };
+  };
+  const observe = f.seams.localHostObserver;
+  f.seams.localHostObserver = (...args) => ({
+    observe: async options => ({ ...(await observe(...args).observe(options)), host }),
+  });
+  const lines = [];
+  try {
+    assert.equal(await run(['plan', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home], f.seams, lines), 2);
+    assert.match(lines.join(''), /prepared-candidate@[a-f0-9]{64}/u);
+    assert.match(lines.join(''), /未登録の準備済みDB/u);
+  } finally {
     f.cleanup();
   }
 });

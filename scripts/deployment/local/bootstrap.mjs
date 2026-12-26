@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { compareComponentVersions } from '../../release/components/version.mjs';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
+import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { currentHostLock, withHostLock } from '../engine/lock.mjs';
@@ -269,6 +271,61 @@ export function currentReleaseSource(values, root = repositoryRoot) {
   assert.ok(values.repository, '--repository <owner>/codexia が必要');
   assert.ok(Boolean(directory) !== Boolean(tag), '--release-dir か --release-tag のいずれか一方が必要');
   return directory ? { directory } : { tag, repository: values.repository };
+}
+
+/** A fully prepared, unregistered database may move to a newer image without modifying its schema. */
+export function preparedCandidateBinding({ host, target, prior, candidate }) {
+  const database = host.database;
+  const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
+  if (!prepared || prepared === candidate.image || !['absent', 'setup'].includes(host.backend?.state)) return null;
+  const stop = (message, next) => {
+    throw new NeedsAction('PREPARED_CANDIDATE', message, next);
+  };
+  if (!prior || prior.image !== prepared)
+    stop(
+      '準備済みBackendの署名済み旧Releaseが必要です',
+      '旧パッケージから同梱配備セットを取り出し、--prior-release-dir で指定してください',
+    );
+  const previous = validatePushDeploymentCertificate(prior, prior.verifiedMainSha, target);
+  const next = validatePushDeploymentCertificate(candidate, candidate.verifiedMainSha, target);
+  if (
+    previous.identity.profile !== 'full' ||
+    next.identity.profile !== 'full' ||
+    compareComponentVersions(next.identity.version, previous.identity.version) <= 0 ||
+    previous.identity.persistenceFormat !== next.identity.persistenceFormat ||
+    database.schemaFingerprint !== previous.identity.migrationFingerprint ||
+    next.identity.migrationFingerprint !== previous.identity.migrationFingerprint
+  )
+    stop(
+      '準備済みDBと候補のschemaが同一ではありません',
+      '旧認定と実適用済み移行ステップを照合する保護移行が必要です。再初期化しないでください',
+    );
+  if (
+    host.backend.state !== 'absent' ||
+    host.transaction !== null ||
+    host.topology?.systemUnits?.gateState !== 'closed' ||
+    !(host.H === 'ready' || host.topology?.hostReadyExceptConnector === true) ||
+    !/^[a-f0-9]{64}$/u.test(host.hostId ?? '') ||
+    !/^[1-9][0-9]{0,19}$/u.test(database.clusterId ?? '') ||
+    !/^[1-9][0-9]{0,9}$/u.test(database.databaseOid ?? '') ||
+    database.state !== 'initialized' ||
+    database.authState !== 'pending' ||
+    database.authoringEmpty !== true ||
+    database.ownerSetupCheckpoint?.setupMarkerPresent !== true ||
+    database.ownerSetupCheckpoint.grantBindingSha256 !== null
+  )
+    stop('未登録・未発行の安全な準備状態を確認できません', '現在のOwner・grant・API公開状態を保全し、対応する保護再開を選択してください');
+  return {
+    target,
+    hostId: host.hostId,
+    database: `${database.clusterId}:${database.databaseOid}`,
+    priorImage: prepared,
+    priorSource: previous.verifiedMainSha,
+    image: candidate.image,
+    source: next.verifiedMainSha,
+    fingerprint: next.identity.migrationFingerprint,
+    secretSet: digestEvidence(host.topology?.secretHashes ?? {}),
+  };
 }
 
 export async function buildDeps(
@@ -869,6 +926,13 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    const preparation = preparedCandidateBinding({
+      host: host.host,
+      target,
+      prior: state.prior,
+      candidate: state.release.admission.certificate,
+    });
+    if (preparation) return { ...host, preparedCandidate: preparation };
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;
@@ -1186,6 +1250,43 @@ export async function buildDeps(
     observeWorld,
     interactiveAdoption: !nonInteractive && !values['auto-approve'],
     probeTokenAddress: PROBE_TOKEN_ADDRESS,
+    async rebindPreparedCandidate(binding) {
+      return withHostLock(stateDirectory, async lock => {
+        const current = await hostObserver({ skipSchemaPlan: true });
+        assert.deepEqual(
+          preparedCandidateBinding({ host: current.host, target, prior: state.prior, candidate: state.release.admission.certificate }),
+          binding,
+          '準備済み候補の承認後に観測が変わりました',
+        );
+        await withPrivateDirectory('codexia-preparation-', async directory => {
+          const extraVarsFile = path.join(directory, 'vars.json');
+          fs.writeFileSync(
+            extraVarsFile,
+            JSON.stringify({
+              codexia_prepared_candidate: binding,
+              codexia_host_lock_holder_pid: process.pid,
+            }),
+            { mode: 0o600, flag: 'wx' },
+          );
+          await ports.ansible.playbook('rebind-prepared-candidate.yml', { target, extraVarsFile }, lock);
+        });
+        const verified = await hostObserver({ skipSchemaPlan: true });
+        const database = verified.host.database;
+        assert.ok(
+          verified.host.hostId === binding.hostId &&
+            verified.host.backend.state === 'absent' &&
+            verified.host.transaction === null &&
+            verified.host.topology?.systemUnits?.gateState === 'closed' &&
+            `${database.clusterId}:${database.databaseOid}` === binding.database &&
+            database.setupImage === binding.image &&
+            database.schemaFingerprint === binding.fingerprint &&
+            database.authState === 'pending' &&
+            database.ownerSetupCheckpoint?.grantBindingSha256 === null &&
+            database.authoringEmpty === true,
+          '準備候補の付け替えを観測できません。再観測してください',
+        );
+      });
+    },
     async prepareStateForAdoption(binding) {
       return withHostLock(stateDirectory, async lock => {
         const fresh = await observeWorld({ inspectAdoption: true });

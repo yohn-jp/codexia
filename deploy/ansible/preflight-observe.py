@@ -664,6 +664,10 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     }
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
+        if resume_clean and has_marker:
+            empty = sql("codexia", "SELECT NOT EXISTS (SELECT FROM public.project);")
+            require(empty in ("t", "f"))
+            result["authoringEmpty"] = empty == "t"
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"
     elif owner["consumed"] and owner["ownerCount"] == 1 and owner["ownerBinding"]:
