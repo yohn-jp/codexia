@@ -2231,10 +2231,13 @@ test('a failed episode map read never enables a replacement proposal before retr
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'The publishing contribution is selected by the full profile.');
   await fixture(page, authorizeAuthor);
   let failed = true;
-  const gate = Promise.withResolvers<void>();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
   await page.route('**/api/projects/*/actions/publishing.episodes.read', async route => {
     if (!failed) return route.continue();
-    await gate.promise;
+    await gate;
     return route.abort();
   });
   const menu = page.locator('.st-workspace-panel-menu');
@@ -2245,7 +2248,7 @@ test('a failed episode map read never enables a replacement proposal before retr
   try {
     await expect(save).toBeDisabled();
     await expect(panel.getByText('公開回はまだありません。', { exact: false })).toHaveCount(0);
-    gate.resolve();
+    release();
     await expect(panel.getByRole('alert')).toBeVisible();
     await expect(save).toBeDisabled();
     await expect(panel.getByText('公開回はまだありません。', { exact: false })).toHaveCount(0);
@@ -2254,7 +2257,7 @@ test('a failed episode map read never enables a replacement proposal before retr
     await expect(panel.getByText('公開回はまだありません。', { exact: false })).toBeVisible();
     await expect(save).toBeEnabled();
   } finally {
-    gate.resolve();
+    release();
   }
 });
 
