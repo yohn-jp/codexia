@@ -873,6 +873,7 @@ preparedAuthorTest(
         }
         await page.getByRole('button', { name: persistenceLabels.backToEditing }).click();
         await expect(editor(page)).toBeVisible();
+        await expect(page.locator('.cm-line', { hasText: '第130段落' })).toBeInViewport();
       }
     }
   },
