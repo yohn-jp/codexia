@@ -11,6 +11,25 @@ test('cursor preflight does not classify valid input as a rejection', async () =
   ).toString('base64url');
   assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor}` }), null);
 });
+test('audit cursor preflight rejects malformed input but admits a valid continuation', async () => {
+  const operation = 'GET /api/v1/persistence/projects/{projectId}/audit';
+  assert.equal((await expectedDomainRejection({ ...base, operation, query: 'cursor=' })).code, 'INVALID_CURSOR');
+  const cursor = time => Buffer.from(JSON.stringify([time, 'native:fixture'])).toString('base64url');
+  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor('2026-11-20T00:00:00.000123Z')}` }), null);
+  const longestId = `core:["${'x'.repeat(128)}", "2147483647", "proposal:${'y'.repeat(128)}"]`;
+  const longest = Buffer.from(JSON.stringify(['2026-11-20T00:00:00.000123Z', longestId])).toString('base64url');
+  assert.ok(longest.length <= 512, 'the longest legitimate Core receipt fits the wire cursor contract');
+  assert.equal(await expectedDomainRejection({ ...base, operation, query: `cursor=${longest}` }), null);
+  for (const invalid of ['a'.repeat(513), `${longest}=`, `${longest}!`]) {
+    assert.equal(
+      (await expectedDomainRejection({ ...base, operation, query: `cursor=${encodeURIComponent(invalid)}` })).code,
+      'INVALID_CURSOR',
+    );
+  }
+  for (const invalid of ['2026-02-30T00:00:00.000123Z', '2026-01-01T24:00:00.000000Z', '0000-01-01T00:00:00.000000Z']) {
+    assert.equal((await expectedDomainRejection({ ...base, operation, query: `cursor=${cursor(invalid)}` })).code, 'INVALID_CURSOR');
+  }
+});
 test('duplicate archive graph identity is semantic; malformed shape is not', async () => {
   const operation = 'POST /api/v1/persistence/import';
   const archive = {

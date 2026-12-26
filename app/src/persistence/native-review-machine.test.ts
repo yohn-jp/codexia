@@ -81,6 +81,20 @@ test('approval and rejection are available only from proposed state', async () =
   actor.stop();
 });
 
+test('an audit link opens the requested ChangeSet even when it is outside the recent feed', async () => {
+  const historical = { ...changeSet, id: 'older-accepted-change', status: 'applied' } as ChangeSet;
+  const { actor } = harness({
+    async get(_projectId, id) {
+      return { changeSet: id === historical.id ? historical : changeSet };
+    },
+  });
+  actor.send({ type: 'LOAD.REQUESTED', requestedId: historical.id });
+  const result = await waitFor(actor, snapshot => snapshot.matches('idle') && snapshot.context.detail !== null, { timeout: 1_000 });
+  assert.equal(result.context.detail?.changeSet.id, historical.id);
+  assert.equal(result.context.selectedId, historical.id);
+  actor.stop();
+});
+
 test('a failed feed refresh preserves the last native ChangeSet list', async () => {
   let fail = false;
   const { actor, calls, load } = harness({

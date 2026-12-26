@@ -29,8 +29,11 @@ interface Work {
 /** The client being added or changed; `confirming` shows exactly what will be saved. */
 interface Draft {
   readonly existing: boolean;
+  readonly revision: number;
   readonly clientId: string;
   readonly projectIds: readonly string[];
+  readonly coauthorProjectIds: readonly string[];
+  readonly previousCoauthorProjectIds: readonly string[];
   readonly confirming: boolean;
 }
 
@@ -43,6 +46,10 @@ async function allWorks(): Promise<Work[]> {
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   return works;
+}
+
+function modeLabel(projectId: string, coauthorProjectIds: readonly string[]): string {
+  return coauthorProjectIds.includes(projectId) ? '共同執筆モード' : '提案モード';
 }
 
 function hostName(clientId: string): string {
@@ -63,7 +70,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const [loaded, setLoaded] = useState<{ list: McpClientList; works: Work[] } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ clientId: string; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -83,7 +90,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     void reload();
   }, []);
 
-  async function run(command: McpClientCommand, done: string) {
+  async function run(command: McpClientCommand, revision: number, done: string) {
     if (!loaded || busy) return;
     setBusy(true);
     setMessage('');
@@ -91,19 +98,25 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     let listFailure = `${done}一覧を更新できませんでした。`;
     try {
       await requireFreshOwnerPasskey();
-      await runMcpClientCommand(command, loaded.list.revision);
-      setDraft(null);
-      setRemoving(null);
+      await runMcpClientCommand(command, revision);
     } catch (error) {
       result = failureText(error);
       listFailure = outcomeWasUnconfirmed(error)
         ? '操作結果を確認できず、一覧も更新できませんでした。'
         : `${result}一覧を更新できませんでした。`;
     }
+    // A confirmation belongs to its observed revision. Discard it on every outcome, including a conflict or response loss,
+    // before reloading, so a stale grant can never be resubmitted with a newly observed revision.
+    setDraft(null);
+    setRemoving(null);
     setMessage((await reload()) ? result : listFailure);
     setBusy(false);
   }
 
+  const modeChanged =
+    draft !== null &&
+    (draft.coauthorProjectIds.length !== draft.previousCoauthorProjectIds.length ||
+      draft.coauthorProjectIds.some(projectId => !draft.previousCoauthorProjectIds.includes(projectId)));
   const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
 
   return (
@@ -112,7 +125,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
         外部AI（MCP）
       </Heading>
       <p className={styles.intro}>
-        許可したクライアントだけが、割り当てた作品を読み取りと提案の範囲で利用できます。許可の追加だけでは外部公開は有効になりません。
+        許可したクライアントは作品ごとに提案モード（既定）または共同執筆モードで利用できます。共同執筆モードでは作者の個別承認を待たずに作品を変更できます。許可の追加だけでは外部公開は有効になりません。
       </p>
       {loaded === null && !message && (
         <p className={styles.hint} role="status">
@@ -144,9 +157,13 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
               <div className={styles.itemMain}>
                 <h4 className={styles.heading({ level: 'h4' })}>{hostName(client.clientId)}</h4>
                 <p className={styles.meta}>{client.clientId}</p>
-                <p className={styles.meta}>作品: {client.projectIds.map(titleOf).join('、')}</p>
+                {client.projectIds.map(projectId => (
+                  <p className={styles.meta} key={projectId}>
+                    作品: {titleOf(projectId)}（{modeLabel(projectId, client.coauthorProjectIds)}）
+                  </p>
+                ))}
               </div>
-              {removing === client.clientId ? (
+              {removing?.clientId === client.clientId ? (
                 <div>
                   <p className={styles.hint}>
                     パスキーで再認証した後、{hostName(client.clientId)} の許可を削除します。接続と同意は失効します。
@@ -155,7 +172,9 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     tone="dangerOutline"
                     type="button"
                     disabled={busy}
-                    onClick={() => void run({ type: 'remove', clientId: client.clientId }, '許可を削除し、接続と同意を失効しました。')}
+                    onClick={() =>
+                      void run({ type: 'remove', clientId: client.clientId }, removing.revision, '許可を削除し、接続と同意を失効しました。')
+                    }
                   >
                     パスキーで認証して削除
                   </Button>
@@ -173,10 +192,18 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                       setMessage('');
                       setRemoving(null);
                       const projectIds = client.projectIds.filter(projectId => loaded.works.some(work => work.id === projectId));
-                      setDraft({ existing: true, clientId: client.clientId, projectIds, confirming: false });
+                      setDraft({
+                        existing: true,
+                        revision: loaded.list.revision,
+                        clientId: client.clientId,
+                        projectIds,
+                        coauthorProjectIds: client.coauthorProjectIds.filter(projectId => projectIds.includes(projectId)),
+                        previousCoauthorProjectIds: client.coauthorProjectIds,
+                        confirming: false,
+                      });
                     }}
                   >
-                    作品を変更
+                    作品・モードを変更
                   </Button>
                   <Button
                     tone="quiet"
@@ -185,7 +212,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     onClick={() => {
                       setMessage('');
                       setDraft(null);
-                      setRemoving(client.clientId);
+                      setRemoving({ clientId: client.clientId, revision: loaded.list.revision });
                     }}
                   >
                     許可を削除
@@ -204,7 +231,15 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
           onClick={() => {
             setMessage('');
             setRemoving(null);
-            setDraft({ existing: false, clientId: '', projectIds: [], confirming: false });
+            setDraft({
+              existing: false,
+              revision: loaded.list.revision,
+              clientId: '',
+              projectIds: [],
+              coauthorProjectIds: [],
+              previousCoauthorProjectIds: [],
+              confirming: false,
+            });
           }}
         >
           クライアントを追加
@@ -252,21 +287,43 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
             <legend>利用できる作品</legend>
             {loaded.works.length === 0 && <p className={styles.empty}>作品がありません。</p>}
             {loaded.works.map(work => (
-              <label className={styles.meta} key={work.id}>
-                <CheckInput
-                  type="checkbox"
-                  checked={draft.projectIds.includes(work.id)}
-                  onChange={event =>
-                    setDraft({
-                      ...draft,
-                      projectIds: event.target.checked
-                        ? [...draft.projectIds, work.id]
-                        : draft.projectIds.filter(projectId => projectId !== work.id),
-                    })
-                  }
-                />{' '}
-                {work.title}
-              </label>
+              <div className={styles.itemMain} key={work.id}>
+                <label className={styles.meta}>
+                  <CheckInput
+                    type="checkbox"
+                    checked={draft.projectIds.includes(work.id)}
+                    onChange={event =>
+                      setDraft({
+                        ...draft,
+                        projectIds: event.target.checked
+                          ? [...draft.projectIds, work.id]
+                          : draft.projectIds.filter(projectId => projectId !== work.id),
+                        coauthorProjectIds: event.target.checked
+                          ? draft.coauthorProjectIds
+                          : draft.coauthorProjectIds.filter(projectId => projectId !== work.id),
+                      })
+                    }
+                  />{' '}
+                  {work.title}
+                </label>
+                <label className={styles.meta}>
+                  <CheckInput
+                    type="checkbox"
+                    aria-label={`共同執筆を許可: ${work.title}`}
+                    disabled={!draft.projectIds.includes(work.id) || busy}
+                    checked={draft.coauthorProjectIds.includes(work.id)}
+                    onChange={event =>
+                      setDraft({
+                        ...draft,
+                        coauthorProjectIds: event.target.checked
+                          ? [...draft.coauthorProjectIds, work.id]
+                          : draft.coauthorProjectIds.filter(projectId => projectId !== work.id),
+                      })
+                    }
+                  />{' '}
+                  共同執筆を許可
+                </label>
+              </div>
             ))}
           </fieldset>
           <div className={styles.providerActions}>
@@ -281,15 +338,30 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       )}
       {loaded !== null && draft?.confirming === true && (
         <div className={styles.providerForm}>
-          <p className={styles.confirmText}>
-            {hostName(draft.clientId)} に次の作品を許可します: {draft.projectIds.map(titleOf).join('、')}
-          </p>
+          <p className={styles.confirmText}>{hostName(draft.clientId)} に次の作品を許可します:</p>
           <p className={styles.meta}>{draft.clientId}</p>
+          <ul>
+            {draft.projectIds.map(projectId => (
+              <li key={projectId}>
+                {titleOf(projectId)}（{modeLabel(projectId, draft.coauthorProjectIds)}）
+              </li>
+            ))}
+          </ul>
+          {draft.coauthorProjectIds.length > 0 && (
+            <p className={styles.confirmText}>共同執筆を許可した作品では、外部AIが個別承認なしで変更できます。</p>
+          )}
+          {Boolean(modeChanged) && <p className={styles.hint}>モードの変更により既存の接続は失効します。外部AIで再接続してください。</p>}
           <div className={styles.providerActions}>
             <Button
               type="button"
               disabled={busy}
-              onClick={() => void run({ type: 'set', clientId: draft.clientId, projectIds: draft.projectIds }, '許可を保存しました。')}
+              onClick={() =>
+                void run(
+                  { type: 'set', clientId: draft.clientId, projectIds: draft.projectIds, coauthorProjectIds: draft.coauthorProjectIds },
+                  draft.revision,
+                  '許可を保存しました。',
+                )
+              }
             >
               {busy ? '再認証・保存中…' : 'パスキーで認証して保存'}
             </Button>

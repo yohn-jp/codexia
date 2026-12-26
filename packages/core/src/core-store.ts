@@ -81,8 +81,8 @@ export class CoreStore implements MutationCoordinator {
     const last = projects.at(-1);
     return { projects, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id } : null };
   }
-  async createProject(input: { title: string; settings?: JsonObject }): Promise<Project> {
-    return this.persistence.transaction(tx => tx.createProject(input));
+  async createProject(input: { title: string; settings?: JsonObject }, actorId?: string): Promise<Project> {
+    return this.persistence.transaction(tx => tx.createProject(input), actorId ? { ownerActorId: actorId } : undefined);
   }
 
   async prepareSnapshotReuse(project: string): Promise<void> {

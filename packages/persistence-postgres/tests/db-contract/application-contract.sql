@@ -63,13 +63,14 @@ VALUES ('11111111-1111-4111-8111-111111111111', 'contract-save-1', 'document.sav
 SELECT tables_are('public', ARRAY[
   'anchor_history', 'assertion', 'assertion_evidence', 'change_set',
   'document', 'document_revision', 'edit_operation', 'knowledge_alias', 'knowledge_node',
-  'knowledge_relation', 'mention_link', 'module_record', 'project', 'text_anchor'
+  'knowledge_relation', 'mention_link', 'module_record', 'project', 'project_operation_audit', 'text_anchor'
 ], 'application table set is exact');
 
 SELECT columns_are('public', 'project', ARRAY['id', 'title', 'settings', 'version', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'document', ARRAY['project_id', 'id', 'parent_id', 'kind', 'title', 'order_key', 'head_revision_id', 'version', 'created_at', 'updated_at', 'deleted_at']);
 SELECT columns_are('public', 'document_revision', ARRAY['project_id', 'document_id', 'id', 'parent_revision_id', 'markdown', 'sha256', 'author_id', 'created_at']);
-SELECT columns_are('public', 'edit_operation', ARRAY['project_id', 'idempotency_key', 'operation_type', 'document_id', 'base_revision_id', 'new_revision_id', 'request_sha256', 'change_desc', 'client_id', 'response_document', 'created_at']);
+SELECT columns_are('public', 'edit_operation', ARRAY['project_id', 'idempotency_key', 'operation_type', 'document_id', 'base_revision_id', 'new_revision_id', 'request_sha256', 'change_desc', 'client_id', 'response_document', 'created_at', 'audit_actor_id', 'before_project_version', 'after_project_version']);
+SELECT columns_are('public', 'project_operation_audit', ARRAY['project_id', 'id', 'actor_id', 'operation', 'targets', 'before_version', 'after_version', 'created_at']);
 SELECT columns_are('public', 'knowledge_node', ARRAY['project_id', 'id', 'type', 'name', 'attributes', 'status', 'version', 'deleted_at', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'knowledge_alias', ARRAY['project_id', 'id', 'node_id', 'surface', 'normalized', 'scope', 'status', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'knowledge_relation', ARRAY['project_id', 'id', 'source_id', 'target_id', 'type', 'attributes', 'validity', 'status', 'version', 'created_at', 'updated_at']);
@@ -85,6 +86,7 @@ SELECT has_pk('public'::name, 'project'::name, 'project has a primary key');
 SELECT has_pk('public'::name, 'document'::name, 'document has a primary key');
 SELECT has_pk('public'::name, 'document_revision'::name, 'document_revision has a primary key');
 SELECT has_pk('public'::name, 'edit_operation'::name, 'edit_operation has a primary key');
+SELECT has_pk('public'::name, 'project_operation_audit'::name, 'project audit receipts have a primary key');
 SELECT has_pk('public'::name, 'knowledge_node'::name, 'knowledge_node has a primary key');
 SELECT has_pk('public'::name, 'knowledge_alias'::name, 'knowledge_alias has a primary key');
 SELECT has_pk('public'::name, 'knowledge_relation'::name, 'knowledge_relation has a primary key');
@@ -99,6 +101,7 @@ SELECT has_pk('public'::name, 'module_record'::name, 'module_record has a primar
 SELECT has_fk('public'::name, 'document'::name, 'document is project scoped by foreign keys');
 SELECT has_fk('public'::name, 'document_revision'::name, 'revisions are document and project scoped');
 SELECT has_fk('public'::name, 'edit_operation'::name, 'edit receipts are document and project scoped');
+SELECT has_fk('public'::name, 'project_operation_audit'::name, 'project audit receipts are project scoped');
 SELECT has_fk('public'::name, 'knowledge_alias'::name, 'aliases are project scoped');
 SELECT has_fk('public'::name, 'knowledge_relation'::name, 'relations are project scoped');
 SELECT has_fk('public'::name, 'text_anchor'::name, 'anchors are document and revision scoped');
@@ -118,6 +121,7 @@ SELECT col_has_check('public'::name, 'change_set'::name, 'status'::name, 'Change
 SELECT has_index('public'::name, 'document'::name, 'document_parent_order_idx'::name, 'document parent ordering index exists');
 SELECT has_index('public'::name, 'document_revision'::name, 'document_revision_history_idx'::name, 'revision history index exists');
 SELECT has_index('public'::name, 'edit_operation'::name, 'edit_operation_document_idx'::name, 'edit receipt lookup index exists');
+SELECT has_index('public'::name, 'project_operation_audit'::name, 'project_operation_audit_page_idx'::name, 'project audit cursor index exists');
 SELECT has_index('public'::name, 'knowledge_node'::name, 'knowledge_node_name_idx'::name, 'knowledge name lookup index exists');
 SELECT has_index('public'::name, 'knowledge_alias'::name, 'knowledge_alias_same_node_idx'::name, 'same-node alias uniqueness index exists');
 SELECT has_index('public'::name, 'knowledge_alias'::name, 'knowledge_alias_lookup_idx'::name, 'alias lookup index exists');
@@ -230,13 +234,18 @@ SELECT ok(has_table_privilege('codexia', 'public.edit_operation', 'SELECT')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'UPDATE')
   AND NOT has_table_privilege('codexia', 'public.edit_operation', 'DELETE'),
   'DBV-006 confirmed edit receipts are INSERT and SELECT only for the application login');
+SELECT ok(has_table_privilege('codexia', 'public.project_operation_audit', 'SELECT')
+  AND has_table_privilege('codexia', 'public.project_operation_audit', 'INSERT')
+  AND NOT has_table_privilege('codexia', 'public.project_operation_audit', 'UPDATE')
+  AND NOT has_table_privilege('codexia', 'public.project_operation_audit', 'DELETE'),
+  'DBV-006 project audit receipts are INSERT and SELECT only for the application login');
 -- Mirrors privileges/application-privileges.sql over every managed table; Revisions and edit receipts stay append-only.
 SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catalog.pg_class c
   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
   CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS privilege(p)
   WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p', 'v', 'm')
     AND has_table_privilege('codexia', c.oid, privilege.p) <> (privilege.p IN ('SELECT', 'INSERT')
-      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass))$$,
+      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass, 'public.project_operation_audit'::regclass))$$,
   'DBV-006 the application login holds exactly its DML on every managed table');
 SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$',
   'DBV-006 the schema has a certified release binding');

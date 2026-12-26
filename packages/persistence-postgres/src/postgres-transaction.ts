@@ -68,6 +68,7 @@ import {
   type ProposalReviewQueueOptions,
   type ProposeKnowledgeMergeCommand,
   PUBLISHING_CHANGESET_SOURCE,
+  type RecordProjectAuditCommand,
   type RestoreDocumentRevisionCommand,
   type RevisionId,
   replayDocumentTextChanges,
@@ -104,6 +105,7 @@ import {
   notFound,
   validationError,
 } from './persistence-errors.js';
+import { listProjectAudit } from './project-audit.js';
 import {
   asJsonObject,
   asNullableString,
@@ -169,6 +171,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   constructor(
     private readonly client: PoolClient,
     private readonly readOnly: boolean,
+    private readonly ownerActorId?: string,
   ) {}
 
   private async query<Row extends DbRow = DbRow>(text: string, values: readonly unknown[] = []) {
@@ -273,6 +276,27 @@ export class PostgresTransaction implements PersistenceTransaction {
       }
       after = source.key.map(column => asString(rows.at(-1)?.[column]));
     }
+  }
+
+  async listProjectAudit(projectId: ProjectId, limit: number, cursor?: import('@codexia/persistence-contracts').ProjectAuditCursor) {
+    return listProjectAudit(this.client, projectId, limit, cursor);
+  }
+
+  async recordProjectAudit(command: RecordProjectAuditCommand): Promise<void> {
+    this.ensureWritable();
+    await this.query(
+      `INSERT INTO project_operation_audit(project_id,id,actor_id,operation,targets,before_version,after_version)
+       VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)`,
+      [
+        command.projectId,
+        randomUUID(),
+        command.actorId,
+        command.operation,
+        toJson(command.targets),
+        command.beforeVersion,
+        command.afterVersion,
+      ],
+    );
   }
 
   async getProject(projectId: ProjectId): Promise<Project | undefined> {
@@ -937,7 +961,17 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.title,
       toJson(command.settings ?? {}),
     ]);
-    return mapProject(firstRow(result));
+    const project = mapProject(firstRow(result));
+    if (this.ownerActorId)
+      await this.recordProjectAudit({
+        projectId: project.id,
+        actorId: this.ownerActorId,
+        operation: 'project.create',
+        targets: [{ resource: 'project', id: project.id }],
+        beforeVersion: null,
+        afterVersion: project.version,
+      });
+    return project;
   }
 
   async updateProject(command: UpdateProjectCommand): Promise<Project> {
@@ -1289,11 +1323,15 @@ export class PostgresTransaction implements PersistenceTransaction {
     changeDescription: unknown;
     clientId: string;
   }): Promise<void> {
+    const auditProject = this.ownerActorId ? await this.getProject(command.projectId) : undefined;
+    if (this.ownerActorId && !auditProject) throw notFound('project', command.projectId);
+    const currentVersion = auditProject?.version ?? null;
+    const beforeVersion = currentVersion === null ? null : currentVersion - (this.finalizedProjectVersions.has(command.projectId) ? 1 : 0);
     await this.query(
       `INSERT INTO edit_operation(
          project_id, idempotency_key, operation_type, document_id, base_revision_id, new_revision_id,
-         request_sha256, change_desc, client_id, response_document
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb)`,
+         request_sha256, change_desc, client_id, response_document, audit_actor_id, before_project_version, after_project_version
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11, $12, $13)`,
       [
         command.projectId,
         command.idempotencyKey,
@@ -1305,6 +1343,9 @@ export class PostgresTransaction implements PersistenceTransaction {
         toJson(command.changeDescription),
         command.clientId,
         toJson(command.document),
+        this.ownerActorId ?? null,
+        beforeVersion,
+        beforeVersion === null ? null : beforeVersion + 1,
       ],
     );
   }
@@ -2574,6 +2615,9 @@ export class PostgresTransaction implements PersistenceTransaction {
     }
 
     await this.assertChangeSetApplicable(changeSet);
+    const beforeProject = await this.getProject(command.projectId);
+    if (!beforeProject) throw notFound('project', command.projectId);
+    const beforeProjectVersion = beforeProject.version;
     const results: ChangeSetOperationResult[] = [];
     for (const operation of changeSet.operations) results.push(await this.applyOperation(operation, changeSet.approvedBy));
     const updated = await this.query(
@@ -2583,17 +2627,21 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
     if (!updated.rows[0]) throw conflict('change_set', changeSet.id, command.expectedVersion, null);
     const nextChangeSet = mapChangeSet(updated.rows[0]);
-    const resultWithoutReplay = { changeSet: nextChangeSet, results };
+    this.markChanged(command.projectId);
+    await this.finalizeProjectVersions(command.projectId);
+    const afterProject = await this.getProject(command.projectId);
+    if (!afterProject) throw notFound('project', command.projectId);
+    const afterProjectVersion = afterProject.version;
+    const resultWithoutReplay = { changeSet: nextChangeSet, results, beforeProjectVersion, afterProjectVersion };
     await this.query('UPDATE change_set SET application_result = $3::jsonb WHERE project_id = $1 AND id = $2', [
       command.projectId,
       command.changeSetId,
       toJson(resultWithoutReplay),
     ]);
-    this.markChanged(command.projectId);
     const finalRow = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND id = $2', [
       command.projectId,
       command.changeSetId,
     ]);
-    return { changeSet: mapChangeSet(firstRow(finalRow)), results, replayed: false };
+    return { changeSet: mapChangeSet(firstRow(finalRow)), results, beforeProjectVersion, afterProjectVersion, replayed: false };
   }
 }

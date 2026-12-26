@@ -200,3 +200,7 @@ op applyPersistenceChangeSet(@path projectId: PersistenceId, @path changeSetId: 
 @tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
 @route("/api/v1/persistence/projects/{projectId}/review-feed") @get @operationId("persistence_review_feed_get")
 op getPersistenceReviewFeed(@path projectId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32): DesktopReviewFeedBody | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
+
+@tag("persistence") @extension("x-codexia-admission", #{ kind: "persistence" })
+@route("/api/v1/persistence/projects/{projectId}/audit") @get @operationId("persistence_project_audit_get")
+op listPersistenceProjectAudit(@path projectId: PersistenceId, @query @minValue(1) @maxValue(200) limit?: int32, @query cursor?: ProjectAuditCursor): ProjectAuditPageBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 403; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | PersistenceUnavailableRetryable | PersistenceUnauthorized;
