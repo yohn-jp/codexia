@@ -67,7 +67,7 @@ STATEMENT: >>>
 `/console/identity` と原稿Shellの設定では、運用者が設定を登録した状態と、所有者との連携が未確認の状態を区別する。
 保存済み OAuth 同意はクライアント ID と scope で参照でき、対象の確認と Passkey での再認証を経て取り消せる。
 アプリへの同意は専用認可経路 `/oauth/consent` で行う。
-`/console/identity` の「外部AI（MCP）」では、許可したクライアントと割当作品を一覧し、クライアントURLの追加、作品の選択変更、許可の削除を行う。作品は題名で選び、UUIDの入力を求めない。確定前に対象クライアントのホスト名と作品を示し、Passkeyで再認証する。削除では、そのクライアントの接続と同意が失効することを示す。許可の追加は外部公開の有効化を意味しないと表示する。[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理]
+`/console/identity` の「外部AI（MCP）」では、許可したクライアントと割当作品を一覧し、クライアントURLの追加、作品の選択変更、許可の削除を行う。作品は題名で選び、UUIDの入力を求めない。追加時はClaude、Claude Code、ChatGPTの公開クライアントURLをボタンで入力欄へ設定でき、任意のURLも入力できる。ボタンの選択は許可を保存しない。確定前に対象クライアントのホスト名と作品を示し、Passkeyで再認証する。削除では、そのクライアントの接続と同意が失効することを示す。許可の追加は外部公開の有効化を意味しないと表示する。[LINK: DOC-ARCHITECTURE-MCP-OAUTH-client-management, MCPクライアントと作品割当の管理]
 図の IdP 変更経路は採用目標を示す。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API 認証・認可]
 
 [ANCHOR: ATLAS-DIAGRAM-admin-2]
