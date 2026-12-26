@@ -171,7 +171,8 @@
     "excludedLibraryOperations": [
       "POST /api/auth/sign-in/email",
       "POST /api/auth/sign-in/social",
-      "GET /api/auth/get-session"
+      "GET /api/auth/get-session",
+      "POST /api/auth/get-session"
     ],
     "excludedApplicationWrappers": [
       "GET /api/auth/passkey/generate-register-options",

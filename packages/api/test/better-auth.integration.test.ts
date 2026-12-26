@@ -1525,6 +1525,24 @@ test('sign-out revokes every session-bound access token, not only the first adap
   assert.equal(refresh.status, 200, await refresh.clone().text());
   const refreshed = (await refresh.json()) as { access_token: string };
   assert.equal(await status(refreshed.access_token), true);
+  // A valid Session can still renew through the SDK's official POST refresh, not through the read-side lookup.
+  const nearingExpiry = await fixture.createFreshOwnerSession();
+  const oldExpiry = Date.now() + 60_000;
+  await fixture.setOwnerSessionExpiresAt(nearingExpiry, oldExpiry);
+  const readSession = await fetch(`${auth}/get-session`, { headers: { cookie: nearingExpiry } });
+  assert.equal(readSession.status, 200);
+  const beforeRefresh = (await readSession.json()) as { needsRefresh: boolean; session: { expiresAt: string } };
+  assert.equal(beforeRefresh.needsRefresh, true);
+  assert.equal(Date.parse(beforeRefresh.session.expiresAt), oldExpiry);
+  const renewal = await fetch(`${auth}/get-session`, {
+    method: 'POST',
+    headers: { cookie: nearingExpiry, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(renewal.status, 200);
+  assert.ok(renewal.headers.has('set-cookie'), 'the official renewal also extends the Cookie');
+  const renewed = (await renewal.json()) as { session: { expiresAt: string } };
+  assert.ok(Date.parse(renewed.session.expiresAt) > oldExpiry);
   const expiringCookie = await fixture.createFreshOwnerSession();
   const expiring = await fixture.issueOwnerOAuthTokens();
   await fixture.setOwnerSessionExpiresAt(expiringCookie, 1);
