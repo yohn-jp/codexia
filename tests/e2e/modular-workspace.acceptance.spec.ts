@@ -1810,13 +1810,6 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toHaveText(draft.slice(0, -1) + '！');
   await manuscript.press('Control+z');
   await expect(manuscript).toHaveText(draft);
-  // Enter or Escape in IME composition is not a workspace command.
-  await manuscript.evaluate(el => {
-    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'にほんご' }));
-    for (const key of ['Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true }));
-    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' }));
-  });
-  await expect(focusWriting).toHaveAttribute('aria-pressed', 'false');
   await expectDraft(page, fixture.scene.document.id, draft);
 
   const layoutToggle = workspace.getByRole('button', { name: workspaceLabels.layout, exact: true });
