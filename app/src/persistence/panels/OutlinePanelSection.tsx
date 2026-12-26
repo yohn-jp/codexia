@@ -1,6 +1,6 @@
 import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { type Ref, useImperativeHandle, useRef } from 'react';
+import { type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
 import { Button } from '../../ui/Button';
@@ -8,6 +8,7 @@ import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { persistenceLabels } from '../labels';
+import { OutlineActions } from '../OutlineActions';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -110,22 +111,45 @@ export function OutlinePanelSection({
         .filter(item => item.projectId === projectId && item.parentId === active.document.parentId)
         .findIndex(item => item.id === active.document.id) + 1
     : 0;
+  const [action, setAction] = useState<{ projectId: string; documentId: string } | null>(null);
+  const target = action?.projectId === projectId && documents.find(item => item.id === action.documentId && item.projectId === projectId);
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
   const creationInput = useRef<HTMLInputElement>(null);
+  const projectRef = useRef(projectId);
+  useLayoutEffect(() => {
+    projectRef.current = projectId;
+    // Imported copies may retain document IDs. A vanished target or a changed work ends this intent.
+    if (action && !target) setAction(null);
+  }, [action, projectId, target]);
+  const focusEntry = useCallback(
+    () => root.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? searchInput.current ?? undefined,
+    [],
+  );
+  async function editStructureRetainingFocus(update: DocumentStructureUpdate, id: string): Promise<void> {
+    const panel = root.current;
+    const focused = document.activeElement;
+    const ownedFocus = focused instanceof HTMLElement && Boolean(panel?.contains(focused));
+    await editStructure(update, false, id);
+    // The native dialog restores its opener on close. A moved/filtered row may then be unmounted.
+    if (!ownedFocus) return;
+    requestAnimationFrame(() => {
+      if (projectRef.current === projectId && root.current === panel && !focused.isConnected && document.activeElement === document.body)
+        focusEntry()?.focus();
+    });
+  }
   useImperativeHandle(
     handle,
     () => ({
-      focusEntry: () =>
-        root.current?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? searchInput.current ?? undefined,
+      focusEntry,
       openCreation: () => {
         if (!creationDetails.current) return undefined;
         creationDetails.current.open = true;
         return creationInput.current ?? undefined;
       },
     }),
-    [],
+    [focusEntry],
   );
   return (
     <section className={libraryStyle.panel} ref={root}>
@@ -279,6 +303,7 @@ export function OutlinePanelSection({
         }}
         onSelectHeading={revealHeading}
         onZoom={outline.view.setZoomRoot}
+        onActions={id => setAction({ projectId, documentId: id })}
         onRename={(id, title) => {
           void editStructure({ title }, false, id);
         }}
@@ -290,6 +315,16 @@ export function OutlinePanelSection({
         }}
         kindLabel={documentKindLabel}
       />
+      {target ? (
+        <OutlineActions
+          key={target.id}
+          target={target}
+          documents={documents}
+          busy={loading}
+          onClose={() => setAction(current => (current === action ? null : current))}
+          onApply={update => void editStructureRetainingFocus(update, target.id)}
+        />
+      ) : null}
       <details className="pg-library-create-document" ref={creationDetails}>
         <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
         <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>

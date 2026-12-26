@@ -1256,7 +1256,7 @@ async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typ
   const orderKey = async () =>
     ((await (await author.fetch(`${route}/${scene.id}`)).json()) as { document: { orderKey: string } }).document.orderKey;
   const dragSecondIntoChapter = () => row(second.id).locator('.pg-outline-drag').dragTo(row(chapter.id).locator('.pg-outline-document'));
-  return { project, chapter, scene, author, route, headers, orderKey, dragSecondIntoChapter };
+  return { project, chapter, scene, second, author, route, headers, orderKey, dragSecondIntoChapter };
 }
 
 async function renameOpenDocument(page: Page, title: string) {
@@ -1264,6 +1264,67 @@ async function renameOpenDocument(page: Page, title: string) {
   await page.getByLabel('新しい文書名').fill(title);
   await page.getByRole('button', { name: '文書名を変更' }).click();
 }
+
+preparedAuthorTest(
+  'outline actions place a different scene before the open scene without changing selection',
+  async ({ page, authorizeAuthor }) => {
+    const { chapter, scene, second } = await openSceneUnderChapter(page, authorizeAuthor);
+    const trigger = page.getByRole('button', { name: `${second.title}の名前・移動先を変更`, exact: true });
+    const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
+    await trigger.click();
+    await dialog.getByLabel('文書名').fill('取り消す名前');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(dialog.getByLabel('文書名')).toHaveValue(second.title);
+    await dialog.getByLabel('文書名').fill('章の先頭');
+    await dialog.getByLabel('移動先').selectOption(chapter.id);
+    await dialog.getByLabel('挿入位置').selectOption(scene.id);
+    await dialog.getByRole('button', { name: '変更を適用' }).click();
+    const children = page.locator(
+      `.pg-outline-item[data-document-id="${chapter.id}"] > .pg-document-children > .pg-outline-item[data-document-id]`,
+    );
+    await expect(children.first()).toHaveAttribute('data-document-id', second.id);
+    await expect(children.first()).toContainText('章の先頭');
+    await expect(children.nth(1)).toHaveAttribute('data-document-id', scene.id);
+    await expect(page.getByRole('heading', { name: scene.title, exact: true })).toBeVisible();
+    await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toBeFocused();
+  },
+);
+
+preparedAuthorTest('outline actions are discarded when history changes to a copy of the work', async ({ page, authorizeAuthor }) => {
+  const { project, second, author, headers } = await openSceneUnderChapter(page, authorizeAuthor);
+  const exported = await author.fetch(`/api/v1/persistence/projects/${project.id}/archive`);
+  expect(exported.ok()).toBe(true);
+  const imported = await author.fetch('/api/v1/persistence/import', {
+    method: 'POST',
+    headers,
+    data: await exported.json(),
+  });
+  expect(imported.status()).toBe(201);
+  const { project: copy } = (await imported.json()) as { project: { id: string } };
+  expect(copy.id).not.toBe(project.id);
+  const outline = page.locator('[data-workspace-panel="outline"]');
+  const projects = outline.getByLabel('作品', { exact: true });
+  const trigger = outline.getByRole('button', { name: `${second.title}の名前・移動先を変更`, exact: true });
+  const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
+  await outline.getByRole('button', { name: persistenceLabels.loadProjects, exact: true }).click();
+  await expect(projects.locator(`option[value="${copy.id}"]`)).toHaveCount(1);
+  await projects.selectOption(copy.id);
+  await expect(trigger).toBeVisible();
+  await projects.selectOption(project.id);
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await dialog.getByLabel('文書名').fill('別作品に持ち込まない名前');
+  await page.goBack();
+  await expect(projects).toHaveValue(copy.id);
+  await expect(trigger).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.goForward();
+  await expect(projects).toHaveValue(project.id);
+  await expect(trigger).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+});
 
 preparedAuthorTest('renaming the open scene succeeds after dragging another document renumbers it', async ({ page, authorizeAuthor }) => {
   expect(databaseUrl, 'the browser acceptance server must use a disposable PostgreSQL database').toBeTruthy();
@@ -3259,7 +3320,7 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   await expect(manuscriptEditor(page)).toContainText(volume.markdown);
   const scope = page.locator('[data-workspace-panel="outline"]');
   await scope.getByText('選択文書の構成を変更', { exact: true }).click();
-  const targets = scope.getByLabel('移動先');
+  const targets = scope.getByRole('combobox', { name: '移動先', exact: true });
   for (const unavailable of [volume, child, grandchild]) await expect(targets.locator(`option[value="${unavailable.id}"]`)).toHaveCount(0);
   await expect(targets.locator(`option[value="${first.id}"]`)).toContainText('別巻甲');
   await expect(targets.locator(`option[value="${second.id}"]`)).toContainText('別巻乙');
