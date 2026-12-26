@@ -468,8 +468,14 @@ export async function verifyProductionRestore(ctx, key) {
   assert.equal(evidence.revoked.ownerRecoveryGrants, 1);
   assert.match(evidence.retainedFingerprint, /^[a-f0-9]{64}$/u);
   assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-code'"), '0');
-  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id IN ('restore-owner-enrollment', 'restore-owner-recovery')"), '0');
-  assert.equal(await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-other-verification' AND value = 'preserve-this'"), '1');
+  assert.equal(
+    await sql("SELECT count(*) FROM codexia_auth.verification WHERE id IN ('restore-owner-enrollment', 'restore-owner-recovery')"),
+    '0',
+  );
+  assert.equal(
+    await sql("SELECT count(*) FROM codexia_auth.verification WHERE id = 'restore-other-verification' AND value = 'preserve-this'"),
+    '1',
+  );
   assert.equal(await sql('SELECT count(*) FROM codexia_auth.session'), '0');
   assert.equal(await output(gate(ctx, 'status')), 'closed');
   // Notify=healthy: the start returns only once the API is ready on the restored database.
