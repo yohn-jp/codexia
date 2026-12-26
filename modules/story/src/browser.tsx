@@ -565,7 +565,7 @@ function useAction(context: BrowserModuleContext) {
     }
   };
   const status = message ? <Notice role="alert">{message}</Notice> : busy ? <Notice role="status">読み込んでいます…</Notice> : null;
-  return { invoke, busy, setMessage, status };
+  return { invoke, busy, setMessage, setBusy, status };
 }
 
 function StoryNavigator({ context }: { context: BrowserModuleContext }) {
@@ -795,7 +795,7 @@ const CREATABLE_TYPES = [
 ];
 
 function StoryInspector({ context }: { context: BrowserModuleContext }) {
-  const { invoke, busy, status, setMessage } = useAction(context);
+  const { invoke, busy, status, setMessage, setBusy } = useAction(context);
   const [entity, setEntity] = useState<Entity | null>(null);
   const [selectedWorkEntityId, setSelectedWorkEntityId] = useState('');
   const entityRead = useRef(0);
@@ -843,6 +843,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     setBacklinks(null);
     setAppearances(null);
     setNotes(null);
+    if (!entityId) {
+      setMessage('');
+      setBusy(false);
+      return;
+    }
     try {
       const found = await invoke<Entity | null>('story.entities.get', { id: entityId.trim() }, isCurrent);
       if (!isCurrent() || !found) return;
@@ -1125,9 +1130,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
               ? selectedWorkEntityId
               : ''
           }
-          onChange={event => {
-            if (event.target.value) void openEntity(event.target.value);
-          }}
+          onChange={event => void openEntity(event.target.value)}
         >
           <option value="">名前で項目を選ぶ</option>
           {workTypes.map(type => (

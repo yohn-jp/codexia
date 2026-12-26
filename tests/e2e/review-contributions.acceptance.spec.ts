@@ -310,8 +310,11 @@ test('Story selections isolate late detail, relationship and save responses', as
     if (body.input.id === 'char-akari') await linksGate;
     return route.continue();
   });
+  let failAppearances = true;
   await page.route('**/api/projects/*/actions/story.entities.appearances', route =>
-    (route.request().postDataJSON() as { input: { id: string } }).input.id === 'char-sumi' ? route.abort() : route.continue(),
+    failAppearances && (route.request().postDataJSON() as { input: { id: string } }).input.id === 'char-sumi'
+      ? route.abort()
+      : route.continue(),
   );
   try {
     await selection.selectOption('char-akari');
@@ -328,6 +331,13 @@ test('Story selections isolate late detail, relationship and save responses', as
     await (await previousLinks).finished();
     await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
     await expect(panel.getByRole('button', { name: '変更を提案' })).toBeEnabled();
+    failAppearances = false;
+    await selection.selectOption('');
+    await expect(selection).toHaveValue('');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveCount(0);
+    await selection.selectOption('char-sumi');
+    await expect(panel.getByRole('textbox', { name: '名前または題名' })).toHaveValue('Sumi');
+    await expect(panel.getByRole('region', { name: '登場する場面' }).getByRole('alert')).toHaveCount(0);
   } finally {
     releaseLinks();
   }
