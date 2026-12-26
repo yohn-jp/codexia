@@ -5,7 +5,7 @@ import { appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
+import { resolveProducerJobAttempts, selectLatestJobArtifact } from '../../ci/evidence/artifact-selection.mjs';
 import { assertCertifiedSources } from '../../deployment/engine/admission.mjs';
 import { selectPushDeploymentCertificateAsset } from '../../deployment/handoff/verify-push.mjs';
 import { createGitHubOctokit } from '../../github/octokit.mjs';
@@ -135,7 +135,7 @@ async function findFrontendArtifact({ github, workflowSha, sources, context, ove
       !matchesRunRepository(run, context)
     )
       continue;
-    const jobs = await github.jobs(run.id);
+    const jobs = await resolveProducerJobAttempts(await github.jobs(run.id), run, github.attemptJobs, ['Build and verify UI assets']);
     const build = jobs.filter(job => job?.name === 'Build and verify UI assets');
     if (build.length !== 1 || build[0].conclusion !== 'success') continue;
     const artifacts = (await github.artifacts(run.id)).sort(newestFirst);
@@ -232,6 +232,13 @@ export function octokitPort(octokit, { owner, repo }) {
         octokit,
         octokit.rest.actions.listJobsForWorkflowRun,
         { owner, repo, run_id: runId, filter: 'latest' },
+        'jobs',
+      ),
+    attemptJobs: (runId, attempt) =>
+      paginateActionsInventory(
+        octokit,
+        octokit.rest.actions.listJobsForWorkflowRunAttempt,
+        { owner, repo, run_id: runId, attempt_number: attempt },
         'jobs',
       ),
     artifacts: runId =>
