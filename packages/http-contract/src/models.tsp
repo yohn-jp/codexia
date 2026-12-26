@@ -668,6 +668,8 @@ model PersistenceChangeSetDesktopApplicationBody {
   changeSet: PersistenceChangeSetDesktopBody;
   results: JsonObject[];
   replayed: boolean;
+  beforeProjectVersion?: PositiveVersion;
+  afterProjectVersion?: PositiveVersion;
 }
 
 model DesktopCoreReviewFeedItem {
@@ -886,6 +888,10 @@ model ProposalApplyReceiptBody {
   projectVersion: int32;
   revisions: CoreProposalFileRevisionBody[];
   ...Record<unknown>;
+  appliedAt?: string;
+  appliedBy?: string;
+  operationDigest?: string;
+  beforeProjectVersion?: PositiveVersion;
 }
 
 model ScratchAttachmentBody {
@@ -1982,4 +1988,36 @@ model BackupRunRequest {
   maintenanceWindowId: BackupMaintenanceWindowId;
   confirmed: true;
   ...Record<never>;
+}
+
+model ProjectAuditTargetBody {
+  resource: string;
+  id: string;
+}
+model ProjectAuditEntryBody {
+  id: string;
+  source: "edit-operation" | "native-change-set" | "owner-operation" | "core-proposal";
+  operation: string;
+  actorKind: "owner" | "external-agent" | "unknown";
+  actorId: string | null;
+  clientId: string | null;
+  occurredAt: string | null;
+  targets: ProjectAuditTargetBody[];
+  beforeVersion: int32 | null;
+  afterVersion: int32 | null;
+  documentId: string | null;
+  baseRevisionId: string | null;
+  revisionId: string | null;
+  changeSetId: string | null;
+  proposalId: string | null;
+}
+// A cursor is base64url JSON of a UTC microsecond timestamp and an opaque audit row ID.
+// The longest ID is the legacy Core receipt's two 128-character IDs, int32 generation and fixed prefixes;
+// including JSON delimiters it stays below 512 base64url characters and within the HTTP request-target budget.
+@minLength(1) @maxLength(512) @pattern("^[A-Za-z0-9_-]+$")
+scalar ProjectAuditCursor extends string;
+
+model ProjectAuditPageBody {
+  entries: ProjectAuditEntryBody[];
+  nextCursor: ProjectAuditCursor | null;
 }

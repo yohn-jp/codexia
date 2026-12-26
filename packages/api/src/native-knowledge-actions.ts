@@ -29,6 +29,8 @@ import {
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
 } from './native-knowledge-service.js';
+import { invokeNativeChange } from './server/coauthor-action.js';
+import type { WithCoauthorGrant } from './server/handler-context.js';
 
 export interface NativeKnowledgeActionHost {
   persistence: Persistence;
@@ -37,6 +39,7 @@ export interface NativeKnowledgeActionHost {
   origin: 'author' | 'external-agent';
   canReviewPrivateChangeSets?: boolean;
   authorizeProposal: () => Promise<void>;
+  withCoauthorGrant?: WithCoauthorGrant;
 }
 
 const uuid = (label: string) =>
@@ -211,15 +214,22 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
           const selected = value.projectVersion as number;
           if (selected > context.reader.snapshot.projectVersion)
             throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Proposal source is newer than the selected Action reader');
-          const result = await proposeNativeKnowledgeChange({
-            persistence,
-            projectId,
-            actorId: host.actorId,
-            projectVersion: selected,
-            idempotencyKey: value.idempotencyKey as string,
-            operations: value.operations as ChangeSetOperation[],
-            origin: host.origin,
-          });
+          const result = await invokeNativeChange(
+            {
+              persistence,
+              projectId,
+              actorId: host.actorId,
+              projectVersion: selected,
+              idempotencyKey: value.idempotencyKey as string,
+              operations: value.operations as ChangeSetOperation[],
+              origin: host.origin,
+            },
+            host.withCoauthorGrant,
+            () => {
+              if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
+            },
+            proposeNativeKnowledgeChange,
+          );
           if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
           return { ok: true, snapshot: context.reader.snapshot, data: result };
         } catch (error) {
@@ -247,17 +257,24 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
           const selected = value.projectVersion as number;
           if (selected > context.reader.snapshot.projectVersion)
             throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Proposal source is newer than the selected Action reader');
-          const result = await proposeNativeKnowledgeMerge({
-            persistence,
-            projectId,
-            sourceId,
-            targetId,
-            projectVersion: selected,
-            previewDigest: value.previewDigest as string,
-            actorId: host.actorId,
-            origin: host.origin,
-            idempotencyKey: value.idempotencyKey as string,
-          });
+          const result = await invokeNativeChange(
+            {
+              persistence,
+              projectId,
+              sourceId,
+              targetId,
+              projectVersion: selected,
+              previewDigest: value.previewDigest as string,
+              actorId: host.actorId,
+              origin: host.origin,
+              idempotencyKey: value.idempotencyKey as string,
+            },
+            host.withCoauthorGrant,
+            () => {
+              if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
+            },
+            proposeNativeKnowledgeMerge,
+          );
           if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
           return { ok: true, snapshot: context.reader.snapshot, data: result };
         } catch (error) {

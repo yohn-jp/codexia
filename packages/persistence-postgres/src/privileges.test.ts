@@ -123,6 +123,8 @@ test('[TEST-DATA-002-003] [TEST-DATA-004-002] the application login cannot chang
     "UPDATE public.document_revision SET markdown = ''",
     "UPDATE public.edit_operation SET client_id = 'tampered'",
     'DELETE FROM public.edit_operation',
+    'DELETE FROM public.project_operation_audit',
+    "UPDATE public.project_operation_audit SET actor_id = 'tampered'",
     "COMMENT ON SCHEMA public IS 'tampered'",
     `ALTER DATABASE ${database} OWNER TO ${application}`,
   ]) {

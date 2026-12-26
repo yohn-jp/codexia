@@ -934,14 +934,21 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           evidenceId: link.evidenceId as EvidenceId,
           role: link.role,
         });
-      for (const record of archive.moduleRecords)
+      for (const record of archive.moduleRecords) {
+        const value = { ...record.value } as JsonObject;
+        if (record.moduleId === 'core.knowledge-merge') {
+          // Portable historical data cannot assert local authenticated audit provenance.
+          delete value.auditActorId;
+          delete value.appliedProjectVersion;
+        }
         await tx.saveModuleRecord({
           projectId: project.id,
           moduleId: record.moduleId,
           key: record.key,
-          value: record.value as JsonObject,
+          value,
           expectedVersion: null,
         });
+      }
       if (
         archive.evidence.unresolved.anchors.length ||
         archive.evidence.unresolved.mentions.length ||
@@ -959,7 +966,12 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
         projectId: project.id,
         moduleId: 'core.portable.archive',
         key: 'import-receipt',
-        value: { payloadSha256: target.hash, archiveFormat: WORK_ARCHIVE_FORMAT },
+        value: {
+          payloadSha256: target.hash,
+          archiveFormat: WORK_ARCHIVE_FORMAT,
+          auditActorId: authorId,
+          appliedProjectVersion: project.version + 1,
+        },
         expectedVersion: null,
       });
       return {

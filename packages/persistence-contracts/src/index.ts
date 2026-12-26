@@ -551,6 +551,8 @@ export interface KnowledgeMergeChangeCommand {
   plan: JsonObject;
 }
 
+export type CoauthorAudit = { mode: 'coauthor'; clientId: string; subject: string; grantRevision: number; appliedProjectVersion: number };
+
 export interface ProposeKnowledgeMergeCommand {
   projectId: ProjectId;
   sourceId: KnowledgeNodeId;
@@ -560,6 +562,7 @@ export interface ProposeKnowledgeMergeCommand {
   actorId: ActorId;
   origin: 'author' | 'external-agent';
   idempotencyKey: IdempotencyKey;
+  coauthorAudit?: CoauthorAudit;
 }
 
 export interface KnowledgeMergeResult {
@@ -621,6 +624,8 @@ export type ChangeSetOperationResult =
 export interface ChangeSetApplicationResult {
   changeSet: ChangeSet;
   results: readonly ChangeSetOperationResult[];
+  beforeProjectVersion?: number;
+  afterProjectVersion?: number;
   replayed: boolean;
 }
 
@@ -673,7 +678,47 @@ export interface OpenWorkExportRows {
   omittedAuthority: { count: number };
 }
 
+export interface ProjectAuditTarget {
+  resource: string;
+  id: string;
+}
+
+export interface ProjectAuditEntry {
+  id: string;
+  source: 'edit-operation' | 'native-change-set' | 'owner-operation' | 'core-proposal';
+  operation: string;
+  actorKind: 'owner' | 'external-agent' | 'unknown';
+  actorId: string | null;
+  clientId: string | null;
+  occurredAt: string | null;
+  targets: readonly ProjectAuditTarget[];
+  beforeVersion: number | null;
+  afterVersion: number | null;
+  documentId: string | null;
+  baseRevisionId: string | null;
+  revisionId: string | null;
+  changeSetId: string | null;
+  proposalId: string | null;
+}
+
+export type ProjectAuditCursor = readonly [sortAt: string, id: string];
+
+export interface ProjectAuditPage {
+  entries: readonly ProjectAuditEntry[];
+  nextCursor: string | null;
+}
+
+export interface RecordProjectAuditCommand {
+  projectId: ProjectId;
+  actorId: string;
+  operation: string;
+  targets: readonly ProjectAuditTarget[];
+  beforeVersion: number | null;
+  afterVersion: number;
+}
+
 export interface PersistenceReader {
+  listProjectAudit(projectId: ProjectId, limit: number, cursor?: ProjectAuditCursor): Promise<ProjectAuditPage>;
   /** Iterate one export section in stable order. Each sibling group follows listDocuments order. */
   scanOpenWorkExport?<K extends keyof OpenWorkExportRows>(
     projectId: ProjectId,
@@ -797,6 +842,7 @@ export interface PersistenceReader {
 }
 
 export interface PersistenceTransaction extends PersistenceReader {
+  recordProjectAudit(command: RecordProjectAuditCommand): Promise<void>;
   /** Lock and fence a project revision before applying a snapshot-bound mutation. */
   assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void>;
   /** Return candidates for Core's exact approval and replay checks under the project writer lock. */
@@ -840,7 +886,7 @@ export interface Persistence {
   /** Read callbacks run on one consistent database snapshot. */
   read<T>(work: (reader: PersistenceReader) => Promise<T>, options?: { signal: AbortSignal; statementTimeoutMs: number }): Promise<T>;
   /** All writes in the callback commit together or roll back together. */
-  transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>): Promise<T>;
+  transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>, options?: { ownerActorId: string }): Promise<T>;
   /** Resolve only when the backing database accepts a lightweight query. */
   checkHealth?(): Promise<void>;
   close(): Promise<void>;

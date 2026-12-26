@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
+import { canonicalJsonText, NATIVE_CHANGE_SET_LIMITS, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
+import { type CoauthorGrant, coauthorDetails, coauthorRequestIdentity, finishCoauthorChangeSet, replayedChangeSet } from '@codexia/core';
 import type {
   ActorId,
   AssertionId,
@@ -55,6 +56,7 @@ export interface ProposeNativeKnowledgeChangeInput {
   origin?: 'author' | 'external-agent';
   idempotencyKey: string;
   operations: readonly ChangeSetOperation[];
+  coauthor?: CoauthorGrant;
 }
 
 /** All native Knowledge/Evidence reads use one PostgreSQL snapshot and an explicit current project fence. */
@@ -547,6 +549,19 @@ export async function proposeNativeKnowledgeChange(
   const unique = (values: readonly { resource: string; id: string }[]) =>
     new Set(values.map(v => `${v.resource}:${v.id}`)).size === values.length;
   if (!unique(writes)) throw new NativeKnowledgeServiceError('invalid_input', 'A ChangeSet cannot write the same native identity twice');
+  const requestDigest = input.coauthor
+    ? createHash('sha256')
+        .update(
+          canonicalJsonText({
+            actorId: input.actorId,
+            projectVersion: input.projectVersion,
+            operations,
+            origin: input.origin,
+            ...coauthorRequestIdentity(input.coauthor),
+          }),
+        )
+        .digest('hex')
+    : undefined;
   const command: CreateChangeSetCommand = {
     projectId: input.projectId,
     authorId: input.actorId,
@@ -560,10 +575,28 @@ export async function proposeNativeKnowledgeChange(
       details: {
         projectVersion: input.projectVersion,
         ...(input.origin === 'external-agent' ? { origin: 'external-agent' } : {}),
+        ...coauthorDetails(input.coauthor, input.projectVersion),
+        ...(requestDigest ? { requestDigest } : {}),
       },
     },
   };
-  return input.persistence.transaction(transaction => transaction.createChangeSet(command));
+  return input.persistence.transaction(async transaction => {
+    input.coauthor?.assertActive();
+    if (requestDigest) {
+      await transaction.assertProjectVersion(input.projectId);
+      const replay = await replayedChangeSet(
+        transaction,
+        input.projectId,
+        input.idempotencyKey,
+        input.actorId,
+        command.provenance.source,
+        requestDigest,
+      );
+      if (replay) return { changeSet: replay, replayed: true };
+      await transaction.assertProjectVersion(input.projectId, input.projectVersion);
+    }
+    return finishCoauthorChangeSet(transaction, await transaction.createChangeSet(command), input.coauthor);
+  });
 }
 
 export async function getNativeChangeSet(

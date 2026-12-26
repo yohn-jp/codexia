@@ -151,11 +151,11 @@ export class PostgresPersistence implements Persistence {
     }
   }
 
-  async transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>): Promise<T> {
+  async transaction<T>(work: (transaction: PersistenceTransaction) => Promise<T>, options?: { ownerActorId: string }): Promise<T> {
     const client = await this.acquireClient();
     try {
       return await runClientTransaction(client, async () => {
-        const transaction = new PostgresTransaction(client, false);
+        const transaction = new PostgresTransaction(client, false, options?.ownerActorId);
         const result = await work(transaction);
         await transaction.finalizeProjectVersions();
         return result;

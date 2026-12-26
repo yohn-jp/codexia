@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
+import type { ProjectAuditCursor, ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -6,17 +6,21 @@ export function encodeProjectPageCursor(cursor: ProjectPageCursor): string {
   return Buffer.from(JSON.stringify({ updatedAt: cursor.updatedAt, id: cursor.id }), 'utf8').toString('base64url');
 }
 
-export function decodeProjectPageCursor(value: string | null): ProjectPageCursor | undefined {
-  if (value === null) return undefined;
+// Both project and audit continuations are bounded canonical base64url JSON.
+function decodeCursorJson(value: string): unknown {
   if (value.length < 1 || value.length > 512 || !/^[A-Za-z0-9_-]+$/u.test(value)) throw new Error('Invalid project cursor');
   const bytes = Buffer.from(value, 'base64url');
   if (bytes.toString('base64url') !== value) throw new Error('Invalid project cursor');
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
     throw new Error('Invalid project cursor');
   }
+}
+
+export function decodeProjectPageCursor(value: string | null): ProjectPageCursor | undefined {
+  if (value === null) return undefined;
+  const parsed = decodeCursorJson(value);
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid project cursor');
   const cursor = parsed as Record<string, unknown>;
   if (
@@ -32,4 +36,28 @@ export function decodeProjectPageCursor(value: string | null): ProjectPageCursor
   const time = Date.parse(cursor.updatedAt);
   if (!Number.isFinite(time) || new Date(time).toISOString() !== cursor.updatedAt) throw new Error('Invalid project cursor');
   return { updatedAt: cursor.updatedAt, id: cursor.id as ProjectId };
+}
+
+export function decodeProjectAuditCursor(cursor: string | null): ProjectAuditCursor | undefined {
+  if (cursor === null) return undefined;
+  try {
+    const value = decodeCursorJson(cursor);
+    if (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      typeof value[0] === 'string' &&
+      typeof value[1] === 'string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(value[0]) &&
+      !value[0].startsWith('0000-') &&
+      Number.isFinite(Date.parse(value[0])) &&
+      new Date(value[0]).toISOString().slice(0, 23) === value[0].slice(0, 23) &&
+      value[1].length > 0 &&
+      value[1].length <= 1024 &&
+      !value[1].includes('\0')
+    )
+      return [value[0], value[1]];
+  } catch {
+    // Invalid cursors fail closed.
+  }
+  throw new Error('Invalid project audit cursor');
 }

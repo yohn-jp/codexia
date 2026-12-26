@@ -1533,6 +1533,72 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
   assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Proposed volume');
   await applyNative(update.data.changeSet);
   assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Renamed volume');
+  const manuscript = await host.store.persistence.transaction(tx =>
+    tx.createDocument({
+      projectId,
+      kind: 'note',
+      title: 'メモ',
+      orderKey: '1',
+      markdown: '原稿 😀\n',
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const saveAction = success(
+    await http.client.callTool({
+      name: 'discover_actions',
+      arguments: { action_id: 'core.operation.save' },
+    }),
+    'raw Markdown save discovery',
+  );
+  assert.equal(saveAction.data.effect, 'propose');
+  const readRaw = async revisionId =>
+    success(
+      await http.client.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: manuscript.document.id, snapshotId: revisionId } },
+      }),
+      'MCP raw Markdown read',
+    ).data.manuscriptSnapshot.document.content;
+  assert.equal(await readRaw(manuscript.revision.id), '原稿 😀\n');
+  const saveProposal = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: {
+        action_id: 'core.operation.save',
+        input: {
+          documentId: manuscript.document.id,
+          baseRevisionId: manuscript.revision.id,
+          changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
+          idempotencyKey: randomUUID(),
+        },
+      },
+    }),
+    'MCP native Markdown proposal',
+  );
+  assert.equal(saveProposal.data.changeSet.status, 'proposed');
+  assert.equal(saveProposal.data.changeSet.operations[0].type, 'document.save');
+  assert.equal(
+    (await host.store.persistence.read(reader => reader.getDocument(projectId, manuscript.document.id)))?.headRevisionId,
+    manuscript.revision.id,
+  );
+  const { id, version } = saveProposal.data.changeSet;
+  const changeSetRoute = `${host.base}/api/v1/persistence/projects/${projectId}/changesets/${id}`;
+  const ownerTransition = (action, expectedVersion) =>
+    fetch(`${changeSetRoute}/${action}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${host.credentials.owner}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedVersion }),
+    });
+  const approved = await ownerTransition('approve', version);
+  assert.equal(approved.status, 200, await approved.text());
+  const applied = await ownerTransition('apply', version + 1);
+  const appliedText = await applied.text();
+  assert.equal(applied.status, 200, appliedText);
+  const result = JSON.parse(appliedText);
+  assert.equal(result.changeSet.status, 'applied');
+  assert.equal(await readRaw(result.results[0].revision.id), '改稿 😀\n');
+
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });
 

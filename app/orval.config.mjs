@@ -81,6 +81,7 @@ export const operationIds = [
   'persistence_node_aliases_post',
   'persistence_nodes_get',
   'persistence_project_archive_get',
+  'persistence_project_audit_get',
   'persistence_project_get',
   'persistence_project_open_export_get',
   'persistence_projects_get',

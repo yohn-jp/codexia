@@ -115,12 +115,14 @@ export function createNativeReviewMachine(services: NativeReviewServices) {
         }) => {
           const { changeSets, coreReviews } = await services.load(input.projectId, input.canWrite, input.showCoreReviews, signal);
           if (changeSets.some(item => item.projectId !== input.projectId)) throw new Error('提案の作品スコープが一致しません。');
+          if (input.requestedId && !changeSets.some(item => item.id === input.requestedId)) {
+            const { changeSet } = await services.get(input.projectId, input.requestedId, signal);
+            if (changeSet.projectId !== input.projectId || changeSet.id !== input.requestedId)
+              throw new Error('ChangeSet詳細の識別子が一致しません。');
+            return { changeSets: [changeSet, ...changeSets], coreReviews, selectedId: changeSet.id };
+          }
           const selectedId =
-            input.requestedId && changeSets.some(item => item.id === input.requestedId)
-              ? input.requestedId
-              : changeSets.some(item => item.id === input.selectedId)
-                ? input.selectedId
-                : (changeSets[0]?.id ?? '');
+            input.requestedId || (changeSets.some(item => item.id === input.selectedId) ? input.selectedId : (changeSets[0]?.id ?? ''));
           return { changeSets, coreReviews, selectedId };
         },
       ),

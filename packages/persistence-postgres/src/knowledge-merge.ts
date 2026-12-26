@@ -72,6 +72,8 @@ export async function applyKnowledgeMerge(
         sourceId,
         targetId,
         plan,
+        // Direct author merges use this existing receipt as the audit authority. Native applications keep their own receipt.
+        ...(!stableIds ? { auditActorId: authorId, appliedProjectVersion: plan.projectVersion + 1 } : {}),
         ...(stableIds?.proposedBy ? { proposedBy: stableIds.proposedBy, origin: stableIds.origin } : {}),
       }),
     ) as JsonObject,
