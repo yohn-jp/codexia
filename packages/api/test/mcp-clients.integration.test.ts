@@ -220,7 +220,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       });
     const story = await createStory();
     assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
-    const proposalId = (story.structuredContent?.data as { proposalIds?: string[] } | undefined)?.proposalIds?.[0];
+    const proposalId = (story.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
     assert.ok(proposalId, JSON.stringify(story.structuredContent));
     const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
     assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
