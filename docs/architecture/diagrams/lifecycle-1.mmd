@@ -29,7 +29,7 @@ flowchart TD
     PREPARED -->|はい / 独立承認| BOOT
     PREPARED -->|いいえ| INCOMPAT{"既存DB/Auth/Backend非互換?"}
     INCOMPAT -->|はい| STOP
-    INCOMPAT -->|いいえ| EDGEREPAIR{"初回の空作品DB・認定Ownerで保護経路だけ未収束?"}
+    INCOMPAT -->|いいえ| EDGEREPAIR{"初回の空作品DB・登録済Owner・消費済grant<br/>B/Fなし、閉鎖gateで保護経路だけ未収束?"}
     EDGEREPAIR -->|条件・独立承認成立| EDGEONLY["R4: Cloudflare / connectorのみ<br/>既存DB・Ownerを保持"]
     EDGEONLY --> OBS
     EDGEREPAIR -->|条件不成立・証拠不足| STOP
