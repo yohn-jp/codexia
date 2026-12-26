@@ -1483,12 +1483,25 @@ test('sign-out revokes every session-bound access token, not only the first adap
   const lastToken = rawTokens.at(-1);
   assert.ok(lastToken);
   assert.equal(await status(lastToken), true);
-  const response = await fetch(`${auth}/sign-out`, {
-    method: 'POST',
-    headers: { cookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  assert.equal(response.status, 200);
+  const signOut = () =>
+    fetch(`${auth}/sign-out`, {
+      method: 'POST',
+      headers: { cookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+      body: '{}',
+    });
+  // Inject a write failure at the actual revocation boundary. Better Auth must not report a successful logout.
+  await database.query(
+    'ALTER TABLE codexia_auth."oauthAccessToken" ADD CONSTRAINT fixture_revoke_failure CHECK (revoked IS NULL) NOT VALID',
+  );
+  try {
+    const failed = await signOut();
+    assert.equal(failed.status, 503);
+    assert.equal(failed.headers.has('set-cookie'), false);
+    assert.equal(await status(tokens.accessToken), true);
+  } finally {
+    await database.query('ALTER TABLE codexia_auth."oauthAccessToken" DROP CONSTRAINT fixture_revoke_failure');
+  }
+  assert.equal((await signOut()).status, 200);
   const remaining = await database.query<{ token: string }>(
     'SELECT token FROM codexia_auth."oauthAccessToken" WHERE id = ANY($1::text[]) AND revoked IS NULL',
     [ids],
@@ -1512,6 +1525,30 @@ test('sign-out revokes every session-bound access token, not only the first adap
   assert.equal(refresh.status, 200, await refresh.clone().text());
   const refreshed = (await refresh.json()) as { access_token: string };
   assert.equal(await status(refreshed.access_token), true);
+  const expiringCookie = await fixture.createFreshOwnerSession();
+  const expiring = await fixture.issueOwnerOAuthTokens();
+  await fixture.setOwnerSessionExpiresAt(expiringCookie, 1);
+  assert.equal((await fetch(`${fixture.apiOrigin}/api/session`, { headers: { cookie: expiringCookie } })).status, 401);
+  const expiredBinding = await database.query<{ sessionId: string | null }>(
+    'SELECT "sessionId" FROM codexia_auth."oauthAccessToken" WHERE token = $1',
+    [hash(expiring.accessToken)],
+  );
+  assert.ok(expiredBinding.rows[0]?.sessionId, 'read-only expiry admission must not clear the Session foreign key');
+  assert.equal(await status(expiring.accessToken), false);
+  // Only the Provider's official POST refresh may clean up the expired Session, under the same writer lock.
+  const refreshExpired = await fetch(`${auth}/get-session`, {
+    method: 'POST',
+    headers: { cookie: expiringCookie, origin: fixture.apiOrigin, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(refreshExpired.status, 200);
+  const closedBinding = await database.query<{ sessionId: string | null; revoked: Date | null }>(
+    'SELECT "sessionId", revoked FROM codexia_auth."oauthAccessToken" WHERE token = $1',
+    [hash(expiring.accessToken)],
+  );
+  assert.equal(closedBinding.rows[0]?.sessionId, null);
+  assert.ok(closedBinding.rows[0]?.revoked);
+  assert.equal(await status(expiring.accessToken), false);
 });
 
 for (const forceBackendClose of [true, false]) {

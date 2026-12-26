@@ -193,6 +193,30 @@ test('Better Auth runtime classifies every approved mode explicitly and refuses 
   );
 });
 
+test('sign-out reports success only when authoritative admission confirms the old Cookie has ended', async () => {
+  const issuer = 'https://codexia.example.test/api/auth';
+  const handler = async () => new Response('ok', { headers: { 'set-cookie': 'session=; Max-Age=0' } });
+  const request = new Request(`${issuer}/sign-out`, { method: 'POST', headers: { cookie: 'session=old' } });
+  for (const outcome of ['ended', 'active', 'unreadable']) {
+    const locked = createLockedAuthHandler(
+      {
+        handler,
+        api: {
+          getSession: async () => {
+            if (outcome === 'unreadable') throw new Error('database unavailable');
+            return outcome === 'ended' ? null : { user: { id: 'owner' } };
+          },
+        },
+      },
+      issuer,
+      true,
+    );
+    const response = await locked(request);
+    assert.equal(response.status, outcome === 'ended' ? 200 : 503);
+    assert.equal(response.headers.has('set-cookie'), outcome === 'ended');
+  }
+});
+
 test('Better Auth mutation locks serialize Passkey deletion per user and OAuth grants only for the normal owner runtime', async () => {
   const issuer = 'https://codexia.example.test/api/auth';
   const active: string[] = [];
@@ -212,6 +236,7 @@ test('Better Auth mutation locks serialize Passkey deletion per user and OAuth g
     serialized(request('/oauth2/revoke')),
     serialized(request('/passkey/verify-registration')),
     serialized(request('/sign-out')),
+    serialized(request('/get-session')),
     serialized(request('/revoke-other-sessions')),
   ]);
   assert.equal(overlap, false);

@@ -102,6 +102,20 @@ export function createLockedAuthHandler(
     const fields = observesAccessTokenRevocation || observesGrantRevocation ? await requestFields(request) : {};
     const action = async () => {
       const response = await auth.handler(request);
+      // The provider can return 200 with an expired Cookie even when its database deletion threw.
+      // Confirm the old Cookie no longer admits a Session before forwarding success or clearing it.
+      if (serializeOAuthGrants && relativePath === '/sign-out' && response.ok) {
+        try {
+          if (!(await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true, disableRefresh: true } })))
+            return response;
+        } catch {
+          // An unreadable Session cannot establish successful revocation either.
+        }
+        return Response.json(
+          { code: 'SESSION_REVOCATION_UNCONFIRMED', message: 'Session revocation could not be confirmed' },
+          { status: 503, headers: { 'cache-control': 'no-store' } },
+        );
+      }
       if (!response.ok || !revocationHooks.onCredentialRevocation) return response;
       if (observesAccessTokenRevocation) {
         const token = fields.token;
@@ -136,7 +150,10 @@ export function createLockedAuthHandler(
       }
       return response;
     };
-    if (serializeOAuthGrants && OAUTH_GRANT_MUTATION_PATHS.has(relativePath)) {
+    if (
+      serializeOAuthGrants &&
+      (OAUTH_GRANT_MUTATION_PATHS.has(relativePath) || (relativePath === '/get-session' && request.method === 'POST'))
+    ) {
       return withAuthMutationLock(oauthGrantQueues, issuer, action);
     }
     return action();

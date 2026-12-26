@@ -130,7 +130,8 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
               },
             },
           },
-          session: { cookieCache: { enabled: false } },
+          // Read-side Session admission must not delete an expired row outside the OAuth writer lock.
+          session: { cookieCache: { enabled: false }, deferSessionRefresh: true },
         }),
     hooks: {
       before: createPasskeyManagementGuard(mode, config.ownerSubject),
