@@ -11,8 +11,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError, isVersionConflict } from '../api-error';
 import { Button } from '../ui/Button';
-import { StatusMessage } from '../ui/StatusMessage';
 import { formatDateTime } from '../ui/date-time';
+import { StatusMessage } from '../ui/StatusMessage';
 import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, perspectiveLabel } from './knowledge-status-label';
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';

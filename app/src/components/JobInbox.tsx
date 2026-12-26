@@ -2,8 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api, type InboxItem, type JobEvent, type PublicJob } from '../api';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { StatusMessage } from '../ui/StatusMessage';
 import { formatDateTime } from '../ui/date-time';
+import { StatusMessage } from '../ui/StatusMessage';
 import {
   detail,
   detailSize,

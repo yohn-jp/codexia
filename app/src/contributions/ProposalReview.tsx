@@ -11,8 +11,8 @@ import {
   sameProposal,
 } from '../storage/journal';
 import { Button } from '../ui/Button';
-import { StatusMessage } from '../ui/StatusMessage';
 import { formatDateTime } from '../ui/date-time';
+import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './ProposalReview.css';
 
 function operationKey(operation: ChangeOperation): string {
