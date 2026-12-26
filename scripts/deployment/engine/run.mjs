@@ -229,6 +229,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     approvedAuthSettings = { stagedSha256, priorUnitSha256: priorUnit.slice(7) };
   }
   const admittedStages = first.admission?.stages ?? [];
+  const expectedBootstrapAuth = first.admission?.installIntent ? 'pending' : first.state.A;
+  const certifiedAuthCatalog = fresh => input.authSchemas.includes(fresh.host.database?.authSchemaSha256);
 
   // Each admitted bootstrap stage has its own convergence condition; an unknown relevant axis is never a success.
   const stageVerdicts = fresh => {
@@ -241,7 +243,11 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       host: axisUnknown(state, ['H']) ? 'unknown' : hostSettled ? 'converged' : 'pending',
       secrets: secretNames.every(name => secrets?.[name] === true) ? 'converged' : 'pending',
       base: axisUnknown(state, ['H', 'D']) ? 'unknown' : hostSettled && state.D === 'compatible' ? 'converged' : 'pending',
-      'auth-runtime': axisUnknown(state, ['A']) ? 'unknown' : state.A !== 'absent' ? 'converged' : 'pending',
+      'auth-runtime': axisUnknown(state, ['A'])
+        ? 'unknown'
+        : state.A === expectedBootstrapAuth && certifiedAuthCatalog(fresh)
+          ? 'converged'
+          : 'pending',
     };
   };
   const phaseState = (phase, fresh) => {
@@ -249,7 +255,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     const gate = fresh.host.topology?.systemUnits?.gateState;
     if (phase === 'host-config') {
       const verdicts = stageVerdicts(fresh);
-      const wanted = admittedStages.map(stage => verdicts[stage]);
+      // Even a host-only repair must leave the observed, certified owner state intact.
+      const wanted = [...admittedStages.map(stage => verdicts[stage]), verdicts['auth-runtime']];
       if (wanted.includes('unknown')) return 'unknown';
       return wanted.every(verdict => verdict === 'converged') ? 'converged' : 'pending';
     }
@@ -274,7 +281,9 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       const writer = fresh.host.backend?.writer;
       if (approvedAuthSettings && fresh.host.database?.settingsSha256 !== approvedAuthSettings.stagedSha256) return 'unknown';
       const authConverged =
-        !approvedAuthSettings || (state.A === 'ready' && writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
+        state.A === 'ready' &&
+        certifiedAuthCatalog(fresh) &&
+        (!approvedAuthSettings || writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
       if (state.B === 'compatible' && writer?.image === admitted.certificate.image && state.T === 'none' && authConverged) {
         return gate === 'open' ? 'converged' : 'unknown';
       }
