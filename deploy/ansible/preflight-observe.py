@@ -352,7 +352,12 @@ def assert_restored_target(record, database, host_id):
 REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'sessions', (SELECT count(*) FROM codexia_auth.session),
     'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
-    'authorizationCodes', (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+    'authorizationCodes',
+    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+    'firstOwnerGrants',
+    (SELECT count(*) FROM codexia_auth.verification WHERE identifier = 'codexia:first-owner-passkey:v1'),
+    'ownerRecoveryGrants',
+    (SELECT count(*) FROM codexia_auth.verification WHERE identifier LIKE 'codexia:owner-passkey-recovery:v1:%'),
     'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
     'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
     'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant));"""

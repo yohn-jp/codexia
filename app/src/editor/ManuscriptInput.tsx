@@ -24,6 +24,7 @@ export interface ManuscriptInputHandle {
   readForNavigation(): string;
   insert(symbol: WritingSymbolId): void;
   revealOffset(offset: number, focus?: boolean): boolean;
+  revealCaret(): boolean;
   /** Returns false when the position was read from another text, which leaves the editor where it is. */
   restorePosition(position: ManuscriptPosition): boolean;
   getScrollTop(): number;
@@ -166,6 +167,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     [sentencePositionIndex],
   );
 
+  // Scrolls the surrounding panel to the caret without moving it. A composition in progress is left alone.
+  const revealCaret = useCallback(() => {
+    const view = viewRef.current;
+    if (!view || isViewComposing(view)) return false;
+    view.dispatch({ scrollIntoView: true, annotations: Transaction.addToHistory.of(false) });
+    return true;
+  }, []);
+
   // The caret is reported as a reader of its position. The sentence ordinal needs the sentence segmentation of the
   // whole manuscript, which is O(n) after every edit; its only consumer, the resume position, reads it when it
   // flushes. The reader holds the immutable editor state of the report, so it stays exact after the editor is gone.
@@ -248,6 +257,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         );
         return true;
       },
+      revealCaret,
       restorePosition,
       getScrollTop() {
         return Math.max(0, viewRef.current?.scrollDOM.scrollTop ?? 0);
@@ -259,7 +269,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         return sourceSelection(readSourceText(view, sourceTextRef.current), selection.from, selection.to);
       },
     }),
-    [restorePosition],
+    [restorePosition, revealCaret],
   );
 
   useEffect(() => {
@@ -365,11 +375,13 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   useEffect(() => {
     if (!requestedPosition || !consumeRequestedPosition) return;
     const frame = requestAnimationFrame(() => {
-      if (viewRef.current && consumeRequestedPosition(requestedPosition) && !restorePosition(requestedPosition))
+      if (viewRef.current && consumeRequestedPosition(requestedPosition) && !restorePosition(requestedPosition)) {
         latestRef.current.onPositionMismatch?.();
+        revealCaret();
+      }
     });
     return () => cancelAnimationFrame(frame);
-  }, [consumeRequestedPosition, requestedPosition, restorePosition]);
+  }, [consumeRequestedPosition, requestedPosition, restorePosition, revealCaret]);
 
   useEffect(() => {
     if (!evidenceRangeRequest || !onEvidenceRangeResult) return;
