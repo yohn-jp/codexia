@@ -29,6 +29,7 @@ test('native Knowledge catalog exposes the stable read and proposal action contr
       ['core.evidence.node.list', 'read'],
       ['core.evidence.assertion.get', 'read'],
       ['core.evidence.assertion.list', 'read'],
+      ['core.evidence.assertion.reviews', 'read'],
       ['core.changesets.list', 'read'],
       ['core.changeset.get', 'read'],
       ['core.knowledge.propose', 'propose'],
