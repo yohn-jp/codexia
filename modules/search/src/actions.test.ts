@@ -209,7 +209,7 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
     { path: TERM_REGISTRY_PATH, revision: null },
     { path: 'manuscript/vol-main/ch-main-1/sc-1.md', revision: revision('A blue harbor.') },
   ]);
-  assert.equal(first(proposed).effect, 'settings');
+  assert.equal(first(proposed).effect, 'metadata');
   assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
   assert.match(first(first(proposed).writes).content ?? '', /Blue Harbor/u);
   assert.equal(

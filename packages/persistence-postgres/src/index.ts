@@ -1,4 +1,12 @@
 export {
+  FactReviewError,
+  readFactReviewChoices,
+  readFactReviews,
+  saveFactReviewRecord,
+  withFactReview,
+  overwritesFactReview,
+} from './fact-reviews.js';
+export {
   createPostgresPersistence,
   createRuntimePostgresPool,
   POSTGRES_WAIT_BUDGET,

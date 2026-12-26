@@ -606,6 +606,11 @@ model PersistenceChangeSetDesktopEvidenceAssertionLink {
   };
 }
 
+model PersistenceChangeSetDesktopFactReviewSave {
+  type: "evidence.fact-review.save";
+  command: { projectId: string; assertionId: string; reviews: PersistenceFactReview[]; expectedVersion: int32 | null; };
+}
+
 model PersistenceChangeSetDesktopKnowledgeMerge {
   type: "knowledge.merge";
   command: {
@@ -629,6 +634,7 @@ union PersistenceChangeSetDesktopOperation {
   evidenceMentionSave: PersistenceChangeSetDesktopEvidenceMentionSave,
   evidenceAssertionSave: PersistenceChangeSetDesktopEvidenceAssertionSave,
   evidenceAssertionLink: PersistenceChangeSetDesktopEvidenceAssertionLink,
+  evidenceFactReviewSave: PersistenceChangeSetDesktopFactReviewSave,
   knowledgeMerge: PersistenceChangeSetDesktopKnowledgeMerge,
 }
 
@@ -774,6 +780,7 @@ model CoreProposalStatusBody {
   state: "proposed" | "partially_approved" | "approved" | "applied";
   approvedOperationIds: string[];
   approvedByOperationId?: Record<string>;
+  coauthor?: { clientId: string; subject: string; grantRevision: int32; beforeProjectVersion: int32; afterProjectVersion: int32; };
   applications: ProposalApplyReceiptBody[];
   appliedOperationIds: string[];
   stale: boolean;
@@ -1422,6 +1429,16 @@ model NativeEvidenceAssertionLinkRequest {
   ...Record<never>;
 }
 
+model NativeEvidenceFactReviewSaveRequest {
+  type: "evidence.fact-review.save";
+  command: {
+    projectId: PersistenceId; assertionId: PersistenceId; @minItems(1) @maxItems(500) reviews: PersistenceFactReview[];
+    expectedVersion: PositiveVersion | null;
+    ...Record<never>;
+  };
+  ...Record<never>;
+}
+
 union NativeChangeSetOperationRequest {
   nativeKnowledgeNodeSave: NativeKnowledgeNodeSaveRequest,
   nativeKnowledgeAliasSave: NativeKnowledgeAliasSaveRequest,
@@ -1430,6 +1447,7 @@ union NativeChangeSetOperationRequest {
   nativeEvidenceMentionSave: NativeEvidenceMentionSaveRequest,
   nativeEvidenceAssertionSave: NativeEvidenceAssertionSaveRequest,
   nativeEvidenceAssertionLink: NativeEvidenceAssertionLinkRequest,
+  nativeEvidenceFactReviewSave: NativeEvidenceFactReviewSaveRequest,
 }
 
 model ProposeChangeSetRequest {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -16,6 +17,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     mcpManifest: { id: 'mcp' };
     createModule(context: unknown): Promise<unknown>;
   };
+  const storySource = await import(new URL('../../../modules/story/src/index.ts', import.meta.url).href);
   const runtimeCache = await mkdtemp(join(tmpdir(), 'codexia-mcp-mode-'));
   t.after(() => rm(runtimeCache, { recursive: true, force: true }));
   const fixture = await startBetterAuthFixture({
@@ -25,9 +27,9 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     apiHostname: 'codexia-mcp-fixture.test',
     appProfile: {
       runtimeOptions: {
-        manifests: [mcpSource.mcpManifest as never],
-        enabled: ['mcp'],
-        loaders: { mcp: mcpSource.createModule as never },
+        manifests: [mcpSource.mcpManifest as never, storySource.storyManifest as never],
+        enabled: ['mcp', 'story'],
+        loaders: { mcp: mcpSource.createModule as never, story: storySource.createModule as never },
         cacheDirectory: runtimeCache,
       },
     },
@@ -164,6 +166,10 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     authProvider: { token: async () => writer.accessToken },
   });
   const client = new sdk.Client({ name: 'coauthor-mode-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  const storyArgs = {
+    action_id: 'story.entities.create',
+    input: { type: 'character', id: 'char-coauthor-test', name: 'Coauthor Test', operationId: 'coauthor-story-test' },
+  };
   try {
     await client.connect(transport);
     const result = await client.callTool({
@@ -209,6 +215,212 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       idempotencyKey: 'coauthor-delete',
     });
     assert.equal(deleted.changeSet.status, 'applied');
+    const createStory = () => client.callTool({ name: 'invoke_action', arguments: storyArgs });
+    const story = await createStory();
+    assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
+    const proposalId = (story.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
+    assert.ok(proposalId, JSON.stringify(story.structuredContent));
+    const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
+    assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
+    const storyStatus = (await storyStatusResponse.json()) as { state: string; coauthor: { clientId: string }; applications: unknown[] };
+    assert.equal(storyStatus.state, 'applied');
+    assert.equal(storyStatus.coauthor.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal(storyStatus.applications.length, 1);
+    const storyReplay = await createStory();
+    assert.notEqual(storyReplay.isError, true, JSON.stringify(storyReplay.structuredContent));
+    const seriesArgs = {
+      action_id: 'story.series.create',
+      input: {
+        name: 'Not directly applied',
+        bibleProjectId: mcpProjectId,
+        operationId: 'coauthor-settings-test',
+        base_revision: 'missing',
+      },
+    };
+    const series = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
+    assert.notEqual(series.isError, true, JSON.stringify(series.structuredContent));
+    const seriesId = (series.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
+    assert.ok(seriesId);
+    const seriesStatus = (await (
+      await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${seriesId}`, { headers: owner() })
+    ).json()) as { state: string; coauthor?: unknown };
+    assert.equal(seriesStatus.state, 'proposed');
+    assert.equal(seriesStatus.coauthor, undefined);
+    const seriesReplay = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });
+    assert.notEqual(seriesReplay.isError, true, JSON.stringify(seriesReplay.structuredContent));
+    assert.equal((seriesReplay.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id, seriesId);
+    const readDocuments = async () => {
+      const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.documents', input: {} } });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      return result.structuredContent?.data as {
+        snapshot: { projectVersion: number };
+        documents: { id: string; kind: string; title: string; parentId: string | null; headRevisionId: string }[];
+      };
+    };
+    const readBefore = await readDocuments();
+    const volume = readBefore.documents.find(document => document.kind === 'volume');
+    assert.ok(volume);
+    const renamed = await invoke('core.hierarchy.update', {
+      target: { kind: 'volume', id: 'coauthor-volume' },
+      title: 'Renamed',
+      projectVersion: readBefore.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-rename',
+    });
+    assert.equal(renamed.changeSet.status, 'applied');
+    const renamedList = await readDocuments();
+    assert.equal(renamedList.documents.find(document => document.id === volume.id)?.title, 'Renamed');
+    const createNote = {
+      operation: 'create',
+      parentId: volume.id,
+      title: 'Note',
+      markdown: '原稿 😀\n',
+      projectVersion: renamedList.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-note-create',
+    };
+    const noteCreated = await invoke('core.note.change', createNote);
+    assert.equal(noteCreated.changeSet.status, 'applied');
+    assert.equal(noteCreated.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal((await invoke('core.note.change', createNote)).changeSet.id, noteCreated.changeSet.id);
+    const notes = await readDocuments();
+    const note = notes.documents.find(document => document.kind === 'note');
+    assert.ok(note?.headRevisionId);
+    const saveInput = {
+      documentId: note.id,
+      baseRevisionId: note.headRevisionId,
+      changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
+      idempotencyKey: 'coauthor-save',
+    };
+    const saved = await invoke('core.operation.save', saveInput);
+    assert.equal(saved.changeSet.status, 'applied');
+    assert.equal(saved.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    assert.equal((await invoke('core.operation.save', saveInput)).changeSet.id, saved.changeSet.id);
+    const afterSave = await readDocuments();
+    const revision = afterSave.documents.find(document => document.id === note.id)?.headRevisionId;
+    assert.ok(revision !== undefined && revision !== note.headRevisionId);
+    const raw = await client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: note.id, snapshotId: revision } },
+    });
+    assert.notEqual(raw.isError, true, JSON.stringify(raw.structuredContent));
+    assert.equal(
+      (raw.structuredContent?.data as { manuscriptSnapshot: { document: { content: string } } } | undefined)?.manuscriptSnapshot.document
+        .content,
+      '改稿 😀\n',
+    );
+    const staleSave = await client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.operation.save', input: { ...saveInput, idempotencyKey: 'coauthor-stale-save' } },
+    });
+    assert.equal(staleSave.isError, true);
+    const moved = await invoke('core.note.change', {
+      operation: 'update',
+      documentId: note.id,
+      parentId: null,
+      title: 'Moved',
+      projectVersion: afterSave.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-move-note',
+    });
+    assert.equal(moved.changeSet.status, 'applied');
+    const afterMove = await readDocuments();
+    assert.equal(afterMove.documents.find(document => document.id === note.id)?.parentId, null);
+    const noteDeleted = await invoke('core.note.change', {
+      operation: 'delete',
+      documentId: note.id,
+      projectVersion: afterMove.snapshot.projectVersion,
+      idempotencyKey: 'coauthor-delete-note',
+    });
+    assert.equal(noteDeleted.changeSet.status, 'applied');
+    assert.ok(!(await readDocuments()).documents.some(document => document.id === note.id));
+    const savedReceipt = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: saved.changeSet.id } });
+    assert.notEqual(savedReceipt.isError, true, JSON.stringify(savedReceipt.structuredContent));
+    assert.equal(
+      (savedReceipt.structuredContent?.data as { receipt: { changeSet: { id: string; status: string } } } | undefined)?.receipt.changeSet
+        .id,
+      saved.changeSet.id,
+    );
+    const reviewNote = await invoke('core.note.change', {
+      ...createNote,
+      markdown: '根拠 😀\n',
+      projectVersion: (await readDocuments()).snapshot.projectVersion,
+      idempotencyKey: 'coauthor-review-note',
+    });
+    assert.equal(reviewNote.changeSet.status, 'applied');
+    const reviewSnapshot = await readDocuments();
+    const passage = reviewSnapshot.documents.find(document => document.kind === 'note');
+    assert.ok(passage?.headRevisionId);
+    const evidenceId = randomUUID();
+    const assertionId = randomUUID();
+    const proposition = { statement: '根拠', fieldName: '性格', fieldValue: '事実' };
+    const quoteSha256 = createHash('sha256').update('根拠').digest('hex');
+    const basis = reviewBasis(await factDigest(proposition), 'supports', { documentId: passage.id, quoteSha256 });
+    const command = { projectId: mcpProjectId, assertionId, reviews: [{ evidenceId, basis, decision: 'checked' }], expectedVersion: null };
+    const reviewArgs = {
+      project_version: reviewSnapshot.snapshot.projectVersion,
+      idempotency_key: 'coauthor-fact-review',
+      operations: [
+        {
+          type: 'evidence.anchor.save',
+          command: {
+            projectId: mcpProjectId,
+            id: evidenceId,
+            documentId: passage.id,
+            revisionId: passage.headRevisionId,
+            fromUtf16: 0,
+            toUtf16: 2,
+            quoteSha256,
+            status: 'confirmed',
+            expectedVersion: null,
+          },
+        },
+        {
+          type: 'evidence.assertion.save',
+          command: {
+            projectId: mcpProjectId,
+            id: assertionId,
+            proposition,
+            modality: 'fact',
+            perspective: 'narrator',
+            narrativeTime: {},
+            confidence: null,
+            status: 'confirmed',
+            expectedVersion: null,
+          },
+        },
+        { type: 'evidence.assertion.link', command: { projectId: mcpProjectId, assertionId, evidenceId, role: 'supports' } },
+        { type: 'evidence.fact-review.save', command },
+      ],
+    };
+    const submitReview = (args: typeof reviewArgs) => client.callTool({ name: 'propose_knowledge', arguments: args });
+    const reviewed = await submitReview(reviewArgs);
+    assert.notEqual(reviewed.isError, true, JSON.stringify(reviewed.structuredContent));
+    const reviewChange = reviewed.structuredContent?.data as { changeSet: { id: string; status: string } };
+    assert.equal(reviewChange.changeSet.status, 'applied');
+    const replayReview = await submitReview(reviewArgs);
+    assert.notEqual(replayReview.isError, true, JSON.stringify(replayReview.structuredContent));
+    assert.equal((replayReview.structuredContent?.data as typeof reviewChange).changeSet.id, reviewChange.changeSet.id);
+    const readReview = () =>
+      client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.evidence.assertion.reviews', input: { assertionId } } });
+    const history = await readReview();
+    assert.notEqual(history.isError, true, JSON.stringify(history.structuredContent));
+    const reviewData = history.structuredContent?.data as { reviews: unknown[]; choices: unknown[]; version: number };
+    assert.deepEqual(reviewData.reviews, command.reviews);
+    assert.deepEqual(reviewData.choices, [{ evidenceId, role: 'supports', basis }]);
+    const failed = await submitReview({
+      project_version: (await readDocuments()).snapshot.projectVersion,
+      idempotency_key: 'coauthor-fact-review-stale',
+      operations: [
+        {
+          type: 'evidence.fact-review.save',
+          command: {
+            ...command,
+            reviews: [{ evidenceId, basis: 'stale', decision: 'revise' }],
+            expectedVersion: reviewData.version,
+          } as never,
+        },
+      ],
+    });
+    assert.equal(failed.isError, true);
+    assert.deepEqual((await readReview()).structuredContent?.data, history.structuredContent?.data);
     const sourceId = randomUUID();
     const targetId = randomUUID();
     const status = await client.callTool({ name: 'get_status', arguments: {} });
@@ -262,4 +474,19 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   await assert.rejects(fixture.refreshMcpAccessToken(writer.refreshToken), /MCP OAuth refresh failed/u);
   const proposerAgain = await fixture.issueMcpAccessToken();
   assert.equal((await create(proposerAgain.accessToken, 'proposal-after-coauthor')).result.data.changeSet.status, 'proposed');
+  const downgradedTransport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
+    authProvider: { token: async () => proposerAgain.accessToken },
+  });
+  const downgraded = new sdk.Client({ name: 'downgraded-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  try {
+    await downgraded.connect(downgradedTransport);
+    const blocked = await downgraded.callTool({ name: 'invoke_action', arguments: storyArgs });
+    assert.equal(blocked.isError, true, JSON.stringify(blocked.structuredContent));
+    const error = blocked.structuredContent?.error as { code: string; message: string } | undefined;
+    assert.equal(error?.code, 'PROPOSAL_IDENTITY_CONFLICT');
+    assert.match(error?.message ?? '', /another actor or mode/u);
+  } finally {
+    await downgraded.close();
+    await downgradedTransport.close();
+  }
 });

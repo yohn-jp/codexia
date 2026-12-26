@@ -12,6 +12,7 @@ import type {
   ProjectId,
   RevisionId,
 } from '@codexia/persistence-contracts';
+import { readFactReviewChoices } from '@codexia/persistence-postgres';
 import { z } from 'zod/v4';
 import { previewNativeKnowledgeMerge, proposeNativeKnowledgeMerge } from './native-knowledge-merge-service.js';
 import {
@@ -28,6 +29,7 @@ import {
   listNativeKnowledgeRelations,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
+  readNativeKnowledge,
 } from './native-knowledge-service.js';
 import { invokeNativeChange } from './server/coauthor-action.js';
 import type { WithCoauthorGrant } from './server/handler-context.js';
@@ -187,6 +189,11 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
     ),
     read('core.evidence.assertion.list', assertionListInput, (v, c) =>
       listNativeEvidenceForAssertion(persistence, projectId, v.assertionId as AssertionId, version(v, c), count(v.limit, 500)),
+    ),
+    read('core.evidence.assertion.reviews', assertionListInput, (v, c) =>
+      readNativeKnowledge(persistence, projectId, version(v, c), reader =>
+        readFactReviewChoices(reader, projectId, v.assertionId as AssertionId, Math.min(500, count(v.limit, 500))),
+      ),
     ),
     read('core.changesets.list', changeSetsListInput, async v => {
       const limit = Math.min(100, count(v.limit, 50));

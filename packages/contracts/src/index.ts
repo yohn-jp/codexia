@@ -133,7 +133,8 @@ export interface FileChange extends FileRevision {
   /** Exact PostgreSQL manuscript edits; omitted by legacy full-document proposals. */
   textChanges?: readonly { fromUtf16: number; toUtf16: number; insert: string }[];
 }
-export type EffectClass = 'manuscript' | 'structure' | 'metadata' | 'settings' | 'migration';
+const CHANGE_OPERATION_EFFECTS = ['manuscript', 'structure', 'metadata', 'project-settings', 'settings', 'migration'] as const;
+export type EffectClass = (typeof CHANGE_OPERATION_EFFECTS)[number];
 export interface ChangeOperation {
   id: string;
   generation: number;
@@ -281,6 +282,8 @@ export interface ProposalStatus {
   approvedOperationIds: string[];
   /** Durable author scope for each approved operation; retries cannot change the first approver. */
   approvedByOperationId?: Record<string, string>;
+  /** Server-derived identity and exact project versions of an atomically applied MCP batch. */
+  coauthor?: { clientId: string; subject: string; grantRevision: number; beforeProjectVersion: number; afterProjectVersion: number };
   applications: ApplyReceipt[];
   /** Atomically applied in PostgreSQL. */
   appliedOperationIds: string[];
@@ -711,7 +714,7 @@ function isValidChangeOperationMetadata(v: ChangeOperation): boolean {
     v.message.length <= 1024 &&
     Number.isSafeInteger(v.baseProjectVersion) &&
     v.baseProjectVersion >= 0 &&
-    ['manuscript', 'structure', 'metadata', 'settings', 'migration'].includes(v.effect) &&
+    CHANGE_OPERATION_EFFECTS.includes(v.effect) &&
     typeof v.projectId === 'string' &&
     Boolean(v.projectId) &&
     v.projectId.length <= 512

@@ -5,6 +5,7 @@ import type {
   CoreStore,
   CreateHierarchyInput,
   HierarchyTarget,
+  NoteChangeInput,
   ProposeManuscriptRestoreInput,
   ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
@@ -198,6 +199,23 @@ const hierarchyUpdateInput = declaredInput(
   })),
 );
 
+const noteMessage = 'A note change requires a projectVersion, idempotencyKey and canonical document IDs';
+const noteCommon = { projectVersion: z.int().min(1), idempotencyKey: idempotencyKey(noteMessage) };
+const noteId = revisionId(noteMessage);
+const noteChangeInput = declaredInput(
+  z.discriminatedUnion('operation', [
+    z.strictObject({ operation: z.literal('create'), ...noteCommon, parentId: noteId.nullable(), title: z.string(), markdown: z.string() }),
+    z.strictObject({
+      operation: z.literal('update'),
+      ...noteCommon,
+      documentId: noteId,
+      parentId: noteId.nullable().optional(),
+      title: z.string().optional(),
+      position: z.int().min(1).optional().describe('One-based position among all destination sibling documents'),
+    }),
+    z.strictObject({ operation: z.literal('delete'), ...noteCommon, documentId: noteId }),
+  ]),
+);
 const restoreMessage = 'documentId, baseRevisionId and sourceRevisionId must be canonical PostgreSQL IDs';
 const restoreKey = 'A native restore requires an idempotencyKey of 1 to 200 characters and canonical revision fields';
 const restoreInput = declaredInput(
@@ -441,6 +459,13 @@ export function createCoreActionBuilder(deps: {
                 store.proposeHierarchyUpdate(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
             ),
+            nativeCoreProposal<NoteChangeInput & { projectVersion: number }>(
+              'core.note.change',
+              noteChangeInput,
+              ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
+                store.proposeNoteChange(projectId, input, { ...options, projectVersion }),
+              resolveNativeProposalActor,
+            ),
             nativeCoreProposal<ProposeManuscriptRestoreInput>(
               'core.operation.restore',
               restoreInput,
@@ -456,6 +481,10 @@ export function createCoreActionBuilder(deps: {
           ];
     return [
       ...nativeProposals.map(action => ({ module: 'core' as const, action })),
+      {
+        module: 'core',
+        action: make('core.documents', emptyInput, async context => store.readDocumentsSnapshot(projectId, context.reader.snapshot)),
+      },
       { module: 'core', action: make('core.status', emptyInput, async () => store.status(projectId)) },
       {
         module: 'core',

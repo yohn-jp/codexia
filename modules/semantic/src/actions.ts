@@ -379,6 +379,7 @@ function operation(
   revision: string | null,
   content: string,
   message: string,
+  effect: 'metadata' | 'project-settings',
   additionalReads: FileRevision[] = [],
 ): ChangeOperation {
   return {
@@ -386,7 +387,7 @@ function operation(
     generation: 0,
     projectId: context.reader.snapshot.projectId,
     baseProjectVersion: context.reader.snapshot.projectVersion,
-    effect: 'settings',
+    effect,
     reads: [{ path, revision }, ...additionalReads],
     writes: [{ path, revision, content }],
     message,
@@ -726,7 +727,15 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           evidenceB: candidate.evidenceB,
         },
       };
-      const dismissal = operation(context, DISMISSALS_PATH, revision, next, 'Dismiss semantic contradiction candidate', sourceReads);
+      const dismissal = operation(
+        context,
+        DISMISSALS_PATH,
+        revision,
+        next,
+        'Dismiss semantic contradiction candidate',
+        'metadata',
+        sourceReads,
+      );
       dismissal.readScopes = readScopes;
       const proposal = await context.propose([dismissal], [evidence], undefined, context.signal);
       return { ok: true, snapshot: context.reader.snapshot, data: { candidateId, dismissed: true, proposal } } as ActionResult;
@@ -757,7 +766,7 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
       const settings: SemanticSettings = { schemaVersion: 1, rerankerEnabled: input.rerankerEnabled };
       const content = `${JSON.stringify(settings, null, 2)}\n`;
       const proposal = await context.propose(
-        [operation(context, SETTINGS_PATH, revision, content, 'Update semantic search settings')],
+        [operation(context, SETTINGS_PATH, revision, content, 'Update semantic search settings', 'project-settings')],
         [
           {
             id: randomUUID(),

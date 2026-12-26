@@ -17,6 +17,7 @@ import {
   type ChangeSetId,
   type ChangeSetOperation,
   type ChangeSetOperationResult,
+  FACT_REVIEW_MODULE,
   type ChangeSetReadSetEntry,
   type ChangeSetResource,
   CORE_DOCUMENT_PATHS,
@@ -59,6 +60,7 @@ import {
   type LinkAssertionEvidenceCommand,
   type MentionLink,
   type ModuleRecord,
+  NOTE_CHANGESET_SOURCE,
   type OpenWorkExportRows,
   PersistenceError,
   type PersistenceTransaction,
@@ -86,6 +88,7 @@ import {
   type UpdatedDocument,
   type UpdateProjectCommand,
 } from '@codexia/persistence-contracts';
+import { saveFactReviewRecord } from './fact-reviews.js';
 import type { PoolClient, QueryResult } from 'pg';
 import {
   changeSetResourceKey,
@@ -1350,6 +1353,16 @@ export class PostgresTransaction implements PersistenceTransaction {
     );
   }
 
+  async appendOrderKey(previousKey: string | null): Promise<string | undefined> {
+    const key = nextOrderKey(previousKey === null ? [] : [previousKey]);
+    if (key.length > ORDER_KEY_MAX_LENGTH) return undefined;
+    if (previousKey !== null) {
+      const comparison = await this.query('SELECT $1::text > $2::text AS advances', [key, previousKey]);
+      if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
+    }
+    return key;
+  }
+
   async createDocument(command: CreateDocumentCommand): Promise<DocumentWriteResult> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
@@ -1402,17 +1415,13 @@ export class PostgresTransaction implements PersistenceTransaction {
          ORDER BY order_key DESC, id DESC LIMIT 1`,
         [command.projectId, parentId],
       );
-      let previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
-      orderKey = nextOrderKey(previousKey === null ? [] : [previousKey]);
+      const previousKey = lastSibling.rows[0] ? asString(lastSibling.rows[0].order_key) : null;
       // An appended key must stay portable; compact the siblings without changing their order.
-      if (orderKey.length > ORDER_KEY_MAX_LENGTH) {
-        previousKey = (await this.renumberSiblings(command.projectId, parentId)).lastKey;
-        orderKey = nextOrderKey([previousKey]);
-      }
-      if (previousKey !== null) {
-        const comparison = await this.query('SELECT $1::text > $2::text AS advances', [orderKey, previousKey]);
-        if (comparison.rows[0]?.advances !== true) throw validationError('Append order is incompatible with the PostgreSQL collation');
-      }
+      const appended =
+        (await this.appendOrderKey(previousKey)) ??
+        (await this.appendOrderKey((await this.renumberSiblings(command.projectId, parentId)).lastKey));
+      if (appended === undefined) throw validationError('Compacted sibling order exceeds the portable bound');
+      orderKey = appended;
     }
     await this.query(
       `INSERT INTO document(project_id, id, parent_id, kind, title, order_key)
@@ -1942,6 +1951,7 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.provenance.source === HIERARCHY_DELETE_SOURCE ||
       command.provenance.source === HIERARCHY_CREATE_SOURCE ||
       command.provenance.source === HIERARCHY_UPDATE_SOURCE ||
+      command.provenance.source === NOTE_CHANGESET_SOURCE ||
       scopedModuleRecord
     ) {
       const sourceVersion = command.provenance.details.projectVersion;
@@ -2059,7 +2069,11 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   private async assertChangeSetApplicable(changeSet: ChangeSet): Promise<void> {
-    if (changeSet.provenance.source === 'native-knowledge-service' || changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE) {
+    if (
+      changeSet.provenance.source === 'native-knowledge-service' ||
+      changeSet.provenance.source === HIERARCHY_UPDATE_SOURCE ||
+      changeSet.provenance.source === NOTE_CHANGESET_SOURCE
+    ) {
       const sourceVersion = changeSet.provenance.details.projectVersion;
       if (typeof sourceVersion !== 'number' || !Number.isInteger(sourceVersion))
         throw validationError('Native ChangeSet is missing its project snapshot fence');
@@ -2197,6 +2211,10 @@ export class PostgresTransaction implements PersistenceTransaction {
         return this.saveAssertion(operation.command);
       case 'evidence.assertion.link':
         return this.linkAssertionEvidence(operation.command);
+      case 'evidence.fact-review.save': {
+        const c = operation.command;
+        return (await saveFactReviewRecord(this, c.projectId, c.assertionId, c.reviews, c.expectedVersion)).record;
+      }
       case 'knowledge.merge': {
         if (!approvedBy) throw validationError('Approved merge lacks its author approval identity');
         return applyKnowledgeMerge(
@@ -2289,6 +2307,22 @@ export class PostgresTransaction implements PersistenceTransaction {
           await reference('assertion', operation.command.assertionId);
           await reference('evidence_anchor', operation.command.evidenceId);
           break;
+        case 'evidence.fact-review.save': {
+          const c = operation.command;
+          await reference('assertion', c.assertionId);
+          for (const review of c.reviews) {
+            await reference('evidence_anchor', review.evidenceId);
+            await reference('assertion_evidence', `${c.assertionId}:${review.evidenceId}`);
+          }
+          // Observe the actual history under the project lock. The command still retains the author's version for the existing per-basis CAS.
+          const id = JSON.stringify([FACT_REVIEW_MODULE, c.assertionId]);
+          const entry = { resource: 'module_record' as const, id, expectedVersion: null };
+          resolved.set(changeSetResourceKey(entry.resource, id), {
+            ...entry,
+            expectedVersion: (await this.currentChangeSetReadSetEntry(projectId, entry)).actualVersion,
+          });
+          break;
+        }
         default:
           throw validationError('Only native Knowledge and Evidence operations can be proposed');
       }
