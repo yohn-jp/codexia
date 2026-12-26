@@ -739,12 +739,9 @@ class LockedCredentialTests(unittest.TestCase):
                 del ids[observer.OPTIONAL_SECRET]
                 for name in observer.AUTH_SECRETS:
                     del ids[name]
-                observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
                 del ids[names[0]]
-                with self.assertRaises(ValueError):
-                    observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno(), base_only=True)
                 with self.assertRaises(ValueError):
                     observer.verify_secret_identities(observer.digest(observer.secret_identities()), lock.fileno())
 

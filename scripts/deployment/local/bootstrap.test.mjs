@@ -3,11 +3,10 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildPushDeploymentCertificate } from '../admission/certificate.mjs';
 import { withHostLock } from '../engine/lock.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
-import { fixture, flags, h } from './bootstrap.fixture.mjs';
+import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
 
@@ -396,7 +395,7 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
 });
 
 test('a prepared VM with a missing probe secret only repairs the independently approved probe resource', async t => {
-  for (const interruption of ['none', 'response-lost', 'deleted', 'setup-current', 'setup-prior', 'topology-changed', 'rebind-prior'])
+  for (const interruption of ['none', 'response-lost', 'deleted', 'setup-current', 'setup-prior', 'topology-changed', 'prepared-prior'])
     await t.test(interruption, async t => {
       const f = fixture();
       const createSession = f.seams.createCloudflareSession;
@@ -452,8 +451,8 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       let tokenId = 'old-token';
       writeProbe(tokenId, null);
       const setupMode = interruption.startsWith('setup-');
-      const rebindMode = interruption === 'rebind-prior';
-      const normalEdgeCase = setupMode || rebindMode ? interruption : 'normal';
+      const preparedPriorMode = interruption === 'prepared-prior';
+      const normalEdgeCase = setupMode || preparedPriorMode ? interruption : 'normal';
       let edgeCase = normalEdgeCase;
       let secretHash = 'a'.repeat(64);
       let publicPathOverrides = [];
@@ -462,11 +461,6 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       const acquire = f.seams.acquireBootstrapRelease;
       f.seams.acquireBootstrapRelease = async input => {
         const release = await acquire(input);
-        if (rebindMode) {
-          const certificate = input.source.directory === '/prior' ? certifiedPreparation('e', '0.1.1') : certifiedPreparation('f', '0.1.2');
-          if (input.source.directory === '/prior') priorCertificate = certificate;
-          return { ...release, admission: { ...release.admission, certificate } };
-        }
         if (input.source.directory === '/prior') {
           priorCertificate = { ...release.admission.certificate, image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}` };
           return { ...release, admission: { ...release.admission, certificate: priorCertificate } };
@@ -484,7 +478,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             systemUnits: { unitsMatch: true, connectorActive: true, connectorReady: true, gateState: 'closed' },
             secretHashes: { 'codexia-auth-secret': secretHash },
           };
-          if (rebindMode) {
+          if (preparedPriorMode) {
             observed.host.database = {
               ...observed.host.database,
               databaseOid: '456',
@@ -494,7 +488,6 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
               authoringEmpty: true,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
             };
-            observed.host.topology.preparedSecrets = { base: true, auth: true };
           }
           if (edgeCase.startsWith('setup-')) {
             const cert = edgeCase === 'setup-prior' ? priorCertificate : currentCertificate;
@@ -561,7 +554,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           f.home,
           '--allow-rotate',
           address,
-          ...(interruption === 'setup-prior' || rebindMode ? ['--prior-release-dir', '/prior'] : []),
+          ...(interruption === 'setup-prior' || preparedPriorMode ? ['--prior-release-dir', '/prior'] : []),
         ]),
         { ui: { notice() {} }, seams: f.seams },
       );
@@ -631,7 +624,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           publicPathOverrides = [];
           changeOverridesOnApproval = false;
         }
-        if (interruption === 'none' || setupMode || rebindMode) await deps.repairProbe(observed.probeRepair);
+        if (interruption === 'none' || setupMode || preparedPriorMode) await deps.repairProbe(observed.probeRepair);
         else {
           await assert.rejects(deps.repairProbe(observed.probeRepair), /after delete|response unknown|修復後の同一State/u);
           await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
@@ -663,31 +656,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         const { runLocalBootstrap } = await import('./session.mjs');
         assert.equal(await runLocalBootstrap({ command: 'run', deps }), 0);
         assert.equal(applies, interruption === 'deleted' ? 2 : 1);
-        if (rebindMode) {
-          assert.equal(verified.host.database.setupImage, priorCertificate.image);
-          const normal = await buildDeps(
-            parseCli([
-              'run',
-              ...omitOptions(flags, new Set(['--non-interactive'])),
-              '--service-home',
-              f.home,
-              '--prior-release-dir',
-              '/prior',
-            ]),
-            { ui: { notice() {} }, seams: f.seams },
-          );
-          try {
-            approve = false;
-            normal.rebindPreparedCandidate = async () => assert.fail('separate rebind approval was not given');
-            assert.equal(await runLocalBootstrap({ command: 'run', deps: normal }), 2);
-            assert.equal(requests.at(-1).id, 'prepared-candidate');
-            assert.equal(requests.at(-1).binding.priorImage, priorCertificate.image);
-            assert.equal(requests.at(-1).binding.image, currentCertificate.image);
-            assert.equal(applies, 1);
-          } finally {
-            await normal.dispose();
-          }
-        }
+        if (preparedPriorMode) assert.equal(verified.host.database.setupImage, priorCertificate.image);
       } finally {
         await deps.dispose();
         f.cleanup();
@@ -894,7 +863,7 @@ async function checkAdoption(t, deployed) {
     // Evidence of another image never becomes a new initialization approval.
     const installedImage = interruptedImage;
     interruptedImage = `${installedImage}0`;
-    await assert.rejects(deps.prepareStateForAdoption(adoption), /署名済み旧Releaseが必要/u);
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /初期化済みデータベースの導入記録が一致しません/u);
     assert.deepEqual(calls, ['bootstrap']);
     assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
     interruptedImage = installedImage;
@@ -2000,184 +1969,6 @@ test('the probe token version and previous-secret expiry come from the State res
     assert.deepEqual(await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]), reissued);
   } finally {
     await deps.dispose();
-    f.cleanup();
-  }
-});
-
-function certifiedPreparation(i, version) {
-  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
-  const repo = { full_name: context.repository, id: context.repositoryId, owner: { id: context.ownerId } };
-  const sha = i.repeat(40);
-  return buildPushDeploymentCertificate({
-    context,
-    verifiedMainSha: sha,
-    verifiedMainTree: 'c'.repeat(40),
-    verifyRun: {
-      path: '.github/workflows/verify.yml',
-      event: 'push',
-      head_branch: 'main',
-      status: 'completed',
-      conclusion: 'success',
-      repository: repo,
-      head_repository: repo,
-      head_sha: sha,
-      id: 10,
-      run_attempt: 1,
-    },
-    producerReceipt: {
-      ...context,
-      format: 'codexia-backend-build/v1',
-      event: 'workflow_run',
-      sourceSha: sha,
-      version,
-      workflowRunId: 11,
-      workflowRunNumber: 12,
-      sourceTree: 'c'.repeat(40),
-      artifacts: { full: { id: 13, digest: `sha256:${h('d')}`, producerAttempt: 1, archiveSha256: h('e') } },
-    },
-    profile: 'full',
-    image: `ghcr.io/yohn-jp/codexia-backend@sha256:${h(i)}`,
-    identity: {
-      format: 'codexia-backend-identity/v1',
-      sourceSha: sha,
-      version,
-      profile: 'full',
-      platform: 'linux/amd64',
-      migrationFingerprint: `sha256:${h('b')}`,
-      persistenceFormat: 1,
-      apiEpoch: 1,
-    },
-  });
-}
-
-test('a certified same-schema preparation can change image only before grant or owner creation', async () => {
-  const { preparedCandidateBinding } = await import('./bootstrap.mjs');
-  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
-  const prior = certifiedPreparation('a', '0.1.1');
-  const candidate = certifiedPreparation('f', '0.1.2');
-  const database = {
-    state: 'initialized',
-    authState: 'pending',
-    authSchemaSha256: /const EXPECTED_SETUP_AUTH_SCHEMA = ['"](sha256:[a-f0-9]{64})/u.exec(
-      fs.readFileSync(new URL('../../../packages/api/src/auth-schema.ts', import.meta.url), 'utf8'),
-    )[1],
-    schemaFingerprint: prior.identity.migrationFingerprint,
-    setupImage: prior.image,
-    clusterId: '123',
-    databaseOid: '456',
-    authoringEmpty: true,
-    ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: null },
-  };
-  const host = {
-    M: 'ready',
-    H: 'ready',
-    hostId: h('a'),
-    backend: { state: 'absent' },
-    transaction: null,
-    database,
-    topology: {
-      systemUnits: { gateState: 'closed' },
-      secretHashes: { 'codexia-auth-secret': h('a') },
-      preparedSecrets: { base: true, auth: true },
-    },
-  };
-  const result = preparedCandidateBinding({ host, target: context, prior, candidate });
-  assert.equal(result.priorImage, prior.image);
-  assert.equal(result.image, candidate.image);
-  assert.equal(result.evidence.database, '123:456');
-  assert.equal(result.evidence.checkpoint, 'pending');
-  const { authResumeCheckpoint } = await import('../preflight/observe.mjs');
-  for (const emptyAuthSchema of [false, true]) {
-    const restored = {
-      ...database,
-      authState: 'absent',
-      ownerSetupCheckpoint: undefined,
-      setupImage: undefined,
-      emptyAuthSchema: emptyAuthSchema || undefined,
-      bootstrapIntent: { image: prior.image, clusterId: '123', databaseOid: '456' },
-    };
-    const binding = preparedCandidateBinding({ host: { ...host, database: restored }, target: context, prior, candidate });
-    assert.equal(binding.evidence.checkpoint, emptyAuthSchema ? 'empty-auth-schema' : 'auth-absent');
-    const rebound = { ...restored, bootstrapIntent: { ...restored.bootstrapIntent, image: candidate.image } };
-    assert.ok(authResumeCheckpoint(rebound, candidate.image, candidate.identity.migrationFingerprint));
-  }
-  assert.equal(
-    preparedCandidateBinding({
-      host: { ...host, database: { ...database, setupImage: candidate.image } },
-      target: context,
-      prior,
-      candidate,
-    }),
-    null,
-  );
-  for (const changed of [
-    { ...host, backend: { state: 'setup' } },
-    { ...host, topology: { systemUnits: { gateState: 'open' } } },
-    { ...host, M: 'unknown' },
-    { ...host, H: 'drift', topology: { ...host.topology, hostReadyExceptConnector: true } },
-    { ...host, topology: { systemUnits: { gateState: 'closed' } } },
-    { ...host, database: { ...database, authSchemaSha256: `sha256:${h('f')}` } },
-    { ...host, database: { ...database, ownerBindingSha256: `sha256:${h('f')}` } },
-    { ...host, database: { ...database, authoringEmpty: false } },
-    { ...host, database: { ...database, ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: h('e') } } },
-    { ...host, database: { ...database, authState: 'ready' } },
-    { ...host, database: { ...database, schemaFingerprint: `sha256:${h('c')}` } },
-  ])
-    assert.throws(() => preparedCandidateBinding({ host: changed, target: context, prior, candidate }));
-  assert.throws(() => preparedCandidateBinding({ host, target: context, prior: null, candidate }));
-  const f = fixture();
-  const acquire = f.seams.acquireBootstrapRelease;
-  f.seams.acquireBootstrapRelease = async input => {
-    const release = await acquire(input);
-    return { ...release, admission: { ...release.admission, certificate: input.source.directory === '/prior' ? prior : candidate } };
-  };
-  const observe = f.seams.localHostObserver;
-  f.seams.localHostObserver = (...args) => ({
-    observe: async options => ({ ...(await observe(...args).observe(options)), host }),
-  });
-  const lines = [];
-  try {
-    assert.equal(await run(['plan', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home], f.seams, lines), 2);
-    assert.match(lines.join(''), /prepared-candidate@[a-f0-9]{64}/u);
-    assert.match(lines.join(''), /未登録の準備済みDB/u);
-
-    // A genuine adoption interruption still permits the separately approved candidate change.
-    // After the image record is corrected, the same adoption receipt resumes without a new import.
-    let observedHost = {
-      ...host,
-      H: 'absent',
-      database: { state: 'absent', authState: 'absent' },
-      topology: { storagePresent: false },
-    };
-    f.seams.localHostObserver = (...args) => ({
-      observe: async options => ({ ...(await observe(...args).observe(options)), host: observedHost }),
-    });
-    f.seams.createCloudflareObserver = () => ({
-      observe: async target => ({
-        target,
-        existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel' },
-        absent: [],
-      }),
-      assertTunnelConnectors: async () => {},
-    });
-    const deps = await buildDeps(parseCli(['run', ...flags, '--prior-release-dir', '/prior', '--service-home', f.home]), {
-      ui: { notice() {} },
-      seams: f.seams,
-    });
-    await deps.acquireRelease();
-    await deps.cloudflare.select();
-    const { adoption } = await deps.observeWorld({ inspectAdoption: true });
-    assert.ok(adoption);
-    const receipt = path.join(deps.stateDirectory, 'state-adoption-preparing.json');
-    fs.mkdirSync(deps.stateDirectory, { recursive: true, mode: 0o700 });
-    const recorded = JSON.stringify(adoption);
-    fs.writeFileSync(receipt, recorded, { mode: 0o600 });
-    observedHost = host;
-    assert.deepEqual((await deps.observeWorld({ inspectAdoption: true })).preparedCandidate, result);
-    observedHost = { ...host, database: { ...database, setupImage: candidate.image } };
-    assert.deepEqual((await deps.observeWorld({ inspectAdoption: true })).adoption, adoption);
-    assert.equal(fs.readFileSync(receipt, 'utf8'), recorded);
-  } finally {
     f.cleanup();
   }
 });

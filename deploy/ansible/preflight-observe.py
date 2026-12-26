@@ -101,12 +101,11 @@ def verify_host_lock(state_dir, lock_fd):
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def verify_secret_identities(expected, lock_fd, base_only=False):
+def verify_secret_identities(expected, lock_fd):
     require(re.fullmatch(RAW_HASH, expected))
     verify_host_lock(Path.home() / ".local/state/codexia-deploy", lock_fd)
     hashes = secret_identities()
-    required = BASE_SECRETS if base_only else BASE_SECRETS + AUTH_SECRETS
-    require(set(required).issubset(hashes) and digest(hashes) == expected)
+    require(set(BASE_SECRETS + AUTH_SECRETS).issubset(hashes) and digest(hashes) == expected)
 
 
 def metadata(path):
@@ -821,9 +820,7 @@ def observe():
                     "secrets": secrets, "containers": containers, "baseEvidence": facts["baseEvidence"],
                     "systemUnits": system_evidence, "legacyTunnelPresent": legacy_tunnel,
                     "unitHashes": unit_hashes, "networkHashes": network_hashes, "volumeHashes": volume_hashes,
-                    "secretHashes": secret_hashes, "containerHashes": container_hashes,
-                    "preparedSecrets": {"base": set(BASE_SECRETS).issubset(secret_hashes),
-                                        "auth": set(AUTH_SECRETS).issubset(secret_hashes)}}
+                    "secretHashes": secret_hashes, "containerHashes": container_hashes}
         # Reuse the already validated full-writer observation rather than
         # inferring authentication or a release identity from a container name.
         full = writer.get("writer") if writer and writer.get("hostId") == host_id else None
@@ -934,8 +931,8 @@ def observe():
 if __name__ == "__main__":
     try:
         if sys.argv[1:2] == ["verify-secret-identities"]:
-            require(len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[3] == "base-only"))
-            verify_secret_identities(sys.argv[2], 9, base_only=len(sys.argv) == 4)
+            require(len(sys.argv) == 3)
+            verify_secret_identities(sys.argv[2], 9)
             sys.exit(0)
         if sys.argv[1:2] == ["verify-recovery-handoff"]:
             require(len(sys.argv) == 6)
