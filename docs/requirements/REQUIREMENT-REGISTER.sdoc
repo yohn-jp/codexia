@@ -2932,6 +2932,16 @@ RELATIONS:
   VALUE: REQ-UI-002
 
 [TEST]
+MID: f06a48d4932749b7a6d952ac74be94e1
+UID: TEST-UI-002-004
+TITLE: 容量超過時の送信停止と下書きの再保護
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: IndexedDB の容量超過を模擬し、保存状態にエラーが反映され、入力が残ることを確認する。自動保存と手動保存で送信せず、再保護後に一度だけ送信することを確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-UI-002
+
+[TEST]
 MID: 85183a558aad8a61dfa2ddd54fac4899
 UID: TEST-OPS-001-002
 TITLE: Token秘密値の非露出
@@ -3072,10 +3082,18 @@ MID: 8742d1040bcb2d7c23518f82daa73462
 UID: OBL-REQ-UI-002-O03
 TITLE: ジャーナル保存失敗の通知
 DESIGN_REFERENCE: docs/design/UX-CONTRACT.sdoc
+IMPLEMENTATION_IDENTIFIERS: app/src/storage/journal.ts; app/src/persistence/persistence-save-services.ts; app/src/persistence/saveMessages.ts
+TEST_IDS: TEST-UI-002-004
 STATEMENT: Desktop journalの永続化要求の結果と容量／書込失敗を観測し、拒否・未対応時に保護の限界を表示し、DB確定を偽装しない。
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-UI-002
+- TYPE: File
+  PATH: app/src/storage/journal.ts
+- TYPE: File
+  PATH: app/src/persistence/persistence-save-services.ts
+- TYPE: File
+  PATH: app/src/persistence/saveMessages.ts
 
 [OBLIGATION]
 MID: 1a3cad79668bbaf6368a702c2c636bb4
