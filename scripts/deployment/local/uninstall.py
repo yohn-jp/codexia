@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Root entry of `sudo codexia-bootstrap uninstall`. Cloudflare resources are deleted by the unprivileged Bootstrap
-(uninstall.mjs); only after it succeeds is the VM side removed here. Every run removes whatever is still present."""
+(uninstall.mjs); the VM side is removed here only after that process reports an approved completion. Anything that cannot
+be proven (ownership, a stopped unit, a mount boundary, the management path) stops the removal."""
 import fcntl
+import hashlib
 import importlib.util
+import ipaddress
+import json
 import os
 from pathlib import Path
 import pwd
 import grp
+import re
 import shutil
 import signal
 import stat
@@ -18,10 +23,12 @@ _spec = importlib.util.spec_from_file_location("privilege_supervisor", HERE / "p
 supervisor = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(supervisor)
 
-# Written after the Cloudflare side is finished, removed last: a removal interrupted after the account is gone still knows it.
-CLOUDFLARE_DONE = "var/lib/codexia-bootstrap/uninstall.cloudflare-done"
+USAGE = """使い方: sudo codexia-bootstrap uninstall [run と同じ対象指定オプション]
+Cloudflare の専用資源と、VM 内の Codexia（DB・原稿・秘密・State・VM 内バックアップ）を削除します。元に戻せません。
+独立した SSH かコンソールから実行してください。"""
 CONNECTOR = "codexia-cloudflared.service"
 UNITS = (CONNECTOR, "codexia-api.socket", "codexia-api-gate.service")
+# Product-named, root-owned paths. The state directory goes last: it holds the record of an interrupted removal.
 PATHS = (
     "etc/systemd/system/codexia-cloudflared.service",
     "usr/local/lib/systemd/system/codexia-api.socket",
@@ -29,12 +36,17 @@ PATHS = (
     "usr/local/sbin/codexia-api-gate",
     "etc/sudoers.d/codexia-api-gate",
     "etc/sudoers.d/codexia-bootstrap",
-    "usr/bin/cloudflared",
     "etc/codexia",
     "opt/codexia",
-    "home/codexia",
     "var/lib/codexia-bootstrap",
 )
+HOME = "home/codexia"
+# The connector binary has a shared name: it is removed only when it is exactly the pinned release this product installs.
+CONNECTOR_BINARY = "usr/bin/cloudflared"
+
+
+def refuse(reason):
+    raise RuntimeError(f"{reason}。安全を確認できないため停止した")
 
 
 def find(query, key):
@@ -44,28 +56,89 @@ def find(query, key):
         return None
 
 
-def package_owned(path, run):
-    return run(["/usr/bin/dpkg-query", "-S", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-               check=False).returncode == 0
+def contract_identity():
+    contract = json.loads((HERE.parents[2] / "deploy/product-contract.json").read_text())
+    return contract["serviceUid"], contract["serviceGid"]
 
 
-def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam):
-    for unit in UNITS:
-        # Absent units are the expected state of a rerun or of a partial installation.
-        run(["/usr/bin/systemctl", "disable", "--now", unit], check=False, stderr=subprocess.DEVNULL)
-        run(["/usr/bin/systemctl", "reset-failed", unit], check=False, stderr=subprocess.DEVNULL)
+def connector_pin():
+    text = (HERE.parents[2] / "deploy/ansible/repository-vars.yml").read_text()
+    return re.search(r"^codexia_connector_binary_sha256: ([a-f0-9]{64})$", text, re.M)[1]
+
+
+def owned_account(root, run, lookup, identity):
+    """The account is removed only when it is the product's own: contract uid/gid, the fixed home, locked and private."""
     account = find(lookup, "codexia")
+    home = root / HOME
+    if account is None:
+        if os.path.lexists(home) and os.lstat(home).st_uid != identity[0]:
+            refuse(f"{home} がこの製品のサービスアカウントの所有ではない")
+        return None
+    if (account.pw_uid, account.pw_gid) != identity or account.pw_dir != str(home):
+        refuse("codexia アカウントの uid/gid かホームが製品契約と一致しない")
+    if os.path.lexists(home) and not supervisor.locked_private_home(account, run):
+        refuse("codexia アカウントのパスワードロックとホーム 0700 を確認できない")
+    return account
+
+
+def require_no_mounts(root, mountinfo):
+    """A mount inside a removed tree (an NFS or SSHFS backup destination, a shared disk) is never traversed."""
+    targets = [str(root / name) for name in (HOME, *PATHS, CONNECTOR_BINARY)]
+    points = [line.split()[4].encode().decode("unicode_escape") for line in mountinfo().splitlines() if line.strip()]
+    inside = sorted(point for point in points if any(point == base or point.startswith(base + "/") for base in targets))
+    if inside:
+        refuse(f"削除対象の中にマウントがある（{', '.join(inside)}）。外してから再実行する")
+
+
+def inactive(unit, run):
+    """Positive evidence only: a failed or unreadable observation is not a stopped unit."""
+    shown = run(["/usr/bin/systemctl", "show", unit, "--property=ActiveState", "--value"],
+                capture_output=True, text=True, check=False)
+    return shown.returncode == 0 and shown.stdout.strip() in ("inactive", "failed")
+
+
+def stop_unit(unit, run):
+    # An absent unit makes `disable` fail; only the state observed afterwards decides.
+    run(["/usr/bin/systemctl", "disable", "--now", unit], check=False, stderr=subprocess.DEVNULL)
+    if not inactive(unit, run):
+        refuse(f"{unit} の停止を確認できない")
+
+
+def read_mountinfo():
+    return Path("/proc/self/mountinfo").read_text()
+
+
+def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam, identity=None, mountinfo=read_mountinfo, pin=None):
+    identity = identity or contract_identity()
+    account = owned_account(root, run, lookup, identity)
+    require_no_mounts(root, mountinfo)
+    for unit in UNITS:
+        stop_unit(unit, run)
     if account is not None:
         run(["/usr/bin/loginctl", "disable-linger", "codexia"], check=False)
         run(["/usr/bin/loginctl", "terminate-user", "codexia"], check=False, stderr=subprocess.DEVNULL)
+        stop_unit_of_user = f"user@{account.pw_uid}.service"
+        run(["/usr/bin/systemctl", "stop", stop_unit_of_user], check=False, stderr=subprocess.DEVNULL)
+        if not inactive(stop_unit_of_user, run):
+            refuse(f"{stop_unit_of_user} の停止を確認できない")
         run(["/usr/bin/pkill", "-KILL", "-u", str(account.pw_uid)], check=False)
+        if run(["/usr/bin/pgrep", "-u", str(account.pw_uid)], check=False, stdout=subprocess.DEVNULL).returncode != 1:
+            refuse("サービスアカウントのプロセスが残っていないことを確認できない")
+    require_no_mounts(root, mountinfo)
+    binary = root / CONNECTOR_BINARY
+    if binary.is_file() and not binary.is_symlink() and (root / PATHS[0]).exists():
+        if hashlib.sha256(binary.read_bytes()).hexdigest() == (pin or connector_pin()):
+            binary.unlink()
+        else:
+            print(f"{binary} は固定版と一致しないため残します。", file=sys.stderr)
+    if account is not None:
         # The home holds the rootless Podman volumes, secrets, images, Quadlets, State and local backups.
-        run(["/usr/sbin/userdel", "--remove", "--force", "codexia"], check=True)
-    if find(group, "codexia") is not None:
+        run(["/usr/sbin/userdel", "--remove", "codexia"], check=True)
+    if find(group, "codexia") is not None and find(group, "codexia").gr_gid == identity[1]:
         run(["/usr/sbin/groupdel", "codexia"], check=True)
-    for name in PATHS:
+    for name in (HOME, *PATHS):
         path = root / name
-        if not os.path.lexists(path) or (name == "usr/bin/cloudflared" and package_owned(path, run)):
+        if not os.path.lexists(path):
             continue
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
@@ -74,14 +147,62 @@ def remove_vm(root, run, lookup=pwd.getpwnam, group=grp.getgrnam):
     run(["/usr/bin/systemctl", "daemon-reload"], check=True)
 
 
-def remaining(root, run, lookup=pwd.getpwnam):
-    return find(lookup, "codexia") is not None or any(
-        os.path.lexists(root / name) and not (name == "usr/bin/cloudflared" and package_owned(root / name, run))
-        for name in PATHS)
+def remaining(root, lookup=pwd.getpwnam):
+    return find(lookup, "codexia") is not None or any(os.path.lexists(root / name) for name in (HOME, *PATHS))
 
 
-def delete_cloudflare(args, *, run=subprocess.run, launch=subprocess.Popen):
-    """Run the unprivileged half. Its only privileged request is `S`: stop the connector before the Tunnel is deleted."""
+def process_environment(pid):
+    return Path(f"/proc/{pid}/environ").read_bytes()
+
+
+def parent_of(pid):
+    return int(Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[1])
+
+
+def require_independent_path(start=None, environment=process_environment, parent=parent_of):
+    """The removal stops the connector, so a session that arrived through it (a loopback SSH client) is refused. A session
+    with no SSH ancestor is a console. An ancestor that cannot be read proves nothing."""
+    pid = start or os.getpid()
+    while pid > 1:
+        try:
+            entries = environment(pid).split(b"\0")
+            for entry in entries:
+                if entry.startswith(b"SSH_CONNECTION="):
+                    client = ipaddress.ip_address(entry.split(b"=", 1)[1].split()[0].decode())
+                    if (getattr(client, "ipv4_mapped", None) or client).is_loopback:
+                        refuse("Tunnel 経由の SSH では撤去できない。独立した SSH かコンソールから実行する")
+                    return
+            pid = parent(pid)
+        except (OSError, ValueError, IndexError):
+            refuse("接続経路を確認できない")
+
+
+def hold_host_lock(account, run):
+    """The deployment's own host lock, held by this parent for the whole removal and shared with the child."""
+    directory = Path(account.pw_dir) / ".local/state/codexia-deploy"
+    drop = ["/usr/bin/setpriv", f"--reuid={account.pw_uid}", f"--regid={account.pw_gid}", "--init-groups"]
+    previous = os.umask(0o077)
+    try:
+        run(drop + ["/usr/bin/mkdir", "-p", str(directory)], check=True)
+        run(drop + ["/usr/bin/touch", str(directory / "host.lock")], check=True)
+    finally:
+        os.umask(previous)
+    fd = os.open(directory / "host.lock", os.O_WRONLY | os.O_NOFOLLOW)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != account.pw_uid or stat.S_IMODE(info.st_mode) != 0o600:
+        os.close(fd)
+        refuse("host lock が不正")
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        refuse("別の配備・復旧操作が host lock を保持している")
+    return fd
+
+
+def delete_cloudflare(args, lock_fd, *, run=subprocess.run, launch=subprocess.Popen):
+    """Run the unprivileged half. It asks for `S` (stop the connector) and reports `D` (approved and finished). Returns
+    the exit status and whether `D` arrived: an exit status alone never authorises the VM removal."""
     supervisor.ensure_linger(run=run)
     service = supervisor.service_identity()
     req_r, req_w = os.pipe()
@@ -95,22 +216,27 @@ def delete_cloudflare(args, *, run=subprocess.run, launch=subprocess.Popen):
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop)
     drop = ["/usr/bin/setpriv", f"--reuid={service['uid']}", f"--regid={service['gid']}", "--init-groups"]
-    env = {**supervisor.service_environment(service),
-           "CODEXIA_LEASE_REQUEST_FD": str(req_w), "CODEXIA_LEASE_RESPONSE_FD": str(res_r)}
+    env = {**supervisor.service_environment(service), "CODEXIA_LEASE_REQUEST_FD": str(req_w),
+           "CODEXIA_LEASE_RESPONSE_FD": str(res_r), "CODEXIA_UNINSTALL_LOCK_FD": str(lock_fd)}
+    done = False
     try:
         child = launch(drop + [f"{supervisor.PACKAGE}/node/bin/node",
                                f"{supervisor.PACKAGE}/scripts/deployment/local/bootstrap.mjs", "uninstall", *args],
-                       cwd=service["home"], env=env, pass_fds=(req_w, res_r))
+                       cwd=service["home"], env=env, pass_fds=(req_w, res_r, lock_fd))
         os.close(req_w)
         os.close(res_r)
         req_w = res_r = None
-        while os.read(req_r, 1) == b"S":
-            stopped = run(["/usr/bin/systemctl", "stop", CONNECTOR], check=False).returncode
-            # A unit that was never installed is already stopped.
-            active = run(["/usr/bin/systemctl", "is-active", "--quiet", CONNECTOR], check=False).returncode == 0
-            os.write(res_w, b"N" if active and stopped else b"Y")
+        while request := os.read(req_r, 1):
+            if request == b"S":
+                run(["/usr/bin/systemctl", "stop", CONNECTOR], check=False)
+                os.write(res_w, b"Y" if inactive(CONNECTOR, run) else b"N")
+            elif request == b"D":
+                done = True
+                os.write(res_w, b"Y")
+            else:
+                refuse("不正な要求")
         child.wait()
-        return child.returncode if child.returncode >= 0 else 128 - child.returncode
+        return child.returncode if child.returncode >= 0 else 128 - child.returncode, done
     finally:
         for fd in (req_r, req_w, res_r, res_w):
             if fd is not None:
@@ -118,29 +244,53 @@ def delete_cloudflare(args, *, run=subprocess.run, launch=subprocess.Popen):
 
 
 def uninstall(args, *, root=Path("/"), run=subprocess.run, ask=supervisor.ask, lookup=pwd.getpwnam,
-              cloudflare=delete_cloudflare):
-    marker = root / CLOUDFLARE_DONE
-    if not remaining(root, run, lookup):
+              cloudflare=delete_cloudflare, lock=hold_host_lock, identity=None, path_check=require_independent_path,
+              remove=remove_vm):
+    if "-h" in args or "--help" in args:
+        print(USAGE)
+        return 0
+    marker = root / supervisor.UNINSTALL_MARKER
+    if not remaining(root, lookup):
         print("撤去するものはありません。", file=sys.stderr)
         return 0
-    if not os.path.lexists(marker):
-        account = find(lookup, "codexia")
+    identity = identity or contract_identity()
+    account = owned_account(root, run, lookup, identity)
+    path_check()
+    target = {"uid": identity[0], "gid": identity[1]}
+    interrupted = os.path.lexists(marker)
+    if interrupted and json.loads(marker.read_text()) != target:
+        refuse("中断した撤去の記録が現在の対象と一致しない")
+    lock_fd = None
+    try:
         if account is not None and os.path.isdir(account.pw_dir):
-            status = cloudflare(args)
+            lock_fd = lock(account, run)
+        if not interrupted and lock_fd is not None:
+            status, done = cloudflare(args, lock_fd)
             if status != 0:
                 return status
-        elif not ask("サービスアカウントがないため Cloudflare は確認しません（専用資源が残っている場合があります）。"
-                     "VM に残る Codexia のファイルとアカウントを削除します。", "uninstall"):
-            raise RuntimeError("承認されなかった。何も削除していない")
+            if not done:
+                print("撤去の承認と完了を確認できないため、VM 内は削除していません。", file=sys.stderr)
+                return 3
+        # Without a completed Cloudflare half in this run, the operator approves the VM removal here.
+        elif not ask(("中断した撤去を続けます。" if interrupted else
+                      "サービスアカウントがないため Cloudflare は確認しません（専用資源が残っている場合があります）。")
+                     + "VM に残る Codexia のデータ・ファイル・アカウントを削除します。", "uninstall"):
+            refuse("承認されなかった")
         marker.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        marker.touch(mode=0o600)
-    remove_vm(root, run, lookup)
+        marker.write_text(json.dumps(target))
+        remove(root, run, lookup, identity=identity)
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
     print("撤去しました。パッケージは sudo apt purge codexia-bootstrap で削除できます。"
           "VM 外のバックアップ、age 鍵、OS の依存パッケージは残しています。", file=sys.stderr)
     return 0
 
 
-def main():
+def main(args):
+    # Help never takes a lock, reads state or starts the child.
+    if "-h" in args or "--help" in args:
+        return uninstall(args)
     if os.getuid() != 0 or os.environ.get("SUDO_USER") in (None, "", "root", "codexia"):
         raise RuntimeError("独立した運用者から sudo で起動する")
     fd = os.open(supervisor.LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -154,14 +304,14 @@ def main():
                                  check=False)
         if checked.returncode != 0:
             raise RuntimeError("codexia-bootstrap パッケージの整合性を確認できません。APT で再導入してください")
-        return uninstall(sys.argv[1:])
+        return uninstall(args)
     finally:
         os.close(fd)
 
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(main(sys.argv[1:]))
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError) as error:
         print(f"uninstall: {error}", file=sys.stderr)
         sys.exit(3)

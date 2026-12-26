@@ -9,7 +9,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { currentHostLock, withHostLock } from '../engine/lock.mjs';
+import { acquireHostLock, currentHostLock, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import {
@@ -1282,56 +1282,71 @@ export async function buildDeps(
         },
       }),
     uninstall: async () => {
-      await acquireRelease();
-      const prepared = await toolchain();
-      const removal = { moduleDirectory: hclDirectory, contract: loadContract() };
-      const config = token => ({
-        serviceHome,
-        socketDirectory,
-        cliConfigFile: prepared.cliConfigFile,
-        tofuBinary: prepared.tofuBinary,
-        workingDirectory: path.join(stateDirectory, 'opentofu-uninstall'),
-        token,
-      });
-      await uninstallCloudflare({
-        notice: ui.notice,
-        readResources: () => withHostLock(stateDirectory, lock => readDeploymentResources(lock, config(null), removal)),
-        confirm: expected =>
-          lifecycle.guard(() =>
-            presentation.text({
-              message: `撤去するには ${expected} と入力してください`,
-              purpose: '撤去の最終確認',
-              format: expected,
-              effect: '承認後に削除を始めます',
-              cancel: 'Ctrl+C で中止（何も変更しない）',
-            }),
-          ),
-        connect: async ({ accountId, zoneId, hostname }) => {
-          await lazy();
-          if (!(await cloudflareSession.isAuthenticated()))
-            await cloudflareSession.login({ scopes: [...CF_READ_SCOPES, CF_TOKEN_PROVISION_SCOPE, ...CF_WRITE_SCOPES] });
-          // A partial installation can record only account-scoped or only zone-scoped resources. The temporary token is
-          // bound to one of each, so the unrecorded one is any that the recorded one allows.
-          const accounts = accountId ? [accountId] : (await cloudflareSession.listAccounts()).map(item => item.id);
-          for (const account of accounts) {
-            const zone = (await cloudflareSession.listZones(account)).find(item => !zoneId || item.id === zoneId);
-            if (!zone) continue;
-            await cloudflareSession.verifyTarget({ accountId: account, zoneId: zone.id, hostnames: [hostname ?? zone.name] });
-            state.selection = { accountId: account, zoneId: zone.id };
-            return;
-          }
-          throw new Error('State の記録する Account と Zone をこのログインで確認できません');
-        },
-        stopConnector: async () => {
-          if (!(await exchange('S'))) throw new Error('connector を停止できません');
-        },
-        destroy: async () => {
-          const token = await cloudflare.token('infrastructure');
-          lifecycle.assertRunning();
-          await withHostLock(stateDirectory, lock => destroyDeployment(lock, config(token), removal));
-        },
-      });
-      return EXIT.OK;
+      // The root parent holds the host lock for the whole removal and passes its descriptor.
+      const lock = acquireHostLock(stateDirectory, { inherited: Number(process.env.CODEXIA_UNINSTALL_LOCK_FD) || undefined });
+      try {
+        await acquireRelease();
+        const prepared = await toolchain();
+        const removalWorkspace = path.join(stateDirectory, 'opentofu-uninstall');
+        const removal = { moduleDirectory: hclDirectory, contract: loadContract() };
+        const config = token => ({
+          serviceHome,
+          socketDirectory,
+          cliConfigFile: prepared.cliConfigFile,
+          tofuBinary: prepared.tofuBinary,
+          workingDirectory: removalWorkspace,
+          token,
+        });
+        const retained = () =>
+          [stateWorkspace, removalWorkspace].filter(directory =>
+            fs.lstatSync(path.join(directory, 'errored.tfstate'), { throwIfNoEntry: false }),
+          );
+        let observer;
+        const observerNow = async () => {
+          observer ??= observerFor(await cloudflare.token('observation'));
+          return observer;
+        };
+        await uninstallCloudflare({
+          notice: ui.notice,
+          hasState: () => Boolean(fs.lstatSync(path.join(serviceHome, '.config/codexia-opentofu'), { throwIfNoEntry: false })),
+          retainedState: () => retained().length > 0,
+          select: () => cloudflare.select(),
+          recover: async target => {
+            for (const workspace of retained()) await sessionDeps.recoverRetainedState({ command: 'uninstall', target, workspace, lock });
+          },
+          readResources: () => readDeploymentResources(lock, config(null), removal),
+          destroy: async ({ target, confirm }) => {
+            const token = await cloudflare.token('infrastructure');
+            const current = await observerNow();
+            return destroyDeployment(lock, config(token), {
+              ...removal,
+              approvedTarget: target,
+              observe: () => current.observe(target),
+              confirm,
+            });
+          },
+          confirm: expected =>
+            lifecycle.guard(() =>
+              presentation.text({
+                message: `撤去するには ${expected} と入力してください`,
+                purpose: '撤去の最終確認',
+                format: expected,
+                effect: '承認後に削除を始めます',
+                cancel: 'Ctrl+C で中止（何も削除しない）',
+              }),
+            ),
+          stopConnector: async () => {
+            if (!(await exchange('S'))) throw new Error('connector の停止を確認できません');
+          },
+          assertNoConnectors: async (accountId, tunnelId) => (await observerNow()).assertTunnelConnectors(accountId, tunnelId),
+        });
+        lifecycle.assertRunning();
+        // Only this report lets the root parent remove the VM side.
+        if (process.env.CODEXIA_LEASE_REQUEST_FD && !(await exchange('D'))) throw new Error('撤去の完了を報告できません');
+        return EXIT.OK;
+      } finally {
+        lock.release();
+      }
     },
     // One runnable line to resume this run. Only non-secret, already validated values; never an approval, credential or key.
     resumeCommand: ({ privileged = true, publicProtocol = true, probeRepair } = {}) => {
@@ -1597,21 +1612,24 @@ export async function buildDeps(
       readSensitiveOutputs,
       withPrivateDirectory,
     },
-    async recoverRetainedState({ command, target }) {
-      const retained = path.join(stateWorkspace, 'errored.tfstate');
+    async recoverRetainedState({ command, target, workspace = stateWorkspace, lock: held, assertResumable }) {
+      const retained = path.join(workspace, 'errored.tfstate');
       if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
-      if (command !== 'run')
+      if (command !== 'run' && command !== 'uninstall')
         throw new NeedsAction(
           'STATE_RETAINED',
           '退避Stateを保持しています。planでは変更しません',
           'codexia-bootstrap run で対象と復旧内容を照合し、別途承認してください',
         );
-      return withHostLock(stateDirectory, async lock => {
+      // An installation this release cannot continue is stopped before its State is touched.
+      if (assertResumable) assertResumable((await hostObserver({ skipSchemaPlan: true })).host);
+      const underLock = held ? body => body(held) : body => withHostLock(stateDirectory, body);
+      return underLock(async lock => {
         const token = await cloudflare.token('observation');
         const observation = await observerFor(token).observe(target);
         const prepared = await toolchain();
         const config = {
-          ...moduleConfig,
+          ...(workspace === stateWorkspace ? moduleConfig : { workingDirectory: workspace }),
           serviceHome,
           socketDirectory,
           token,
@@ -1619,7 +1637,7 @@ export async function buildDeps(
           cliConfigFile: prepared.cliConfigFile,
         };
         const result = await recoverErroredState(lock, config, {
-          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: stateWorkspace },
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: workspace },
           approvedTarget: target,
           observation,
           confirm: async binding => {

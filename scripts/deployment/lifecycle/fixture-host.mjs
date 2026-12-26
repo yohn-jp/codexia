@@ -485,6 +485,21 @@ export async function setupHost(ctx) {
   await mirror(ctx, manifest);
 }
 
+/** After the lifecycle succeeded, the product removal runs on the same real host: refusal, removal and rerun. */
+export async function verifyUninstall(ctx) {
+  const { state: s } = ctx;
+  if (s.backupMounted) {
+    await ctx.rootless('fusermount3', ['-u', mountPath(ctx)]);
+    s.backupMounted = false;
+  }
+  const script = join(ctx.repoRoot, 'scripts/deployment/lifecycle/verify-uninstall.py');
+  const result = await sudo(ctx, ['/usr/bin/python3', '-I', script, String(ctx.fixtureUid), String(ctx.fixtureGid)]);
+  process.stdout.write(result.stdout);
+  // The account, its containers and its files are gone: cleanup only removes what the fixture itself added.
+  s.runtimeReady = false;
+  s.registryConfigured = false;
+}
+
 export async function cleanupHost(ctx) {
   const { state: s, fixtureHome: home, fixtureUser: user } = ctx;
   const errors = [];

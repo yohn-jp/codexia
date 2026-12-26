@@ -22,6 +22,8 @@ POLICY = Path("/etc/sudoers.d/codexia-bootstrap")
 LOCK = "/run/codexia-bootstrap-sudo.lock"
 ACCOUNT_INTENT = Path("/var/lib/codexia-bootstrap/service-account.pending")
 SERVICE_HOME = "/home/codexia"
+# Exists only while an approved removal (uninstall.py) is deleting the VM side.
+UNINSTALL_MARKER = "var/lib/codexia-bootstrap/uninstall.started"
 STAGES = {b"B": "bootstrap", b"C": "connector"}
 RULE = "codexia ALL=(root) NOTAFTER={} NOPASSWD: ALL\n"
 STAMP = "%Y%m%d%H%M%SZ"
@@ -490,6 +492,8 @@ def main():
         checked = subprocess.run(["/bin/bash", f"{PACKAGE}/scripts/deployment/package/package-integrity.sh"], check=False)
         if checked.returncode != 0:
             raise RuntimeError("codexia-bootstrap パッケージが未構成・不完全、または整合性を確認できません。APT で署名済みパッケージを再導入してください")
+        if os.path.lexists(Path("/") / UNINSTALL_MARKER):
+            raise RuntimeError("撤去が途中です。sudo codexia-bootstrap uninstall を完了してください")
         prepare_host()
         service = service_identity()
         lease = Lease()

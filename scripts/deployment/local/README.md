@@ -133,15 +133,17 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup
 
 ## 撤去してやり直す
 
-稼働後と導入途中のどちらでも実行できます。
+稼働後と導入途中のどちらでも実行できます。Tunnelを経由しないSSHかコンソールから実行してください。
 
 ```bash
 sudo codexia-bootstrap uninstall
 ```
 
-OpenTofu Stateに記録したCloudflare専用資源を削除し、続けてサービスアカウント（DB、原稿、秘密、State、VM内backup）と固定パスを削除します。元に戻せません。原稿を残す場合は、先に作品ごとのオープンエクスポート（ZIP）かVM外backupを取得してください。確認には公開ホスト名を入力します。VM外backup、age鍵、OSの依存パッケージは残ります。パッケージは `sudo apt purge codexia-bootstrap` で削除します。失敗した場合は同じコマンドを再実行してください。
+`run` と同じ対象を選択し、削除するCloudflare専用資源とplanを確認して、公開ホスト名を入力します。続けてサービスアカウント（DB、原稿、秘密、State、VM内backup）と固定パスを削除します。元に戻せません。原稿を残す場合は、先に作品ごとのオープンエクスポート（ZIP）かVM外backupを取得してください。
 
-`INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合は、表示に従って撤去してから `sudo codexia-bootstrap run` を実行します。
+VM外backup、age鍵、OSの依存パッケージは残ります。パッケージは `sudo apt purge codexia-bootstrap` で削除します。停止した場合は表示された理由（削除対象内のマウント、停止を確認できないunit、読めないStateなど）を解消し、同じコマンドを再実行してください。
+
+`INITIAL_INSTALL_NOT_RESUMABLE` で停止した場合は、表示に従ってください。原稿がないことを確認できた場合だけ撤去を案内します。
 
 ## 中断、拒否、再開
 

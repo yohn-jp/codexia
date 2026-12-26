@@ -42,6 +42,8 @@ export function guard(
     allowDelete = new Set(),
     limitUpdates = {},
     removePublicIngressOnly = new Set(),
+    // Uninstall: an approved address of the contract may be deleted; nothing else about the rules changes.
+    removal = false,
   },
 ) {
   const violations = [];
@@ -71,7 +73,7 @@ export function guard(
       } else {
         summary.delete += 1;
         const entry = contract.resources[baseAddress(address)];
-        if (!entry?.transitionDelete) note('deletion', address, 'only declared transition resources may be deleted');
+        if (!removal && !entry?.transitionDelete) note('deletion', address, 'only declared transition resources may be deleted');
         else if (!allowDelete.has(address))
           note(
             'unapproved-deletion',

@@ -1,115 +1,212 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { acquireHostLock, HostLockBusy } from '../engine/lock.mjs';
 import { unresumableInstallation } from './session.mjs';
 import { uninstallCloudflare } from './uninstall.mjs';
 
 const resources = [
-  { address: 'cloudflare_dns_record.product', attributes: { name: 'codexia.example.com', zone_id: 'zone' } },
-  { address: 'cloudflare_zero_trust_tunnel_cloudflared.this', attributes: { account_id: 'account' } },
+  { address: 'cloudflare_dns_record.product', attributes: { id: 'dns', name: 'codexia.example.com' } },
+  { address: 'cloudflare_zero_trust_tunnel_cloudflared.codexia', attributes: { id: 'tunnel' } },
 ];
 
-function removal({ read = async () => resources, answer = 'codexia.example.com' } = {}) {
+function removal({ read = async () => resources, state = true, retained = false, answer = 'codexia.example.com' } = {}) {
   const calls = [];
   const run = uninstallCloudflare({
-    readResources: read,
+    hasState: () => state,
+    retainedState: () => retained,
+    recover: async () => calls.push('recover'),
+    readResources: async () => {
+      calls.push('read');
+      return read();
+    },
+    select: async () => {
+      calls.push('select');
+      return { accountId: 'account', zoneId: 'zone' };
+    },
+    destroy: async ({ confirm }) => {
+      calls.push('plan');
+      await confirm({ digest: 'a'.repeat(64), recorded: resources, unrecorded: [] });
+      calls.push('apply');
+      return { status: 'REMOVED' };
+    },
     confirm: async expected => {
-      calls.push(['confirm', expected]);
+      calls.push(`confirm:${expected}`);
       return answer;
     },
-    connect: async target => calls.push(['connect', target]),
-    stopConnector: async () => calls.push(['stop']),
-    destroy: async () => calls.push(['destroy']),
+    stopConnector: async () => calls.push('stop'),
+    assertNoConnectors: async () => calls.push('connectors'),
     notice: () => {},
   });
   return { run, calls };
 }
 
-test('confirms the recorded hostname, then stops the connector before deleting what the State records', async () => {
+test('the Plan is approved before the connector stops and the saved Plan is applied', async () => {
   const { run, calls } = removal();
   await run;
-  assert.deepEqual(calls, [
-    ['confirm', 'codexia.example.com'],
-    ['connect', { accountId: 'account', zoneId: 'zone', hostname: 'codexia.example.com' }],
-    ['stop'],
-    ['destroy'],
-  ]);
+  assert.deepEqual(calls, ['read', 'select', 'plan', 'confirm:codexia.example.com', 'stop', 'connectors', 'apply']);
 });
 
-test('a wrong confirmation changes nothing', async () => {
-  const { run, calls } = removal({ answer: 'yes' });
-  await assert.rejects(run, { code: 'NOT_APPROVED' });
-  assert.equal(calls.length, 1);
+test('a wrong confirmation or an unreadable State deletes nothing', async () => {
+  const rejected = removal({ answer: 'yes' });
+  await assert.rejects(rejected.run, { code: 'NOT_APPROVED' });
+  assert.ok(!rejected.calls.includes('stop') && !rejected.calls.includes('apply'));
+  const unreadable = removal({ read: () => Promise.reject(new Error('unreadable')) });
+  await assert.rejects(unreadable.run, /unreadable/u);
+  assert.deepEqual(unreadable.calls, ['read']);
 });
 
-test('without a readable or populated State nothing in Cloudflare is touched', async () => {
-  for (const read of [async () => [], async () => Promise.reject(new Error('unreadable'))]) {
-    const { run, calls } = removal({ read, answer: 'uninstall' });
+test('a retained State goes through the existing recovery before it is read', async () => {
+  const { run, calls } = removal({ retained: true });
+  await run;
+  assert.deepEqual(calls.slice(0, 3), ['select', 'recover', 'read']);
+});
+
+test('without a State or a record Cloudflare is not selected and the VM removal is still approved', async () => {
+  for (const input of [{ state: false }, { read: async () => [] }]) {
+    const { run, calls } = removal({ ...input, answer: 'uninstall' });
     await run;
-    assert.deepEqual(calls, [['confirm', 'uninstall']]);
+    assert.ok(calls.includes('confirm:uninstall') && !calls.includes('select'));
   }
 });
 
-test('only an installation this release cannot continue is sent to uninstall', () => {
+test('only an installation this release cannot continue stops, and removal is recommended only when proven empty', () => {
   const plan = (D, blockers) => ({ blockers, candidateRoute: 'R3', observation: { state: { D, A: 'pending', H: 'ok' } } });
-  const host = (database, rest = {}) => ({ backend: { state: 'stopped' }, database, topology: {}, ...rest });
+  const host = (database, rest = {}) => ({ backend: { state: 'absent' }, database, topology: {}, ...rest });
   const judge = (database, { D = 'compatible', blockers = [], ...rest } = {}) =>
-    unresumableInstallation({ plan: plan(D, blockers), host: host(database, rest), image: 'image@new' })?.reason ?? null;
+    unresumableInstallation({ plan: plan(D, blockers), host: host(database, rest), image: 'image@new' });
 
-  assert.match(judge({ setupImage: 'image@old', authoringEmpty: true }), /版/u);
-  assert.match(judge({ setupImage: 'image@new' }, { D: 'incompatible', blockers: ['unsupported'] }), /データベース/u);
+  assert.equal(judge({ setupImage: 'image@old', authoringEmpty: true }).removable, true);
+  assert.equal(judge({ setupImage: 'image@old' }).removable, false);
+  assert.equal(judge({ setupImage: 'image@old', authoringEmpty: true }, { backend: { state: 'unknown' } }).removable, false);
+  assert.match(judge({ setupImage: 'image@new' }, { D: 'incompatible', blockers: ['unsupported'] }).reason, /データベース/u);
   assert.equal(judge({ setupImage: 'image@new' }), null);
   assert.equal(judge(null), null);
-  // A completed, serving or data-holding installation is never offered removal.
+  // A completed, serving or data-holding installation is never stopped here.
   assert.equal(judge({ setupImage: 'image@old' }, { topology: { releaseRecord: true } }), null);
   assert.equal(judge({ setupImage: 'image@old' }, { backend: { state: 'running' } }), null);
   assert.equal(judge({ setupImage: 'image@old' }, { transaction: {} }), null);
   assert.equal(judge({ setupImage: 'image@old', authoringEmpty: false }), null);
   assert.equal(judge({ setupImage: 'image@old', authState: 'ready' }), null);
+  // Without a plan the recorded image alone decides.
+  const early = unresumableInstallation({ plan: null, host: host({ setupImage: 'image@old' }), image: 'image@new' });
+  assert.match(early.reason, /版/u);
+});
+
+test('the removal shares the parent lock and excludes every other holder', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codexia-uninstall-lock-'));
+  try {
+    const parent = acquireHostLock(directory);
+    const shared = acquireHostLock(directory, { inherited: parent.stdio.at(-1) });
+    assert.ok(shared.held());
+    assert.throws(() => acquireHostLock(directory), HostLockBusy);
+    shared.release();
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 // The root half runs against a temporary root with every system command faked.
 const rootHalf = `
-import importlib.util, json, sys, tempfile
+import contextlib, importlib.util, io, json, os, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace
 spec = importlib.util.spec_from_file_location("uninstall", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-root = Path(tempfile.mkdtemp())
-for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap"):
-    (root / name).mkdir(parents=True)
-account = SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=991)
-accounts = {"codexia": account}
-commands = []
-def run(argv, **kwargs):
-    commands.append(argv[0].rsplit("/", 1)[1])
-    if argv[0].endswith("userdel"):
-        accounts.clear()
-    return SimpleNamespace(returncode=1 if argv[0].endswith("dpkg-query") else 0)
-results = []
-def attempt(status):
-    calls = []
-    def cloudflare(args):
-        calls.append("cloudflare")
-        return status
-    code = module.uninstall([], root=root, run=run, ask=lambda *_: False, lookup=accounts.__getitem__, cloudflare=cloudflare)
-    results.append({"code": code, "cloudflare": len(calls), "removedAccount": "userdel" in commands,
-                    "left": module.remaining(root, run, accounts.__getitem__)})
-attempt(3)
-attempt(0)
-attempt(0)
+identity = (os.getuid(), os.getgid())
+
+def machine(active="inactive", mount=None):
+    root = Path(tempfile.mkdtemp())
+    for name in ("home/codexia", "etc/codexia", "var/lib/codexia-bootstrap", "srv/shared"):
+        (root / name).mkdir(parents=True)
+    os.chmod(root / "home/codexia", 0o700)
+    accounts = {"codexia": SimpleNamespace(pw_dir=str(root / "home/codexia"), pw_uid=identity[0], pw_gid=identity[1])}
+    commands = []
+    def run(argv, **kwargs):
+        name = argv[0].rsplit("/", 1)[1]
+        commands.append(name)
+        if name == "userdel":
+            accounts.clear()
+        if name == "systemctl" and argv[1] == "show":
+            return SimpleNamespace(returncode=0, stdout=active + chr(10))
+        if name == "passwd":
+            return SimpleNamespace(returncode=0, stdout="codexia L")
+        return SimpleNamespace(returncode=1 if name == "pgrep" else 0, stdout="")
+    table = "" if mount is None else f"1 2 0:1 / {root / mount} rw - nfs server:/backup rw"
+    remove = lambda *args, **kwargs: module.remove_vm(*args, **kwargs, mountinfo=lambda: table)
+    return root, accounts, commands, run, remove
+
+def attempt(state, args=(), status=0, done=True, approve=False):
+    root, accounts, commands, run, remove = state
+    seen = []
+    def cloudflare(args, lock_fd):
+        seen.append("cloudflare")
+        return status, done
+    def ask(*_):
+        seen.append("ask")
+        return approve
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
+                                    cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
+                                    identity=identity, path_check=lambda: None, remove=remove)
+    except RuntimeError:
+        code = "refused"
+    return {"code": code, "asked": seen, "accountRemoved": "userdel" in commands,
+            "left": module.remaining(root, accounts.__getitem__), "other": (root / "srv/shared").is_dir(),
+            "commands": len(commands)}
+
+results = {
+    "help": attempt(machine(), args=["--help"]),
+    "unreported": attempt(machine(), done=False),
+    "failed": attempt(machine(), status=3),
+    "active": attempt(machine(active="active")),
+    "unknown": attempt(machine(active="")),
+    "mounted": attempt(machine(mount="home/codexia/backup")),
+    "done": attempt(machine()),
+}
+interrupted = machine()
+marker = interrupted[0] / module.supervisor.UNINSTALL_MARKER
+marker.write_text(json.dumps({"uid": identity[0], "gid": identity[1]}))
+results["markerRefused"] = attempt(interrupted)
+results["markerApproved"] = attempt(interrupted, approve=True)
+results["rerun"] = attempt(interrupted)
+
+def session(entries):
+    try:
+        module.require_independent_path(start=2, environment=lambda pid: entries, parent=lambda pid: 1)
+        return "allowed"
+    except RuntimeError:
+        return "refused"
+results["sessions"] = [session(b"SSH_CONNECTION=192.0.2.1 5 192.0.2.2 22"), session(b"SSH_CONNECTION=::1 5 ::1 22"),
+                       session(b"SSH_CONNECTION=127.0.0.1 5 127.0.0.1 22"), session(b"TERM=linux")]
 print(json.dumps(results))
 `;
 
-test('the VM side is removed only after Cloudflare succeeds, and a rerun removes nothing more', () => {
+test('the VM side is removed only after an approved completion, proven stops and clear mount boundaries', () => {
   const script = fileURLToPath(new URL('./uninstall.py', import.meta.url));
   const child = spawnSync('python3', ['-I', '-c', rootHalf, script], { encoding: 'utf8' });
   assert.equal(child.status, 0, child.stderr);
-  assert.deepEqual(JSON.parse(child.stdout), [
-    { code: 3, cloudflare: 1, removedAccount: false, left: true },
-    { code: 0, cloudflare: 1, removedAccount: true, left: false },
-    { code: 0, cloudflare: 0, removedAccount: true, left: false },
-  ]);
+  const results = JSON.parse(child.stdout);
+  const outcome = name => {
+    const { code, asked, accountRemoved, left, other } = results[name];
+    assert.ok(other, name);
+    return [code, asked, accountRemoved, left];
+  };
+  const kept = (code, asked = ['cloudflare']) => [code, asked, false, true];
+  assert.deepEqual(outcome('help'), kept(0, []));
+  assert.equal(results.help.commands, 0);
+  assert.deepEqual(outcome('unreported'), kept(3));
+  assert.deepEqual(outcome('failed'), kept(3));
+  for (const name of ['active', 'unknown', 'mounted']) assert.deepEqual(outcome(name), kept('refused'), name);
+  assert.deepEqual(outcome('done'), [0, ['cloudflare'], true, false]);
+  assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
+  assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
+  assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
+  assert.deepEqual(results.sessions, ['allowed', 'refused', 'refused', 'allowed']);
 });

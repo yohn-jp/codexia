@@ -1,46 +1,65 @@
 /**
- * `codexia-bootstrap uninstall`, unprivileged half: delete the Cloudflare resources the State records. The root parent
- * (uninstall.py) stops the connector on request and removes the VM side only after this process exits successfully.
- * There is no resume path: every run reads what is still recorded and removes that.
+ * `codexia-bootstrap uninstall`, unprivileged half: delete the Cloudflare resources the State records, under the host
+ * lock the root parent holds. It reuses the run path's target selection, retained-State recovery and observer. Anything
+ * unreadable or unidentified stops with nothing removed; there is no resume path, a rerun handles what is still recorded.
  */
 
 import { NeedsAction } from './session.mjs';
 
 const PRODUCT_RECORD = 'cloudflare_dns_record.product';
+const TUNNEL = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
+const DATA_WARNING = [
+  'VM 内の DB（原稿を含む）・秘密・State・VM 内バックアップを削除します。元に戻せません。',
+  '原稿を残すには、中止して作品ごとのオープンエクスポート（ZIP）か VM 外バックアップを先に取得してください。',
+];
 
-export async function uninstallCloudflare({ readResources, confirm, connect, stopConnector, destroy, notice }) {
-  let resources;
-  try {
-    resources = await readResources();
-  } catch (error) {
-    notice(`OpenTofu State を読めません（${String(error.message).split('\n')[0]}）`);
-    resources = null;
+export async function uninstallCloudflare({
+  hasState,
+  retainedState,
+  recover,
+  readResources,
+  select,
+  destroy,
+  assertNoConnectors,
+  stopConnector,
+  confirm,
+  notice,
+}) {
+  const approve = async expected => {
+    for (const line of DATA_WARNING) notice(line);
+    if (String((await confirm(expected)) ?? '').trim() !== expected)
+      throw new NeedsAction('NOT_APPROVED', '撤去を中止しました。何も削除していません', 'sudo codexia-bootstrap uninstall');
+  };
+  if (!hasState()) {
+    notice('この VM に OpenTofu State はありません。Cloudflare は変更しません（専用資源があれば残ります）。');
+    return approve('uninstall');
   }
-  const attribute = key => resources?.map(item => item.attributes[key]).find(Boolean) ?? null;
-  const hostname = resources?.find(item => item.address === PRODUCT_RECORD)?.attributes.name ?? null;
-  const expected = hostname ?? 'uninstall';
-  if (resources?.length) {
-    notice('削除する Cloudflare 資源（OpenTofu State の記録）:');
-    for (const { address } of resources) notice(`  ${address}`);
-  } else {
-    // Without a readable State nothing in Cloudflare is deleted; the next `run` imports whatever remains.
-    notice(
-      resources
-        ? 'State に Cloudflare 資源の記録はありません。'
-        : 'Cloudflare 資源は削除しません。DB が停止しているだけなら、中止して起動してから実行してください。',
-    );
-    notice('Cloudflare に専用の Tunnel・DNS・Access・Worker が残っている場合があります（次の run が取り込みます）。');
+  let target;
+  if (retainedState()) {
+    target = await select();
+    await recover(target);
   }
-  notice('VM 内の DB（原稿を含む）・秘密・State・VM 内バックアップを削除します。元に戻せません。');
-  notice('原稿を残すには、中止して作品ごとのオープンエクスポート（ZIP）か VM 外バックアップを先に取得してください。');
-  if (String((await confirm(expected)) ?? '').trim() !== expected)
-    throw new NeedsAction('NOT_APPROVED', '撤去を中止しました。何も変更していません', 'sudo codexia-bootstrap uninstall');
-  if (!resources?.length) return;
-  const accountId = attribute('account_id');
-  const zoneId = attribute('zone_id');
-  await connect({ accountId, zoneId, hostname });
-  // An active connector blocks the Tunnel deletion.
-  await stopConnector();
-  await destroy();
+  const resources = await readResources();
+  if (!resources.length) {
+    notice('State に Cloudflare 資源の記録はありません。Cloudflare は変更しません。');
+    return approve('uninstall');
+  }
+  target ??= await select();
+  const product = resources.find(item => item.address === PRODUCT_RECORD);
+  const result = await destroy({
+    target,
+    confirm: async ({ digest, recorded, unrecorded }) => {
+      notice(`削除する Cloudflare 資源（Account ${target.accountId} / Zone ${target.zoneId}、plan ${digest.slice(0, 16)}）:`);
+      for (const { address, attributes } of recorded) notice(`  ${address}（ID ${attributes.id}）`);
+      if (unrecorded.length) notice(`State に記録がないため残る資源: ${unrecorded.join(', ')}`);
+      await approve(product?.attributes.name ?? 'uninstall');
+      // An active connector blocks the Tunnel deletion; another VM's connector must not be cut off.
+      await stopConnector();
+      const tunnel = recorded.find(item => item.address === TUNNEL);
+      if (tunnel) await assertNoConnectors(target.accountId, tunnel.attributes.id);
+      return true;
+    },
+  });
+  if (result.status !== 'REMOVED') throw new NeedsAction('NOT_APPROVED', '撤去を中止しました', 'sudo codexia-bootstrap uninstall');
   notice('Cloudflare の専用資源を削除しました。');
 }
