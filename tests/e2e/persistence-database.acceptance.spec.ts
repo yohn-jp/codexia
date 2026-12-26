@@ -1016,7 +1016,6 @@ preparedAuthorTest(
     const heldDelete = await holdNextDocumentDelete(page, a.project.id, a.second.id);
     try {
       page.once('dialog', dialog => dialog.accept());
-      await page.getByText('選択文書の構成を変更', { exact: true }).click();
       await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
@@ -1266,9 +1265,10 @@ async function openSceneUnderChapter(page: Page, authorizeAuthor: Parameters<typ
 }
 
 async function renameOpenDocument(page: Page, title: string) {
-  await page.getByText('選択文書の構成を変更', { exact: true }).click();
-  await page.getByLabel('新しい文書名').fill(title);
-  await page.getByRole('button', { name: '文書名を変更' }).click();
+  await page.getByRole('button', { name: '選択文書の構成を変更', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
+  await dialog.getByLabel('文書名').fill(title);
+  await dialog.getByRole('button', { name: '変更を適用' }).click();
 }
 
 preparedAuthorTest(
@@ -1588,7 +1588,6 @@ preparedAuthorTest('deleting the still-selected document safely selects the firs
   const heldDelete = await holdNextDocumentDelete(page, a.project.id, a.second.id);
   try {
     page.once('dialog', dialog => dialog.accept());
-    await page.getByText('選択文書の構成を変更', { exact: true }).click();
     await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
     expect(await heldDelete.committed).toBe(200);
     heldDelete.release();
@@ -1622,7 +1621,6 @@ preparedAuthorTest(
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
       page.once('dialog', dialog => dialog.accept());
-      await page.getByText('選択文書の構成を変更', { exact: true }).click();
       await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
@@ -1668,7 +1666,6 @@ preparedAuthorTest(
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
       page.once('dialog', dialog => dialog.accept());
-      await page.getByText('選択文書の構成を変更', { exact: true }).click();
       await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
 
@@ -1728,7 +1725,6 @@ preparedAuthorTest(
     };
     try {
       page.once('dialog', dialog => dialog.accept());
-      await page.getByText('選択文書の構成を変更', { exact: true }).click();
       await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
       await page.route(isOutlineRoute, failOutlineRefresh);
@@ -1770,7 +1766,6 @@ preparedAuthorTest(
     const heldDelete = await holdNextDocumentDelete(page, fixture.project.id, fixture.second.id);
     try {
       page.once('dialog', dialog => dialog.accept());
-      await page.getByText('選択文書の構成を変更', { exact: true }).click();
       await page.getByRole('button', { name: persistenceLabels.deleteDocument }).click();
       expect(await heldDelete.committed).toBe(200);
       heldDelete.abort();
@@ -3433,8 +3428,10 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   await authorizeAuthor('desktop', page, { path: `/desktop/projects/${project.id}/scenes/${volume.id}` });
   await expect(manuscriptEditor(page)).toContainText(volume.markdown);
   const scope = page.locator('[data-workspace-panel="outline"]');
-  await scope.getByText('選択文書の構成を変更', { exact: true }).click();
-  const targets = scope.getByRole('combobox', { name: '移動先', exact: true });
+  const actions = scope.getByRole('button', { name: '選択文書の構成を変更', exact: true });
+  await actions.click();
+  const dialog = page.getByRole('dialog', { name: '文書の名前と位置' });
+  const targets = dialog.getByRole('combobox', { name: '移動先', exact: true });
   for (const unavailable of [volume, child, grandchild]) await expect(targets.locator(`option[value="${unavailable.id}"]`)).toHaveCount(0);
   await expect(targets.locator(`option[value="${first.id}"]`)).toContainText('別巻甲');
   await expect(targets.locator(`option[value="${second.id}"]`)).toContainText('別巻乙');
@@ -3449,11 +3446,15 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
     data: { parentId: child.id, expectedVersion: current.version },
   });
   expect(reassigned.ok()).toBe(true);
-  await scope.getByRole('button', { name: '文書を移動' }).click();
+  await dialog.getByRole('button', { name: '変更を適用' }).click();
   await expect(page.getByText('Document hierarchy cannot contain a cycle', { exact: true }).first()).toBeVisible();
-  await expect(targets).toHaveValue(first.id);
+  const unchanged = await author.fetch(`${projectRoute}/${volume.id}`);
+  expect(unchanged.ok()).toBe(true);
+  expect(((await unchanged.json()) as { document: { parentId: string | null } }).document.parentId).toBeNull();
+  await actions.click();
+  await expect(targets.locator(`option[value="${first.id}"]`)).toHaveCount(0);
   await targets.selectOption(second.id);
-  await scope.getByRole('button', { name: '文書を移動' }).click();
+  await dialog.getByRole('button', { name: '変更を適用' }).click();
   await expect
     .poll(async () => {
       const response = await author.fetch(`${projectRoute}/${volume.id}`);

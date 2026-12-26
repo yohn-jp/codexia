@@ -45,7 +45,6 @@ import { refreshAfterReview } from './native-review-refresh';
 import {
   buildDocumentOutline,
   buildOutlineTreeItems,
-  documentMoveTargets,
   documentScopeOptions,
   filterDocumentOutline,
   findOutlineNode,
@@ -174,15 +173,6 @@ export function PersistenceWorkspace({
   const [notice, setNotice] = useState('');
   // A notice about a recovered draft or an unconfirmed save asks for a decision, so it is not replaced.
   const reportPositionMismatch = () => setNotice(current => current || '原稿が変わったため、再開位置を復元できません。');
-  const [renameTitle, setRenameTitle] = useState('');
-  const [moveParent, setMoveParent] = useState('');
-  // What was typed for one document is not applied to another one.
-  const [structureDocumentId, setStructureDocumentId] = useState(active?.document.id);
-  if (active && active.document.id !== structureDocumentId) {
-    setStructureDocumentId(active.document.id);
-    setRenameTitle('');
-    setMoveParent('');
-  }
   const [selectedEvidenceId, setSelectedEvidenceId] = useState('');
 
   const library = useProjectLibrary(
@@ -344,8 +334,6 @@ export function PersistenceWorkspace({
     // Outline ancestors run from the root; the trail reads work, volume, chapter.
     return (project ? [project.title] : []).concat((ancestors ?? []).map(ancestor => ancestor.title)).join(' / ');
   }, [activeDocument, documentOutline, outlineReadyProject, project]);
-  const moveTargets = useMemo(() => (activeDocument ? documentMoveTargets(documents, activeDocument) : []), [documents, activeDocument]);
-  const moveTargetAvailable = !moveParent || moveTargets.some(target => target.id === moveParent);
   const libraryHandle = useRef<LibraryPanelHandle>(null);
   const outlineHandle = useRef<OutlinePanelHandle>(null);
   const openCreation = useCallback(
@@ -863,14 +851,6 @@ export function PersistenceWorkspace({
           active={active}
           canCreateDocument={canCreateDocument}
           creation={creation}
-          structureForm={{
-            renameTitle,
-            setRenameTitle,
-            moveParent,
-            setMoveParent,
-            moveTargets,
-            moveTargetAvailable,
-          }}
           handle={outlineHandle}
           selectDocument={selectDocument}
           revealHeading={revealHeading}

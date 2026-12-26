@@ -18,16 +18,6 @@ import type { ContinuePosition } from '../useManuscriptNavigation';
 import type { Outline } from '../useOutline';
 import type { WorkCreation } from '../useWorkCreation';
 
-/** The draft of the three structure forms of the selected document. They are display state of the form only. */
-export interface StructureForm {
-  readonly renameTitle: string;
-  readonly setRenameTitle: (value: string) => void;
-  readonly moveParent: string;
-  readonly setMoveParent: (value: string) => void;
-  readonly moveTargets: ReadonlyArray<{ id: string; label: string }>;
-  readonly moveTargetAvailable: boolean;
-}
-
 /** What the host may focus in the outline half: the way into the panel, and the document creation form. */
 export interface OutlinePanelHandle {
   focusEntry(): HTMLElement | undefined;
@@ -60,7 +50,6 @@ export function OutlinePanelSection({
   active,
   canCreateDocument,
   creation,
-  structureForm,
   handle,
   selectDocument,
   revealHeading,
@@ -95,7 +84,6 @@ export function OutlinePanelSection({
     | 'newDocumentParent'
     | 'setNewDocumentParent'
   >;
-  structureForm: StructureForm;
   handle?: Ref<OutlinePanelHandle>;
   selectDocument: (id: string, position?: ContinuePosition) => Promise<boolean>;
   revealHeading: (documentId: string, offset: number) => void;
@@ -105,13 +93,8 @@ export function OutlinePanelSection({
   const noResults = searching && !loading && !outlineError && outline.readyProject === projectId && outlineTreeItems.length === 0;
   const { createDocument, documentTitle, setDocumentTitle, documentKind, setDocumentKind, newDocumentParent, setNewDocumentParent } =
     creation;
-  const { renameTitle, setRenameTitle, moveParent, setMoveParent, moveTargets, moveTargetAvailable } = structureForm;
-  const activePosition = active
-    ? documents
-        .filter(item => item.projectId === projectId && item.parentId === active.document.parentId)
-        .findIndex(item => item.id === active.document.id) + 1
-    : 0;
   const [action, setAction] = useState<{ projectId: string; documentId: string } | null>(null);
+  const openActions = (id: string) => setAction({ projectId, documentId: id });
   const target = action?.projectId === projectId && documents.find(item => item.id === action.documentId && item.projectId === projectId);
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -304,7 +287,7 @@ export function OutlinePanelSection({
         }}
         onSelectHeading={revealHeading}
         onZoom={outline.view.setZoomRoot}
-        onActions={id => setAction({ projectId, documentId: id })}
+        onActions={openActions}
         onRename={(id, title) => {
           void editStructure({ title }, false, id);
         }}
@@ -374,81 +357,21 @@ export function OutlinePanelSection({
         </form>
       </details>
       {active !== null && (
-        <details>
-          <summary className={libraryStyle.summary}>選択文書の構成を変更</summary>
-          <form
-            className={libraryStyle.form}
-            data-ux-control="OUT-01.D"
-            onSubmit={event => {
-              event.preventDefault();
-              if (renameTitle.trim()) void editStructure({ title: renameTitle.trim() });
-            }}
+        <div className={libraryStyle.form}>
+          <Button
+            tone="outline"
+            size="control"
+            type="button"
+            aria-haspopup="dialog"
+            disabled={
+              loading ||
+              active.document.projectId !== projectId ||
+              !documents.some(item => item.id === active.document.id && item.projectId === projectId)
+            }
+            onClick={() => openActions(active.document.id)}
           >
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-rename`}>
-              新しい文書名
-            </label>
-            <TextInput
-              id={`${idPrefix}-pg-rename`}
-              value={renameTitle}
-              onChange={event => setRenameTitle(event.target.value)}
-              required
-              maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
-            />
-            <Button tone="outline" size="control" type="submit">
-              文書名を変更
-            </Button>
-          </form>
-          <form
-            className={libraryStyle.form}
-            data-ux-control="OUT-01.D"
-            onSubmit={event => {
-              event.preventDefault();
-              if (moveTargetAvailable) void editStructure({ parentId: moveParent || null });
-            }}
-          >
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-move`}>
-              移動先
-            </label>
-            <Select
-              className={libraryStyle.select}
-              id={`${idPrefix}-pg-move`}
-              value={moveParent}
-              onChange={event => setMoveParent(event.target.value)}
-            >
-              <option value="">作品の直下</option>
-              {!moveTargetAvailable && (
-                <option value={moveParent} disabled>
-                  選んだ移動先は利用できません
-                </option>
-              )}
-              {moveTargets.map(target => (
-                <option key={target.id} value={target.id}>
-                  {target.label}
-                </option>
-              ))}
-            </Select>
-            <Button tone="outline" size="control" type="submit" disabled={!moveTargetAvailable}>
-              文書を移動
-            </Button>
-          </form>
-          <form
-            // Remounting drops a value typed for another document or a previous order.
-            key={`${active.document.id}:${activePosition}`}
-            className={libraryStyle.form}
-            data-ux-control="OUT-01.D"
-            onSubmit={event => {
-              event.preventDefault();
-              void editStructure({ position: Number(new FormData(event.currentTarget).get('position')) });
-            }}
-          >
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-order`}>
-              並び順（同じ階層の何番目か）
-            </label>
-            <TextInput id={`${idPrefix}-pg-order`} name="position" type="number" min="1" required defaultValue={activePosition} />
-            <Button tone="outline" size="control" type="submit">
-              並び順を変更
-            </Button>
-          </form>
+            選択文書の構成を変更
+          </Button>
           <Button
             tone="outline"
             size="control"
@@ -461,7 +384,7 @@ export function OutlinePanelSection({
           >
             {persistenceLabels.deleteDocument}
           </Button>
-        </details>
+        </div>
       )}
     </section>
   );
