@@ -369,7 +369,9 @@ STATEMENT: >>>
 | R4：pristine DB、初期化intent作成済み・未束縛DDL途中 | 同一repository/owner・cluster/OID・認定imageと初期化の物理状態を照合。既存の適用済みprefixから残りを収束し、別DB・由来不明DDL・既存データの暗黙初期化を拒否。 |
 | R4：アプリschema束縛済み、Auth未作成・空Auth schema | 元のinstall intentと閉鎖gate、writer不在、checkpointを再照合してAuth以降だけ実行。既存アプリDBを再初期化しない。 |
 | R4/R5/R6：途中準備の旧認定imageと修正版Bootstrapの候補が同一 | 既存署名済みセット・checkpointを照合し、収束済みの工程を保持して本来の次工程へ。パッケージ版・sourceの差だけでVMの作り直しを要求しない。 |
-| R4/R5/R6：途中準備の旧認定imageと新しい認定候補が異なる（R4の限定準備継続） | 旧・新認定、同一DB/host/所有者・実登録状態・gate/writer・物理schema/Authと既存資格を独立承認に束縛。未登録・未発行grant・作品不在・B clean不在・閉鎖gate、同一schema/永続化形式で、完成済みAuth（pending）またはAuth未作成/空Auth schemaの正規markerless checkpointを証明できるときだけintentのimageを原子的に更新する。新旧どちらが残るか再観測し、markerlessなら新imageに束縛されたR4 Auth残工程を別承認。別schema・未知/部分DDL・未知Auth・既発行grant/登録済みownerはこの付替えを使わない。既存の適用済みprefix、owner/Passkey/資格・DB・Stateを保全し、適用可能な認定移行または正規保護復旧の個別証明・承認がある場合だけ別に継続する。この記述は別schemaや登録済み切替の実装・受入を認定しない。継続条件不足・不明・無承認はR0。 |
+| R4/R5/R6：旧認定imageと新認定候補が異なる（同一schemaの準備継続） | 旧・新認定、同一host/DB/所有者・閉鎖gate・B clean不在・作品不在・Tなし・同一物理schema/永続化形式・既存Secretを独立承認に束縛。Auth未作成/空Auth schemaの正規markerless、認定Auth catalogが収束した未発行grant（marker有無を照合）、または実証済み未使用grant・登録済みOwner（消費済みgrant/marker・Passkey/認証記録・設定の保全証拠あり）の各checkpointに限定し、既存intentのimageだけ原子的に更新する。応答不明は旧・新版intentと実証拠を再観測し、後続R4 Auth残工程、R5 Frontend/Owner準備、R6をそれぞれ既存の別承認で実行。marker未作成を付け替えで補わずR5が正規に作成し、既発行grantや登録済みOwnerを再発行・再登録・失効しない。 |
+| R4：旧認定から別schemaの新認定へ継続（未登録・未発行） | Auth catalogの準備済み・未登録・未発行grant・空作品・B clean不在・閉鎖gate・同一永続化形式と旧intentを確認したcheckpointだけ、既存版間移行plannerで適用済みprefix/実DB/認定候補と残stepのdigestを独立承認し、host lock下で再計画・移行・物理schema/Auth検証後にintentを原子的更新する。未確定receiptは実migration markerと正しいprefix、確定した中間receiptは追加の署名済み中間認定と物理schema/Authで証明する。未知DDL/異なるprefix・別DB/Owner・Secret変更・未承認では進めない。既発行grant/登録済みOwnerにこの未登録用移行を適用しない。 |
+| R4/R5/R6：旧認定のsetup-only稼働・開放gate、または新認定への準備継続条件を満たさない既知の旧checkpoint | 旧署名済みBackend/Frontendの同一性・導入intent/DB/Owner・grantと保護経路を実証し、旧認定で正規の残りR4/R5/R6を明示的に完遂できる場合だけ保全して継続する。別認定への付け替えを強行せず、本人登録と既発行grantの再表示/再発行を区別。未知の旧認定・状態・実配信は停止。旧認定の通常稼働を証明した後も新版への更新は別のR8 admissionに従う。旧環境の完遂は新版の配備成功を意味しない。 |
 | R4：準備済みDB/Auth、State取込み中断・未完了 | 既存取込み記録と同一host・Tunnel・resource ID・Stateの作成記録を再照合し、未完了のimport/plan/applyだけ実行。訂正版の候補は該当する準備継続の条件を先に満たす。Frontend不在の場合もconnector後にM/H/D/A/T・認定schema/Auth・保護経路を再観測し、未知・未収束なら取込み/作成記録を保持する。収束の確定記録の処理を先に耐久化し、資源IDの記録を失った取込み途中状態を作らない。残った後始末だけなら再取込みせず終了できる。 |
 | State：永続化不能で暗号化された `errored.tfstate` を退避 | 配布された認定HCLを変更せず、サービスアカウントのみが使える既存host lock配下の作業領域に退避を保持。通常apply/import/output読取を停止し、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のState復旧だけを案内する。 |
 | State：復旧承認前／拒否・対象変化／資格・実資源・remote State不明 | 同じtarget/DB/作業領域・lineage/serial・内容digest・実資源IDを再観測し、独立した復旧承認を取得してから既存host/State lock下で非強制push。欠落・別ID・差異・未承認では退避を保全して停止。製品DB・owner・既存Cloudflare資源は変更しない。 |
@@ -391,7 +393,7 @@ STATEMENT: >>>
 | R8：認定済み互換候補のSQL移行あり | writer停止・gate閉鎖・既存保全・移行plan承認を経て既存transactionで適用。適用終了・新writerのreadinessとidentityを再照合して公開。 |
 | R8：SQL移行途中でwriter停止・gate閉鎖・held journal | 既存の旧/候補認定と実適用prefixを確認。中断候補または適合する修正版候補の残差planを再承認し既存R8で再開。旧schemaのwriterを未検証で再起動しない。 |
 | R8：その他の更新・公開・rollback・結果不明のtransaction | 同じjournal対象とDB/旧候補のidentityを照合してR1または保護復旧。公開後に書込みがある状態を無視して旧backupを復元しない。 |
-| R8：確定した非互換候補、古い候補、通常運用中の公開資源故障 | 非互換・古い候補はR0、故障はR3。通常更新を新規配備または保全不要な再初期化にしない。 |
+| R8：確定した非互換候補、古い候補、通常運用中の公開資源故障 | API epoch・永続化形式など現行正本が認めない非互換、古い候補はR0、故障はR3。互換な旧認定で稼働を確認できても非互換な新版を適用・成功扱いしない。DB・Owner/Passkey・独立backup・Stateを保持し、具体的なデータ/認証/配備要求の別承認・実装・受入まで新版の変更は行わない。現行R7は廃止済みで、非互換移行を実行する入口はない。R3・R6・初期化を代替の非互換移行にしない。 |
 | R1：既知の未完了操作 | 操作記録と現実の差を照合。既存の共通復旧経路へ明示的に引き渡し、残りの再開または検証済み切戻しを承認。未知の操作記録・同一性不明はR0。 |
 | R2：復旧意図のあるDB/VM欠落 | 既存の独立backupと保護復元を用い、元writerの遮断・復元点・対象を照合してR3へ。新規owner発行・既存データ破棄を暗黙承認しない。 |
 | R3：基盤drift、owner回復、Backend/Frontend故障 | 対象に応じた既存保護操作を示して承認・保全・同一性を確認し、復旧後に再観測。ローカル通常runの範囲外なら正規の操作・前提・再開入口を具体的に案内する。 |

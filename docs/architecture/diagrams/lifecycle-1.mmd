@@ -25,9 +25,15 @@ flowchart TD
     RESTORED -->|はい| HANDOFF
     RESTORED -->|いいえ| EMPTYDB{"DB不在を確認・新規承認済み・基盤正常?"}
     EMPTYDB -->|はい| BOOT["R4: VMローカルBootstrap / 共通Ansible・OpenTofu<br/>基盤・秘密情報・DB／認証・認定準備継続"]
-    EMPTYDB -->|いいえ| PREPARED{"別認定候補への準備継続条件成立?"}
-    PREPARED -->|はい / 独立承認| BOOT
-    PREPARED -->|いいえ| INCOMPAT{"既存DB/Auth/Backend非互換?"}
+    EMPTYDB -->|いいえ| PREPARED{"別認定候補への準備継続が必要?"}
+    PREPARED -->|同一schemaの限定条件・独立承認| REBIND["認定準備の継続<br/>intentだけ変更 / DB・Owner・grantを保持"]
+    PREPARED -->|別schemaの未登録・未発行 / prefix証明・独立承認| MIGRATE["既存版間移行計画・実適用と認定<br/>intentを原子的に更新"]
+    PREPARED -->|旧認定の正規継続条件・独立承認| PRIOR["候補を証明済み旧認定に選択<br/>残りR4/R5/R6を保全して完遂"]
+    REBIND --> OBS
+    MIGRATE --> OBS
+    PRIOR --> OBS
+    PREPARED -->|条件不明・不成立| STOP
+    PREPARED -->|非該当| INCOMPAT{"既存DB/Auth/Backend非互換?"}
     INCOMPAT -->|はい| STOP
     INCOMPAT -->|いいえ| EDGEREPAIR{"初回の空作品DB・登録済Owner・消費済grant<br/>B/Fなし、閉鎖gateで保護経路だけ未収束?"}
     EDGEREPAIR -->|条件・独立承認成立| EDGEONLY["R4: Cloudflare / connectorのみ<br/>既存DB・Ownerを保持"]
