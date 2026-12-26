@@ -202,7 +202,7 @@ preparedAuthorTest('preserves unsent Knowledge forms per node while switching A 
 });
 
 preparedAuthorTest(
-  'browser quota failure blocks remote writes until explicit draft re-protection succeeds',
+  '[TEST-UI-002-005] browser quota failure blocks remote writes until explicit draft re-protection succeeds',
   async ({ page, authorizeAuthor }) => {
     const original = 'Before.';
     const appendedText = ' After local quota failure.';
