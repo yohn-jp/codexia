@@ -971,6 +971,7 @@ async function main() {
     const wrongIdentity = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
+          confirm: async () => true,
           expectedIdentity: { stateDatabase: 'other', workingDirectory: work },
           approvedTarget: harnessTarget,
           observation: observationFrom(local),
@@ -1015,6 +1016,7 @@ async function main() {
     const unboundRecovery = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
+          confirm: async () => true,
           expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
           approvedTarget: harnessTarget,
           observation: wrongResources,
@@ -1029,6 +1031,7 @@ async function main() {
     const otherTarget = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
+          confirm: async () => true,
           expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
           approvedTarget: harnessTarget,
           observation: { ...observationFrom(local), target: { accountId: 'other', zoneId: 'probe-zone' } },
@@ -1043,12 +1046,33 @@ async function main() {
     const recovered = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
+          confirm: async () => true,
           expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
           approvedTarget: harnessTarget,
           observation: observationFrom(local),
         }),
       ),
     );
+    // The previous process could have stopped between the remote commit and unlink. Replay only the local residue.
+    if (recovered.result?.status === 'RECOVERED_REVIEW_REQUIRED') {
+      writeFileSync(errored, erroredBytes, { mode: 0o600 });
+      const before = JSON.parse(tf(['state', 'pull']).out);
+      const reconciled = await withHostLock(stateDirectory, lock =>
+        recoverErroredState(lock, engineConfig(), {
+          confirm: async binding => binding.decision === 'already-stored',
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          approvedTarget: harnessTarget,
+          observation: observationFrom(local),
+        }),
+      );
+      check(
+        'engine.reconcile-uncertain-state-push-without-a-second-write',
+        reconciled.status === 'RECOVERED_REVIEW_REQUIRED' &&
+          !existsSync(errored) &&
+          JSON.parse(tf(['state', 'pull']).out).serial === before.serial,
+        'previous remote effect is verified without another push; retained state is released only on proof',
+      );
+    }
     const afterRecovery = await attempt(engine({ variables: { n: 'loss1' } }));
     check(
       'engine.recover-pull-push-when-lineage-serial-identity-agree',

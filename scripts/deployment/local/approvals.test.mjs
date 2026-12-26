@@ -73,5 +73,6 @@ test('--auto-approve answers the confirmation, logs what it approved, and leaves
   assert.equal(await approve({ id: 'public-protocol', binding: {} }), false);
   assert.equal(await approve({ id: 'r5-owner-setup', binding: {} }), false);
   assert.equal(await approve({ id: 'r8-auth-settings', binding: {} }), false);
-  assert.deepEqual(asked, ['public-protocol', 'r5-owner-setup', 'r8-auth-settings']);
+  assert.equal(await approve({ id: 'state-recovery', binding: {} }), false);
+  assert.deepEqual(asked, ['public-protocol', 'r5-owner-setup', 'r8-auth-settings', 'state-recovery']);
 });
