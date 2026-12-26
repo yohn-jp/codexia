@@ -107,7 +107,7 @@ project、文書、階層ノード、revision、提案、承認、操作、snaps
 2. 要求された操作に対する権限と、対象オブジェクトそのものの所属・所有権を確認する。入れ子の親子関係も検証する。URL、query、body、関連オブジェクトに含まれる識別子を再確認し、列挙・一括処理のendpointではサーバー側で対象を絞り込む。
 3. 他の利用者のデータを漏らさずに、projectやauthorをまたぐ参照を拒否する。UUIDを推測できても、`GET /api/session`が成功しても認可にはならない。
 4. 更新処理では、既存のPostgreSQL単位のrevision／version前提条件、冪等性識別子、原子的な書き込み検査を維持する。後から権限や対象範囲が変わった場合、事前に作成されたproposalや古いsnapshotで迂回できてはならない。
-5. 制限付きのMCP／外部agentへの許可を維持する。**認証済みauthor**向けOAuth bearerは、既存の読取り・計算・提案だけを許すMCP bearerと明確に区別する。汎用bearer、Cloudflare assertion、provider scope文字列のいずれも、`approve`、`apply`、author専用job、原稿変更を暗黙に許可しない。
+5. 制限付きのMCP／外部agentへの許可を維持する。**認証済みauthor**向けOAuth bearerは、読取り・計算・変更要求のscopeと明示的な作品割当・モードに制限されたMCP bearerと明確に区別する。汎用bearer、Cloudflare assertion、provider scope文字列のいずれも、`approve`、`apply`、author専用job、原稿変更を暗黙に許可しない。
 
 認可はAPI境界で強制し、transaction内でtime-of-check/time-of-useの隙間を閉じる必要がある箇所でも再検証する。controllerに`if (owner)`を散在させて実装しない。現在の単一author domainにpolicy engine（Cerbos/OpenFGA）は必要ない。具体的なproject共有要件が正当化する場合に限り採用する。
 <<<

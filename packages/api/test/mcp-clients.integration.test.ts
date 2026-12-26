@@ -27,7 +27,10 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     const response = await fetch(management, { headers: owner() });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    return (await response.json()) as { revision: number; clients: { clientId: string; projectIds: string[] }[] };
+    return (await response.json()) as {
+      revision: number;
+      clients: { clientId: string; projectIds: string[]; coauthorProjectIds: string[] }[];
+    };
   };
   const post = (operation: 'set' | 'remove', body: unknown, headers: Record<string, string> = owner()) =>
     fetch(`${management}/${operation}`, {
@@ -41,7 +44,10 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     return { status: response.status, ids: body.projects?.map(project => project.id) };
   };
 
-  assert.deepEqual(await list(), { revision: 1, clients: [{ clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId] }] });
+  assert.deepEqual(await list(), {
+    revision: 1,
+    clients: [{ clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], coauthorProjectIds: [] }],
+  });
   const token = await fixture.issueMcpAccessToken();
   assert.deepEqual(await projects(token.accessToken), { status: 200, ids: [mcpProjectId] });
 
@@ -78,4 +84,50 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   await assert.rejects(fixture.refreshMcpAccessToken(token.refreshToken), /MCP OAuth refresh failed/u);
   const renewed = await fixture.issueMcpAccessToken();
   assert.deepEqual(await projects(renewed.accessToken), { status: 200, ids: [mcpProjectId] });
+
+  const create = async (accessToken: string, id: string) => {
+    const response = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/actions/core.hierarchy.create`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ input: { kind: 'volume', id, title: id, idempotencyKey: id } }),
+    });
+    return { status: response.status, result: await response.json() };
+  };
+  const before = await create(renewed.accessToken, 'proposal-before-coauthor');
+  assert.equal(before.status, 200);
+  assert.equal(before.result.data.changeSet.status, 'proposed');
+  const coauthor = { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], coauthorProjectIds: [mcpProjectId], revision: 4 };
+  assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [unassignedMcpProjectId] })).status, 400);
+  await fixture.createFreshOwnerSession();
+  assert.equal((await post('set', coauthor)).status, 200);
+  assert.deepEqual((await list()).clients[0]?.coauthorProjectIds, [mcpProjectId]);
+  assert.notEqual((await projects(renewed.accessToken)).status, 200);
+  await assert.rejects(fixture.refreshMcpAccessToken(renewed.refreshToken), /MCP OAuth refresh failed/u);
+  const writer = await fixture.issueMcpAccessToken();
+  const applied = await create(writer.accessToken, 'coauthor-volume');
+  assert.equal(applied.status, 200);
+  const change = applied.result.data.changeSet;
+  assert.equal(change.status, 'applied');
+  assert.equal(change.provenance.details.mode, 'coauthor');
+  assert.equal(change.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+  assert.equal(change.provenance.details.subject, fixture.ownerSubject);
+  assert.equal(change.provenance.details.grantRevision, 5);
+  assert.equal(change.provenance.details.appliedProjectVersion, change.provenance.details.projectVersion + 1);
+  const replay = await create(writer.accessToken, 'coauthor-volume');
+  assert.equal(replay.result.data.replayed, true);
+  assert.equal(replay.result.data.changeSet.id, change.id);
+  const prior = await create(writer.accessToken, 'proposal-before-coauthor');
+  assert.equal(prior.result.ok, false, 'a pre-existing proposal cannot be auto-applied');
+  const feed = await fetch(`${apiOrigin}/api/v1/persistence/projects/${mcpProjectId}/review-feed`, { headers: owner() });
+  assert.equal(feed.status, 200);
+  const recorded = (await feed.json()).items.find((item: { id: string }) => item.id === change.id);
+  assert.equal(recorded.receipt.changeSet.id, change.id);
+  assert.equal(recorded.receipt.changeSet.status, 'applied');
+  assert.equal(recorded.receipt.changeSet.approvedBy, change.authorId);
+  await fixture.createFreshOwnerSession();
+  assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [], revision: 5 })).status, 200);
+  assert.notEqual((await projects(writer.accessToken)).status, 200);
+  await assert.rejects(fixture.refreshMcpAccessToken(writer.refreshToken), /MCP OAuth refresh failed/u);
+  const proposerAgain = await fixture.issueMcpAccessToken();
+  assert.equal((await create(proposerAgain.accessToken, 'proposal-after-coauthor')).result.data.changeSet.status, 'proposed');
 });

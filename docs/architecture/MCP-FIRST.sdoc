@@ -75,7 +75,7 @@ STATEMENT: >>>
 
 要求を認証済みactor、認可済みproject、選択されたsnapshotに結び付ける。actorとprovenanceはサーバー側で導出する。有効なcapability、read・proposal scope、取消、結果上限、stale時の前提条件を強制する。MCPで返すcontextには、明示的に認証されたprojectへのアクセス権とscopeを適用する。作者・登場人物・読者の各視点を混同しない。MCPのデータを別のmodel providerへ転送しない。MCP toolの結果はUTF-8 JSONで8 MiBまでとする。上限を超えた結果には`RESULT_TOO_LARGE`を返す。採用済みproposalの送信結果が応答上限を超えた場合、既存のreview flowで確認できる既知のproposal IDを最大50件エラーに含める。
 
-MCPは読み取り、計算、proposalの送信を行える。正本への変更の認可・適用、公開、作者の復旧処理、作者としての直接的な永続化変更は行わない。認証済み作者による通常の編集は、現行の保存protocolを維持する。proposalの作成、作者による明示的な承認、transaction内での適用は別々の操作とし、proposalの状態とreceiptを照会できるようにする。クライアントが送る承認flagを作者権限として扱わない。
+MCPは読み取り、計算、変更要求の送信を行える。既定の提案モードでは作者による承認を必要とする。Ownerがクライアントと作品の組に共同執筆を明示許可した場合に限り、共同執筆対応の型付きActionは新規変更要求自身を取引内で適用する。認可範囲と変更監査は [LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth] に従う。公開、作者の復旧処理、作者としての直接的なPersistence APIの操作、他者の既存proposalの承認・適用は行わない。認証済み作者による通常の編集は、現行の保存protocolを維持する。提案モードではproposalの作成、作者による明示的な承認、transaction内での適用は別々の操作とし、proposalの状態とreceiptを照会できるようにする。クライアントが送る承認flagを作者権限として扱わない。
 
 Streamable HTTPはAPIのOAuth保護対象である`/mcp` endpointを使う。Better Authは登録済みMCP clientにaccess tokenを発行する。APIはclientに割り当てられたprojectと、要求された`mcp:read`、`mcp:compute`、`mcp:propose` scopeを強制する。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]を参照。
 

@@ -49,6 +49,8 @@ export interface ProposeHierarchyOptions {
   actorId: string;
   idempotencyKey: string;
   origin?: 'author' | 'external-agent';
+  /** Server-derived delegation, admitted and held by the API's OAuth writer lock. */
+  coauthor?: { subject: string; clientId: string; grantRevision: number; assertActive: () => void };
 }
 export type ProposeHierarchyReorderOptions = ProposeHierarchyOptions;
 export type ProposeManuscriptRestoreInput = Pick<RestoreDocumentRevisionCommand, 'documentId' | 'baseRevisionId' | 'sourceRevisionId'>;
@@ -136,7 +138,7 @@ export class NativeChangeSets {
     return null;
   }
   async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
-    const { projectVersion, actorId, idempotencyKey, origin = 'author' } = options;
+    const { projectVersion, actorId, idempotencyKey, origin = 'author', coauthor } = options;
     if (
       !input ||
       !isHierarchyKind(input.kind) ||
@@ -150,9 +152,12 @@ export class NativeChangeSets {
     assertDocumentTitle(input.title);
     assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
-    const requestDigest = hash(canonicalJson({ actorId, origin, input }));
+    const requestDigest = hash(
+      canonicalJson({ actorId, origin, input, ...(coauthor ? { clientId: coauthor.clientId, mode: 'coauthor' } : {}) }),
+    );
     try {
       return await this.persistence.transaction(async tx => {
+        coauthor?.assertActive();
         const replay = await this.hierarchyReplay(
           tx,
           projectId,
@@ -186,7 +191,7 @@ export class NativeChangeSets {
         const orderKey = nextOrderKey(
           documents.filter(document => document.kind === input.kind && document.parentId === parentId).map(document => document.orderKey),
         );
-        return tx.createChangeSet({
+        const proposed = await tx.createChangeSet({
           projectId,
           authorId: actorId,
           idempotencyKey,
@@ -213,8 +218,37 @@ export class NativeChangeSets {
             { resource: 'document', id: documentId },
             { resource: 'module_record', id: JSON.stringify([PATHS, documentId]) },
           ],
-          provenance: { source: HIERARCHY_CREATE_SOURCE, actorId, details: { projectVersion, origin, requestDigest } },
+          provenance: {
+            source: HIERARCHY_CREATE_SOURCE,
+            actorId,
+            details: {
+              projectVersion,
+              origin,
+              requestDigest,
+              ...(coauthor
+                ? {
+                    subject: coauthor.subject,
+                    clientId: coauthor.clientId,
+                    grantRevision: coauthor.grantRevision,
+                    mode: 'coauthor',
+                    appliedProjectVersion: projectVersion + 1,
+                  }
+                : {}),
+            },
+          },
         });
+        if (!coauthor || proposed.replayed) return proposed;
+        // Only the ChangeSet just created in this same transaction is eligible.
+        // An existing proposal can never become a direct write by replaying its key.
+        const approved = await tx.approveChangeSet({
+          projectId,
+          changeSetId: proposed.changeSet.id,
+          expectedVersion: proposed.changeSet.version,
+          approvedBy: actorId,
+        });
+        const applied = await tx.applyChangeSet({ projectId, changeSetId: approved.id, expectedVersion: approved.version });
+        coauthor.assertActive();
+        return { changeSet: applied.changeSet, replayed: false };
       });
     } catch (error) {
       if (error instanceof PersistenceError) {

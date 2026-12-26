@@ -6,7 +6,7 @@ import type { createBetterAuthRuntime } from '../better-auth.js';
 import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal } from '../oauth-mcp.js';
 import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from '../oauth-owner.js';
 import { OAuthAuthenticationError } from '../oauth-token.js';
-import type { Admission, AdmitRequest } from './handler-context.js';
+import type { Admission, AdmitRequest, WithCoauthorGrant } from './handler-context.js';
 import {
   CORS_HEADERS,
   httpFailure,
@@ -285,6 +285,30 @@ export function createRequestAdmission(dependencies: {
           return admittedMcpClient?.userId ?? 'owner';
         }
       : undefined;
+    const withCoauthorGrant: WithCoauthorGrant | undefined =
+      admittedMcpClient && authenticateOAuthMcp && betterAuth.withCoauthorGrant
+        ? async action =>
+            betterAuth.withCoauthorGrant(admittedMcpClient.clientId, resolvedProjectId, async revision => {
+              // Re-check the actual bearer in the same lock as revocation and grant mutations.
+              // Even a request already admitted when the mode changed cannot inherit the new grant.
+              const current = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer)).catch(rejectOAuth);
+              assertAssignedProject(resolvedProjectId, current.projectIds);
+              if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
+                throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
+              deadline?.throwIfAborted();
+              if (revision === undefined) return undefined;
+              return action({
+                subject: current.userId,
+                clientId: current.clientId,
+                grantRevision: revision,
+                assertActive: () => {
+                  deadline?.throwIfAborted();
+                  if (current.authorization.expiresAt <= Date.now())
+                    throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                },
+              });
+            })
+        : undefined;
     const requireCurrentMcpAssignment = async (): Promise<void> => {
       if (!admittedMcpClient || !authenticateOAuthMcp) return;
       try {
@@ -320,6 +344,7 @@ export function createRequestAdmission(dependencies: {
       authorizeActionProposal,
       resolveNativeProposalActor,
       resolvePublishingAuthor,
+      ...(withCoauthorGrant ? { withCoauthorGrant } : {}),
       signal: requestScopes.signalFor(request, response),
     };
   };

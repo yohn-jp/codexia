@@ -45,6 +45,11 @@ async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: 
   }
 }
 
+/** The sole normal writer orders direct MCP commits with every HTTP credential/permission mutation. */
+export function withOAuthGrantMutationLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
+  return withAuthMutationLock(oauthGrantQueues, issuer, action);
+}
+
 interface LockedAuth {
   readonly handler: (request: Request) => Promise<Response>;
   readonly api: {
@@ -154,7 +159,7 @@ export function createLockedAuthHandler(
       serializeOAuthGrants &&
       (OAUTH_GRANT_MUTATION_PATHS.has(relativePath) || (relativePath === '/get-session' && request.method === 'POST'))
     ) {
-      return withAuthMutationLock(oauthGrantQueues, issuer, action);
+      return withOAuthGrantMutationLock(issuer, action);
     }
     return action();
   };

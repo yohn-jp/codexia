@@ -81,6 +81,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       authorizeActionProposal,
       resolveNativeProposalActor,
       resolvePublishingAuthor,
+      withCoauthorGrant,
       json,
     }) => {
       const body = parsedBody;
@@ -169,6 +170,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         resolveNativeProposalActor,
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
+        withCoauthorGrant,
       );
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;

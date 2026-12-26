@@ -16,7 +16,7 @@ import {
   resolveRuntimeConfiguration,
 } from './better-auth/configuration.js';
 import { revokeSessionCredentials } from './better-auth/grants.js';
-import { createLockedAuthHandler } from './better-auth/mutation-lock.js';
+import { createLockedAuthHandler, withOAuthGrantMutationLock } from './better-auth/mutation-lock.js';
 import { createLegacyOidcPlugin, createOAuthProviderPlugin, OIDC_PROVIDER_ID } from './better-auth/oauth-provider.js';
 import {
   issuePasskeyBootstrapGrant,
@@ -26,7 +26,7 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
-import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readMcpClientProjects } from './mcp-clients.js';
+import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readCoauthorGrant, readMcpClientProjects } from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
 import {
   activeOwnerOidcRecord,
@@ -274,6 +274,12 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
     async mcpClientProjectIds(clientId: string): Promise<readonly string[] | undefined> {
       return readMcpClientProjects((await auth.$context).adapter, clientId, audience);
+    },
+    async withCoauthorGrant<T>(clientId: string, projectId: string, action: (revision: number | undefined) => Promise<T>): Promise<T> {
+      return withOAuthGrantMutationLock(issuer, async () => {
+        const revision = await readCoauthorGrant((await auth.$context).adapter, clientId, projectId);
+        return action(revision);
+      });
     },
     mcpEventAccess(ownerSubject: string) {
       return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience, ownerSubject });
