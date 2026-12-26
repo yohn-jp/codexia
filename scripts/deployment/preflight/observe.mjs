@@ -248,17 +248,35 @@ function deriveFrontend(edge, target, ctx) {
   return 'unknown';
 }
 
+// R4 and R5 share this edge boundary, but only R4 requires a completely closed host.
+const initialPublicationBoundary = edge => [
+  ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
+  ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
+  ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
+  ['公開経路にBackendが応答している', edge?.backend === null],
+];
+export const initialPublicationBoundaryReady = edge => initialPublicationBoundary(edge).every(([, ready]) => ready);
+
 // The local R4 connector completion and the next preflight must use the same publication evidence.
 // Each unmet condition is named by the same owner that decides readiness, so a diagnosis never drifts from the decision.
-export const r4PublicationUnmet = (host, edge) =>
+export const r4PublicationUnmet = (host, edge, expected = null) =>
   [
+    ['VMの管理接続が確認できない', host?.M === 'ready'],
+    ['初期化済みデータベースが確認できない', host?.database?.state === 'initialized'],
+    ['登録状態が確認できない', ['pending', 'unprepared', 'ready'].includes(host?.database?.authState)],
+    ['未完了操作の不存在を確認できない', host?.transaction === null],
+    ...(expected
+      ? [
+          ['認定済みDBスキーマが一致しない', host?.database?.schemaFingerprint === expected.migrationFingerprint],
+          ['認定済みAuthスキーマが一致しない', expected.authSchemas.includes(host?.database?.authSchemaSha256)],
+          ['認定済みOwner登録イメージが一致しない', host?.database?.setupImage === expected.setupImage],
+          ['Owner登録の期待状態が一致しない', host?.database?.authState === expected.authState],
+        ]
+      : []),
     ['VM基盤が収束していない', host?.H === 'ready'],
     ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
     ['Backendが未配備ではない', host?.backend?.state === 'absent'],
-    ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
-    ['Tunnel ingressが承認済みの構成に収束していない', edge?.ingressConverged !== false],
-    ['公開プロトコルが無効ではない', edge?.publicProtocolEnabled === false],
-    ['公開経路にBackendが応答している', edge?.backend === null],
+    ...initialPublicationBoundary(edge),
   ]
     .filter(([, ok]) => !ok)
     .map(([label]) => label);
@@ -286,9 +304,45 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
   );
   const installation = freshInstallation(database, target.image);
   const matchesFreshInstallation = installation !== null;
-  if (intent === 'install' && state.B === 'absent' && state.A === 'ready') {
-    if (!matchesFreshInstallation) blockers.push('unverified-fresh-installation');
-    else if (ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) blockers.push('unverified-bootstrap-publication');
+  let bootstrapEdgeRepair = null;
+  if (intent === 'install' && state.B === 'absent' && ['ready', 'unprepared'].includes(state.A)) {
+    // A retained served Frontend is not the closed, absent-Frontend exception. An inconsistent
+    // protected ingress must be recovered by the owning preservation path instead of generic R4.
+    if (
+      state.H === 'partial' &&
+      state.F !== 'absent' &&
+      (edge?.routesReady !== true ||
+        edge.ingressConverged === false ||
+        edge.publicProtocolEnabled !== false ||
+        edge.backend !== null ||
+        host.topology?.systemUnits?.gateState !== 'closed')
+    )
+      blockers.push('unverified-bootstrap-publication');
+    if (state.A === 'ready' && !matchesFreshInstallation) blockers.push('unverified-fresh-installation');
+    else if ((state.A === 'ready' || state.F === 'absent') && ctx.changeAxes.includes('frontend') && !r4PublicationReady(host, edge)) {
+      if (
+        matchesFreshInstallation &&
+        taggedHash.test(database.ownerBindingSha256 ?? '') &&
+        database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+        rawHash.test(database.ownerSetupCheckpoint.grantBindingSha256 ?? '') &&
+        state.M === 'ready' &&
+        ['ready', 'partial'].includes(state.H) &&
+        state.D === 'compatible' &&
+        state.T === 'none' &&
+        database.setupImage === target.image &&
+        host.topology?.hostReadyExceptConnector === true &&
+        host.topology.systemUnits?.gateState === 'closed' &&
+        state.F === 'absent' &&
+        edge?.backend === null &&
+        edge.publicProtocolEnabled === false
+      ) {
+        // Edge-only continuation: the observed database and owner never enter host/configuration stages.
+        // Presence selects only the protected-edge path; the boolean proves authoring emptiness.
+        // DB, Owner, image and host identity already belong to the Plan binding.
+        bootstrapEdgeRepair = database.authoringEmpty === true;
+        ctx.changeAxes.push('infrastructure');
+      } else if (!blockers.includes('unverified-bootstrap-publication')) blockers.push('unverified-bootstrap-publication');
+    }
   }
   if (
     host?.database?.state === 'initialized' &&
@@ -333,6 +387,7 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
     restored,
     ...(restored ? { recoveryOperationId: recovery.operationId } : {}),
     ...(bootstrapResume ? { bootstrapResume } : {}),
+    ...(bootstrapEdgeRepair !== null ? { bootstrapEdgeRepair } : {}),
   };
 }
 

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
 import { assertOwnerSetupState, bootstrapDecision } from '../policy/decisions.mjs';
+import { initialPublicationBoundaryReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertFreshObservationTime } from '../preflight/plan.mjs';
 
 const stages = ['host', 'secrets', 'base', 'auth-runtime'];
@@ -28,6 +29,10 @@ export function admitBootstrap({
   const state = plan.observation.state;
   if (route === 'R5') {
     assertOwnerSetupState(state, mode);
+    return { route, stages: [], installIntent: false };
+  }
+  if (plan.observation.bootstrapEdgeRepair !== undefined) {
+    assert.ok(!initializeDatabase && !resumeAuthOnly, 'Protected edge-only repair does not admit database or owner changes');
     return { route, stages: [], installIntent: false };
   }
   if (plan.observation.bootstrapResume) return { route, stages: ['auth-runtime'], installIntent: true };
@@ -56,10 +61,7 @@ export function ownerSetupFrontendBindings(identity, origin) {
 
 /** R5 has its own exact-plan admission; the ordinary release gate is unchanged. */
 export function initialFrontendNeedsPublication(edge, candidate) {
-  assert.ok(
-    edge?.routesReady && edge.publicProtocolEnabled === false && edge.backend === null,
-    'Initial frontend requires protected canonical ingress and no ordinary API writer',
-  );
+  assert.ok(initialPublicationBoundaryReady(edge), 'Initial frontend requires protected canonical ingress and no ordinary API writer');
   if (edge.frontendState === 'absent') {
     assert.equal(edge.deployment, null, 'Frontend absence must be positively observed');
     return true;
