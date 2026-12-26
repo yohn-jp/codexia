@@ -6,8 +6,18 @@ import { endFileScope, setFileScope } from '@vanilla-extract/css/fileScope';
 import { resolveBracketInput } from './editor/cm/bracketLogic';
 import { dispatchManuscriptTransactions, manuscriptHistory, replaceManuscript } from './editor/cm/editability';
 import { ellipsisNormalizeExtension, normalizeEllipsisInsert } from './editor/cm/ellipsisNormalize';
-import { normalizeTypographySettings, parseFontSizeInput } from './editor/typography';
-import { planWritingSymbol } from './editor/writingSymbols';
+import {
+  assignShortcut,
+  BUILTIN_PALETTE,
+  defaultEntryLabel,
+  entryForShortcut,
+  normalizePaletteSettings,
+  paletteSettings,
+  planPaletteInsert,
+  shortcutFromEvent,
+  storePaletteSettings,
+} from './editor/palette';
+import { normalizeTypographyPresets, normalizeTypographySettings, parseFontSizeInput, withTypographyPreset } from './editor/typography';
 
 // The Node/tsx test does not run Vite's vanilla-extract transform: evaluate the ruby styles in their file scope first.
 setFileScope('src/editor/ruby.css.ts', '@codexia/app');
@@ -106,14 +116,59 @@ test('frontmatter bytes are kept around the manuscript body', () => {
   assert.equal(replaceDocumentBody(document, '新しい本文'), '---\ntitle: 試験\n---\n\n新しい本文');
 });
 
-test('mobile writing symbols wrap selected text and preserve the cursor inside quotes', () => {
-  assert.deepEqual(planWritingSymbol('本文', 0, 2, 'quotes'), {
-    from: 0,
-    to: 2,
-    insert: '「本文」',
-    cursor: 3,
-  });
-  assert.equal(planWritingSymbol('本文', 2, 2, 'paragraph').insert, '\n\n');
+test('palette entries wrap or replace the selection and keep the cursor where writing continues', () => {
+  const quotes = BUILTIN_PALETTE.find(entry => entry.id === 'quotes');
+  const paragraph = BUILTIN_PALETTE.find(entry => entry.id === 'paragraph');
+  assert.ok(quotes && paragraph);
+  assert.deepEqual(planPaletteInsert('本文', 0, 2, quotes), { from: 0, to: 2, insert: '「本文」', cursor: 3 });
+  assert.equal(planPaletteInsert('本文', 0, 2, paragraph).insert, '\n\n');
+});
+
+test('an unnamed palette entry is labelled by whole characters', () => {
+  assert.equal(defaultEntryLabel('一二三四五六七𠮟', '八'), '一二三四五六七𠮟');
+});
+
+test('palette shortcuts require Alt, move between entries and ignore invalid stored values', () => {
+  const key = { code: 'KeyV', altKey: true, ctrlKey: false, metaKey: false, shiftKey: true, getModifierState: () => false };
+  assert.equal(shortcutFromEvent(key), 'Alt+Shift+V');
+  assert.equal(shortcutFromEvent({ ...key, altKey: false, ctrlKey: true }), null);
+  assert.equal(shortcutFromEvent({ ...key, ctrlKey: true }), null);
+  assert.equal(shortcutFromEvent({ ...key, getModifierState: () => true }), null);
+  assert.equal(shortcutFromEvent({ ...key, shiftKey: false, code: 'KeyD' }), null);
+  assert.deepEqual(normalizePaletteSettings({ shortcuts: { x: 'Alt+F', y: 'Ctrl+Alt+1' } }).shortcuts, {});
+  const stored = normalizePaletteSettings({ custom: [{ id: 'x', label: '定型', before: '文' }, { id: 1 }], shortcuts: { x: 'Alt+1' } });
+  assert.equal(stored.custom.length, 1);
+  assert.equal(entryForShortcut(stored, 'Alt+1')?.id, 'x');
+  const moved = assignShortcut(stored, 'quotes', 'Alt+1');
+  assert.deepEqual(moved.shortcuts, { quotes: 'Alt+1' });
+});
+
+test('named typography presets replace the same name and normalize stored values', () => {
+  const values = normalizeTypographySettings({ fontSize: 20 });
+  const saved = withTypographyPreset(withTypographyPreset([], '推敲', values), '推敲', { ...values, fontSize: 22 });
+  assert.deepEqual(
+    saved.map(preset => [preset.name, preset.values.fontSize]),
+    [['推敲', 22]],
+  );
+  assert.equal(normalizeTypographyPresets([{ name: '壊れた値', values: { fontSize: 100 } }, { name: '' }])[0]?.values.fontSize, 16);
+});
+
+test('a palette change that the browser cannot save still drives the shortcuts', () => {
+  const previous = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    },
+  } as unknown as Window & typeof globalThis;
+  try {
+    storePaletteSettings(assignShortcut(paletteSettings(), 'quotes', 'Alt+1'));
+    assert.equal(entryForShortcut(paletteSettings(), 'Alt+1')?.id, 'quotes');
+  } finally {
+    globalThis.window = previous;
+  }
 });
 
 test('typography preferences retain source ranges and reject invalid values', () => {

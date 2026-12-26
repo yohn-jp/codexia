@@ -1,15 +1,8 @@
 import { type Dispatch, type RefObject, type SetStateAction, useId, useState } from 'react';
 import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
-import {
-  FONT_SIZE_RANGE,
-  parseFontSizeInput,
-  storeTypographySettings,
-  TYPOGRAPHY_PRESETS,
-  type TypographyPresetId,
-  type TypographySettings,
-  typographyPresetValues,
-} from '../../editor/typography';
-import { WRITING_SYMBOLS } from '../../editor/writingSymbols';
+import { TypographyPresets } from '../../editor/TypographyPresets';
+import { FONT_SIZE_RANGE, parseFontSizeInput, storeTypographySettings, type TypographySettings } from '../../editor/typography';
+import { WritingPalette } from '../../editor/WritingPalette';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import type { WorkspaceAuthoringCoordinator } from '../authoring-composition';
@@ -19,11 +12,6 @@ import { ManualSaveButton } from '../SaveStateDisclosure';
 import type { WorkspaceSaveProjection } from '../useAuthoringProjection';
 import type { DocumentEvidence } from '../useDocumentEvidence';
 import type { RevisionHistory } from '../useRevisionHistory';
-
-const MARKUP_COMMANDS = [
-  { kind: 'ruby', label: 'ルビ' },
-  { kind: 'bouten', label: '傍点' },
-] as const;
 
 /**
  * The commands and display settings above the manuscript. A save, a Revision history, an anchor and a change of
@@ -108,28 +96,16 @@ export function EditorActions({
       <details name={menuGroup} className={`pg-editor-display-menu ${editorStyle.menu}`}>
         <summary className={editorStyle.menuSummary}>表示と書式</summary>
         <div className={editorStyle.menuPanel}>
-          <label className={editorStyle.setting}>
-            組版
-            <Select
-              data-ux-control="WRT-01.D"
-              aria-label="組版プリセット"
-              defaultValue=""
-              onChange={event => {
-                const next = { ...typography, ...typographyPresetValues(event.target.value as TypographyPresetId) };
-                setTypography(next);
-                storeTypographySettings(next);
-              }}
-            >
-              <option value="" disabled>
-                表示設定
-              </option>
-              {Object.entries(TYPOGRAPHY_PRESETS).map(([id, preset]) => (
-                <option key={id} value={id}>
-                  {preset.label}
-                </option>
-              ))}
-            </Select>
-          </label>
+          <TypographyPresets
+            typography={typography}
+            buttonClassName={editorStyle.actionButton}
+            settingClassName={editorStyle.setting}
+            onApply={values => {
+              const next = { ...typography, ...values };
+              setTypography(next);
+              storeTypographySettings(next);
+            }}
+          />
           <label className={editorStyle.setting}>
             文字サイズ
             <TextInput
@@ -163,35 +139,21 @@ export function EditorActions({
               </Select>
             </label>
           )}
-          {!reading && (
-            <div className={`pg-editor-symbol-menu ${editorStyle.symbols}`}>
-              {WRITING_SYMBOLS.map(symbol => (
-                <button
-                  className={editorStyle.actionButton}
-                  key={symbol.id}
-                  type="button"
-                  aria-label={symbol.ariaLabel}
-                  disabled={editorReadOnly}
-                  onClick={() => editorRef.current?.insert(symbol.id)}
-                >
-                  {symbol.label}
-                </button>
-              ))}
-              {MARKUP_COMMANDS.map(command => (
-                <button
-                  className={editorStyle.actionButton}
-                  key={command.kind}
-                  type="button"
-                  disabled={editorReadOnly}
-                  onClick={() => editorRef.current?.format(command.kind)}
-                >
-                  {command.label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       </details>
+      {!reading && (
+        <details name={menuGroup} className={`pg-editor-palette-menu ${editorStyle.menu}`}>
+          <summary className={editorStyle.menuSummary}>記号と定型文</summary>
+          <div className={`pg-editor-symbol-menu ${editorStyle.menuPanel}`}>
+            <WritingPalette
+              disabled={editorReadOnly}
+              buttonClassName={editorStyle.actionButton}
+              onInsert={entry => editorRef.current?.insert(entry)}
+              onFormat={kind => editorRef.current?.format(kind)}
+            />
+          </div>
+        </details>
+      )}
     </fieldset>
   );
 }

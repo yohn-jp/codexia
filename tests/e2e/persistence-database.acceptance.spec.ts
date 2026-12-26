@@ -2443,8 +2443,8 @@ for (const forceAppendFallback of [false, true]) {
         const redone = await storedDocumentMarkdown(author.fetch, project.id, scene.id);
         expect(redone.revisionId).not.toBe(undone.revisionId);
         const nextEdit = `${beforeCaret}${inserted}……${afterCaret}`;
-        const displayMenu = page.locator('.pg-editor-display-menu');
-        if (!(await displayMenu.evaluate(element => (element as HTMLDetailsElement).open))) await displayMenu.locator('summary').click();
+        const paletteMenu = page.locator('.pg-editor-palette-menu');
+        if (!(await paletteMenu.evaluate(element => (element as HTMLDetailsElement).open))) await paletteMenu.locator('summary').click();
         const symbolMenu = page.locator('.pg-editor-symbol-menu');
         const symbolResponse = waitForDocumentSaveResponse(page, project.id, scene.id, nextEdit);
         await symbolMenu.getByRole('button', { name: '三点リーダーを挿入' }).click();
@@ -2465,7 +2465,7 @@ for (const forceAppendFallback of [false, true]) {
           createHash('sha256').update(typedEdit).digest('hex'),
         );
         await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(typedEdit);
-        await displayMenu.locator('summary').click();
+        await paletteMenu.locator('summary').click();
 
         await openRevisionHistory(page);
         const revisionsResponse = await author.fetch(

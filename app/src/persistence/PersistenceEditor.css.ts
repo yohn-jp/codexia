@@ -119,5 +119,3 @@ export const setting = style({
   gap: '4px',
   fontSize: '0.875rem',
 });
-
-export const symbols = style({ display: 'flex', flexWrap: 'wrap', gap: '4px' });

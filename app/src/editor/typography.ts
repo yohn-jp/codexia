@@ -74,3 +74,46 @@ export function storeTypographySettings(settings: TypographySettings): void {
     // Display preferences are best-effort and never block writing.
   }
 }
+
+/** 作者が名前を付けて保存した組版。原稿の文字は持たない。 */
+export interface NamedTypographyPreset {
+  name: string;
+  values: TypographySettings;
+}
+
+const PRESETS_STORAGE_KEY = 'scriptorium:editor-typography-presets';
+
+export function normalizeTypographyPresets(value: unknown): NamedTypographyPreset[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap(preset => {
+    const record = preset as Partial<NamedTypographyPreset> | null;
+    return typeof record?.name === 'string' && record.name
+      ? [{ name: record.name, values: normalizeTypographySettings(record.values) }]
+      : [];
+  });
+}
+
+/** 同じ名前への保存は置き換える。 */
+export function withTypographyPreset(
+  presets: readonly NamedTypographyPreset[],
+  name: string,
+  values: TypographySettings,
+): NamedTypographyPreset[] {
+  return [...presets.filter(preset => preset.name !== name), { name, values: { ...values } }];
+}
+
+export function loadTypographyPresets(): NamedTypographyPreset[] {
+  try {
+    return normalizeTypographyPresets(JSON.parse(window.localStorage.getItem(PRESETS_STORAGE_KEY) ?? 'null'));
+  } catch {
+    return [];
+  }
+}
+
+export function storeTypographyPresets(presets: readonly NamedTypographyPreset[]): void {
+  try {
+    window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(presets));
+  } catch {
+    // Display preferences are best-effort and never block writing.
+  }
+}

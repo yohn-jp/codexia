@@ -527,7 +527,7 @@
     {
       "id": "WRT-01.D",
       "screen": "WRT-01",
-      "label": "書式記号・組版・文字サイズ",
+      "label": "記号と定型文（ルビ・傍点を含む）・組版・文字サイズ",
       "prerequisite": "LOCAL、CodeMirrorと表示state",
       "success": "editor保持／表示のみ変更",
       "recovery": "IME/カーソルを奪わない"
