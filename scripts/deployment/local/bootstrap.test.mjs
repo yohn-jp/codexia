@@ -1585,3 +1585,20 @@ test('the probe token version and previous-secret expiry come from the State res
     f.cleanup();
   }
 });
+
+test('a retained snapshot interrupts read-only planning before the first product observation, without a push or cleanup', async () => {
+  const f = fixture();
+  try {
+    const directory = path.join(f.home, '.local/state/codexia-deploy/opentofu');
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const retained = path.join(directory, 'errored.tfstate');
+    fs.writeFileSync(retained, 'encrypted-fixture', { mode: 0o600 });
+    const lines = [];
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 2, lines.join(''));
+    assert.match(lines.join(''), /STATE_RETAINED/u);
+    assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
+    assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+  } finally {
+    f.cleanup();
+  }
+});

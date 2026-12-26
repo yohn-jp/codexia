@@ -862,6 +862,10 @@ export async function runLocalBootstrap({ command, deps }) {
         ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
+      if (await deps.recoverRetainedState?.({ command, target })) {
+        changeStarted = true;
+        ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
+      }
       let nextStages = null;
       do {
         running(deps);

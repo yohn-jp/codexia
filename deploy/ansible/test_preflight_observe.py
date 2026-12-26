@@ -38,6 +38,28 @@ class AbsentHostIdentityTests(unittest.TestCase):
 
 
 
+class SetupWriterIdentityTests(unittest.TestCase):
+    def test_setup_slot_requires_the_certified_installation_image_and_running_container(self):
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        other = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "b" * 64
+        database = {"setupImage": image}
+        unit = "Image=" + image + "\nEnvironment=CODEXIA_AUTH_MODE=setup-only\n"
+        wrong_unit = unit.replace(image, other)
+        for candidate, info, observed_db, expected in (
+            (unit, ["id", "true", image], database, {"state": "setup", "containerSha256": observer.digest(["id", "true", image])}),
+            (unit, ["id", "false", image], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (unit, [], database, {"state": "setup", "unitSha256": observer.digest(unit)}),
+            (wrong_unit, ["id", "true", other], database, {"state": "unknown"}),
+            (wrong_unit, [], database, {"state": "unknown"}),
+            (unit, ["id", "true", other], database, {"state": "unknown"}),
+            (unit, ["id", "unknown", image], database, {"state": "unknown"}),
+            (unit, ["id", "true", image], {}, {"state": "unknown"}),
+            (unit + "Image=" + other + "\n", ["id", "true", image], database, {"state": "unknown"}),
+        ):
+            with self.subTest(container=info, setup_image=observed_db):
+                self.assertEqual(observer.observe_setup_backend(candidate, info, observed_db), expected)
+
+
 class DeferredConnectorTests(unittest.TestCase):
     def test_observe_canonical_gate_before_connector_is_installed(self):
         with tempfile.TemporaryDirectory() as folder:
