@@ -12,7 +12,7 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import { canApplyCoauthorProposal, type CoauthorGrant, type CoreStore } from '@codexia/core';
+import { type CoauthorGrant, type CoreStore, canApplyCoauthorProposal } from '@codexia/core';
 import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module-runtime';
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
