@@ -35,6 +35,7 @@ interface Props {
   onSelect: (id: string) => void;
   onSelectHeading: (documentId: string, offset: number) => void;
   onZoom: (id: string) => void;
+  onActions: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onMove: (id: string, parentId: string | null) => Promise<void>;
   kindLabel: (kind: string) => string;
@@ -53,6 +54,7 @@ export function DocumentOutlineTree({
   onSelect,
   onSelectHeading,
   onZoom,
+  onActions,
   onRename,
   onMove,
   kindLabel,
@@ -218,7 +220,20 @@ export function DocumentOutlineTree({
                     : `${node.title} ${node.misplaced ? `未配置 · ${kindLabel(node.kind)}` : kindLabel(node.kind)}`
                 }
                 onFocus={() => item.setFocused()}
+                onContextMenu={event => {
+                  if (isHeading || busy || event.ctrlKey) return;
+                  event.preventDefault();
+                  event.currentTarget.focus();
+                  onActions(id);
+                }}
                 onKeyDownCapture={event => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (!isHeading && !busy && event.shiftKey && event.key === 'F10') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onActions(id);
+                    return;
+                  }
                   // WAI-ARIA tree: ArrowRight on a leaf is a no-op. Headless Tree's
                   // default shortcut advances to the next item; Codexia's existing
                   // editor-outline contract must not unexpectedly move focus.
@@ -263,6 +278,21 @@ export function DocumentOutlineTree({
                 disabled={busy}
               >
                 ⋮⋮
+              </button>
+            )}
+            {!isHeading && !renaming && (
+              <button
+                type="button"
+                className={outline.actions}
+                tabIndex={id === effectiveFocusedId ? 0 : -1}
+                aria-label={`${node.title}の名前・移動先を変更`}
+                aria-haspopup="dialog"
+                title="名前・移動先を変更（Shift+F10）"
+                disabled={busy}
+                onFocus={() => item.setFocused()}
+                onClick={() => onActions(id)}
+              >
+                ⋯
               </button>
             )}
           </div>

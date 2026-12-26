@@ -18,7 +18,7 @@ const actionOverMeta = { gridRow: '1', alignSelf: 'end', height: '24px', marginB
 export const row = recipe({
   base: {
     display: 'grid',
-    gridTemplateColumns: '24px minmax(0, 1fr) auto auto',
+    gridTemplateColumns: '24px minmax(0, 1fr) auto auto auto',
     alignItems: 'stretch',
     gap: '2px',
   },
@@ -96,7 +96,7 @@ export const meta = recipe({
     },
     // Keeps the label clear of the overlaid row actions.
     actions: {
-      true: { lineHeight: '30px', paddingInlineEnd: '3.5rem' },
+      true: { lineHeight: '30px', paddingInlineEnd: '5.5rem' },
       false: {},
     },
   },
@@ -116,6 +116,17 @@ export const zoom = style({
   fontSize: '12px',
   selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover } },
 });
+
+export const actions = style([
+  slot,
+  {
+    ...actionOverMeta,
+    gridColumn: '5',
+    minHeight: '24px',
+    color: themeVars.ink,
+    selectors: { '&:hover:not(:disabled)': { background: themeVars.surfaceHover } },
+  },
+]);
 
 export const drag = style({
   ...actionOverMeta,

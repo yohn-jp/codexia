@@ -1,6 +1,6 @@
 import { DOCUMENT_TITLE_MAX_LENGTH } from '@codexia/contracts';
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { type Ref, useImperativeHandle, useRef } from 'react';
+import { type Ref, useImperativeHandle, useRef, useState } from 'react';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
 import { Button } from '../../ui/Button';
@@ -8,6 +8,7 @@ import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
 import { DocumentOutlineTree, type OutlineTreeDocument } from '../DocumentOutlineTree';
 import { persistenceLabels } from '../labels';
+import { OutlineActions } from '../OutlineActions';
 import { documentKindLabel, type OutlineDocument, outlineAncestors } from '../outline-projection';
 import * as libraryStyle from '../PersistenceLibrary.css';
 import * as noticeStyle from '../PersistenceNotice.css';
@@ -110,6 +111,8 @@ export function OutlinePanelSection({
         .filter(item => item.projectId === projectId && item.parentId === active.document.parentId)
         .findIndex(item => item.id === active.document.id) + 1
     : 0;
+  const [actionId, setActionId] = useState<string | null>(null);
+  const target = actionId && documents.find(item => item.id === actionId && item.projectId === projectId);
   const root = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
@@ -279,6 +282,7 @@ export function OutlinePanelSection({
         }}
         onSelectHeading={revealHeading}
         onZoom={outline.view.setZoomRoot}
+        onActions={setActionId}
         onRename={(id, title) => {
           void editStructure({ title }, false, id);
         }}
@@ -290,6 +294,16 @@ export function OutlinePanelSection({
         }}
         kindLabel={documentKindLabel}
       />
+      {target ? (
+        <OutlineActions
+          key={target.id}
+          target={target}
+          documents={documents}
+          busy={loading}
+          onClose={() => setActionId(null)}
+          onApply={update => void editStructure(update, false, target.id)}
+        />
+      ) : null}
       <details className="pg-library-create-document" ref={creationDetails}>
         <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
         <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
