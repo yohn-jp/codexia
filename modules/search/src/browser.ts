@@ -147,37 +147,62 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       const data = result.data as Data;
       if (context.signal.aborted || current !== generation) return;
       const hits = Array.isArray(data.results) ? (data.results as Array<Record<string, unknown>>) : [];
-      for (const hit of hits) {
+      const warnings = Array.isArray(data.warnings) ? data.warnings.filter((value): value is string => typeof value === 'string') : [];
+      const semanticAvailable = submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:'));
+      const documentRows = new Map<string, HTMLElement>();
+      const renderHit = (path: string, sourceTitle: string, snippet: unknown, kind: string) => {
         const item = element('li', undefined, 'item');
+        const targetTitle = path ? context.readDocumentTitle?.(path) : undefined;
+        const title = kind === '用語' || targetTitle === undefined ? sourceTitle : (targetTitle ?? '題名を確認できない文書');
+        item.append(element('strong', title));
+        if (typeof snippet === 'string' && snippet) item.append(element('p', snippet));
+        const label = element('small', kind !== '意味検索' && targetTitle === undefined && path ? `${kind} · ${path}` : kind, 'help');
+        item.append(label);
+        if (path) {
+          const open = form.button(`この文書を開く: ${targetTitle ?? title}`);
+          open.dataset.testid = 'search-result-open';
+          const onOpen = async () => {
+            if (!context.navigateDocument) {
+              status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
+              return;
+            }
+            try {
+              await context.navigateDocument(path);
+            } catch (error) {
+              status.textContent = error instanceof Error ? error.message : String(error);
+            }
+          };
+          open.addEventListener('click', onOpen);
+          cleanup.push(() => open.removeEventListener('click', onOpen));
+          item.append(open);
+        }
+        results.append(item);
+        return label;
+      };
+      for (const hit of hits) {
         const path = typeof hit.path === 'string' ? hit.path : '';
-        const targetTitle = context.readDocumentTitle?.(path);
         const sourceTitle = typeof hit.title === 'string' ? hit.title : path;
         const term = hit.kind === 'term';
-        const title = term || targetTitle === undefined ? sourceTitle : (targetTitle ?? '題名を確認できない文書');
-        item.append(element('strong', title));
-        if (typeof hit.snippet === 'string' && hit.snippet) item.append(element('p', hit.snippet));
-        const kind = term ? '用語' : '文書';
-        item.append(element('small', targetTitle === undefined && path ? `${kind} · ${path}` : kind, 'help'));
-        const open = form.button(`この文書を開く: ${targetTitle ?? title}`);
-        open.dataset.testid = 'search-result-open';
-        const onOpen = async () => {
-          if (!context.navigateDocument) {
-            status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
-            return;
-          }
-          try {
-            await context.navigateDocument(path);
-          } catch (error) {
-            status.textContent = error instanceof Error ? error.message : String(error);
-          }
-        };
-        open.addEventListener('click', onOpen);
-        cleanup.push(() => open.removeEventListener('click', onOpen));
-        item.append(open);
-        results.append(item);
+        const label = renderHit(path, sourceTitle, hit.snippet, term ? '用語' : '文書');
+        if (path && !term && !documentRows.has(path)) documentRows.set(path, label);
       }
-      const warnings = Array.isArray(data.warnings) ? data.warnings.filter((value): value is string => typeof value === 'string') : [];
-      const semantic = Array.isArray(data.semanticResults) ? data.semanticResults : [];
+      const semanticPaths = new Set<string>();
+      let semanticCount = 0;
+      if (semanticAvailable && Array.isArray(data.semanticResults)) {
+        for (const hit of data.semanticResults) {
+          if (!hit || typeof hit !== 'object') continue;
+          const path = typeof hit.filePath === 'string' ? hit.filePath : '';
+          if (path && semanticPaths.has(path)) continue;
+          if (path) semanticPaths.add(path);
+          semanticCount += 1;
+          const existing = documentRows.get(path);
+          if (existing) existing.textContent += ' · 意味検索';
+          else {
+            const name = typeof hit.name === 'string' && hit.name.trim() ? hit.name : '題名を確認できない候補';
+            renderHit(path, name, hit.snippet ?? hit.text, '意味検索');
+          }
+        }
+      }
       const modes: Record<string, string> = { fulltext: '全文', exact: '完全一致', prefix: '前方一致' };
       const summary = [
         `「${submitted.query.trim()}」：${submitted.includeSemantic ? '語句 ' : ''}${hits.length} 件`,
@@ -185,15 +210,14 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
         scopeLabel,
         `${String(data.indexedDocuments ?? 0)} 文書を索引`,
       ];
-      if (submitted.includeSemantic && !warnings.some(code => code.startsWith('semantic_unavailable:')))
-        summary.push(`意味検索 ${semantic.length} 件`);
+      if (semanticAvailable) summary.push(`意味検索 ${semanticCount} 件`);
       run.textContent = '検索';
       const notes = [...new Set(warnings.map(searchWarning))];
       if (indexDiffers(result.snapshot, data.indexSnapshot))
         notes.unshift('最新の変更が検索結果に反映されていない可能性があります。再検索してください。');
       if (!hits.length) {
         notes.push(
-          submitted.includeSemantic && semantic.length > 0
+          semanticCount > 0
             ? '語句の一致はありませんが、意味検索では候補が見つかりました。'
             : '検索した範囲に一致する語句がありません。別の検索語で試してください。',
         );
