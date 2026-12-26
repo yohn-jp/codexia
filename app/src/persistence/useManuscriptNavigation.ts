@@ -125,16 +125,18 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     const source = reading ? coordinator.getSessionProjection() : null;
     const reader = readingRef.current;
     const offset = source && reader && visibleReadingOffset(reader, readingDirection);
-    void protectTransition().then(allowed => {
-      if (!allowed) return;
+    const intent = coordinator.currentSelectionIntent();
+    const isCurrent = () => coordinator.currentSelectionIntent() === intent;
+    void protectTransition(isCurrent, intent).then(allowed => {
+      // A later selection owns the view. The grant is consumed only when the editor can still be left.
+      if (!allowed || !isCurrent() || !coordinator.confirmTransition()) return;
       setReading(!reading);
       if (!source) return;
-      const intent = coordinator.currentSelectionIntent();
       requestAnimationFrame(() => {
         const current = coordinator.readSession();
         if (
           readingRef.current ||
-          coordinator.currentSelectionIntent() !== intent ||
+          !isCurrent() ||
           current?.document.id !== source.document.id ||
           current.document.projectId !== source.document.projectId
         )

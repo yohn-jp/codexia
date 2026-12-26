@@ -33,8 +33,10 @@ function Probe({ coordinator, scope, mounted }: { coordinator: WorkspaceAuthorin
 }
 
 /** Returns to editing from the reader; `change` happens while the transition check is pending. */
-async function returnToEditing(change: Partial<typeof shown>) {
+async function returnToEditing(change: Partial<typeof shown>, { selected = false, refused = false } = {}) {
   let session: typeof shown = shown;
+  let intent = 1;
+  let confirmations = 0;
   const revealed: number[] = [];
   const errors: string[] = [];
   let allow: (value: { allowed: boolean }) => void = () => undefined;
@@ -42,7 +44,11 @@ async function returnToEditing(change: Partial<typeof shown>) {
     authorScope: 'author',
     getSessionProjection: () => session,
     readSession: () => session,
-    currentSelectionIntent: () => 1,
+    currentSelectionIntent: () => intent,
+    confirmTransition: () => {
+      confirmations += 1;
+      return !refused;
+    },
     protectTransition: () =>
       new Promise(resolve => {
         allow = resolve;
@@ -68,18 +74,24 @@ async function returnToEditing(change: Partial<typeof shown>) {
   navigation.readingRef.current = reader() as unknown as HTMLElement;
   navigation.toggleReading();
   session = { ...shown, ...change };
+  if (selected) intent += 1;
   navigation.readingRef.current = null;
   allow({ allowed: true });
   await new Promise(resolve => setImmediate(resolve));
   for (const frame of frames) frame(0);
-  return { revealed, errors };
+  return { revealed, errors, confirmations };
 }
 
 test('the reading position is applied only to the Revision and text it was read from', async () => {
-  assert.deepEqual(await returnToEditing({}), { revealed: [5], errors: [] });
+  assert.deepEqual(await returnToEditing({}), { revealed: [5], errors: [], confirmations: 1 });
   for (const change of [{ revision: { id: 'revision-2' } }, { markdown: '追記\n一段落目\n二段落目' }]) {
     const result = await returnToEditing(change);
     assert.deepEqual(result.revealed, []);
     assert.equal(result.errors.length, 1);
   }
+});
+
+test('a later selection or a refused confirmation keeps the reading view', async () => {
+  assert.deepEqual(await returnToEditing({}, { selected: true }), { revealed: [], errors: [], confirmations: 0 });
+  assert.deepEqual(await returnToEditing({}, { refused: true }), { revealed: [], errors: [], confirmations: 1 });
 });
