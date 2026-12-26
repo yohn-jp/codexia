@@ -16,6 +16,7 @@ const resources = [
 
 function removal({ read = async () => resources, state = true, retained = false, absent = true, answer = 'codexia.example.com' } = {}) {
   const calls = [];
+  const notices = [];
   const run = uninstallCloudflare({
     hasState: () => state,
     stateAbsent: () => absent,
@@ -36,12 +37,17 @@ function removal({ read = async () => resources, state = true, retained = false,
       return { status: 'REMOVED' };
     },
     confirm: async expected => {
+      assert.ok(
+        notices.some(
+          line => line.includes('Cloudflare SSH') && line.includes('切断') && line.includes('別経路') && line.includes('再実行'),
+        ),
+      );
       calls.push(`confirm:${expected}`);
       return answer;
     },
     stopConnector: async () => calls.push('stop'),
     assertNoConnectors: async () => calls.push('connectors'),
-    notice: () => {},
+    notice: line => notices.push(line),
   });
   return { run, calls };
 }
@@ -142,7 +148,6 @@ const rootHalf = `
 import contextlib, importlib.util, io, json, os, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("uninstall", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -190,14 +195,15 @@ def attempt(state, args=(), status=0, done=True, approve=False):
     def cloudflare(args, lock_fd):
         seen.append("cloudflare")
         return status, done
-    def ask(*_):
+    def ask(message, word):
+        assert word == "uninstall" and all(term in message for term in ("Cloudflare SSH", "切断", "別経路", "再実行"))
         seen.append("ask")
         return approve
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             code = module.uninstall(list(args), root=root, run=run, ask=ask, lookup=accounts.__getitem__,
                                     cloudflare=cloudflare, lock=lambda *_: os.open(os.devnull, os.O_RDONLY),
-                                    identity=identity, path_check=lambda: None, remove=remove,
+                                    identity=identity, remove=remove,
                                     inspect=inspect, owner=identity[0], group=group,
                                     everyone=lambda: [])
     except RuntimeError:
@@ -245,73 +251,6 @@ results["markerRefused"] = attempt(interrupted)
 results["markerApproved"] = attempt(interrupted, approve=True)
 results["rerun"] = attempt(interrupted)
 
-def session(chain, address="192.0.2.1", cloudflare=False, clients=()):
-    names = dict(enumerate(chain.split(), start=2))
-    # Artificial tmux clients each have their own actual sshd ancestor.
-    for index, is_cf in enumerate(clients):
-        names[100 + index * 10] = "tmux-client"
-        names[101 + index * 10] = "sshd-session"
-    def stat_of(pid):
-        return names[pid], pid + 1 if pid + 1 in names else 1
-    def env(pid):
-        client = "127.0.0.1" if pid >= 100 else address
-        port = 1000 + (pid - 100) // 10 if pid >= 100 else 5
-        return f"SSH_CONNECTION={client} {port} 127.0.0.1 22".encode()
-    def peer(connection):
-        return cloudflare if connection.split()[1] == "5" else clients[int(connection.split()[1]) - 1000]
-    try:
-        module.refuse_cloudflare_ssh(start=2, environment=env, stat_of=stat_of,
-                                    peer=peer, clients=lambda _: [100 + i * 10 for i in range(len(clients))])
-        return "allowed"
-    except RuntimeError:
-        return "refused"
-results["sessions"] = [
-    session("python sudo bash sshd-session sshd"),
-    session("python sudo bash sshd", "::1", True),
-    session("python sudo bash sshd-session", "127.0.0.1", True),
-    session("python sudo bash sshd-session", "::ffff:127.0.0.1", True),
-    session("python sudo bash sshd-session", "127.0.0.1"), # direct localhost SSH
-    session("python sudo bash login"),
-    session("python sudo claude node"), # agent/Remote Control, no SSH ancestor
-    session("python sudo bash tmux:server", clients=(False,)),
-    session("python sudo bash tmux:server", clients=(True,)),
-    session("python sudo bash tmux:server", clients=(True, False)),
-    session("python sudo bash tmux:server bash sshd-session", "127.0.0.1", True), # stale server ancestry
-    session("python sudo bash SCREEN sshd"),
-    session("python sudo bash login screen"),
-]
-def peer(connection, main_pid="123", sockets='users:(("cloudflared",pid=123,fd=9))', status=0):
-    commands = []
-    def run(argv, **kwargs):
-        commands.append(argv)
-        return SimpleNamespace(returncode=status, stdout=main_pid if argv[0].endswith("systemctl") else sockets)
-    return module.cloudflare_ssh_peer(connection, run=run), commands
-results["socket"] = [
-    peer("127.0.0.1 50000 127.0.0.1 22")[0],
-    peer("::ffff:127.0.0.1 50000 ::ffff:127.0.0.1 22")[0],
-    peer("127.0.0.1 50000 127.0.0.1 22", sockets='users:(("ssh",pid=321,fd=9))')[0],
-    peer("127.0.0.1 50000 127.0.0.1 22", sockets='users:(("cloudflared",pid=1234,fd=9))')[0],
-    peer("127.0.0.1 50000 127.0.0.1 22", status=1)[0],
-    peer("garbage")[0],
-    peer("192.0.2.1 50000 127.0.0.1 22")[0],
-]
-# Linux process data and the tmux read-only client query are independently joined.
-def tmux_lookup(tty_match=True, owner_match=True, pipe=False):
-    commands = []
-    fake_path = lambda value: SimpleNamespace(
-        stat=lambda: SimpleNamespace(st_uid=1001, st_mode=0o20600, st_rdev=7),
-        lstat=lambda: SimpleNamespace(st_uid=1001 if owner_match else 1002, st_mode=0o140600))
-    def run(argv, **kwargs):
-        commands.append(argv)
-        return SimpleNamespace(returncode=0, stdout=chr(10).join(["pane 5 $8 /dev/pts/7", "pane 5 $9 /dev/pts/7", "pane 10 $0 /dev/pts/8", "client 101 $8", "client 102 $9", "client 103 $0", ""]))
-    chain = [(2, "python"), (3, "sudo"), (4, "bash"), (5, "claude"), (6, "tmux: server")]
-    with patch.object(module, "Path", fake_path), patch.object(module, "process_input_device", lambda p: None if pipe and p == 4 else (7 if tty_match or p == 4 else 8)), \
-         patch.object(module, "process_variables", lambda p: {b"TMUX": b"/tmp/tmux-1001/default,6,0"}), \
-         patch.object(module.pwd, "getpwuid", lambda _: SimpleNamespace(pw_uid=1001, pw_gid=1001, pw_name="operator")), \
-         patch.dict(module.os.environ, {"SUDO_USER": "operator"}):
-        found = module.tmux_clients(chain, run=run)
-    return [found, commands]
-results["tmuxLookup"] = [tmux_lookup(), tmux_lookup(tty_match=False), tmux_lookup(owner_match=False), tmux_lookup(pipe=True)]
 print(json.dumps(results))
 `;
 
@@ -345,47 +284,4 @@ test('the VM side is removed only after an approved completion, proven stops and
   assert.deepEqual(outcome('markerRefused'), kept('refused', ['ask']));
   assert.deepEqual(outcome('markerApproved'), [0, ['ask'], true, false]);
   assert.deepEqual(outcome('rerun').slice(0, 2), [0, []]);
-  assert.deepEqual(results.sessions, [
-    'allowed',
-    'refused',
-    'refused',
-    'refused',
-    'allowed',
-    'allowed',
-    'allowed',
-    'allowed',
-    'refused',
-    'allowed',
-    'allowed',
-    'allowed',
-    'allowed',
-  ]);
-  assert.deepEqual(results.socket, [true, true, false, false, false, false, false]);
-  assert.deepEqual(results.tmuxLookup, [
-    [
-      [101, 102],
-      [
-        [
-          '/usr/bin/setpriv',
-          '--reuid=1001',
-          '--regid=1001',
-          '--init-groups',
-          '/usr/bin/tmux',
-          '-S',
-          '/tmp/tmux-1001/default',
-          'list-panes',
-          '-a',
-          '-F',
-          'pane #{pane_pid} #{session_id} #{pane_tty}',
-          ';',
-          'list-clients',
-          '-F',
-          'client #{client_pid} #{session_id}',
-        ],
-      ],
-    ],
-    [[], []],
-    [[], []],
-    [[], []],
-  ]);
 });

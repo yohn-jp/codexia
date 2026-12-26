@@ -366,7 +366,6 @@ STATEMENT: >>>
 
 撤去の前提は次のとおりとし、確認できない場合は停止する。
 
-- 撤去対象のCloudflare Tunnelを経由するSSH接続は拒否する。実SSHプロセスの接続情報と、同じTCP接続の対向socketを所有する専用connectorの実PIDを照合する。tmuxの実paneからは現在attach中のclientを照合し、全clientが当該connectorに依存する場合は拒否する。tmux・screen・リモートエージェント・コンソールという実行形態、loopback、過去のSSH環境変数、接続情報の観測不能だけを理由に拒否しない。撤去に伴い当該Tunnelは失われるため、運用者は別の接続経路を使用する。
 - `codexia` アカウントは製品契約のuid/gid、固定home、パスワードロック、homeのmode 0700を満たす。
 - 削除対象の中にマウントがない。NFSやSSHFSのbackup先などは外してから実行する。削除対象を保持するfilesystemはこのVMのローカルディスクとする。
 - `codexia` グループを他の利用者が使っていない。
@@ -378,7 +377,7 @@ STATEMENT: >>>
 
 - 退避した `errored.tfstate` がある場合は、既存の照合と承認による復旧を先に行う。読取りはStateと退避を変更しない。
 - OpenTofu Stateの記録を読み、認定と同じ方法で対象のAccount・Zoneを選んで観測する。削除するのは、観測が同じIDをこのrepositoryの専用資源と識別した記録だけとする。IDの不一致、未観測、別のAccount・Zoneは停止する。
-- 保存Planと観測のdigestを示し、製品の公開ホスト名の入力を承認とする。記録がない場合は `uninstall` の入力とする。承認後に再観測し、同じ保存Planを適用してStateが空であることを確認する。
+- 保存Planと観測のdigestを示し、撤去対象のCloudflare SSH経由なら接続が切断され、完了を確認できない場合は別経路から再実行することを警告する。接続方式の自動判定は行わない。製品の公開ホスト名の入力を承認とする。記録がない場合は `uninstall` の入力とする。承認後に再観測し、同じ保存Planを適用してStateが空であることを確認する。
 - connectorは停止を確認し、接続がないことをCloudflareで観測してから削除する。
 - 子処理が承認済みの完了を明示的に報告した場合だけ、rootの親がVM内を削除する。終了状態だけでは削除しない。
 - unitとサービスアカウントのプロセスが停止したことを確認してから、アカウントとhome（rootless Podmanのvolume、秘密、State、VM内backup）、製品名を持つroot所有の固定パスを削除する。`/usr/bin/cloudflared` はOSパッケージや他サービスと共用の場合があるため削除しない。

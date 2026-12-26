@@ -13,6 +13,7 @@ const TUNNEL = 'cloudflare_zero_trust_tunnel_cloudflared.codexia';
 const DATA_WARNING = [
   'VM 内の DB（原稿を含む）・秘密・State・VM 内バックアップを削除します。元に戻せません。',
   '原稿を残すには、中止して作品ごとのオープンエクスポート（ZIP）か VM 外バックアップを先に取得してください。',
+  '撤去対象の Cloudflare SSH 経由では接続が切断されます。完了を確認できなければ別経路から sudo codexia-bootstrap uninstall を再実行してください。',
 ];
 
 /** True only when Podman, on the product's own graph root, positively reports that the PostgreSQL volume does not exist. */

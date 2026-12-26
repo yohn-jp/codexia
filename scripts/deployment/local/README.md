@@ -176,7 +176,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup
 
 ## 撤去してやり直す
 
-稼働後と導入途中のどちらでも実行できます。撤去対象のCloudflare Tunnelを経由するSSH接続からは実行できません。独立SSH、コンソール、tmux・screen、別経路のリモートエージェント（Claude Remote Control等）は、その形態を理由に拒否しません。撤去対象のTunnelは停止・削除されるため、その経路には依存しないでください。
+稼働後と導入途中のどちらでも実行できます。接続方式は制限しません。撤去対象のCloudflare SSH経由では接続が切断されるため、承認前に警告します。完了を確認できなければ別の接続経路から同じコマンドを再実行してください。
 
 ```bash
 sudo codexia-bootstrap uninstall
