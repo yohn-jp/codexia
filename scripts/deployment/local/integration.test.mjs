@@ -17,38 +17,100 @@ const approvePlan = (_s, sink) => async request => {
   return true;
 };
 
-test('an ordinary update (R8) runs through the real engine, uploads exactly the certified archive and does not run OpenTofu', async () => {
-  const s = scenario('r8');
-  try {
-    const requests = [];
-    s.deps.ui.approve = approvePlan(s, requests);
-    s.deps.infrastructure = { observer: () => assert.fail('R8 must not observe or change Cloudflare infrastructure') };
-    const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
-    assert.equal(status, EXIT.OK, s.notices.join('\n'));
-    assert.deepEqual(
-      s.calls().map(call => call.stage),
-      ['deploy'],
-    );
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].id, 'r8');
-    // the Worker upload is the certified archive's own files
-    assert.equal(s.uploads.length, 1);
-    const certified = await readArtifactFiles(s.archive);
-    assert.deepEqual([...s.uploads[0].assets.keys()].sort(), [...certified.keys()].sort());
-    for (const [name, bytes] of s.uploads[0].assets) assert.ok(bytes.equals(certified.get(name)), name);
-    assert.ok(hostLockFree(s.state));
-    // rerun on the converged state: nothing runs again
-    const before = s.calls().length;
-    s.uploads.length = 0;
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
-    assert.equal(s.calls().length, before);
-    assert.equal(s.uploads.length, 0);
-    // the closing summary reports what was observed: the ordinary Backend already serves, so nothing is "not yet started"
-    const summary = s.notices.join('\n');
-    assert.match(summary, /状態: 完了: 通常 Backend が稼働しています/u);
-    assert.doesNotMatch(summary, /通常利用は未開始/u);
-  } finally {
-    s.cleanup();
+test('R8 updates only the independently changed certified components and converges on their actual identities', async () => {
+  for (const [backend, frontend] of [
+    [true, true],
+    [false, true],
+    [true, false],
+  ]) {
+    const s = scenario('r8');
+    try {
+      const release = await s.deps.acquireRelease();
+      const candidateBackend = release.admission.certificate;
+      const candidateFrontend = release.admission.frontend.identity;
+      const world = s.readWorld();
+      assert.notEqual(world.host.backend.writer.identity.sourceSha, candidateBackend.identity.sourceSha);
+      assert.notEqual(world.host.backend.writer.image, candidateBackend.image);
+      assert.notEqual(world.edge.frontend.sourceSha, candidateFrontend.sourceSha);
+      if (!backend) {
+        world.host.backend.writer = { image: candidateBackend.image, identity: candidateBackend.identity, authMode: 'better-auth' };
+        world.edge.backend.version = candidateBackend.identity.version;
+        fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidateBackend.image }));
+        s.deps.priorBackend = candidateBackend;
+      }
+      if (!frontend) {
+        world.edge.frontend = candidateFrontend;
+        world.edge.deployment = { versionId: 'v-existing' };
+      }
+      fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      const requests = [];
+      s.deps.ui.approve = approvePlan(s, requests);
+      s.deps.infrastructure = { observer: () => assert.fail('R8 must not observe or change Cloudflare infrastructure') };
+      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      assert.equal(status, EXIT.OK, s.notices.join('\n'));
+      assert.deepEqual(
+        s.calls().map(call => call.stage),
+        backend ? ['deploy'] : [],
+      );
+      assert.deepEqual(
+        requests.map(request => request.id),
+        ['r8'],
+      );
+      assert.equal(s.uploads.length, frontend ? 1 : 0);
+      if (frontend) {
+        const certified = await readArtifactFiles(s.archive);
+        assert.deepEqual([...s.uploads[0].assets.keys()].sort(), [...certified.keys()].sort());
+        for (const [name, bytes] of s.uploads[0].assets) assert.ok(bytes.equals(certified.get(name)), name);
+      }
+      const after = s.readWorld();
+      assert.deepEqual(after.edge.frontend, candidateFrontend);
+      assert.equal(after.host.backend.writer.image, candidateBackend.image);
+      assert.deepEqual(after.host.backend.writer.identity, candidateBackend.identity);
+      assert.deepEqual(after.host.database, world.host.database);
+      assert.equal(after.host.topology.systemUnits.gateState, 'open');
+      if (!frontend) assert.deepEqual(after.edge.deployment, world.edge.deployment);
+      assert.deepEqual(s.deps.revealed, []);
+      assert.ok(hostLockFree(s.state));
+      // Same certified state now has nothing to do; no second approval or mutation.
+      const before = s.calls().length;
+      s.uploads.length = 0;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+      assert.equal(requests.length, 1);
+      assert.equal(s.calls().length, before);
+      assert.equal(s.uploads.length, 0);
+      const summary = s.notices.join('\n');
+      assert.match(summary, /状態: 完了: 通常 Backend が稼働しています/u);
+      assert.doesNotMatch(summary, /通常利用は未開始/u);
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
+test('R8 refuses an immutable identity conflict before asking approval or applying work', async () => {
+  for (const conflict of ['backend', 'frontend']) {
+    const s = scenario('r8');
+    try {
+      const release = await s.deps.acquireRelease();
+      const world = s.readWorld();
+      if (conflict === 'backend') {
+        // A changed digest for the same source is not a new Backend release.
+        world.host.backend.writer.identity.sourceSha = release.admission.certificate.identity.sourceSha;
+        s.deps.priorBackend.identity = world.host.backend.writer.identity;
+      } else {
+        // A version already served may never refer to a different Frontend source.
+        world.edge.frontend.version = release.admission.frontend.identity.version;
+      }
+      fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      s.deps.ui.approve = () => assert.fail('an immutable identity conflict must not be approved');
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+      assert.equal(s.calls().length, 0);
+      assert.equal(s.uploads.length, 0);
+      assert.deepEqual(s.readWorld(), world);
+      assert.ok(hostLockFree(s.state));
+    } finally {
+      s.cleanup();
+    }
   }
 });
 
@@ -117,13 +179,14 @@ for (const steps of [1, 0]) {
 }
 
 test('R8: an unobservable state at any observation is UNKNOWN, keeps verified work and never redeploys a converged Frontend', async () => {
-  for (const [failing, uploads, verified] of [
-    [1, 0, false],
-    [2, 0, false],
-    [3, 0, false],
-    [4, 1, false],
-    [5, 1, true],
-    [6, 1, true],
+  for (const [failing, uploads, verified, deploys] of [
+    [1, 0, false, 0],
+    [2, 0, false, 0],
+    [3, 0, false, 0],
+    [4, 1, false, 0],
+    [5, 1, true, 0],
+    [6, 1, true, 0],
+    [7, 1, true, 1],
   ]) {
     const s = scenario('r8');
     try {
@@ -137,15 +200,18 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
       const label = `observation ${failing}: ${s.notices.join('\n')}`;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN, label);
       assert.equal(s.uploads.length, uploads, label);
-      assert.equal(s.calls().length, 0, label);
+      assert.equal(s.calls().length, deploys, label);
       const output = s.notices.join('\n');
       assert.equal(output.includes('✓ Frontend 公開'), verified, output);
-      // Observations 5 and 6 are the Backend's own; before them it never ran.
-      assert.match(output, failing < 5 ? /Backend 有効化（未実行）/u : /Backend 有効化（結果不明）/u);
-      if (!verified) continue;
+      // Backend observations 5 and 6 precede deploy; observation 7 follows it.
+      assert.match(
+        output,
+        failing < 5 ? /Backend 有効化（未実行）/u : deploys ? /Backend 有効化（適用を開始、結果不明）/u : /Backend 有効化（結果不明）/u,
+      );
+      // Even an unverified publication may actually have succeeded. Reobserve, never replay it blindly.
       s.uploads.length = 0;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
-      assert.equal(s.uploads.length, 0, 'a converged Frontend is not published again');
+      assert.equal(s.uploads.length, uploads ? 0 : 1, 'a converged Frontend is not published again');
       assert.deepEqual(
         s.calls().map(call => call.stage),
         ['deploy'],
@@ -1009,6 +1075,48 @@ test('R5 recovers a lost Frontend after registration and continues to activation
     assert.deepEqual(s.deps.revealed, []);
   } finally {
     s.cleanup();
+  }
+});
+
+test('an activation-ready owner with a clean Backend slot can republish the certified Frontend and enter R6', async t => {
+  for (const frontend of ['absent', 'older']) {
+    await t.test(frontend, async () => {
+      const s = scenario('r5');
+      try {
+        const world = s.readWorld();
+        const { identity } = (await s.deps.acquireRelease()).admission.frontend;
+        world.host.database.authState = 'ready';
+        world.host.database.settingsSha256 = 'd'.repeat(64);
+        world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'a'.repeat(64);
+        world.host.backend = { state: 'absent' };
+        world.host.topology.systemUnits.gateState = 'closed';
+        if (frontend === 'older')
+          Object.assign(world.edge, {
+            deployment: { versionId: 'v1' },
+            frontendState: 'running',
+            frontend: { ...identity, version: '0.1.1' },
+          });
+        const owner = JSON.stringify(world.host.database);
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+        const approvals = [];
+        s.deps.ui.approve = approvePlan(s, approvals);
+        s.deps.multiStage = true;
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        assert.deepEqual(
+          approvals.map(request => request.id),
+          ['r5', 'r6'],
+        );
+        assert.equal(s.uploads.length, 1);
+        assert.deepEqual(s.deps.revealed, []);
+        assert.deepEqual(
+          s.calls().map(call => call.stage),
+          ['deploy'],
+        );
+        assert.equal(JSON.stringify(s.readWorld().host.database), owner);
+      } finally {
+        s.cleanup();
+      }
+    });
   }
 });
 

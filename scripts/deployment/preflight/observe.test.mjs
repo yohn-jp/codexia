@@ -244,7 +244,8 @@ test('verified empty and partial infrastructure, owner setup, first activation a
   assert.deepEqual(planFromObservations(f).plan.blockers, ['approval-required']);
   f.host.backend = { state: 'absent' };
   f.host.database.authState = 'ready';
-  assert.equal(planFromObservations(f).plan.candidateRoute, 'R0');
+  assert.equal(planFromObservations(f).plan.route, 'R0');
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
   f.edge = { ...fixture().edge, backend: null };
   const unverified = planFromObservations(f).plan;
   assert.ok(unverified.blockers.includes('unverified-fresh-installation'));
@@ -605,4 +606,45 @@ test('a public Backend is expected only for a running writer or a residual API s
   ]) {
     assert.equal(backendExpectedByHost(host), false, JSON.stringify(host));
   }
+});
+
+test('prepared owner Frontend recovery requires the exact fresh installation and protected ingress', () => {
+  const f = fixture();
+  f.intent = 'install';
+  absentBackend(f);
+  absentFrontend(f);
+  const database = f.host.database;
+  Object.assign(database, {
+    databaseOid: '456',
+    setupImage: f.candidateBackend.image,
+    bootstrapIntent: { clusterId: '123', databaseOid: '456', image: f.candidateBackend.image },
+  });
+  f.host.topology.systemUnits = { gateState: 'closed' };
+  Object.assign(f.edge, { routesReady: true, publicProtocolEnabled: false });
+  const admitted = () => {
+    const { plan } = planFromObservations(f);
+    assert.equal(plan.candidateRoute, 'R5');
+    assert.deepEqual(plan.blockers, ['approval-required']);
+    assert.deepEqual(plan.requiredApprovals, ['owner-enrollment']);
+  };
+  admitted();
+  Object.assign(f.edge, fixture().edge, {
+    backend: null,
+    routesReady: true,
+    publicProtocolEnabled: false,
+    frontend: { ...f.candidateFrontend.identity, version: '0.9.0', apiEpoch: 1 },
+  });
+  admitted();
+  // No recovery through a missing route, unverified owner, or active publication.
+  f.edge.routesReady = false;
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-bootstrap-publication'));
+  f.edge.routesReady = true;
+  f.host.topology.systemUnits.gateState = 'open';
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-bootstrap-publication'));
+  f.host.topology.systemUnits.gateState = 'closed';
+  database.bootstrapIntent.image = image('e');
+  assert.ok(planFromObservations(f).plan.blockers.includes('unverified-fresh-installation'));
+  database.bootstrapIntent.image = f.candidateBackend.image;
+  f.edge.frontend = f.candidateFrontend.identity;
+  assert.equal(planFromObservations(f).plan.candidateRoute, 'R6');
 });

@@ -171,6 +171,7 @@ export function createDeploymentPlan({
     observation.bootstrapResume !== undefined,
     restored,
     observation.changeAxes.includes('infrastructure'),
+    observation.changeAxes.includes('frontend'),
   );
   const { binding, state } = observation;
   const knownBlockers = [
