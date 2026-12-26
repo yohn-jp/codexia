@@ -396,7 +396,16 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
 });
 
 test('a prepared VM with a missing probe secret only repairs the independently approved probe resource', async t => {
-  for (const interruption of ['none', 'response-lost', 'deleted', 'setup-current', 'setup-prior', 'topology-changed', 'rebind-prior'])
+  for (const interruption of [
+    'none',
+    'response-lost',
+    'deleted',
+    'setup-current',
+    'setup-prior',
+    'topology-changed',
+    'rebind-prior',
+    'restored',
+  ])
     await t.test(interruption, async t => {
       const f = fixture();
       const createSession = f.seams.createCloudflareSession;
@@ -453,6 +462,8 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       writeProbe(tokenId, null);
       const setupMode = interruption.startsWith('setup-');
       const rebindMode = interruption === 'rebind-prior';
+      const restoredMode = interruption === 'restored';
+      if (restoredMode) f.seams.createTerminalSelector = () => async request => request.candidates[0];
       const normalEdgeCase = setupMode || rebindMode ? interruption : 'normal';
       let edgeCase = normalEdgeCase;
       let secretHash = 'a'.repeat(64);
@@ -511,6 +522,10 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             if (edgeCase === 'setup-prior') observed.host.database.ownerBindingSha256 = `sha256:${'8'.repeat(64)}`;
             observed.host.topology.systemUnits.gateState = 'open';
           }
+          if (restoredMode) {
+            if (edgeCase !== 'expected-backend-failed') observed.host.backend = { state: 'absent' };
+            observed.host.database = { state: 'initialized', clusterId: '123', databaseOid: '456', authState: 'ready' };
+          }
           if (edgeCase === 'bad-fault' || edgeCase === 'bad-unknown') observed.host.backend = { state: edgeCase.slice(4) };
           return observed;
         },
@@ -553,18 +568,34 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         if (approve && changeOverridesOnApproval) publicPathOverrides = ['public /mcp'];
         return approve;
       };
-      const deps = await buildDeps(
-        parseCli([
-          'run',
-          ...omitOptions(flags, new Set(['--non-interactive'])),
-          '--service-home',
-          f.home,
-          '--allow-rotate',
-          address,
-          ...(interruption === 'setup-prior' || rebindMode ? ['--prior-release-dir', '/prior'] : []),
-        ]),
-        { ui: { notice() {} }, seams: f.seams },
-      );
+      const common = ['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home];
+      let repairArgs = [
+        ...common,
+        '--allow-rotate',
+        address,
+        ...(interruption === 'setup-prior' || rebindMode ? ['--prior-release-dir', '/prior'] : []),
+      ];
+      if (restoredMode) {
+        const recovery = await buildDeps(parseCli([...common, '--recover-restored']), { ui: { notice() {} }, seams: f.seams });
+        try {
+          await recovery.acquireRelease();
+          await recovery.cloudflare.select();
+          await assert.rejects(
+            recovery.observeWorld({ inspectAdoption: false }),
+            error => error.code === 'PROBE_REPAIR_REQUIRED' && error.next.includes('--recover-restored'),
+          );
+          const resume = recovery
+            .resumeCommand({ probeRepair: true })
+            .match(/'[^']*'|\S+/gu)
+            .map(part => part.replace(/^'|'$/gu, ''));
+          repairArgs = resume.slice(resume.indexOf('run'));
+          assert.deepEqual(parseCli(repairArgs).values['allow-rotate'], [address]);
+          assert.equal(parseCli(repairArgs).values['recover-restored'], undefined);
+        } finally {
+          await recovery.dispose();
+        }
+      }
+      const deps = await buildDeps(parseCli(repairArgs), { ui: { notice() {} }, seams: f.seams });
       try {
         currentCertificate = (await deps.acquireRelease()).admission.certificate;
         catalog = deps.authSchemas[0];
@@ -631,7 +662,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           publicPathOverrides = [];
           changeOverridesOnApproval = false;
         }
-        if (interruption === 'none' || setupMode || rebindMode) await deps.repairProbe(observed.probeRepair);
+        if (interruption === 'none' || setupMode || rebindMode || restoredMode) await deps.repairProbe(observed.probeRepair);
         else {
           await assert.rejects(deps.repairProbe(observed.probeRepair), /after delete|response unknown|修復後の同一State/u);
           await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
@@ -663,6 +694,21 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         const { runLocalBootstrap } = await import('./session.mjs');
         assert.equal(await runLocalBootstrap({ command: 'run', deps }), 0);
         assert.equal(applies, interruption === 'deleted' ? 2 : 1);
+        if (restoredMode) {
+          const recovery = await buildDeps(parseCli([...common, '--recover-restored']), { ui: { notice() {} }, seams: f.seams });
+          try {
+            await recovery.acquireRelease();
+            await recovery.cloudflare.select();
+            const observed = await recovery.observeWorld({ inspectAdoption: false });
+            assert.equal(observed.edge.frontendState, 'running');
+            assert.equal(observed.edge.backend, null);
+            assert.equal(recovery.recoverRestored, true);
+            assert.match(recovery.resumeCommand(), / --recover-restored$/u);
+            assert.equal(applies, 1);
+          } finally {
+            await recovery.dispose();
+          }
+        }
         if (rebindMode) {
           assert.equal(verified.host.database.setupImage, priorCertificate.image);
           const normal = await buildDeps(
@@ -2221,6 +2267,23 @@ test('a retained snapshot interrupts read-only planning before the first product
     assert.match(lines.join(''), /STATE_RETAINED/u);
     assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
     assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+    const recoveryArgs = ['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home, '--recover-restored'];
+    const recoveryLines = [];
+    assert.equal(await run(recoveryArgs, f.seams, recoveryLines), 2, recoveryLines.join(''));
+    assert.match(recoveryLines.join(''), /RECOVERY_STATE_RETAINED/u);
+    const recovery = await buildDeps(parseCli(recoveryArgs), { ui: { notice() {} }, seams: f.seams });
+    try {
+      await recovery.acquireRelease();
+      await recovery.cloudflare.select();
+      await assert.rejects(recovery.recoverRetainedState({ command: 'run', target: {} }), { code: 'RECOVERY_STATE_RETAINED' });
+      assert.doesNotMatch(recovery.resumeCommand({ stateRecovery: true }), /--recover-restored/u);
+      assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
+      assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+      fs.rmSync(retained);
+      assert.equal(await recovery.recoverRetainedState({ command: 'run', target: {} }), false);
+    } finally {
+      await recovery.dispose();
+    }
   } finally {
     f.cleanup();
   }
@@ -2360,6 +2423,24 @@ test('explicit prior setup completion selects the independently acquired old ful
       existingWorker = false;
       existingTunnel = true;
       await assert.rejects(finish.observeWorld({ inspectAdoption: true }), { code: 'PRIOR_SETUP_STATE' });
+      previousHost.H = 'ready';
+      previousHost.backend = { state: 'setup', containerSha256: 'a'.repeat(64) };
+      previousHost.topology.systemUnits.gateState = 'open';
+      previousHost.database = {
+        ...previousHost.database,
+        state: 'initialized',
+        setupImage: image,
+        authState: 'recovery',
+        ownerGrant: 'expired',
+        schemaFingerprint: prior.admission.certificate.identity.migrationFingerprint,
+        authSchemaSha256: finish.authSchemas[0],
+        ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: 'b'.repeat(64) },
+      };
+      await assert.rejects(
+        finish.observeWorld({ inspectAdoption: true }),
+        error => error.code === 'OWNER_GRANT_EXPIRED' && error.next.includes('--replace-explicitly-approved'),
+      );
+      assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
     } finally {
       await finish.dispose();
     }

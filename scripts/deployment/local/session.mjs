@@ -105,6 +105,7 @@ const resumeOf = (deps, stopCode) =>
     privileged: deps.resumePrivileged !== false,
     ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
     ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
+    ...(stopCode === 'RECOVERY_STATE_RETAINED' && { stateRecovery: true }),
     ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
@@ -906,7 +907,7 @@ export async function runLocalBootstrap({ command, deps }) {
         ui.notice(`Account ${target.accountId}\nZone    ${target.zoneId}`);
       } else ui.notice(`対象: Account ${target.accountId} / Zone ${target.zoneId}（実観測で確認済み）`);
 
-      if (!deps.recoverRestored && (await deps.recoverRetainedState?.({ command, target }))) {
+      if (await deps.recoverRetainedState?.({ command, target })) {
         changeStarted = true;
         ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
       }
