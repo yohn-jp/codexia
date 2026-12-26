@@ -7,6 +7,7 @@ import type {
   ProposeManuscriptRestoreInput,
   ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
+  UpdateHierarchyInput,
 } from '@codexia/core';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import { declaredInput } from '@codexia/module-runtime/module-actions';
@@ -14,6 +15,7 @@ import type { ActorId, ChangeSetResult, Persistence, ProjectId } from '@codexia/
 import { z } from 'zod/v4';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
 import { actionFailure } from './action-result.js';
+import type { WithCoauthorGrant } from './handler-context.js';
 import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import { isVisibleProposal } from './request-input.js';
@@ -103,27 +105,28 @@ const hierarchyCreateInput = declaredInput(
   ),
 );
 
-const deleteMessage = 'A volume, chapter, or scene target is required for hierarchy deletion';
+const targetMessage = 'A volume, chapter, or scene target is required';
 const deleteKey = 'A native hierarchy deletion requires an idempotencyKey of 1 to 200 characters';
-const targetId = z.string({ error: deleteMessage });
-const deleteVolumeId = z.string({ error: 'volumeId is required for chapter or scene deletion' });
+const targetId = z.string({ error: targetMessage });
+const targetVolumeId = z.string({ error: 'volumeId is required for a chapter or scene target' });
+const hierarchyTargetInput = z.discriminatedUnion(
+  'kind',
+  [
+    z.object({ kind: z.literal('volume'), id: targetId }),
+    z.object({ kind: z.literal('chapter'), id: targetId, volumeId: targetVolumeId }),
+    z.object({
+      kind: z.literal('scene'),
+      id: targetId,
+      volumeId: targetVolumeId,
+      chapterId: z.string({ error: 'chapterId is required for a scene target' }),
+    }),
+  ],
+  { error: targetMessage },
+);
 const hierarchyDeleteInput = declaredInput(
   nativeCommand(
     z.object({
-      target: z.discriminatedUnion(
-        'kind',
-        [
-          z.object({ kind: z.literal('volume'), id: targetId }),
-          z.object({ kind: z.literal('chapter'), id: targetId, volumeId: deleteVolumeId }),
-          z.object({
-            kind: z.literal('scene'),
-            id: targetId,
-            volumeId: deleteVolumeId,
-            chapterId: z.string({ error: 'chapterId is required for scene deletion' }),
-          }),
-        ],
-        { error: deleteMessage },
-      ),
+      target: hierarchyTargetInput,
       idempotencyKey: idempotencyKey(deleteKey),
     }),
     deleteKey,
@@ -165,6 +168,32 @@ const hierarchyReorderInput = declaredInput(
     ],
     { error: reorderMessage },
   ),
+);
+
+const updateKey = 'A native hierarchy update requires a projectVersion, target and idempotencyKey';
+const hierarchyUpdateInput = declaredInput(
+  nativeCommand(
+    z.object({
+      target: hierarchyTargetInput,
+      projectVersion: z.int().min(1).describe('The project version from the latest hierarchy read'),
+      title: z.string().optional(),
+      parent: z.object({ volumeId: targetVolumeId, chapterId: z.string().optional() }).optional(),
+      position: z
+        .int()
+        .min(1)
+        .optional()
+        .describe('One-based position among destination siblings of the same hierarchy kind (get_volume_tree)'),
+      idempotencyKey: idempotencyKey(updateKey),
+    }),
+    updateKey,
+  ).transform(({ target, projectVersion, title, parent, position, idempotencyKey }) => ({
+    target,
+    projectVersion,
+    idempotencyKey,
+    ...(title === undefined ? {} : { title }),
+    ...(parent === undefined ? {} : { parent }),
+    ...(position === undefined ? {} : { position }),
+  })),
 );
 
 const restoreMessage = 'documentId, baseRevisionId and sourceRevisionId must be canonical PostgreSQL IDs';
@@ -230,6 +259,7 @@ export type CoreActionBuilder = (
   allowedProjectIds?: readonly string[],
   resolveNativeProposalActor?: () => Promise<string>,
   canReviewPrivateChangeSets?: boolean,
+  withCoauthorGrant?: WithCoauthorGrant,
 ) => Array<{ module: 'core'; action: ModuleAction }>;
 
 export function createCoreActionBuilder(deps: {
@@ -246,6 +276,7 @@ export function createCoreActionBuilder(deps: {
     allowedProjectIds?: readonly string[],
     resolveNativeProposalActor?: () => Promise<string>,
     canReviewPrivateChangeSets = false,
+    withCoauthorGrant?: WithCoauthorGrant,
   ): Array<{ module: 'core'; action: ModuleAction }> => {
     const jsonSchema: ValueSchema = {
       parse(value: unknown): unknown {
@@ -329,6 +360,7 @@ export function createCoreActionBuilder(deps: {
           actorId: string;
           idempotencyKey: string;
           origin: 'author' | 'external-agent';
+          coauthor?: { subject: string; clientId: string; grantRevision: number; assertActive: () => void };
         },
       ) => Promise<ChangeSetResult>,
       resolveActor: () => Promise<string>,
@@ -350,12 +382,30 @@ export function createCoreActionBuilder(deps: {
           const actorId = await resolveActor();
           checkCancelled();
           const { idempotencyKey, ...command } = input as Input & { idempotencyKey: string };
-          const result = await propose(command as Input, {
+          const options = {
             snapshot,
             actorId,
             idempotencyKey,
-            origin: source === 'mcp' ? 'external-agent' : 'author',
-          });
+            origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
+          };
+          const result =
+            id === 'core.hierarchy.create' && source === 'mcp' && withCoauthorGrant
+              ? await withCoauthorGrant(grant => {
+                  checkCancelled();
+                  if (!grant) return propose(command as Input, options);
+                  return propose(command as Input, {
+                    ...options,
+                    actorId: `mcp:${grant.clientId}:${grant.subject}`,
+                    coauthor: {
+                      ...grant,
+                      assertActive: () => {
+                        checkCancelled();
+                        grant.assertActive();
+                      },
+                    },
+                  });
+                })
+              : await propose(command as Input, options);
           checkCancelled();
           return { ok: true, snapshot, data: result };
         } catch (error) {
@@ -395,6 +445,13 @@ export function createCoreActionBuilder(deps: {
                   ...options,
                   projectVersion: snapshot.projectVersion,
                 }),
+              resolveNativeProposalActor,
+            ),
+            nativeCoreProposal<UpdateHierarchyInput & { projectVersion: number }>(
+              'core.hierarchy.update',
+              hierarchyUpdateInput,
+              ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
+                store.proposeHierarchyUpdate(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
             ),
             nativeCoreProposal<ProposeManuscriptRestoreInput>(

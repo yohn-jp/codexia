@@ -16,7 +16,8 @@ const scopeDescriptions: Readonly<Record<string, string>> = {
   'codexia:api': '作品データへのアクセスを要求します。各操作はサーバー側の作者権限と対象データの認可に従います。',
   'mcp:read': '割り当てられた作品の参照だけを許可します。',
   'mcp:compute': '割り当てられた作品に対する解析・計算を許可します。',
-  'mcp:propose': '割り当てられた作品に対する変更提案を許可します。承認・適用は許可しません。',
+  'mcp:propose':
+    '割り当てられた作品の変更要求を許可します。共同執筆を明示的に許可した作品では、対応する操作が直接適用されます。その他は提案のみです。',
 };
 
 export function OAuthConsentPage() {

@@ -128,10 +128,15 @@ test('steps of several releases run in order in one pass, keeping and converting
 });
 
 test('the packaged step adds the cursor Revision column and keeps the recorded positions', async t => {
-  const previous = await release(t);
+  const target = await release(t);
+  const targetList = path.join(target, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(targetList, 'utf8')) as string[];
+  const index = steps.indexOf('recent-activity-base-revision');
+  assert.ok(index >= 0);
+  await writeFile(targetList, JSON.stringify(steps.slice(0, index + 1)));
+  const previous = await release(t, target);
   const list = path.join(previous, 'migrations/steps.json');
-  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
-  await writeFile(list, JSON.stringify(steps.filter(step => step !== 'recent-activity-base-revision')));
+  await writeFile(list, JSON.stringify(steps.slice(0, index)));
   await rm(path.join(previous, 'migrations/recent-activity-base-revision.sql'));
   const activity = path.join(previous, 'codexia_activity.sql');
   await writeFile(activity, (await readFile(activity, 'utf8')).replace('  base_revision_id uuid,\n', ''));
@@ -141,10 +146,37 @@ test('the packaged step adds the cursor Revision column and keeps the recorded p
      VALUES ($1, 'kept-project', 'desktop', 'kept-scene', 7, now())`,
     ['0'.repeat(64)],
   );
-  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['recent-activity-base-revision'] });
+  assert.deepEqual(await db.migrate(previous, target), { applied: ['recent-activity-base-revision'] });
   const rows = await db.pool.query('SELECT scene_id, sentence_offset::int, base_revision_id FROM codexia_activity.cursor');
   assert.deepEqual(rows.rows, [{ scene_id: 'kept-scene', sentence_offset: 7, base_revision_id: null }]);
-  await assertPostgresSchemaConverged(db.url);
+  await assertPostgresSchemaConverged(db.url, target);
+});
+
+test('the coauthor migration defaults every existing client to proposal mode and retains its previous audit', async t => {
+  const previous = await release(t);
+  const list = path.join(previous, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+  const index = steps.indexOf('mcp-coauthor-mode');
+  assert.ok(index >= 0);
+  await writeFile(list, JSON.stringify(steps.slice(0, index)));
+  const db = await installed(t, previous);
+  const oldSchema = await readFile(path.join(previous, 'migrations/mcp-client-permissions.auth.sql'), 'utf8');
+  await db.pool.query(`SET ROLE ${db.authRole}; SET search_path=codexia_auth; ${oldSchema} RESET ROLE; RESET search_path;`);
+  await db.pool.query("INSERT INTO codexia_auth.mcp_client_grant (id, project_ids) VALUES ('client', $1::jsonb)", [
+    JSON.stringify(['project']),
+  ]);
+  await db.pool.query(
+    "INSERT INTO codexia_auth.mcp_client_audit (id, client_id, operation, project_ids, created_at) VALUES ('audit', 'client', 'set', $1::jsonb, now())",
+    [JSON.stringify(['project'])],
+  );
+  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['mcp-coauthor-mode'] });
+  assert.deepEqual((await db.pool.query('SELECT project_ids, coauthor_project_ids FROM codexia_auth.mcp_client_grant')).rows, [
+    { project_ids: ['project'], coauthor_project_ids: [] },
+  ]);
+  assert.deepEqual((await db.pool.query('SELECT project_ids, coauthor_project_ids FROM codexia_auth.mcp_client_audit')).rows, [
+    { project_ids: ['project'], coauthor_project_ids: [] },
+  ]);
+  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: [] });
 });
 
 test('a failing step leaves the installed release and its receipt unchanged', async t => {

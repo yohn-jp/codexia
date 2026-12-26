@@ -129,7 +129,7 @@ export function fixture() {
       },
       issue: async ({ role }) => {
         calls.push(['issue', role]);
-        return { role, token: `token-${role}` };
+        return { role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) };
       },
       assertUsable: async () => {},
       close: async () => ({ revoked: [], unknown: [] }),

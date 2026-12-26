@@ -1434,6 +1434,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     });
     assert.equal(errorCode(unknownAssistant, `${name} unknown Assistant action`), 'ACTION_UNAVAILABLE');
     const catalog = await connection.client.listTools();
+    assert.match(catalog.tools.find(tool => tool.name === 'discover_actions')?.description ?? '', /core\.hierarchy\.create/);
     assert.equal(
       catalog.tools.some(tool => tool.name === 'suggest_rewrite'),
       false,
@@ -1489,6 +1490,49 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     changeSetId: proposal.data.changeSet.id,
     replayed: true,
   });
+  const applyNative = async changeSet => {
+    const path = `/api/v1/persistence/projects/${projectId}/changesets/${changeSet.id}`;
+    for (const [operation, expectedVersion] of [
+      ['approve', changeSet.version],
+      ['apply', changeSet.version + 1],
+    ]) {
+      const response = await apiRequest(host, `${path}/${operation}`, {
+        method: 'POST',
+        accessToken: host.credentials.owner,
+        body: { expectedVersion },
+      });
+      assert.equal(response.status, 200, await response.text());
+    }
+  };
+  await applyNative(proposal.data.changeSet);
+  const before = success(await http.client.callTool({ name: 'get_volume_tree', arguments: {} }), 'MCP hierarchy read');
+  const description = success(
+    await http.client.callTool({
+      name: 'discover_actions',
+      arguments: { action_id: 'core.hierarchy.update' },
+    }),
+    'MCP hierarchy update discovery',
+  );
+  assert.equal(description.data.effect, 'propose');
+  const input = {
+    target: { kind: 'volume', id: 'mcp-proposed-volume' },
+    title: 'Renamed volume',
+    projectVersion: before.snapshot.projectVersion,
+    idempotencyKey: 'mcp-admission-update',
+  };
+  const validate = new Ajv2020({ strict: false }).compile(description.data.input_schema);
+  assert.equal(validate(input), true, JSON.stringify(validate.errors));
+  const update = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.hierarchy.update', input },
+    }),
+    'MCP hierarchy update proposal',
+  );
+  assert.equal(update.data.changeSet.status, 'proposed');
+  assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Proposed volume');
+  await applyNative(update.data.changeSet);
+  assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Renamed volume');
   const manuscript = await host.store.persistence.transaction(tx =>
     tx.createDocument({
       projectId,
@@ -1554,6 +1598,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
   const result = JSON.parse(appliedText);
   assert.equal(result.changeSet.status, 'applied');
   assert.equal(await readRaw(result.results[0].revision.id), '改稿 😀\n');
+
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });
 

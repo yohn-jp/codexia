@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "codexiaDisplay": {
     "name": "MCP connections",
-    "description": "Connect a registered MCP client to Codexia tools with OAuth. Applying proposed changes requires author approval."
+    "description": "Connect a registered MCP client to Codexia tools with OAuth. Changes require author approval by default; explicitly delegated coauthor operations may apply directly."
   },
   "type": "module",
   "main": "./dist/index.js",

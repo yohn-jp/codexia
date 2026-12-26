@@ -32,6 +32,7 @@ import {
   type ProposeManuscriptRestoreOptions,
   type ProposeManuscriptSaveInput,
   type ReorderHierarchyInput,
+  type UpdateHierarchyInput,
 } from './native-changesets.js';
 import {
   type Commit,
@@ -194,6 +195,10 @@ export class CoreStore implements MutationCoordinator {
     options: ProposeHierarchyReorderOptions,
   ): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeHierarchyReorder(project, input, options);
+  }
+
+  async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeHierarchyUpdate(project, input, options);
   }
 
   async proposeManuscriptRestore(

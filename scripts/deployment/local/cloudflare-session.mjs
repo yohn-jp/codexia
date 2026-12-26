@@ -572,8 +572,8 @@ export function createCloudflareSession({
   const isAuthenticated = async () => {
     open();
     const identity = await whoami();
-    const ok = isObject(identity) && identity.authenticated === true;
-    if (ok) authenticated = true;
+    const ok = isObject(identity) && identity.authenticated === true && identity.tokenValid === true;
+    authenticated = ok;
     return ok;
   };
 

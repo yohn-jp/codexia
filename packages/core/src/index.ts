@@ -12,6 +12,7 @@ export type {
   ProposeManuscriptRestoreOptions,
   ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
+  UpdateHierarchyInput,
 } from './native-changesets.js';
 export type {
   ChapterWritingStats,
