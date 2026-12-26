@@ -173,7 +173,11 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   });
   assert.equal(bearerWrite.status, 403);
   assert.equal(((await bearerWrite.json()) as { code: string }).code, 'OAUTH_CLIENT_NOT_ALLOWED');
-  assert.ok(!(await persistence.read(reader => reader.listProjectPage!(200))).some(project => project.title === forbiddenTitle));
+  const listed = await persistence.read(async reader => {
+    assert.ok(reader.listProjectPage);
+    return reader.listProjectPage(200);
+  });
+  assert.ok(!listed.some(project => project.title === forbiddenTitle));
 
   const mixedCaseId = `aBCd${randomUUID().slice(4)}`;
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
@@ -333,7 +337,8 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
     (await anchorsWithAssertion.json()) as {
       anchors: Array<{ anchor: { id: string }; assertions: Array<{ assertion: { status: string } | null; link: { role: string } }> }>;
     }
-  ).anchors.find(entry => entry.anchor.id === anchorId)!;
+  ).anchors.find(entry => entry.anchor.id === anchorId);
+  assert.ok(assertionAnchor);
   assert.equal(assertionAnchor.assertions[0]?.assertion?.status, 'proposed');
   assert.equal(assertionAnchor.assertions[0]?.link.role, 'supports');
 
@@ -357,7 +362,8 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   const shiftedAnchors = (
     (await shiftedEvidence.json()) as { anchors: Array<{ anchor: { id: string; fromUtf16: number; status: string } }> }
   ).anchors;
-  const shiftedAnchor = shiftedAnchors.find(item => item.anchor.id === anchorId)!.anchor;
+  const shiftedAnchor = shiftedAnchors.find(item => item.anchor.id === anchorId)?.anchor;
+  assert.ok(shiftedAnchor);
   assert.equal(shiftedAnchor.fromUtf16, quoteStart + '💠'.length);
   assert.equal(shiftedAnchor.status, 'confirmed');
 
@@ -547,7 +553,7 @@ test('authenticated PostgreSQL API rejects stale manuscript restore approval wit
   assert.deepEqual(await readHead(), { headRevisionId: editedAfterApproval.revision.id, markdown: editedAfterApproval.revision.markdown });
 });
 
-test('document mutations distinguish missing and soft-deleted targets from stale versions', async t => {
+test('[TEST-DATA-003-002] document mutations reject a foreign-project target and distinguish missing, deleted and stale targets', async t => {
   const { base, ownerHeaders } = await startAuthorApi(t);
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
     method: 'POST',
@@ -594,6 +600,10 @@ test('document mutations distinguish missing and soft-deleted targets from stale
   });
   assert.equal(foreignThroughWrongProject.status, 404);
   assert.equal(((await foreignThroughWrongProject.json()) as { code: string }).code, 'PERSISTENCE_NOT_FOUND');
+  const foreignUnderOwnerProject = await fetch(`${base}/api/v1/persistence/projects/${otherProjectId}/documents/${foreign.id}`, {
+    headers: ownerHeaders,
+  });
+  assert.equal(foreignUnderOwnerProject.status, 200, 'a rejected cross-project mutation must leave the document in its own project');
 
   const createDocument = async (title: string) => {
     const response = await fetch(documentsPath, {
@@ -685,8 +695,11 @@ test('concurrent document POSTs stay within 999 active documents and deletion fr
   assert.deepEqual(attempts.map(response => response.status).sort(), [201, 409]);
   const successfulIndex = attempts.findIndex(response => response.status === 201);
   const failedIndex = 1 - successfulIndex;
-  const created = (await attempts[successfulIndex]!.json()) as { document: { id: string }; replayed: boolean };
-  const rejected = (await attempts[failedIndex]!.json()) as { code: string; error: string };
+  const succeeded = attempts[successfulIndex];
+  const failed = attempts[failedIndex];
+  assert.ok(succeeded && failed);
+  const created = (await succeeded.json()) as { document: { id: string }; replayed: boolean };
+  const rejected = (await failed.json()) as { code: string; error: string };
   assert.equal(created.replayed, false);
   assert.equal(rejected.code, 'PERSISTENCE_CONFLICT');
   assert.match(rejected.error, /at most 999 active documents/u);
