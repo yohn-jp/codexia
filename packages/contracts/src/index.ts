@@ -11,6 +11,8 @@ export const MAX_PROPOSAL_EVIDENCE_BYTES = 1024 * 1024;
 export const OPEN_WORK_EXPORT_BYTES = 128 * 1024 * 1024;
 /** Business bounds of one native Knowledge ChangeSet proposal, shared by the service and the MCP input. */
 export const NATIVE_CHANGE_SET_LIMITS = Object.freeze({ operations: 50, operationsJsonBytes: 256_000 });
+/** Non-blank native operation text, in Unicode code points; the HTTP contract declares the same scalar. */
+export const NATIVE_OPERATION_TEXT = Object.freeze({ minLength: 1, maxLength: 512, pattern: '.*\\S.*' });
 /** Longest `search.query` text, shared by the search module and the MCP input. */
 export const MODULE_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Longest Assistant context question, shared by the action, its panels and the MCP input. */

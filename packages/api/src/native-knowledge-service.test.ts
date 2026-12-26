@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
-import type { ModuleActionContext } from '@codexia/contracts';
+import { type ModuleActionContext, NATIVE_OPERATION_TEXT } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import type {
   ChangeSet,
@@ -13,6 +13,7 @@ import type {
   ProjectId,
 } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
+import { httpContract } from './http-contract.js';
 import { createNativeKnowledgeActions } from './native-knowledge-actions.js';
 import {
   applyNativeChangeSet,
@@ -271,6 +272,9 @@ test('native proposal action replays the original PostgreSQL record under a newe
 });
 
 test('native proposals accept exactly the operation count and UTF-8 JSON byte bounds', async () => {
+  const schema = httpContract.schemas.find(({ $id }) => $id === 'urn:codexia:http-contract:NativeOperationText');
+  assert.ok(schema);
+  assert.deepEqual({ minLength: schema.minLength, maxLength: schema.maxLength, pattern: schema.pattern }, NATIVE_OPERATION_TEXT);
   const p = await project('native-bounds');
   const propose = (idempotencyKey: string, operations: ChangeSetOperation[]) =>
     proposeNativeKnowledgeChange({
@@ -293,6 +297,9 @@ test('native proposals accept exactly the operation count and UTF-8 JSON byte bo
   await assert.rejects(propose('count-over', nodes(51)), NativeKnowledgeServiceError);
   await assert.doesNotReject(propose('bytes-limit', sized(256_000)));
   await assert.rejects(propose('bytes-over', sized(256_001)), NativeKnowledgeServiceError);
+  await assert.doesNotReject(propose('text-limit', [nodeOperation(p.id, '𠮷'.repeat(512))]));
+  await assert.rejects(propose('text-over', [nodeOperation(p.id, '𠮷'.repeat(513))]), NativeKnowledgeServiceError);
+  await assert.rejects(propose('text-blank', [nodeOperation(p.id, ' \t\n')]), NativeKnowledgeServiceError);
 });
 
 test('native snapshot scope, rollback, rejection, and stale source fences fail closed', async () => {

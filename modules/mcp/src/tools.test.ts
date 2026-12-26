@@ -279,6 +279,30 @@ test('[TEST-MCPV-001-001] native MCP schemas bound UUID reads and accept only th
     },
   };
   assert.equal(proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: [ordinary] }).success, true);
+  const mention = {
+    type: 'evidence.mention.save',
+    command: {
+      projectId: ordinary.command.projectId,
+      evidenceId: node,
+      nodeId: node,
+      status: 'proposed',
+      source: 'manual',
+      confidence: null,
+      extractorVersion: null,
+    },
+  };
+  const accepts = (operation: unknown) =>
+    proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: [operation] }).success;
+  for (const [value, valid] of [
+    ['', false],
+    [' \t\n', false],
+    ['𠮷'.repeat(512), true],
+    ['𠮷'.repeat(513), false],
+  ] as const) {
+    assert.equal(accepts({ ...ordinary, command: { ...ordinary.command, name: value } }), valid);
+    assert.equal(accepts({ ...mention, command: { ...mention.command, extractorVersion: value } }), valid);
+  }
+  assert.equal(accepts(mention), true);
   assert.equal(
     proposalSchema.safeParse({ project_version: 7, idempotency_key: 'once', operations: [{ type: 'knowledge.merge', command: {} }] })
       .success,
