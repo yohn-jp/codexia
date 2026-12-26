@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { ZVecCollectionSchema, ZVecCreateAndOpen, ZVecDataType, ZVecIndexType, ZVecMetricType } from '@zvec/zvec';
 import { openVectorCollection, rankVectors, readVectors, writeVectorCollection } from './vector-store.js';
 
 const vector = (x: number, y = 0) => Float32Array.from([x, y, ...new Array<number>(382).fill(0)]);
@@ -61,6 +62,37 @@ test('native shared vectors survive replacement, rank only selected membership, 
     }
     const prior = openVectorCollection(first, rows.length);
     prior.closeSync();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a same-count collection with a different vector metric or index is not an exact cosine cache', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'semantic-vector-schema-'));
+  try {
+    for (const [name, indexParams] of [
+      ['inner-product', { indexType: ZVecIndexType.FLAT, metricType: ZVecMetricType.IP }],
+      ['approximate', { indexType: ZVecIndexType.HNSW, metricType: ZVecMetricType.COSINE }],
+    ] as const) {
+      const directory = path.join(root, name);
+      const collection = ZVecCreateAndOpen(
+        directory,
+        new ZVecCollectionSchema({
+          name: 'semantic',
+          fields: [{ name: 'key', dataType: ZVecDataType.STRING }],
+          vectors: { name: 'embedding', dataType: ZVecDataType.VECTOR_FP32, dimension: 384, indexParams },
+        }),
+      );
+      try {
+        assert.equal(collection.insertSync({ id: key(1), fields: { key: key(1) }, vectors: { embedding: vector(1) } }).ok, true);
+        collection.optimizeSync();
+        assert.equal(collection.stats.docCount, 1);
+        assert.equal(collection.stats.indexCompleteness.embedding, 1);
+      } finally {
+        collection.closeSync();
+      }
+      assert.throws(() => openVectorCollection(directory, 1), /missing or mismatched/u);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

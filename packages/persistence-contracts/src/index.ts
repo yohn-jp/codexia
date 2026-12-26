@@ -710,6 +710,8 @@ export interface PersistenceReader {
   ): Promise<DocumentRevision | undefined>;
   /** Resolve exact document/revision pairs in input order within the project scope. */
   getDocumentHeadRevisions(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionLookup[]>;
+  /** Total Markdown bytes of the exact requested pairs, or null if any is missing; does not return bodies. */
+  getDocumentHeadMarkdownBytes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<number | null>;
   /** Resolve the hashes of exact pairs in input order without requesting revision bodies. */
   getDocumentHeadRevisionHashes(projectId: ProjectId, heads: readonly DocumentRevisionKey[]): Promise<readonly DocumentHeadRevisionHash[]>;
   /** A document's history, newest first, without the bodies. */
