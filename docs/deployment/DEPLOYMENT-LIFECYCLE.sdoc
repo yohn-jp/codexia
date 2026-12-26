@@ -161,9 +161,11 @@ STATEMENT: >>>
 | H 基盤 | 未構築／canonicalな部分構築／canonicalで正常／drift・不明 | Podman/systemd/UID/GID、Volume/Network/Quadlet、DB container、host connector unit、公開ゲートと資格情報の一致 |
 | D データ | 未作成／新規空／既存互換／既存非互換／復旧対象が欠落／不明・破損 | DB cluster ID、logical DB、volume、role・schema binding・persistence、履歴・独立backup・復旧意図 |
 | A 認証 | 未構成／登録待ち／登録済みだがactivation未準備／登録済み・検証済み／確認済み旧認証方式／回復必要／不明 | Better Auth schema、owner/Passkey/client同一性、setup marker・grant状態、Secretの存在・一致 |
-| B Backend | clean未配備／setup-only／通常稼働・互換／通常稼働・非互換／停止・障害・残存状態／不明 | API container・unit・実digest・embedded identity・health、deployed-release/transaction記録 |
+| B Backend | clean未配備／setup-only／通常稼働・互換／承認済みschema移行の停止中writer（held）／通常稼働・非互換／停止・障害・残存状態／不明 | API container・unit・実digest・embedded identity・health、held時は閉鎖gate・停止writer・認定済み旧identity、deployed-release/transaction記録 |
 | F Frontend | 未配備／稼働・互換／稼働・非互換（確認済み旧形式含む）／障害／不明 | Worker version・traffic、artifact identity・profile/epoch・公開OAuth設定、routeとAccess |
-| T 操作 | なし／既知の再開可能操作／中断・復旧必要／不明 | 操作ID、対象・承認・前提、host lock・通常deploy transactionと旧/候補identity |
+| T 操作 | なし／既知の再開可能操作／中断・復旧必要／承認済みschema移行hold（held）／不明 | 操作ID、対象・承認・前提、host lock・通常deploy transactionと旧/候補identity、held時は旧・候補schemaと残差計画を束縛する保持journal |
+
+Bのheldはwriterの実状態、Tのheldは承認済み移行操作の状態であり同義ではない。両軸のhold証拠とR8限定条件が成立する場合だけ残差計画へ進み、一般障害や不明状態をheldとみなさない。
 
 Cloudflare側のTunnel/DNS/route/AccessとVM内のTunnel runtimeは独立に観測する。OpenTofuの退避Stateは製品のTとは独立して観測し、既存State契約の保護復旧が成立するまで通常のIaC変更・State読取は進めない。外部Tunnelだけ既存なら既存token・経路を利用してVMを構築できる。VM上のTunnelだけ既存ならcanonical identity・所有者・Secret・network・unitの一致を確認して残りを収束する。別ユーザー・別構成のTunnelやDBを暗黙に採用・上書きしない。
 
@@ -246,6 +248,7 @@ STATEMENT: >>>
 | clean未配備 | 確認済み新規install checkpointならR5のFrontend復旧、それ以外はR0 | 確認済み新規install checkpointならR5のFrontend復旧、それ以外はR0 | R6 初回Backendのみ（新規installは認定候補の実配信が必要。既存採用は別の互換・保全条件。復旧意図はR3） |
 | 通常稼働・非互換 | R0 | R0 | R0 |
 | 通常稼働・互換 | R0 | R8 通常Frontend admission成立時のみ。それ以外はR0 | R8 独立更新/no-op |
+| 承認済みschema移行held | R0 | R0 | B/Tの両hold証拠・R8残差計画の成立時のみ再承認して再開。それ以外はR0 |
 | 停止・障害・残存状態 | R3復旧後再判定 | R3復旧後再判定 | R3復旧後再判定 |
 | 不明 | R0 | R0 | R0 |
 
