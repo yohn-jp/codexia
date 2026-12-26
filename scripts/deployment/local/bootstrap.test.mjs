@@ -1586,7 +1586,7 @@ test('the probe token version and previous-secret expiry come from the State res
   }
 });
 
-test('a certified same-schema preparation can change image only before grant or owner creation', async () => {
+test('a certified same-schema preparation requires exact grant and Owner preservation evidence', async () => {
   const h = value => value.repeat(64);
   const { preparedCandidateBinding } = await import('./bootstrap.mjs');
   const { buildPushDeploymentCertificate } = await import('../admission/certificate.mjs');

@@ -522,20 +522,26 @@ def authoring_empty():
 def prepared_owner_proof(checkpoint, state_dir, auth_dir):
     """Bind an issued/consumed grant and all Auth records without returning credentials."""
     require(checkpoint in ("pending-issued", "unprepared", "ready"))
-    # The clean slot makes these small, otherwise immutable registration records safe to fingerprint.
-    # Include the digest and consumed timestamp as well as the grant ID/expiry; owner ID alone does not prove Passkey identity.
-    records = sql("codexia", f"""SELECT encode(sha256(convert_to(jsonb_build_array(
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth.owner_setup t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."user" t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."account" t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."passkey" t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."session" t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."verification" t),
-        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM codexia_auth."oauthClient" t)
-        )::text,'UTF8')),'hex') FROM codexia_auth.owner_setup
+    # Derive every Auth table from its certified physical catalog; no partial second inventory.
+    tables = json_sql("codexia", """SELECT COALESCE(json_agg(c.relname ORDER BY c.relname COLLATE "C"), '[]'::json)
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
+        WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p');""")
+    require(isinstance(tables, list) and "owner_setup" in tables and
+            all(isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in tables) and
+            len(tables) == len(set(tables)))
+    records_sql = ",".join(f"""jsonb_build_array('{name}',
+        (SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text COLLATE "C") FROM codexia_auth."{name}" t))"""
+        for name in sorted(tables))
+    # Setup-only never issues OAuth credentials or MCP authorizations; reuse the existing revocation inventory.
+    # Passkey enrollment/session and JWT signing records may legitimately exist and belong to the same preservation hash.
+    absent_sql = " AND ".join(f"(revocable.rows->>'{key}')::bigint=0" for key in
+        ("consents", "authorizationCodes", "ownerRecoveryGrants", "accessTokens", "refreshTokens", "mcpPermissions"))
+    records = sql("codexia", f"""WITH revocable(rows) AS ({REVOCABLE_ROWS_QUERY.rstrip(';')})
+        SELECT encode(sha256(convert_to(jsonb_build_array({records_sql})::text,'UTF8')),'hex')
+        FROM codexia_auth.owner_setup, revocable
         WHERE id='first-owner' AND grant_id IS NOT NULL AND grant_digest ~ '^[a-f0-9]{{64}}$'
         AND (CASE WHEN '{checkpoint}'='pending-issued' THEN consumed_at IS NULL AND owner_id IS NULL AND expires_at > now()
-                  ELSE consumed_at IS NOT NULL AND owner_id IS NOT NULL END);""")
+                  ELSE consumed_at IS NOT NULL AND owner_id IS NOT NULL END) AND {absent_sql};""")
     require(re.fullmatch(RAW_HASH, records))
     promoted = state_dir / "owner-setup.promoted"
     info = metadata(promoted)
@@ -572,6 +578,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     db = json_sql("codexia", """SELECT json_build_object(
         'schemaBindingExists', COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), 'standard public schema') <> 'standard public schema'
           AND COALESCE(obj_description('public'::regnamespace, 'pg_namespace'), '') !~ '^codexia-schema-migrating:',
+        'migrationStepsDigest', substring(obj_description('public'::regnamespace, 'pg_namespace') FROM '^codexia-schema-migrating:(sha256:[a-f0-9]{64})$'),
         'authExists', EXISTS (SELECT FROM pg_namespace WHERE nspname='codexia_auth'),
         'managedSchemas', (SELECT count(*) FROM pg_namespace
           WHERE nspname IN ('codexia_job_history','codexia_activity','codexia_speaker_state','codexia_backup')),
@@ -580,7 +587,13 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     # A held schema change committed its steps without a receipt: the journal names the release it started from, and
     # the certification of the same steps is what proves the database, not this observation.
     interrupted = held_from is not None and not db["schemaBindingExists"] and db["appRelations"] > 0
-    if not db["schemaBindingExists"] and not interrupted:
+    # A prepared, not-yet-published database has no rollback API journal. Its original
+    # installation intent and physical migration marker are the retained evidence;
+    # the migration planner must still prove the exact committed prefix.
+    prepared_migrating = bool(not interrupted and db.get("migrationStepsDigest") and db["authExists"]
+        and resume_clean and writer is None and not containers.get("codexia-api")
+        and read_owner_installation_intent(state_dir / "owner-setup.intent", cluster) is not None)
+    if not db["schemaBindingExists"] and not interrupted and not prepared_migrating:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
             return {"state": "pristine", "authState": "absent", "clusterId": cluster["clusterId"]}
@@ -596,10 +609,12 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
             if intent is not None:
                 result["bootstrapIntent"] = intent
         return result
-    schema_fingerprint = held_from if interrupted else read_schema_fingerprint()
+    schema_fingerprint = held_from if interrupted else None if prepared_migrating else read_schema_fingerprint()
     require(re.fullmatch(r"[1-9][0-9]{0,9}", cluster["databaseOid"]))
     result = {"state": "initialized", "clusterId": cluster["clusterId"], "databaseOid": cluster["databaseOid"], "schemaFingerprint": schema_fingerprint,
               "authState": "unknown", "authSchemaSha256": None, "ownerBindingSha256": None}
+    if prepared_migrating:
+        result["migrationStepsDigest"] = db["migrationStepsDigest"]
     if not db["authExists"]:
         result["authState"] = "legacy" if writer and writer.get("authMode") == "legacy" else "absent"
         if (resume_clean and writer is None and not containers.get("codexia-api")
@@ -710,7 +725,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     }
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
-        if resume_clean and has_marker:
+        if resume_clean:
             result["authoringEmpty"] = authoring_empty()
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"
@@ -736,6 +751,9 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
         # Only an expired, unused grant of this installation can be reissued; every other state stays unexplained.
         if has_marker and not promoted and owner["expired"] and owner["ownerCount"] == 0:
             result["ownerGrant"] = "expired"
+    if prepared_migrating:
+        require(result["authState"] == "pending" and result["ownerSetupCheckpoint"]["grantBindingSha256"] is None
+                and result.get("authoringEmpty") is True)
     if resume_clean and has_marker and grant_binding is not None and result["authState"] in ("pending", "unprepared", "ready"):
         checkpoint = "pending-issued" if result["authState"] == "pending" else result["authState"]
         result["authoringEmpty"] = authoring_empty()

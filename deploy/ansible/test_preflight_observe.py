@@ -374,6 +374,33 @@ class ObserveDatabaseTests(unittest.TestCase):
                 result = self.observe(directory=directory, resume_clean=False)
                 self.assertNotIn("emptyAuthSchema", result)
 
+    def test_prepared_migration_observes_only_the_clean_unregistered_prefix(self):
+        cluster = {"clusterId": "123", "databaseOid": "456", "appExists": True, "rolesValid": True}
+        digest = "sha256:" + "b" * 64
+        db = {"schemaBindingExists": False, "migrationStepsDigest": digest, "authExists": True, "appRelations": 5}
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        owner = {"grant": False, "hasGrant": False, "expired": False, "grantBinding": None, "consumed": False,
+                 "ownerCount": 0, "ownerBinding": None, "pristine": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for filename, content in [("owner-setup.intent", f"yohn-jp/codexia:401:502:123:456:{image}\n"), ("owner-setup.installation", "123\n")]:
+                file = directory / filename
+                file.write_text(content)
+                file.chmod(0o600)
+            def observe_owner(evidence, clean=True):
+                with patch.object(observer, "command", return_value=(0, "true")), \
+                        patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "json_sql", side_effect=[cluster, db, {"empty": False}, evidence]):
+                    return self.observe(directory=directory, resume_clean=clean)
+            observed = observe_owner(owner)
+            self.assertIsNone(observed["schemaFingerprint"])
+            self.assertEqual(observed["migrationStepsDigest"], digest)
+            self.assertEqual(observed["setupImage"], image)
+            with self.assertRaises(ValueError):
+                observe_owner({**owner, "hasGrant": True, "grant": True, "grantBinding": "a" * 64})
+            with self.assertRaises(ValueError):
+                observe_owner(owner, clean=False)
+
     def test_sql_forces_read_only_and_never_exports_password(self):
         password = "1" * 64
         with patch.object(observer, "postgres_admin_password", return_value=password), \
@@ -442,11 +469,13 @@ class ObserveDatabaseTests(unittest.TestCase):
             def observe_owner(owner):
                 with patch.object(observer, "command", return_value=(0, "true")), \
                         patch.object(observer, "sql", return_value="t"), \
+                        patch.object(observer, "prepared_owner_proof", return_value="c" * 64), \
                         patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
-                    return self.observe(directory=directory)
+                    return self.observe(directory=directory, resume_clean=True)
 
             before_marker = observe_owner(no_grant)
             self.assertEqual(before_marker["authState"], "pending")
+            self.assertTrue(before_marker["authoringEmpty"])
             self.assertEqual(before_marker["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": False, "grantBindingSha256": None,
             })
@@ -459,6 +488,8 @@ class ObserveDatabaseTests(unittest.TestCase):
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
+            self.assertTrue(after_grant["authoringEmpty"])
+            self.assertEqual(after_grant["preparedOwnerSha256"], "c" * 64)
             self.assertNotIn("ownerGrant", after_grant)
             expired = observe_owner({**issued, "grant": False, "expired": True})
             self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))
@@ -507,11 +538,24 @@ class ObserveDatabaseTests(unittest.TestCase):
             runtime = directory / "runtime.env"
             runtime.write_text("CODEXIA_PUBLIC_ORIGIN=https://setup.example.test\n")
             runtime.chmod(0o600)
-            with patch.object(observer, "sql", return_value="a" * 64) as query:
+            # The certified pg_catalog is the table inventory, not a hand-maintained subset.
+            auth_tables = ["account", "jwks", "oauthAccessToken", "oauthConsent", "oauthRefreshToken",
+                           "owner_setup", "passkey", "user", "futureCertifiedAuthTable"]
+            with patch.object(observer, "json_sql", return_value=auth_tables) as catalog, \
+                    patch.object(observer, "sql", return_value="a" * 64) as query:
                 issued = observer.prepared_owner_proof("pending-issued", directory, directory)
                 rendered = query.call_args.args[1]
-                for token in ('grant_digest', 'expires_at > now()', 'consumed_at IS NULL', 'codexia_auth."passkey"'):
+                self.assertIn("pg_class", catalog.call_args.args[1])
+                self.assertIn("codexia_auth", catalog.call_args.args[1])
+                for name in auth_tables:
+                    self.assertIn(f'codexia_auth."{name}"', rendered)
+                for token in ('grant_digest', 'expires_at > now()', 'consumed_at IS NULL', 'COLLATE "C"',
+                              "revocable.rows->>'authorizationCodes'", "revocable.rows->>'consents'",
+                              "revocable.rows->>'accessTokens'", "revocable.rows->>'refreshTokens'", "revocable.rows->>'mcpPermissions'"):
                     self.assertIn(token, rendered)
+                catalog.return_value = list(reversed(auth_tables))
+                self.assertEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
+                self.assertEqual(query.call_args.args[1], rendered)
                 query.return_value = "b" * 64
                 self.assertNotEqual(observer.prepared_owner_proof("pending-issued", directory, directory), issued)
                 query.return_value = ""
@@ -527,6 +571,10 @@ class ObserveDatabaseTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     observer.prepared_owner_proof("unprepared", directory, directory)
                 self.assertNotEqual(observer.prepared_owner_proof("ready", directory, directory), unprepared)
+                for invalid in ([], ["owner_setup", "owner_setup"], ["owner_setup", 'not"safe']):
+                    catalog.return_value = invalid
+                    with self.assertRaises(ValueError):
+                        observer.prepared_owner_proof("ready", directory, directory)
 
 
 class TransactionTests(unittest.TestCase):

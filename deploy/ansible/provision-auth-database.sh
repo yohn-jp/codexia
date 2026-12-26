@@ -495,8 +495,12 @@ SQL
     return
   fi
   local marker="$state_dir/owner-setup.installation"
-  [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 &&
-     "$(cat -- "$marker")" == "${expected_db%%:*}" ]] || die 'The prepared installation marker changed'
+  case "${CODEXIA_PREPARED_MARKER_PRESENT:-true}" in
+    true) [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 &&
+          "$(cat -- "$marker")" == "${expected_db%%:*}" ]] || die 'The prepared installation marker changed' ;;
+    false) [[ "$checkpoint" == pending && ! -e "$marker" && ! -L "$marker" ]] || die 'The prepared installation marker appeared after approval' ;;
+    *) die 'Invalid approved installation marker state' ;;
+  esac
   for evidence in owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
     [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] || die 'Preparation has unknown owner or deployment evidence'
   done
@@ -536,6 +540,12 @@ case "$operation" in
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'
     require_preparation "$4" "$5" "$6" "$7"
     if [[ "${#required_secrets[@]}" == 0 ]]; then assert_role_state; fi
+    if [[ -n "${CODEXIA_PREPARED_MIGRATION_DIGEST:-}${CODEXIA_PREPARED_MIGRATION_PRIOR:-}" ]]; then
+      [[ "$7" == pending && "${CODEXIA_PREPARED_MIGRATION_DIGEST:-}" =~ ^sha256:[a-f0-9]{64}$ ]] &&
+        reviewed_image "${CODEXIA_PREPARED_MIGRATION_PRIOR:-}" || die 'Prepared schema maintenance requires its approved migration digest and certified prior image'
+      installed="$(installed_release "$CODEXIA_PREPARED_MIGRATION_PRIOR")" || die 'Cannot read the certified prior release'
+      printf '%s\n' "$installed" | application_schema maintain "$CODEXIA_PREPARED_MIGRATION_DIGEST"
+    fi
     application_schema verify-prepared "$6" "$7"
     require_preparation "$4" "$5" "$6" "$7"
     "$HOME/.local/bin/codexia-preflight-observe" verify-secret-identities "$8" "${required_secrets[@]}" 9>&9 || die 'Podman credential identities changed after approval'

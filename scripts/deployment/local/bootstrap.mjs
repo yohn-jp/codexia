@@ -66,6 +66,8 @@ const optionSpec = {
   'release-tag': { type: 'string' },
   'prior-release-dir': { type: 'string' },
   'prior-release-tag': { type: 'string' },
+  'intermediate-release-dir': { type: 'string' },
+  'intermediate-release-tag': { type: 'string' },
   repository: { type: 'string' },
   'repository-id': { type: 'string' },
   'owner-id': { type: 'string' },
@@ -106,6 +108,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
 準備済みの候補を切り替える場合・R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
+準備済みDBの別schemaへの更新が中断し中間認定のreceiptを持つ場合: --intermediate-release-dir <dir> または --intermediate-release-tag <tag>
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
@@ -275,21 +278,23 @@ export function currentReleaseSource(values, root = repositoryRoot) {
 }
 
 /** Bind the exact clean preparation checkpoint. */
-function preparationEvidence(host, image, authSchemas) {
+function preparationEvidence(host, image, authSchemas, { migrating = false } = {}) {
   const database = host.database;
   const secretHashes = host.topology?.secretHashes;
   const issued = /^[a-f0-9]{64}$/u.test(database?.ownerSetupCheckpoint?.grantBindingSha256 ?? '');
   const ownerProof = /^[a-f0-9]{64}$/u.test(database?.preparedOwnerSha256 ?? '');
   const checkpoint =
     database.authState === 'pending' &&
-    database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
-    (database.ownerSetupCheckpoint.grantBindingSha256 === null || (issued && ownerProof)) &&
+    typeof database.ownerSetupCheckpoint?.setupMarkerPresent === 'boolean' &&
+    (database.ownerSetupCheckpoint.grantBindingSha256 === null ||
+      (!migrating && database.ownerSetupCheckpoint.setupMarkerPresent && issued && ownerProof)) &&
     database.ownerBindingSha256 == null &&
-    authSchemas.includes(database.authSchemaSha256)
+    (migrating ? /^sha256:[a-f0-9]{64}$/u.test(database.authSchemaSha256) : authSchemas.includes(database.authSchemaSha256))
       ? issued
         ? 'pending-issued'
         : 'pending'
-      : ['unprepared', 'ready'].includes(database.authState) &&
+      : !migrating &&
+          ['unprepared', 'ready'].includes(database.authState) &&
           database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
           issued &&
           ownerProof &&
@@ -330,6 +335,7 @@ function preparationEvidence(host, image, authSchemas) {
     return null;
   return {
     checkpoint,
+    ...(checkpoint === 'pending' && { setupMarkerPresent: database.ownerSetupCheckpoint.setupMarkerPresent }),
     hostId: host.hostId,
     hostState: host.H,
     database: `${database.clusterId}:${database.databaseOid}`,
@@ -338,13 +344,30 @@ function preparationEvidence(host, image, authSchemas) {
       setupImage: null,
       bootstrapIntent: database.bootstrapIntent ? { ...database.bootstrapIntent, image: null } : null,
     }),
+    ...(migrating && {
+      preservedDatabase: digestEvidence({
+        ...database,
+        setupImage: null,
+        bootstrapIntent: database.bootstrapIntent ? { ...database.bootstrapIntent, image: null } : null,
+        schemaFingerprint: null,
+        authSchemaSha256: null,
+        migrationStepsDigest: null,
+      }),
+    }),
     secretSet: digestEvidence(secretHashes),
     ...(ownerProof ? { ownerProof: database.preparedOwnerSha256 } : {}),
   };
 }
 
-/** A protected clean installation may move to a newer image without modifying its schema or owner. */
-export function preparedCandidateBinding({ host, target, prior, candidate, authSchemas = certifiedAuthSchemas() }) {
+/** A protected clean installation may move with the approved preservation and migration evidence. */
+export function preparedCandidateBinding({
+  host,
+  target,
+  prior,
+  candidate,
+  authSchemas = certifiedAuthSchemas(),
+  permitMigration = false,
+}) {
   const database = host.database;
   const prepared = database?.setupImage ?? database?.bootstrapIntent?.image;
   if (!prepared || prepared === candidate.image || !['absent', 'setup'].includes(host.backend?.state)) return null;
@@ -362,9 +385,7 @@ export function preparedCandidateBinding({ host, target, prior, candidate, authS
     previous.identity.profile !== 'full' ||
     next.identity.profile !== 'full' ||
     compareComponentVersions(next.identity.version, previous.identity.version) <= 0 ||
-    previous.identity.persistenceFormat !== next.identity.persistenceFormat ||
-    database.schemaFingerprint !== previous.identity.migrationFingerprint ||
-    next.identity.migrationFingerprint !== previous.identity.migrationFingerprint
+    previous.identity.persistenceFormat !== next.identity.persistenceFormat
   )
     stop(
       '準備済みDBと候補のschemaが同一ではありません',
@@ -376,8 +397,16 @@ export function preparedCandidateBinding({ host, target, prior, candidate, authS
       '旧認定の本人登録キーの期限が切れています。変更はしていません',
       ownerGrantReissue(target, prepared, process.getuid()),
     );
-  const evidence = preparationEvidence(host, prepared, authSchemas);
-  if (!evidence)
+  const migrating =
+    database.schemaFingerprint !== previous.identity.migrationFingerprint ||
+    next.identity.migrationFingerprint !== previous.identity.migrationFingerprint;
+  if (migrating && !permitMigration)
+    stop(
+      '準備済みDBと候補のschemaが同一ではありません',
+      '旧認定と実適用済み移行ステップを照合する保護移行が必要です。再初期化しないでください',
+    );
+  const evidence = preparationEvidence(host, prepared, authSchemas, { migrating });
+  if (!evidence || (migrating && evidence.checkpoint !== 'pending'))
     stop(
       '安全な準備状態とOwner・grantの保全証拠を確認できません',
       '現在のOwner・grant・API公開状態を保全し、対応する保護再開を選択してください',
@@ -390,15 +419,67 @@ export function preparedCandidateBinding({ host, target, prior, candidate, authS
     image: candidate.image,
     source: next.verifiedMainSha,
     fingerprint: next.identity.migrationFingerprint,
+    ...(migrating && { previousFingerprint: previous.identity.migrationFingerprint }),
   };
 }
 
+/** Resolve the existing certified migration plan from the observed receipt or committed prefix. */
+export async function resolvePreparedCandidate({ host, target, prior, candidate, intermediate, authSchemas, plan }) {
+  const binding = preparedCandidateBinding({ host, target, prior, candidate, authSchemas, permitMigration: true });
+  if (!binding?.previousFingerprint) return binding;
+  const database = host.database;
+  let fromImage = prior.image;
+  let fromFingerprint = binding.previousFingerprint;
+  let prefix = null;
+  if (
+    database.schemaFingerprint !== fromFingerprint &&
+    database.schemaFingerprint !== binding.fingerprint &&
+    !/^sha256:[a-f0-9]{64}$/u.test(database.migrationStepsDigest ?? '')
+  ) {
+    if (!intermediate)
+      throw new NeedsAction(
+        'PREPARED_CANDIDATE',
+        '中間schemaの署名済み認定が必要です',
+        '--intermediate-release-dir または --intermediate-release-tag を指定してください',
+      );
+    const certified = validatePushDeploymentCertificate(intermediate, intermediate.verifiedMainSha, target);
+    assert.equal(certified.identity.profile, 'full');
+    assert.equal(certified.identity.persistenceFormat, prior.identity.persistenceFormat);
+    assert.equal(certified.identity.migrationFingerprint, database.schemaFingerprint);
+    assert.ok(
+      compareComponentVersions(certified.identity.version, prior.identity.version) > 0 &&
+        compareComponentVersions(candidate.identity.version, certified.identity.version) > 0,
+    );
+    prefix = await plan({ priorImage: fromImage, candidateImage: certified.image });
+    assert.equal(prefix.from, fromFingerprint);
+    assert.equal(prefix.target, certified.identity.migrationFingerprint);
+    assert.equal(prefix.steps, 0, 'The intermediate receipt must already be certified');
+    fromImage = certified.image;
+    fromFingerprint = certified.identity.migrationFingerprint;
+  }
+  const migration = await plan({ priorImage: fromImage, candidateImage: candidate.image });
+  assert.equal(migration.from, fromFingerprint);
+  assert.equal(migration.target, binding.fingerprint);
+  return { ...binding, migration: { ...migration, priorImage: fromImage, ...(prefix && { prefix }) } };
+}
+
 /** Execute only the exact approved intent rebind under the canonical lock, then prove the same checkpoint. */
-export async function rebindPreparation({ binding, stateDirectory, observe, ansible, target, prior, candidate, authSchemas }) {
+export async function rebindPreparation({
+  binding,
+  stateDirectory,
+  observe,
+  ansible,
+  target,
+  prior,
+  candidate,
+  authSchemas,
+  intermediate,
+  plan,
+}) {
   return withHostLock(stateDirectory, async lock => {
     const current = await observe();
     assert.deepEqual(
-      preparedCandidateBinding({ host: current.host, target, prior, candidate, authSchemas }),
+      await resolvePreparedCandidate({ host: current.host, target, prior, candidate, intermediate, authSchemas, plan }),
       binding,
       '準備済み候補の承認後に観測が変わりました',
     );
@@ -416,9 +497,12 @@ export async function rebindPreparation({ binding, stateDirectory, observe, ansi
     });
     const verified = await observe();
     assert.equal(verified.host.database.schemaFingerprint, binding.fingerprint);
+    const actual = preparationEvidence(verified.host, binding.image, authSchemas, { migrating: Boolean(binding.migration) });
+    assert.ok(actual && (!binding.migration || authSchemas.includes(verified.host.database.authSchemaSha256)));
+    const comparable = ({ databaseEvidence, ...remaining }) => remaining;
     assert.deepEqual(
-      preparationEvidence(verified.host, binding.image, authSchemas),
-      binding.evidence,
+      binding.migration ? comparable(actual) : actual,
+      binding.migration ? comparable(binding.evidence) : binding.evidence,
       '準備候補の付け替えを観測できません。再観測してください',
     );
   });
@@ -826,6 +910,15 @@ export async function buildDeps(
       cleanups.push(() => prior.cleanup());
       state.prior = prior.admission.certificate;
     }
+    if (values['intermediate-release-dir'] || values['intermediate-release-tag']) {
+      const middle = await acquire(
+        values['intermediate-release-dir']
+          ? sourceOf(values['intermediate-release-dir'])
+          : { tag: values['intermediate-release-tag'], repository: target.repository },
+      );
+      cleanups.push(() => middle.cleanup());
+      state.intermediate = middle.admission.certificate;
+    }
     return state.release;
   };
 
@@ -922,12 +1015,25 @@ export async function buildDeps(
         candidateImage: candidate.image,
         priorImage,
         held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+        lockHolderPid: currentHostLock() ? process.pid : null,
         onProgress,
       });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;
   };
+
+  const prepareSchemaPlan = ({ priorImage, candidateImage }) =>
+    seam.planSchema({
+      context: target,
+      inventory,
+      scratchRoot: scratch,
+      environment: process.env,
+      priorImage,
+      candidateImage,
+      lockHolderPid: currentHostLock() ? process.pid : null,
+      onProgress,
+    });
 
   // The probe credential exists only in the approved State (created once by the IaC); read under the host lock.
   const readStateOutputs = async names => {
@@ -1024,11 +1130,14 @@ export async function buildDeps(
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
-    const preparation = preparedCandidateBinding({
+    const preparation = await resolvePreparedCandidate({
       host: host.host,
       target,
       prior: state.prior,
       candidate: state.release.admission.certificate,
+      intermediate: state.intermediate,
+      authSchemas: certifiedAuthSchemas(),
+      plan: prepareSchemaPlan,
     });
     if (preparation) return { ...host, preparedCandidate: preparation };
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
@@ -1320,6 +1429,8 @@ export async function buildDeps(
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
       if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
       else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
+      if (values['intermediate-release-dir']) parts.push('--intermediate-release-dir', quote(values['intermediate-release-dir']));
+      else if (values['intermediate-release-tag']) parts.push('--intermediate-release-tag', quote(values['intermediate-release-tag']));
       // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
       for (const flag of ['service-home', 'state-dir', 'socket-dir'])
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
@@ -1358,6 +1469,8 @@ export async function buildDeps(
         prior: state.prior,
         candidate: state.release.admission.certificate,
         authSchemas: certifiedAuthSchemas(),
+        intermediate: state.intermediate,
+        plan: prepareSchemaPlan,
       }),
     async prepareStateForAdoption(binding) {
       return withHostLock(stateDirectory, async lock => {

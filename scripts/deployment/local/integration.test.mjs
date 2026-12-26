@@ -7,7 +7,7 @@ import { hostLockFree } from '../engine/lock.mjs';
 import { StateUnknown } from '../engine/phases.mjs';
 import { readSensitiveOutputs } from '../engine/tofu.mjs';
 import { approvalDigest, createGrantApprover } from './approvals.mjs';
-import { preparedCandidateBinding, rebindPreparation } from './bootstrap.mjs';
+import { preparedCandidateBinding, rebindPreparation, resolvePreparedCandidate } from './bootstrap.mjs';
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
@@ -395,7 +395,7 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
   }
 });
 
-for (const authState of ['pending', 'pending-issued', 'unprepared', 'ready']) {
+for (const authState of ['pending', 'pending-markerless', 'pending-issued', 'unprepared', 'ready']) {
   test(`same-schema ${authState} rebind preserves identity and resumes through R5 after a lost response`, async () => {
     const s = scenario('r5');
     try {
@@ -422,9 +422,10 @@ for (const authState of ['pending', 'pending-issued', 'unprepared', 'ready']) {
         world.host.topology.systemUnits.gateState = 'closed';
         world.host.topology.preparedSecrets = { base: true, auth: true };
         world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
-        world.host.database.authState = authState === 'pending-issued' ? 'pending' : authState;
+        world.host.database.authState = authState.startsWith('pending') ? 'pending' : authState;
         world.host.database.ownerBindingSha256 = authState.startsWith('pending') ? null : `sha256:${h('d')}`;
-        if (authState !== 'pending') {
+        if (authState === 'pending-markerless') world.host.database.ownerSetupCheckpoint.setupMarkerPresent = false;
+        if (!['pending', 'pending-markerless'].includes(authState)) {
           world.host.database.ownerSetupCheckpoint.grantBindingSha256 = h('e');
           world.host.database.preparedOwnerSha256 = h('2');
           world.edge.frontendState = 'running';
@@ -455,7 +456,7 @@ for (const authState of ['pending', 'pending-issued', 'unprepared', 'ready']) {
         ids.push(request.id);
         if (request.id === 'prepared-candidate')
           edit(world => {
-            if (authState === 'pending') world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
+            if (['pending', 'pending-markerless'].includes(authState)) world.host.topology.secretHashes['codexia-auth-secret'] = h('2');
             else world.host.database.preparedOwnerSha256 = h('3');
           });
         return true;
@@ -480,11 +481,16 @@ for (const authState of ['pending', 'pending-issued', 'unprepared', 'ready']) {
       );
       assert.equal(s.calls()[0].locked, true);
       delete s.env.LOSE_REBIND_RESPONSE;
+      if (authState === 'pending-markerless') s.deps.multiStage = true;
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
       assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
       assert.ok(ids.includes('r5'), ids.join(','));
       assert.equal(s.uploads.length, 1);
-      assert.deepEqual(s.deps.revealed, []);
+      if (authState === 'pending-markerless') {
+        assert.ok(ids.includes('r5-owner-setup'), ids.join(','));
+        assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.setupMarkerPresent, true);
+        assert.equal(s.readWorld().host.backend.state, 'setup');
+      } else assert.deepEqual(s.deps.revealed, []);
       assert.ok(hostLockFree(s.state));
     } finally {
       s.cleanup();
@@ -560,6 +566,113 @@ for (const emptyAuthSchema of [false, true]) {
     }
   });
 }
+
+test('new-schema prepared migration uses the certified prefix and resumes a receipt written before the intent', async () => {
+  const s = scenario('r5');
+  try {
+    const candidate = (await s.deps.acquireRelease()).admission.certificate;
+    const certified = (character, version, fingerprint) => {
+      const certificate = structuredClone(candidate);
+      certificate.image = `ghcr.io/yohn-jp/codexia-backend@sha256:${h(character)}`;
+      certificate.verifiedMainSha =
+        certificate.verifyRun.headSha =
+        certificate.identity.sourceSha =
+        certificate.producer.sourceSha =
+        certificate.producer.receipt.sourceSha =
+          character.repeat(40);
+      certificate.identity.version = certificate.producer.receipt.version = version;
+      certificate.identity.migrationFingerprint = fingerprint;
+      return certificate;
+    };
+    const prior = certified('a', '0.1.0', `sha256:${h('7')}`);
+    const intermediate = certified('b', '0.1.1', `sha256:${h('8')}`);
+    const known = new Map([prior, intermediate, candidate].map(c => [c.image, c]));
+    const worldFile = path.join(s.dir, 'world.json');
+    const edit = update => {
+      const world = s.readWorld();
+      update(world);
+      fs.writeFileSync(worldFile, JSON.stringify(world));
+    };
+    edit(world => {
+      world.host.backend = { state: 'absent' };
+      world.host.topology.systemUnits.gateState = 'closed';
+      world.host.topology.preparedSecrets = { base: true, auth: true };
+      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+      world.host.database.ownerBindingSha256 = null;
+      world.host.database.authoringEmpty = true;
+      world.host.database.schemaFingerprint = prior.identity.migrationFingerprint;
+    });
+    const observe = s.deps.observeWorld;
+    const plans = [];
+    const plan = async ({ priorImage, candidateImage }) => {
+      const from = known.get(priorImage).identity.migrationFingerprint;
+      const target = known.get(candidateImage).identity.migrationFingerprint;
+      const { schemaFingerprint, migrationStepsDigest } = s.readWorld().host.database;
+      const steps =
+        schemaFingerprint === target
+          ? 0
+          : schemaFingerprint === from || migrationStepsDigest === `sha256:${h('9')}`
+            ? 1
+            : assert.fail('unrecognized migration prefix');
+      const result = { from, target, steps, digest: `sha256:${h(steps ? 'a' : 'b')}`, stepsDigest: `sha256:${h('9')}`, auth: false };
+      plans.push({ priorImage, candidateImage, steps });
+      return result;
+    };
+    let middle = null;
+    const args = () => ({
+      stateDirectory: s.state,
+      observe,
+      ansible: s.deps.ports.ansible,
+      target: s.deps.target,
+      prior,
+      candidate,
+      intermediate: middle,
+      authSchemas: s.deps.authSchemas,
+      plan,
+    });
+    s.deps.observeWorld = async () => {
+      const observed = await observe();
+      const binding = await resolvePreparedCandidate({ ...args(), host: observed.host });
+      return binding ? { ...observed, preparedCandidate: binding } : observed;
+    };
+    s.deps.rebindPreparedCandidate = binding => rebindPreparation({ ...args(), binding });
+    s.deps.ui.approve = async () => true;
+    edit(world => {
+      world.host.database.schemaFingerprint = null;
+      world.host.database.migrationStepsDigest = `sha256:${h('0')}`;
+    });
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.calls().length, 0, 'unknown prefix is never applied');
+    edit(world => {
+      world.host.database.migrationStepsDigest = `sha256:${h('9')}`;
+    });
+    s.env.LOSE_SCHEMA_RECEIPT = '1';
+    assert.notEqual(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(s.readWorld().host.database.schemaFingerprint, candidate.identity.migrationFingerprint);
+    assert.equal(s.readWorld().host.database.setupImage, prior.image);
+    assert.equal(s.calls()[0].vars.codexia_prepared_candidate.migration.steps, 1);
+    delete s.env.LOSE_SCHEMA_RECEIPT;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls()[1].vars.codexia_prepared_candidate.migration.steps, 0, 'a candidate receipt does not run DDL again');
+    assert.equal(s.readWorld().host.database.setupImage, candidate.image);
+    assert.ok(hostLockFree(s.state));
+    // A still-old intent with a certified intermediate receipt can advance only after proving that signed release.
+    edit(world => {
+      world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
+      world.host.database.schemaFingerprint = intermediate.identity.migrationFingerprint;
+    });
+    const current = await observe();
+    await assert.rejects(resolvePreparedCandidate({ ...args(), host: current.host }), /中間schema/u);
+    middle = intermediate;
+    const binding = await resolvePreparedCandidate({ ...args(), host: current.host });
+    assert.equal(binding.migration.priorImage, intermediate.image);
+    assert.equal(binding.migration.prefix.steps, 0);
+    assert.equal(plans.at(-2).priorImage, prior.image);
+    assert.equal(plans.at(-1).priorImage, intermediate.image);
+  } finally {
+    s.cleanup();
+  }
+});
 
 test('an interrupted R4 (connector refused) resumes: the rerun converges the remaining stage without redoing approved work', async () => {
   const s = scenario('r4');

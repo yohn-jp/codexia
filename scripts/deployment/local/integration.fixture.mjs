@@ -51,6 +51,13 @@ const apiRuntime = running => {
 };
 if (stage === 'rebind-prepared-candidate.yml') {
   const binding = vars.codexia_prepared_candidate;
+  if (binding.migration) {
+    world.host.database.schemaFingerprint = binding.fingerprint;
+    world.host.database.authSchemaSha256 = ${JSON.stringify(schema)};
+    delete world.host.database.migrationStepsDigest;
+    fs.writeFileSync(process.env.WORLD, JSON.stringify(world));
+    if (process.env.LOSE_SCHEMA_RECEIPT === '1') process.exit(12);
+  }
   if (world.host.database.setupImage) world.host.database.setupImage = binding.image;
   if (world.host.database.bootstrapIntent) world.host.database.bootstrapIntent.image = binding.image;
   fs.writeFileSync(process.env.WORLD, JSON.stringify(world));

@@ -229,7 +229,6 @@ esac
         intent = self.state / "owner-setup.intent"
         old = intent.read_bytes()
         marker = self.state / "owner-setup.installation"
-        before = marker.read_bytes()
         lock = self.state / "host.lock"
         self.private_file(lock, "")
         self.environment.update({
@@ -253,7 +252,12 @@ fi
 set -eu
 case "$1" in
     secret) printf '%064d\n' 1 ;;
-    run) [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == "${PREPARED_CHECKPOINT:-pending}" ]] || exit 70
+    run) if [[ "${*: -1}" == *authCatalog* ]]; then printf '%s\n' '{"files":{},"authCatalog":true}'; exit 0; fi
+        if [[ "${*: -2:1}" == maintain ]]; then
+            [[ "${*: -1}" == "$CODEXIA_PREPARED_MIGRATION_DIGEST" ]] || exit 70
+            cat >/dev/null; echo maintained >>"$TRACE"; exit "${MAINTENANCE_STATUS:-0}"
+        fi
+        [[ "${*: -3:1}" == verify-prepared && "${*: -2:1}" == "$LEDGER" && "${*: -1}" == "${PREPARED_CHECKPOINT:-pending}" ]] || exit 70
         echo verified-schema >>"$TRACE"
         exit "${SCHEMA_STATUS:-0}" ;;
     *) exit 71 ;;
@@ -281,16 +285,37 @@ esac
             self.assertNotEqual(rebind().returncode, 0)
             self.assertEqual(intent.read_bytes(), old)
             self.environment["LIVE_DATABASE"] = "123:456"
+            self.environment.update({"CODEXIA_PREPARED_MIGRATION_DIGEST": LEDGER, "CODEXIA_PREPARED_MIGRATION_PRIOR": IMAGE, "MAINTENANCE_STATUS": "1"})
+            self.assertNotEqual(rebind().returncode, 0)
+            self.assertEqual(intent.read_bytes(), old, "failed migration keeps the original intent")
+            self.environment["MAINTENANCE_STATUS"] = "0"
             self.environment["SCHEMA_STATUS"] = "1"
             self.assertNotEqual(rebind().returncode, 0)
             self.assertEqual(intent.read_bytes(), old, "failed verification leaves the old candidate resumable")
             self.environment["SCHEMA_STATUS"] = "0"
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "false"
+            self.assertNotEqual(rebind().returncode, 0, "approval cannot ignore an existing marker")
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "true"
+            result = rebind()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(marker.read_text(), "123\n")
+            # In the distinct interrupted fixture the earlier marker write never happened.
+            intent.write_bytes(old)
+            marker.unlink()
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "false"
             result = rebind()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
-            self.assertEqual(marker.read_bytes(), before)
+            self.assertFalse(marker.exists(), "rebind leaves marker creation to the approved R5 operation")
+            self.assertIn("maintained", self.trace.read_text())
             self.assertNotEqual(rebind().returncode, 0, "the old intent cannot be changed twice")
             self.assertEqual(intent.stat().st_mode & 0o777, 0o600)
+            # Restore the independently observed marker and remove the migration request before the same-schema cases.
+            self.private_file(marker, "123\n")
+            before = marker.read_bytes()
+            for key in ("CODEXIA_PREPARED_MIGRATION_DIGEST", "CODEXIA_PREPARED_MIGRATION_PRIOR"):
+                self.environment.pop(key)
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "true"
             # The same native operation must not touch issued/consumed Auth state and must check its exact proof twice.
             for checkpoint in ("pending-issued", "unprepared", "ready"):
                 with self.subTest(checkpoint=checkpoint):
@@ -301,6 +326,14 @@ esac
                     self.assertNotEqual(rebind().returncode, 0)
                     self.assertEqual(intent.read_bytes(), old)
                     self.environment["LIVE_OWNER_PROOF"] = "b" * 64
+                    self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "false"
+                    self.assertNotEqual(rebind().returncode, 0)
+                    self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "true"
+                    self.environment.update({"CODEXIA_PREPARED_MIGRATION_DIGEST": LEDGER, "CODEXIA_PREPARED_MIGRATION_PRIOR": IMAGE})
+                    self.assertNotEqual(rebind().returncode, 0)
+                    self.assertEqual(intent.read_bytes(), old)
+                    self.environment.pop("CODEXIA_PREPARED_MIGRATION_DIGEST")
+                    self.environment.pop("CODEXIA_PREPARED_MIGRATION_PRIOR")
                     self.assertEqual(rebind().returncode, 0)
                     self.assertEqual(marker.read_bytes(), before)
                     self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
@@ -410,6 +443,29 @@ esac
         output = os.read(master, 4096).decode()
         self.assertEqual(output.count("登録キー（一度だけ表示）"), 1)
         self.assertFalse((self.state / "owner-setup.grant").exists())
+
+    def test_r5_creates_missing_marker_only_under_the_approved_new_grant(self):
+        marker = self.state / "owner-setup.installation"
+        marker.unlink()
+        self.environment["DESCRIPTION"] = json.dumps({"state": "BLOCKED", "grantId": None})
+        self.environment["GRANT_BINDING"] = ""
+        self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps({"setupMarkerPresent": False, "grantBindingSha256": None, "settingsSha256": None})
+        self.assertNotEqual(self.run_setup("--converge", "OBSERVE_ONLY").returncode, 0)
+        self.assertFalse(marker.exists())
+        # The process fixture returns the issued identity after the actual new-grant invocation.
+        self.environment["FIXTURE_ISSUED_BINDING"] = BINDING
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+case "${*: -1}" in
+    *pg_database*) printf '%s\n' '123:456' ;;
+    *json_build_array*) if grep -q issued "$TRACE" 2>/dev/null; then printf '%s\n' "$FIXTURE_ISSUED_BINDING"; fi ;;
+    *) printf '%s\n' 't' ;;
+esac
+''')
+        result = self.run_setup("--converge", "NEW_APPROVED")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(marker.read_text(), "123\n")
+        self.assertIn("issued", self.trace.read_text())
 
     def test_replaced_grant_requires_a_fresh_r5_approval_before_gate_open(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})
