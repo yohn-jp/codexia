@@ -863,12 +863,29 @@ export async function buildDeps(
           '承認した適用計画が作成した記録のない資源があります',
         );
   };
+  // A preparation without an enrolled owner is bound to the image that initialized it: Owner setup and first activation
+  // accept no other one, so another release stops before any change instead of after Cloudflare or the VM was converged.
+  const assertPreparedByThisRelease = ({ backend, database }) => {
+    const image = database?.setupImage ?? database?.bootstrapIntent?.image;
+    if (
+      image &&
+      image !== state.release.admission.certificate.image &&
+      ['absent', 'setup'].includes(backend?.state) &&
+      ['absent', 'unprepared', 'pending'].includes(database.authState)
+    )
+      throw new NeedsAction(
+        'PREPARED_BY_OTHER_RELEASE',
+        'この VM は別の版の Backend image で準備されています。本人登録前の準備は版をまたいで引き継げません。何も変更していません',
+        'この VM に原稿はありません。この VM の connector を停止し、OS を再インストールするか新しい VM を用意して、この版の codexia-bootstrap run で建て直してください',
+      );
+  };
   const observeWorld = async ({ skipSchemaPlan = false, inspectAdoption = false } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
     const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    assertPreparedByThisRelease(host.host);
     // On a converged rerun the verified candidate itself is the publication receipt for this image.
     if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
       state.prior = state.release.admission.certificate;

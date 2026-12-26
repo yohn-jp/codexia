@@ -436,6 +436,34 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
   }
 });
 
+test('別の版で準備した本人登録前の VM は、何も変更せず作り直しを案内する', async () => {
+  const f = fixture();
+  const createHost = f.seams.localHostObserver;
+  f.seams.localHostObserver = (...args) => ({
+    observe: async options => {
+      const observed = await createHost(...args).observe(options);
+      observed.host.backend = { state: 'absent', writer: null };
+      observed.host.database = {
+        state: 'initialized',
+        authState: 'pending',
+        schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+        setupImage: `ghcr.io/yohn-jp/codexia-backend@sha256:${'0'.repeat(64)}`,
+      };
+      return observed;
+    },
+  });
+  f.seams.createCloudflareObserver = () => ({
+    observe: async target => ({ target, existing: {}, absent: [] }),
+  });
+  const lines = [];
+  try {
+    assert.notEqual(await run(['run', ...flags, '--service-home', f.home], f.seams, lines), 0);
+    assert.match(lines.join(''), /別の版の Backend image で準備されています/u);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('建て直しは旧配備の廃止資源をimportして削除し、connector起動後の中断は本人の接続と公開実測で完了する', t =>
   checkAdoption(t, 'running'));
 test('建て直しはFrontendが未配備でも同じ経路で完了し、公開は通常段階に任せる', t => checkAdoption(t, 'absent'));
@@ -568,7 +596,7 @@ async function checkAdoption(t, deployed) {
     // Evidence of another image never becomes a new initialization approval.
     const installedImage = interruptedImage;
     interruptedImage = `${installedImage}0`;
-    await assert.rejects(deps.prepareStateForAdoption(adoption), /導入記録が一致しません/u);
+    await assert.rejects(deps.prepareStateForAdoption(adoption), /別の版の Backend image/u);
     assert.deepEqual(calls, ['bootstrap']);
     assert.equal(JSON.parse(fs.readFileSync(preparing, 'utf8')).sourceSha, '0'.repeat(40), '拒否時は記録も変えない');
     interruptedImage = installedImage;
