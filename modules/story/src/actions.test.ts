@@ -2008,29 +2008,63 @@ test('NarrativeChangeSet refuses to reconstruct an incomplete recovered Core pro
   assert.equal(proposals.length, 1, "Story does not fabricate a full source proposal from Core's accepted subset");
 });
 
-test('NarrativeChangeSet text limits count code points like the MCP input', async () => {
+test('NarrativeChangeSet text and source JSON limits preserve accepted Unicode and reject overflow without proposing', async () => {
   const reader = makeReader(fixtureFiles());
-  const context = makeActionContext(reader, { proposals: [] });
-  const propose = (goal: string) =>
-    actionById('story.changes.propose').invoke(
+  const proposals: ChangeProposal[] = [];
+  const context = makeActionContext(reader, { proposals });
+  context.invoke = async () => ({
+    ok: false,
+    snapshot: reader.snapshot,
+    error: { code: 'proposal_not_found', message: 'missing', retryable: false },
+  });
+  const current = (await invoke<{ revision: string }>('story.entities.get', { id: 'char-uma' }, context)).data;
+  const action = actionById('story.changes.propose');
+  const changeSet = {
+    schemaVersion: 1,
+    id: 'ncs-code-points',
+    projectId: context.projectId,
+    goal: '𠮷'.repeat(10_000),
+    status: 'proposed',
+    assessment: { confidence: 0.8, risk: 'low' },
+    operations: [
       {
-        schemaVersion: 1,
-        id: 'ncs-code-points',
-        projectId: context.projectId,
-        goal,
-        status: 'proposed',
+        id: 'update-uma',
+        kind: 'entity.update',
+        precondition: { kind: 'revision', value: current.revision },
+        target: { entityId: 'char-uma' },
+        changes: { name: 'Uma', description: '𠮷'.repeat(100_000) },
+        evidenceIds: [],
         assessment: { confidence: 0.8, risk: 'low' },
-        operations: [],
-        evidence: [],
-        diagnostics: { before: null, after: null },
       },
-      context,
-    );
-  // An empty operation list is rejected after the goal, so the message names which check stopped it.
-  const fits = await propose('𠮷'.repeat(10_000));
-  assert.match(fits.ok ? '' : fits.error.message, /operations must contain/);
-  const over = await propose('𠮷'.repeat(10_001));
-  assert.match(over.ok ? '' : over.error.message, /goal is invalid/);
+    ],
+    evidence: [],
+    diagnostics: { before: null, after: null },
+  };
+  const fits = await action.invoke(changeSet, context);
+  assert.equal(fits.ok, true, fits.ok ? undefined : fits.error.message);
+  const over = await action.invoke({ ...changeSet, id: 'ncs-over', goal: '𠮷'.repeat(10_001) }, context);
+  assert.equal(over.ok, false);
+  const unsafe = await action.invoke(
+    {
+      ...changeSet,
+      id: 'ncs-unsafe',
+      operations: [{ ...changeSet.operations[0], changes: JSON.parse('{"__proto__":{"name":"hidden"},"name":"Uma"}') }],
+    },
+    context,
+  );
+  assert.equal(unsafe.ok, false);
+  const overBytes = await action.invoke(
+    {
+      ...changeSet,
+      id: 'ncs-over-bytes',
+      operations: [
+        { ...changeSet.operations[0], changes: { name: 'Uma', notes: ['𠮷'.repeat(100_000), '𠮷'.repeat(100_000), '𠮷'.repeat(100_000)] } },
+      ],
+    },
+    context,
+  );
+  assert.equal(overBytes.ok, false);
+  assert.equal(proposals.length, 1);
 });
 
 test('NarrativeChangeSet preserves unrestricted source IDs and maps unsafe IDs to Core-safe proposal IDs', async () => {

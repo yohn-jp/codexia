@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
+import { narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { narrativeChangeSetSchema } from '../change-set-schema.js';
 import {
   actionResult,
   byteLength,

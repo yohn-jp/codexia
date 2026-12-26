@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./narrative-change-set": {
+      "types": "./dist/narrative-change-set.d.ts",
+      "import": "./dist/narrative-change-set.js"
+    },
     "./manuscript": {
       "types": "./dist/manuscript.d.ts",
       "import": "./dist/manuscript.js"
@@ -36,6 +40,7 @@
     "dist"
   ],
   "dependencies": {
-    "yaml": "catalog:production"
+    "yaml": "catalog:production",
+    "zod": "catalog:production"
   }
 }

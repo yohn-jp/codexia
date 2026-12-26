@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
-import { codePointLength, orderKeyAt } from '@codexia/contracts';
+import { orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { NARRATIVE_SOURCE_EVIDENCE_BYTES, type NarrativeChangeSet } from '@codexia/contracts/narrative-change-set';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
   assertStateProposalFresh,
@@ -40,17 +41,6 @@ import { findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot } from
 export const NARRATIVE_CHANGE_SET_EVIDENCE_KIND = 'source.narrative-change-set.v1';
 
 type NarrativeOperation = ObjectValue & { id: string; kind: string; evidenceIds: string[]; assessment: ObjectValue };
-type NarrativeChangeSet = {
-  schemaVersion: 1;
-  id: string;
-  projectId: string;
-  goal: string;
-  status: 'proposed';
-  assessment: ObjectValue;
-  operations: NarrativeOperation[];
-  evidence: ObjectValue[];
-  diagnostics: ObjectValue;
-};
 type VirtualFile = { content: string; revision: string | null };
 type StoryWrite = { revision: string | null; content: string | null; textChanges?: ChangeOperation['writes'][number]['textChanges'] };
 type WorkEntity = { id: string; type: StoryEntityType; filePath: string; raw: ObjectValue; body?: string };
@@ -79,257 +69,8 @@ export interface NarrativeChangeSetSummary {
 }
 
 const CORE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-const OP_KINDS = new Set([
-  'manuscript.replace-range',
-  'entity.create',
-  'entity.update',
-  'scene.create',
-  'scene.insert',
-  'scene.update',
-  'state.append-event',
-  'thread.link-scene',
-  'reference.link',
-]);
-
 function fail(message: string, code = 'invalid_input'): never {
   throw Object.assign(new TypeError(message), { code });
-}
-function assertRecord(value: unknown, label: string): ObjectValue {
-  if (!isRecord(value) || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null))
-    fail(`${label} must be an object`);
-  return value;
-}
-function exactKeys(value: ObjectValue, allowed: string[], label: string): void {
-  const keys = new Set(allowed);
-  const extra = Object.keys(value).find(key => !keys.has(key));
-  if (extra) fail(`${label} contains unsupported field: ${extra}`);
-}
-function identity(value: unknown, label: string, max = 256): string {
-  if (typeof value !== 'string' || value.length < 1 || codePointLength(value) > max)
-    fail(`${label} must be a string of 1 to ${max} characters`);
-  return value;
-}
-function finite(value: unknown, label: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${label} must be finite`);
-  return value;
-}
-function assessment(value: unknown, label: string): ObjectValue {
-  const row = assertRecord(value, label);
-  exactKeys(row, ['confidence', 'risk'], label);
-  const confidence = finite(row.confidence, `${label}.confidence`);
-  if (confidence < 0 || confidence > 1 || !['low', 'medium', 'high'].includes(String(row.risk))) fail(`${label} is invalid`);
-  return row;
-}
-function assertJson(value: unknown, label: string): void {
-  let count = 0;
-  const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
-  while (pending.length) {
-    const current = pending.pop();
-    if (!current) break;
-    if (++count > 10_000 || current.depth > 16) fail(`${label} exceeds source JSON limits`);
-    const item = current.value;
-    if (item === null || typeof item === 'boolean') continue;
-    if (typeof item === 'string') {
-      if (codePointLength(item) > 100_000) fail(`${label} contains an oversized string`);
-      continue;
-    }
-    if (typeof item === 'number') {
-      if (!Number.isFinite(item)) fail(`${label} contains a non-finite number`);
-      continue;
-    }
-    if (typeof item !== 'object') fail(`${label} must contain JSON data`);
-    if (Array.isArray(item)) {
-      if (item.length > 1_000) fail(`${label} contains an oversized array`);
-      for (const child of item) pending.push({ value: child, depth: current.depth + 1 });
-      continue;
-    }
-    const record = item as ObjectValue;
-    if (Object.getPrototypeOf(record) !== Object.prototype && Object.getPrototypeOf(record) !== null)
-      fail(`${label} must contain plain JSON records`);
-    const entries = Object.entries(record);
-    if (entries.length > 1_000) fail(`${label} contains an oversized record`);
-    for (const [key, child] of entries) {
-      if (key.length > 256 || ['__proto__', 'prototype', 'constructor'].includes(key)) fail(`${label} contains an unsafe key`);
-      pending.push({ value: child, depth: current.depth + 1 });
-    }
-  }
-}
-function range(value: unknown, label: string): { start: number; end: number } {
-  const row = assertRecord(value, label);
-  exactKeys(row, ['start', 'end'], label);
-  const start = finite(row.start, `${label}.start`);
-  const end = finite(row.end, `${label}.end`);
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) fail(`${label} is invalid`);
-  return { start, end };
-}
-function precondition(value: unknown, label: string, allowAbsent = false): ObjectValue {
-  const row = assertRecord(value, label);
-  if (row.kind === 'absent' && allowAbsent) {
-    exactKeys(row, ['kind'], label);
-    return row;
-  }
-  if (row.kind !== 'revision' && row.kind !== 'content-hash') fail(`${label}.kind is invalid`);
-  exactKeys(row, ['kind', 'value'], label);
-  identity(row.value, `${label}.value`);
-  return row;
-}
-function validateEvent(value: unknown, label: string): ObjectValue {
-  const row = assertRecord(value, label);
-  exactKeys(
-    row,
-    [
-      'sceneId',
-      'order',
-      'kind',
-      'subject',
-      'object',
-      'payload',
-      'source',
-      'eventId',
-      'propositionId',
-      'evidence',
-      'confidence',
-      'createdAt',
-      'status',
-      'replacesEventId',
-    ],
-    label,
-  );
-  identity(row.sceneId, `${label}.sceneId`);
-  identity(row.subject, `${label}.subject`);
-  identity(row.eventId, `${label}.eventId`);
-  if (!Number.isInteger(row.order) || typeof row.order !== 'number') fail(`${label}.order is invalid`);
-  if (row.object !== null && typeof row.object !== 'string') fail(`${label}.object is invalid`);
-  if (!isRecord(row.payload) || !['rule', 'llm-draft', 'manual'].includes(String(row.source)) || row.status !== 'confirmed')
-    fail(`${label} is invalid`);
-  validateStateEventSemantics(row.kind, row.object, row.payload);
-  for (const field of ['propositionId', 'replacesEventId'] as const)
-    if (row[field] !== undefined) identity(row[field], `${label}.${field}`);
-  if (row.confidence !== undefined && (finite(row.confidence, `${label}.confidence`) < 0 || Number(row.confidence) > 1))
-    fail(`${label}.confidence is invalid`);
-  if (row.createdAt !== undefined && (typeof row.createdAt !== 'string' || Number.isNaN(Date.parse(row.createdAt))))
-    fail(`${label}.createdAt is invalid`);
-  if (row.evidence !== undefined) {
-    if (!Array.isArray(row.evidence) || row.evidence.length > 64) fail(`${label}.evidence is invalid`);
-    for (const [index, evidence] of row.evidence.entries()) {
-      const item = assertRecord(evidence, `${label}.evidence[${index}]`);
-      exactKeys(item, ['sceneId', 'excerpt', 'startOffset', 'endOffset'], `${label}.evidence[${index}]`);
-      identity(item.sceneId, `${label}.evidence[${index}].sceneId`);
-      if (item.excerpt !== undefined && (typeof item.excerpt !== 'string' || codePointLength(item.excerpt) > 10_000))
-        fail(`${label}.evidence[${index}].excerpt is invalid`);
-      for (const n of ['startOffset', 'endOffset'] as const)
-        if (item[n] !== undefined && (!Number.isInteger(item[n]) || Number(item[n]) < 0))
-          fail(`${label}.evidence[${index}].${n} is invalid`);
-    }
-  }
-  assertJson(row.payload, `${label}.payload`);
-  return row;
-}
-function validateEvidence(value: unknown, index: number): ObjectValue {
-  const label = `evidence[${index}]`;
-  const row = assertRecord(value, label);
-  exactKeys(row, ['id', 'sourceKind', 'sourceId', 'revision', 'range'], label);
-  identity(row.id, `${label}.id`);
-  identity(row.sourceId, `${label}.sourceId`);
-  identity(row.revision, `${label}.revision`);
-  if (!['manuscript', 'entity', 'scene', 'diagnostic', 'state-proposal', 'external'].includes(String(row.sourceKind)))
-    fail(`${label}.sourceKind is invalid`);
-  if (row.range !== undefined) range(row.range, `${label}.range`);
-  return row;
-}
-function validateOperation(value: unknown, index: number): NarrativeOperation {
-  const label = `operations[${index}]`;
-  const row = assertRecord(value, label);
-  const kind = identity(row.kind, `${label}.kind`);
-  if (!OP_KINDS.has(kind)) fail(`${label}.kind is unsupported`);
-  identity(row.id, `${label}.id`);
-  if (!Array.isArray(row.evidenceIds) || row.evidenceIds.length > 64) fail(`${label}.evidenceIds is invalid`);
-  for (const id of row.evidenceIds) identity(id, `${label}.evidenceIds[]`);
-  assessment(row.assessment, `${label}.assessment`);
-  if (kind === 'manuscript.replace-range') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'range', 'replacement'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['manuscriptId', 'sceneId'], `${label}.target`);
-    identity(target.manuscriptId, `${label}.target.manuscriptId`);
-    identity(target.sceneId, `${label}.target.sceneId`);
-    range(row.range, `${label}.range`);
-    if (typeof row.replacement !== 'string' || codePointLength(row.replacement) > 100_000) fail(`${label}.replacement is invalid`);
-  } else if (kind === 'entity.create') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'values'], label);
-    precondition(row.precondition, `${label}.precondition`, true);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['entityId', 'entityType'], `${label}.target`);
-    identity(target.entityId, `${label}.target.entityId`);
-    identity(target.entityType, `${label}.target.entityType`);
-    if (!isRecord(row.values)) fail(`${label}.values must be an object`);
-    assertJson(row.values, `${label}.values`);
-  } else if (kind === 'entity.update' || kind === 'scene.update') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'changes'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, kind === 'entity.update' ? ['entityId'] : ['sceneId'], `${label}.target`);
-    identity(target[kind === 'entity.update' ? 'entityId' : 'sceneId'], `${label}.target`);
-    if (!isRecord(row.changes) || 'id' in row.changes || 'type' in row.changes) fail(`${label}.changes is invalid`);
-    assertJson(row.changes, `${label}.changes`);
-  } else if (kind === 'scene.create') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'collectionRevision', 'values'], label);
-    precondition(row.precondition, `${label}.precondition`, true);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['sceneId'], `${label}.target`);
-    identity(target.sceneId, `${label}.target.sceneId`);
-    if (row.collectionRevision !== undefined) identity(row.collectionRevision, `${label}.collectionRevision`);
-    if (!isRecord(row.values)) fail(`${label}.values must be an object`);
-    assertJson(row.values, `${label}.values`);
-  } else if (kind === 'scene.insert') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'position', 'expectedSiblings'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['sceneId', 'chapterId'], `${label}.target`);
-    identity(target.sceneId, `${label}.target.sceneId`);
-    identity(target.chapterId, `${label}.target.chapterId`);
-    if (!Number.isInteger(row.position) || Number(row.position) < 1) fail(`${label}.position is invalid`);
-    if (!Array.isArray(row.expectedSiblings) || row.expectedSiblings.length > 1_000) fail(`${label}.expectedSiblings is invalid`);
-    for (const sibling of row.expectedSiblings) {
-      const item = assertRecord(sibling, `${label}.expectedSiblings[]`);
-      exactKeys(item, ['id', 'revision'], `${label}.expectedSiblings[]`);
-      identity(item.id, 'sibling.id');
-      identity(item.revision, 'sibling.revision');
-    }
-  } else if (kind === 'state.append-event') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'event', 'sourceProposal'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['sceneId', 'eventId'], `${label}.target`);
-    identity(target.sceneId, `${label}.target.sceneId`);
-    identity(target.eventId, `${label}.target.eventId`);
-    validateEvent(row.event, `${label}.event`);
-    if (row.sourceProposal !== undefined) {
-      const source = assertRecord(row.sourceProposal, `${label}.sourceProposal`);
-      exactKeys(source, ['id', 'manuscriptHash'], `${label}.sourceProposal`);
-      identity(source.id, 'sourceProposal.id');
-      identity(source.manuscriptHash, 'sourceProposal.manuscriptHash');
-    }
-  } else if (kind === 'thread.link-scene') {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'relation', 'note'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['threadId', 'sceneId'], `${label}.target`);
-    identity(target.threadId, `${label}.target.threadId`);
-    identity(target.sceneId, `${label}.target.sceneId`);
-    if (!['planted', 'advanced', 'payoff'].includes(String(row.relation))) fail(`${label}.relation is invalid`);
-    if (row.note !== undefined && (typeof row.note !== 'string' || codePointLength(row.note) > 10_000)) fail(`${label}.note is invalid`);
-  } else {
-    exactKeys(row, ['id', 'evidenceIds', 'assessment', 'kind', 'precondition', 'target', 'note'], label);
-    precondition(row.precondition, `${label}.precondition`);
-    const target = assertRecord(row.target, `${label}.target`);
-    exactKeys(target, ['from', 'to', 'kind'], `${label}.target`);
-    identity(target.from, `${label}.target.from`);
-    identity(target.to, `${label}.target.to`);
-    identity(target.kind, `${label}.target.kind`);
-    if (row.note !== undefined && (typeof row.note !== 'string' || codePointLength(row.note) > 10_000)) fail(`${label}.note is invalid`);
-  }
-  return row as NarrativeOperation;
 }
 function targetKey(operation: NarrativeOperation): string {
   const target = operation.target as ObjectValue;
@@ -352,32 +93,18 @@ function targetKey(operation: NarrativeOperation): string {
       return `reference:${JSON.stringify([target.from, target.to, target.kind])}`;
   }
 }
-function validateChangeSet(value: unknown, context: ModuleActionContext): NarrativeChangeSet {
-  const row = assertRecord(value, 'NarrativeChangeSet');
-  exactKeys(
-    row,
-    ['schemaVersion', 'id', 'projectId', 'goal', 'status', 'assessment', 'operations', 'evidence', 'diagnostics'],
-    'NarrativeChangeSet',
-  );
-  if (row.schemaVersion !== 1) fail('Unsupported NarrativeChangeSet version');
-  const id = identity(row.id, 'id');
-  const projectId = identity(row.projectId, 'projectId');
-  if (projectId !== context.projectId)
+function validateChangeSet(row: NarrativeChangeSet, context: ModuleActionContext): void {
+  if (row.projectId !== context.projectId)
     fail('NarrativeChangeSet projectId does not match the active project', 'operation_precondition_conflict');
-  if (typeof row.goal !== 'string' || !row.goal.length || codePointLength(row.goal) > 10_000) fail('NarrativeChangeSet goal is invalid');
   if (row.status !== 'proposed') fail('Only a proposed NarrativeChangeSet can be submitted');
-  assessment(row.assessment, 'assessment');
-  if (!Array.isArray(row.operations) || row.operations.length < 1 || row.operations.length > 64)
-    fail('NarrativeChangeSet operations must contain 1 to 64 operations');
-  if (!Array.isArray(row.evidence) || row.evidence.length > 256) fail('NarrativeChangeSet evidence must contain at most 256 items');
-  const evidence = row.evidence.map(validateEvidence);
+  const evidence = row.evidence;
   const evidenceIds = new Set<string>();
   for (const item of evidence) {
     const evidenceId = item.id as string;
     if (evidenceIds.has(evidenceId)) fail('NarrativeChangeSet has duplicate evidence IDs');
     evidenceIds.add(evidenceId);
   }
-  const operations = row.operations.map(validateOperation);
+  const operations = row.operations;
   const opIds = new Set<string>();
   const targets = new Set<string>();
   for (const [index, op] of operations.entries()) {
@@ -414,44 +141,25 @@ function validateChangeSet(value: unknown, context: ModuleActionContext): Narrat
       )
         fail(`scene.insert ${op.id} has invalid expected siblings`);
     }
+    if (op.kind === 'entity.update' || op.kind === 'scene.update') {
+      if ('id' in op.changes || 'type' in op.changes) fail(`Operation ${op.id} changes is invalid`);
+    }
     if (op.kind === 'state.append-event') {
+      validateStateEventSemantics(op.event.kind, op.event.object, op.event.payload);
       const targetValue = op.target as ObjectValue;
       const event = op.event as ObjectValue;
       if (event.sceneId !== targetValue.sceneId || event.eventId !== targetValue.eventId)
         fail(`state.append-event ${op.id} target does not match event`);
     }
   }
-  const diagnostics = assertRecord(row.diagnostics, 'diagnostics');
-  exactKeys(diagnostics, ['before', 'after'], 'diagnostics');
-  for (const field of ['before', 'after'] as const) {
-    if (diagnostics[field] === null) continue;
-    const item = assertRecord(diagnostics[field], `diagnostics.${field}`);
-    exactKeys(item, ['id', 'revision'], `diagnostics.${field}`);
-    identity(item.id, `diagnostics.${field}.id`);
-    identity(item.revision, `diagnostics.${field}.revision`);
-  }
-  assertJson(row, 'NarrativeChangeSet');
-  if (JSON.stringify(row).length > 1_000_000) fail('NarrativeChangeSet exceeds the source size limit');
-  return {
-    schemaVersion: 1,
-    id,
-    projectId,
-    goal: row.goal,
-    status: 'proposed',
-    assessment: row.assessment as ObjectValue,
-    operations,
-    evidence,
-    diagnostics,
-  };
 }
 
-export function identifyNarrativeChangeSet(context: ModuleActionContext, rawInput: unknown): NarrativeChangeSetIdentity {
-  const sourceObject = assertRecord(rawInput, 'NarrativeChangeSet');
-  const changeSet = validateChangeSet(rawInput, context);
+export function identifyNarrativeChangeSet(context: ModuleActionContext, changeSet: NarrativeChangeSet): NarrativeChangeSetIdentity {
+  validateChangeSet(changeSet, context);
   return {
     changeSetId: changeSet.id,
     coreProposalId: coreProposalId(changeSet.id),
-    sourceFingerprint: createHash('sha256').update(canonicalJson(sourceObject), 'utf8').digest('hex'),
+    sourceFingerprint: createHash('sha256').update(canonicalJson(changeSet), 'utf8').digest('hex'),
     operationIds: changeSet.operations.map(operation => operation.id),
   };
 }
@@ -688,17 +396,14 @@ function resultIdentity(operation: NarrativeOperation): string {
 /** Convert a validated source v1 change set into snapshot-bound Core operations without mutating files. */
 export async function buildNarrativeChangeProposal(
   context: ModuleActionContext,
-  rawInput: unknown,
-  preparedIdentity?: NarrativeChangeSetIdentity,
+  changeSet: NarrativeChangeSet,
+  resolvedIdentity: NarrativeChangeSetIdentity,
 ): Promise<{
   proposalId: string;
   summary: NarrativeChangeSetSummary;
   operations: ChangeOperation[];
   evidence: ProposalEvidence[];
 }> {
-  const sourceObject = assertRecord(rawInput, 'NarrativeChangeSet');
-  const changeSet = validateChangeSet(rawInput, context);
-  const resolvedIdentity = preparedIdentity ?? identifyNarrativeChangeSet(context, rawInput);
   const mappedCoreProposalId = resolvedIdentity.coreProposalId;
   const sourceFingerprint = resolvedIdentity.sourceFingerprint;
   const submittedAt = new Date().toISOString();
@@ -755,7 +460,7 @@ export async function buildNarrativeChangeProposal(
       if (!relationDirectionAllowed(from, to, kind)) {
         fail('The thread relation direction is unsupported', 'operation_precondition_conflict');
       }
-      const relation = makeStoryRelation(to.id, kind, typeof op.note === 'string' ? op.note : undefined);
+      const relation = makeStoryRelation(to.id, kind, 'note' in op ? op.note : undefined);
       const existingRelations = Array.isArray(from.raw.relations) ? (from.raw.relations as unknown[]) : [];
       const nextRaw = { ...from.raw, relations: [...existingRelations, relation] };
       from.raw = nextRaw;
@@ -980,7 +685,7 @@ export async function buildNarrativeChangeProposal(
     kind: NARRATIVE_CHANGE_SET_EVIDENCE_KIND,
     paths: [],
     details: {
-      sourceChangeSet: sourceObject,
+      sourceChangeSet: changeSet,
       sourceFingerprint,
       submittedAt,
       coreProposalId: mappedCoreProposalId,
@@ -993,7 +698,7 @@ export async function buildNarrativeChangeProposal(
     },
   });
   const evidenceBytes = Buffer.byteLength(JSON.stringify(evidence), 'utf8');
-  if (evidenceBytes > 1_000_000) fail('NarrativeChangeSet source evidence exceeds the Core proposal evidence limit');
+  if (evidenceBytes > NARRATIVE_SOURCE_EVIDENCE_BYTES) fail('NarrativeChangeSet source evidence exceeds the Story evidence budget');
   return {
     proposalId: mappedCoreProposalId,
     summary: {

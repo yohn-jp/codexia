@@ -730,7 +730,7 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
         kind: 'entity.update',
         precondition: { kind: 'revision', value: 'r1' },
         target: { entityId: 'char-one' },
-        changes: { name: 'New name' },
+        changes: { name: 'New name', description: '𠮷'.repeat(100_000) },
         evidenceIds: ['evidence-one'],
         assessment: { confidence: 0.9, risk: 'low' },
       },
@@ -741,6 +741,17 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
 
   try {
     await client.connect(transport);
+    const unsafe = await client.callTool({
+      name: 'submit_change_set',
+      arguments: {
+        change_set: {
+          ...changeSet,
+          operations: [{ ...changeSet.operations[0], changes: JSON.parse('{"__proto__":{"name":"hidden"},"name":"New name"}') }],
+        },
+      },
+    });
+    assert.equal(unsafe.isError, true);
+    assert.deepEqual(calls, []);
     const result = await client.callTool({
       name: 'submit_change_set',
       arguments: { change_set: changeSet },
@@ -748,7 +759,11 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
     assert.notEqual(result.isError, true);
     assert.deepEqual(calls, ['story.changes.propose', 'core.proposals.get']);
     const record = result.structuredContent as { changeSet: { id: string }; status: string; fingerprint: string };
-    assert.equal(record.changeSet.id, 'cs-one');
+    assert.deepEqual(
+      record.changeSet,
+      changeSet,
+      'the admitted payload, including supplementary characters, reaches the source evidence unchanged',
+    );
     assert.equal(record.status, 'proposed');
     assert.equal(record.fingerprint, 'f'.repeat(64));
     const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
@@ -793,6 +808,37 @@ test('submit_change_set returns a source ChangeSetRecord with its source ID', as
         resultId: 'char-one',
       },
     ]);
+    const attributeChangeSet = {
+      ...changeSet,
+      id: 'cs-attribute',
+      operations: [
+        {
+          id: 'op-one',
+          kind: 'state.append-event',
+          precondition: { kind: 'revision', value: 'r1' },
+          target: { sceneId: 'sc-one', eventId: 'evt-rank' },
+          event: {
+            sceneId: 'sc-one',
+            order: 1,
+            kind: 'attribute',
+            subject: 'char-one',
+            object: null,
+            payload: { predicate: 'rank', value: 'Captain' },
+            source: 'manual',
+            eventId: 'evt-rank',
+            status: 'confirmed',
+          },
+          evidenceIds: ['evidence-one'],
+          assessment: { confidence: 0.9, risk: 'low' },
+        },
+      ],
+    };
+    const attribute = await client.callTool({
+      name: 'submit_change_set',
+      arguments: { change_set: attributeChangeSet },
+    });
+    assert.notEqual(attribute.isError, true);
+    assert.deepEqual((attribute.structuredContent as { changeSet: unknown }).changeSet, attributeChangeSet);
   } finally {
     await client.close().catch(() => undefined);
   }
