@@ -456,9 +456,9 @@ export async function convergeCloudflareWith({
               '記録済みの State が取込み対象と一致しません',
             );
           }
-          // A resource the approval did not list is this rebuild's own only if its State recorded creating it.
+          // What the approval did not list by this id is this rebuild's own only if its State recorded creating it.
           for (const [address, id] of Object.entries(observation.existing))
-            if (!Object.hasOwn(adoption.existing, address)) assert.equal(recorded.get(address), id, '承認していない資源は取り込みません');
+            if (adoption.existing[address] !== id) assert.equal(recorded.get(address), id, '承認していない資源は取り込みません');
         }
         return observer.plannedImports({ observation, state });
       },
@@ -482,7 +482,14 @@ export async function convergeCloudflareWith({
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
     const obsolete = retiredProtocolResources(observation);
-    const replace = (await infrastructure.reconcileProbeRotation?.({ lock, config, observation, rotate: closing ? [] : rotate })) ?? [];
+    const replace =
+      (await infrastructure.reconcileProbeRotation?.({
+        lock,
+        config,
+        observation,
+        rotate: closing ? [] : rotate,
+        rebuild: Boolean(adoption),
+      })) ?? [];
     const allow = closing
       ? {
           create: [],
@@ -625,7 +632,7 @@ export async function installConnector({ deps, target, adoption }) {
       throw new NeedsAction(
         'PROBE_CREDENTIAL_UNRECOVERABLE',
         `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
-        `この Token の資格更新を承認する場合だけ、次で再実行して変更計画を確認してください: ${deps.resumeCommand()} --allow-rotate '${deps.probeTokenAddress}'`,
+        '秘密を失った Token は、旧 VM の connector を停止した建て直しでだけ作り直します。新しい VM へ建て直してください',
       );
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;

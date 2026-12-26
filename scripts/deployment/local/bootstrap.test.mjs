@@ -1560,11 +1560,11 @@ test('the probe token version and previous-secret expiry come from the State res
       token: 't'.repeat(40),
     };
     const earlier = '2020-01-01T00:00:00Z';
-    const reconcile = async (attributes, rotate) => {
+    const reconcile = async (attributes, rotate, rebuild = true) => {
       const resource = { mode: 'managed', type: 'cloudflare_zero_trust_access_service_token', name: 'purpose' };
       fs.writeFileSync(stateFile, JSON.stringify({ resources: [{ ...resource, instances: [{ index_key: 'probe', attributes }] }] }));
       const replace = await withHostLock(path.join(f.home, 'lock'), lock =>
-        deps.infrastructure.reconcileProbeRotation({ lock, config, observation: { existing: { [address]: 'token' } }, rotate }),
+        deps.infrastructure.reconcileProbeRotation({ lock, config, observation: { existing: { [address]: 'token' } }, rotate, rebuild }),
       );
       const { service_token_secret_versions: versions, service_token_previous_secret_expires_at: previousExpiresAt } =
         deps.infrastructure.variables;
@@ -1573,6 +1573,9 @@ test('the probe token version and previous-secret expiry come from the State res
     const rotated = { client_secret: 's', client_secret_version: 3, previous_client_secret_expires_at: earlier };
     assert.deepEqual(await reconcile(rotated, []), { replace: [], version: 3, previousExpiresAt: earlier });
     await assert.rejects(reconcile({ client_secret: 's', client_secret_version: 3 }, []), { code: 'PROBE_ROTATION_UNKNOWN' });
+    // A token that keeps its secret is never destroyed, and only a rebuild reissues one without it.
+    await assert.rejects(reconcile({ client_secret: 's', client_secret_version: 3 }, [address]), { code: 'PROBE_ROTATION_UNKNOWN' });
+    await assert.rejects(reconcile({ client_secret_version: null }, [address], false), { code: 'PROBE_REISSUE_REQUIRES_REBUILD' });
     // No version is sent for the reissued token: the import records none, and any number Bootstrap chose would be invented.
     const reissued = { replace: [address], version: undefined, previousExpiresAt: undefined };
     assert.deepEqual(await reconcile({ client_secret_version: null }, [address]), reissued);

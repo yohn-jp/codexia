@@ -1332,25 +1332,32 @@ export async function buildDeps(
         };
       },
       /** The addresses the plan must replace: a Service Token whose Secret this State cannot hand out. */
-      reconcileProbeRotation: async ({ lock, config, observation, rotate }) => {
+      reconcileProbeRotation: async ({ lock, config, observation, rotate, rebuild }) => {
         if (!observation.existing[PROBE_TOKEN_ADDRESS]) return [];
         // The API returns neither the version nor the previous secret's expiry: the State's resource is their only record, and
         // the configuration must carry both or the Provider default (version 1) replaces a rotated token's version.
         const recorded = await readStateAttributes(lock, config, PROBE_TOKEN_ADDRESS);
         const version = recorded?.client_secret_version;
         const previousExpiresAt = recorded?.previous_client_secret_expires_at;
-        const incomplete = Number.isInteger(version) && version > 1 && !previousExpiresAt;
         // An imported token has no secret, and an update can only rotate it with a version number that import never records.
-        // It is issued anew instead, without a version: the Access policy admits it by tag, not by token id.
-        if (rotate.includes(PROBE_TOKEN_ADDRESS) && (!recorded?.client_secret || incomplete)) {
+        // Only a rebuild, whose old connector is observed stopped, issues it anew (the old secret stops at once) and without a
+        // version: the Access policy admits the new token by tag, not by id.
+        if (rotate.includes(PROBE_TOKEN_ADDRESS) && !recorded?.client_secret) {
+          if (!rebuild)
+            throw new NeedsAction(
+              'PROBE_REISSUE_REQUIRES_REBUILD',
+              `観測用 Service Token の秘密がありません。旧 VM の停止を確認できない経路では作り直しません。対象: ${PROBE_TOKEN_ADDRESS}`,
+              '旧 VM の connector を停止し、新しい VM への建て直しを実行してください',
+            );
           state.probeRotation = undefined;
           return [PROBE_TOKEN_ADDRESS];
         }
-        if (incomplete)
+        // A token that still has its secret is never destroyed to repair a record.
+        if (Number.isInteger(version) && version > 1 && !previousExpiresAt)
           throw new NeedsAction(
             'PROBE_ROTATION_UNKNOWN',
             `State の観測用 Service Token に旧秘密の失効日時がなく、回転済みの版を維持できないため停止しました。対象: ${PROBE_TOKEN_ADDRESS}`,
-            `この Token の作り直しを承認する場合だけ、--allow-rotate '${PROBE_TOKEN_ADDRESS}' を付けて再実行し、変更計画を確認してください`,
+            'State の client_secret_version と previous_client_secret_expires_at を確認してください',
           );
         state.probeRotation = version > 0 && previousExpiresAt ? { version, previousExpiresAt } : undefined;
         return [];
