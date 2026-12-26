@@ -27,6 +27,12 @@ interface ManuscriptNavigationScope {
   requestPanel: (request: WorkspacePanelRequest) => void;
 }
 
+// The same selection can survive a session replacement, even with identical text and Revision.
+function capturePositionRequest(coordinator: WorkspaceAuthoringCoordinator, intent: number) {
+  const session = coordinator.capture();
+  return () => session.isCurrent() && coordinator.isSelectionCurrent(intent);
+}
+
 /** Binds the reading view and the editor position to the coordinator's current selection intent. */
 export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinator, scope: ManuscriptNavigationScope) {
   const { projectId, documentId, projectIdRef, editorRef, setPageError, onPositionMismatch, setEvidenceJump, requestPanel } = scope;
@@ -35,11 +41,10 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   const [readingDirection, setReadingDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const readingRef = useRef<HTMLElement>(null);
   const editorPositionVersionRef = useRef(0);
-  // A continue request travels from the selection command to the event that opens the document; it is never read while
-  // rendering. Once the document is open it is applied: reading selects the view, a writing position waits
-  // in `writingContinue` for the editor to take it.
+  // Only an unopened target waits in the ref. Transfer it once to the target session so a subsequent
+  // document refresh cannot bind a pending writing position to a new session.
   const continueRequestRef = useRef<ContinueRequest | undefined>(undefined);
-  const [writingContinue, setWritingContinue] = useState<ContinueRequest>();
+  const [writingContinue, setWritingContinue] = useState<ContinueRequest & { isCurrent: () => boolean }>();
   const [pendingContinue, setPendingContinue] = useState<number>();
   const resume = useRecentActivityResume({
     binding: projectId
@@ -47,39 +52,34 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       : null,
     enabled: Boolean(projectId),
   });
-  const applyContinueRequest = useCallback((request: ContinueRequest): void => {
-    if (request.position.kind === 'reading') {
-      continueRequestRef.current = undefined;
-      setReading(true);
-    } else {
-      setReading(false);
-      setWritingContinue(request);
-    }
+  const applyContinueRequest = useCallback((request: ContinueRequest, isCurrent: () => boolean): void => {
+    setReading(request.position.kind === 'reading');
+    if (request.position.kind === 'writing') setWritingContinue({ ...request, isCurrent });
   }, []);
 
   function documentOpened(event: Extract<AuthoringEvent, { type: 'document-opened' }>) {
     const { projectId: openedProjectId, documentId: openedDocumentId } = event;
     const intent = event.intent ?? coordinator.currentSelectionIntent();
+    const isCurrent = capturePositionRequest(coordinator, intent);
     const openedSession = coordinator.readSession();
     const openedGeneration = openedSession?.generation;
     const openedRevisionId = openedSession?.revision.id;
     const openedMarkdown = openedSession?.markdown;
     const positionVersion = editorPositionVersionRef.current;
     const requested = continueRequestRef.current;
-    const position =
-      requested?.projectId === openedProjectId && requested.documentId === openedDocumentId && requested.intent === intent
-        ? requested.position
-        : undefined;
-    if (event.intent !== undefined) setReading(position?.kind === 'reading');
-    if (requested && position) applyContinueRequest(requested);
-    if (!position) {
+    // Only the explicit open can bind the request. A later refresh has no selection intent of its own.
+    if (requested?.projectId === openedProjectId && requested.documentId === openedDocumentId && requested.intent === event.intent) {
+      continueRequestRef.current = undefined;
+      applyContinueRequest(requested, isCurrent);
+    } else {
+      if (event.intent !== undefined) setReading(false);
       const resumePosition = loadWritingResume(authorScope, openedProjectId);
       const restoreResume = resumePosition?.sceneId === openedDocumentId;
       if (restoreResume || !event.sameDocument)
         requestAnimationFrame(() => {
           const open = coordinator.readSession();
           if (
-            intent === coordinator.currentSelectionIntent() &&
+            isCurrent() &&
             open?.document.projectId === openedProjectId &&
             open.document.id === openedDocumentId &&
             open.generation === openedGeneration &&
@@ -88,7 +88,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
             editorPositionVersionRef.current === positionVersion
           ) {
             const editor = editorRef.current;
-            if (!editor) return;
+            if (!editor || editor.isComposing()) return;
             if (restoreResume && resumePosition) {
               if (!editor.restorePosition(resumePosition)) {
                 onPositionMismatch();
@@ -126,7 +126,7 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
     const reader = readingRef.current;
     const offset = source && reader && visibleReadingOffset(reader, readingDirection);
     const intent = coordinator.currentSelectionIntent();
-    const isCurrent = () => coordinator.currentSelectionIntent() === intent;
+    const isCurrent = capturePositionRequest(coordinator, intent);
     void protectTransition(isCurrent, intent).then(allowed => {
       // A later selection owns the view. The grant is consumed only when the editor can still be left.
       if (!allowed || !isCurrent() || !coordinator.confirmTransition()) return;
@@ -178,8 +178,14 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
         isProjectCurrent: () => projectId === projectIdRef.current,
         onProtected: protectedIntent => {
           if (!position) return;
-          continueRequestRef.current = { projectId, documentId: nextId, intent: protectedIntent, position };
-          if (!alreadyOpen) setPendingContinue(protectedIntent);
+          const request = { projectId, documentId: nextId, intent: protectedIntent, position };
+          if (alreadyOpen) {
+            // No document-opened event follows. Bind before yielding to a possible reauthentication.
+            applyContinueRequest(request, capturePositionRequest(coordinator, protectedIntent));
+          } else {
+            continueRequestRef.current = request;
+            setPendingContinue(protectedIntent);
+          }
         },
         onSettled: settledIntent => setPendingContinue(current => (current === settledIntent ? undefined : current)),
       });
@@ -189,9 +195,6 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
       }
       if (result.error !== undefined) setPageError(result.error instanceof Error ? result.error.message : '文書を開けませんでした。');
       if (!result.opened && continueRequestRef.current?.intent === intent) continueRequestRef.current = undefined;
-      // A document that was already open raises no opening event: the request is applied here.
-      const requested = continueRequestRef.current;
-      if (alreadyOpen && result.opened && result.current && requested?.intent === intent) applyContinueRequest(requested);
       if (result.opened && position && result.current) requestPanel({ id: 'editor' });
       return result.opened && result.current;
     },
@@ -201,21 +204,14 @@ export function useManuscriptNavigation(coordinator: WorkspaceAuthoringCoordinat
   const consumeWritingContinue = useCallback(
     (position: ManuscriptPosition) => {
       const request = writingContinue;
+      if (!request || request.position !== position) return false;
+      setWritingContinue(pending => (pending === request ? undefined : pending));
+      const editor = editorRef.current;
+      if (!editor || editor.isComposing()) return false;
       const current = coordinator.readSession();
-      if (
-        !request ||
-        request.position !== position ||
-        !coordinator.isSelectionCurrent(request.intent) ||
-        current?.document.id !== request.documentId ||
-        current.document.projectId !== request.projectId ||
-        coordinator.isSessionBlocked()
-      )
-        return false;
-      continueRequestRef.current = undefined;
-      setWritingContinue(undefined);
-      return true;
+      return request.isCurrent() && current?.document.id === request.documentId && current.document.projectId === request.projectId;
     },
-    [coordinator, writingContinue],
+    [coordinator, editorRef, writingContinue],
   );
 
   const reportCursorPosition = (reportedDocumentId: string, read: () => ManuscriptCaret): void => {

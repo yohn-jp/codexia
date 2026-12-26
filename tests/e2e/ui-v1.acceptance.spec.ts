@@ -746,7 +746,7 @@ test('Desktop opens a different document at its own viewport start', async ({ pa
 
 test('Desktop reveals the resumed caret of a long manuscript after reload', async ({ page, authorizeAuthor }) => {
   const manuscript = Array.from({ length: 80 }, (_, index) => `第${index + 1}段落。`).join('\n');
-  const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  const { project, scene, second, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
   await editor(page).click();
   await page.keyboard.press('ControlOrMeta+Home');
   for (let line = 1; line < 60; line += 1) await page.keyboard.press('ArrowDown');
@@ -763,6 +763,12 @@ test('Desktop reveals the resumed caret of a long manuscript after reload', asyn
     .toEqual([60]);
   await page.reload();
   await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expect(resumed).toBeInViewport();
+
+  // Merely opening B must not replace A's saved writing position.
+  await openManuscriptScene(page, second);
+  await expect(resumed).toHaveCount(0);
+  await openManuscriptScene(page, scene);
   await expect(resumed).toBeInViewport();
 
   // Another device adds a paragraph in front: the 60th sentence is now a different one, so nothing is resumed.
