@@ -1154,6 +1154,7 @@ export function PersistenceWorkspace({
             requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
             onApplied={refreshAfterNativeApply}
             onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}
+            onOpenDocument={id => navigateReference(`documents/${id}.md`)}
           />
           {journal !== null && (
             <ProposalReview

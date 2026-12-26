@@ -17,6 +17,7 @@ import { assertionModalityLabel, knowledgeStatusLabel, knowledgeTypeLabel, persp
 import { persistenceLabels } from './labels';
 import * as styles from './NativeChangeSetReview.css';
 import { createNativeReviewMachine } from './native-review-machine';
+import { ProjectAuditPanel } from './ProjectAuditPanel';
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError && isVersionConflict(error))
@@ -28,6 +29,16 @@ function errorText(error: unknown): string {
 function sourceProjectVersion(changeSet: ChangeSet): string {
   const value = changeSet.provenance.details.projectVersion;
   return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : '記録なし';
+}
+
+function changeActor(changeSet: ChangeSet): string {
+  const { actorId, details } = changeSet.provenance;
+  if (details.origin === 'external-agent') {
+    const clientId = details.clientId;
+    return typeof clientId === 'string' ? `外部AI: ${clientId}` : '外部AI（クライアント未記録）';
+  }
+  if (actorId === changeSet.authorId) return `作者: ${actorId}`;
+  return actorId ? `記録された主体: ${actorId}` : '主体未記録';
 }
 
 function operationIdentity(operation: ChangeSetOperation): string {
@@ -416,6 +427,7 @@ export function NativeChangeSetReview({
   requestedChangeSetId,
   onApplied,
   onOpenSource,
+  onOpenDocument,
 }: {
   projectId: string;
   canWrite?: boolean;
@@ -423,6 +435,7 @@ export function NativeChangeSetReview({
   requestedChangeSetId?: string;
   onApplied: (changeSet: ChangeSet) => void;
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
+  onOpenDocument?: (id: string) => Promise<void>;
 }) {
   const uniqueElementId = useId();
   const [message, setMessage] = useState('');
@@ -570,7 +583,7 @@ export function NativeChangeSetReview({
           <h2 className={styles.mastheadTitle} id={`${uniqueElementId}-native-review-title`}>
             {persistenceLabels.changeProposals}
           </h2>
-          <p className={styles.intro}>承認しても本文には反映されません。適用は別の操作です。</p>
+          <p className={styles.intro}>提案モードの承認と適用は別の操作です。適用済みの変更は記録から確認できます。</p>
         </div>
       </header>
       <div className={`native-review-toolbar ${styles.toolbar}`}>
@@ -601,6 +614,17 @@ export function NativeChangeSetReview({
         <StatusMessage frame="notice" role="alert" tone="error">
           {feedback}
         </StatusMessage>
+      )}
+      {Boolean(canWrite) && projectId.length > 0 && (
+        <ProjectAuditPanel
+          projectId={projectId}
+          navigationDisabled={busy}
+          labelOperation={operation =>
+            (operationDescriptors as Record<string, { label: string } | undefined>)[operation]?.label ?? operation
+          }
+          onOpenChangeSet={id => load(id)}
+          {...(onOpenDocument ? { onOpenDocument } : {})}
+        />
       )}
       {coreReviews.length > 0 && (
         <section className={styles.coreFeed} aria-label="Core提案の承認と適用状況">
@@ -698,7 +722,7 @@ export function NativeChangeSetReview({
                       <strong className={styles.selectHeadline}>{headline}</strong>
                       <span className={styles.rowTarget}>{target}</span>
                       <small className={styles.selectSmall}>
-                        <span>{sourceLabel(item.provenance.source)}</span>
+                        <span className={styles.rowTarget}>{changeActor(item)}</span>
                         <span>{item.operations.length}件の変更</span>
                       </small>
                       <span className={styles.idToken} aria-hidden="true">
@@ -740,7 +764,44 @@ export function NativeChangeSetReview({
                     </time>
                   </div>
                 </header>
-                <div className={`native-review-facts ${styles.facts}`}>
+                <section className={`native-review-facts ${styles.facts}`} aria-label="変更操作の記録">
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>{current.provenance.details.mode === 'coauthor' ? '実行主体' : '提案作成主体'}</span>
+                    <strong className={styles.factValue}>{changeActor(current)}</strong>
+                  </p>
+                  {current.provenance.details.mode !== 'coauthor' && current.approvedBy !== null && (
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>承認主体</span>
+                      <strong className={styles.factValue}>{current.approvedBy}</strong>
+                    </p>
+                  )}
+                  {current.appliedAt !== null && (
+                    <p className={styles.factItem}>
+                      <span className={styles.factLabel}>適用日時</span>
+                      <strong className={styles.factValue}>{formatDateTime(current.appliedAt)}</strong>
+                    </p>
+                  )}
+                  <p className={styles.factItem}>
+                    <span className={styles.factLabel}>変更記録の版</span>
+                    <strong className={styles.factValue}>{current.version}</strong>
+                  </p>
+                  {current.provenance.details.mode === 'coauthor' && (
+                    <>
+                      <p className={styles.factItem}>
+                        <span className={styles.factLabel}>操作モード</span>
+                        <strong className={styles.factValue}>共同執筆モード（個別承認なし）</strong>
+                      </p>
+                      <p className={styles.factItem}>
+                        <span className={styles.factLabel}>作品の版（変更前 → 変更後）</span>
+                        <strong className={styles.factValue}>
+                          {sourceProjectVersion(current)} →{' '}
+                          {typeof current.provenance.details.appliedProjectVersion === 'number'
+                            ? current.provenance.details.appliedProjectVersion
+                            : '記録なし'}
+                        </strong>
+                      </p>
+                    </>
+                  )}
                   <p className={styles.factItem}>
                     <span className={styles.factLabel}>提案元</span>
                     <strong className={styles.factValue}>{sourceLabel(current.provenance.source)}</strong>
@@ -749,7 +810,7 @@ export function NativeChangeSetReview({
                     <span className={styles.factLabel}>適用先</span>
                     <strong className={styles.factValue}>この作品</strong>
                   </p>
-                </div>
+                </section>
                 <section className={styles.changes} aria-labelledby={`${uniqueElementId}-native-review-changes-title`}>
                   <div className={styles.sectionHeading}>
                     <h4 className={styles.sectionTitle} id={`${uniqueElementId}-native-review-changes-title`}>
@@ -798,6 +859,19 @@ export function NativeChangeSetReview({
                         </div>
                       </div>
                       <DocumentBodyReview projectId={projectId} operation={operation} />
+                      {current.status === 'applied' &&
+                        onOpenDocument != null &&
+                        (operation.type === 'document.save' || operation.type === 'document.restore') && (
+                          <Button
+                            tone="outline"
+                            size="control"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onOpenDocument(operation.command.documentId).catch(error => setMessage(errorText(error)))}
+                          >
+                            原稿を開く
+                          </Button>
+                        )}
                       {operation.type === 'knowledge.merge' && (
                         <section className={styles.mergeSection} aria-label="知識の統合提案">
                           <p className={styles.mergeText}>
@@ -894,6 +968,10 @@ export function NativeChangeSetReview({
                             authorId: current.authorId,
                             actorId: current.provenance.actorId,
                             origin: current.provenance.details.origin === 'external-agent' ? 'external-agent' : 'author',
+                            mode: current.provenance.details.mode,
+                            clientId: current.provenance.details.clientId,
+                            appliedAt: current.appliedAt,
+                            appliedProjectVersion: current.provenance.details.appliedProjectVersion,
                             source: current.provenance.source,
                             projectVersion: sourceProjectVersion(current),
                             version: current.version,
