@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
 import { persistenceLabels } from '../../app/src/persistence/labels.js';
 import { type AuthorizeAuthor, type AuthorSession, expect, test } from './author-oauth-fixture';
-import { createOAuthWritingFixture, manuscriptEditor, writingFixturePath } from './postgres-fixture';
+import { createOAuthWritingFixture, expectServerSaved, manuscriptEditor, writingFixturePath } from './postgres-fixture';
 
 async function stopBrowserProcess(child: ChildProcess): Promise<void> {
   const hasExited = () => child.exitCode !== null || child.signalCode !== null;
@@ -132,7 +132,14 @@ async function activity(author: AuthorSession, projectId: string) {
   const response = await author.fetch(`/api/projects/${projectId}/recent-activity`);
   expect(response.ok()).toBe(true);
   return response.json() as Promise<{
-    items: Array<{ sceneId: string; sentenceOffset: number | null; pageIndex?: number | null; deviceType: string; updatedAt: string }>;
+    items: Array<{
+      sceneId: string;
+      baseRevisionId?: string;
+      sentenceOffset: number | null;
+      pageIndex?: number | null;
+      deviceType: string;
+      updatedAt: string;
+    }>;
   }>;
 }
 async function remotePosition(
@@ -295,6 +302,41 @@ test('recent activity hands off only positions and Revision IDs across devices, 
     expect(Object.keys(write).every(key => ['sceneId', 'sentenceOffset', 'pageIndex', 'deviceType', 'baseRevisionId'].includes(key))).toBe(
       true,
     );
+  // The autosave names the Revision of the reported caret without another action of the author.
+  const added = '追記の文です。';
+  await manuscriptEditor(page).pressSequentially(added);
+  await expectServerSaved(page);
+  await expect
+    .poll(async () => {
+      const response = await author.fetch(`/api/v1/persistence/projects/${f.project.id}/documents/${f.scene.id}`);
+      const { revision } = (await response.json()) as { revision: { id: string; markdown: string } };
+      const item = (await activity(author, f.project.id)).items.find(entry => entry.sceneId === f.scene.id);
+      return revision.markdown.endsWith(added) && item?.baseRevisionId === revision.id;
+    })
+    .toBe(true);
+  const resumeContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const resumePage = await resumeContext.newPage();
+  try {
+    await authorizeAuthor('desktop', resumePage, { path: writingFixturePath('desktop', f.project, f.scene) });
+    await expect(manuscriptEditor(resumePage)).toContainText('読書位置');
+    const panel = await openContinuePanel(resumePage);
+    await panel.getByRole('button', { name: '続きを書く' }).click();
+    // The author left the caret at the end of the manuscript; an unrestored position stays at its start.
+    await expect
+      .poll(() =>
+        manuscriptEditor(resumePage).evaluate(element => {
+          const content = element as HTMLElement & {
+            cmTile?: { root: { view: { state: { doc: { length: number }; selection: { main: { head: number } } } } } };
+          };
+          const state = content.cmTile?.root.view.state;
+          return state ? state.doc.length - state.selection.main.head : null;
+        }),
+      )
+      .toBe(0);
+    await expect(resumePage.getByText('原稿が変わったため、再開位置を復元できません。')).toBeHidden();
+  } finally {
+    await resumeContext.close();
+  }
   await remotePosition(author, f.project.id, f.scene.id);
   const secondContext = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const secondPage = await secondContext.newPage();
