@@ -610,6 +610,9 @@ export async function recoverErroredState(lock, config, { expectedIdentity, appr
     const decision = assertErroredStateRecoverable({ errored: erroredState, remote, expectedIdentity, observedIdentity });
     // The retained State is adopted only if it describes the observed real resources of the approved Account/Zone.
     assertStateBoundToObservation({ state: erroredState, observation });
+    // Unlike a later ordinary plan, recovery may not adopt the ID of a recorded but now absent resource.
+    for (const address of stateResourceIds(erroredState).keys())
+      assert.ok(Object.hasOwn(observation.existing, address), 'A retained State resource no longer exists');
     const digest = snapshot =>
       createHash('sha256')
         .update(JSON.stringify(canonical(snapshot)))

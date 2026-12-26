@@ -1028,6 +1028,27 @@ async function main() {
       /not the observed resource/.test(unboundRecovery.error?.message ?? '') && existsSync(errored),
       'a retained State that does not describe the observed real resources (id mismatch) is refused and kept, even with matching lineage, serial and local identity',
     );
+    const missing = observationFrom(local);
+    const removed = Object.keys(missing.existing)[0];
+    delete missing.existing[removed];
+    missing.absent.push(removed);
+    const absentResource = await attempt(
+      withHostLock(stateDirectory, lock =>
+        recoverErroredState(lock, engineConfig(), {
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: realpathSync(work) },
+          approvedTarget: harnessTarget,
+          observation: missing,
+          confirm: () => {
+            throw new Error('must not ask approval');
+          },
+        }),
+      ),
+    );
+    check(
+      'engine.errored-state-refuses-a-now-absent-resource',
+      /no longer exists/.test(absentResource.error?.message ?? '') && existsSync(errored),
+      'a positively absent resource does not justify re-adopting a stale retained ID',
+    );
     const otherTarget = await attempt(
       withHostLock(stateDirectory, lock =>
         recoverErroredState(lock, engineConfig(), {
