@@ -71,11 +71,11 @@ CREATE TABLE edit_operation (
   request_sha256 char(64) NOT NULL CHECK (request_sha256 ~ '^[0-9a-f]{64}$'),
   change_desc jsonb NOT NULL,
   client_id text NOT NULL,
+  response_document jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   audit_actor_id text CHECK (length(btrim(audit_actor_id)) > 0),
   before_project_version integer CHECK (before_project_version > 0),
   after_project_version integer CHECK (after_project_version > before_project_version),
-  response_document jsonb NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (project_id, idempotency_key),
   FOREIGN KEY (project_id, document_id) REFERENCES document(project_id, id) ON DELETE RESTRICT,
   FOREIGN KEY (project_id, document_id, base_revision_id)
