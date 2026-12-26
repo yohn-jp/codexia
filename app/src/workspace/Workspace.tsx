@@ -766,7 +766,7 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
           const others = current.filter(item => item !== target);
           return floatingTarget ? [...others, target] : others;
         });
-        if (fromMenu || getFocusTarget) setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
+        setMaximizedPanelId(current => (isCurrent() && current !== panelId ? null : current));
         if (fromMenu || inPlace) {
           if (panelMenuRef.current) panelMenuRef.current.open = false;
           setPanelQuery('');
