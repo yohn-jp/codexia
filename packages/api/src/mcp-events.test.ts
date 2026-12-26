@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { McpEventSubscription } from '@codexia/contracts';
-import { oauthGrantId } from './auth-credentials.js';
 import { createMcpEventAccess, type McpEventAuthContext } from './mcp-events.js';
 
 type Where = Parameters<McpEventAuthContext['adapter']['findMany']>[0]['where'];
@@ -39,10 +38,7 @@ function fixture() {
       createVerificationValue: async (value: Omit<Row, 'id'>) => {
         rows.set(value.identifier, { id: String(sequence++).padStart(8, '0'), ...value });
       },
-      updateVerificationByIdentifier: async (identifier: string, value: Pick<Row, 'value' | 'expiresAt'>) => {
-        const row = rows.get(identifier);
-        if (row) rows.set(identifier, { ...row, ...value });
-      },
+      updateVerificationByIdentifier: async () => undefined,
     },
   } as unknown as McpEventAuthContext;
   const access = createMcpEventAccess({
@@ -50,7 +46,6 @@ function fixture() {
     secretKey: 'test-only-secret-key',
     audience: 'https://codexia.example/api',
     ownerSubject: 'owner',
-    issuer: 'https://codexia.example/api/auth',
   });
   const put = (id: string, clientId: string, expiresAt: number) =>
     access.subscriptions.put({
@@ -64,23 +59,15 @@ function fixture() {
     for await (const record of access.subscriptions.listByName('changeset.status_changed')) ids.push(record.id);
     return ids;
   };
-  return { rows, access, put, listed };
+  return { rows, put, listed };
 }
 
-test('listing reaches every stored subscription, drops expired rows and a withdrawn grant unbinds its own', async () => {
-  const { rows, access, put, listed } = fixture();
+test('listing reaches every stored subscription, and drops expired rows', async () => {
+  const { rows, put, listed } = fixture();
   for (let index = 0; index < 30; index++) await put(`expired-${index}`, 'kept', Date.now() - 60 * 60 * 1000);
   const count = 1100;
-  for (let index = 0; index < count; index++) await put(`live-${index}`, index % 2 ? 'withdrawn' : 'kept', Date.now() + 60_000);
+  for (let index = 0; index < count; index++) await put(`live-${index}`, 'kept', Date.now() + 60_000);
 
   assert.equal((await listed()).length, count);
   assert.equal(rows.size, count);
-
-  await access.revokeGrant(oauthGrantId('https://codexia.example/api/auth', 'owner', 'withdrawn'));
-  const consents = { kept: new Set<string>(), withdrawn: new Set<string>() };
-  for await (const record of access.subscriptions.listByName('changeset.status_changed')) {
-    const [, clientId, , consentId] = JSON.parse(record.principal) as string[];
-    consents[clientId as keyof typeof consents].add(consentId as string);
-  }
-  assert.deepEqual([[...consents.kept], [...consents.withdrawn]], [['consent'], ['']]);
 });

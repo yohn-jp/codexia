@@ -214,17 +214,13 @@ function createApiServer(
   const projectEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const localInferenceBridges = new LocalInferenceBridges();
-  const eventAccess = options.oauthMcp && options.betterAuth.mcpEventAccess?.(options.oauthMcp.ownerSubject);
   const unsubscribeCredentialRevocations =
     options.betterAuth.subscribeCredentialRevocations?.(revocation => {
       projectEventStreams.revokeCredential(revocation);
       jobEventStreams.revokeCredential(revocation);
       localInferenceBridges.revokeCredential(revocation);
-      if (revocation.kind === 'oauth-grant')
-        void eventAccess?.revokeGrant(revocation.oauthGrantId).catch(() => {
-          console.error('Codexia MCP event subscriptions of a withdrawn grant could not be ended.');
-        });
     }) ?? (() => {});
+  const eventAccess = options.oauthMcp && options.betterAuth.mcpEventAccess?.(options.oauthMcp.ownerSubject);
   const mcpEvents = eventAccess && {
     subscriptions: eventAccess.subscriptions,
     projectFor: eventAccess.projectFor,

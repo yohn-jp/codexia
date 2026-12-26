@@ -158,13 +158,22 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
         assertPermittableClientId(body.clientId, options.reservedClientIds);
         const projectIds = await verifiedProjectIds(options, body.projectIds);
         const previous = await findGrant(ctx.context.adapter, body.clientId);
+        const withdrawn = previous?.projectIds.some(id => !projectIds.includes(id)) ?? false;
         await ctx.context.adapter.transaction(async transaction => {
           await advanceRevision(transaction, body.revision);
           await storeGrant(transaction, { id: body.clientId, projectIds }, previous !== null);
           await recordAudit(transaction, body.clientId, 'set', projectIds);
+          // A new consent revision ends, permanently, what was bound to the earlier one (MCP event subscriptions).
+          if (withdrawn) {
+            await transaction.updateMany({
+              model: 'oauthConsent',
+              where: [{ field: 'clientId', value: body.clientId }],
+              update: { updatedAt: new Date() },
+            });
+          }
         });
         // Long-running work admitted for a withdrawn project stops now; the next request reads the new assignment.
-        if (previous?.projectIds.some(id => !projectIds.includes(id))) revoked(body.clientId);
+        if (withdrawn) revoked(body.clientId);
         return ctx.json(await summarize(ctx.context.adapter));
       },
     ),

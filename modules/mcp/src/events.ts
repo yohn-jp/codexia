@@ -33,6 +33,8 @@ interface Subscriber {
   readonly known: Map<string, string>;
   /** Event IDs of this pass not yet handed to this subscription. */
   readonly due: Set<string>;
+  /** Set once a pass found the stored record, so that its later absence releases this state. */
+  stored?: boolean;
 }
 
 /** The rows list_change_sets returns, keyed by the ID get_change_set accepts. */
@@ -125,9 +127,11 @@ export function createChangeSetEvents(
 
   async function poll(): Promise<void> {
     const projects = new Map<string, Subscriber[]>();
+    const gone = new Set([...subscribers].filter(([, subscriber]) => subscriber.stored).map(([id]) => id));
     for await (const record of host.subscriptions.listByName(CHANGESET_STATUS_EVENT)) {
       // The SDK removes expired records when it next reads them.
       if (record.expiresAt <= Date.now()) continue;
+      gone.delete(record.id);
       const projectId = await host.projectFor(record.principal);
       if (!projectId) {
         subscribers.delete(record.id);
@@ -140,8 +144,11 @@ export function createChangeSetEvents(
         subscriber = await baseline(projectId);
         subscribers.set(record.id, subscriber);
       }
+      subscriber.stored = true;
       projects.set(projectId, [...(projects.get(projectId) ?? []), subscriber]);
     }
+    // Expired records leave the store without an unsubscribe.
+    for (const id of gone) subscribers.delete(id);
     for (const [projectId, watching] of projects) {
       const events = new Map<string, Change>();
       for (const change of await readChanges(host, projectId)) {

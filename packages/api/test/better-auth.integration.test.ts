@@ -1086,7 +1086,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       assert.equal(webhookEvents().length, beforeWithdrawal);
       assert.ok(!webhookEvents().some(event => event.data.change_set_id === afterWithdrawal.id));
 
-      // Withdrawing the consent ends the stored subscription, so a later consent cannot revive it.
+      // Withdrawing the permission ends the stored subscription, so restoring it cannot revive it.
       for (const row of scopes) {
         await authDatabase.query(`UPDATE codexia_auth.${row.table} SET scopes = $1 WHERE id = $2`, [
           typeof row.scopes === 'string' ? row.scopes : JSON.stringify(row.scopes),
@@ -1095,16 +1095,39 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       }
       const subscriptionCount = async () =>
         (await authDatabase.query("SELECT 1 FROM codexia_auth.verification WHERE identifier LIKE 'codexia:mcp-event:%'")).rowCount;
-      const renewed = await rpc('events/subscribe', subscription);
-      assert.ok(renewed.result?.id);
-      const terminations = () =>
-        webhooks.filter(
-          webhook => webhook.headers['X-MCP-Subscription-Id'] === renewed.result.id && JSON.parse(webhook.body).type === 'terminated',
-        ).length;
-      const terminatedBefore = terminations();
-      assert.equal(await subscriptionCount(), 1);
+      const subscribe = async () => {
+        const result = (await rpc('events/subscribe', subscription)).result;
+        assert.ok(result?.id);
+        const terminations = () =>
+          webhooks.filter(
+            webhook => webhook.headers['X-MCP-Subscription-Id'] === result.id && JSON.parse(webhook.body).type === 'terminated',
+          ).length;
+        const before = terminations();
+        assert.equal(await subscriptionCount(), 1);
+        return async () => {
+          await until(async () => (await subscriptionCount()) === 0, 'subscription removed with the permission');
+          assert.equal(terminations(), before + 1);
+        };
+      };
+      const reassigned = await subscribe();
       const ownerCookie = await fixture.createFreshOwnerSession();
       const ownerHeaders = { cookie: ownerCookie, origin };
+      const assign = async (projectId: string) => {
+        const url = `${baseAuth}/codexia/owner-security/mcp-clients`;
+        const { revision } = (await (await apiRequest(url, { headers: ownerHeaders })).json()) as { revision: number };
+        const response = await apiRequest(`${url}/set`, {
+          method: 'POST',
+          headers: { ...ownerHeaders, 'content-type': 'application/json' },
+          body: JSON.stringify({ clientId: fixture.mcpClientId, projectIds: [projectId], revision }),
+        });
+        assert.equal(response.status, 200, await response.text());
+      };
+      assert.ok(fixture.unassignedMcpProjectId);
+      await assign(fixture.unassignedMcpProjectId);
+      assert.ok(fixture.mcpProjectId);
+      await assign(fixture.mcpProjectId);
+      await reassigned();
+      const consentWithdrawn = await subscribe();
       const identity = (await (await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: ownerHeaders })).json()) as {
         consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
       };
@@ -1116,8 +1139,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
         body: JSON.stringify({ id: consent.id, clientId: consent.clientId, scopes: consent.scopes, revision: consent.revision }),
       });
       assert.equal(revoked.status, 200, await revoked.text());
-      await until(async () => (await subscriptionCount()) === 0, 'subscription removed with the grant');
-      assert.equal(terminations(), terminatedBefore + 1);
+      await consentWithdrawn();
     } finally {
       await authDatabase.end();
     }

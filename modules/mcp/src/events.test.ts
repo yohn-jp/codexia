@@ -102,6 +102,28 @@ test('a retry is withheld after permission is withdrawn, and unsubscribe stops d
   assert.equal(deliveries().length, 1);
 });
 
+test('a subscription that left the store keeps no baseline', async t => {
+  const delivered: string[] = [];
+  const { rpc, subscription, stored, state, events } = fixture(async request => {
+    const body = JSON.parse(request.body);
+    if (body.challenge) return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    delivered.push(body.eventId);
+    return { status: 200, body: '' };
+  });
+  t.after(() => events.dispose());
+  assert.ok((await rpc('events/subscribe', subscription('https://receiver.example.com/events'))).result.id);
+  await events.poll();
+  const [id, record] = [...stored][0] as [string, McpEventSubscription];
+  stored.delete(id);
+  await events.poll();
+  // Returning under the same ID starts from the current state instead of the released one.
+  state.changes = [{ id: 'change-1', version: 1, status: 'proposed' }];
+  stored.set(id, record);
+  await events.poll();
+  await events.extension.settled();
+  assert.deepEqual(delivered, []);
+});
+
 test('stopping the module aborts a delivery in flight and sends nothing afterwards', async () => {
   const posts: AbortSignal[] = [];
   const { rpc, subscription, state, events } = fixture(async request => {

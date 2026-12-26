@@ -2,7 +2,6 @@ import type { McpEventSubscription } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ChangeSet, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
-import { oauthGrantId } from './auth-credentials.js';
 import { readMcpClientProjects } from './mcp-clients.js';
 import { listNativeChangeSets } from './native-knowledge-service.js';
 import { isVisibleProposal } from './server/request-input.js';
@@ -43,7 +42,6 @@ export interface McpEventAccessOptions {
   readonly secretKey: string;
   readonly audience: string;
   readonly ownerSubject: string;
-  readonly issuer: string;
   readonly now?: () => number;
 }
 
@@ -60,18 +58,22 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
   const decode = async (value: string): Promise<McpEventSubscription> =>
     JSON.parse(await symmetricDecrypt({ key: options.secretKey, data: value })) as McpEventSubscription;
 
-  /** Every permission a delivery depends on, read now. */
-  async function permitted(userId: string, clientId: string, projectId: string, consentId?: string): Promise<string | undefined> {
+  /**
+   * Every permission a delivery depends on, read now. Returns the revision of the consent in force, which a
+   * withdrawal deletes or touches; a subscription bound to it can therefore never be revived.
+   */
+  async function permitted(userId: string, clientId: string, projectId: string): Promise<string | undefined> {
     if (userId !== options.ownerSubject) return undefined;
     const { adapter } = await options.context();
-    if (!(await readMcpClientProjects(adapter, clientId, options.audience))?.includes(projectId)) return undefined;
     const holder: Where[] = [
       { field: 'clientId', value: clientId },
       { field: 'userId', value: userId },
     ];
-    const consents = await adapter.findMany<{ id: string; scopes?: string[] }>({ model: 'oauthConsent', where: holder });
-    const consent = consents.find(item => (consentId === undefined || item.id === consentId) && item.scopes?.includes('mcp:read'));
+    const consents = await adapter.findMany<{ id: string; scopes?: string[]; updatedAt: Date }>({ model: 'oauthConsent', where: holder });
+    const consent = consents.find(item => item.scopes?.includes('mcp:read'));
     if (!consent) return undefined;
+    // Read after the consent: a revision read before a withdrawal cannot pass with the assignment read after it.
+    if (!(await readMcpClientProjects(adapter, clientId, options.audience))?.includes(projectId)) return undefined;
     for (const model of ['oauthRefreshToken', 'oauthAccessToken']) {
       // Newest first: rotated and expired tokens accumulate past the adapter's default page.
       const credentials = await adapter.findMany<LiveCredential>({
@@ -87,7 +89,7 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
           item.scopes?.includes('mcp:read') &&
           item.resources?.includes(options.audience),
       );
-      if (usable) return consent.id;
+      if (usable) return `${consent.id}@${new Date(consent.updatedAt).getTime()}`;
     }
     return undefined;
   }
@@ -111,41 +113,16 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
     }
   }
 
-  async function put(record: McpEventSubscription): Promise<void> {
-    const { adapter, internalAdapter } = await options.context();
-    const stored = {
-      value: await symmetricEncrypt({ key: options.secretKey, data: JSON.stringify(record) }),
-      expiresAt: new Date(record.expiresAt + EXPIRED_RETENTION_MS),
-    };
-    if (await adapter.findOne({ model: 'verification', where: identified(record.id) })) {
-      await internalAdapter.updateVerificationByIdentifier(`${IDENTIFIER_PREFIX}${record.id}`, stored);
-    } else {
-      await internalAdapter.createVerificationValue({ identifier: `${IDENTIFIER_PREFIX}${record.id}`, ...stored });
-    }
-  }
-
   return {
     /** Binds a subscription to the client, subject, project and the consent in force when it subscribed. */
     async principal(clientId: string, userId: string, projectId: string): Promise<string | null> {
-      const consentId = await permitted(userId, clientId, projectId);
-      return consentId ? JSON.stringify([userId, clientId, projectId, consentId]) : null;
+      const revision = await permitted(userId, clientId, projectId);
+      return revision ? JSON.stringify([userId, clientId, projectId, revision]) : null;
     },
     async projectFor(principal: string): Promise<string | undefined> {
-      const [userId, clientId, projectId, consentId] = JSON.parse(principal) as string[];
-      if (!userId || !clientId || !projectId || !consentId) return undefined;
-      return (await permitted(userId, clientId, projectId, consentId)) ? projectId : undefined;
-    },
-    /**
-     * Unbinds a withdrawn client's subscriptions from their consent, so restoring the permission cannot revive them.
-     * The module's next pass sends `terminated` and removes them.
-     */
-    async revokeGrant(grantId: string): Promise<void> {
-      for await (const record of stored()) {
-        const [userId, clientId, projectId] = JSON.parse(record.principal) as string[];
-        if (userId && clientId && oauthGrantId(options.issuer, userId, clientId) === grantId) {
-          await put({ ...record, principal: JSON.stringify([userId, clientId, projectId, '']) });
-        }
-      }
+      const [userId, clientId, projectId, revision] = JSON.parse(principal) as string[];
+      if (!userId || !clientId || !projectId || !revision) return undefined;
+      return (await permitted(userId, clientId, projectId)) === revision ? projectId : undefined;
     },
     subscriptions: {
       async get(id: string): Promise<McpEventSubscription | undefined> {
@@ -153,7 +130,18 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
         const row = await adapter.findOne<{ value: string }>({ model: 'verification', where: identified(id) });
         return row ? decode(row.value) : undefined;
       },
-      put,
+      async put(record: McpEventSubscription): Promise<void> {
+        const { adapter, internalAdapter } = await options.context();
+        const stored = {
+          value: await symmetricEncrypt({ key: options.secretKey, data: JSON.stringify(record) }),
+          expiresAt: new Date(record.expiresAt + EXPIRED_RETENTION_MS),
+        };
+        if (await adapter.findOne({ model: 'verification', where: identified(record.id) })) {
+          await internalAdapter.updateVerificationByIdentifier(`${IDENTIFIER_PREFIX}${record.id}`, stored);
+        } else {
+          await internalAdapter.createVerificationValue({ identifier: `${IDENTIFIER_PREFIX}${record.id}`, ...stored });
+        }
+      },
       async delete(id: string): Promise<boolean> {
         const { adapter } = await options.context();
         return (await adapter.deleteMany({ model: 'verification', where: identified(id) })) > 0;
