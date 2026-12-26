@@ -675,3 +675,170 @@ test('a document evidence list reuses its rows and Revision, and reads history o
   assert.equal(calls.listEvidenceHistory, 6, 'one history read per detail, including historical quote fallback');
   assert.equal(calls.scanEvidenceLinkPages, 4, 'detail and list use the same bounded projection');
 });
+
+test('project audit records committed owner changes, deduplicates native revision receipts, and pages within one work', async () => {
+  const p = await project('project-audit');
+  const other = await project('project-audit-other');
+  const invoke = (operation: string, params: Record<string, string>, body: unknown, query = new URLSearchParams()) =>
+    handlePersistenceOperation(operation, {
+      persistence,
+      params,
+      body,
+      query,
+      requestHeaders: {},
+      requireAuthor: async () => 'verified-owner',
+    });
+  const title = await invoke('persistence_project_patch', { projectId: p.id }, { title: 'new title', expectedVersion: p.version });
+  assert.equal(title.status, 200);
+  const conflict = await invoke('persistence_project_patch', { projectId: p.id }, { title: 'stale title', expectedVersion: p.version });
+  assert.equal(conflict.status, 409);
+  const nodeId = randomUUID();
+  assert.equal(
+    (
+      await invoke(
+        'persistence_node_put',
+        { projectId: p.id, nodeId },
+        { type: 'person', name: '秘密の名前', attributes: {}, status: 'proposed', expectedVersion: null },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await invoke('persistence_project_patch', { projectId: other.id }, { title: 'other work', expectedVersion: other.version })).status,
+    200,
+  );
+  const page = await invoke('persistence_project_audit_get', { projectId: p.id }, undefined, new URLSearchParams('limit=1'));
+  assert.equal(page.status, 200);
+  const first = page.body as {
+    entries: Array<{
+      id: string;
+      operation: string;
+      actorId: string;
+      actorKind: string;
+      beforeVersion: number;
+      afterVersion: number;
+      targets: unknown;
+    }>;
+    nextCursor: string | null;
+  };
+  assert.equal(first.entries.length, 1);
+  assert.equal(first.entries[0]?.actorId, 'verified-owner');
+  assert.equal(first.entries[0]?.actorKind, 'owner');
+  assert.equal(first.entries[0]?.operation, 'knowledge.node.save');
+  assert.deepEqual(first.entries[0]?.targets, [{ resource: 'knowledge_node', id: nodeId }]);
+  assert.equal(first.entries[0]?.beforeVersion, p.version + 1);
+  assert.equal(first.entries[0]?.afterVersion, p.version + 2);
+  assert.ok(first.nextCursor);
+  assert.ok(!JSON.stringify(first).includes('秘密の名前'));
+  const second = await invoke(
+    'persistence_project_audit_get',
+    { projectId: p.id },
+    undefined,
+    new URLSearchParams({ limit: '1', cursor: first.nextCursor }),
+  );
+  const secondBody = second.body as typeof first;
+  assert.equal(secondBody.entries.length, 1);
+  assert.equal(secondBody.entries[0]?.operation, 'project.update');
+  assert.equal(secondBody.nextCursor, null);
+  const createInput = {
+    persistence,
+    params: { projectId: p.id },
+    body: { kind: 'scene', title: 'A', markdown: 'private manuscript' },
+    query: new URLSearchParams(),
+    requestHeaders: { 'idempotency-key': 'audit-document' },
+    requireAuthor: async () => 'verified-owner',
+  };
+  const created = await handlePersistenceOperation('persistence_documents_post', createInput);
+  assert.equal(created.status, 201);
+  const replay = await handlePersistenceOperation('persistence_documents_post', createInput);
+  assert.equal(replay.status, 201);
+  const history = await invoke('persistence_project_audit_get', { projectId: p.id }, undefined);
+  const records = history.body as typeof first;
+  assert.equal(records.entries.length, 3);
+  assert.equal(records.entries[0]?.operation, 'document.create');
+  assert.equal(records.entries[0]?.actorKind, 'owner');
+  assert.equal(records.entries[0]?.actorId, 'verified-owner');
+  assert.equal(records.entries[0]?.beforeVersion, p.version + 2);
+  assert.equal(records.entries[0]?.afterVersion, p.version + 3);
+  assert.ok(!JSON.stringify(records).includes('private manuscript'));
+  await assert.rejects(
+    handlePersistenceOperation('persistence_project_audit_get', {
+      persistence,
+      params: { projectId: p.id },
+      query: new URLSearchParams(),
+      body: undefined,
+      requestHeaders: {},
+      requireAuthor: async () => {
+        throw new Error('not authorized');
+      },
+    }),
+    /not authorized/,
+  );
+  const core = new CoreStore({ persistence });
+  const pending = await core.proposeHierarchyCreate(
+    p.id,
+    { kind: 'volume', id: 'vol-audit', title: 'Volume' },
+    {
+      projectVersion: p.version + 3,
+      actorId: 'external-agent',
+      origin: 'external-agent',
+      idempotencyKey: 'native-audit-volume',
+    },
+  );
+  assert.equal(((await invoke('persistence_project_audit_get', { projectId: p.id }, undefined)).body as typeof first).entries.length, 3);
+  const approved = await approveNativeChangeSet(persistence, p.id, pending.changeSet.id, pending.changeSet.version, 'verified-owner');
+  const application = await applyNativeChangeSet(persistence, p.id, approved.id, approved.version);
+  assert.equal(application.beforeProjectVersion, p.version + 3);
+  assert.equal(application.afterProjectVersion, p.version + 4);
+  const appliedRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined)).body as typeof first;
+  assert.equal(appliedRows.entries.length, 4);
+  assert.equal(appliedRows.entries[0]?.operation, 'document.create');
+  assert.equal(appliedRows.entries[0]?.actorKind, 'owner');
+  assert.equal(appliedRows.entries[0]?.actorId, 'verified-owner');
+  assert.equal(appliedRows.entries[0]?.beforeVersion, p.version + 3);
+  assert.equal(appliedRows.entries[0]?.afterVersion, p.version + 4);
+  assert.equal((await applyNativeChangeSet(persistence, p.id, approved.id, approved.version)).replayed, true);
+  assert.equal(((await invoke('persistence_project_audit_get', { projectId: p.id }, undefined)).body as typeof first).entries.length, 4);
+  const delegated = await core.proposeHierarchyCreate(
+    p.id,
+    { kind: 'volume', id: 'coauthor-vol-audit', title: 'Coauthor' },
+    {
+      projectVersion: p.version + 4,
+      actorId: 'mcp:fixture-client:verified-owner',
+      origin: 'external-agent',
+      idempotencyKey: 'coauthor-audit-volume',
+      coauthor: { subject: 'verified-owner', clientId: 'fixture-client', grantRevision: 2, assertActive: () => {} },
+    },
+  );
+  assert.equal(delegated.changeSet.status, 'applied');
+  const delegatedRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
+    .body as import('@codexia/persistence-contracts').ProjectAuditPage;
+  assert.equal(delegatedRows.entries.length, 5);
+  assert.equal(delegatedRows.entries[0]?.actorKind, 'external-agent');
+  assert.equal(delegatedRows.entries[0]?.actorId, 'verified-owner');
+  assert.equal(delegatedRows.entries[0]?.clientId, 'fixture-client');
+  assert.equal(delegatedRows.entries[0]?.afterVersion, p.version + 5);
+  const snapshot = (await core.observe(p.id)).snapshot;
+  const operation: import('@codexia/contracts').ChangeOperation = {
+    id: randomUUID(),
+    generation: 1,
+    projectId: p.id,
+    baseProjectVersion: snapshot.projectVersion,
+    effect: 'metadata',
+    reads: [],
+    writes: [{ path: 'notes/audit.md', revision: null, content: 'private core notes' }],
+    message: 'audit fixture',
+  };
+  const proposal = { id: randomUUID(), snapshot, source: 'author' as const, operations: [operation] };
+  await core.propose(p.id, proposal);
+  await core.approve(p.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'verified-owner' });
+  const receipt = await core.apply(p.id, operation);
+  assert.ok(receipt.appliedAt);
+  const coreRows = (await invoke('persistence_project_audit_get', { projectId: p.id }, undefined))
+    .body as import('@codexia/persistence-contracts').ProjectAuditPage;
+  assert.equal(coreRows.entries.length, 6);
+  assert.equal(coreRows.entries[0]?.operation, 'core.proposal.apply');
+  assert.equal(coreRows.entries[0]?.actorId, 'verified-owner');
+  assert.equal(coreRows.entries[0]?.proposalId, proposal.id);
+  assert.ok(!JSON.stringify(coreRows).includes('private core notes'));
+});

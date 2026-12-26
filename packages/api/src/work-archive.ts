@@ -962,6 +962,17 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
         value: { payloadSha256: target.hash, archiveFormat: WORK_ARCHIVE_FORMAT },
         expectedVersion: null,
       });
+      await tx.finalizeProjectVersions(project.id);
+      const auditedProject = await tx.getProject(project.id);
+      if (!auditedProject) fail(503, 'WORK_IMPORT_INCOMPLETE', 'Imported project could not be read in transaction');
+      await tx.recordProjectAudit({
+        projectId: project.id,
+        actorId: authorId,
+        operation: 'project.import',
+        targets: [{ resource: 'project', id: project.id }],
+        beforeVersion: null,
+        afterVersion: auditedProject.version,
+      });
       return {
         project,
         replayed: false,

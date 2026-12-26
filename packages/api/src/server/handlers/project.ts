@@ -56,9 +56,9 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       return;
     },
     projects_create_post: async ({ parsedBody, requireAuthorSession, json }) => {
-      await requireAuthorSession();
+      const actorId = await requireAuthorSession();
       const { title } = parsedBody as { title: string };
-      const project = await store.createProject({ title: title.trim() });
+      const project = await store.createProject({ title: title.trim() }, actorId);
       json(201, project);
       return;
     },

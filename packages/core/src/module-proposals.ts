@@ -396,6 +396,10 @@ export class ModuleProposals {
         operationId: operation.id,
         generation: operation.generation,
         projectVersion: after.project.version,
+        appliedAt: new Date().toISOString(),
+        appliedBy: authorId,
+        operationDigest: digest,
+        beforeProjectVersion: manifest.project.version,
         revisions: operation.writes.map(write => ({
           path: write.path,
           revision: after.files[write.path]?.revision ?? null,

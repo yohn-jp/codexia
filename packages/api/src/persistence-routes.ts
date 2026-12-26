@@ -53,6 +53,36 @@ export interface PersistenceRouteInput {
   requireAuthor: () => Promise<string>;
 }
 
+/** Owner-only direct writes missing an existing durable receipt. Record one successful transaction, not attempted requests. */
+function auditedOwnerWrite(
+  persistence: Persistence,
+  projectId: ProjectId,
+  actorId: string,
+  operation: string,
+  targets: readonly import('@codexia/persistence-contracts').ProjectAuditTarget[],
+) {
+  return <T>(work: (transaction: import('@codexia/persistence-contracts').PersistenceTransaction) => Promise<T>) =>
+    persistence.transaction(async transaction => {
+      await transaction.assertProjectVersion(projectId);
+      const before = await transaction.getProject(projectId);
+      if (!before) failure(404, 'PERSISTENCE_NOT_FOUND', 'Project was not found');
+      const result = await work(transaction);
+      await transaction.finalizeProjectVersions(projectId);
+      const after = await transaction.getProject(projectId);
+      if (!after) failure(404, 'PERSISTENCE_NOT_FOUND', 'Project was not found');
+      if (after.version !== before.version)
+        await transaction.recordProjectAudit({
+          projectId,
+          actorId,
+          operation,
+          targets,
+          beforeVersion: before.version,
+          afterVersion: after.version,
+        });
+      return result;
+    });
+}
+
 export interface PersistenceRouteResponse {
   status: number;
   body: unknown;
@@ -238,18 +268,38 @@ const handlers: Record<string, PersistenceHandler> = {
     return { status: 200, body: { projects, nextCursor } };
   },
   persistence_projects_post: async (input, persistence) => {
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const title = requiredString(body.title, 'title');
     if (body.settings !== undefined && !isRecord(body.settings)) failure(400, 'INVALID_BODY', 'settings must be a JSON object');
-    const project = await persistence.transaction(transaction =>
-      transaction.createProject({
+    const project = await persistence.transaction(async transaction => {
+      const created = await transaction.createProject({
         ...(typeof body.id === 'string' ? { id: body.id as ProjectId } : {}),
         title,
         settings: (body.settings ?? {}) as JsonObject,
-      }),
-    );
+      });
+      await transaction.recordProjectAudit({
+        projectId: created.id,
+        actorId: authorId,
+        operation: 'project.create',
+        targets: [{ resource: 'project', id: created.id }],
+        beforeVersion: null,
+        afterVersion: created.version,
+      });
+      return created;
+    });
     return { status: 201, body: { project } };
+  },
+  persistence_project_audit_get: async (input, persistence) => {
+    await input.requireAuthor();
+    const projectId = input.params.projectId as ProjectId;
+    return {
+      status: 200,
+      body: await persistence.read(async reader => {
+        if (!(await reader.getProject(projectId))) failure(404, 'PERSISTENCE_NOT_FOUND', 'Project was not found');
+        return reader.listProjectAudit(projectId, requestLimit(input.query.get('limit'), 50, 200), input.query.get('cursor') ?? undefined);
+      }),
+    };
   },
   persistence_review_feed_get: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
@@ -296,9 +346,10 @@ const handlers: Record<string, PersistenceHandler> = {
   },
   persistence_project_patch: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const project = await persistence.transaction(transaction =>
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'project.update', [{ resource: 'project', id: projectId }]);
+    const project = await write(transaction =>
       transaction.updateProject({
         projectId,
         expectedVersion: integer(body.expectedVersion, 'expectedVersion', 1),
@@ -336,27 +387,29 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const result = await persistence.transaction(transaction =>
-      transaction.createDocument({
-        projectId,
-        ...(typeof body.documentId === 'string' ? { documentId: body.documentId as DocumentId } : {}),
-        ...(body.parentId === null
-          ? { parentId: null }
-          : typeof body.parentId === 'string'
-            ? { parentId: body.parentId as DocumentId }
-            : {}),
-        kind: requiredString(body.kind, 'kind'),
-        title: requiredString(body.title, 'title'),
-        orderKey: typeof body.orderKey === 'string' ? body.orderKey : '0000',
-        ...(body.appendToEnd === undefined || body.appendToEnd === false
-          ? {}
-          : body.appendToEnd === true
-            ? { appendToEnd: true }
-            : failure(400, 'INVALID_BODY', 'appendToEnd must be a boolean')),
-        markdown: typeof body.markdown === 'string' ? body.markdown : failure(400, 'INVALID_BODY', 'markdown must be a string'),
-        authorId,
-        idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
-      }),
+    const result = await persistence.transaction(
+      transaction =>
+        transaction.createDocument({
+          projectId,
+          ...(typeof body.documentId === 'string' ? { documentId: body.documentId as DocumentId } : {}),
+          ...(body.parentId === null
+            ? { parentId: null }
+            : typeof body.parentId === 'string'
+              ? { parentId: body.parentId as DocumentId }
+              : {}),
+          kind: requiredString(body.kind, 'kind'),
+          title: requiredString(body.title, 'title'),
+          orderKey: typeof body.orderKey === 'string' ? body.orderKey : '0000',
+          ...(body.appendToEnd === undefined || body.appendToEnd === false
+            ? {}
+            : body.appendToEnd === true
+              ? { appendToEnd: true }
+              : failure(400, 'INVALID_BODY', 'appendToEnd must be a boolean')),
+          markdown: typeof body.markdown === 'string' ? body.markdown : failure(400, 'INVALID_BODY', 'markdown must be a string'),
+          authorId,
+          idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
+        }),
+      { ownerActorId: authorId },
     );
     return { status: 201, body: result };
   },
@@ -414,13 +467,14 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_document_metadata_patch: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const projectVersion = body.projectVersion === undefined ? undefined : integer(body.projectVersion, 'projectVersion', 1);
     // A sibling place is relative to the whole structure the author saw, so it cannot be applied without that version.
     if (body.position !== undefined && projectVersion === undefined)
       failure(400, 'INVALID_BODY', 'projectVersion is required when position is given');
-    const { renumbered, ...document } = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'document.metadata', [{ resource: 'document', id: documentId }]);
+    const { renumbered, ...document } = await write(async transaction => {
       if (projectVersion !== undefined) await transaction.assertProjectVersion(projectId, projectVersion);
       return transaction.updateDocument({
         projectId,
@@ -439,9 +493,10 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_document_delete: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const document = await persistence.transaction(transaction =>
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'document.delete', [{ resource: 'document', id: documentId }]);
+    const document = await write(transaction =>
       transaction.deleteDocument({
         projectId,
         documentId,
@@ -479,15 +534,17 @@ const handlers: Record<string, PersistenceHandler> = {
       insert,
     }));
     try {
-      const result = await persistence.transaction(transaction =>
-        transaction.saveDocument({
-          ...ids,
-          changes,
-          resultingSha256: requiredString(body.resultingSha256, 'resultingSha256'),
-          authorId,
-          clientId: requiredString(input.requestHeaders?.['x-client-id'] ?? body.clientId, 'clientId'),
-          idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
-        }),
+      const result = await persistence.transaction(
+        transaction =>
+          transaction.saveDocument({
+            ...ids,
+            changes,
+            resultingSha256: requiredString(body.resultingSha256, 'resultingSha256'),
+            authorId,
+            clientId: requiredString(input.requestHeaders?.['x-client-id'] ?? body.clientId, 'clientId'),
+            idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
+          }),
+        { ownerActorId: authorId },
       );
       return { status: 200, body: result };
     } catch (error) {
@@ -515,13 +572,15 @@ const handlers: Record<string, PersistenceHandler> = {
     const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const ids = documentWriteIds(input.params, body.baseRevisionId);
-    const result = await persistence.transaction(transaction =>
-      transaction.restoreDocumentRevision({
-        ...ids,
-        sourceRevisionId: requiredString(body.sourceRevisionId, 'sourceRevisionId').toLowerCase() as RevisionId,
-        authorId,
-        idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
-      }),
+    const result = await persistence.transaction(
+      transaction =>
+        transaction.restoreDocumentRevision({
+          ...ids,
+          sourceRevisionId: requiredString(body.sourceRevisionId, 'sourceRevisionId').toLowerCase() as RevisionId,
+          authorId,
+          idempotencyKey: idempotencyKey(input.requestHeaders?.['idempotency-key']),
+        }),
+      { ownerActorId: authorId },
     );
     return { status: 200, body: result };
   },
@@ -553,7 +612,11 @@ const handlers: Record<string, PersistenceHandler> = {
     const toUtf16 = integer(body.toUtf16, 'toUtf16');
     const status = allowedStatus(body.status ?? 'proposed', ['proposed', 'confirmed'] as const, 'status');
     const nodeId = optionalString(body.nodeId, 'nodeId') as KnowledgeNodeId | undefined;
-    const result = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.anchor.create', [
+      { resource: 'evidence_anchor', id: evidenceId },
+      ...(nodeId ? [{ resource: 'mention_link', id: JSON.stringify([evidenceId, nodeId]) }] : []),
+    ]);
+    const result = await write(async transaction => {
       const revision = await transaction.getRevision(projectId, documentId, revisionId);
       if (!revision) failure(404, 'PERSISTENCE_NOT_FOUND', 'Document revision was not found');
       if (toUtf16 <= fromUtf16 || toUtf16 > revision.markdown.length)
@@ -588,9 +651,12 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;
     const evidenceId = input.params.anchorId as EvidenceId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const result = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.anchor.save', [
+      { resource: 'evidence_anchor', id: evidenceId },
+    ]);
+    const result = await write(async transaction => {
       const current = await transaction.getEvidenceAnchor(projectId, evidenceId);
       if (!current || current.documentId !== documentId) failure(404, 'PERSISTENCE_NOT_FOUND', 'Text Anchor was not found');
       const revisionId = requiredString(body.revisionId, 'revisionId') as RevisionId;
@@ -619,7 +685,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;
     const evidenceId = input.params.anchorId as EvidenceId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const assertionId = requiredString(body.id, 'id') as AssertionId;
     const nodeId = requiredString(body.nodeId, 'nodeId') as KnowledgeNodeId;
@@ -628,7 +694,11 @@ const handlers: Record<string, PersistenceHandler> = {
     const perspective = requiredString(body.perspective, 'perspective');
     const revisionId = requiredString(body.revisionId, 'revisionId') as RevisionId;
     const expectedAnchorVersion = integer(body.expectedAnchorVersion, 'expectedAnchorVersion', 1);
-    const assertion = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.assertion.create', [
+      { resource: 'assertion', id: assertionId },
+      { resource: 'assertion_evidence', id: JSON.stringify([assertionId, evidenceId]) },
+    ]);
+    const assertion = await write(async transaction => {
       await transaction.assertProjectVersion(projectId);
       const anchor = await transaction.getEvidenceAnchor(projectId, evidenceId);
       const document = await transaction.getDocument(projectId, documentId);
@@ -667,11 +737,14 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const documentId = input.params.documentId as DocumentId;
     const evidenceId = input.params.anchorId as EvidenceId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
     const nodeId = requiredString(body.nodeId, 'nodeId') as KnowledgeNodeId;
     const status = allowedStatus(body.status ?? 'proposed', MENTION_STATUSES, 'status');
-    const result = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.mention.save', [
+      { resource: 'mention_link', id: JSON.stringify([evidenceId, nodeId]) },
+    ]);
+    const result = await write(async transaction => {
       await transaction.assertProjectVersion(projectId);
       const anchor = await transaction.getEvidenceAnchor(projectId, evidenceId);
       if (!anchor || anchor.documentId !== documentId) failure(404, 'PERSISTENCE_NOT_FOUND', 'Text Anchor was not found');
@@ -701,9 +774,10 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_node_put: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const nodeId = input.params.nodeId as KnowledgeNodeId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const node = await persistence.transaction(transaction =>
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'knowledge.node.save', [{ resource: 'knowledge_node', id: nodeId }]);
+    const node = await write(transaction =>
       transaction.saveKnowledgeNode({
         projectId,
         id: nodeId,
@@ -736,22 +810,28 @@ const handlers: Record<string, PersistenceHandler> = {
     const targetId = requiredString(body.targetId, 'targetId') as KnowledgeNodeId;
     const projectVersion = integer(body.projectVersion, 'projectVersion', 0);
     const previewDigest = requiredString(body.previewDigest, 'previewDigest');
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'knowledge.merge', [
+      { resource: 'knowledge_node', id: nodeId },
+      { resource: 'knowledge_node', id: targetId },
+    ]);
     return {
       status: 200,
-      body: await persistence.transaction(tx =>
-        applyKnowledgeMerge(tx, projectId, nodeId, targetId, projectVersion, previewDigest, authorId),
-      ),
+      body: await write(tx => applyKnowledgeMerge(tx, projectId, nodeId, targetId, projectVersion, previewDigest, authorId)),
     };
   },
   persistence_node_aliases_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const nodeId = input.params.nodeId as KnowledgeNodeId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const alias = await persistence.transaction(transaction =>
+    const recordId = (typeof body.id === 'string' ? body.id : randomUUID()) as never;
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'knowledge.alias.save', [
+      { resource: 'knowledge_alias', id: recordId },
+    ]);
+    const alias = await write(transaction =>
       transaction.saveKnowledgeAlias({
         projectId,
-        id: (typeof body.id === 'string' ? body.id : randomUUID()) as never,
+        id: recordId,
         nodeId,
         surface: requiredString(body.surface, 'surface'),
         normalized: requiredString(body.normalized, 'normalized'),
@@ -764,12 +844,16 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_node_relations_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const nodeId = input.params.nodeId as KnowledgeNodeId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const relation = await persistence.transaction(transaction =>
+    const recordId = (typeof body.id === 'string' ? body.id : randomUUID()) as never;
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'knowledge.relation.save', [
+      { resource: 'knowledge_relation', id: recordId },
+    ]);
+    const relation = await write(transaction =>
       transaction.saveKnowledgeRelation({
         projectId,
-        id: (typeof body.id === 'string' ? body.id : randomUUID()) as never,
+        id: recordId,
         sourceId: nodeId,
         targetId: requiredString(body.targetId, 'targetId') as KnowledgeNodeId,
         type: requiredString(body.type, 'type'),
@@ -800,9 +884,12 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_assertion_put: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const assertionId = input.params.assertionId as AssertionId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const assertion = await persistence.transaction(async transaction => {
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.assertion.save', [
+      { resource: 'assertion', id: assertionId },
+    ]);
+    const assertion = await write(async transaction => {
       await transaction.assertProjectVersion(projectId);
       const existing = await transaction.getAssertion(projectId, assertionId);
       const proposition = (
@@ -863,11 +950,12 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_assertion_reviews_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const assertionId = input.params.assertionId as AssertionId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as { review: FactReview; expectedVersion: number | null };
-    const history = await persistence.transaction(transaction =>
-      saveFactReviews(transaction, projectId, assertionId, [body.review], body.expectedVersion),
-    );
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.assertion.review', [
+      { resource: 'assertion', id: assertionId },
+    ]);
+    const history = await write(transaction => saveFactReviews(transaction, projectId, assertionId, [body.review], body.expectedVersion));
     return { status: 201, body: history };
   },
   persistence_assertion_evidence_get: async (input, persistence) => {
@@ -879,9 +967,12 @@ const handlers: Record<string, PersistenceHandler> = {
   persistence_assertion_evidence_post: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;
     const assertionId = input.params.assertionId as AssertionId;
-    await input.requireAuthor();
+    const authorId = await input.requireAuthor();
     const body = input.body as Record<string, unknown>;
-    const evidence = await persistence.transaction(transaction =>
+    const write = auditedOwnerWrite(persistence, projectId, authorId, 'evidence.assertion.link', [
+      { resource: 'assertion_evidence', id: JSON.stringify([assertionId, body.evidenceId]) },
+    ]);
+    const evidence = await write(transaction =>
       transaction.linkAssertionEvidence(
         {
           projectId,

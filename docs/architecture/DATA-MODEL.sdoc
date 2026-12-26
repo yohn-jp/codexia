@@ -26,6 +26,7 @@ TITLE: 永続化の境界
 MID: 526d276a31fbd43a824a2b1827604d1d
 STATEMENT: >>>
 - PostgreSQL が Project、Document、Document Revision、Knowledge、Evidence、Assertion、ChangeSet、ModuleRecord を所有する。すべての対象資源は project により分離する。
+- 作品の変更監査は確定済みの保存receipt、ChangeSet適用receipt、Core提案適用receiptを参照し、既存receiptのない作者の直接変更だけを追記専用の作品別監査receiptとして変更と同じtransactionに保存する。実行主体は認証済み作者または明示委譲されたOAuthクライアントに由来し、クライアント自己申告のidentityで置き換えない。変更対象、操作、確定時刻、前後の作品版、既存Revision/ChangeSetへの参照を、作者だけが有界ページで参照できる。過去の不明情報を補造せず、未成立の変更や同一receiptの再送を確定履歴として複製しない。原稿本文、秘密、UIの一時状態は追加監査receiptに格納しない。
 - Better Auth のユーザー・Passkey・セッション・OAuth クライアント等は同一 PostgreSQL サービス上の**別認証スキーマ**と認証用ロールの責務である。原稿 schema の entity と混ぜない。
 - IndexedDB とネイティブの保護されたローカルjournalは作者・作品・文書に束縛した未確定ドラフト・提案回復領域であり、サーバー正本ではない。現行の `codexia-history` は操作履歴などの運用状態を保持する移行対象であり、原稿の代替正本ではない。
 - 原稿構成・本文の実体は Git の checkout、YAML ファイル配置、Git commit、一般ファイルストアのいずれにも存在させない。

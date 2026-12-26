@@ -236,7 +236,7 @@ SELECT is_empty($$SELECT n.nspname || '.' || c.relname || ':' || p FROM pg_catal
   CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS privilege(p)
   WHERE n.nspname IN ('public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state') AND c.relkind IN ('r', 'p', 'v', 'm')
     AND has_table_privilege('codexia', c.oid, privilege.p) <> (privilege.p IN ('SELECT', 'INSERT')
-      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass))$$,
+      OR c.oid NOT IN ('public.document_revision'::regclass, 'public.edit_operation'::regclass, 'public.project_operation_audit'::regclass))$$,
   'DBV-006 the application login holds exactly its DML on every managed table');
 SELECT ok(obj_description('public'::regnamespace, 'pg_namespace') ~ '^codexia-schema:sha256:[a-f0-9]{64}$',
   'DBV-006 the schema has a certified release binding');

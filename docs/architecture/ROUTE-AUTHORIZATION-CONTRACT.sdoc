@@ -108,6 +108,7 @@ STATEMENT: >>>
 | `GET /api/session`、`GET /api/v1/persistence/status` | OWNER-API。workspace認証とDBの独立観測 | 画面stateをowner資格とみなす。`/api/session`は認証済みownerの安定識別子を返す |
 | `GET /api/v1/persistence/projects*` | OWNER-API、毎回project/object scopeを検証 | MCP直アクセス、project列挙 |
 | `POST/PATCH/PUT/DELETE /api/v1/persistence/*` | OWNER-API、対象・version/revision・冪等キー・transaction前提 | stale write、他作品、提案による承認迂回 |
+| `/api/v1/persistence/projects/:id/audit` | 認証済み作者のみ・作品別の確定変更履歴 | MCP/SETUP/SHAREからの参照 |
 | `/api/v1/persistence/projects/:id/{changesets,review-feed}` | 読取はOWNER-API、`approve/reject/apply`は作者の別操作＋最新version | MCP/SETUP/SHAREの判断・適用 |
 | `GET /api/projects*`、`GET /api/projects/:id/*` | OWNER-API。またはMCP-CLIENTの`mcp:read`＋server project assignment | clientの申告projectIdだけを信用しない |
 | `POST /api/projects/:id/actions/:name` | OWNER-API、またはMCP-CLIENTが許可された`read/compute/propose` effect | action名変更やgeneric dispatch経由の権限上限回避 |
