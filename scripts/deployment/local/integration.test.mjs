@@ -11,7 +11,7 @@ import { preparedCandidateBinding, rebindPreparation, resolvePreparedCandidate }
 import { createCloudflareObserver, loadContract, plannedImports } from './cloudflare-observer.mjs';
 import { createDiagnostics } from './diagnostics.mjs';
 import { h, outputsOf, r4Infrastructure, scenario } from './integration.fixture.mjs';
-import { EXIT, migratePublicProtocol, runLocalBootstrap } from './session.mjs';
+import { EXIT, migratePublicProtocol, NeedsAction, runLocalBootstrap } from './session.mjs';
 
 const approvePlan = (_s, sink) => async request => {
   sink.push(request);
@@ -217,6 +217,66 @@ test('R8: an unobservable state at any observation is UNKNOWN, keeps verified wo
         s.calls().map(call => call.stage),
         ['deploy'],
       );
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
+test('an interrupted update invalidates the earlier ACTIVE observation', async () => {
+  const s = scenario('r8');
+  try {
+    s.deps.ui.approve = async () => true;
+    const diagnostics = createDiagnostics({ command: 'run' });
+    s.deps.diagnostics = diagnostics;
+    const observe = s.deps.ports.observe;
+    let observations = 0;
+    s.deps.ports.observe = async options => {
+      if (++observations === 4) throw new StateUnknown();
+      return observe(options);
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.UNKNOWN);
+    assert.equal(s.uploads.length, 1);
+    assert.equal(diagnostics.report({ exit: EXIT.UNKNOWN }).activation, 'UNKNOWN');
+  } finally {
+    s.cleanup();
+  }
+});
+
+test('a blocked or interrupted normal deployment does not claim ACTIVE or ask for unsafe recovery approval', async () => {
+  for (const kind of ['missing-frontend', 'unknown-frontend', 'journal', 'backend-fault', 'closed-gate']) {
+    const s = scenario('r8');
+    try {
+      s.deps.ui.approve = async () => true;
+      const initial = createDiagnostics({ command: 'run' });
+      s.deps.diagnostics = initial;
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+      assert.equal(initial.report({ exit: EXIT.OK }).activation, 'ACTIVE');
+      const world = s.readWorld();
+      if (kind === 'missing-frontend') Object.assign(world.edge, { frontendState: 'absent', frontend: null, deployment: null });
+      if (kind === 'unknown-frontend') Object.assign(world.edge, { frontendState: 'unknown', frontend: null });
+      if (kind === 'journal') world.host.transaction = { phase: 'pending' };
+      if (kind === 'backend-fault') world.host.backend = { state: 'fault' };
+      if (kind === 'closed-gate') world.host.topology.systemUnits.gateState = 'closed';
+      fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(world));
+      s.deps.ui.approve = async () => assert.fail('a blocked operation must not reach approval');
+      const before = s.calls().length;
+      s.notices.length = 0;
+      const diagnostics = createDiagnostics({ command: 'run' });
+      s.deps.diagnostics = diagnostics;
+      const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
+      assert.notEqual(status, EXIT.OK, kind);
+      assert.equal(diagnostics.report({ exit: status }).activation, 'UNKNOWN', kind);
+      assert.equal(s.calls().length, before, kind);
+      if (kind === 'journal' || kind === 'backend-fault') {
+        const expected = kind === 'journal' ? 'HANDOFF_R1' : 'HANDOFF_R3';
+        assert.ok(
+          diagnostics.records().some(record => record.reason === expected),
+          kind,
+        );
+        assert.match(s.notices.join('\n'), /PROTECTED-RECOVERY.sdoc/u);
+        assert.doesNotMatch(s.notices.join('\n'), /下のコマンドをそのままコピーして実行/u);
+      }
     } finally {
       s.cleanup();
     }
@@ -1198,8 +1258,9 @@ test('an expired enrollment grant stops with the separately approved reissue and
 
 test('an unrecoverable probe secret names the exact token and grant; a usable or unidentified one does not', async () => {
   const address = 'cloudflare_zero_trust_access_service_token.purpose["probe"]';
-  for (const [secret, identified] of [
+  for (const [secret, identified, probeObservationFailed] of [
     [undefined, true],
+    [undefined, true, true],
     ['probe-secret', true],
     [undefined, false],
   ]) {
@@ -1218,20 +1279,25 @@ test('an unrecoverable probe secret names the exact token and grant; a usable or
         },
       });
       s.deps.probeTokenAddress = address;
-      s.deps.resumeCommand = () => 'sudo /usr/bin/codexia-bootstrap run';
+      s.deps.resumeCommand = ({ probeRepair } = {}) =>
+        `sudo /usr/bin/codexia-bootstrap run${probeRepair ? ` --allow-rotate '${address}'` : ''}`;
       s.deps.ui.approve = async () => true;
       s.env.SETUP_IMAGE = (await s.deps.acquireRelease()).admission.certificate.image;
       const observe = s.deps.observeWorld;
       s.deps.observeWorld = async () => {
         const observed = await observe();
-        if (observed.host.H === 'ready') observed.edge.routesReady = false;
+        if (observed.host.H === 'ready') {
+          if (probeObservationFailed) throw new NeedsAction('PROBE_REPAIR_REQUIRED', 'probe secret unavailable', '資格を確認');
+          observed.edge.routesReady = false;
+        }
         return observed;
       };
       const status = await runLocalBootstrap({ command: 'run', deps: s.deps });
       const output = s.notices.join('\n');
       const unrecoverable = !secret && identified;
       assert.equal(status, unrecoverable ? EXIT.NEEDS_ACTION : EXIT.UNKNOWN, output);
-      assert.equal(output.includes('新しい VM へ建て直してください'), unrecoverable, output);
+      assert.equal(output.includes(`--allow-rotate '${address}'`), unrecoverable, output);
+      assert.doesNotMatch(output, /新しい VM へ建て直してください/u);
       assert.doesNotMatch(output, /probe-secret|tunnel-secret-token/u);
     } finally {
       s.cleanup();

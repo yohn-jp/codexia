@@ -77,6 +77,26 @@ export class NeedsAction extends Error {
 /** A stop whose real state could not be observed: exit 3 (UNKNOWN), never the safe-stop 2. */
 export class UnknownState extends NeedsAction {}
 
+export const probeRepairGuide = address =>
+  `同じVM・State・公開先の設定で --allow-rotate '${address}' のみを指定して再実行し、資格限定のPlanを別承認してください。旧Tokenとそれに依存するActions資格は失効します`;
+
+// The protected recovery roles have their own approvals and evidence. A normal bootstrap rerun cannot authorize them.
+const RECOVERY_HANDOFF = Object.freeze({
+  R1: '管理SSHから復旧担当へ引き渡す。既知の配備journalと承認済み元releaseの照合後、host lockを使う既存deploy/ansible/lifecycle.mjsのrecoverを実行し、再観測する（docs/deployment/PROTECTED-RECOVERY.sdoc）。journalは削除しない。',
+  R2: '独立復旧担当へ引き渡す。docs/deployment/PROTECTED-RECOVERY.sdoc と BACKUP.sdoc のR2で、独立backup・復号鍵・元writerの遮断・復元先を承認して隔離復元する。通常BootstrapでDBを初期化しない。',
+  R3: '配備・復旧担当へ引き渡す。docs/deployment/PROTECTED-RECOVERY.sdoc のR3で、復元/修復対象・現DBとowner・候補証明・元writer遮断・承認期限を照合し、保護された修復/公開を承認する。通常Bootstrapでownerを再登録しない。',
+});
+
+// The existing route admission proves compatible host/data/auth and certified public identities. An open gate is
+// also required; an observation with a blocked route or contradictory gate is not proof of ACTIVE.
+function observedActivation(plan, host) {
+  const { B, F } = plan.observation.state;
+  const gate = host.topology?.systemUnits?.gateState;
+  if (['absent', 'setup', 'held'].includes(B)) return 'NOT_ACTIVE';
+  if (routeOf(plan) === 'R8' && B === 'compatible' && F === 'compatible' && gate === 'open') return 'ACTIVE';
+  return 'UNKNOWN';
+}
+
 const FALLBACK_RESUME = 'sudo /usr/bin/codexia-bootstrap run';
 /** The operator's sudo entry is the default: only an observation that proves the host converged (`resumePrivileged === false`) resumes as the service account. A failure before any Plan (preflight, authentication) therefore never points at a path that stops with R4_PRIVILEGE_LEASE. */
 // A refused public-protocol admission is resumed without the flag: repeating it would stop at the same gate.
@@ -84,6 +104,8 @@ const resumeOf = (deps, stopCode) =>
   deps.resumeCommand?.({
     privileged: deps.resumePrivileged !== false,
     ...(stopCode === 'PROTOCOL_NOT_ADMITTED' && { publicProtocol: false }),
+    ...(stopCode === 'PROBE_REPAIR_REQUIRED' && { probeRepair: true }),
+    ...(['PROBE_ADOPTION_CREDENTIAL', 'PROBE_REPAIR_STATE'].includes(stopCode) && { probeRepair: false }),
   }) ?? FALLBACK_RESUME;
 
 /** Route → engine request shape. R4 never carries Frontend publication; R5 only the Frontend; R6 only the Backend. */
@@ -641,18 +663,23 @@ export async function installConnector({ deps, target, adoption, expected, asser
         `connector と保護された公開経路の収束を確認できませんでした（${reason}）`,
         'connector の稼働、公開ゲートの閉鎖、Cloudflare の経路と観測資格を確認し、実観測から再開する',
       );
+    // A missing probe may prevent the observation itself; both paths name the same independently approved recovery.
+    const probeMissing = !probe?.client_secret && Boolean(observation.existing[deps.probeTokenAddress]);
+    const probeUnavailable = reason =>
+      new NeedsAction(
+        adoption ? 'PROBE_ADOPTION_CREDENTIAL' : 'PROBE_REPAIR_REQUIRED',
+        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${reason}）。対象: ${deps.probeTokenAddress}`,
+        adoption
+          ? '取込み記録を保持し、同じ取込みを再観測して表示された保護再開の手順に従ってください'
+          : probeRepairGuide(deps.probeTokenAddress),
+      );
     const verified = await deps.observeWorld().catch(error => {
+      if (probeMissing && ['PROBE_CREDENTIAL', 'PROBE_REPAIR_REQUIRED'].includes(error?.code)) throw probeUnavailable('観測資格の欠損');
       throw unverified(`観測に失敗: ${error instanceof Error ? error.message : String(error)}`);
     });
     await assertHost?.(verified);
     const unmet = r4PublicationUnmet(verified.host, verified.edge, expected);
-    // An imported probe Service Token has no recoverable secret. Name the exact address and grant instead of a generic retry.
-    if (unmet.length && probe?.client_id && !probe.client_secret && observation.existing[deps.probeTokenAddress])
-      throw new NeedsAction(
-        'PROBE_CREDENTIAL_UNRECOVERABLE',
-        `観測用 Service Token の secret を State から復元できないため、公開経路を確認できませんでした（${unmet.join('、')}）。対象: ${deps.probeTokenAddress}`,
-        '秘密を失った Token は、旧 VM の connector を停止した建て直しでだけ作り直します。新しい VM へ建て直してください',
-      );
+    if (unmet.length && probeMissing) throw probeUnavailable(unmet.join('、'));
     if (unmet.length) throw unverified(unmet.join('、'));
     deps.resumePrivileged = false;
     ui.notice('connector: 配置・起動・readiness と保護された公開経路を確認済み');
@@ -675,16 +702,8 @@ const MIGRATION_APPLICATIONS = Object.freeze([
 ]);
 const MIGRATION_ATTRIBUTES = Object.freeze(Object.fromEntries(MIGRATION_APPLICATIONS.map(address => [address, []])));
 
-function requirePublicProtocolAdmission(plan) {
-  const { state } = plan.observation;
-  const converged =
-    plan.candidateRoute === 'R8' &&
-    plan.noOp &&
-    state.A === 'ready' &&
-    state.B === 'compatible' &&
-    state.F === 'compatible' &&
-    state.H === 'ready' &&
-    state.T === 'none';
+function requirePublicProtocolAdmission(plan, host) {
+  const converged = plan.noOp && observedActivation(plan, host) === 'ACTIVE';
   if (!converged) {
     throw new NeedsAction(
       'PROTOCOL_NOT_ADMITTED',
@@ -737,12 +756,12 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
  * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes.
  * Other paths keep their Access/application authorisation. The new desired state is independently re-observed.
  */
-export async function enablePublicProtocol({ deps, target, plan }) {
-  requirePublicProtocolAdmission(plan);
+export async function enablePublicProtocol({ deps, target, plan, observed }) {
+  requirePublicProtocolAdmission(plan, observed.host);
   const { ui } = deps;
   if (deps.protocol.enabled()) {
     ui.notice('変更なし: 公開プロトコルは有効（実観測）');
-    return 'ENABLED';
+    return observed;
   }
   running(deps);
   const approved = await ui.approve({
@@ -758,6 +777,7 @@ export async function enablePublicProtocol({ deps, target, plan }) {
   });
   if (!approved) throw new NeedsAction('NOT_APPROVED', '公開プロトコルの有効化が承認されなかった。変更なし', '承認して再実行');
   running(deps);
+  deps.diagnostics?.setActivation('UNKNOWN');
   deps.protocol.request();
   await convergeCloudflare({ deps, target, allowUpdate: PROTOCOL_UPDATES, limitUpdates: PROTOCOL_ATTRIBUTES });
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
@@ -770,7 +790,7 @@ export async function enablePublicProtocol({ deps, target, plan }) {
     );
   }
   ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
-  return 'ENABLED';
+  return after;
 }
 
 const describeSummary = summary =>
@@ -793,7 +813,7 @@ export async function runLocalBootstrap({ command, deps }) {
   let release = null;
   let outcome = null;
   let stopCode = null;
-  let releaseAction;
+  let operatorAction;
   const completedStages = [];
   // What the first plan observed, kept apart from what this run did: stopping an update does not stop the running service.
   let servingAtStart;
@@ -886,6 +906,31 @@ export async function runLocalBootstrap({ command, deps }) {
         let observed = await runTask(ui, 'VM・Cloudflare・公開経路を観測', update =>
           withProgress(deps, update, () => deps.observeWorld({ inspectAdoption: true })),
         );
+        if (Object.hasOwn(observed, 'probeRepair')) {
+          if (observed.probeRepair === null) {
+            ui.notice(
+              observed.probeReachability
+                ? '既存の観測資格の実疎通を確認しました。再発行せず終了します'
+                : 'Stateの観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。再発行せず終了します',
+            );
+            outcome = 'CONTINUES';
+            return EXIT.OK;
+          }
+          ui.notice('観測用Service Tokenの資格が欠損しています。同一State・VMでの資格限定修復です');
+          if (command !== 'run') {
+            ui.notice('製品の配備は行いません。runで資格修復のPlanを独立承認してください');
+            return EXIT.OK;
+          }
+          changeStarted = true;
+          const repaired = await deps.repairProbe(observed.probeRepair);
+          outcome = 'CONTINUES';
+          ui.notice(
+            repaired.probeReachability
+              ? '新しい観測資格の実疎通を確認しました。製品配備は別のrunで新しい観測と承認から進めてください'
+              : '新しい観測資格は取得済みです。Frontend・Backend不在のため実疎通は未証明。製品配備後に独立確認してください',
+          );
+          return EXIT.OK;
+        }
         if (observed.preparedCandidate) {
           const binding = observed.preparedCandidate;
           const request = {
@@ -1043,12 +1088,9 @@ export async function runLocalBootstrap({ command, deps }) {
             'VMとCloudflareの登録状態を確認し再観測する',
           );
         const published = resumePublication && setupVerdict === 'converged';
-        // Kept from the first observation only; null when it does not show whether the ordinary Backend serves.
-        if (servingAtStart === undefined) {
-          const backend = observed.host.backend?.state;
-          if (backend === 'running' && observed.host.topology?.systemUnits?.gateState === 'open') servingAtStart = true;
-          else servingAtStart = backend === 'absent' || backend === 'setup' ? false : null;
-        }
+        const activation = observedActivation(plan, observed.host);
+        // The first observation is only historical after a change. Never imply ordinary service from the writer alone.
+        if (servingAtStart === undefined) servingAtStart = activation === 'ACTIVE' ? true : activation === 'NOT_ACTIVE' ? false : null;
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',
@@ -1093,9 +1135,8 @@ export async function runLocalBootstrap({ command, deps }) {
         if (!interactiveRun) for (const line of detail) ui.notice(line);
         const blockers = plan.blockers.filter(code => code !== 'approval-required');
         deps.resumePrivileged = planRoute === 'R4' || plan.observation.state.H !== 'ready';
-        diagnostics?.setActivation(
-          plan.observation.state.A === 'ready' && plan.observation.state.B === 'compatible' ? 'ACTIVE' : 'NOT_ACTIVE',
-        );
+        diagnostics?.setActivation(activation);
+        const recoveryHandoff = RECOVERY_HANDOFF[plan.candidateRoute];
         diagnostics?.record({
           id: 'plan',
           stage: 'plan',
@@ -1106,7 +1147,7 @@ export async function runLocalBootstrap({ command, deps }) {
             .map(([axis, value]) => `${axis}=${value}`)
             .join(' '),
           impact: blockers.length ? `阻害要因: ${blockers.join(', ')}` : null,
-          next: ROUTES[shapeKey(plan)] ? null : '観測と阻害要因を確認する（状態は変更していない）',
+          next: ROUTES[shapeKey(plan)] ? null : (recoveryHandoff ?? '観測と阻害要因を確認する（状態は変更していない）'),
           evidence: { planSha256 },
         });
         if (nextStages && !nextStages.includes(shapeId)) {
@@ -1117,11 +1158,19 @@ export async function runLocalBootstrap({ command, deps }) {
             '状態と阻害要因を確認して、最後に表示する再開コマンドを実行',
           );
         }
+        if (!shape && recoveryHandoff) {
+          operatorAction = recoveryHandoff;
+          throw new NeedsAction(
+            `HANDOFF_${plan.candidateRoute}`,
+            '通常Bootstrapでは保護復旧を実行しません。この復旧操作は未実行です',
+            recoveryHandoff,
+          );
+        }
         if (deps.enablePublicProtocol) {
           if (!shape && interactiveRun) for (const line of detail) ui.notice(line);
           const alreadyEnabled = deps.protocol?.enabled() === true;
           if (command === 'plan') {
-            requirePublicProtocolAdmission(plan);
+            requirePublicProtocolAdmission(plan, observed.host);
             ui.notice(
               deps.protocol.enabled()
                 ? '変更なし: 公開プロトコルは有効（実観測）'
@@ -1130,7 +1179,22 @@ export async function runLocalBootstrap({ command, deps }) {
             return EXIT.OK;
           }
           changeStarted ||= !alreadyEnabled;
-          await enablePublicProtocol({ deps, target, plan });
+          const published = await enablePublicProtocol({ deps, target, plan, observed });
+          const { plan: afterPlan } = currentPlan({
+            deps,
+            release,
+            observed: published,
+            intent: intentOf(published),
+            window: null,
+            createPlan: deps.createPlan,
+          });
+          if (observedActivation(afterPlan, published.host) !== 'ACTIVE' || !afterPlan.noOp)
+            throw new UnknownState(
+              'PUBLICATION_UNVERIFIED',
+              '公開経路変更後の通常BackendとFrontendの収束を確認できません',
+              '実観測から再実行',
+            );
+          diagnostics?.setActivation('ACTIVE');
           if (!alreadyEnabled) completedStages.push('public-protocol');
           outcome = 'ACTIVATED';
           return EXIT.OK;
@@ -1152,9 +1216,10 @@ export async function runLocalBootstrap({ command, deps }) {
           return EXIT.OK;
         }
         if (plan.noOp) {
+          if (activation !== 'ACTIVE')
+            throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
           ui.notice('変更なし: 収束済み');
-          // A converged observation with the ordinary Backend serving is the activated state, whatever this run changed.
-          if (axes.A === 'ready' && axes.B === 'compatible') outcome = 'ACTIVATED';
+          outcome = 'ACTIVATED';
           return EXIT.OK;
         }
         if (command === 'plan') {
@@ -1258,6 +1323,7 @@ export async function runLocalBootstrap({ command, deps }) {
             request.ownerSetup = { ...access, digest: createHash('sha256').update(enrollmentKey).digest('hex') };
           }
           changeStarted = true;
+          diagnostics?.setActivation('UNKNOWN');
           const deploy = () => deps.engine.runDeployment({ request, ports: deps.ports, clock: deps.clock });
           let result;
           if (planRoute === 'R4') {
@@ -1282,7 +1348,7 @@ export async function runLocalBootstrap({ command, deps }) {
           }
           if (shape.bootstrapMode === 'owner-setup' && !resumePublication && result.ownerGrantIssued !== true)
             throw new NeedsAction('OWNER_GRANT', '今回の発行を確認できないため登録キーは表示しません', '登録状態を確認してください');
-          if (planRoute === 'R6') diagnostics?.setActivation('ACTIVE');
+          diagnostics?.setActivation(planRoute === 'R6' || planRoute === 'R8' ? 'ACTIVE' : 'NOT_ACTIVE');
           // A completed stage consumes its approval window; the next stage is planned, approved and bounded on its own.
           if (WINDOW_FILES[planRoute] && deps.stateDirectory)
             fs.rmSync(path.join(deps.stateDirectory, WINDOW_FILES[planRoute]), { force: true });
@@ -1378,6 +1444,7 @@ export async function runLocalBootstrap({ command, deps }) {
         return EXIT.INTERRUPTED;
       }
       if (error instanceof UnknownState) {
+        diagnostics?.setActivation('UNKNOWN');
         ui.notice(`停止[${error.code}]: ${error.message} → ${error.next}`);
         diagnostics?.record({
           id: 'session',
@@ -1411,7 +1478,7 @@ export async function runLocalBootstrap({ command, deps }) {
         return EXIT.NEEDS_ACTION;
       }
       const failure = describeFailure(error);
-      if (failure.reason === 'RELEASE_SIGNATURE_INVALID') releaseAction = failure.next;
+      if (failure.reason === 'RELEASE_SIGNATURE_INVALID') operatorAction = failure.next;
       if (ui.error) ui.error('失敗');
       else ui.notice('失敗');
       showLines(ui, [...failure.lines, `次の操作: ${failure.next}`]);
@@ -1471,7 +1538,7 @@ export async function runLocalBootstrap({ command, deps }) {
       changeStarted,
       cleanupUnknown: unknown,
       stopCode,
-      releaseAction,
+      operatorAction,
     });
   return finalStatus;
 }
@@ -1504,7 +1571,7 @@ function summarizeRun({
   changeStarted,
   cleanupUnknown,
   stopCode,
-  releaseAction,
+  operatorAction,
 }) {
   const facts = deps.summaryFacts?.() ?? {};
   let resumeShown = false;
@@ -1554,7 +1621,7 @@ function summarizeRun({
     ]
       .filter(Boolean)
       .join('、')}`,
-    `次の操作: ${releaseAction ?? (readyToWrite ? 'Passkey でサインインして執筆を始める（本番受入は別途 #168）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resume()}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resume()}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resume()}` : `表示された原因を解消し、次で再開する → ${resume()}`)}`,
+    `次の操作: ${operatorAction ?? (readyToWrite ? 'Passkey でサインインして執筆を始める（本番受入は別途 #168）' : status === EXIT.OK && awaiting ? `上の手順で Owner が登録を済ませ、次で再開する → ${resume()}` : status === EXIT.OK && outcome === 'CONTINUES' ? `次の段階は新しい実観測と別承認で開始する → ${resume()}` : status === EXIT.OK ? 'なし' : stopCode === 'NOT_APPROVED' ? `承認する場合は、次で再開する → ${resume()}` : `表示された原因を解消し、次で再開する → ${resume()}`)}`,
   ];
   showNote(ui, 'Bootstrap の結果', lines);
   // A box wraps long lines and adds its frame, which breaks a copied command: it is printed once, bare, on a single line.
