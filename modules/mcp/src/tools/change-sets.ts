@@ -274,14 +274,14 @@ function narrativeSummary(record: Record<string, unknown>): JsonRecord {
 }
 
 /** One row per complete Core proposal: entity and scene proposals are listed by their Core ID. */
-function proposalSummary(status: unknown): JsonRecord | undefined {
+export function proposalSummary(status: unknown): JsonRecord | undefined {
   if (!isRecord(status) || status.payloadComplete === false || !isRecord(status.proposal)) return undefined;
   const record = changeSetRecordFromProposalStatus(status);
   if (record) return narrativeSummary(record);
   return { change_set_id: status.proposal.id, kind: 'story', status: status.state, paths: proposalPaths(status.proposal.operations) };
 }
 
-function knowledgeSummary(changeSet: unknown): JsonRecord | undefined {
+export function knowledgeSummary(changeSet: unknown): JsonRecord | undefined {
   if (!isRecord(changeSet)) return undefined;
   return {
     change_set_id: changeSet.id,

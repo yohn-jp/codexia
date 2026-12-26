@@ -464,13 +464,6 @@ export interface McpEventSubscription {
   expiresAt: number;
   createdAt: number;
 }
-export interface McpChangeSetStatus {
-  id: string;
-  version: number;
-  status: string;
-  /** ISO 8601 */
-  occurredAt: string;
-}
 /** Host ports behind MCP Events: durable subscriptions, current authorization and ChangeSet state. */
 export interface McpEventHost {
   subscriptions: {
@@ -481,8 +474,11 @@ export interface McpEventHost {
   };
   /** The project this subscriber may read now; undefined once any permission is withdrawn. */
   projectFor(principal: string): Promise<string | undefined>;
-  /** ChangeSets of one project whose review state was written within the window. */
-  recentChanges(projectId: string, windowMs: number): Promise<readonly McpChangeSetStatus[]>;
+  /**
+   * Every proposal and Knowledge ChangeSet an MCP client may read in one project, in the shapes
+   * `core.proposals.list` and `core.changesets.list` return.
+   */
+  readChangeSets(projectId: string): Promise<{ proposals: readonly unknown[]; changeSets: readonly unknown[] }>;
 }
 export interface ModuleContext {
   cacheDirectory: string;

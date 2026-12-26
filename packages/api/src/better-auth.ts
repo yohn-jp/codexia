@@ -268,7 +268,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       return readMcpClientProjects((await auth.$context).adapter, clientId, audience);
     },
     mcpEventAccess(ownerSubject: string) {
-      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience, ownerSubject });
+      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience, issuer, ownerSubject });
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({

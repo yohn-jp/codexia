@@ -920,9 +920,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       const text = await response.text();
       return JSON.parse(text.startsWith('{') ? text : (/^data: (.*)$/mu.exec(text)?.[1] ?? 'null'));
     };
-    const until = async (condition: () => boolean, message: string) => {
+    const until = async (condition: () => boolean | Promise<boolean>, message: string) => {
       const deadline = Date.now() + 10_000;
-      while (!condition()) {
+      while (!(await condition())) {
         assert.ok(Date.now() < deadline, message);
         await new Promise(resolve => setTimeout(resolve, 50));
       }
@@ -1038,9 +1038,18 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.deepEqual(JSON.parse(delivery.body).data, {
       project_id: fixture.mcpProjectId,
       change_set_id: proposed.id,
-      version: 2,
+      kind: 'knowledge',
       status: 'approved',
+      version: 2,
     });
+    // The event names the same row, ID and status as list_change_sets.
+    const inventory = await rpc('tools/call', { name: 'list_change_sets', arguments: { limit: 100 } });
+    const rows = inventory.result.structuredContent.data?.change_sets ?? inventory.result.structuredContent.change_sets;
+    for (const event of webhookEvents()) {
+      const row = rows.find((item: { change_set_id: string }) => item.change_set_id === event.data.change_set_id);
+      assert.ok(row, `list_change_sets does not list ${event.data.change_set_id}`);
+      if (event.data.change_set_id === proposalId) assert.equal(event.data.status, row.status);
+    }
     assert.equal(webhookEvents().filter(event => event.eventId === `${proposed.id}:approved`).length, 1);
 
     const authDatabase = new Pool({ connectionString: databaseUrl });
@@ -1051,22 +1060,67 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       assert.equal(stored.rows.length, 1);
       assert.ok(!stored.rows[0]?.value.includes(secret.toString('base64')), 'the webhook secret is stored encrypted');
 
-      await authDatabase.query('DELETE FROM codexia_auth.mcp_client_grant WHERE id = $1', [fixture.mcpClientId]);
+      // Only a credential for this resource with mcp:read keeps a subscription deliverable.
+      const tables = ['"oauthRefreshToken"', '"oauthAccessToken"'];
+      const scopes: { table: string; id: string; scopes: unknown }[] = [];
+      for (const table of tables) {
+        const { rows: saved } = await authDatabase.query<{ id: string; scopes: unknown }>(
+          `SELECT id, scopes FROM codexia_auth.${table} WHERE "clientId" = $1`,
+          [fixture.mcpClientId],
+        );
+        scopes.push(...saved.map(row => ({ table, ...row })));
+        await authDatabase.query(`UPDATE codexia_auth.${table} SET scopes = $1 WHERE "clientId" = $2`, [
+          JSON.stringify(['mcp:propose', 'offline_access']),
+          fixture.mcpClientId,
+        ]);
+      }
+      const beforeWithdrawal = webhookEvents().length;
+      const afterWithdrawal = await createKnowledgeChangeSet();
+      await until(
+        () =>
+          webhooks.some(
+            webhook => webhook.headers['X-MCP-Subscription-Id'] === subscribed.result.id && JSON.parse(webhook.body).type === 'terminated',
+          ),
+        'terminated after withdrawal',
+      );
+      assert.equal(webhookEvents().length, beforeWithdrawal);
+      assert.ok(!webhookEvents().some(event => event.data.change_set_id === afterWithdrawal.id));
+
+      // Withdrawing the consent ends the stored subscription, so a later consent cannot revive it.
+      for (const row of scopes) {
+        await authDatabase.query(`UPDATE codexia_auth.${row.table} SET scopes = $1 WHERE id = $2`, [
+          typeof row.scopes === 'string' ? row.scopes : JSON.stringify(row.scopes),
+          row.id,
+        ]);
+      }
+      const subscriptionCount = async () =>
+        (await authDatabase.query("SELECT 1 FROM codexia_auth.verification WHERE identifier LIKE 'codexia:mcp-event:%'")).rowCount;
+      const renewed = await rpc('events/subscribe', subscription);
+      assert.ok(renewed.result?.id);
+      const terminations = () =>
+        webhooks.filter(
+          webhook => webhook.headers['X-MCP-Subscription-Id'] === renewed.result.id && JSON.parse(webhook.body).type === 'terminated',
+        ).length;
+      const terminatedBefore = terminations();
+      assert.equal(await subscriptionCount(), 1);
+      const ownerCookie = await fixture.createFreshOwnerSession();
+      const ownerHeaders = { cookie: ownerCookie, origin };
+      const identity = (await (await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: ownerHeaders })).json()) as {
+        consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
+      };
+      const consent = identity.consents.find(row => row.clientId === fixture.mcpClientId);
+      assert.ok(consent);
+      const revoked = await apiRequest(`${baseAuth}/codexia/owner-security/revoke-consent`, {
+        method: 'POST',
+        headers: { ...ownerHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: consent.id, clientId: consent.clientId, scopes: consent.scopes, revision: consent.revision }),
+      });
+      assert.equal(revoked.status, 200, await revoked.text());
+      await until(async () => (await subscriptionCount()) === 0, 'subscription removed with the grant');
+      assert.equal(terminations(), terminatedBefore + 1);
     } finally {
       await authDatabase.end();
     }
-    const beforeWithdrawal = webhookEvents().length;
-    const afterWithdrawal = await createKnowledgeChangeSet();
-    await until(
-      () =>
-        webhooks.some(
-          webhook => webhook.headers['X-MCP-Subscription-Id'] === subscribed.result.id && JSON.parse(webhook.body).type === 'terminated',
-        ),
-      'terminated after withdrawal',
-    );
-    assert.equal(webhookEvents().length, beforeWithdrawal);
-    assert.ok(!webhookEvents().some(event => event.data.change_set_id === afterWithdrawal.id));
-    assert.equal((await rpc('events/subscribe', subscription)).result, undefined);
   });
 });
 

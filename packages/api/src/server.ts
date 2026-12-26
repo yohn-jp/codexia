@@ -26,7 +26,7 @@ import { httpContract, httpContractSchemaController } from './http-contract.js';
 import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
-import { readRecentChangeSets } from './mcp-events.js';
+import { readMcpChangeSets } from './mcp-events.js';
 import type { OAuthMcpOptions } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
@@ -214,18 +214,21 @@ function createApiServer(
   const projectEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const jobEventStreams = new EventStreams(100, 30_000, options.eventStreamClock);
   const localInferenceBridges = new LocalInferenceBridges();
+  const eventAccess = options.oauthMcp && options.betterAuth.mcpEventAccess?.(options.oauthMcp.ownerSubject);
   const unsubscribeCredentialRevocations =
     options.betterAuth.subscribeCredentialRevocations?.(revocation => {
       projectEventStreams.revokeCredential(revocation);
       jobEventStreams.revokeCredential(revocation);
       localInferenceBridges.revokeCredential(revocation);
+      if (revocation.kind === 'oauth-grant')
+        void eventAccess?.revokeGrant(revocation.oauthGrantId).catch(() => {
+          console.error('Codexia MCP event subscriptions of a withdrawn grant could not be ended.');
+        });
     }) ?? (() => {});
-  const eventAccess = options.oauthMcp && options.betterAuth.mcpEventAccess?.(options.oauthMcp.ownerSubject);
-  const hostDatabase = options.hostDatabase;
   const mcpEvents = eventAccess && {
     subscriptions: eventAccess.subscriptions,
     projectFor: eventAccess.projectFor,
-    recentChanges: (projectId: string, windowMs: number) => readRecentChangeSets(hostDatabase, projectId, windowMs),
+    readChangeSets: (projectId: string) => readMcpChangeSets(options.store, options.persistence, projectId),
   };
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);

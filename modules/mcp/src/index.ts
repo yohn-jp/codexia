@@ -20,7 +20,7 @@ export async function createModule(
   context: ModuleContext,
   eventOptions?: Parameters<typeof createChangeSetEvents>[1],
 ): Promise<ModuleDefinition> {
-  const events = context.mcpEvents ? createChangeSetEvents(context.mcpEvents, eventOptions) : undefined;
+  const events = context.mcpEvents ? createChangeSetEvents(context.mcpEvents, { signal: context.signal, ...eventOptions }) : undefined;
   return {
     manifest: mcpManifest,
     actions: [],

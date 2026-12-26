@@ -2,19 +2,20 @@ import type { McpEventHost } from '@codexia/contracts';
 import { EventsError, EventsExtension, WEBHOOK_SUBSCRIPTION_ID_HEADER, type WebhookSender } from '@modelcontextprotocol/server/ext/events';
 import { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';
 import { z } from 'zod/v4';
+import { knowledgeSummary, proposalSummary } from './tools/change-sets.js';
 
 export const CHANGESET_STATUS_EVENT = 'changeset.status_changed';
 
 const SUBSCRIPTION_TTL_MS = 60 * 60 * 1000;
 const POLL_INTERVAL_MS = 5_000;
-/** How far back each pass reads: a transition committed after a later read is still seen. */
-const CHANGE_WINDOW_MS = 60_000;
 
 const payloadSchema = z.strictObject({
   project_id: z.string(),
   change_set_id: z.string(),
-  version: z.number().int(),
+  kind: z.string(),
   status: z.string(),
+  /** Only where get_change_set reports one. */
+  version: z.number().int().optional(),
 });
 
 export interface ChangeSetEvents {
@@ -24,33 +25,79 @@ export interface ChangeSetEvents {
   dispose(): void;
 }
 
+type Change = z.infer<typeof payloadSchema>;
+
 interface Subscriber {
   readonly projectId: string;
-  readonly createdAt: number;
-  readonly sent: Set<string>;
+  /** Status of every ChangeSet as last reported or as it stood when the subscription started. */
+  readonly known: Map<string, string>;
+  /** Event IDs of this pass not yet handed to this subscription. */
+  readonly due: Set<string>;
+}
+
+/** The rows list_change_sets returns, keyed by the ID get_change_set accepts. */
+async function readChanges(host: McpEventHost, projectId: string): Promise<Change[]> {
+  const { proposals, changeSets } = await host.readChangeSets(projectId);
+  const rows: (Record<string, unknown> | undefined)[] = [
+    ...proposals.map(status => {
+      try {
+        return proposalSummary(status);
+      } catch {
+        // list_change_sets reports this record as invalid; it must not hold back the others.
+        return undefined;
+      }
+    }),
+    ...changeSets.map(changeSet => {
+      const summary = knowledgeSummary(changeSet);
+      return summary && { ...summary, version: (changeSet as { version?: unknown }).version };
+    }),
+  ];
+  return rows.flatMap(row => {
+    if (!row) return [];
+    const { change_set_id, kind, status, version } = row;
+    const parsed = payloadSchema.safeParse({
+      project_id: projectId,
+      change_set_id,
+      kind,
+      status,
+      ...(typeof version === 'number' ? { version } : {}),
+    });
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 /**
  * ChangeSet status events over the SDK's Events extension (MCP-OAUTH.sdoc). The host owns stored subscriptions,
- * current authorization and ChangeSet state; the SDK owns verification, signing, SSRF refusal and retries.
+ * current authorization and ChangeSet reads; the SDK owns verification, signing, SSRF refusal and retries.
  */
 export function createChangeSetEvents(
   host: McpEventHost,
-  options: { sender?: WebhookSender; pollIntervalMs?: number } = {},
+  options: { sender?: WebhookSender; pollIntervalMs?: number; signal?: AbortSignal } = {},
 ): ChangeSetEvents {
   const send = options.sender ?? nodeWebhookSender();
+  const stopped = new AbortController();
+  const stop = options.signal ? AbortSignal.any([options.signal, stopped.signal]) : stopped.signal;
   const subscribers = new Map<string, Subscriber>();
+
+  async function baseline(projectId: string): Promise<Subscriber> {
+    const known = new Map((await readChanges(host, projectId)).map(change => [change.change_set_id, change.status]));
+    return { projectId, known, due: new Set() };
+  }
+
   const extension = new EventsExtension({
     webhookTtlMs: SUBSCRIPTION_TTL_MS,
     webhookStore: host.subscriptions,
-    // Every event POST, retries included, is sent only while the subscriber is still authorized.
+    // Every POST, retries included, passes here. Besides callback verification, only the data-free
+    // `terminated` envelope leaves once the subscriber lost access to the project.
     webhookSender: async request => {
-      const body = JSON.parse(request.body) as { eventId?: unknown };
-      if (typeof body.eventId === 'string') {
+      if (stop.aborted) return { status: 410, body: '' };
+      const body = JSON.parse(request.body) as { type?: unknown; data?: { project_id?: unknown } };
+      if (body.type !== 'verification' && body.type !== 'terminated') {
         const record = await host.subscriptions.get(request.headers[WEBHOOK_SUBSCRIPTION_ID_HEADER] ?? '');
-        if (!record || !(await host.projectFor(record.principal))) return { status: 410, body: '' };
+        const projectId = record && (await host.projectFor(record.principal));
+        if (!projectId || projectId !== body.data?.project_id || stop.aborted) return { status: 410, body: '' };
       }
-      return send(request);
+      return send({ ...request, signal: AbortSignal.any([request.signal, stop]) });
     },
     getPrincipal: async ctx => {
       const principal = ctx.http?.authInfo?.extra?.principal as (() => Promise<string | null>) | undefined;
@@ -59,56 +106,58 @@ export function createChangeSetEvents(
   });
   const changed = extension.registerEvent(CHANGESET_STATUS_EVENT, {
     description:
-      'A proposal or Knowledge ChangeSet in the connected project changed status. Deliveries are not replayed: read list_change_sets or get_change_set to recover missed changes.',
+      'A change set in the connected project, as listed by list_change_sets, changed status. Deliveries are not replayed: read list_change_sets or get_change_set to recover missed changes.',
     inputSchema: z.strictObject({}),
     payloadSchema,
     emitOnly: true,
     replay: false,
+    onSubscribe: async ctx => {
+      const projectId = ctx.principal ? await host.projectFor(ctx.principal) : undefined;
+      if (!projectId) throw new EventsError('forbidden', 'Subscription is not authorized');
+      subscribers.set(ctx.subscriptionId, await baseline(projectId));
+    },
+    onUnsubscribe: ctx => void subscribers.delete(ctx.subscriptionId),
     match: (ctx, event) => {
       const subscriber = subscribers.get(ctx.subscriptionId);
-      const eventId = event.eventId as string;
-      if (
-        !subscriber ||
-        subscriber.projectId !== event.data.project_id ||
-        Date.parse(event.timestamp as string) < subscriber.createdAt ||
-        subscriber.sent.has(eventId)
-      )
-        return false;
-      subscriber.sent.add(eventId);
-      return true;
+      return subscriber?.projectId === event.data.project_id && subscriber.due.delete(event.eventId as string);
     },
   });
 
   async function poll(): Promise<void> {
-    const live = new Set<string>();
-    const projects = new Set<string>();
+    const projects = new Map<string, Subscriber[]>();
     for await (const record of host.subscriptions.listByName(CHANGESET_STATUS_EVENT)) {
       // The SDK removes expired records when it next reads them.
       if (record.expiresAt <= Date.now()) continue;
       const projectId = await host.projectFor(record.principal);
       if (!projectId) {
+        subscribers.delete(record.id);
         await changed.terminate(new EventsError('forbidden', 'Subscription is no longer authorized'), { subscriptionId: record.id });
         continue;
       }
-      live.add(record.id);
-      projects.add(projectId);
-      const known = subscribers.get(record.id);
-      if (known?.createdAt !== record.createdAt) subscribers.set(record.id, { projectId, createdAt: record.createdAt, sent: new Set() });
+      let subscriber = subscribers.get(record.id);
+      // A subscription stored before this process started has no baseline yet.
+      if (!subscriber) {
+        subscriber = await baseline(projectId);
+        subscribers.set(record.id, subscriber);
+      }
+      projects.set(projectId, [...(projects.get(projectId) ?? []), subscriber]);
     }
-    for (const id of subscribers.keys()) if (!live.has(id)) subscribers.delete(id);
-    const current = new Set<string>();
-    for (const projectId of projects) {
-      for (const change of await host.recentChanges(projectId, CHANGE_WINDOW_MS)) {
-        const eventId = `${change.id}:${change.status}`;
-        current.add(eventId);
-        await changed.emit({
-          eventId,
-          timestamp: change.occurredAt,
-          data: { project_id: projectId, change_set_id: change.id, version: change.version, status: change.status },
-        });
+    for (const [projectId, watching] of projects) {
+      const events = new Map<string, Change>();
+      for (const change of await readChanges(host, projectId)) {
+        const eventId = `${change.change_set_id}:${change.status}`;
+        for (const subscriber of watching) {
+          if (subscriber.known.get(change.change_set_id) === change.status) continue;
+          subscriber.known.set(change.change_set_id, change.status);
+          subscriber.due.add(eventId);
+          events.set(eventId, change);
+        }
+      }
+      for (const [eventId, data] of events) {
+        if (stop.aborted) return;
+        await changed.emit({ eventId, timestamp: new Date().toISOString(), data });
       }
     }
-    for (const { sent } of subscribers.values()) for (const eventId of sent) if (!current.has(eventId)) sent.delete(eventId);
   }
 
   let running = false;
@@ -123,5 +172,6 @@ export function createChangeSetEvents(
       });
   }, options.pollIntervalMs ?? POLL_INTERVAL_MS);
   timer.unref();
-  return { extension, poll, dispose: () => clearInterval(timer) };
+  stop.addEventListener('abort', () => clearInterval(timer), { once: true });
+  return { extension, poll, dispose: () => stopped.abort() };
 }

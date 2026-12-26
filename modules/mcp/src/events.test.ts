@@ -8,7 +8,7 @@ import { createMcpHttpContribution } from './http.js';
 
 function fixture(sender?: WebhookSender) {
   const stored = new Map<string, McpEventSubscription>();
-  const state = { permitted: true, changes: [] as { id: string; version: number; status: string; occurredAt: string }[] };
+  const state = { permitted: true, changes: [] as { id: string; version: number; status: string }[] };
   const host: McpEventHost = {
     subscriptions: {
       get: async id => stored.get(id),
@@ -19,7 +19,7 @@ function fixture(sender?: WebhookSender) {
       },
     },
     projectFor: async () => (state.permitted ? 'project-1' : undefined),
-    recentChanges: async () => state.changes,
+    readChangeSets: async () => ({ proposals: [], changeSets: state.changes }),
   };
   const events = createChangeSetEvents(host, { pollIntervalMs: 60_000, ...(sender ? { sender } : {}) });
   const contribution = createMcpHttpContribution({ events, strict: true });
@@ -84,7 +84,7 @@ test('a retry is withheld after permission is withdrawn, and unsubscribe stops d
   const request = subscription('https://receiver.example.com/events');
   assert.ok((await rpc('events/subscribe', request)).result.id);
 
-  state.changes = [{ id: 'change-1', version: 1, status: 'proposed', occurredAt: new Date().toISOString() }];
+  state.changes = [{ id: 'change-1', version: 1, status: 'proposed' }];
   await events.poll();
   // A pass does not wait for retries, so later changes are not held behind a failing receiver.
   while (deliveries().length === 0) await new Promise(resolve => setImmediate(resolve));
@@ -96,8 +96,27 @@ test('a retry is withheld after permission is withdrawn, and unsubscribe stops d
   state.permitted = true;
   assert.ok((await rpc('events/unsubscribe', { ...request, delivery: { url: request.delivery.url } })).result);
   assert.equal(stored.size, 0);
-  state.changes = [{ id: 'change-2', version: 1, status: 'proposed', occurredAt: new Date().toISOString() }];
+  state.changes = [{ id: 'change-2', version: 1, status: 'proposed' }];
   await events.poll();
   await events.extension.settled();
   assert.equal(deliveries().length, 1);
+});
+
+test('stopping the module aborts a delivery in flight and sends nothing afterwards', async () => {
+  const posts: AbortSignal[] = [];
+  const { rpc, subscription, state, events } = fixture(async request => {
+    const body = JSON.parse(request.body);
+    if (body.challenge) return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    posts.push(request.signal);
+    return new Promise(resolve => request.signal.addEventListener('abort', () => resolve({ error: 'timeout' }), { once: true }));
+  });
+  assert.ok((await rpc('events/subscribe', subscription('https://receiver.example.com/events'))).result.id);
+  state.changes = [{ id: 'change-1', version: 1, status: 'proposed' }];
+  await events.poll();
+  while (posts.length === 0) await new Promise(resolve => setImmediate(resolve));
+  events.dispose();
+  assert.equal(posts[0]?.aborted, true);
+  // The SDK retries after five seconds; the stopped sender answers without reaching the receiver.
+  await events.extension.settled();
+  assert.equal(posts.length, 1);
 });
