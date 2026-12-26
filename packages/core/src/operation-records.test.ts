@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  canonicalJsonText,
   type ChangeOperation,
   type ChangeProposal,
+  canonicalJsonText,
   MAX_PROPOSAL_BYTES,
   normalizedOperation,
   normalizedProposal,
