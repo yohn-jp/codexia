@@ -102,6 +102,8 @@ export function scenario(kind) {
     return git('rev-parse', 'HEAD').trim();
   };
   commit('docs/readme.md', 'base');
+  commit('app/src/main.tsx', 'previous frontend');
+  const previous = commit('packages/api/src/server.ts', 'previous backend');
   commit('app/src/main.tsx', 'frontend');
   const main = commit('packages/api/src/server.ts', 'backend');
   const state = path.join(dir, 'state');
@@ -141,7 +143,7 @@ export function scenario(kind) {
     image: `ghcr.io/yohn-jp/codexia-backend@${digest('f')}`,
     identity: identity(main),
   };
-  const oldIdentity = identity('a'.repeat(40), { version: '0.1.1' });
+  const oldIdentity = identity(previous, { version: '0.1.1' });
   const database = {
     state: 'initialized',
     clusterId: '123',
@@ -150,7 +152,7 @@ export function scenario(kind) {
     authSchemaSha256: schema,
     ownerBindingSha256: digest('d'),
   };
-  const old = { ...frontendIdentity, version: '0.1.1' };
+  const old = { ...frontendIdentity, sourceSha: previous, version: '0.1.1' };
   const worlds = {
     r8: {
       host: {
@@ -286,7 +288,7 @@ export function scenario(kind) {
     },
     observeWorld,
     authSchemas: [schema],
-    priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: 'a'.repeat(40) } : null,
+    priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: previous } : null,
     createPlan: input => planFromObservations(input),
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: {
