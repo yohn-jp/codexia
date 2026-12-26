@@ -435,6 +435,7 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
 
     const registered = s.readWorld();
     registered.host.database.authState = 'unprepared';
+    registered.host.database.ownerBindingSha256 = `sha256:${h('d')}`;
     fs.writeFileSync(path.join(s.dir, 'world.json'), JSON.stringify(registered));
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.deepEqual(ids.slice(4), ['r5-prepare-activation', 'r6']);

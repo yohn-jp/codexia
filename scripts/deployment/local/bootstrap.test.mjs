@@ -1614,6 +1614,26 @@ test('explicit prior setup completion selects the independently acquired old ful
   prior.summary.sourceSha = 'b'.repeat(40);
   prior.admission.frontend = { ...current.admission.frontend, identity: { ...current.admission.frontend.identity, version: '0.1.1' } };
   prior.cleanup = async () => {};
+  let previousHost = null;
+  let existingTunnel = false;
+  const hostObserver = f.seams.localHostObserver;
+  f.seams.localHostObserver = (...args) => ({
+    observe: async options => {
+      const read = await hostObserver(...args).observe(options);
+      return previousHost ? { ...read, host: previousHost } : read;
+    },
+  });
+  const cloudObserver = f.seams.createCloudflareObserver;
+  f.seams.createCloudflareObserver = options => {
+    const read = cloudObserver(options);
+    return {
+      ...read,
+      observe: async target =>
+        existingTunnel
+          ? { target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'existing' }, absent: [] }
+          : read.observe(target),
+    };
+  };
   const selected = [];
   f.seams.acquireBootstrapRelease = async ({ source }) => {
     selected.push(source.directory);
@@ -1638,6 +1658,30 @@ test('explicit prior setup completion selects the independently acquired old ful
       assert.deepEqual(selected, ['/unused', '/old', '/unused', '/old']);
       assert.match(finish.resumeCommand(), /--complete-prior-setup/u);
       await assert.rejects(finish.preflightHost(), { code: 'PRIOR_SETUP_UNVERIFIED' });
+      const image = prior.admission.certificate.image;
+      previousHost = {
+        M: 'ready',
+        H: 'partial',
+        hostId: 'a'.repeat(64),
+        transaction: null,
+        backend: { state: 'absent' },
+        topology: { systemUnits: { gateState: 'closed' } },
+        database: {
+          state: 'pristine',
+          authState: 'absent',
+          clusterId: '123',
+          databaseOid: '456',
+          bootstrapIntent: { image, clusterId: '123', databaseOid: '456' },
+        },
+      };
+      await finish.preflightHost();
+      await finish.configureTarget();
+      await finish.cloudflare.select();
+      const clean = await finish.observeWorld({ inspectAdoption: true });
+      assert.equal(clean.edge.frontendState, 'absent');
+      assert.equal(clean.host.database.bootstrapIntent.image, image);
+      existingTunnel = true;
+      await assert.rejects(finish.observeWorld({ inspectAdoption: true }), { code: 'PRIOR_SETUP_STATE' });
     } finally {
       await finish.dispose();
     }
