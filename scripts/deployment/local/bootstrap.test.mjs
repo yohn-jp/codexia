@@ -456,6 +456,9 @@ async function checkAdoption(t, deployed) {
   );
   let frontendState = 'unknown';
   let interruptedImage = null;
+  let corruptFinalHost;
+  let hostReads = 0;
+  let authSchemaSha256;
   const existing = {
     [tunnelConfig]: tunnel,
     'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
@@ -482,6 +485,10 @@ async function checkAdoption(t, deployed) {
           state: 'initialized',
           authState: 'pending',
           schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+          authSchemaSha256,
+          setupImage: interruptedImage,
+          clusterId: '7',
+          databaseOid: '16384',
           ownerSetupCheckpoint: { grantBindingSha256: null },
         };
       }
@@ -495,6 +502,7 @@ async function checkAdoption(t, deployed) {
         };
       }
       if (connected) observed.host.H = 'ready';
+      if (corruptFinalHost && ++hostReads === 2) corruptFinalHost(observed.host);
       return observed;
     },
   });
@@ -508,11 +516,22 @@ async function checkAdoption(t, deployed) {
   });
   f.seams.createDeploymentEdge = () => ({
     observeDeployment: async () => ({ id: 'deployment' }),
-    observeLifecycle: async () => ({ frontendState, routesReady: true, publicProtocolEnabled: false, backend: null }),
+    observeLifecycle: async () => ({
+      frontendState,
+      observedAt: new Date().toISOString(),
+      origin: 'https://example.test',
+      ingressDigest: `sha256:${'c'.repeat(64)}`,
+      deployment: frontendState === 'absent' ? null : { versionId: 'fixture' },
+      frontend: null,
+      routesReady: true,
+      publicProtocolEnabled: false,
+      backend: null,
+    }),
   });
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
     await deps.acquireRelease();
+    authSchemaSha256 = deps.authSchemas[0];
     await deps.cloudflare.select();
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
     const calls = [];
@@ -586,9 +605,87 @@ async function checkAdoption(t, deployed) {
     await assert.rejects(deps.completeStateAdoption(adoption), /Frontend identity/u);
     assert.ok(fs.existsSync(receipt));
     frontendState = deployed;
-    const verified = await deps.completeStateAdoption(adoption);
-    assert.equal(verified.edge.frontendState, deployed);
-    assert.equal(fs.existsSync(receipt), false);
+    const creations = path.join(deps.stateDirectory, 'state-adoption-creates.json');
+    fs.writeFileSync(creations, '{}', { mode: 0o600 });
+    const recordedReceipts = [receipt, creations].map(file => fs.readFileSync(file, 'utf8'));
+    for (const corrupt of [
+      host => {
+        host.M = 'unknown';
+      },
+      host => {
+        host.database.state = 'unknown';
+      },
+      host => {
+        host.database.authState = 'unknown';
+      },
+      host => {
+        host.transaction = { phase: 'unknown' };
+      },
+      host => {
+        host.database.authSchemaSha256 = 'unknown';
+      },
+      host => {
+        host.hostId = '2'.repeat(64);
+      },
+      host => {
+        host.database.databaseOid = '16385';
+      },
+      host => {
+        host.database.setupImage = 'unknown';
+      },
+      host => {
+        host.database.ownerSetupCheckpoint.grantBindingSha256 = 'f'.repeat(64);
+      },
+    ]) {
+      hostReads = 0;
+      corruptFinalHost = corrupt;
+      await assert.rejects(deps.completeStateAdoption(adoption), /公開経路または新 VM/u);
+      assert.deepEqual(
+        [receipt, creations].map(file => fs.readFileSync(file, 'utf8')),
+        recordedReceipts,
+      );
+    }
+    corruptFinalHost = undefined;
+    if (deployed === 'absent') {
+      // A crash between the durable completion marker and cleanup of the now irrelevant creation evidence.
+      const address = 'cloudflare_dns_record.management';
+      existing[address] = 'approved-created';
+      fs.writeFileSync(creations, JSON.stringify({ [address]: existing[address] }));
+      const rm = fs.rmSync;
+      const fault = t.mock.method(fs, 'rmSync', (file, options) => {
+        if (file === creations) throw new Error('Interrupted after durable completion');
+        return rm(file, options);
+      });
+      try {
+        await assert.rejects(deps.completeStateAdoption(adoption), /Interrupted after durable completion/u);
+      } finally {
+        fault.mock.restore();
+      }
+      assert.equal(fs.existsSync(receipt), false, 'the creation evidence must not be deleted before adoption is durably completed');
+      assert.equal(fs.existsSync(creations), true, 'leftover creation evidence is harmless without an unfinished adoption');
+      const observed = await deps.observeWorld({ inspectAdoption: true });
+      assert.equal(observed.adoption, undefined);
+      assert.equal(observed.edge.frontendState, 'absent');
+      const { admission } = await deps.acquireRelease();
+      const now = new Date();
+      const next = deps.createPlan({
+        ...observed,
+        candidateBackend: admission.certificate,
+        candidateFrontend: { identity: admission.frontend.identity, artifactDigest: admission.frontend.certifiedArchiveSha256 },
+        authSchemas: deps.authSchemas,
+        intent: 'install',
+        context: deps.target,
+        now,
+        window: { id: 'resume', notBefore: now.toISOString(), notAfter: new Date(now.getTime() + 60000).toISOString() },
+      });
+      assert.equal(next.plan.candidateRoute, 'R5');
+      assert.deepEqual(next.plan.blockers, ['approval-required']);
+    } else {
+      const verified = await deps.completeStateAdoption(adoption);
+      assert.equal(verified.edge.frontendState, deployed);
+      assert.equal(fs.existsSync(receipt), false);
+      assert.equal(fs.existsSync(creations), false);
+    }
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
   } finally {
     await deps.dispose();
@@ -1582,6 +1679,23 @@ test('the probe token version and previous-secret expiry come from the State res
     assert.deepEqual(await reconcile({ client_secret_version: 3, previous_client_secret_expires_at: earlier }, [address]), reissued);
   } finally {
     await deps.dispose();
+    f.cleanup();
+  }
+});
+
+test('a retained snapshot interrupts read-only planning before the first product observation, without a push or cleanup', async () => {
+  const f = fixture();
+  try {
+    const directory = path.join(f.home, '.local/state/codexia-deploy/opentofu');
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const retained = path.join(directory, 'errored.tfstate');
+    fs.writeFileSync(retained, 'encrypted-fixture', { mode: 0o600 });
+    const lines = [];
+    assert.equal(await run(['plan', ...flags, '--service-home', f.home], f.seams, lines), 2, lines.join(''));
+    assert.match(lines.join(''), /STATE_RETAINED/u);
+    assert.equal(fs.readFileSync(retained, 'utf8'), 'encrypted-fixture');
+    assert.ok(!f.calls.some(([name]) => name === 'toolchain'));
+  } finally {
     f.cleanup();
   }
 });

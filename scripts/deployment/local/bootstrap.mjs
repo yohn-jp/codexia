@@ -18,10 +18,11 @@ import {
   importObservedResources,
   readSensitiveOutputs,
   readStateAttributes,
+  recoverErroredState,
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -50,7 +51,7 @@ import { createLifecycle } from './lifecycle.mjs';
 import { createTerminalPresentation, reportChecks } from './presentation.mjs';
 import { withStagePrivilege } from './privilege.mjs';
 import { acquireBootstrapRelease, BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
-import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap } from './session.mjs';
+import { convergeCloudflareWith, EXIT, NeedsAction, replacedBy, runLocalBootstrap, UnknownState } from './session.mjs';
 import { prepareToolchain } from './toolchain.mjs';
 import { showNote } from './ui-helpers.mjs';
 
@@ -283,6 +284,8 @@ export async function buildDeps(
   assert.ok(Number.isFinite(windowMinutes) && windowMinutes > 0, '--window-minutes は正の有限値が必要です');
   const serviceHome = values['service-home'] ?? os.homedir();
   const stateDirectory = values['state-dir'] ?? path.join(serviceHome, '.local/state/codexia-deploy');
+  const stateWorkspace = path.join(stateDirectory, 'opentofu');
+  const moduleConfig = { workingDirectory: stateWorkspace, moduleDirectory: hclDirectory };
   const socketDirectory = values['socket-dir'] ?? path.join(serviceHome, '.local/share/codexia-backup-postgres/socket');
   // The host observation (deploy/ansible/preflight-observe.py) and the host lock read the canonical locations under the service
   // home. A deployment (plan/run) never proceeds with another State or socket: it would compare two different worlds.
@@ -786,7 +789,7 @@ export async function buildDeps(
           socketDirectory,
           cliConfigFile: prepared.cliConfigFile,
           tofuBinary: prepared.tofuBinary,
-          workingDirectory: hclDirectory,
+          ...moduleConfig,
           token,
         },
         { names },
@@ -917,7 +920,7 @@ export async function buildDeps(
       const settled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
       if (receipt && settled && readable && host.host.topology?.systemUnits?.connectorActive && (state.probe ?? (await readProbe()))) {
         await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
-        return { adoption: binding, connectorRunning: true };
+        return { adoption: binding, connectorRunning: true, host: host.host };
       }
       await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
       return { adoption: binding, host: host.host };
@@ -1255,13 +1258,31 @@ export async function buildDeps(
         const verified = await observeWorld();
         // A Frontend never deployed is published by the ordinary stages; a deployed one must be identified, and an older
         // release is then replaced by those stages.
-        if (verified.edge?.frontendState !== 'absent') {
-          assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
-          assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
-        }
-        fs.rmSync(creationsReceipt, { force: true });
+        assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
+        const unmet = r4PublicationUnmet(verified.host, verified.edge, {
+          migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
+          setupImage: state.release.admission.certificate.image,
+          authSchemas: certifiedAuthSchemas(),
+          authState: 'pending',
+        });
+        assert.ok(
+          verified.host?.hostId === binding.hostId &&
+            isDeepStrictEqual(verified.host.database, resumed.host.database) &&
+            verified.host.database.ownerSetupCheckpoint?.grantBindingSha256 === null &&
+            unmet.length === 0,
+          `公開経路または新 VM の準備が完了していません（${unmet.join('、') || 'VM・DB・Owner登録の証拠が一致しない'}）`,
+        );
+        // Commit completion durably before removing the evidence needed to resume an unfinished adoption.
+        // A crash after this point may leave only the now irrelevant creation record; a new adoption clears it.
         fs.unlinkSync(adoptionReceipt);
+        const directory = fs.openSync(stateDirectory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+        try {
+          fs.fsyncSync(directory);
+        } finally {
+          fs.closeSync(directory);
+        }
         state.rebuilding = false;
+        fs.rmSync(creationsReceipt, { force: true });
         return verified;
       });
     },
@@ -1304,6 +1325,65 @@ export async function buildDeps(
       readSensitiveOutputs,
       withPrivateDirectory,
     },
+    async recoverRetainedState({ command, target }) {
+      const retained = path.join(stateWorkspace, 'errored.tfstate');
+      if (!fs.lstatSync(retained, { throwIfNoEntry: false })) return false;
+      if (command !== 'run')
+        throw new NeedsAction(
+          'STATE_RETAINED',
+          '退避Stateを保持しています。planでは変更しません',
+          'codexia-bootstrap run で対象と復旧内容を照合し、別途承認してください',
+        );
+      return withHostLock(stateDirectory, async lock => {
+        const token = await cloudflare.token('observation');
+        const observation = await observerFor(token).observe(target);
+        const prepared = await toolchain();
+        const config = {
+          ...moduleConfig,
+          serviceHome,
+          socketDirectory,
+          token,
+          tofuBinary: prepared.tofuBinary,
+          cliConfigFile: prepared.cliConfigFile,
+        };
+        const result = await recoverErroredState(lock, config, {
+          expectedIdentity: { stateDatabase: 'tofu_state', workingDirectory: stateWorkspace },
+          approvedTarget: target,
+          observation,
+          confirm: async binding => {
+            const approved = await ui2.approve({
+              id: 'state-recovery',
+              title: '退避した OpenTofu State の復旧',
+              binding,
+              details: [
+                `Account ${target.accountId} / Zone ${target.zoneId}`,
+                `State serial: remote ${binding.remoteSerial}、退避 ${binding.retainedSerial}`,
+                binding.decision === 'push'
+                  ? '確認済みStateのみ反映。Cloudflare資源は変更しません'
+                  : '反映済みのため再送しません。再読取後に退避を解除します',
+              ],
+            });
+            lifecycle.assertRunning();
+            if (approved) {
+              const fresh = await observerFor(token).observe(target);
+              assert.deepEqual(fresh.existing, observation.existing, 'State recovery resource IDs changed');
+              assert.deepEqual([...fresh.absent].sort(), [...observation.absent].sort(), 'State recovery observation changed');
+            }
+            return approved;
+          },
+        });
+        if (result.status === 'NOT_APPROVED')
+          throw new NeedsAction('NOT_APPROVED', '退避Stateは保持されました', 'codexia-bootstrap run で照合・承認してください');
+        return true;
+      }).catch(error => {
+        if (error instanceof NeedsAction || ['INTERRUPTED', 'NEEDS_TERMINAL', 'NOT_APPROVED'].includes(error.code)) throw error;
+        throw new UnknownState(
+          'STATE_RECOVERY_UNVERIFIED',
+          `退避Stateを確認できません（${redactText(error.message).split('\n')[0]}）`,
+          '退避ファイルを残し、State DBの接続・暗号鍵・同じCloudflare対象を確認して run を再実行してください。一致しない状態を強制反映しないでください',
+        );
+      });
+    },
     infrastructure: {
       get variables() {
         return variables();
@@ -1327,7 +1407,7 @@ export async function buildDeps(
           socketDirectory,
           cliConfigFile: state.toolchain.cliConfigFile,
           tofuBinary: state.toolchain.tofuBinary,
-          workingDirectory: hclDirectory,
+          ...moduleConfig,
           token,
         };
       },
