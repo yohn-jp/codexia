@@ -690,8 +690,8 @@ importers:
   packages/http-contract:
     devDependencies:
       '@redocly/cli':
-        specifier: 2.98.0
-        version: 2.98.0
+        specifier: 2.99.0
+        version: 2.99.0
       '@typespec/compiler':
         specifier: 1.19.0
         version: 1.19.0(@types/node@26.6.12)
@@ -1932,8 +1932,8 @@ packages:
     engines: {node: '>=20'}
     hasBin: true
 
-  '@redocly/cli@2.98.0':
-    resolution: {integrity: sha512-06PxK6szK4CGsiy9xQbju5EGxvVl4mUsiOkmiLzjsE8zEk9Qq5NP1B9TN8nMad0R0bsA02jTvZJt5I8Z/4BXrA==}
+  '@redocly/cli@2.99.0':
+    resolution: {integrity: sha512-tnrYHg4coMQR1fecV8WSjEIM2Gn52buHZEZjooAeM0/3OzcLRpv30RwZF08bPT21fcMlVj4XjskfxYLcuPkR8A==}
     engines: {node: '>=22.13.0', npm: '>=10'}
     hasBin: true
 
@@ -4700,7 +4700,7 @@ snapshots:
     dependencies:
       playwright: 1.65.1
 
-  '@redocly/cli@2.98.0': {}
+  '@redocly/cli@2.99.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.5.1':
     optional: true
