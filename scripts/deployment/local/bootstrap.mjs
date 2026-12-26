@@ -283,7 +283,7 @@ function preparationEvidence(host, image, authSchemas, { migrating = false } = {
   const secretHashes = host.topology?.secretHashes;
   const checkpoint =
     database.authState === 'pending' &&
-    database.ownerSetupCheckpoint?.setupMarkerPresent === true &&
+    typeof database.ownerSetupCheckpoint?.setupMarkerPresent === 'boolean' &&
     database.ownerSetupCheckpoint.grantBindingSha256 === null &&
     (migrating ? /^sha256:[a-f0-9]{64}$/u.test(database.authSchemaSha256) : authSchemas.includes(database.authSchemaSha256))
       ? 'pending'
@@ -320,6 +320,7 @@ function preparationEvidence(host, image, authSchemas, { migrating = false } = {
     return null;
   return {
     checkpoint,
+    ...(checkpoint === 'pending' && { setupMarkerPresent: database.ownerSetupCheckpoint.setupMarkerPresent }),
     hostId: host.hostId,
     hostState: host.H,
     database: `${database.clusterId}:${database.databaseOid}`,

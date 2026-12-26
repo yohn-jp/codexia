@@ -549,8 +549,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     # the migration planner must still prove the exact committed prefix.
     prepared_migrating = bool(not interrupted and db.get("migrationStepsDigest") and db["authExists"]
         and resume_clean and writer is None and not containers.get("codexia-api")
-        and read_owner_installation_intent(state_dir / "owner-setup.intent", cluster) is not None
-        and metadata(state_dir / "owner-setup.installation") is not None)
+        and read_owner_installation_intent(state_dir / "owner-setup.intent", cluster) is not None)
     if not db["schemaBindingExists"] and not interrupted and not prepared_migrating:
         require(not db["authExists"])
         if db["appRelations"] == 0 and db["managedSchemas"] == 0:
@@ -683,7 +682,7 @@ def observe_database(volumes, containers, state_dir, auth_dir, writer, cluster_q
     }
     if not promoted and not owner["hasGrant"] and owner["pristine"]:
         result["authState"] = "pending"
-        if resume_clean and has_marker:
+        if resume_clean:
             result["authoringEmpty"] = authoring_empty()
     elif owner["grant"] and not owner["consumed"] and owner["ownerCount"] == 0 and not promoted:
         result["authState"] = "pending" if has_marker else "recovery"

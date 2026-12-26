@@ -229,7 +229,6 @@ esac
         intent = self.state / "owner-setup.intent"
         old = intent.read_bytes()
         marker = self.state / "owner-setup.installation"
-        before = marker.read_bytes()
         lock = self.state / "host.lock"
         self.private_file(lock, "")
         self.environment.update({
@@ -285,10 +284,20 @@ esac
             self.assertNotEqual(rebind().returncode, 0)
             self.assertEqual(intent.read_bytes(), old, "failed verification leaves the old candidate resumable")
             self.environment["SCHEMA_STATUS"] = "0"
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "false"
+            self.assertNotEqual(rebind().returncode, 0, "approval cannot ignore an existing marker")
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "true"
+            result = rebind()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(marker.read_text(), "123\n")
+            # In the distinct interrupted fixture the earlier marker write never happened.
+            intent.write_bytes(old)
+            marker.unlink()
+            self.environment["CODEXIA_PREPARED_MARKER_PRESENT"] = "false"
             result = rebind()
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(intent.read_text(), f"yohn-jp/codexia:401:502:123:456:{new_image}\n")
-            self.assertEqual(marker.read_bytes(), before)
+            self.assertFalse(marker.exists(), "rebind leaves marker creation to the approved R5 operation")
             self.assertIn("maintained", self.trace.read_text())
             self.assertNotEqual(rebind().returncode, 0, "the old intent cannot be changed twice")
             self.assertEqual(intent.stat().st_mode & 0o777, 0o600)
@@ -398,6 +407,29 @@ esac
         output = os.read(master, 4096).decode()
         self.assertEqual(output.count("登録キー（一度だけ表示）"), 1)
         self.assertFalse((self.state / "owner-setup.grant").exists())
+
+    def test_r5_creates_missing_marker_only_under_the_approved_new_grant(self):
+        marker = self.state / "owner-setup.installation"
+        marker.unlink()
+        self.environment["DESCRIPTION"] = json.dumps({"state": "BLOCKED", "grantId": None})
+        self.environment["GRANT_BINDING"] = ""
+        self.environment["CODEXIA_OWNER_SETUP_EXPECTED_CHECKPOINT"] = json.dumps({"setupMarkerPresent": False, "grantBindingSha256": None, "settingsSha256": None})
+        self.assertNotEqual(self.run_setup("--converge", "OBSERVE_ONLY").returncode, 0)
+        self.assertFalse(marker.exists())
+        # The process fixture returns the issued identity after the actual new-grant invocation.
+        self.environment["FIXTURE_ISSUED_BINDING"] = BINDING
+        self.executable("psql", r'''#!/usr/bin/env bash
+set -eu
+case "${*: -1}" in
+    *pg_database*) printf '%s\n' '123:456' ;;
+    *json_build_array*) if grep -q issued "$TRACE" 2>/dev/null; then printf '%s\n' "$FIXTURE_ISSUED_BINDING"; fi ;;
+    *) printf '%s\n' 't' ;;
+esac
+''')
+        result = self.run_setup("--converge", "NEW_APPROVED")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(marker.read_text(), "123\n")
+        self.assertIn("issued", self.trace.read_text())
 
     def test_replaced_grant_requires_a_fresh_r5_approval_before_gate_open(self):
         self.environment["DESCRIPTION"] = json.dumps({"state": "SETUP_PENDING", "grantId": OWNER})

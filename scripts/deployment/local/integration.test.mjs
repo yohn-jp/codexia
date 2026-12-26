@@ -395,7 +395,7 @@ test('[TEST-OPS-001-004] guided runs stop at Owner handoff, then resume through 
   }
 });
 
-test('old signed preparation is rebound before R5, including a lost response and changed approval evidence', async () => {
+test('old signed preparation without marker is rebound before R5, including a lost response and changed approval evidence', async () => {
   const s = scenario('r5');
   try {
     const candidate = (await s.deps.acquireRelease()).admission.certificate;
@@ -421,6 +421,7 @@ test('old signed preparation is rebound before R5, including a lost response and
       world.host.database.setupImage = world.host.database.bootstrapIntent.image = prior.image;
       world.host.database.ownerBindingSha256 = null;
       world.host.database.authoringEmpty = true;
+      world.host.database.ownerSetupCheckpoint.setupMarkerPresent = false;
     });
     const observe = s.deps.observeWorld;
     const args = {
@@ -462,9 +463,13 @@ test('old signed preparation is rebound before R5, including a lost response and
     );
     assert.equal(s.calls()[0].locked, true);
     delete s.env.LOSE_REBIND_RESPONSE;
+    s.deps.multiStage = true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
     assert.equal(s.calls().filter(call => call.stage === 'rebind-prepared-candidate.yml').length, 1);
     assert.ok(ids.includes('r5'), ids.join(','));
+    assert.ok(ids.includes('r5-owner-setup'), ids.join(','));
+    assert.equal(s.readWorld().host.database.ownerSetupCheckpoint.setupMarkerPresent, true);
+    assert.equal(s.readWorld().host.backend.state, 'setup');
     assert.equal(s.uploads.length, 1);
     assert.ok(hostLockFree(s.state));
   } finally {

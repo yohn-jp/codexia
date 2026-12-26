@@ -470,10 +470,11 @@ class ObserveDatabaseTests(unittest.TestCase):
                 with patch.object(observer, "command", return_value=(0, "true")), \
                         patch.object(observer, "sql", return_value="t"), \
                         patch.object(observer, "json_sql", side_effect=[cluster, db, schemaFingerprint, {"empty": False}, owner]):
-                    return self.observe(directory=directory)
+                    return self.observe(directory=directory, resume_clean=True)
 
             before_marker = observe_owner(no_grant)
             self.assertEqual(before_marker["authState"], "pending")
+            self.assertTrue(before_marker["authoringEmpty"])
             self.assertEqual(before_marker["ownerSetupCheckpoint"], {
                 "setupMarkerPresent": False, "grantBindingSha256": None,
             })
@@ -486,6 +487,7 @@ class ObserveDatabaseTests(unittest.TestCase):
             issued = {**no_grant, "grant": True, "hasGrant": True, "grantBinding": "b" * 64}
             after_grant = observe_owner(issued)
             self.assertEqual(after_grant["authState"], "pending")
+            self.assertNotIn("authoringEmpty", after_grant)
             self.assertNotIn("ownerGrant", after_grant)
             expired = observe_owner({**issued, "grant": False, "expired": True})
             self.assertEqual((expired["authState"], expired["ownerGrant"]), ("recovery", "expired"))

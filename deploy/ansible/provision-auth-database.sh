@@ -495,8 +495,12 @@ SQL
     return
   fi
   local marker="$state_dir/owner-setup.installation"
-  [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 &&
-     "$(cat -- "$marker")" == "${expected_db%%:*}" ]] || die 'The prepared installation marker changed'
+  case "${CODEXIA_PREPARED_MARKER_PRESENT:-true}" in
+    true) [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 &&
+          "$(cat -- "$marker")" == "${expected_db%%:*}" ]] || die 'The prepared installation marker changed' ;;
+    false) [[ ! -e "$marker" && ! -L "$marker" ]] || die 'The prepared installation marker appeared after approval' ;;
+    *) die 'Invalid approved installation marker state' ;;
+  esac
   for evidence in owner-setup.promoted owner-setup.grant owner-setup.grant.pending cutover-transaction.json; do
     [[ ! -e "$state_dir/$evidence" && ! -L "$state_dir/$evidence" ]] || die 'Preparation has owner or deployment evidence'
   done
