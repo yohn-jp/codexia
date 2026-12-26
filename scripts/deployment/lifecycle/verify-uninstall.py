@@ -30,7 +30,7 @@ if not proven:
 # This uses an ordinary disposable loopback connection, not a Cloudflare resource or an SSH service.
 for address, family in (("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)):
     with socket.create_server((address, 0), family=family) as listener:
-        with socket.create_connection(listener.getsockname()) as client:
+        with socket.create_connection(listener.getsockname()[:2]) as client:
             with listener.accept()[0]:
                 source, destination = client.getsockname(), client.getpeername()
                 connection = f"{source[0]} {source[1]} {destination[0]} {destination[1]}"
