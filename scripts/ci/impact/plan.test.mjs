@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { matchesGlob } from 'node:path';
+import { matchesGlob, posix } from 'node:path';
 import { test } from 'node:test';
 import { componentReleaseAffected } from '../../release/components/impact.mjs';
 import { isTaskInputDocument } from '../evidence/task-inputs.mjs';
@@ -23,6 +23,27 @@ function matchesWorkflowPaths(patterns, files) {
     return included;
   });
 }
+
+test('frontend PR and main release filters cover the build entry’s local imports', () => {
+  const root = new URL('../../../', import.meta.url);
+  const workflow = parse(readFileSync(new URL('.github/workflows/frontend-release.yml', root), 'utf8'));
+  const paths = workflow.on.pull_request.paths;
+  const inputs = new Set(['scripts/build/frontend/build.mjs']);
+  for (const file of inputs) {
+    const source = readFileSync(new URL(file, root), 'utf8');
+    for (const [, specifier] of source.matchAll(/\b(?:from|import)\s*['"](\.{1,2}\/[^'"]+)['"]/gu)) {
+      inputs.add(posix.join(posix.dirname(file), specifier));
+    }
+  }
+  assert.ok([...inputs].some(file => file.startsWith('packages/http-contract/scripts/')));
+  for (const file of inputs) {
+    assert.ok(matchesWorkflowPaths(paths, [file]), `PR: ${file}`);
+    assert.ok(componentReleaseAffected('frontend', [file]), `main: ${file}`);
+  }
+  const unrelated = ['packages/http-contract/scripts/check-breaking.mjs'];
+  assert.equal(matchesWorkflowPaths(paths, unrelated), false);
+  assert.equal(componentReleaseAffected('frontend', unrelated), false);
+});
 
 test('PR paths and completed-Verify release impact retain component build inputs', () => {
   const workflows = ['frontend', 'backend'].map(component =>
