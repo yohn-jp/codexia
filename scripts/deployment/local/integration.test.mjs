@@ -52,6 +52,106 @@ test('an ordinary update (R8) runs through the real engine, uploads exactly the 
   }
 });
 
+test('R3 restored publication uses the exact protected handoff, an explicit approval and never repeats the publication', async () => {
+  const s = scenario('r8');
+  try {
+    const release = await s.deps.acquireRelease();
+    const { certificate, frontend } = release.admission;
+    const worldPath = path.join(s.dir, 'world.json');
+    const world = s.readWorld();
+    const now = s.deps.clock();
+    world.host.backend = { state: 'absent' };
+    world.host.database = { ...world.host.database, databaseOid: '456', settingsSha256: h('d') };
+    world.host.topology = {
+      systemUnits: { gateState: 'closed' },
+      containers: { 'codexia-api': false },
+      secretHashes: { 'codexia-auth-secret': h('a') },
+    };
+    world.edge.backend = null;
+    world.edge.frontend = frontend.identity;
+    world.host.recovery = {
+      operationId: 'restore-test',
+      evidenceSha256: h('7'),
+      release: {
+        image: certificate.image,
+        sourceSha: certificate.identity.sourceSha,
+        frontendArtifactSha256: frontend.certifiedArchiveSha256,
+      },
+      window: {
+        id: 'recovery',
+        notBefore: new Date(now.getTime() - 60_000).toISOString(),
+        notAfter: new Date(now.getTime() + 60_000).toISOString(),
+      },
+    };
+    fs.rmSync(path.join(s.state, 'deployed-release.json'));
+    fs.writeFileSync(worldPath, JSON.stringify(world));
+    const requests = [];
+    s.deps.ui.approve = approvePlan(s, requests);
+    // Normal bootstrap never substitutes first-owner setup or R4 for an independent restore.
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 0);
+    s.deps.recoverRestored = true;
+    for (const mutate of [
+      value => {
+        delete value.host.recovery;
+      },
+      value => {
+        value.host.recovery.release.image = 'wrong';
+      },
+      value => {
+        value.host.recovery.release.frontendArtifactSha256 = h('9');
+      },
+      value => {
+        value.host.recovery.window.notBefore = new Date(now.getTime() + 30_000).toISOString();
+      },
+      value => {
+        value.host.recovery.window.notAfter = new Date(now.getTime() - 30_000).toISOString();
+      },
+      value => {
+        value.host.topology.systemUnits.gateState = 'open';
+      },
+      value => {
+        value.edge.backend = { version: '0.1.1' };
+      },
+      value => {
+        value.host.transaction = { phase: 'pending', sha256: h('1') };
+      },
+    ]) {
+      const invalid = structuredClone(world);
+      mutate(invalid);
+      fs.writeFileSync(worldPath, JSON.stringify(invalid));
+      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
+      assert.equal(s.calls().length, 0);
+      assert.equal(requests.length, 0);
+    }
+    fs.writeFileSync(worldPath, JSON.stringify(world));
+    s.deps.ui.approve = async () => false;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.equal(s.calls().length, 0);
+    s.deps.ui.approve = approvePlan(s, requests);
+    assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls().length, 0);
+    assert.equal(requests.length, 0);
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].id, 'r3');
+    assert.deepEqual(
+      s.calls().map(call => call.stage),
+      ['deploy'],
+    );
+    assert.equal(s.calls()[0].vars.codexia_expected_recovery_activation.operationId, 'restore-test');
+    assert.equal(s.calls()[0].vars.codexia_expected_recovery_activation.evidenceSha256, h('7'));
+    assert.equal(s.uploads.length, 0);
+    // The publication is now committed. An expired window must never authorize another mutation.
+    s.deps.clock = () => new Date(now.getTime() + 120_000);
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls().length, 1);
+    assert.equal(requests.length, 1);
+  } finally {
+    s.cleanup();
+  }
+});
+
 for (const steps of [1, 0]) {
   test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps`, async () => {
     const s = scenario('r8');

@@ -118,6 +118,17 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 既にパッケージだけを更新していた場合は、実際に配備した旧版を既存の署名済みAPT配布元から版指定で取得し、再インストールせず `dpkg-deb --extract` で展開します。展開先の `usr/lib/codexia-bootstrap/deploy/default-release` をサービスアカウントが読み取れる非公開の場所に置き、`--prior-release-dir` に指定します。パッケージ公開の `bootstrap-v*` タグを `--prior-release-tag` に指定しても製品配備セットは取得できません。別発行の署名済み製品配備Releaseがある場合にだけ、そのタグを使えます。旧セットを確認できない場合は別の版を推測して渡さず、更新を止めます。
 
+## 独立復元後の保護公開（R3）
+
+[保護された復旧](../../../docs/deployment/PROTECTED-RECOVERY.sdoc) の手順で復旧担当者が独立復元と失効、元writer・executorの遮断を完了し、対象VMに保護記録を配置した場合だけ、配備運用者は対話で次の入口を使います。
+
+```bash
+sudo -u codexia -H /usr/bin/codexia-bootstrap plan --recover-restored
+sudo -u codexia -H /usr/bin/codexia-bootstrap run --recover-restored
+```
+
+同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・互換Frontendを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
+
 ## バックアップ実行主体を配備する（R6の後）
 
 初回配備はバックアップ先と復旧用recipientを要求しません。R6の後、保存先を準備し、次の2ファイルを `codexia` 所有で `~/.config/codexia-backup/` に置きます。

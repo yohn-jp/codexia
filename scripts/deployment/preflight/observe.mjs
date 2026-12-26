@@ -275,6 +275,8 @@ function deriveContinuations(host, edge, intent, window, target, candidateFronte
       recovery &&
       state.D === 'compatible' &&
       state.A === 'ready' &&
+      ((state.B === 'absent' && host.topology?.systemUnits?.gateState === 'closed' && edge?.backend === null) ||
+        (state.B === 'compatible' && host.backend?.writer?.image === target.image && host.topology?.systemUnits?.gateState === 'open')) &&
       rawHash.test(recovery.evidenceSha256 ?? '') &&
       isDeepStrictEqual(recovery.release, {
         image: target.image,

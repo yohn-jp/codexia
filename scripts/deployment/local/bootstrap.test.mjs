@@ -1585,3 +1585,48 @@ test('the probe token version and previous-secret expiry come from the State res
     f.cleanup();
   }
 });
+
+test('R3 is an explicit interactive recovery-only entry, not a combination of other mutation flags', () => {
+  for (const command of ['plan', 'run']) assert.equal(parseCli([command, '--recover-restored']).values['recover-restored'], true);
+  for (const flags of [
+    ['doctor'],
+    ['enable-backup'],
+    ['run', '--non-interactive'],
+    ['run', '--auto-approve'],
+    ['run', '--approve', 'r3@digest'],
+    ['run', '--enable-public-protocol'],
+    ['run', '--oidc-allowed-origins', ''],
+  ])
+    assert.throws(() => parseCli([...flags, '--recover-restored']), /R3 --recover-restored/u);
+});
+
+test('the R3 option reaches both host observations and the resume command without enabling adoption', async () => {
+  const f = fixture();
+  const observations = [];
+  const original = f.seams.localHostObserver;
+  f.seams.localHostObserver = options => {
+    observations.push(options.recovery);
+    return original(options);
+  };
+  try {
+    const interactiveFlags = flags.filter(flag => flag !== '--non-interactive');
+    const deps = await buildDeps(parseCli(['plan', ...interactiveFlags, '--service-home', f.home, '--recover-restored']), {
+      ui: { notice() {}, step() {} },
+      seams: f.seams,
+    });
+    try {
+      await deps.acquireRelease();
+      await deps.cloudflare.select();
+      await deps.preflightHost();
+      await deps.ports.observe();
+      await deps.ports.observe();
+      assert.deepEqual(observations, [true, true]);
+      assert.equal(deps.recoverRestored, true);
+      assert.match(deps.resumeCommand({ privileged: false }), / --recover-restored$/u);
+    } finally {
+      await deps.dispose();
+    }
+  } finally {
+    f.cleanup();
+  }
+});

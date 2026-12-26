@@ -213,7 +213,12 @@ export function createDeploymentPlan({
     (candidateRoute === 'R4' && state.D === 'compatible' && state.A === 'ready') ||
     (candidateRoute === 'R6' && intent === 'adopt');
   if (requiresPreservation && !binding.backupSha256) blockers.push('missing-preservation-evidence');
-  if (['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) && (window === null || timestamp(window.notAfter) < now.getTime()))
+  if (
+    ['R1', 'R2', 'R3', 'R5', 'R6'].includes(candidateRoute) &&
+    (window === null ||
+      timestamp(window.notAfter) < now.getTime() ||
+      (candidateRoute === 'R3' && timestamp(window.notBefore) > now.getTime()))
+  )
     blockers.push('missing-or-expired-window');
   const requiredApprovals =
     candidateRoute === 'R6' && intent === 'adopt' ? ['database-adoption', 'publication'] : [...mutationApprovals[candidateRoute]];
@@ -231,7 +236,7 @@ export function createDeploymentPlan({
   const route = blockers.length ? 'R0' : candidateRoute;
   const plan = {
     format: 'codexia-deployment-plan/v1',
-    observation: { ...observation, changeAxes, binding: requiresPreservation ? binding : { ...binding, backupSha256: null } },
+    observation: { ...observation, changeAxes, binding: requiresPreservation || restored ? binding : { ...binding, backupSha256: null } },
     evidenceBlockers: [...evidenceBlockers].sort(),
     target,
     intent,

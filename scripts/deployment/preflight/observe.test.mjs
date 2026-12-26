@@ -131,6 +131,7 @@ test('a verified R2 restoration can only continue through an explicitly approved
   const f = fixture();
   absentBackend(f);
   f.intent = 'restore';
+  f.host.topology.systemUnits = { gateState: 'closed' };
   Object.assign(f.host.database, { databaseOid: '456', settingsSha256: h('e') });
   const ready = {
     operationId: 'restore-20261124-01',

@@ -79,6 +79,7 @@ const optionSpec = {
   'non-interactive': { type: 'boolean' },
   'auto-approve': { type: 'boolean' },
   'enable-public-protocol': { type: 'boolean' },
+  'recover-restored': { type: 'boolean' },
   'oidc-allowed-origins': { type: 'string' },
   'diagnostics-file': { type: 'string' },
   'window-minutes': { type: 'string' },
@@ -102,6 +103,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 対話実行: Device Flow後、Zero Trust team nameを観測し、観測済みの候補から選択
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーを、実行の最後にコンソールへ1回だけ表示（ログには残さない）
+R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
 R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
 通常Backend稼働後（R6収束後）の外部MCP/OAuth公開: --enable-public-protocol（public-protocol-paths.jsonの限定pathだけ。別承認 public-protocol）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
@@ -153,6 +155,17 @@ export function parseCli(argv, env = {}) {
     ['doctor', 'plan', 'run', 'enable-backup'].includes(command) && positionals.length === 1,
     '先頭に doctor|plan|run|enable-backup のいずれかを指定する',
   );
+  if (values['recover-restored']) {
+    assert.ok(
+      ['plan', 'run'].includes(command) &&
+        !values['auto-approve'] &&
+        !values['non-interactive'] &&
+        !values.approve &&
+        !values['enable-public-protocol'] &&
+        values['oidc-allowed-origins'] === undefined,
+      'R3 --recover-restored は plan/run の対話・個別承認専用です。他の変更や自動承認とは組み合わせられません',
+    );
+  }
   return { command, values, env };
 }
 
@@ -738,6 +751,7 @@ export async function buildDeps(
         inventory,
         scratchRoot: scratch,
         authSchemaQuery: await seam.readAuthSchemaQuery(),
+        recovery: values['recover-restored'] === true,
         onProgress,
       })
       .observe({ onProgress });
@@ -1164,6 +1178,7 @@ export async function buildDeps(
       if (state.origin) parts.push('--public-origin', quote(state.origin.origin));
       if (managementHostname) parts.push('--management-hostname', quote(managementHostname));
       if (publicProtocol && values['enable-public-protocol']) parts.push('--enable-public-protocol');
+      if (values['recover-restored']) parts.push('--recover-restored');
       return parts.join(' ');
     },
     // Confirmed, non-secret facts for the closing summary; unconfirmed values are null.
@@ -1288,6 +1303,7 @@ export async function buildDeps(
       );
     },
     enablePublicProtocol: values['enable-public-protocol'] === true,
+    recoverRestored: values['recover-restored'] === true,
     protocol: {
       enabled: () => state.protocolEnabled,
       request: () => {
