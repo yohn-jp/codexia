@@ -21,7 +21,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -917,7 +917,7 @@ export async function buildDeps(
       const settled = host.host.H === 'ready' || host.host.topology?.hostReadyExceptConnector === true;
       if (receipt && settled && readable && host.host.topology?.systemUnits?.connectorActive && (state.probe ?? (await readProbe()))) {
         await verifyLocalConnector(binding, host.host.topology.systemUnits, observer);
-        return { adoption: binding, connectorRunning: true };
+        return { adoption: binding, connectorRunning: true, host: host.host };
       }
       await observer.assertTunnelConnectors(state.selection.accountId, tunnel);
       return { adoption: binding, host: host.host };
@@ -1255,10 +1255,20 @@ export async function buildDeps(
         const verified = await observeWorld();
         // A Frontend never deployed is published by the ordinary stages; a deployed one must be identified, and an older
         // release is then replaced by those stages.
-        if (verified.edge?.frontendState !== 'absent') {
-          assert.equal(verified.edge?.frontendState, 'running', 'Frontend identity を実測できません');
-          assert.ok(r4PublicationReady(verified.host, verified.edge), '公開経路または新 VM の準備が完了していません');
-        }
+        assert.ok(['absent', 'running'].includes(verified.edge?.frontendState), 'Frontend identity を実測できません');
+        const unmet = r4PublicationUnmet(verified.host, verified.edge, {
+          migrationFingerprint: state.release.admission.certificate.identity.migrationFingerprint,
+          authSchemas: certifiedAuthSchemas(),
+          authState: 'pending',
+        });
+        assert.ok(
+          verified.host?.hostId === binding.hostId &&
+            isDeepStrictEqual(verified.host.database, resumed.host.database) &&
+            verified.host.database.setupImage === state.release.admission.certificate.image &&
+            verified.host.database.ownerSetupCheckpoint?.grantBindingSha256 === null &&
+            unmet.length === 0,
+          `公開経路または新 VM の準備が完了していません（${unmet.join('、') || 'VM・DB・Owner登録の証拠が一致しない'}）`,
+        );
         fs.rmSync(creationsReceipt, { force: true });
         fs.unlinkSync(adoptionReceipt);
         state.rebuilding = false;

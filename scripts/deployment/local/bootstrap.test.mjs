@@ -456,6 +456,9 @@ async function checkAdoption(t, deployed) {
   );
   let frontendState = 'unknown';
   let interruptedImage = null;
+  let corruptFinalHost;
+  let hostReads = 0;
+  let authSchemaSha256;
   const existing = {
     [tunnelConfig]: tunnel,
     'cloudflare_zero_trust_tunnel_cloudflared.codexia': tunnel,
@@ -482,6 +485,10 @@ async function checkAdoption(t, deployed) {
           state: 'initialized',
           authState: 'pending',
           schemaFingerprint: `sha256:${'b'.repeat(64)}`,
+          authSchemaSha256,
+          setupImage: interruptedImage,
+          clusterId: '7',
+          databaseOid: '16384',
           ownerSetupCheckpoint: { grantBindingSha256: null },
         };
       }
@@ -495,6 +502,7 @@ async function checkAdoption(t, deployed) {
         };
       }
       if (connected) observed.host.H = 'ready';
+      if (corruptFinalHost && ++hostReads === 2) corruptFinalHost(observed.host);
       return observed;
     },
   });
@@ -513,6 +521,7 @@ async function checkAdoption(t, deployed) {
   const deps = await buildDeps(parseCli(['run', ...flags, '--service-home', f.home]), { ui: { notice() {} }, seams: f.seams });
   try {
     await deps.acquireRelease();
+    authSchemaSha256 = deps.authSchemas[0];
     await deps.cloudflare.select();
     const { adoption } = await deps.observeWorld({ inspectAdoption: true });
     const calls = [];
@@ -586,9 +595,51 @@ async function checkAdoption(t, deployed) {
     await assert.rejects(deps.completeStateAdoption(adoption), /Frontend identity/u);
     assert.ok(fs.existsSync(receipt));
     frontendState = deployed;
+    const creations = path.join(deps.stateDirectory, 'state-adoption-creates.json');
+    fs.writeFileSync(creations, '{}', { mode: 0o600 });
+    const recordedReceipts = [receipt, creations].map(file => fs.readFileSync(file, 'utf8'));
+    for (const corrupt of [
+      host => {
+        host.M = 'unknown';
+      },
+      host => {
+        host.database.state = 'unknown';
+      },
+      host => {
+        host.database.authState = 'unknown';
+      },
+      host => {
+        host.transaction = { phase: 'unknown' };
+      },
+      host => {
+        host.database.authSchemaSha256 = 'unknown';
+      },
+      host => {
+        host.hostId = '2'.repeat(64);
+      },
+      host => {
+        host.database.databaseOid = '16385';
+      },
+      host => {
+        host.database.setupImage = 'unknown';
+      },
+      host => {
+        host.database.ownerSetupCheckpoint.grantBindingSha256 = 'f'.repeat(64);
+      },
+    ]) {
+      hostReads = 0;
+      corruptFinalHost = corrupt;
+      await assert.rejects(deps.completeStateAdoption(adoption), /公開経路または新 VM/u);
+      assert.deepEqual(
+        [receipt, creations].map(file => fs.readFileSync(file, 'utf8')),
+        recordedReceipts,
+      );
+    }
+    corruptFinalHost = undefined;
     const verified = await deps.completeStateAdoption(adoption);
     assert.equal(verified.edge.frontendState, deployed);
     assert.equal(fs.existsSync(receipt), false);
+    assert.equal(fs.existsSync(creations), false);
     assert.deepEqual(calls, ['bootstrap', 'bootstrap', 'import', 'plan']);
   } finally {
     await deps.dispose();
