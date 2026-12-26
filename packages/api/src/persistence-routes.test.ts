@@ -225,6 +225,9 @@ test('mention confirmation observes an overlapping edit that holds the project l
           assert.equal(project, projectId);
           acquireProjectLock();
         },
+        async getProject() {
+          return { version: 1 };
+        },
         async getEvidenceAnchor() {
           return { documentId, fromUtf16: 0, toUtf16: 3, status: anchorStatus };
         },
@@ -254,16 +257,23 @@ test('mention confirmation observes an overlapping edit that holds the project l
 test('a document move with a sibling position is fenced by the project version; a parent change alone is not', async () => {
   const projectId = randomUUID() as ProjectId;
   const calls: string[] = [];
+  let version = 7;
   const persistence = {
     async transaction<T>(work: (tx: unknown) => Promise<T>) {
       return work({
-        async assertProjectVersion(_project: ProjectId, version: number) {
-          calls.push(`assert:${version}`);
+        async assertProjectVersion(_project: ProjectId, expected?: number) {
+          if (expected !== undefined) calls.push(`assert:${expected}`);
+        },
+        async getProject() {
+          return { version };
         },
         async updateDocument() {
           calls.push('update');
+          version++;
           return {};
         },
+        async finalizeProjectVersions() {},
+        async recordProjectAudit() {},
       });
     },
   } as unknown as Persistence;

@@ -697,6 +697,8 @@ export interface ProjectAuditEntry {
   proposalId: string | null;
 }
 
+export type ProjectAuditCursor = readonly [sortAt: string, id: string];
+
 export interface ProjectAuditPage {
   entries: readonly ProjectAuditEntry[];
   nextCursor: string | null;
@@ -712,7 +714,7 @@ export interface RecordProjectAuditCommand {
 }
 
 export interface PersistenceReader {
-  listProjectAudit(projectId: ProjectId, limit: number, cursor?: string): Promise<ProjectAuditPage>;
+  listProjectAudit(projectId: ProjectId, limit: number, cursor?: ProjectAuditCursor): Promise<ProjectAuditPage>;
   /** Iterate one export section in stable order. Each sibling group follows listDocuments order. */
   scanOpenWorkExport?<K extends keyof OpenWorkExportRows>(
     projectId: ProjectId,

@@ -277,7 +277,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     }
   }
 
-  async listProjectAudit(projectId: ProjectId, limit: number, cursor?: string) {
+  async listProjectAudit(projectId: ProjectId, limit: number, cursor?: import('@codexia/persistence-contracts').ProjectAuditCursor) {
     return listProjectAudit(this.client, projectId, limit, cursor);
   }
 
@@ -960,7 +960,17 @@ export class PostgresTransaction implements PersistenceTransaction {
       command.title,
       toJson(command.settings ?? {}),
     ]);
-    return mapProject(firstRow(result));
+    const project = mapProject(firstRow(result));
+    if (this.ownerActorId)
+      await this.recordProjectAudit({
+        projectId: project.id,
+        actorId: this.ownerActorId,
+        operation: 'project.create',
+        targets: [{ resource: 'project', id: project.id }],
+        beforeVersion: null,
+        afterVersion: project.version,
+      });
+    return project;
   }
 
   async updateProject(command: UpdateProjectCommand): Promise<Project> {

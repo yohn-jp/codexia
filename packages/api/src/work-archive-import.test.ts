@@ -49,8 +49,6 @@ function memoryPersistence() {
   } as unknown as PersistenceReader;
   const transaction = {
     ...reader,
-    finalizeProjectVersions: async () => {},
-    recordProjectAudit: async () => {},
     createProject: async (command: { id?: ProjectId; title: string; settings?: Project['settings'] }) => {
       if (!command.id) throw new Error('A project ID is required by this test fixture');
       const now = '2026-01-01T00:00:00.000Z';

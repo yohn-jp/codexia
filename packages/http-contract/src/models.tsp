@@ -668,6 +668,8 @@ model PersistenceChangeSetDesktopApplicationBody {
   changeSet: PersistenceChangeSetDesktopBody;
   results: JsonObject[];
   replayed: boolean;
+  beforeProjectVersion?: PositiveVersion;
+  afterProjectVersion?: PositiveVersion;
 }
 
 model DesktopCoreReviewFeedItem {
@@ -886,6 +888,10 @@ model ProposalApplyReceiptBody {
   projectVersion: int32;
   revisions: CoreProposalFileRevisionBody[];
   ...Record<unknown>;
+  appliedAt?: string;
+  appliedBy?: string;
+  operationDigest?: string;
+  beforeProjectVersion?: PositiveVersion;
 }
 
 model ScratchAttachmentBody {
