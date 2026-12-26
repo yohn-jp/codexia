@@ -1012,6 +1012,48 @@ test('R5 recovers a lost Frontend after registration and continues to activation
   }
 });
 
+test('an activation-ready owner with a clean Backend slot can republish the certified Frontend and enter R6', async t => {
+  for (const frontend of ['absent', 'older']) {
+    await t.test(frontend, async () => {
+      const s = scenario('r5');
+      try {
+        const world = s.readWorld();
+        const { identity } = (await s.deps.acquireRelease()).admission.frontend;
+        world.host.database.authState = 'ready';
+        world.host.database.settingsSha256 = 'd'.repeat(64);
+        world.host.database.ownerSetupCheckpoint.grantBindingSha256 = 'a'.repeat(64);
+        world.host.backend = { state: 'absent' };
+        world.host.topology.systemUnits.gateState = 'closed';
+        if (frontend === 'older')
+          Object.assign(world.edge, {
+            deployment: { versionId: 'v1' },
+            frontendState: 'running',
+            frontend: { ...identity, version: '0.1.1' },
+          });
+        const owner = JSON.stringify(world.host.database);
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+        const approvals = [];
+        s.deps.ui.approve = approvePlan(s, approvals);
+        s.deps.multiStage = true;
+        assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+        assert.deepEqual(
+          approvals.map(request => request.id),
+          ['r5', 'r6'],
+        );
+        assert.equal(s.uploads.length, 1);
+        assert.deepEqual(s.deps.revealed, []);
+        assert.deepEqual(
+          s.calls().map(call => call.stage),
+          ['deploy'],
+        );
+        assert.equal(JSON.stringify(s.readWorld().host.database), owner);
+      } finally {
+        s.cleanup();
+      }
+    });
+  }
+});
+
 test('R5 with the registration API already published asks nothing and says to register', async () => {
   const s = scenario('r5');
   try {

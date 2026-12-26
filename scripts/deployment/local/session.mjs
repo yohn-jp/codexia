@@ -167,7 +167,7 @@ export const stageOf = plan => ROUTES[shapeKey(plan)] ?? null;
 // Bound continuation to the initial setup path. The engine's fresh plan still decides the actual operation.
 const continuation = {
   R4: ['R5', 'R5-owner'],
-  R5: ['R5-owner', 'R5-prepare'],
+  R5: ['R5-owner', 'R5-prepare', 'R6'],
   'R5-prepare': ['R6'],
 };
 
