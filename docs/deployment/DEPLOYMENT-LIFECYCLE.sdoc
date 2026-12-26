@@ -151,7 +151,7 @@ TITLE: 状態観測と入力契約
 [TEXT]
 MID: c0f0ed7fbaf09ce0cd6e5ec0ffb7ea9a
 STATEMENT: >>>
-所望状態は認定済みmainのFull Backend OCI digest・証明書・schema fingerprint・persistence format・API epoch・認証schema契約、対応するFull Frontendの検証済みarchive digest・producer/source identity・API epoch・公開OAuth設定で特定する。独立したcomponent versionの一致は互換条件ではない。既存exact-source/証拠再利用規則に従いmainとproducerを区別する。
+所望状態は認定済みmainのFull Backend OCI digest・証明書・schema fingerprint・persistence format・API epoch・認証schema契約、対応するFull Frontendの検証済みarchive digest・producer/source identity・API epoch・公開OAuth設定で特定する。独立したcomponent versionの一致は互換条件ではない。既存exact-source/証拠再利用規則に従いmainとproducerを区別する。発行前にBackend/FrontendのAPI epoch・認定アーカイブ・成功した実producer attemptを照合し、失敗したattemptの成果物を混ぜない。同値revertは各componentのfirst-parent上の正味入力同値を既存source gateで証明できる認定だけ再利用する。
 
 変更前に以下の直交する軸を読取専用で観測する。各軸の状態は排他的に分類し、対象が存在しないことを確認した場合のみ未配備/未作成とする。観測不能・矛盾は不明として残す。通信失敗・Access拒否・確認済み旧形式・真の未配備を同一視しない。該当しない軸は理由を明示してN/Aとする。
 
@@ -188,7 +188,7 @@ STATEMENT: >>>
 | R1 RESUME / RECOVER | Tに既知の未完了操作あり | 同一操作の記録・現状態を照合して再開または切戻し。未知記録はR0 |
 | R2 RESTORE | 既存環境の復旧意図があり必要な保存状態が欠落・故障 | 独立backup・外部秘密管理から復元。必要なら先に基盤構築するが初回owner発行は禁止 |
 | R3 MAINTENANCE | H drift、A回復必要、B/F障害、または R2 後の検証済み復元先（既存データ・認証の非互換はR0） | 明示的な基盤修復、通常deploy復旧、既存owner回復、または[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, Preflightで再照合した復元先の公開] |
-| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先。認定済み新規installの準備継続は実checkpointと別承認に基づく | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。既存identity/schema binding/資格情報保持 |
+| R4 BOOTSTRAP | H未構築/部分構築、D未作成/新規空またはA未構成で、新規・既存採用・復旧の意図が確定。承認済みinstallでDの欠落を確認した場合は旧B/Aの残存より優先。認定済み新規installの準備継続は実checkpointと別承認に基づく。登録済み・原稿のない初回DBの保護経路再収束は下記の限定条件のみ | 必要なhost/secrets/base/auth-runtimeを収束。新規初期化を別承認。限定再収束はCloudflare/connectorのみ。既存identity/schema binding/資格情報保持 |
 | R5 OWNER_SETUP | 承認済み新規installでA登録待ちまたはactivation未準備、あるいはB setup-only。確認済み初回activation準備済みでB clean未配備のとき、認定Frontendの復旧に限りR5へ戻す | 通常Frontendの認定済みFullアーカイブを必要時に先行配備。同じFull Backendのsetup-only APIと一回限りgrantで本人登録、client検証、保護されたactivation preparation。既存ownerを再発行しない |
 | R6 ACTIVATE | H/D/A検証済み、B clean未配備、F互換、復旧意図なし | VMローカルの共通Backend-only初回deploy。初回・DB使用・公開承認。純新規にbackup/restore不要。既存データ採用は `intent=adopt` と独立保全・同一性確認、`database-adoption`/`publication`承認、`ADOPT_EXISTING_CODEXIA_BACKEND`。DB初期化禁止 |
 | R7 廃止 | 選択禁止 | 旧番号を再利用しない。非互換または未配備Frontendで通常Admissionが成立しない場合はR0。上記R5の限定復旧を除く |
@@ -272,7 +272,7 @@ DBが真に不在で新規installが明示承認された場合はR4を利用す
 
 Preflightは観測、候補identity、変更軸、必要な操作・承認・保全/復旧・受入条件を非秘密の計画として返す。計画は環境/host/DB/旧・候補identity/証拠/意図/有効期間に束縛しdigestで固定する。承認は別環境・別artifact・変更後のsourceに流用できない。queue/host lock取得後に対象と現状態を再照合する。drift・期限切れ・未知transactionでは停止する。
 
-R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
+R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、実配信Frontendの認定・通常構成、元 writer とexecutorの遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
 
 通常更新はVMローカルから共通配備処理を起動する。将来のActionsは同じ承認・認定・互換性・排他・復旧を使用する。本人Passkey・単一writerを維持する。純新規R4〜R6にbackup/独立復元を要求せず、既存データ採用・復旧・通常更新・ACTIVE後の受入では要求する。公開後の新規書込みを無視して旧backupを復元しない。
 <<<
@@ -356,6 +356,7 @@ STATEMENT: >>>
 
 | 経路・実観測のチェックポイント | 許可する次操作と再試行時の条件 |
 | --- | --- |
+| 発行：component変更・revert、複数producer attempt、認定期限切れ | 既存のsource/producer/attempt証明で認定済み成果物を成分ごとに選択。正味同値・実成功attempt・artifact digest・有効期限・API epochの一致を署名前に確認。過去の失敗buildや別artifact、非同値・非互換・証明欠落では発行しない。 |
 | 入口：パッケージ未導入、更新中断、署名・認定セット不一致 | 標準APTで導入または中断回復し、署名済み製品セット・対象・排他を確認後に再観測。未認定・別repo・欠損・破損では配備変更しない。パッケージ更新と製品更新を混同しない。 |
 | 入口：管理主体・sudo・サービスアカウント・依存toolの準備途中 | 既存の正規作成記録と所有者を照合して未完了だけ準備。記録のない残存・競合・資格期限超過では停止。発行済み一時権限を回収・検証し、再実行で承認を取り直す。 |
 | 入口：対象の選択、Cloudflare認証・一時資格発行・後始末 | 既存Account/Zone/repository/host identityで再認証・再観測。外部エラー・失効結果不明を資源不在・成功とみなさない。既存有効資格を無断で削除・再発行しない。 |
@@ -365,28 +366,34 @@ STATEMENT: >>>
 | R4：pristine DB、初期化intent作成済み・未束縛DDL途中 | 同一repository/owner・cluster/OID・認定imageと初期化の物理状態を照合。既存の適用済みprefixから残りを収束し、別DB・由来不明DDL・既存データの暗黙初期化を拒否。 |
 | R4：アプリschema束縛済み、Auth未作成・空Auth schema | 元のinstall intentと閉鎖gate、writer不在、checkpointを再照合してAuth以降だけ実行。既存アプリDBを再初期化しない。 |
 | R4/R5/R6：途中準備の旧認定imageと修正版Bootstrapの候補が同一 | 既存署名済みセット・checkpointを照合し、収束済みの工程を保持して本来の次工程へ。パッケージ版・sourceの差だけでVMの作り直しを要求しない。 |
-| R4/R5/R6：途中準備の旧認定imageと新しい認定候補が異なる（R4の限定準備継続） | 旧認定・新認定・同一DB/host/所有者・実登録状態・gate/writer・物理schemaを照合し、新しい承認に結び付けた準備継続を行う。schema差は適用可能な認定移行ステップのみ、既存の適用済みprefixを保全して適用する。登録済みowner/Passkey/資格・DB・Stateを保持し、元の準備証拠を成功前に捨てない。非互換・不明・無承認はR0。 |
-| R4：準備済みDB/Auth、State取込み中断・未完了 | 既存取込み記録と同一host・Tunnel・resource ID・Stateの作成記録を再照合し、未完了のimport/plan/applyだけ実行。訂正版の候補は該当する準備継続の条件を先に満たす。 |
+| R4/R5/R6：途中準備の旧認定imageと新しい認定候補が異なる（R4の限定準備継続） | 旧認定・新認定・同一DB/host/所有者・実登録状態・gate/writer・物理schemaを照合し、新しい承認に結び付けた準備継続を行う。schema差は適用可能な認定移行ステップのみ、既存の適用済みprefixを保全して適用する。旧セットを推測で置き換えず、両候補の証明と承認を取得する。既発行grant・登録済みowner/Passkey/資格・DB・Stateを保持し、元の準備証拠を成功前に捨てない。継続条件不成立・非互換・不明・無承認はR0。 |
+| R4：準備済みDB/Auth、State取込み中断・未完了 | 既存取込み記録と同一host・Tunnel・resource ID・Stateの作成記録を再照合し、未完了のimport/plan/applyだけ実行。訂正版の候補は該当する準備継続の条件を先に満たす。Frontend不在の場合もconnector後にM/H/D/A/T・認定schema/Auth・保護経路を再観測し、未知・未収束なら取込み/作成記録を保持する。収束の確定記録の処理を先に耐久化し、資源IDの記録を失った取込み途中状態を作らない。残った後始末だけなら再取込みせず終了できる。 |
+| State：永続化不能で暗号化された `errored.tfstate` を退避 | 配布された認定HCLを変更せず、サービスアカウントのみが使える既存host lock配下の作業領域に退避を保持。通常apply/import/output読取を停止し、[LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカルBootstrap/OpenTofu設計] のState復旧だけを案内する。 |
+| State：復旧承認前／拒否・対象変化／資格・実資源・remote State不明 | 同じtarget/DB/作業領域・lineage/serial・内容digest・実資源IDを再観測し、独立した復旧承認を取得してから既存host/State lock下で非強制push。欠落・別ID・差異・未承認では退避を保全して停止。製品DB・owner・既存Cloudflare資源は変更しない。 |
+| State：push応答不明／remote反映済みだが退避残存 | remoteを再読取し、既存State契約のserial関係と同一内容を立証できる場合だけ独立承認の下でpushなしの退避確定。新しい別内容・読取不能では削除しない。確定後も製品操作は再観測・別承認から開始する。 |
 | R4：Cloudflareのplan後の承認拒否・対象変化・部分apply・応答不明 | 現在の資源とStateを再観測し、認定済み所有・承認・作成記録に照合。既適用分の重複作成をせず、不一致・未知ID・未承認変更は停止。差分を再計画・再承認する。 |
 | R4：Stateのprobe資格を読めない、既存Tokenの秘密が不明 | 読取不能・未作成・既存State喪失を区別。既存の別章が定める保護されたprobe資格の修復のみ承認を得て行う。共有資格やSSH資格・未知Tokenを変更しない。実際の権限・疎通を確認できるまで後続公開しない。 |
-| R4：基盤/Cloudflare収束済み、connector未配置・停止・接続結果不明 | 正規State outputの資格とTunnel/host/connector IDを照合し、不足するconnector処理・実観測だけ実行。外部とVM両方の接続・閉鎖gate・保護されたingress確認後にR5。接続不明を別VM停止の証拠にしない。 |
-| R5：登録待ち、Frontend未配備・旧版確定・公開中断 | 認定済みFrontendだけを再公開し、実配信identityを確認してR5の登録操作へ。配信不能・不明は停止して原因解消後に再観測。 |
-| R5：登録待ち、認定Frontend配信済み、grant未発行・setup-only未起動 | 明示承認で一回限りgrantとsetup-onlyを準備。発行・公開・引渡しを個別に確認し、通常業務API/OAuth/MCPは閉じたままOwner本人へ引き渡す。 |
-| R5：grant発行済み・未使用、setup-only停止または引渡し応答不明 | 現在の同一grant/期限とsetup-only stateを照合して公開だけ再開、既存grantの秘密は再表示しない。本人未受領・期限切れは未登録を確認した上で既存の別承認の再発行。未知grant・別ownerは停止。 |
-| R5：setup-only公開済み、未使用grantで本人操作待ち | 変更なしで正規登録URLと再開操作を示す。本人登録を待ち、再実行でgrant/ownerの実状態を再観測。 |
-| R5：Owner登録済み、activation未準備（A=unprepared） | 認定Frontendの保持または再公開後、同一owner/Passkey/clientを検証してsetup-onlyを停止、gateを閉じる。新しいowner/grantを発行しない。 |
+| R4：基盤/Cloudflare収束済み、connector未配置・停止・接続結果不明 | 正規State outputの資格とTunnel/host/connector IDを照合し、不足するconnector処理・実観測だけ実行。外部とVM両方の接続・閉鎖gate・保護されたingress確認後にR5。接続不明を別VM停止の証拠にしない。connector完了の判定はM/H/D/A/T・候補migration fingerprint/Auth catalogを含め、到達不能や不一致を後続承認に流さない。 |
+| R4：登録済み初回install、作品不在の互換DB、保護経路のみ未収束 | 同じ認定Backend/DB/Owner、Tなし、B/F不在、閉鎖gate、connector以外の基盤収束と作品不在を実測した場合だけ、独立Plan承認でCloudflare収束とconnector配置に限定。各host lockの開始・終了で束縛したDB/Owner/対象/閉鎖状態を再照合し、DB初期化・owner/grant操作・host/base再設定をしない。作品あり/不明または対象変化は保全付き正規経路またはR0。 |
+| R5：登録待ち、Frontend未配備・旧版確定・公開中断 | 認定済みFrontendだけを再公開し、実配信identity・保護route/ingress・通常Backend不在・公開プロトコル無効を確認してR5の登録操作へ。DB cluster/OID・認定Auth/Owner・gateと既存grantを保持する。配信不能・不明は停止して原因解消後に再観測。 |
+| R5：登録待ち、認定Frontend配信済み、grant未発行・setup-only未起動 | 明示承認で一回限りgrantとsetup-onlyを準備。発行・公開・引渡しを個別に確認し、同じ認定setup image・DB/認定Authを照合し通常業務API/OAuth/MCPは閉じたままOwner本人へ引き渡す。 |
+| R5：grant発行済み・未使用、setup-only停止または引渡し応答不明 | 現在の同一grant/期限・setup marker・認定install imageを照合して公開だけ再開。templateと同imageの停止/未生成slotは再起動対象であって稼働証明ではなく、別image・重複・不明は停止。既存grantの秘密は再表示しない。本人未受領・期限切れは未登録を確認した上で既存の別承認の再発行。未知grant・別ownerは停止。 |
+| R5：setup-only公開済み、未使用grantで本人操作待ち | 同一認定imageの実container稼働・公開gate・保護境界・発行済みgrantを照合した場合だけ変更なしで正規登録URLと再開操作を示す。本人登録を待ち、再実行でgrant/ownerの実状態を再観測。 |
+| R5：Owner登録済み、activation未準備（A=unprepared） | 認定Frontendの保持または再公開後、同一DB/認定Auth・owner/Passkey/client・消費済みgrant/markerを保持してsetup-onlyを停止、gateを閉じる。owner subject設定済みなら同じ設定を保持。認証・設定の期待状態が成立しない場合は準備完了としない。新しいowner/grantを発行しない。 |
 | R5/R6：activation準備完了、B clean未配備、Frontend消失・旧版・非互換確定 | 確認済み新規install checkpointの同一ownerと閉鎖gateを維持し、認定Frontendの復旧だけを別承認で実施して再観測。R6でFrontendを変更せず、既存ownerは再登録しない。不明・未認定はR0。 |
-| R6：H/D/A検証済み・B clean未配備・F互換 | 初回Backend/公開の独立承認とlock下再照合。認定image起動・単一writer・health・identity・正規HTTPS・gateを実測。失敗時は既存deploy transactionでR1へ。 |
+| R6：H/D/A検証済み・B clean未配備・F互換 | 初回Backend/公開の独立承認とlock下再照合。認定image起動・単一writer・health・identity・認定Authと同一owner・保護ingress・正規HTTPS・gateを実測。失敗時は既存deploy transactionでR1へ。 |
 | R6：transaction途中（起動前後、readiness待ち、gate開放前後、receipt確定前後） | 同じ操作と実状態を照合して既存R1再開または明示復旧。新規owner/DBを作らない。公開確認不能をACTIVEとせず、確定した段階と未確定を区別。 |
-| R8：稼働中で同一digest/設定・変更軸なし | no-op。実health/identity・単一writer・Access境界を確認する。稼働結果不明は再観測。 |
-| R8：認定済み互換Backend/Frontend/設定変更、SQL変更なし | 変更componentのみ既存承認・共通エンジンで更新。候補の出所・epoch・persistence・schema/Authを照合し、独立した保護経路の変更を暗黙に含めない。 |
+| R8：稼働中で同一digest/設定・変更軸なし | no-op。実health/identity・単一writer・認定Auth/owner設定・開放gate・保護ingress/Access境界を確認する。稼働結果不明は再観測しACTIVEとしない。 |
+| R8：認定済み互換Backend/Frontend/設定変更、SQL変更なし | 変更componentのみ既存承認・共通エンジンで更新。異versionのFrontend/Backend単独更新でも相手成分のidentityを保持し、候補の出所・epoch・persistence・schema/Auth・owner設定を照合する。各成分の結果不明では進行せず既知のcheckpointを保持し、独立した保護経路の変更を暗黙に含めない。 |
 | R8：認定済み互換候補のSQL移行あり | writer停止・gate閉鎖・既存保全・移行plan承認を経て既存transactionで適用。適用終了・新writerのreadinessとidentityを再照合して公開。 |
 | R8：SQL移行途中でwriter停止・gate閉鎖・held journal | 既存の旧/候補認定と実適用prefixを確認。中断候補または適合する修正版候補の残差planを再承認し既存R8で再開。旧schemaのwriterを未検証で再起動しない。 |
 | R8：その他の更新・公開・rollback・結果不明のtransaction | 同じjournal対象とDB/旧候補のidentityを照合してR1または保護復旧。公開後に書込みがある状態を無視して旧backupを復元しない。 |
 | R8：確定した非互換候補、古い候補、通常運用中の公開資源故障 | 非互換・古い候補はR0、故障はR3。通常更新を新規配備または保全不要な再初期化にしない。 |
 | R1：既知の未完了操作 | 操作記録と現実の差を照合。既存の共通復旧経路へ明示的に引き渡し、残りの再開または検証済み切戻しを承認。未知の操作記録・同一性不明はR0。 |
 | R2：復旧意図のあるDB/VM欠落 | 既存の独立backupと保護復元を用い、元writerの遮断・復元点・対象を照合してR3へ。新規owner発行・既存データ破棄を暗黙承認しない。 |
-| R3：基盤drift、owner回復、Backend/Frontend故障、R2の復元先 | 対象に応じた既存保護操作を示して承認・保全・同一性を確認し、復旧後に再観測。ローカル通常runの範囲外なら正規の操作・前提・再開入口を具体的に案内する。 |
+| R3：基盤drift、owner回復、Backend/Frontend故障 | 対象に応じた既存保護操作を示して承認・保全・同一性を確認し、復旧後に再観測。ローカル通常runの範囲外なら正規の操作・前提・再開入口を具体的に案内する。 |
+| R3：独立復元引渡し済み、clean B、閉鎖gate、互換Frontend | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護復旧] の保護記録で元writer/executor遮断・対象host/DB・認定候補・owner/Auth/資格・失効完了・有効期間を照合。実Worker版と認定archive・通常構成を証明し、旧Frontendは互換かつ別認定セットで証明した場合だけ許容。対話の `plan/run --recover-restored` で独立承認の後に共通配備のBackend-only公開。R4/R6に読み替えず、復元・DB初期化・再登録・Cloudflare構成変更をしない。 |
+| R3：公開中断、または同じ復旧操作の公開確定後に再実行 | 既知transactionが残る間はR1を先行。確定済みは既存releaseの復旧操作ID/証拠・実writer/owner/認定Frontend・開放gateを照合し読取のみで終了する。期限切れ承認で再公開せず、新しいsessionを再失効しない。未知・別操作・不一致は停止。 |
 | R0：観測不能・矛盾・未知資源・不足承認・非互換 | 不在/成功とみなさず安全停止。理由、観測可能になれば選択する既存経路、必要な承認・具体的な再開入口を示す。状態/資格を書き換えて判定を迂回しない。 |
 
 すべての変更工程は、開始前・実行途中・適用確認前・確認済み完了・再実行を同じ実観測から判定する。拒否・取消・承認期限切れなら未着手の変更を開始せず、部分完了と結果不明を区別する。同一候補・別認定候補・保護復旧の到達可能なチェックポイントに対して、必要十分な既存実行fixtureで次操作と保持条件を確認する。異なるimageでの準備継続の証明を同一imageで代替しない。
