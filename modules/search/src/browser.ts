@@ -9,6 +9,7 @@ import {
 } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 import { MAX_TERM_LENGTH } from './limits.js';
+import { readingsSection } from './readings-panel.js';
 
 type Data = Record<string, unknown>;
 const DOCUMENT_NAVIGATION_UNAVAILABLE = 'この表示からは文書へ移動できません。';
@@ -425,6 +426,7 @@ function termsPanel(root: HTMLElement, context: SearchBrowserContext, form: Pane
         form.actions(save),
       ),
       status,
+      readingsSection(context, form, cleanup),
     ),
   );
   void draw();

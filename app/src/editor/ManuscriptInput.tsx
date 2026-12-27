@@ -17,7 +17,7 @@ import { entryForShortcut, type PaletteEntry, paletteSettings, planPaletteInsert
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
-import { WorkCompletion, type WorkCompletionHandle } from './WorkCompletion';
+import { type ReadingDictionary, WorkCompletion, type WorkCompletionHandle } from './WorkCompletion';
 import './terminology.css';
 
 /** Escape in the manuscript that the editor did not use itself. A menu that closes on it cancels the event. */
@@ -74,6 +74,8 @@ export interface ManuscriptCaret {
 }
 
 export interface ManuscriptInputProps {
+  /** Registered readings that work completion offers beside the ruby. */
+  readingDictionary?: ReadingDictionary | undefined;
   value: string;
   externalTextRevision: number;
   readOnly?: boolean;
@@ -129,6 +131,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     onEvidenceChange,
     evidenceRangeRequest,
     onEvidenceRangeResult,
+    readingDictionary,
   },
   ref,
 ) {
@@ -568,7 +571,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     <>
       {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
       <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
-      <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} />
+      <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} dictionary={readingDictionary} />
       <div
         ref={containerRef}
         className={`manuscript-input ${manuscriptInput}`}

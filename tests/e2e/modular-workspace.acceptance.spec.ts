@@ -1576,6 +1576,40 @@ test('full profile exposes optional lexical search and terminology without chang
     expect(await persisted.json()).toMatchObject({ proposal: { id: result.data.proposal.id, evidence: [{ module: 'search', kind }] } });
   }
 
+  // Registered readings: approve, apply and read back, then a change made from an older revision, then removal.
+  const act = async (action: string, input: unknown) => {
+    const response = await fixture.author.fetch(`${projectPath}/actions/${action}`, {
+      method: 'POST',
+      headers: { Origin: origin },
+      data: { input },
+    });
+    expect(response.status()).toBe(200);
+    return (await response.json()) as {
+      ok: boolean;
+      data: { proposal: { id: string; operations: Array<{ id: string }> }; entries: Array<{ id: string; surface: string }> };
+    };
+  };
+  const applyProposal = async ({ id, operations }: { id: string; operations: Array<{ id: string }> }) => {
+    const [operation] = operations;
+    assert.ok(operation);
+    const approval = await fixture.author.fetch(`${projectPath}/approvals`, {
+      method: 'POST',
+      headers: { Origin: origin },
+      data: { proposalId: id, operationIds: [operation.id] },
+    });
+    if (approval.status() !== 204) return approval.status();
+    return (await fixture.author.fetch(`${projectPath}/apply`, { method: 'POST', headers: { Origin: origin }, data: operation })).status();
+  };
+  const first = await act('search.readings.propose', { surface: '佳苗', readings: ['かなえ'] });
+  const concurrent = await act('search.readings.propose', { surface: '銀河', readings: ['ぎんが'] });
+  expect(await applyProposal(first.data.proposal)).toBe(201);
+  expect(await applyProposal(concurrent.data.proposal)).toBe(409);
+  const { entries } = (await act('search.readings.list', {})).data;
+  expect(entries.map(entry => entry.surface)).toEqual(['佳苗']);
+  const removal = await act('search.readings.remove', { id: entries[0]?.id });
+  expect(await applyProposal(removal.data.proposal)).toBe(201);
+  expect((await act('search.readings.list', {})).data.entries).toEqual([]);
+
   const sourceBefore = (await readPersistedDocument(fixture.author, projectId, fixture.scene.document.id)).markdown;
   expect(sourceBefore).toContain('Beacon Quay appears in this scene.');
   expect(sourceBefore).not.toMatch(/\[Beacon Quay\]\(/u);
@@ -1662,6 +1696,73 @@ test('an approved module proposal reaches the open manuscript', async ({ page, a
   await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
   await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
   await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
+});
+
+test('a registered reading becomes a work completion candidate after the author approves it', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the reading dictionary belongs to Search, which only Full ships.
+  test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFixtureScene(page, authorizeAuthor);
+  await replaceManuscript(page, '彼はえるで');
+  await expectServerSaved(page);
+  await useLayoutControl(page, '調査');
+  const show = async (title: string) => {
+    await openPanelMenu(page);
+    const toolbar = workspaceToolbar(page);
+    await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
+    await toolbar.getByRole('button', { name: `${title}を表示`, exact: true }).click();
+    await closePanelMenu(page);
+  };
+  await show('用語辞典');
+  const terms = page.locator('[data-workspace-panel="module:search.terms"]');
+  await terms.getByLabel('表記').fill('エルディア王国');
+  await terms.getByLabel('読み（読点またはカンマ区切り）').fill('エルディアおうこく');
+  await terms.getByLabel('種別（任意）').fill('国家');
+  await terms.getByRole('button', { name: '読みの提案を作成' }).click();
+  await expect(terms.getByText('提案を作成しました。承認後に作品補完へ反映されます。')).toBeVisible();
+  await show(persistenceLabels.proposalReview);
+  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+
+  const manuscript = page.getByRole('textbox', { name: '本文' });
+  await manuscript.click();
+  await page.keyboard.press('Control+End');
+  const actions = page.getByRole('group', { name: '原稿の操作' });
+  const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /エルディア王国/u });
+  await expect(async () => {
+    await actions.getByText('その他', { exact: true }).click();
+    await actions.getByRole('button', { name: '作品補完' }).click();
+    await expect(candidate).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(candidate).toContainText('えるでぃあおうこく・国家');
+  await page.keyboard.press('Escape');
+
+  // A new version of the work drops the list at once: while the next read is unanswered the old entry is not offered.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/actions/search.readings.list', async route => {
+    await held;
+    await route.continue();
+  });
+  await replaceManuscript(page, '朝、彼はえるで');
+  await expectServerSaved(page);
+  await manuscript.click();
+  await page.keyboard.press('Control+End');
+  await actions.getByText('その他', { exact: true }).click();
+  await actions.getByRole('button', { name: '作品補完' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '登録した読みを取得中です。' })).toBeVisible();
+  await expect(candidate).toHaveCount(0);
+  release();
+  // 「その他」 toggles, so a menu left open would be closed by the first click; the retry opens it again.
+  await expect(async () => {
+    await actions.getByText('その他', { exact: true }).click();
+    await actions.getByRole('button', { name: '作品補完' }).click({ timeout: 1000 });
+    await expect(candidate).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await candidate.click();
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain('朝、彼はエルディア王国');
 });
 
 test('the placed local inference panel survives tab and saved revision changes, and closes on removal', async ({
@@ -1807,7 +1908,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toBeFocused();
   expect(await manuscript.evaluate(() => window.getSelection()?.toString())).toBe(selection);
   await page.keyboard.insertText('！');
-  await expect(manuscript).toHaveText(draft.slice(0, -1) + '！');
+  await expect(manuscript).toHaveText(`${draft.slice(0, -1)}！`);
   await manuscript.press('Control+z');
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
