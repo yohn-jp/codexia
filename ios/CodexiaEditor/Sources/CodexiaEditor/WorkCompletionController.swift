@@ -24,6 +24,7 @@ final class WorkCompletionController: ObservableObject {
     private weak var coordinator: ManuscriptEditor.Coordinator?
     private var requestGeneration = 0
     private var pending: Target?
+    private var dictionary = ReadingDictionary.disabled
 
     func attach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
         if self.textView !== textView || self.coordinator !== coordinator {
@@ -43,6 +44,18 @@ final class WorkCompletionController: ObservableObject {
         self.coordinator = nil
     }
 
+    /// A new dictionary ends the requests that used entries of the old one: cancelling advances the request
+    /// generation, which both display and accept check. Ruby-only candidates stay, as every save reads again.
+    func use(_ dictionary: ReadingDictionary) {
+        guard dictionary != self.dictionary else { return }
+        let lookupUsesEntries = pending != nil && !self.dictionary.entries.isEmpty
+        self.dictionary = dictionary
+        let withdrawn = offer?.candidates.contains { !$0.entryIds.isEmpty } ?? false
+        guard withdrawn || lookupUsesEntries else { return }
+        cancel()
+        if withdrawn { notice = "登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。" }
+    }
+
     /// The author scrolling ends the request. UIKit also scrolls on its own while it settles the caret or the
     /// layout; that only withdraws a candidate whose target left the screen. Display and accept check it again.
     func positionDidChange() {
@@ -55,11 +68,13 @@ final class WorkCompletionController: ObservableObject {
     }
 
     /// The manuscript is parsed off the main thread; every intervening edit or selection change invalidates the request.
-    func request(lookup: @Sendable (String, Int, Int) async -> WorkCompletionLookup = { text, anchor, head in
-        await Task.detached(priority: .userInitiated) {
-            lookupWorkCompletion(source: text, anchor: anchor, head: head)
-        }.value
-    }) async {
+    func request(lookup: (@Sendable (String, Int, Int) async -> WorkCompletionLookup)? = nil) async {
+        let dictionary = dictionary
+        let lookup = lookup ?? { text, anchor, head in
+            await Task.detached(priority: .userInitiated) {
+                lookupWorkCompletion(source: text, anchor: anchor, head: head, registered: dictionary.entries)
+            }.value
+        }
         cancel()
         guard let textView, let coordinator, coordinator.hasCurrentBinding,
               textView.isEditable, textView.markedTextRange == nil else { return }
@@ -70,8 +85,11 @@ final class WorkCompletionController: ObservableObject {
         guard target.id == requestGeneration else { return }
         pending = nil
         guard isCurrent(target, textView, coordinator) else { return }
+        let degraded = dictionary.isUnavailable ? "登録した読みを取得できないため、原稿のルビだけを引いています。" : nil
+        let waiting = dictionary.isPending ? "登録した読みを取得中です。" : nil
         guard result.status == .candidates, let replace = result.replace else {
-            notice = Self.explanation(result)
+            let explanation = Self.explanation(result, hasEntries: !dictionary.entries.isEmpty)
+            notice = result.status == .noMatch ? (degraded ?? waiting ?? "") + explanation : explanation
             return
         }
         let range = NSRange(location: replace.from, length: replace.to - replace.from)
@@ -84,6 +102,7 @@ final class WorkCompletionController: ObservableObject {
             }
             return
         }
+        notice = degraded
         offer = Offer(target: target, range: range, candidates: result.candidates)
     }
 
@@ -175,14 +194,17 @@ final class WorkCompletionController: ObservableObject {
         return target
     }
 
-    private static func explanation(_ result: WorkCompletionLookup) -> String {
+    private static func explanation(_ result: WorkCompletionLookup, hasEntries: Bool) -> String {
         switch result.reason {
         case .noReading: return "カーソルの直前にかながありません。引きたい読みを選択してください。"
         case .insideMarkup: return "ルビや傍点の中、またはまたぐ位置では作品補完を使えません。"
         case .multiline: return "1行の中の読みを選択してください。"
         case .tooLong: return "読みが長すぎます。引きたい部分だけを選択してください。"
         case .invalidRange: return "文字の途中では作品補完を使えません。範囲を選び直してください。"
-        case nil: return "この原稿のルビに、一致する読みはありません。"
+        case nil:
+            return hasEntries
+                ? "この原稿のルビと登録した読みに、一致する読みはありません。"
+                : "この原稿のルビに、一致する読みはありません。"
         }
     }
 }
@@ -198,7 +220,7 @@ struct WorkCompletionCandidates: View {
                 if let offer = completion.offer {
                     ForEach(Array(offer.candidates.enumerated()), id: \.offset) { index, candidate in
                         Button { completion.accept(index, requestID: offer.target.id) } label: {
-                            Text("\(candidate.text)（\(candidate.reading)）")
+                            Text("\(candidate.text)（\(candidate.reading)\(candidate.kind.map { "・\($0)" } ?? "")）")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .accessibilityIdentifier("completion.candidate.\(index)")
