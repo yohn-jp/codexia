@@ -81,6 +81,21 @@ export function EditorActions({
               選択範囲の操作
             </button>
           )}
+          {!reading && (
+            <button
+              className={editorStyle.actionButton}
+              type="button"
+              disabled={editorReadOnly}
+              onClick={event => {
+                if (editorRef.current?.openWorkCompletion()) {
+                  const details = event.currentTarget.closest('details');
+                  if (details) details.open = false;
+                }
+              }}
+            >
+              作品補完
+            </button>
+          )}
           <button className={editorStyle.actionButton} type="button" onClick={requestPrint}>
             印刷
           </button>

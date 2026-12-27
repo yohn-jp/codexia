@@ -19,6 +19,9 @@ export const menu = style({
   selectors: { '&:popover-open': { display: 'flex', flexWrap: 'wrap', gap: '2px' } },
 });
 
+/** Completion candidates read as a list, one per line. */
+export const candidateList = style([menu, { selectors: { '&:popover-open': { flexDirection: 'column' } } }]);
+
 export const menuItem = style({
   minBlockSize: '32px',
   paddingInline: '12px',

@@ -1744,3 +1744,42 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await input.press('Control+Home');
   await expect(firstLine).toHaveText('紫陽花の向こうに、古い駅舎が見えた。');
 });
+
+test('work completion writes only the chosen ruby base, as one undo step, and keeps it after reload', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '');
+  const typed = '｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、あすとら。';
+  const completed = typed.replace('あすとら。', '星喰いの獣。');
+  const input = editor(page);
+  await input.click();
+  await page.keyboard.insertText(typed);
+  await expectMarkdown(page, typed);
+  await input.press('ArrowLeft'); // before the closing 。
+
+  const actions = page.locator('.pg-editor-command-menu');
+  const request = async () => {
+    await actions.locator('summary').press('Enter');
+    await actions.getByRole('button', { name: '作品補完' }).press('Enter');
+  };
+  const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /星喰いの獣/ });
+
+  // Showing and cancelling candidates changes nothing.
+  await request();
+  await expect(candidate).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(candidate).toBeHidden();
+  await expect(input).toBeFocused();
+  await expectMarkdown(page, typed);
+
+  await request();
+  await candidate.press('Enter');
+  await expectMarkdown(page, completed);
+  await input.press('Control+z');
+  await expectMarkdown(page, typed);
+  await input.press('Control+y');
+  await expectMarkdown(page, completed);
+  await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(completed);
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expectMarkdown(page, completed);
+});
