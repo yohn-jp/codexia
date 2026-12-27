@@ -198,7 +198,7 @@ struct WorkCompletionCandidates: View {
                 if let offer = completion.offer {
                     ForEach(Array(offer.candidates.enumerated()), id: \.offset) { index, candidate in
                         Button { completion.accept(index, requestID: offer.target.id) } label: {
-                            Text("\(candidate.text)（ルビ由来・\(candidate.reading)）")
+                            Text("\(candidate.text)（\(candidate.reading)）")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .accessibilityIdentifier("completion.candidate.\(index)")

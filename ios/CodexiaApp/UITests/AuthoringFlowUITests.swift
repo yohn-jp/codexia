@@ -90,7 +90,7 @@ final class AuthoringFlowUITests: XCTestCase {
 
         app.buttons["editor.work-completion"].tap()
         // The candidates sit below the manuscript while the software keyboard stays up.
-        let candidate = app.buttons["銀河（ルビ由来・ぎんが）"]
+        let candidate = app.buttons["銀河（ぎんが）"]
         XCTAssertTrue(candidate.waitForExistence(timeout: 10))
         XCTAssertEqual(editor.value as? String, typed)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
