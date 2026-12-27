@@ -41,6 +41,21 @@ final class WorkCompletionFixtureTests: XCTestCase {
         }
     }
 
+    func testOriginalGraphemeBoundsAndSourceSets() {
+        let source = "｜銀河《ぎんが》\n｜銀河《ギンガ》\nぎん"
+        let result = lookupWorkCompletion(source: source, anchor: source.utf16.count, head: source.utf16.count)
+        let originals = result.candidates.first?.sources.map {
+            (source as NSString).substring(with: NSRange(location: $0.from, length: $0.to - $0.from))
+        }
+        XCTAssertEqual(originals, ["｜銀河《ギンガ》", "｜銀河《ぎんが》"])
+        for invalid in ["あ\u{3099}", "😀"] {
+            XCTAssertEqual(lookupWorkCompletion(source: invalid, anchor: 1, head: 1).reason, .invalidRange)
+        }
+        XCTAssertEqual(lookupWorkCompletion(source: source, anchor: -1, head: 0).reason, .invalidRange)
+        let long = String(repeating: "あ", count: 65)
+        XCTAssertEqual(lookupWorkCompletion(source: long, anchor: 65, head: 65).reason, .tooLong)
+    }
+
     func testReplacementRangesUseUTF16CodeUnits() throws {
         let fixture = try loadFixture()
         for item in fixture.cases {

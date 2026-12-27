@@ -5,10 +5,15 @@ import UIKit
 /// Binds one explicit completion request to the text view it read. Showing or cancelling candidates changes nothing.
 @MainActor
 final class WorkCompletionController: ObservableObject {
-    struct Offer {
+    struct Target {
+        let id: Int
         let sessionID: UUID
         let text: String
         let selection: NSRange
+    }
+
+    struct Offer {
+        let target: Target
         let range: NSRange
         let candidates: [WorkCompletionLookup.Candidate]
     }
@@ -18,47 +23,71 @@ final class WorkCompletionController: ObservableObject {
     private weak var textView: UITextView?
     private weak var coordinator: ManuscriptEditor.Coordinator?
     private var requestGeneration = 0
+    private var pending: Target?
 
     func attach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
+        if self.textView !== textView || self.coordinator !== coordinator {
+            cancel()
+            self.coordinator?.completion = nil
+        }
         self.textView = textView
         self.coordinator = coordinator
         coordinator.completion = self
     }
 
-    /// The manuscript is parsed off the main thread; a result for text or a selection that moved is dropped.
-    func request() async {
+    func detach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
+        guard self.textView === textView, self.coordinator === coordinator else { return }
         cancel()
-        let generation = requestGeneration
-        guard let textView, let coordinator, textView.isEditable, textView.markedTextRange == nil else { return }
-        let selection = textView.selectedRange
-        let text: String = textView.text
-        let sessionID = coordinator.sessionID
-        let result = await Task.detached(priority: .userInitiated) {
-            lookupWorkCompletion(source: text, anchor: selection.location, head: NSMaxRange(selection))
+        coordinator.completion = nil
+        self.textView = nil
+        self.coordinator = nil
+    }
+
+    func positionDidChange() {
+        if pending != nil || offer != nil { cancel() }
+    }
+
+    /// The manuscript is parsed off the main thread; every intervening edit or selection change invalidates the request.
+    func request(lookup: @Sendable (String, Int, Int) async -> WorkCompletionLookup = { text, anchor, head in
+        await Task.detached(priority: .userInitiated) {
+            lookupWorkCompletion(source: text, anchor: anchor, head: head)
         }.value
-        let pending = Offer(sessionID: sessionID, text: text, selection: selection,
-                            range: NSRange(location: result.replace?.from ?? 0,
-                                           length: (result.replace?.to ?? 0) - (result.replace?.from ?? 0)),
-                            candidates: result.candidates)
-        guard generation == requestGeneration, isCurrent(pending, textView, coordinator) else { return }
-        guard result.status == .candidates else {
+    }) async {
+        cancel()
+        guard let textView, let coordinator, coordinator.hasCurrentBinding,
+              textView.isEditable, textView.markedTextRange == nil else { return }
+        let target = Target(id: requestGeneration, sessionID: coordinator.sessionID,
+                            text: textView.text, selection: textView.selectedRange)
+        pending = target
+        let result = await lookup(target.text, target.selection.location, NSMaxRange(target.selection))
+        guard target.id == requestGeneration else { return }
+        pending = nil
+        guard isCurrent(target, textView, coordinator) else { return }
+        guard result.status == .candidates, let replace = result.replace else {
             notice = Self.explanation(result)
             return
         }
-        // An explicit request shows the target first.
-        textView.scrollRangeToVisible(pending.range)
-        offer = pending
+        let range = NSRange(location: replace.from, length: replace.to - replace.from)
+        // An explicit request shows both ends before offering a candidate.
+        textView.scrollRangeToVisible(range)
+        textView.layoutIfNeeded()
+        guard target.id == requestGeneration, isCurrent(target, textView, coordinator),
+              visibleTextRange(range, in: textView) != nil else {
+            if target.id == requestGeneration {
+                notice = "対象が画面に収まらないため補完を表示できません。"
+            }
+            return
+        }
+        offer = Offer(target: target, range: range, candidates: result.candidates)
     }
 
-    /// The offer is consumed first, so a second tap finds nothing to apply.
-    func accept(_ candidate: WorkCompletionLookup.Candidate) {
-        guard let offer else { return }
+    /// A delayed button event must not consume or apply a candidate from a different request.
+    func accept(_ index: Int, requestID: Int) {
+        guard let offer, offer.target.id == requestID, offer.candidates.indices.contains(index) else { return }
         self.offer = nil
-        guard let textView, let coordinator, isCurrent(offer, textView, coordinator), textView.isEditable,
-              let start = textView.position(from: textView.beginningOfDocument, offset: offer.range.location),
-              let end = textView.position(from: start, offset: offer.range.length),
-              let target = textView.textRange(from: start, to: end),
-              textView.bounds.intersects(textView.firstRect(for: target)) else {
+        let candidate = offer.candidates[index]
+        guard let textView, let coordinator, isCurrent(offer.target, textView, coordinator),
+              let target = visibleTextRange(offer.range, in: textView) else {
             notice = "原稿が変わったか、対象が画面外のため適用しませんでした。もう一度呼び出してください。"
             return
         }
@@ -69,22 +98,33 @@ final class WorkCompletionController: ObservableObject {
 
     func cancel() {
         requestGeneration += 1
+        pending = nil
         offer = nil
         notice = nil
     }
 
-    /// Ends a request whose text, selection, session or composition has moved.
+    /// Invalidates pending computation as well as displayed results. Returning to the old text or selection cannot revive it.
     func invalidate() {
-        guard let offer else { return }
-        guard let textView, let coordinator, isCurrent(offer, textView, coordinator) else {
-            self.offer = nil
+        guard let target = pending ?? offer?.target else { return }
+        guard let textView, let coordinator, isCurrent(target, textView, coordinator) else {
+            cancel()
             return
         }
     }
 
-    private func isCurrent(_ offer: Offer, _ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) -> Bool {
-        coordinator.sessionID == offer.sessionID && textView.markedTextRange == nil
-            && textView.selectedRange == offer.selection && textView.text.utf16.elementsEqual(offer.text.utf16)
+    private func isCurrent(_ target: Target, _ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) -> Bool {
+        self.textView === textView && self.coordinator === coordinator && coordinator.hasCurrentBinding
+            && coordinator.sessionID == target.sessionID && textView.isEditable && textView.markedTextRange == nil
+            && textView.selectedRange == target.selection && textView.text.utf16.elementsEqual(target.text.utf16)
+    }
+
+    private func visibleTextRange(_ range: NSRange, in textView: UITextView) -> UITextRange? {
+        guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+              let end = textView.position(from: start, offset: range.length),
+              let target = textView.textRange(from: start, to: end) else { return nil }
+        let visible = textView.bounds.inset(by: textView.adjustedContentInset)
+        guard visible.contains(textView.caretRect(for: start)), visible.contains(textView.caretRect(for: end)) else { return nil }
+        return target
     }
 
     private static func explanation(_ result: WorkCompletionLookup) -> String {
@@ -93,6 +133,7 @@ final class WorkCompletionController: ObservableObject {
         case .insideMarkup: return "ルビや傍点の中、またはまたぐ位置では作品補完を使えません。"
         case .multiline: return "1行の中の読みを選択してください。"
         case .tooLong: return "読みが長すぎます。引きたい部分だけを選択してください。"
+        case .invalidRange: return "文字の途中では作品補完を使えません。範囲を選び直してください。"
         case nil: return "この原稿のルビに、一致する読みはありません。"
         }
     }
@@ -107,7 +148,7 @@ struct WorkCompletionCandidates: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let offer = completion.offer {
                     ForEach(Array(offer.candidates.enumerated()), id: \.offset) { index, candidate in
-                        Button { completion.accept(candidate) } label: {
+                        Button { completion.accept(index, requestID: offer.target.id) } label: {
                             Text("\(candidate.text)（ルビ由来・\(candidate.reading)）")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

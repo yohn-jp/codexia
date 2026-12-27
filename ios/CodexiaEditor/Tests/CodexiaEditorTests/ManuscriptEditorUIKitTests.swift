@@ -70,14 +70,37 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertTrue(box.state.canLeave)
 
         await completion.request()
-        guard let candidate = completion.offer?.candidates.first else { return XCTFail("no candidate") }
-        completion.accept(candidate)
-        completion.accept(candidate)
+        guard let old = completion.offer else { return XCTFail("no candidate") }
+        await completion.request()
+        guard let current = completion.offer else { return XCTFail("no candidate") }
+        completion.accept(0, requestID: old.target.id)
+        XCTAssertEqual(completion.offer?.target.id, current.target.id)
+        XCTAssertEqual(view.text, typed)
+        completion.accept(0, requestID: current.target.id)
+        completion.accept(0, requestID: current.target.id)
         XCTAssertEqual(view.text, "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+        XCTAssertTrue(view.isFirstResponder)
         XCTAssertEqual(box.state.text, view.text)
         XCTAssertFalse(box.state.canLeave)
         view.undoManager?.undo()
         XCTAssertEqual(view.text, typed)
+        XCTAssertEqual(box.state.text, typed)
+        view.undoManager?.redo()
+        XCTAssertEqual(box.state.text, "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+    }
+
+    private actor DeferredLookup {
+        private var continuation: CheckedContinuation<WorkCompletionLookup, Never>?
+        func run() async -> WorkCompletionLookup {
+            await withCheckedContinuation { continuation = $0 }
+        }
+        func waitUntilStarted() async {
+            while continuation == nil { await Task.yield() }
+        }
+        func finish(_ result: WorkCompletionLookup) {
+            continuation?.resume(returning: result)
+            continuation = nil
+        }
     }
 
     func testWorkCompletionRefusesMarkedAndChangedText() async {
@@ -101,12 +124,43 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
         await completion.request()
         XCTAssertNotNil(completion.offer)
+        let gate = DeferredLookup()
+        let selection = view.selectedRange
+        let original = view.text!
+        let old = Task { await completion.request(lookup: { _, _, _ in await gate.run() }) }
+        await gate.waitUntilStarted()
+        view.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(view)
+        view.selectedRange = selection
+        coordinator.textViewDidChangeSelection(view)
+        await completion.request()
+        let currentID = completion.offer?.target.id
+        XCTAssertNotNil(currentID)
+        await gate.finish(lookupWorkCompletion(source: original, anchor: selection.location, head: NSMaxRange(selection)))
+        await old.value
+        XCTAssertEqual(completion.offer?.target.id, currentID)
         view.insertText("が")
         XCTAssertNil(completion.offer)
 
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
         await completion.request()
         XCTAssertNil(completion.offer)
+        view.unmarkText()
+        view.text = original
+        view.selectedRange = selection
+        coordinator.textViewDidChange(view)
+        await completion.request()
+        guard let readOnly = completion.offer else { return XCTFail("no candidate") }
+        view.isEditable = false
+        completion.accept(0, requestID: readOnly.target.id)
+        XCTAssertEqual(view.text, original)
+        view.isEditable = true
+        await completion.request()
+        guard let replacedSession = completion.offer else { return XCTFail("no candidate") }
+        box.state = EditorState(documentID: "b", text: "別の原稿")
+        completion.accept(0, requestID: replacedSession.target.id)
+        XCTAssertEqual(view.text, original)
+        XCTAssertEqual(box.state.text, "別の原稿")
     }
 
     func testCancelMarkedTextKeepsCommittedText() async throws {

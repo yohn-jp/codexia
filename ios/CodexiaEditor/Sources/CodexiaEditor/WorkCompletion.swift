@@ -5,16 +5,21 @@ import Foundation
 public struct WorkCompletionLookup: Equatable, Sendable {
     public enum Status: String, Sendable { case candidates, noMatch = "no-match", notApplicable = "not-applicable" }
     public enum Reason: String, Sendable {
-        case noReading = "no-reading", insideMarkup = "inside-markup", multiline, tooLong = "too-long"
+        case noReading = "no-reading", insideMarkup = "inside-markup", multiline, tooLong = "too-long", invalidRange = "invalid-range"
     }
     public struct Replacement: Equatable, Sendable {
         public let from: Int
         public let to: Int
         public let text: String
     }
+    public struct SourceRange: Equatable, Sendable {
+        public let from: Int
+        public let to: Int
+    }
     public struct Candidate: Equatable, Sendable {
         public let text: String
         public let reading: String
+        public var sources: [SourceRange]
     }
 
     public let status: Status
@@ -34,6 +39,7 @@ private struct Ruby {
     let base: String
     let key: String
     let start: Int
+    let end: Int
 }
 
 /// The comparison key of a reading. It never replaces manuscript or candidate text.
@@ -65,7 +71,7 @@ private func rubies(in source: NSString, range: NSRange) -> [Ruby] {
         if emphasized.location != NSNotFound { return rubies(in: source, range: emphasized) }
         return [Ruby(base: source.substring(with: match.range(at: 1)),
                      key: readingKey(source.substring(with: match.range(at: 2))),
-                     start: match.range.location)]
+                     start: match.range.location, end: NSMaxRange(match.range))]
     }
 }
 
@@ -80,6 +86,12 @@ public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> Work
     func refuse(_ reason: WorkCompletionLookup.Reason) -> WorkCompletionLookup {
         WorkCompletionLookup(status: .notApplicable, reason: reason)
     }
+    // Validate against the original manuscript, not a substring whose grapheme segmentation can differ.
+    func isBoundary(_ offset: Int) -> Bool {
+        offset >= 0 && offset <= text.length
+            && (offset == text.length || text.rangeOfComposedCharacterSequence(at: offset).location == offset)
+    }
+    guard isBoundary(start), isBoundary(end) else { return refuse(.invalidRange) }
     func substring(_ from: Int, _ to: Int) -> String { text.substring(with: NSRange(location: from, length: to - from)) }
     let lineBreaks = CharacterSet(charactersIn: "\r\n")
     if substring(start, end).rangeOfCharacter(from: lineBreaks) != nil { return refuse(.multiline) }
@@ -87,7 +99,7 @@ public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> Work
     // Start offsets of the readings to try, longest first.
     var starts: [Int] = []
     if start < end {
-        if substring(start, end).count > maximumQueryCharacters { return refuse(.tooLong) }
+        if substring(start, end).prefix(maximumQueryCharacters + 1).count > maximumQueryCharacters { return refuse(.tooLong) }
         starts = [start]
     } else {
         let found = text.rangeOfCharacter(from: lineBreaks, options: .backwards,
@@ -98,9 +110,9 @@ public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> Work
             guard isKana(character) else { break }
             offset -= String(character).utf16.count
             starts.insert(offset, at: 0)
+            if starts.count > maximumQueryCharacters { return refuse(.tooLong) }
         }
         if starts.isEmpty { return refuse(.noReading) }
-        if starts.count > maximumQueryCharacters { return refuse(.tooLong) }
     }
 
     let from = starts[0]
@@ -120,13 +132,23 @@ public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> Work
         }
         let matches = lexemes.filter { startsWithCodeUnits($0.key, reading) }.sorted { rank($0) < rank($1) }
         if matches.isEmpty { continue }
-        var seen = Set<[UInt16]>()
-        let unique = matches.filter { seen.insert(Array("\($0.base)\n\($0.key)".utf16)).inserted }
+        var indexes: [[UInt16]: Int] = [:]
+        var candidates: [WorkCompletionLookup.Candidate] = []
+        for ruby in matches {
+            let key = Array("\(ruby.base)\n\(ruby.key)".utf16)
+            let range = WorkCompletionLookup.SourceRange(from: ruby.start, to: ruby.end)
+            if let index = indexes[key] {
+                candidates[index].sources.append(range)
+            } else if candidates.count < maximumCandidates {
+                indexes[key] = candidates.count
+                candidates.append(.init(text: ruby.base, reading: ruby.key, sources: [range]))
+            }
+        }
         return WorkCompletionLookup(
             status: .candidates,
             replace: .init(from: at, to: end, text: substring(at, end)),
             reading: reading,
-            candidates: unique.prefix(maximumCandidates).map { .init(text: $0.base, reading: $0.key) })
+            candidates: candidates)
     }
     return WorkCompletionLookup(status: .noMatch, replace: .init(from: from, to: end, text: substring(from, end)),
                                 reading: readingKey(substring(from, end)))

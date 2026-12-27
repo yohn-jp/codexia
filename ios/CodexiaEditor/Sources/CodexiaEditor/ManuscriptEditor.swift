@@ -41,7 +41,12 @@ public struct ManuscriptEditor: UIViewRepresentable {
         // and the text view remains the owner of IME and selection while focused.
         guard view.markedTextRange == nil, !view.isFirstResponder,
               !view.text.utf8.elementsEqual(state.text.utf8) else { return }
+        context.coordinator.completion?.cancel()
         Self.applyText(state.text, to: view)
+    }
+
+    public static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        coordinator.completion?.detach(view, coordinator)
     }
 
     private static func applyText(_ text: String, to view: UITextView) {
@@ -59,6 +64,9 @@ public struct ManuscriptEditor: UIViewRepresentable {
         private(set) var documentID: String
         private(set) var sessionID: UUID
         private var deferredReplacement: Binding<EditorState>?
+        var hasCurrentBinding: Bool {
+            deferredReplacement == nil && state.wrappedValue.documentID == documentID && state.wrappedValue.sessionID == sessionID
+        }
         weak var completion: WorkCompletionController?
         init(state: Binding<EditorState>) {
             self.state = state
@@ -74,6 +82,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
             guard next.documentID == documentID, next.sessionID == sessionID else {
                 // Hosts should pass their navigation protection gate first. This
                 // fallback prevents focused keystrokes from crossing identities.
+                completion?.cancel()
                 deferredReplacement = incoming
                 if textView.markedTextRange == nil, !textView.isFirstResponder {
                     finishDeferredReplacement(in: textView)
@@ -114,7 +123,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
         }
 
         public func textViewDidChange(_ textView: UITextView) {
-            completion?.invalidate()
+            completion?.cancel()
             synchronize(textView)
         }
         public func textViewDidChangeSelection(_ textView: UITextView) {
@@ -122,6 +131,9 @@ public struct ManuscriptEditor: UIViewRepresentable {
             if textView.markedTextRange != nil || state.wrappedValue.isComposing {
                 synchronize(textView)
             }
+        }
+        public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            completion?.positionDidChange()
         }
         public func textViewDidBeginEditing(_ textView: UITextView) {
             var current = state.wrappedValue
@@ -142,6 +154,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
             current.setFocused(false)
             // Install a deferred response before focus can return to this view.
             if textView.markedTextRange == nil, !textView.text.utf8.elementsEqual(current.text.utf8) {
+                completion?.cancel()
                 ManuscriptEditor.applyText(current.text, to: textView)
             }
             state.wrappedValue = current
