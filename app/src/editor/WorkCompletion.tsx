@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, type ReactNode, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { isViewComposing } from './cm/compositionGuard';
 import * as styles from './MarkupCommands.css';
 import { fitsInside, placeBeside, type SelectionEnds, samePlace, visibleEnds, watchPlacement } from './selectionPlacement';
@@ -22,6 +22,8 @@ export interface WorkCompletionHandle {
   /** The author's explicit request. True when candidates opened; otherwise the reason is shown and nothing changes. */
   open(): boolean;
   close(): void;
+  /** Cancels open candidates and keeps the manuscript selection. False when none were open. */
+  dismiss(): boolean;
   invalidate(): void;
 }
 
@@ -84,10 +86,12 @@ interface WorkCompletionProps {
   view: () => EditorView | null;
   source: () => string;
   dictionary?: ReadingDictionary | undefined;
+  /** The manuscript. The candidates follow it, so Tab reaches them from the text. */
+  children: ReactNode;
 }
 
 export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionProps>(function WorkCompletion(
-  { view: readView, source: readSource, dictionary = NO_DICTIONARY },
+  { view: readView, source: readSource, dictionary = NO_DICTIONARY, children },
   ref,
 ) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -184,6 +188,11 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
   useImperativeHandle(ref, () => ({
     open,
     close: () => close(),
+    dismiss: () => {
+      if (!offerRef.current) return false;
+      close();
+      return true;
+    },
     invalidate: () => {
       const bound = offerRef.current;
       if (bound && !current(bound, readView(), readSource())) close();
@@ -214,7 +223,9 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
       setNotice(HIDDEN);
       return;
     }
-    list.querySelector('button')?.focus({ preventScroll: true });
+    // Showing candidates takes no key from the manuscript: Enter, Space and the arrows stay with the text
+    // until the author moves to a candidate. The request may have come from a menu, so the focus returns there.
+    offer.view.focus();
     return watchPlacement(
       list,
       offer.view,
@@ -228,6 +239,12 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
 
   return (
     <>
+      {notice !== '' && (
+        <p className={styles.notice} role="status">
+          {notice}
+        </p>
+      )}
+      {children}
       <div
         ref={listRef}
         popover="auto"
@@ -273,11 +290,6 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
           </button>
         ))}
       </div>
-      {notice !== '' && (
-        <p className={styles.notice} role="status">
-          {notice}
-        </p>
-      )}
     </>
   );
 });

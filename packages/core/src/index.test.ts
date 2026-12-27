@@ -1291,9 +1291,9 @@ test('search and writing statistics share immutable Unicode-aware scene data', a
   assert.equal(stats.stats.totalCharCount, 5);
   assert.deepEqual(stats.snapshot, search.snapshot);
 });
-test('writing statistics read only the manuscript revisions that changed since an earlier version', async () => {
-  const p = await hierarchy();
-  let loaded = 0;
+/** Counts the head revision bodies that a store loads. */
+function countingHeadReads() {
+  const reads = { loaded: 0, hashes: 0, hashOverride: undefined as string | null | undefined };
   const bound = <T extends object>(target: T, key: string | symbol) => {
     const value = Reflect.get(target, key);
     return typeof value === 'function' ? value.bind(target) : value;
@@ -1308,18 +1308,30 @@ test('writing statistics read only the manuscript revisions that changed since a
                   get: (source, name) =>
                     name === 'getDocumentHeadRevisions'
                       ? (...input: Parameters<typeof source.getDocumentHeadRevisions>) => {
-                          loaded += input[1].length;
+                          reads.loaded += input[1].length;
                           return source.getDocumentHeadRevisions(...input);
                         }
-                      : bound(source, name),
+                      : name === 'getDocumentHeadRevisionHashes'
+                        ? async (...input: Parameters<typeof source.getDocumentHeadRevisionHashes>) => {
+                            reads.hashes += input[1].length;
+                            const hashes = await source.getDocumentHeadRevisionHashes(...input);
+                            const { hashOverride } = reads;
+                            return hashOverride === undefined ? hashes : hashes.map(row => ({ ...row, sha256: hashOverride }));
+                          }
+                        : bound(source, name),
                 }),
               ),
             )
         : bound(target, key),
   });
+  return { counted, reads };
+}
+test('writing statistics read only the manuscript revisions that changed since an earlier version', async () => {
+  const p = await hierarchy();
+  const { counted, reads } = countingHeadReads();
   const reusing = new CoreStore({ persistence: counted });
   assert.equal((await reusing.writingStatsSnapshot(p.id)).stats.totalCharCount, 5);
-  assert.equal(loaded, 1);
+  assert.equal(reads.loaded, 1);
   await createHierarchy(p.id, {
     kind: 'scene',
     id: 's2',
@@ -1328,9 +1340,9 @@ test('writing statistics read only the manuscript revisions that changed since a
     chapterId: 'c1',
     manuscriptBody: 'Second',
   });
-  loaded = 0;
+  reads.loaded = 0;
   const added = await reusing.writingStatsSnapshot(p.id);
-  assert.equal(loaded, 1);
+  assert.equal(reads.loaded, 1);
   assert.deepEqual(added, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
   const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Scene'));
   const body = present(await persistence.read(reader => reader.getRevision(p.id, scene.id, present(scene.headRevisionId)))).markdown;
@@ -1347,9 +1359,9 @@ test('writing statistics read only the manuscript revisions that changed since a
       resultingSha256: createHash('sha256').update(rewritten).digest('hex'),
     }),
   );
-  loaded = 0;
+  reads.loaded = 0;
   const edited = await reusing.writingStatsSnapshot(p.id);
-  assert.equal(loaded, 1);
+  assert.equal(reads.loaded, 1);
   assert.deepEqual(edited, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
   const head = present(await persistence.read(reader => reader.getDocument(p.id, scene.id)));
   const { changeSet } = await core.proposeManuscriptRestore(
@@ -1374,15 +1386,39 @@ test('writing statistics read only the manuscript revisions that changed since a
   await persistence.transaction(tx =>
     tx.updateDocument({ projectId: p.id, documentId: scene.id, parentId: chapter.id, expectedVersion: moving.version }),
   );
-  loaded = 0;
+  reads.loaded = 0;
   const moved = await reusing.writingStatsSnapshot(p.id);
-  assert.equal(loaded, 0);
+  assert.equal(reads.loaded, 0);
   assert.deepEqual(moved, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
   await applyNativeChangeSet(await approveDelete(p.id, { kind: 'chapter', id: 'c2', volumeId: 'v1' }));
-  loaded = 0;
+  reads.loaded = 0;
   const deleted = await reusing.writingStatsSnapshot(p.id);
-  assert.equal(loaded, 0);
+  assert.equal(reads.loaded, 0);
   assert.deepEqual(deleted, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+});
+
+test('literal search reads bodies only for the places that title matches leave open', async () => {
+  const p = await hierarchy();
+  const { counted, reads } = countingHeadReads();
+  const searching = new CoreStore({ persistence: counted });
+  const { snapshot } = await core.reader(p.id);
+  const titleOnly = await searching.searchSnapshot(p.id, 'e', 1, snapshot);
+  assert.deepEqual(
+    titleOnly.results.map(result => result.field),
+    ['name'],
+  );
+  assert.equal(reads.loaded, 0);
+  assert.equal(reads.hashes, 1);
+  for (const hashOverride of [null, '0'.repeat(64)]) {
+    reads.hashOverride = hashOverride;
+    await assert.rejects(searching.searchSnapshot(p.id, 'e', 1, snapshot), { code: 'snapshot_unavailable' });
+    assert.equal(reads.loaded, 0);
+  }
+  reads.hashOverride = undefined;
+  const all = await searching.searchSnapshot(p.id, 'e', 100, snapshot);
+  assert.deepEqual(all.results[0], titleOnly.results[0]);
+  assert.ok(all.results.some(result => result.field === 'body'));
+  assert.equal(reads.loaded, 1);
 });
 
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {

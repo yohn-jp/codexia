@@ -360,6 +360,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
           view.state.selection.ranges.some(range => !range.empty) ? { class: 'cm-has-selection' } : null,
         ),
         keymap.of([
+          // Open work completion candidates are cancelled first; the selection they were asked for stays.
+          { key: 'Escape', run: () => completionRef.current?.dismiss() ?? false },
           // Consume Escape while the selection tools are visible, ahead of CodeMirror's simplifySelection.
           {
             key: 'Escape',
@@ -571,14 +573,15 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     <>
       {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
       <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
-      <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} dictionary={readingDictionary} />
-      <div
-        ref={containerRef}
-        className={`manuscript-input ${manuscriptInput}`}
-        // biome-ignore lint/style/noInlineStyles: Runtime manuscript typography is passed through typed CSS variables.
-        style={style}
-        data-testid="manuscript-input"
-      />
+      <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} dictionary={readingDictionary}>
+        <div
+          ref={containerRef}
+          className={`manuscript-input ${manuscriptInput}`}
+          // biome-ignore lint/style/noInlineStyles: Runtime manuscript typography is passed through typed CSS variables.
+          style={style}
+          data-testid="manuscript-input"
+        />
+      </WorkCompletion>
     </>
   );
 });

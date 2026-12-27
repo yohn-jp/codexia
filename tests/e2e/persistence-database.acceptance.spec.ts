@@ -121,6 +121,8 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
     // Selecting the open document again is a newer decision than the pending creation.
     await outline.getByRole('treeitem', { name: new RegExp(fixture.scene.title, 'u') }).click();
     await replaceManuscript(page, draft);
+    await form.getByLabel('文書名').fill('');
+    await form.getByLabel('文書名').fill(title);
   } finally {
     release();
   }
@@ -128,6 +130,8 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
   await expect(outline.getByRole('treeitem', { name: new RegExp(title, 'u') })).toBeVisible();
   await expect(page.getByRole('heading', { name: fixture.scene.title, exact: true })).toBeVisible();
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
+  // A name entered again while the request was in flight survives the response, even when it is the one that was sent.
+  await expect(form.getByLabel('文書名')).toHaveValue(title);
 });
 
 preparedAuthorTest('preserves unsent Knowledge forms per node while switching A to B and back', async ({ page, authorizeAuthor }) => {

@@ -282,6 +282,8 @@ export type CoreActionBuilder = (
   canReviewPrivateChangeSets?: boolean,
   withCoauthorGrant?: WithCoauthorGrant,
   receiptReader?: ReceiptReader,
+  /** The caller named the snapshot to read, rather than taking the current one. */
+  pinnedRead?: boolean,
 ) => Array<{ module: 'core'; action: ModuleAction }>;
 
 export function createCoreActionBuilder(deps: {
@@ -300,6 +302,7 @@ export function createCoreActionBuilder(deps: {
     canReviewPrivateChangeSets = false,
     withCoauthorGrant?: WithCoauthorGrant,
     receiptReader?: ReceiptReader,
+    pinnedRead = false,
   ): Array<{ module: 'core'; action: ModuleAction }> => {
     const jsonSchema: ValueSchema = {
       parse(value: unknown): unknown {
@@ -322,6 +325,8 @@ export function createCoreActionBuilder(deps: {
       id: string,
       inputSchema: ValueSchema,
       read: (context: ModuleActionContext, input: unknown) => Promise<unknown>,
+      /** 'snapshot' reads only the reader's snapshot, so a named older one stays readable after later saves. */
+      source: 'current' | 'snapshot' = 'current',
     ): ModuleAction => ({
       id,
       effect: 'read',
@@ -329,14 +334,17 @@ export function createCoreActionBuilder(deps: {
       outputSchema: jsonSchema,
       async invoke(input, context) {
         try {
-          const before = await store.observe(projectId);
+          const retained = pinnedRead && source === 'snapshot';
+          const moved = async () =>
+            !retained && snapshotKey((await store.observe(projectId)).snapshot) !== snapshotKey(context.reader.snapshot);
+          const movedBefore = await moved();
           if (context.signal.aborted)
             return {
               ok: false,
               snapshot: context.reader.snapshot,
               error: { code: 'action_cancelled', message: 'Action was cancelled', retryable: false },
             };
-          if (snapshotKey(before.snapshot) !== snapshotKey(context.reader.snapshot)) {
+          if (movedBefore) {
             return {
               ok: false,
               snapshot: context.reader.snapshot,
@@ -350,8 +358,7 @@ export function createCoreActionBuilder(deps: {
               snapshot: context.reader.snapshot,
               error: { code: 'action_cancelled', message: 'Action was cancelled', retryable: false },
             };
-          const after = await store.observe(projectId);
-          if (snapshotKey(after.snapshot) !== snapshotKey(context.reader.snapshot)) {
+          if (await moved()) {
             return {
               ok: false,
               snapshot: context.reader.snapshot,
@@ -486,50 +493,68 @@ export function createCoreActionBuilder(deps: {
       ...nativeProposals.map(action => ({ module: 'core' as const, action })),
       {
         module: 'core',
-        action: make('core.documents', emptyInput, async context => store.readDocumentsSnapshot(projectId, context.reader.snapshot)),
+        action: make(
+          'core.documents',
+          emptyInput,
+          async context => store.readDocumentsSnapshot(projectId, context.reader.snapshot),
+          'snapshot',
+        ),
       },
       { module: 'core', action: make('core.status', emptyInput, async () => store.status(projectId)) },
       {
         module: 'core',
-        action: make('core.history', emptyInput, async context => store.history(projectId, context.reader.snapshot)),
+        action: make('core.history', emptyInput, async context => store.history(projectId, context.reader.snapshot), 'snapshot'),
       },
       { module: 'core', action: make('core.observation', emptyInput, async () => store.observe(projectId)) },
       {
         module: 'core',
-        action: make('core.tree', emptyInput, async context => store.readTreeSnapshot(projectId, context.reader.snapshot)),
+        action: make('core.tree', emptyInput, async context => store.readTreeSnapshot(projectId, context.reader.snapshot), 'snapshot'),
       },
       {
         module: 'core',
-        action: make('core.scene.context', sceneInput, async (context, input) =>
-          store.readSceneSnapshot(projectId, (input as { sceneId: string }).sceneId, context.reader.snapshot),
+        action: make(
+          'core.scene.context',
+          sceneInput,
+          async (context, input) => store.readSceneSnapshot(projectId, (input as { sceneId: string }).sceneId, context.reader.snapshot),
+          'snapshot',
         ),
       },
       {
         module: 'core',
-        action: make('core.manuscript-snapshots', manuscriptSnapshotsInput, async (context, input) => {
-          if (!store.listManuscriptSnapshots)
-            throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-          const parsed = input as { manuscriptId: string; sceneId?: string };
-          return store.listManuscriptSnapshots(projectId, parsed.manuscriptId, parsed.sceneId, context.reader.snapshot);
-        }),
+        action: make(
+          'core.manuscript-snapshots',
+          manuscriptSnapshotsInput,
+          async (context, input) => {
+            if (!store.listManuscriptSnapshots)
+              throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
+            const parsed = input as { manuscriptId: string; sceneId?: string };
+            return store.listManuscriptSnapshots(projectId, parsed.manuscriptId, parsed.sceneId, context.reader.snapshot);
+          },
+          'snapshot',
+        ),
       },
       {
         module: 'core',
-        action: make('core.manuscript-snapshot', manuscriptSnapshotInput, async (context, input) => {
-          if (!store.readManuscriptSnapshot)
-            throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-          const parsed = input as { manuscriptId: string; snapshotId: string };
-          const result = await store.readManuscriptSnapshot(
-            projectId,
-            parsed.snapshotId,
-            parsed.manuscriptId,
-            undefined,
-            context.reader.snapshot,
-          );
-          if (!result)
-            throw httpFailure(404, 'MANUSCRIPT_SNAPSHOT_NOT_FOUND', 'Manuscript snapshot is not reachable from the selected commit');
-          return result;
-        }),
+        action: make(
+          'core.manuscript-snapshot',
+          manuscriptSnapshotInput,
+          async (context, input) => {
+            if (!store.readManuscriptSnapshot)
+              throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
+            const parsed = input as { manuscriptId: string; snapshotId: string };
+            const result = await store.readManuscriptSnapshot(
+              projectId,
+              parsed.snapshotId,
+              parsed.manuscriptId,
+              undefined,
+              context.reader.snapshot,
+            );
+            if (!result)
+              throw httpFailure(404, 'MANUSCRIPT_SNAPSHOT_NOT_FOUND', 'Manuscript snapshot is not reachable from the selected commit');
+            return result;
+          },
+          'snapshot',
+        ),
       },
       {
         module: 'core',
@@ -602,19 +627,29 @@ export function createCoreActionBuilder(deps: {
       },
       {
         module: 'core',
-        action: make('core.search', searchInput, async (context, input) => {
-          const parsed = input as { query: string; limit: number };
-          return search(context.reader, parsed.query, parsed.limit);
-        }),
+        action: make(
+          'core.search',
+          searchInput,
+          async (context, input) => {
+            const parsed = input as { query: string; limit: number };
+            return search(context.reader, parsed.query, parsed.limit);
+          },
+          'snapshot',
+        ),
       },
       {
         module: 'core',
-        action: make('core.writing-stats', emptyInput, async context => {
-          if (!store.writingStatsSnapshot)
-            throw httpFailure(503, 'WRITING_STATS_UNAVAILABLE', 'Snapshot writing statistics are not available in this Core version');
-          const result = await store.writingStatsSnapshot(projectId, context.reader.snapshot);
-          return result.stats;
-        }),
+        action: make(
+          'core.writing-stats',
+          emptyInput,
+          async context => {
+            if (!store.writingStatsSnapshot)
+              throw httpFailure(503, 'WRITING_STATS_UNAVAILABLE', 'Snapshot writing statistics are not available in this Core version');
+            const result = await store.writingStatsSnapshot(projectId, context.reader.snapshot);
+            return result.stats;
+          },
+          'snapshot',
+        ),
       },
       {
         module: 'core',
