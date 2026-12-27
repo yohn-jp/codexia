@@ -16,6 +16,7 @@ final class WorkCompletionController: ObservableObject {
         let target: Target
         let range: NSRange
         let candidates: [WorkCompletionLookup.Candidate]
+        let generation: Int
     }
 
     @Published private(set) var offer: Offer?
@@ -25,6 +26,8 @@ final class WorkCompletionController: ObservableObject {
     private var requestGeneration = 0
     private var pending: Target?
     private var dictionary = ReadingDictionary.disabled
+    /// The owner's latest read. It can move on before the view hands over the new dictionary.
+    var latestReading: () -> Int = { 0 }
 
     func attach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
         if self.textView !== textView || self.coordinator !== coordinator {
@@ -53,7 +56,13 @@ final class WorkCompletionController: ObservableObject {
         let withdrawn = offer?.candidates.contains { !$0.entryIds.isEmpty } ?? false
         guard withdrawn || lookupUsesEntries else { return }
         cancel()
-        if withdrawn { notice = "登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。" }
+        if withdrawn { notice = Self.dictionaryChanged }
+    }
+
+    private static let dictionaryChanged = "登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。"
+
+    private func isOutdated(_ candidates: [WorkCompletionLookup.Candidate], _ generation: Int) -> Bool {
+        generation != latestReading() && candidates.contains { !$0.entryIds.isEmpty }
     }
 
     /// The author scrolling ends the request. UIKit also scrolls on its own while it settles the caret or the
@@ -102,8 +111,12 @@ final class WorkCompletionController: ObservableObject {
             }
             return
         }
+        guard !isOutdated(result.candidates, dictionary.generation) else {
+            notice = Self.dictionaryChanged
+            return
+        }
         notice = degraded
-        offer = Offer(target: target, range: range, candidates: result.candidates)
+        offer = Offer(target: target, range: range, candidates: result.candidates, generation: dictionary.generation)
     }
 
     /// A delayed button event must not consume or apply a candidate from a different request.
@@ -111,6 +124,10 @@ final class WorkCompletionController: ObservableObject {
         guard let offer, offer.target.id == requestID, offer.candidates.indices.contains(index) else { return }
         self.offer = nil
         let candidate = offer.candidates[index]
+        guard !isOutdated([candidate], offer.generation) else {
+            notice = Self.dictionaryChanged
+            return
+        }
         guard let textView, let coordinator, isCurrent(offer.target, textView, coordinator),
               let target = visibleTextRange(offer.range, in: textView) else {
             notice = "原稿が変わったか、対象が画面外のため適用しませんでした。もう一度呼び出してください。"
