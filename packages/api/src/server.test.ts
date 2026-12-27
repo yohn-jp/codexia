@@ -699,6 +699,7 @@ async function startCustomApi(
 
 const TEST_ISSUER = 'https://auth.codexia.test/api/auth';
 const TEST_AUDIENCE = 'https://auth.codexia.test/api';
+const TEST_MCP_AUDIENCE = 'https://auth.codexia.test/mcp';
 const TEST_OWNER_SUBJECT = 'owner';
 const TEST_IOS_CLIENT = 'codexia-ios';
 const TEST_MCP_CLIENT = 'codexia-mcp';
@@ -710,7 +711,7 @@ function createSignedRequestFixture() {
     replies.set(token, {
       active: true,
       iss: TEST_ISSUER,
-      aud: TEST_AUDIENCE,
+      aud: clientId === TEST_MCP_CLIENT ? TEST_MCP_AUDIENCE : TEST_AUDIENCE,
       sub: TEST_OWNER_SUBJECT,
       client_id: clientId,
       azp: clientId,
@@ -736,12 +737,16 @@ function testClientSettings(projectId: string, introspectAccessToken: (token: st
   };
   return {
     // These API contracts exercise bearer verification and do not call the OAuth provider routes.
-    betterAuth: { issuer: TEST_ISSUER, audience: TEST_AUDIENCE, hasSessionCookie: async () => false } as unknown as NonNullable<
-      ApiServerOptions['betterAuth']
-    >,
+    betterAuth: {
+      issuer: TEST_ISSUER,
+      audience: TEST_AUDIENCE,
+      mcpResource: TEST_MCP_AUDIENCE,
+      hasSessionCookie: async () => false,
+    } as unknown as NonNullable<ApiServerOptions['betterAuth']>,
     oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [TEST_IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
+      audience: TEST_MCP_AUDIENCE,
       ownerClientIds: [TEST_IOS_CLIENT],
       projectIdsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? [projectId] : undefined),
     },
@@ -3870,7 +3875,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(observed.linkedReaderError, 'public_access_restricted');
   });
 
-  it('bounds shutdown when an in-flight module handler ignores cancellation', async t => {
+  it('bounds shutdown when an in-flight module handler ignores cancellation', { timeout: 15_000 }, async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-drain-'));
     const cacheDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-drain-cache-'));
     tempDirs.push(staticDir, cacheDir);
@@ -3922,7 +3927,12 @@ describe('Codexia HTTP boundary', () => {
     const request = fetch(`${apiServer.base}/api/projects/project-1/modules/mcp/hang`, {
       headers: { Authorization: signedRequests.mcpHeaders().Authorization },
     }).catch((error: unknown) => error);
-    await entered;
+    await Promise.race([
+      entered,
+      request.then(result => {
+        assert.fail(`Module handler was not entered: ${result instanceof Response ? `HTTP ${result.status}` : String(result)}`);
+      }),
+    ]);
     const startedAt = Date.now();
     closeCalled = true;
     const closeError = await apiServer.close().then(
