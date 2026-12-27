@@ -270,7 +270,7 @@ private final class AccountSession: ObservableObject {
                     guard enabled else { return .disabled }
                     let output = try await transport.client.project_action_post(.init(
                         path: .init(projectId: projectID, actionId: "search.readings.list"),
-                        body: .json(.init(additionalProperties: try .init(unvalidatedValue: ["input": [String: (any Sendable)?]()])))
+                        body: .json(.init(additionalProperties: ["input": try .init(unvalidatedValue: [String: (any Sendable)?]())]))
                     ))
                     guard case .ok(let response) = output else { return .unavailable }
                     return ReadingDictionary.decode(
