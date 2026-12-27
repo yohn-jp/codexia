@@ -96,6 +96,28 @@ Coreのbuild後、`CODEXIA_E2E_CHROMIUM` と `CODEXIA_AUTH_TEST_DISPOSABLE` を�
 [[/SECTION]]
 
 [[SECTION]]
+MID: 9aec99548065d7b963dd5c90367e989e
+UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-api-request-breakdown
+TITLE: API応答時間の内訳
+
+[TEXT]
+MID: ad7ea96d31a3d0c621d2e5990d535801
+STATEMENT: >>>
+保存・取得・検索の要求ごとの内訳は `scripts/performance/api-breakdown.mjs <dataset-dir> <output.json> [--runs N]` で測る。buildの後、`dataset.mjs` で生成した入力と使い捨てDBを指定し、`CODEXIA_AUTH_TEST_DISPOSABLE=1` と `node --import tsx` で実行する。保存の直後の検索と、続けて繰り返す検索を分ける。要求は直列に送るため、並列負荷の評価には使わない。
+
+要求ごとに総時間、接続待ち、SQLの件数と往復時間、ロック待ち、応答のJSON生成時間、送出時間、応答本文のバイト数を記録する。区間の重なりは次のとおり読む。
+
+- 接続待ち、SQL、JSON生成、送出の各時間は、その区間が占める実時間である。同じ区分の並行区間は一度だけ数える。区分をまたいで重複した時間を `overlapMs`、どの区分にも含まれない時間を `otherMs` とする。
+- ロック待ちはSQL時間の内数であり、足し合わせない。別接続からの標本観測のため、観測間隔（`CODEXIA_PERF_LOCK_POLL_MS`）より短い待機は取り逃すことがある。
+- SQLは認証を含め、要求が使ったすべての接続を対象とする。往復時間はdriverの行の復号を含み、PostgreSQL内の実行時間ではない。
+- 送出時間は応答の終了指示からOSへ引き渡すまでであり、ネットワーク転送時間ではない。`clientMs` は試験用proxyを経由した呼び出し側の時間である。
+
+計測自体の負荷は、同じ実行内で内訳を記録する要求と総時間だけを記録する要求を交互に送り、p50の差を `p50OverheadMs` として示す。標本数が少ない場合の差は揺らぎに埋もれる。出力にはSQL文、URLの検索条件、要求と応答の本文、原稿、検索語を含めない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: a7749de2d8fa416d9dcab9a4d80c1911
 UID: DOC-PERFORMANCE-PERFORMANCE-HARNESS-api-startup
 TITLE: API起動計測ハーネス
