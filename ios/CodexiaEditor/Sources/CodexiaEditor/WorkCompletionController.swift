@@ -17,6 +17,7 @@ final class WorkCompletionController: ObservableObject {
     @Published private(set) var notice: String?
     private weak var textView: UITextView?
     private weak var coordinator: ManuscriptEditor.Coordinator?
+    private var requestGeneration = 0
 
     func attach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
         self.textView = textView
@@ -24,20 +25,29 @@ final class WorkCompletionController: ObservableObject {
         coordinator.completion = self
     }
 
-    func request() {
+    /// The manuscript is parsed off the main thread; a result for text or a selection that moved is dropped.
+    func request() async {
         cancel()
+        let generation = requestGeneration
         guard let textView, let coordinator, textView.isEditable, textView.markedTextRange == nil else { return }
         let selection = textView.selectedRange
-        let result = lookupWorkCompletion(source: textView.text, anchor: selection.location, head: NSMaxRange(selection))
-        guard result.status == .candidates, let replace = result.replace else {
+        let text: String = textView.text
+        let sessionID = coordinator.sessionID
+        let result = await Task.detached(priority: .userInitiated) {
+            lookupWorkCompletion(source: text, anchor: selection.location, head: NSMaxRange(selection))
+        }.value
+        let pending = Offer(sessionID: sessionID, text: text, selection: selection,
+                            range: NSRange(location: result.replace?.from ?? 0,
+                                           length: (result.replace?.to ?? 0) - (result.replace?.from ?? 0)),
+                            candidates: result.candidates)
+        guard generation == requestGeneration, isCurrent(pending, textView, coordinator) else { return }
+        guard result.status == .candidates else {
             notice = Self.explanation(result)
             return
         }
-        let range = NSRange(location: replace.from, length: replace.to - replace.from)
         // An explicit request shows the target first.
-        textView.scrollRangeToVisible(range)
-        offer = Offer(sessionID: coordinator.sessionID, text: textView.text, selection: selection, range: range,
-                      candidates: result.candidates)
+        textView.scrollRangeToVisible(pending.range)
+        offer = pending
     }
 
     /// The offer is consumed first, so a second tap finds nothing to apply.
@@ -58,6 +68,7 @@ final class WorkCompletionController: ObservableObject {
     }
 
     func cancel() {
+        requestGeneration += 1
         offer = nil
         notice = nil
     }

@@ -41,7 +41,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testWorkCompletionReplacesOnlyTheReadingAsOneUndoStep() {
+    func testWorkCompletionReplacesOnlyTheReadingAsOneUndoStep() async {
         let box = Box()
         let typed = "｜星喰いの獣《アストラヴォルフ》\nあすとら。"
         box.state = EditorState(documentID: "a", text: typed)
@@ -63,13 +63,13 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertTrue(view.becomeFirstResponder())
         view.selectedRange = NSRange(location: (typed as NSString).length - 1, length: 0)
 
-        completion.request()
+        await completion.request()
         XCTAssertEqual(completion.offer?.candidates.map(\.text), ["星喰いの獣"])
         completion.cancel()
         XCTAssertEqual(view.text, typed)
         XCTAssertTrue(box.state.canLeave)
 
-        completion.request()
+        await completion.request()
         guard let candidate = completion.offer?.candidates.first else { return XCTFail("no candidate") }
         completion.accept(candidate)
         completion.accept(candidate)
@@ -80,7 +80,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertEqual(view.text, typed)
     }
 
-    func testWorkCompletionRefusesMarkedAndChangedText() {
+    func testWorkCompletionRefusesMarkedAndChangedText() async {
         let box = Box()
         box.state = EditorState(documentID: "a", text: "｜銀河《ぎんが》\nぎん")
         let binding = Binding(get: { box.state }, set: { box.state = $0 })
@@ -99,13 +99,13 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         }
         XCTAssertTrue(view.becomeFirstResponder())
         view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
-        completion.request()
+        await completion.request()
         XCTAssertNotNil(completion.offer)
         view.insertText("が")
         XCTAssertNil(completion.offer)
 
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
-        completion.request()
+        await completion.request()
         XCTAssertNil(completion.offer)
     }
 

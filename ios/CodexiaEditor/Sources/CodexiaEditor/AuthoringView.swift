@@ -90,7 +90,7 @@ public struct AuthoringView: View {
                 .disabled(isProtecting)
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("作品補完") { completion.request() }
+                Button("作品補完") { Task { await completion.request() } }
                     .disabled(state.isComposing || state.recoveredComposition != nil)
                     .accessibilityIdentifier("editor.work-completion")
             }
