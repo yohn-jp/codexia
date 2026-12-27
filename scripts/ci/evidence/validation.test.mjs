@@ -73,6 +73,9 @@ test('[TEST-QUAL-002-001] missing, stale, failed, skipped and duplicate evidence
     },
     data => data.reports.pop(),
     data => {
+      data.reports[0].results[0].inputProof = { reusedFrom: {} };
+    },
+    data => {
       data.reports[0].sha = 'b'.repeat(40);
     },
     data => {

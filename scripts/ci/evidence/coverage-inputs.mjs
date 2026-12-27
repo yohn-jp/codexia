@@ -125,8 +125,8 @@ export async function captureCoverageInputClosure({ root, runtime, invocation, w
   return closure;
 }
 
-export function coverageInputProof({ closure, sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime, reusedFrom }) {
-  const proof = {
+export function coverageInputProof({ closure, sourceSha, planDigest, workflowRunId, workflowAttempt, workflowJob, runtime }) {
+  return {
     format: 'codexia-ci-task-input-proof/v2',
     task: 'coverage',
     mode: 'static-coverage',
@@ -139,7 +139,6 @@ export function coverageInputProof({ closure, sourceSha, planDigest, workflowRun
     runtime,
     inputClosure: closure,
   };
-  return reusedFrom ? { ...proof, reusedFrom } : proof;
 }
 
 export function coverageInvocation(executable) {

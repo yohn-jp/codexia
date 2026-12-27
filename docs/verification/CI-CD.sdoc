@@ -195,7 +195,7 @@ native-only PRの受付はreview済みの `ios/CodexiaTransport/`、`ios/Codexia
 
 **Security検査の受付。** CodeQLのPR解析では、変更された解析可能なJS/TSまたはanalyzer設定を対象とし、main/default branchおよびscheduleでのscanを維持する。Trivyはdependency lock、Dockerfile、container、IaC、action/dependencyのsecurity設定、その他検証済みscanner入力を対象とする。Gitleaksは各PRで無関係な全履歴を再scanせず、新規PR commit（file renameを含む）を検査し、main/scheduleでは全履歴の検査を維持する。PRとMerge Queueでは秘密の検出をGitleaks jobの失敗とし、mainの全履歴検査は報告に留める。秘匿済みSARIFは検出で失敗した場合も送信する。commit base、履歴範囲、scan coverageを検証できない場合は広いscanを実行するか失敗させる。SARIFのupload/category動作と迂回されないsecurity controlを維持する。security alert、静的policy gate、CI認定はそれぞれ別の義務である。TrivyのSARIFは既知の検出を報告し、mergeを止めない。PRとMerge Queueでは同じjobがGitHubのdependency review APIで差分を判定し、差分が新たに持ち込むCritical advisoryがある場合と判定できない場合は失敗する。
 
-**mainとdelivery。** すべてのmain sourceに対して、全義務のexact-source検証を要求する。正本Verifyはmain pushで同一SHAの完全実行済みMerge Queue証拠を、後述の条件に限って再利用する（PRの静的coverage証拠と独立workflowの同一tree PR証拠は、それぞれの規定に従う）。公開・配備はexact-main認定の成功後に限って開始する。eventが完了したことを理由に、影響しないcomponentのbackend/frontend jobを重複起動しない。
+**mainとdelivery。** すべてのmain sourceに対して、全義務のexact-source検証を要求する。正本Verifyはmain pushで同一SHAの完全実行済みMerge Queue証拠を、後述の条件に限って再利用する（独立workflowの同一tree PR証拠は、それぞれの規定に従う）。公開・配備はexact-main認定の成功後に限って開始する。eventが完了したことを理由に、影響しないcomponentのbackend/frontend jobを重複起動しない。
 後続PRが来たという理由だけでsource認定、image公開、rollback、保護された配備をcancelしない。cancelできるのは**同一workflow・同一PR**で後続に置き換えられたPR headだけとし、PR間やsource間ではcancelしない。
 古い成功statusや未検証のskip contextではなく、検証済みartifactを再利用する。
 
@@ -338,9 +338,9 @@ PRではworkflowが選んだexact sourceをaffected-task planに基づいて検�
 
 認定graphではPlanとCertificationを含む実行job数を最大22に保つ。Plan、`profile-core`、`profile-full`、Certificationの安定した論理identityと、各再利用profile call内の既存 `build-<profile>`、`browser-<group>` 検証jobを維持する。Planがprofile作業を選択し、各profileのBuildが自身のBrowser matrixだけを独立にgateする。Certificationは選択されたすべての義務の証拠を評価する。一方のprofileが失敗しても、もう一方で選択された作業を抑止しない。API suiteとDB契約は、root/HTTP/foundation検査に直列化せず独立laneに保つ。既存task inventoryと独立したexact-source証拠を維持し、上限を回避するためのtask inventoryやrunner poolを追加しない。独立処理は並行実行し、独立groupではfail-fastを無効にする。同じgroup内では兄弟taskが失敗しても個々の結果を保持する。各browser jobは同一profile Buildの正確で不変なartifactを復元する。artifact欠落、identity不一致、Build失敗は依存browser検証を失敗させる。rerunでは成功済みの兄弟profileを再実行せず、失敗profileとその失敗依存だけを再実行してよい。Certificationは選択義務すべてについてsource/run-attemptに束縛された完全な証拠を要求し、failed、blocked、not-selectedを区別して保持する。Full-model OCI workloadは補助的な高コスト再利用jobである。Verifyからは正確なpull request入力pathに対してのみ呼び出し、単独workflowは一致するmain pushまたは手動dispatchで実行する。これはartifact evidenceおよび22-job認定inventoryの外に置くが、Certificationはjob結果に依存する。impact planが選択した場合は、唯一の必須 `certification` checkが成功する前にFull-model OCI jobの成功を要求する。非選択時にはskipを要求する。失敗、cancel、結果欠落はfail-closedとする。追加のartifact producerや実行jobは設けない。
 
-静的な `coverage` の実行分類と入力証明は、Git が追跡する全テスト・受入ソースを対象とする。ローカルでは Git の除外規則に該当しない未追跡ファイルも含める。疎チェックアウトでも同じファイル名規則で対象を展開し、Workspace 外の追加・削除や内容変更を証拠の再利用判定に反映する。
+静的な `coverage` の実行分類と入力証明は、Git が追跡する全テスト・受入ソースを対象とする。ローカルでは Git の除外規則に該当しない未追跡ファイルも含める。疎チェックアウトでも同じファイル名規則で対象を展開し、Workspace 外の追加・削除や内容変更も検査対象として扱う。
 
-`coverage` taskは静的検査専用のtaskごとの入力閉包をreportする。閉包はcoverageとorchestration source、Verify workflow、workspace manifestとdirectory、検出されたtest fileのpathと内容、runtime/toolchain identity、呼出recipe、前提条件が空であることに束縛する。成功したmainの全plan runでは、他のPASSED taskもそれぞれtask実行証明をreportする。この保守的な閉包は、impact selectorが除外した文書pathを除く正確なGit tree、test file identity、dependency manifest、runner/toolchain identity、正本taskの呼出、宣言されたproducer前提条件に束縛する。root testがassertする文書はroot unitを選択し、Git tree fingerprintに残す。各processはexact sourceとrunnerごとに、source tree上のpackage managerも含む共有入力digestを一度だけ取得する。plannerとcertifierは独立に再計算し、各taskは自身のrecipeとproducer前提条件にも引き続き束縛する。PR実行ではimpact選択が正本である。検証済み変更入力閉包の外にあるtaskは `NOT_SELECTED` であり、PASSEDやREUSEDではなく、過去task証明も要求しない。diff履歴の欠落、未知入力、共有foundationの変更があればgraph全体を選択する。Certificationは正確なPR baseと変更file inventoryをGitと独立照合し、正本planを再計算し、選択された全taskの検証済み実行reportを要求する。静的な `coverage` checkだけは、7つの入力閉包次元が一致すれば、選択済みの自身の最新成功exact-base main証明を任意で再利用してよい。coverage証明がない、古い、不完全、失敗、他source、期限切れ、不一致の場合はそのcheckを通常実行し、planを拡大しない。補助CI契約testは引き続き必須実行とする。main pushと手動検証では全義務が必須である。mainの実行省略は同一SHAの完全Queue証拠の再認定に限る。affected PR planは `merge_group` のcompact認定を許可しない。
+`coverage` taskは静的検査専用のtaskごとの入力閉包をreportする。閉包はcoverageとorchestration source、Verify workflow、workspace manifestとdirectory、検出されたtest fileのpathと内容、runtime/toolchain identity、呼出recipe、前提条件が空であることに束縛する。成功したmainの全plan runでは、他のPASSED taskもそれぞれtask実行証明をreportする。この保守的な閉包は、impact selectorが除外した文書pathを除く正確なGit tree、test file identity、dependency manifest、runner/toolchain identity、正本taskの呼出、宣言されたproducer前提条件に束縛する。root testがassertする文書はroot unitを選択し、Git tree fingerprintに残す。各processはexact sourceとrunnerごとに、source tree上のpackage managerも含む共有入力digestを一度だけ取得する。plannerとcertifierは独立に再計算し、各taskは自身のrecipeとproducer前提条件にも引き続き束縛する。PR実行ではimpact選択が正本である。検証済み変更入力閉包の外にあるtaskは `NOT_SELECTED` であり、PASSEDやREUSEDではなく、過去task証明も要求しない。diff履歴の欠落、未知入力、共有foundationの変更があればgraph全体を選択する。Certificationは正確なPR baseと変更file inventoryをGitと独立照合し、正本planを再計算し、選択された全taskの検証済み実行reportを要求する。静的な `coverage` checkは各実行graphで必ず実行し、過去のtask結果を探索・再利用しない。補助CI契約testは引き続き必須実行とする。main pushと手動検証では全義務が必須である。mainの実行省略は同一SHAの完全Queue証拠の再認定に限る。affected PR planは `merge_group` のcompact認定を許可しない。
 
 **全plan時の規範job DAG。** 各leafは必須実行の所有者である。affected planでは明示的に `NOT_SELECTED` とした義務だけを除く。Merge Queue候補のcompact pathは別途定めた証拠契約に従う。Certificationへのedgeはjobの終了と評価を表し、成功jobだけをscheduleする意味ではない。ブラウザー受入とimageの起動検証はFull profileだけで行う。Core profileはbuildと依存監査でmodule非依存を証明する。補助Full-model OCIは22-job認定inventoryの外にあるが、選択時の失敗はworkflow全体を失敗させる。
 
@@ -405,7 +405,7 @@ flowchart TD
 
 **既存レーン内の再配分。** root統合検証は多数のmodule buildを消費するため、`unit-modules`に配置し、同laneの比較的長いDesktop app・Speaker単体検証を`unit-core`へ移す。各laneのfixtureと前提buildは独立し、既存の22-job上限・task inventory・証拠の全件認定を維持する。性能は実CIで観測し、未達の場合は追加runnerや試験削除を自動採用しない。
 
-**PR再検証の証拠再利用境界。** 現行task input proofは実行可能source全体を拘束し、Workspace graphは補助閉包である。異なるsourceの単体・E2E・DB試験をWorkspace所有者だけで同等と判定する根拠はない。PRで認める再利用は既存のexact-base静的coverage証拠に限定し、merge_groupの同一tree認定を維持する。既存証明で全入力・実行条件・provenanceの等価性を確認できない場合は必ず実行する。
+**PR再検証の証拠再利用境界。** 現行task input proofは実行可能source全体を拘束し、Workspace graphは補助閉包である。異なるsourceの単体・E2E・DB試験をWorkspace所有者だけで同等と判定する根拠はない。PRでは過去のtask結果を再利用せず、merge_groupの同一tree認定を維持する。既存証明で全入力・実行条件・provenanceの等価性を確認できない場合は必ず実行する。
 
 **Runner内のtask設計。** machine inventoryは上記の割当てを実装するもので、別の設計正本ではない。workspace準備では選択groupごとに、宣言された依存関係をtopological orderで一度だけbuildする。失敗した前提に依存するconsumerだけをblockedにする。同時に実行する独立taskは最大2つとし、writer、共有fixture、CPU負荷の高い処理、性能計測には排他的barrierを設ける。正本のtask順序自体は製品依存関係ではない。
 
@@ -463,7 +463,7 @@ TITLE: 証拠と信頼境界
 [TEXT]
 MID: 44325132b191a92decaca6ced3d33880
 STATEMENT: >>>
-必要に応じて、planのexact source、plan digest、producer run/job/attempt、artifact ID、profile/選択内容、toolchain、platform、lock/recipe identity、file checksum/sizeを使う。consumer receiptを正確に検証済みのproducerへ結び付ける。同じ名前、branch、cache hit、過去の成功attemptだけでは足りない。OCI manifest/configとregistry digestは既存契約に従って検証する。同一run内では正確なproducer artifactを再利用する。過去test結果を再利用できるのは、PRの静的coverage証拠、Merge Queue候補の同一tree認定、mainの同一SHA完全Queue証拠、独立workflowとrelease昇格の同一tree PR証拠の各契約に従う場合だけである。証拠欠落、破損、期限切れ、profile違い、source違い、安全でないarchive path、symlink escapeを拒否する。credentialをredirect先へ送らず、author data、secret、session token、model cacheをbuild artifactに含めない。
+必要に応じて、planのexact source、plan digest、producer run/job/attempt、artifact ID、profile/選択内容、toolchain、platform、lock/recipe identity、file checksum/sizeを使う。consumer receiptを正確に検証済みのproducerへ結び付ける。同じ名前、branch、cache hit、過去の成功attemptだけでは足りない。OCI manifest/configとregistry digestは既存契約に従って検証する。同一run内では正確なproducer artifactを再利用する。過去test結果を再利用できるのは、Merge Queue候補の同一tree認定、mainの同一SHA完全Queue証拠、独立workflowとrelease昇格の同一tree PR証拠の各契約に従う場合だけである。証拠欠落、破損、期限切れ、profile違い、source違い、安全でないarchive path、symlink escapeを拒否する。credentialをredirect先へ送らず、author data、secret、session token、model cacheをbuild artifactに含めない。
 
 | 状態 | 意味 |
 | --- | --- |
@@ -643,7 +643,7 @@ TITLE: 認定を弱めない証明処理の共通化
 [TEXT]
 MID: a6a77c6043f44791af8b00c19a0c1902
 STATEMENT: >>>
-助言に留めるmerge-readiness modelと、認可されたexact-head Verify手順を明示する方式を維持する。mainのrulesetは `certification`、`Analyze (javascript-typescript)`、`Trivy (dependencies and IaC)`、`Gitleaks (Git history)` の4つの必須status check、strict追従、Merge Queueを要求し、必須review件数は0とする。GitHubのmerge受付はartifact認定ではない。意味が同じ場合は、task単位、merge済みtree、coverage再利用で共通するproof schema、producer/input identity検証、証拠lookupを共通化する。用途別の適格性規則と独立検証はそれぞれ残す。test検出は正本実装を一つにし、identityと最新性が証明できる場合に限ってsourceに束縛したprojectionを再利用する。exact-main認定、7次元入力閉包、provenance、release昇格、独立したnegative proofをstatus check、cache hit、自己申告で置き換えない。固定LOC削減や新workflowを必須としない。簡素化を採用する前に、affected/full planの結果、古い・欠落・破損・他sourceの証明の拒否、正確なattempt選択、cold/reuse時のcritical pathとrunner利用を比較する。既存policyに定めたaction lockと明示的SHA-pin例外を維持する。
+助言に留めるmerge-readiness modelと、認可されたexact-head Verify手順を明示する方式を維持する。mainのrulesetは `certification`、`Analyze (javascript-typescript)`、`Trivy (dependencies and IaC)`、`Gitleaks (Git history)` の4つの必須status check、strict追従、Merge Queueを要求し、必須review件数は0とする。GitHubのmerge受付はartifact認定ではない。意味が同じ場合は、task単位、merge済みtreeで共通するproof schema、producer/input identity検証、証拠lookupを共通化する。用途別の適格性規則と独立検証はそれぞれ残す。test検出は正本実装を一つにし、identityと最新性が証明できる場合に限ってsourceに束縛したprojectionを再利用する。exact-main認定、7次元入力閉包、provenance、release昇格、独立したnegative proofをstatus check、cache hit、自己申告で置き換えない。固定LOC削減や新workflowを必須としない。簡素化を採用する前に、affected/full planの結果、古い・欠落・破損・他sourceの証明の拒否、正確なattempt選択、cold/reuse時のcritical pathとrunner利用を比較する。既存policyに定めたaction lockと明示的SHA-pin例外を維持する。
 <<<
 
 [[/SECTION]]
@@ -687,7 +687,7 @@ RepowiseのPR Coverageは、既存のVerifyで一度だけ実行したNode.js検
 送信条件は次のすべてを満たす場合に限る。いずれかが不成立、曖昧、失敗、欠落または再利用ならcoverageを送らない。
 
 - `pull_request`の同一repository PRで、`github.event.pull_request.head.sha`、plan artifact、Verify run、全producer job、全artifact、checkoutが同じ完全な40桁SHAに一致する。
-- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、run attemptが1である。正規planに付く`coverageReuse`は別の静的`coverage` taskだけの証拠として扱い、5つのNode unit shardの再利用には使わない。`swift-linux`の条件付きtaskはplanの正規契約に従う。
+- 現runのplanが`full`であり、canonical `VERIFICATION_GROUPS`の全groupと必須taskを含み、run attemptが1である。5つのNode unit shardは実行結果のみを使用する。`swift-linux`の条件付きtaskはplanの正規契約に従う。
 - 既存の一回の実行で成功した5つのunit shard（`unit-core`、`unit-api`、`unit-db`、`unit-modules`、`unit-architecture`）それぞれについて、job期間内に生成された同一run/sourceの最新成功artifactを照合する。各shardの実行report、task producer inventory、V8 file一覧、サイズ、SHA-256、plan digest、run/attempt/groupを突き合わせ、選択taskが全件成功し再利用されていないことを検証する。5群すべてのcoverage artifactが揃わない場合は全体reportを生成・送信しない。
 - collectorはこのVerify runが進行中に動く。そのためWorkflowRun自体の`completed`/`success`判定は使わず、workflow path・PR event・head SHA・run ID/attemptに加え、依存する`unit`と`certification` jobの成功、各unit jobの完了・成功、証拠の完全性を送信条件とする。
 

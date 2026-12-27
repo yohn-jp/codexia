@@ -45,55 +45,10 @@ test('runtime coverage eligibility requires a full exact-head PR plan with every
   assert.throws(() => assertCompleteCoveragePlan(missingTask, { event: 'pull_request', expectedSha: sourceSha }), /canonical impact rules/);
 });
 
-test('full runtime coverage permits only unrelated static coverage proof reuse', () => {
-  const reuse = {
-    task: 'coverage',
-    sourceSha: plan.base,
-    proofSourceSha: plan.base,
-    planDigest: 'e'.repeat(64),
-    workflowRunId: 42,
-    workflowAttempt: 1,
-    workflowId: 7,
-    repositoryId: 9,
-    jobId: 84,
-    workflowJob: 'types',
-    artifactId: 91,
-    artifactName: 'ci-evidence-types-tests',
-    artifactDigest: `sha256:${'c'.repeat(64)}`,
-    inputClosure: Object.fromEntries(
-      ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(name => [name, 'd'.repeat(64)]),
-    ),
-    runtime: {
-      platform: 'linux',
-      arch: 'x64',
-      nodeVersion: 'v24.22.3',
-      execPath: '/opt/node/bin/node',
-      cwd: '/home/runner/work/codexia/codexia',
-      imageOS: null,
-      imageVersion: null,
-    },
-    certification: {
-      sourceSha: plan.base,
-      workflowRunId: 42,
-      workflowAttempt: 1,
-      workflowId: 7,
-      repositoryId: 9,
-      jobId: 85,
-      step: 'Certify every required exact-source matrix element',
-    },
-  };
-  const planWithStaticReuse = { ...plan, coverageReuse: reuse };
-  assert.equal(
-    assertCompleteCoveragePlan(planWithStaticReuse, { event: 'pull_request', expectedSha: sourceSha }).digest,
-    planDigest(planWithStaticReuse),
-  );
+test('full runtime coverage rejects retired task proof metadata', () => {
   assert.throws(
-    () =>
-      assertCompleteCoveragePlan(
-        { ...plan, coverageReuse: { ...reuse, task: 'unit-core' } },
-        { event: 'pull_request', expectedSha: sourceSha },
-      ),
-    /proof identity/u,
+    () => assertCompleteCoveragePlan({ ...plan, coverageReuse: {} }, { event: 'pull_request', expectedSha: sourceSha }),
+    /canonical impact rules/,
   );
 });
 

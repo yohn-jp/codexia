@@ -9,7 +9,6 @@ import { actionsRepository, matchesRunRepository } from '../../github/repository
 import { resolveProducerJobAttempts } from '../evidence/artifact-selection.mjs';
 import { normalizeVerificationJobs } from '../evidence/job-name.mjs';
 import { assertProfileArtifactEvidence } from '../evidence/profile-artifact.mjs';
-import { assertReusedCoverageProof } from '../evidence/proof-reuse.mjs';
 import { assertPlanEvidence } from '../evidence/validation.mjs';
 import { assertFullModelOutcome, CERTIFICATION_DEPENDENCIES } from '../impact/contract.mjs';
 import {
@@ -87,10 +86,6 @@ if (rootReports.length === 1) {
   }
 }
 assertPlanEvidence(plan, jobs, reports);
-const reusedCoverageReports = reports.filter(report =>
-  report.results?.some(result => result.task === 'coverage' && result.inputProof?.reusedFrom),
-);
-assert.ok(reusedCoverageReports.length <= 1, 'Duplicate task proof consumption reports');
 const artifacts = await paginateActionsInventory(
   github,
   github.rest.actions.listWorkflowRunArtifacts,
@@ -98,7 +93,6 @@ const artifacts = await paginateActionsInventory(
   'artifacts',
 );
 const producerNames = ['build-core', 'build-full', 'types-trace'];
-if (reusedCoverageReports.length === 1) producerNames.push('types-tests');
 const producerJobs = await resolveProducerJobAttempts(
   jobs,
   run,
@@ -111,17 +105,6 @@ const producerJobs = await resolveProducerJobAttempts(
     ),
   producerNames,
 );
-if (reusedCoverageReports.length === 1) {
-  const candidateJob = producerJobs.find(job => job.name === 'types-tests');
-  await assertReusedCoverageProof({
-    plan,
-    report: reusedCoverageReports[0],
-    current: run,
-    candidateJob,
-    repository: GITHUB_REPOSITORY,
-    token: GH_TOKEN,
-  });
-}
 if (plan.tasks.includes('requirements-trace')) {
   const traceReport = reports.find(report => report.group === 'types-trace');
   const traceJob = producerJobs.find(job => job.name === 'types-trace');

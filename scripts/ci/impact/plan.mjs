@@ -14,9 +14,7 @@ import {
   isNonExecutableDocumentation,
   isRequirementsTraceInput,
   ROOT_VERIFICATION_DOCUMENTS,
-  taskGroup,
   taskUsesPostgresFixture,
-  taskWorkflowJob,
 } from '../evidence/task-inputs.mjs';
 import {
   BROWSER_SHARDS,
@@ -224,7 +222,6 @@ export const OPERATIONAL_ROOT_PATHS = Object.freeze([
   'scripts/ci/evidence/download-artifacts.test.mjs',
   'scripts/ci/evidence/input-proof.test.mjs',
   'scripts/ci/evidence/profile-artifact.test.mjs',
-  'scripts/ci/evidence/proof-reuse.test.mjs',
   'scripts/ci/evidence/task-inputs.test.mjs',
   'scripts/ci/evidence/validation.test.mjs',
   'scripts/ci/execution/parallel.test.mjs',
@@ -620,89 +617,9 @@ export function createVerificationPlan({ files, event, sha, base = null, configu
 
 export function validateVerificationPlan(plan) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) throw new Error('Verification plan is invalid');
-  const { coverageReuse, ...canonical } = plan;
-  if (JSON.stringify(canonical) !== JSON.stringify(createVerificationPlan(canonical)))
+  if (JSON.stringify(plan) !== JSON.stringify(createVerificationPlan(plan)))
     throw new Error('Verification plan does not match canonical impact rules');
-  if (coverageReuse !== undefined) assertCoverageReuse(plan, coverageReuse);
   return plan;
-}
-
-const INPUT_PROOF_DIMENSIONS = ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'];
-function assertCoverageReuse(plan, receipt) {
-  const fields = [
-    'task',
-    'sourceSha',
-    'proofSourceSha',
-    'planDigest',
-    'workflowRunId',
-    'workflowAttempt',
-    'workflowId',
-    'repositoryId',
-    'jobId',
-    'workflowJob',
-    'artifactId',
-    'artifactName',
-    'artifactDigest',
-    'inputClosure',
-    'runtime',
-    'certification',
-  ];
-  if (
-    !receipt ||
-    typeof receipt !== 'object' ||
-    Array.isArray(receipt) ||
-    JSON.stringify(Object.keys(receipt).sort()) !== JSON.stringify(fields.sort())
-  ) {
-    throw new Error('Invalid coverage reuse receipt schema');
-  }
-  if (plan.event !== 'pull_request' || !plan.tasks.includes('coverage'))
-    throw new Error('Coverage proof reuse is only valid for a selected PR coverage task');
-  const assertReceipt = (proof, task, { taskExecution = false } = {}) => {
-    if (!proof || typeof proof !== 'object' || Array.isArray(proof) || proof.task !== task || proof.sourceSha !== plan.base) {
-      throw new Error(`Invalid exact-base ${task} proof identity`);
-    }
-    if (!/^[a-f0-9]{40}$/u.test(proof.sourceSha ?? '') || !/^[a-f0-9]{40}$/u.test(proof.proofSourceSha ?? ''))
-      throw new Error('Invalid task proof source');
-    if (!/^[a-f0-9]{64}$/u.test(proof.planDigest ?? '')) throw new Error('Invalid task proof plan digest');
-    for (const key of ['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId']) {
-      if (!Number.isSafeInteger(proof[key]) || proof[key] < 1) throw new Error(`Invalid task proof ${key}`);
-    }
-    const group = taskExecution ? taskGroup(task) : 'types-tests';
-    const workflowJob = taskExecution ? taskWorkflowJob(task) : 'types';
-    if (proof.workflowJob !== workflowJob || proof.artifactName !== `ci-evidence-${group}`)
-      throw new Error('Invalid task proof producer identity');
-    if (!/^sha256:[a-f0-9]{64}$/u.test(proof.artifactDigest ?? '')) throw new Error('Invalid task proof artifact digest');
-    if (
-      !proof.inputClosure ||
-      typeof proof.inputClosure !== 'object' ||
-      Array.isArray(proof.inputClosure) ||
-      JSON.stringify(Object.keys(proof.inputClosure).sort()) !== JSON.stringify([...INPUT_PROOF_DIMENSIONS].sort()) ||
-      Object.values(proof.inputClosure).some(value => !/^[a-f0-9]{64}$/u.test(value))
-    )
-      throw new Error('Incomplete task proof input closure');
-    const runtime = proof.runtime;
-    if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime)) throw new Error('Missing task proof runtime');
-    for (const key of ['platform', 'arch', 'nodeVersion', 'execPath', 'cwd'])
-      if (typeof runtime[key] !== 'string' || !runtime[key]) throw new Error(`Invalid task proof runtime ${key}`);
-    if (!/^(?:\/|[A-Za-z]:\\)/u.test(runtime.execPath) || !/^(?:\/|[A-Za-z]:\\)/u.test(runtime.cwd))
-      throw new Error('Task proof runtime paths must be absolute');
-    for (const key of ['imageOS', 'imageVersion'])
-      if (runtime[key] !== null && typeof runtime[key] !== 'string') throw new Error(`Invalid task proof runtime ${key}`);
-    const certification = proof.certification;
-    if (
-      !certification ||
-      typeof certification !== 'object' ||
-      certification.sourceSha !== plan.base ||
-      certification.step !== 'Certify every required exact-source matrix element'
-    ) {
-      throw new Error('Invalid main task proof certification');
-    }
-    for (const key of ['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId']) {
-      if (!Number.isSafeInteger(certification[key]) || certification[key] < 1)
-        throw new Error(`Invalid main task proof certification ${key}`);
-    }
-  };
-  assertReceipt(receipt, 'coverage');
 }
 
 /** Read the immutable change boundary used by impact selection and certification. */
@@ -800,8 +717,9 @@ export function assertExactMergeGroupImpact(plan, expectedBase, changedFiles) {
 }
 
 export function planDigest(plan) {
-  const { coverageReuse: _coverageReuse, ...canonical } = validateVerificationPlan(plan);
-  return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+  return createHash('sha256')
+    .update(JSON.stringify(validateVerificationPlan(plan)))
+    .digest('hex');
 }
 
 export function verificationPlanOutputs(plan) {

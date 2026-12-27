@@ -169,7 +169,7 @@ TITLE: Octokit：GitHub REST通信に限定して採用
 [TEXT]
 MID: 65b8a131da8ca8b662f94d9b013847b1
 STATEMENT: >>>
-`@octokit/rest`はエンドポイント呼出し、型、ページネーションの共通実装として使う。ただし、`scripts/ci/evidence/proof-reuse.mjs`等の**許可されたAPIパス、正確なrun／attempt／SHA、証明書、artifact digestの検証はCodexiaの責務**である。
+`@octokit/rest`はエンドポイント呼出し、型、ページネーションの共通実装として使う。ただし、`scripts/ci/evidence/proof-client.mjs`等の**許可されたAPIパス、正確なrun／attempt／SHA、証明書、artifact digestの検証はCodexiaの責務**である。
 
 GitHub APIのbearer tokenを署名付きArtifactのリダイレクト先へ転送しない。認証付きの制御プレーンRESTと、検証済みURLからの無認証バイナリ取得は明確に分離する。SDK導入で任意URLへの通信、緩いリトライ、証拠省略を追加しない。
 <<<

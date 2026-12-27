@@ -375,3 +375,70 @@ test('producer metadata binds to the exact current workflow run attempt', () => 
     /run mismatch/u,
   );
 });
+
+function responseFor(url, data, status = 200, headers = {}) {
+  const response = Response.json(data, { status, headers });
+  Object.defineProperty(response, 'url', { value: String(url) });
+  return response;
+}
+
+test('task proof Octokit client accepts only the canonical read-only API paths', async () => {
+  const seen = [];
+  const request = async (url, options) => {
+    const address = String(url);
+    seen.push({ url: address, options });
+    const pathname = new URL(address).pathname;
+    const data = pathname.endsWith('/actions/workflows/7/runs')
+      ? { total_count: 0, workflow_runs: [] }
+      : pathname.endsWith(`/commits/${sourceSha}/pulls`)
+        ? []
+        : { accepted: true };
+    return responseFor(address, data);
+  };
+  const client = createGitHubProofClient({ repository: 'yohn-jp/codexia', token: 'test-token', request });
+  const paths = ['actions/workflows/verify.yml', 'actions/runs/500', 'pulls/123'];
+  for (const path of paths) assert.deepEqual(await client.get(path), { accepted: true });
+  const runs = await client.paginate('actions/workflows/7/runs', { head_sha: sourceSha, event: 'push' }, 'workflow_runs');
+  assert.deepEqual(runs, []);
+  assert.deepEqual(await client.paginate('actions/workflows/7/runs', { head_sha: sourceSha, event: 'merge_group' }, 'workflow_runs'), []);
+  assert.deepEqual(await client.paginate(`commits/${sourceSha}/pulls`, {}, null), []);
+  assert.equal(client.get.paginate, client.paginate);
+  assert.deepEqual(await client.get.paginate(`commits/${sourceSha}/pulls`, {}, null), []);
+  await assert.rejects(client.get.paginate('https://evil.example/upload', {}, null), /Unexpected GitHub task proof API endpoint/);
+  assert.deepEqual(
+    await client.paginate('/repos/yohn-jp/codexia/actions/workflows/7/runs', { head_sha: sourceSha, event: 'push' }, 'workflow_runs'),
+    [],
+  );
+  assert.ok(seen.every(item => item.url.startsWith('https://api.github.com/repos/yohn-jp/codexia/')));
+  assert.ok(seen.every(item => new Headers(item.options.headers).get('authorization')?.includes('test-token')));
+  assert.ok(seen.every(item => item.options.redirect === 'manual'));
+});
+
+test('task proof Octokit client blocks arbitrary file data and destinations without network I/O', async () => {
+  let calls = 0;
+  const request = async () => {
+    calls += 1;
+    throw new Error('Network request must not run');
+  };
+  const client = createGitHubProofClient({ repository: 'yohn-jp/codexia', token: 'test-token', request });
+  for (const path of [
+    'https://evil.example/upload',
+    '../user',
+    '//evil.example/upload',
+    '/repos/other-owner/other-repo/actions/workflows/7/runs',
+    'actions/runs/500?token=file-content',
+    'actions/runs/500/jobs?filter=latest&per_page=100&page=1&secret=extra',
+    'actions/workflows/7/runs?head_sha=../private&event=push&per_page=100&page=1',
+    'actions/runs/0',
+    'pulls/1/merge',
+    `commits/${sourceSha}/pulls?per_page=100&page=1&secret=extra`,
+  ])
+    await assert.rejects(client.get(path), /Unexpected GitHub task proof API endpoint/);
+  await assert.rejects(
+    client.paginate('actions/workflows/7/runs', { head_sha: sourceSha, event: 'workflow_dispatch' }, 'workflow_runs'),
+    /Unexpected GitHub task proof API endpoint/,
+  );
+  assert.equal(calls, 0);
+  assert.throws(() => createGitHubProofClient({ repository: 'foreign/repo', token: 'test-token', request }), /Invalid Codexia repository/);
+  assert.throws(() => createGitHubProofClient({ repository: 'yohn-jp/codexia', token: '', request }), /GitHub read token is required/);
+});
