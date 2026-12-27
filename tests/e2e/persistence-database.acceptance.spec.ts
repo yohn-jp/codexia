@@ -94,6 +94,7 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', '作成前から開いている原稿');
   const outline = page.locator('[data-workspace-panel="outline"]');
   const title = `遅延作成 ${crypto.randomUUID()}`;
+  const nextTitle = '次に入力した文書名';
   let commit!: () => void;
   const committed = new Promise<void>(resolve => {
     commit = resolve;
@@ -121,6 +122,7 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
     // Selecting the open document again is a newer decision than the pending creation.
     await outline.getByRole('treeitem', { name: new RegExp(fixture.scene.title, 'u') }).click();
     await replaceManuscript(page, draft);
+    await form.getByLabel('文書名').fill(nextTitle);
   } finally {
     release();
   }
@@ -128,6 +130,8 @@ preparedAuthorTest('a delayed document creation keeps the manuscript the author 
   await expect(outline.getByRole('treeitem', { name: new RegExp(title, 'u') })).toBeVisible();
   await expect(page.getByRole('heading', { name: fixture.scene.title, exact: true })).toBeVisible();
   await expect.poll(() => readManuscriptMarkdown(page)).toBe(draft);
+  // The response clears only the name it sent, not the next one typed while it was in flight.
+  await expect(form.getByLabel('文書名')).toHaveValue(nextTitle);
 });
 
 preparedAuthorTest('preserves unsent Knowledge forms per node while switching A to B and back', async ({ page, authorizeAuthor }) => {

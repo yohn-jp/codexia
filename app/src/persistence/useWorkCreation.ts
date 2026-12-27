@@ -201,7 +201,8 @@ export function useWorkCreation(
       }
       // Refresh the canonical outline instead of assuming local order.
       if (projectIdRef.current !== project.id) return;
-      setDocumentTitle('');
+      // A name typed for the next document while this request was in flight is the author's.
+      setDocumentTitle(current => (current.trim() === title ? '' : current));
       const created = await readOutline(project.id, {
         failurePrefix: '文書は作成済みですが、目次を再取得できませんでした。',
         apply: false,
