@@ -74,6 +74,11 @@ function current(offer: Offer, view: EditorView | null, source: string): boolean
   return anchor === offer.anchor && head === offer.head;
 }
 
+/** Whether the offer was built from an earlier list of registered readings. Ruby-only candidates were not. */
+function outdated(offer: Offer, dictionary: ReadingDictionary): boolean {
+  return offer.dictionary !== dictionary && offer.candidates.some(candidate => candidate.entryIds.length > 0);
+}
+
 /** 作品補完の候補。候補を開く・閉じる操作は本文も下書きも変えない。 */
 interface WorkCompletionProps {
   view: () => EditorView | null;
@@ -156,9 +161,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
     // The offer is consumed first, so a second click or key press finds nothing to apply.
     if (offerRef.current !== bound) return;
     const valid =
-      bound.dictionary === dictionary &&
-      current(bound, readView(), readSource()) &&
-      samePlace(bound.view, bound.from, bound.to, bound.ends);
+      !outdated(bound, dictionary) && current(bound, readView(), readSource()) && samePlace(bound.view, bound.from, bound.to, bound.ends);
     close();
     if (!valid) {
       setNotice('原稿が変わったため、適用しませんでした。もう一度呼び出してください。');
@@ -190,7 +193,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
   // Candidates made from an earlier list of registered readings are withdrawn with it.
   useEffect(() => {
     const bound = offerRef.current;
-    if (!bound || bound.dictionary === dictionary) return;
+    if (!bound || !outdated(bound, dictionary)) return;
     offerRef.current = null;
     setOffer(null);
     listRef.current?.hidePopover();
