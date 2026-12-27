@@ -343,6 +343,11 @@
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
+      "kind": "nativeIosView",
+      "id": "WorkCompletionCandidates",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
       "kind": "tool",
       "id": "discover_actions",
       "classification": "candidate REQ-AUTH-003; conformance remains unverified"
