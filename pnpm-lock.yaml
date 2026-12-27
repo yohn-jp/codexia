@@ -622,8 +622,8 @@ importers:
         specifier: 13.3.3
         version: 13.3.3
       '@zip.js/zip.js':
-        specifier: 2.28.2
-        version: 2.28.2
+        specifier: 2.29.0
+        version: 2.29.0
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -801,8 +801,8 @@ importers:
         specifier: 22.0.1
         version: 22.0.1
       '@zip.js/zip.js':
-        specifier: 2.28.2
-        version: 2.28.2
+        specifier: 2.29.0
+        version: 2.29.0
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0
@@ -2381,8 +2381,8 @@ packages:
       xstate:
         optional: true
 
-  '@zip.js/zip.js@2.28.2':
-    resolution: {integrity: sha512-UhhqfoWQep6vdUqmZlgJPFPFarWqXGjLTI5vp5Hw0+AuujvV7pnHvcl0WtAfOsYAr2ZtTt7F/j37VuFyZt+NFQ==}
+  '@zip.js/zip.js@2.29.0':
+    resolution: {integrity: sha512-RAgCRMFlqMW7punSG6UsDxlBQePfIlFR6dKLyVUS/TsLT0cO15Zjhl2HRL4g6Ca/580/QCGB4S5mvEsrVX+KHg==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
@@ -5134,7 +5134,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@zip.js/zip.js@2.28.2': {}
+  '@zip.js/zip.js@2.29.0': {}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
     optional: true
