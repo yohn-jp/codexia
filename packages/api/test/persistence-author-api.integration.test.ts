@@ -431,6 +431,48 @@ test('[TEST-DATA-006-003] authenticated PostgreSQL API saves, replays, follows E
   assert.equal((await staleRestore.json()).code, 'PERSISTENCE_CONFLICT');
 });
 
+test('a named older snapshot stays readable through Core read actions after later saves', async t => {
+  const { base, ownerHeaders } = await startAuthorApi(t);
+  const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {
+    method: 'POST',
+    headers: ownerHeaders,
+    body: JSON.stringify({ title: `pinned-read-${randomUUID()}`, settings: { language: 'ja' } }),
+  });
+  assert.equal(projectResponse.status, 201);
+  const { project } = (await projectResponse.json()) as { project: { id: string } };
+  const createScene = async (title: string, orderKey: string) => {
+    const response = await fetch(`${base}/api/v1/persistence/projects/${project.id}/documents`, {
+      method: 'POST',
+      headers: { ...ownerHeaders, 'Idempotency-Key': `pinned-${randomUUID()}` },
+      body: JSON.stringify({ kind: 'scene', title, orderKey, markdown: title }),
+    });
+    assert.equal(response.status, 201);
+  };
+  type Result = { ok: boolean; snapshot: { projectId: string; projectVersion: number }; data?: unknown; error?: { code: string } };
+  const invoke = async (actionId: string, snapshot?: Result['snapshot']) => {
+    const response = await fetch(`${base}/api/projects/${project.id}/actions/${actionId}`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ input: {}, ...(snapshot ? { snapshot } : {}) }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()) as Result;
+  };
+
+  await createScene('First scene', '0001');
+  const before = await invoke('core.documents');
+  assert.equal(before.ok, true, JSON.stringify(before));
+  await createScene('Later scene', '0002');
+
+  const pinned = await invoke('core.documents', before.snapshot);
+  assert.deepEqual(pinned, before);
+  const current = await invoke('core.documents');
+  assert.ok(current.snapshot.projectVersion > before.snapshot.projectVersion);
+  assert.match(JSON.stringify(current.data), /Later scene/u);
+  // A read of the current state still refuses a snapshot that is no longer current.
+  assert.equal((await invoke('core.status', before.snapshot)).error?.code, 'snapshot_changed');
+});
+
 test('authenticated PostgreSQL API rejects stale manuscript restore approval without side effects', async t => {
   const { base, ownerHeaders, persistence } = await startAuthorApi(t);
   const projectResponse = await fetch(`${base}/api/v1/persistence/projects`, {

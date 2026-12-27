@@ -94,6 +94,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     resolvePublishingAuthor?: () => Promise<string>,
     withCoauthorGrant?: WithCoauthorGrant,
     receiptReader?: ReceiptReader,
+    pinnedRead = false,
   ): ApiActionHost => {
     const host: ApiActionHost = {
       projectId,
@@ -124,6 +125,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
               canReviewPrivateChangeSets && source !== 'mcp',
               withCoauthorGrant,
               receiptReader,
+              pinnedRead,
             ),
       propose: async (operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, proposalSignal?: AbortSignal) => {
         if (access === 'public') throw httpFailure(403, 'PUBLIC_PROPOSAL_DENIED', 'Public module requests cannot propose changes');

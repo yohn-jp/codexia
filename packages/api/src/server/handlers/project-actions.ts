@@ -172,6 +172,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         resolvePublishingAuthor,
         withCoauthorGrant,
         admittedMcpClient,
+        boundSnapshot !== undefined,
       );
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;
