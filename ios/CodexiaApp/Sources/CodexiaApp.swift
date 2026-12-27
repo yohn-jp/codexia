@@ -839,12 +839,27 @@ private final class ProductEditorModel: ObservableObject {
     /// The old list is dropped when a read starts, and only the latest read's answer is taken.
     /// It is discarded with this editor.
     func loadReadingDictionary() async {
-        readingGeneration += 1
-        let generation = readingGeneration
-        readingDictionary = .pending.read(generation)
+        let generation = withdrawReadingDictionary()
         let loaded = await account.loadReadingDictionary(prepared)
         guard generation == readingGeneration else { return }
         readingDictionary = loaded.read(generation)
+    }
+
+    /// Ends the current list at once, including candidates already computed from it.
+    @discardableResult
+    private func withdrawReadingDictionary() -> Int {
+        readingGeneration += 1
+        readingDictionary = .pending.read(readingGeneration)
+        return readingGeneration
+    }
+
+    /// Another revision exists, so the list read before is no longer the work's. This runs before the save's
+    /// remaining steps suspend; the ruby of the draft keeps completing while the list is read again.
+    private func withdrawReadingDictionaryOnConflict(_ result: SaveDisposition) {
+        switch result {
+        case .conflict, .preconditionFailed: withdrawReadingDictionary()
+        default: return
+        }
     }
 
     func restore() async {
@@ -935,6 +950,7 @@ private final class ProductEditorModel: ObservableObject {
         }
         guard state.snapshot == snapshot, state.canLeave else { return }
         let result = await account.save(prepared, documentID: documentID)
+        withdrawReadingDictionaryOnConflict(result)
         await refreshJournalState()
         await handle(result)
         continueAutosave(after: result)
@@ -945,6 +961,7 @@ private final class ProductEditorModel: ObservableObject {
         saveIsInFlight = true
         defer { saveIsInFlight = false }
         let result = await account.reconcile(prepared, documentID: documentID)
+        withdrawReadingDictionaryOnConflict(result)
         await refreshJournalState()
         await handle(result)
         continueAutosave(after: result)
@@ -954,8 +971,7 @@ private final class ProductEditorModel: ObservableObject {
         switch result {
         // A save changes the work's version; the registered readings may have changed with it.
         case .saved: Task { [weak self] in await self?.loadReadingDictionary() }
-        // Another revision exists, so the list read before is no longer the work's. Reading again withdraws its
-        // candidates at once; the ruby of the draft keeps completing meanwhile.
+        // The list was withdrawn when the result arrived; read the current one.
         case .conflict, .preconditionFailed:
             Task { [weak self] in await self?.loadReadingDictionary() }
             return
