@@ -2,7 +2,7 @@ import type { McpEventHost } from '@codexia/contracts';
 import { EventsError, EventsExtension, WEBHOOK_SUBSCRIPTION_ID_HEADER, type WebhookSender } from '@modelcontextprotocol/server/ext/events';
 import { nodeWebhookSender } from '@modelcontextprotocol/server/ext/events/node';
 import { z } from 'zod/v4';
-import { knowledgeSummary, proposalSummary } from './tools/change-sets.js';
+import { nativeChangeSetSummary, proposalSummary } from './tools/change-sets.js';
 
 export const CHANGESET_STATUS_EVENT = 'changeset.status_changed';
 
@@ -50,7 +50,7 @@ async function readChanges(host: McpEventHost, projectId: string): Promise<Chang
       }
     }),
     ...changeSets.map(changeSet => {
-      const summary = knowledgeSummary(changeSet);
+      const summary = nativeChangeSetSummary(changeSet);
       return summary && { ...summary, version: (changeSet as { version?: unknown }).version };
     }),
   ];

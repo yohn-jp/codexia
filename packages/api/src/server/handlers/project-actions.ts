@@ -171,6 +171,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
         withCoauthorGrant,
+        admittedMcpClient,
       );
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;

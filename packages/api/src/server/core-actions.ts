@@ -21,6 +21,7 @@ import { invokeNativeChange } from './coauthor-action.js';
 import type { WithCoauthorGrant } from './handler-context.js';
 import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
+import { discloseProposalStatus, type ReceiptReader } from './receipt-read.js';
 import { isVisibleProposal } from './request-input.js';
 
 const emptyObject = declaredInput(z.strictObject({}, { error: 'This action accepts an empty object' }));
@@ -280,6 +281,7 @@ export type CoreActionBuilder = (
   resolveNativeProposalActor?: () => Promise<string>,
   canReviewPrivateChangeSets?: boolean,
   withCoauthorGrant?: WithCoauthorGrant,
+  receiptReader?: ReceiptReader,
 ) => Array<{ module: 'core'; action: ModuleAction }>;
 
 export function createCoreActionBuilder(deps: {
@@ -297,6 +299,7 @@ export function createCoreActionBuilder(deps: {
     resolveNativeProposalActor?: () => Promise<string>,
     canReviewPrivateChangeSets = false,
     withCoauthorGrant?: WithCoauthorGrant,
+    receiptReader?: ReceiptReader,
   ): Array<{ module: 'core'; action: ModuleAction }> => {
     const jsonSchema: ValueSchema = {
       parse(value: unknown): unknown {
@@ -535,7 +538,12 @@ export function createCoreActionBuilder(deps: {
             throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
           const { offset, limit } = input as { offset: number; limit: number };
           const visible = (await store.listProposals(projectId)).filter(status => isVisibleProposal(status, canReviewPrivateChangeSets));
-          return { proposals: visible.slice(offset, offset + limit), total: visible.length };
+          return {
+            proposals: visible
+              .slice(offset, offset + limit)
+              .map(status => discloseProposalStatus(status, canReviewPrivateChangeSets, receiptReader)),
+            total: visible.length,
+          };
         }),
       },
       {
@@ -546,7 +554,7 @@ export function createCoreActionBuilder(deps: {
           const status = await store.getProposal(projectId, (input as { proposalId: string }).proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets))
             throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
-          return { proposal: status };
+          return { proposal: discloseProposalStatus(status, canReviewPrivateChangeSets, receiptReader) };
         }),
       },
       {
@@ -627,6 +635,7 @@ export function createCoreActionBuilder(deps: {
         actorId: actorId as ActorId,
         origin: source === 'mcp' ? 'external-agent' : 'author',
         canReviewPrivateChangeSets,
+        receiptReader,
         ...(source === 'mcp' && withCoauthorGrant ? { withCoauthorGrant } : {}),
         authorizeProposal:
           authorizeProposal ??

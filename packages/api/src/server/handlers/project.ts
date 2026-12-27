@@ -16,6 +16,7 @@ import {
   requirePathParam,
 } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
+import { discloseProposalStatus } from '../receipt-read.js';
 import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from '../request-input.js';
 import { createScratch } from '../scratch.js';
 
@@ -66,7 +67,14 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       if (!store.reviewQueue)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const projectIds = admittedMcpClient ? [...admittedMcpClient.projectIds] : null;
-      json(200, await store.reviewQueue(projectIds, { excludePrivateProposals: !canReviewPrivateChangeSets }));
+      const queue = await store.reviewQueue(projectIds, { excludePrivateProposals: !canReviewPrivateChangeSets });
+      json(200, {
+        ...queue,
+        items: queue.items.map(item => ({
+          ...item,
+          proposal: discloseProposalStatus(item.proposal, canReviewPrivateChangeSets, admittedMcpClient),
+        })),
+      });
       return;
     },
     project_get: async ({ projectId, admittedMcpClient, json }) => {
@@ -148,11 +156,16 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(201, stored);
       return;
     },
-    project_proposals_list_get: async ({ projectId, canReviewPrivateChangeSets, json }) => {
+    project_proposals_list_get: async ({ projectId, canReviewPrivateChangeSets, admittedMcpClient, json }) => {
       if (!store.listProposals)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const proposals = await store.listProposals(projectId);
-      json(200, { proposals: proposals.filter(status => isVisibleProposal(status, canReviewPrivateChangeSets)).slice(0, 1000) });
+      json(200, {
+        proposals: proposals
+          .filter(status => isVisibleProposal(status, canReviewPrivateChangeSets))
+          .slice(0, 1000)
+          .map(status => discloseProposalStatus(status, canReviewPrivateChangeSets, admittedMcpClient)),
+      });
       return;
     },
     project_approvals_post: async ({ reply, parsedBody, projectId, requireAuthorSession }) => {
@@ -181,13 +194,16 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(201, await createScratch({ store, freshReader }, projectId, parsedBody, authorScope));
       return;
     },
-    project_review_queue_get: async ({ projectId, canReviewPrivateChangeSets, json }) => {
+    project_review_queue_get: async ({ projectId, canReviewPrivateChangeSets, admittedMcpClient, json }) => {
       if (!store.listProposalsSnapshot)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const result = await store.listProposalsSnapshot(projectId);
       json(200, {
         snapshot: result.snapshot,
-        proposals: result.proposals.filter(status => isVisibleProposal(status, canReviewPrivateChangeSets)).slice(0, 1000),
+        proposals: result.proposals
+          .filter(status => isVisibleProposal(status, canReviewPrivateChangeSets))
+          .slice(0, 1000)
+          .map(status => discloseProposalStatus(status, canReviewPrivateChangeSets, admittedMcpClient)),
       });
       return;
     },
@@ -197,13 +213,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.readSceneSnapshot(projectId, sceneId, selected.pinned));
       return;
     },
-    project_proposal_get: async ({ params, projectId, canReviewPrivateChangeSets, json }) => {
+    project_proposal_get: async ({ params, projectId, canReviewPrivateChangeSets, admittedMcpClient, json }) => {
       if (!store.getProposal)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const proposal = await store.getProposal(projectId, requirePathParam(params, 'proposalId'));
       if (!proposal || !isVisibleProposal(proposal, canReviewPrivateChangeSets))
         throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
-      json(200, proposal);
+      json(200, discloseProposalStatus(proposal, canReviewPrivateChangeSets, admittedMcpClient));
       return;
     },
     manuscript_snapshots_get: async ({ params, query, projectId, json }) => {

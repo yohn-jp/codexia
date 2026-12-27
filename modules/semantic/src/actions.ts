@@ -793,14 +793,20 @@ export function createSemanticActions(moduleContext: ModuleContext): ModuleActio
           data: { activeTasks: tasks.list(context.reader.snapshot.projectId) },
         }) as ActionResult,
     ),
-    defineModuleAction('semantic.task.cancel', 'compute', taskInput, async (raw, context) => {
-      const { taskId } = raw as { taskId: string };
-      return {
-        ok: true,
-        snapshot: context.reader.snapshot,
-        data: { taskId, cancelled: tasks.cancel(context.reader.snapshot.projectId, taskId) },
-      } as ActionResult;
-    }),
+    defineModuleAction(
+      'semantic.task.cancel',
+      'compute',
+      taskInput,
+      async (raw, context) => {
+        const { taskId } = raw as { taskId: string };
+        return {
+          ok: true,
+          snapshot: context.reader.snapshot,
+          data: { taskId, cancelled: tasks.cancel(context.reader.snapshot.projectId, taskId) },
+        } as ActionResult;
+      },
+      { authorOnly: true },
+    ),
   ];
   return actions;
 }

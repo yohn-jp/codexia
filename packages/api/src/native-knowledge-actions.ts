@@ -33,6 +33,7 @@ import {
 } from './native-knowledge-service.js';
 import { invokeNativeChange } from './server/coauthor-action.js';
 import type { WithCoauthorGrant } from './server/handler-context.js';
+import { canReadReceipt, discloseNativeChangeSet, type ReceiptReader } from './server/receipt-read.js';
 
 export interface NativeKnowledgeActionHost {
   persistence: Persistence;
@@ -40,6 +41,7 @@ export interface NativeKnowledgeActionHost {
   actorId: ActorId;
   origin: 'author' | 'external-agent';
   canReviewPrivateChangeSets?: boolean;
+  receiptReader?: ReceiptReader;
   authorizeProposal: () => Promise<void>;
   withCoauthorGrant?: WithCoauthorGrant;
 }
@@ -58,7 +60,14 @@ const limit = positive.optional();
 const fields = <T extends z.ZodRawShape>(shape: T) =>
   declaredInput(z.strictObject(shape, { error: 'Action input contains missing or unauthorized fields' }));
 
-const nodesListInput = fields({ projectVersion, limit });
+const nodesListInput = fields({
+  projectVersion,
+  limit: z.int().min(1).max(100).optional(),
+  query: z.string().max(128).optional(),
+  type: z.string().max(64).optional(),
+  status: z.enum(['', 'proposed', 'confirmed', 'retired']).optional(),
+  cursor: z.string().max(4096).optional(),
+});
 const nodeGetInput = fields({ nodeId: uuid('nodeId'), projectVersion, relatedLimit: limit });
 const nodeListInput = fields({ nodeId: uuid('nodeId'), projectVersion, limit });
 const anchorInput = fields({ evidenceId: uuid('evidenceId'), projectVersion, historyLimit: limit });
@@ -157,7 +166,15 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
     selectedVersion(value.projectVersion, context, projectId);
   const actions: ModuleAction[] = [
     read('core.knowledge.nodes.list', nodesListInput, (v, c) =>
-      listNativeKnowledgeNodes(persistence, projectId, count(v.limit, 100), version(v, c)),
+      listNativeKnowledgeNodes(persistence, projectId, {
+        projectVersion: v.projectVersion as number | undefined,
+        snapshotVersion: version(v, c),
+        limit: v.limit as number | undefined,
+        query: v.query as string | undefined,
+        type: v.type as string | undefined,
+        status: v.status as string | undefined,
+        cursor: v.cursor as string | undefined,
+      }),
     ),
     read('core.knowledge.node.get', nodeGetInput, (v, c) =>
       getNativeKnowledgeNode(persistence, projectId, v.nodeId as KnowledgeNodeId, version(v, c), count(v.relatedLimit, 500)),
@@ -200,11 +217,22 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
       const offset = count(v.offset, 0);
       // One extra row tells the caller whether another page exists.
       const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset);
-      return { current: true, changeSets: rows.slice(0, limit), hasMore: rows.length > limit };
+      return {
+        current: true,
+        changeSets: rows.slice(0, limit).map(row => discloseNativeChangeSet(row, canReviewPrivateChangeSets, host.receiptReader)),
+        hasMore: rows.length > limit,
+      };
     }),
     read('core.changeset.get', changeSetGetInput, async v => {
       const result = await getNativeChangeSet(persistence, projectId, v.changeSetId as ChangeSetId, canReviewPrivateChangeSets);
-      return result ? { current: true, ...result } : undefined;
+      if (!result) return undefined;
+      const changeSet = discloseNativeChangeSet(result.changeSet, canReviewPrivateChangeSets, host.receiptReader);
+      const identity = result.changeSet.provenance.details;
+      const receipt =
+        identity.mode !== 'coauthor' || canReadReceipt(canReviewPrivateChangeSets, host.receiptReader, identity)
+          ? result.receipt
+          : undefined;
+      return { current: true, changeSet, ...(receipt ? { receipt } : {}) };
     }),
     {
       id: 'core.knowledge.propose',

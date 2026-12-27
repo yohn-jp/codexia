@@ -159,11 +159,12 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
     .filter(operation => approved.has(requiredEntry(details.operationMap, operation.id as string)))
     .map(operation => operation.id as string);
   const approvedOperationIds = selectedSourceIds;
+  const appliedIds = new Set(Array.isArray(value.appliedOperationIds) ? value.appliedOperationIds : applied.keys());
   let status = approvedOperationIds.length ? 'approved' : 'proposed';
   let result: Record<string, unknown> | undefined;
   if (
     approvedOperationIds.length > 0 &&
-    approvedOperationIds.every(sourceId => applied.has(requiredEntry(details.operationMap, sourceId)))
+    approvedOperationIds.every(sourceId => appliedIds.has(requiredEntry(details.operationMap, sourceId)))
   ) {
     const appliedOperations = approvedOperationIds.map(sourceId => {
       const sourceOperation = sourceOperations.find(item => item.id === sourceId);
@@ -193,6 +194,7 @@ function changeSetRecordFromProposalStatus(value: unknown): Record<string, unkno
     status,
     ...(approvedOperationIds.length ? { approvedOperationIds } : {}),
     ...(result ? { result } : {}),
+    ...receiptFields(value),
   };
 }
 
@@ -281,14 +283,32 @@ export function proposalSummary(status: unknown): JsonRecord | undefined {
   return { change_set_id: status.proposal.id, kind: 'story', status: status.state, paths: proposalPaths(status.proposal.operations) };
 }
 
-export function knowledgeSummary(changeSet: unknown): JsonRecord | undefined {
+export function nativeChangeSetSummary(changeSet: unknown): JsonRecord | undefined {
   if (!isRecord(changeSet)) return undefined;
+  const source = isRecord(changeSet.provenance) ? changeSet.provenance.source : undefined;
+  const kind =
+    typeof source === 'string' && source.startsWith('native-hierarchy-')
+      ? 'hierarchy'
+      : source === 'native-note-change'
+        ? 'note'
+        : typeof source === 'string' && source.startsWith('native-manuscript-')
+          ? 'manuscript'
+          : 'knowledge';
   return {
     change_set_id: changeSet.id,
-    kind: 'knowledge',
+    kind,
     status: changeSet.status,
     submitted_at: changeSet.createdAt,
     operation_count: Array.isArray(changeSet.operations) ? changeSet.operations.length : 0,
+  };
+}
+
+/** The shared API read authority already removed private application evidence when necessary. */
+function receiptFields(status: JsonRecord) {
+  return {
+    ...(Array.isArray(status.applications) && status.applications.length ? { applications: status.applications } : {}),
+    ...(status.coauthor ? { coauthor: status.coauthor } : {}),
+    ...(status.approvedByOperationId ? { approved_by_operation_id: status.approvedByOperationId } : {}),
   };
 }
 
@@ -304,6 +324,7 @@ function proposalDetail(status: unknown): JsonRecord | undefined {
     approved_operation_ids: status.approvedOperationIds,
     applied_operation_ids: status.appliedOperationIds,
     operations,
+    ...receiptFields(status),
   };
 }
 
@@ -314,7 +335,8 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'submit_change_set',
     {
-      description: 'Submit a source NarrativeChangeSet v1 proposal for author review; changes are never approved or applied',
+      description:
+        'Submit a source NarrativeChangeSet v1 for author review or atomic application when explicit coauthor authority allows it',
       inputSchema: z.strictObject({
         change_set: narrativeChangeSetSchema.describe('Schema v1 NarrativeChangeSet proposal'),
       }),
@@ -390,7 +412,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
       const nativeData = isRecord(native.data) ? native.data : {};
       if (!Array.isArray(nativeData.changeSets)) return errorResult('INVALID_RESPONSE', 'Knowledge ChangeSet list is invalid');
       const knowledge = nativeData.changeSets.slice(0, room);
-      const changeSets = [...data.proposals.map(proposalSummary), ...knowledge.map(knowledgeSummary)].filter(
+      const changeSets = [...data.proposals.map(proposalSummary), ...knowledge.map(nativeChangeSetSummary)].filter(
         summary => summary !== undefined,
       );
       const incomplete = data.proposals.flatMap(status => unavailableChangeSetPayload(status) ?? []);

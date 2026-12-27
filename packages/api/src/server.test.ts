@@ -4477,7 +4477,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
     body: JSON.stringify({ input: {} }),
   });
   const list = (await listed.json()) as ActionResult;
-  assert.ok(list.ok && (list.data as Array<{ id: string }>).some(node => node.id === nodeId));
+  assert.ok(list.ok && (list.data as { nodes: Array<{ id: string }> }).nodes.some(node => node.id === nodeId));
   const current = present(await native.persistence.read(reader => reader.getProject(projectId))).version;
   const nestedId = randomUUID();
   const nested = await fetch(`${standalone.base}/api/projects/${projectId}/modules/mcp/native-propose`, {

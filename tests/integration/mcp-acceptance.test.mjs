@@ -935,7 +935,33 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
       `${name} native nodes list`,
     );
     assert.equal(nodes.snapshot.projectVersion, projectVersion);
-    assert.deepEqual(new Set(nodes.data.map(node => node.id)), new Set([sourceId, targetId]));
+    assert.deepEqual(new Set(nodes.data.nodes.map(node => node.id)), new Set([sourceId, targetId]));
+    const firstPage = success(
+      await connection.client.callTool({ name: 'list_knowledge_nodes', arguments: { project_version: projectVersion, limit: 1 } }),
+      'first native Knowledge page',
+    ).data;
+    assert.equal(firstPage.nodes.length, 1);
+    assert.equal(firstPage.projectVersion, projectVersion);
+    assert.ok(firstPage.nextCursor);
+    const secondPage = success(
+      await connection.client.callTool({
+        name: 'list_knowledge_nodes',
+        arguments: { project_version: projectVersion, limit: 1, cursor: firstPage.nextCursor },
+      }),
+      'next native Knowledge page',
+    ).data;
+    assert.equal(secondPage.nextCursor, null);
+    assert.deepEqual(new Set([...firstPage.nodes, ...secondPage.nodes].map(node => node.id)), new Set([sourceId, targetId]));
+    assert.equal(
+      errorCode(
+        await connection.client.callTool({
+          name: 'list_knowledge_nodes',
+          arguments: { query: 'changed filter', cursor: firstPage.nextCursor },
+        }),
+        'mismatched Knowledge filters',
+      ),
+      'INVALID_CURSOR',
+    );
   }
 
   // The author can create a project outside the external client’s configured assignment.
@@ -1047,7 +1073,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
         `${label} read-only grant`,
       );
       assert.equal(read.snapshot.projectId, projectId);
-      assert.deepEqual(new Set(read.data.map(node => node.id)), new Set([sourceId, targetId]));
+      assert.deepEqual(new Set(read.data.nodes.map(node => node.id)), new Set([sourceId, targetId]));
       const digest = validPreview.data.previewDigest;
       await rejected(
         reader,
@@ -1734,7 +1760,7 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
     const listed = success(result, 'interleaved nodes list');
     assert.equal(listed.snapshot.projectId, projectId, 'an interleaved request must keep its own project snapshot');
     assert.deepEqual(
-      listed.data.map(node => node.id),
+      listed.data.nodes.map(node => node.id),
       [nodeIds[projectId]],
       "an interleaved request must not see another project's nodes",
     );
@@ -1959,7 +1985,7 @@ test('[TEST-MCPV-006-007] HTTP clients isolate clients, revoke and expire tokens
     const listed = success(result, 'interleaved HTTP nodes list');
     assert.equal(listed.snapshot.projectId, projectId, 'an HTTP request must keep its own project snapshot');
     assert.deepEqual(
-      listed.data.map(node => node.id),
+      listed.data.nodes.map(node => node.id),
       [nodeIds[projectId]],
       "an HTTP request must not see another project's nodes",
     );
