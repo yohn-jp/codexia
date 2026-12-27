@@ -132,6 +132,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         let window = UIWindow(frame: UIScreen.main.bounds)
         let controller = UIViewController()
         window.rootViewController = controller
+        view.frame = controller.view.bounds
         controller.view.addSubview(view)
         window.makeKeyAndVisible()
         defer {
