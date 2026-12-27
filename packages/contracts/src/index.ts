@@ -721,8 +721,13 @@ function isValidChangeOperationMetadata(v: ChangeOperation): boolean {
   );
 }
 
+/** Shared upper bounds for file counts before and after materializing a ChangeOperation. */
+export function exceedsChangeOperationFileLimits(readCount: number, writeCount: number): boolean {
+  return readCount > 512 || writeCount > 256;
+}
+
 function isValidChangeOperationCollections(v: ChangeOperation): boolean {
-  return Array.isArray(v.reads) && Array.isArray(v.writes) && v.reads.length <= 512 && v.writes.length > 0 && v.writes.length <= 256;
+  return Array.isArray(v.reads) && Array.isArray(v.writes) && v.writes.length > 0 && !exceedsChangeOperationFileLimits(v.reads.length, v.writes.length);
 }
 
 function assertChangeOperationEnvelope(value: unknown): void {
