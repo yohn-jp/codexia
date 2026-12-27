@@ -1115,3 +1115,48 @@ test('native hierarchy deletion retains its ordered operations after restart', a
     await restartedPersistence.close();
   }
 });
+
+test('concurrent reads of an unsaved version construct it once, and a failed construction is retried', async () => {
+  const project = await createProject();
+  let constructions = 0;
+  let failing = true;
+  const bound = <T extends object>(target: T, key: string | symbol) => {
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const counted = new Proxy(persistence, {
+    get: (target, key) =>
+      key === 'read'
+        ? (work: Parameters<Persistence['read']>[0]) =>
+            target.read(reader =>
+              work(
+                new Proxy(reader, {
+                  get: (source, name) =>
+                    name === 'listDocuments'
+                      ? async (...input: Parameters<PersistenceReader['listDocuments']>) => {
+                          if (input[1] === undefined) constructions += 1;
+                          // Holds the construction open until the other requests have joined it.
+                          await new Promise(resolve => setTimeout(resolve, 100));
+                          if (failing) throw new Error('construction failed');
+                          return source.listDocuments(...input);
+                        }
+                      : bound(source, name),
+                }),
+              ),
+            )
+        : bound(target, key),
+  });
+  const shared = new CoreStore({ persistence: counted });
+  const concurrently = () => Promise.allSettled(Array.from({ length: 4 }, () => shared.reader(project.id)));
+
+  assert.ok((await concurrently()).every(result => result.status === 'rejected'));
+  assert.equal(constructions, 1);
+  failing = false;
+  constructions = 0;
+  const readers = await concurrently();
+  assert.ok(readers.every(result => result.status === 'fulfilled'));
+  assert.equal(constructions, 1);
+  constructions = 0;
+  await shared.reader(project.id);
+  assert.equal(constructions, 0);
+});
