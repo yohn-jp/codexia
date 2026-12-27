@@ -105,6 +105,8 @@ public struct AuthoringView: View {
                 }
             }
         }
+        // Candidates made from an earlier list of registered readings are withdrawn with it.
+        .onChange(of: readingDictionary) { _, _ in completion.cancel() }
         .accessibilityIdentifier("screen.writing")
         .sheet(item: $reference) { screen in
             NavigationStack {

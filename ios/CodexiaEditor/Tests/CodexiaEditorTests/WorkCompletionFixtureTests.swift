@@ -20,6 +20,7 @@ final class WorkCompletionFixtureTests: XCTestCase {
         let reading: String
         var kind: String?
         let ruby: Int
+        let entries: [String]
     }
     private struct Case: Decodable { let id: String; let source: String; let selection: Selection; let expected: Expected }
     private struct Selection: Decodable { let anchor: Int; let head: Int }
@@ -64,7 +65,8 @@ final class WorkCompletionFixtureTests: XCTestCase {
             let result = lookupWorkCompletion(source: item.source, anchor: item.selection.anchor,
                                               head: item.selection.head, registered: item.registered)
             XCTAssertEqual(result.candidates.map {
-                RegisteredCandidate(text: $0.text, reading: $0.reading, kind: $0.kind, ruby: $0.sources.count)
+                RegisteredCandidate(text: $0.text, reading: $0.reading, kind: $0.kind, ruby: $0.sources.count,
+                                    entries: $0.entryIds)
             }, item.expected, item.id)
         }
     }
@@ -75,7 +77,7 @@ final class WorkCompletionFixtureTests: XCTestCase {
         }
         let entry = #"{"id":"reading-1","surface":"佳苗","readings":["かなえ"]}"#
         let answer = #"{"ok":true,"snapshot":{"projectId":"work","projectVersion":1},"data":{"entries":[\#(entry)]}}"#
-        XCTAssertEqual(decode(answer), ReadingDictionary(entries: [.init(surface: "佳苗", readings: ["かなえ"])]))
+        XCTAssertEqual(decode(answer), ReadingDictionary(entries: [.init(id: "reading-1", surface: "佳苗", readings: ["かなえ"])]))
         for unusable in [
             answer.replacingOccurrences(of: "\"work\"", with: "\"other\""),
             answer.replacingOccurrences(of: "\"entries\"", with: "\"warning\":\"reading_dictionary_oversized\",\"entries\""),

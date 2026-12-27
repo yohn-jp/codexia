@@ -22,6 +22,8 @@ public struct WorkCompletionLookup: Equatable, Sendable {
         public var kind: String?
         /// Ruby in the manuscript with this spelling and reading. Empty for a candidate only the dictionary holds.
         public var sources: [SourceRange]
+        /// Every registered entry this candidate stands for.
+        public var entryIds: [String] = []
     }
 
     public let status: Status
@@ -82,6 +84,7 @@ private func startsWithCodeUnits(_ text: String, _ prefix: String) -> Bool {
 }
 
 private struct Entry {
+    let id: String
     let surface: String
     let kind: String?
     let key: String
@@ -98,14 +101,20 @@ private struct Entry {
 /// Exact readings before prefixes; in each group the registered entries come before the ruby.
 private func merged(_ entries: [Entry], _ ruby: [Ruby], reading: String) -> [WorkCompletionLookup.Candidate] {
     var candidates: [WorkCompletionLookup.Candidate] = []
-    var identities: Set<[UInt16]> = []
+    var identities: [[UInt16]: Int] = [:]
     var spellings: [[UInt16]: Int] = [:]
     for exact in [true, false] {
         for entry in entries where entry.key.utf16.elementsEqual(reading.utf16) == exact {
             let spelling = "\(entry.surface)\n\(entry.key)"
-            guard identities.insert(Array("\(spelling)\n\(entry.kind ?? "")".utf16)).inserted else { continue }
+            let identity = Array("\(spelling)\n\(entry.kind ?? "")".utf16)
+            if let index = identities[identity] {
+                candidates[index].entryIds.append(entry.id)
+                continue
+            }
+            identities[identity] = candidates.count
             if spellings[Array(spelling.utf16)] == nil { spellings[Array(spelling.utf16)] = candidates.count }
-            candidates.append(.init(text: entry.surface, reading: entry.key, kind: entry.kind, sources: []))
+            candidates.append(.init(text: entry.surface, reading: entry.key, kind: entry.kind, sources: [],
+                                    entryIds: [entry.id]))
         }
         for item in ruby where item.key.utf16.elementsEqual(reading.utf16) == exact {
             let spelling = Array("\(item.base)\n\(item.key)".utf16)
@@ -168,7 +177,7 @@ public func lookupWorkCompletion(
 
     let lexemes = rubies(in: text, range: whole)
     let entries = registered.flatMap { item in
-        item.readings.map { Entry(surface: item.surface, kind: item.kind, key: readingKey($0)) }
+        item.readings.map { Entry(id: item.id, surface: item.surface, kind: item.kind, key: readingKey($0)) }
     }.sorted(by: Entry.ordered)
     for at in starts {
         let reading = readingKey(substring(at, end))

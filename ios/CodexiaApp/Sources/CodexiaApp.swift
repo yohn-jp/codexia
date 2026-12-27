@@ -945,7 +945,8 @@ private final class ProductEditorModel: ObservableObject {
 
     private func continueAutosave(after result: SaveDisposition) {
         switch result {
-        case .saved: break
+        // A save changes the work's version; the registered readings may have changed with it.
+        case .saved: Task { [weak self] in await self?.loadReadingDictionary() }
         case .rejectedBeforeWrite(_, let submitted):
             guard state.isCurrent(submitted) else { return }
         default: return

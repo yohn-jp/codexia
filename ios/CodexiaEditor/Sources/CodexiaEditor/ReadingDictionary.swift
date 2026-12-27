@@ -2,11 +2,13 @@ import Foundation
 
 /// A reading the author registered for the work (MODULES: 作品読み辞書).
 public struct RegisteredReading: Decodable, Equatable, Sendable {
+    public let id: String
     public let surface: String
     public let readings: [String]
     public let kind: String?
 
-    public init(surface: String, readings: [String], kind: String? = nil) {
+    public init(id: String, surface: String, readings: [String], kind: String? = nil) {
+        self.id = id
         self.surface = surface
         self.readings = readings
         self.kind = kind
