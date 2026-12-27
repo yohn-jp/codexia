@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   type ChangeSetOperation,
+  type ChangeSetResource,
   type CreateDocumentCommand,
   type DocumentId,
   type EvidenceId,
@@ -1597,6 +1598,52 @@ test('ChangeSet application is atomic, versioned and idempotent', async () => {
   );
   assert.equal((await persistence.read(reader => reader.getChangeSet(project.id, staleReadChange.changeSet.id)))?.status, 'proposed');
   assert.equal(await persistence.read(reader => reader.getKnowledgeNode(project.id, staleReadNodeId)), undefined);
+
+  // Grouped lookups keep the first failure in read-set order even when a later identity cannot be bound to SQL.
+  const absentNodeId = randomUUID() as KnowledgeNodeId;
+  const orderedChange = await persistence.transaction(transaction =>
+    transaction.createChangeSet({
+      projectId: project.id,
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+      operations: [
+        {
+          type: 'knowledge.node.save',
+          command: {
+            projectId: project.id,
+            id: absentNodeId,
+            type: 'character',
+            name: 'Must not apply',
+            attributes: {},
+            status: 'proposed',
+            expectedVersion: null,
+          },
+        },
+      ],
+      readSet: [
+        { resource: 'document', id: document.document.id.replaceAll('-', ''), expectedVersion: document.document.version },
+        { resource: 'knowledge_node', id: absentNodeId, expectedVersion: 1 },
+        { resource: 'document', id: document.document.id, expectedVersion: document.document.version + 1 },
+        { resource: 'document', id: 'invalid-uuid', expectedVersion: null },
+        { resource: 'mention_link', id: `invalid-uuid:${absentNodeId}`, expectedVersion: null },
+        { resource: 'module_record', id: JSON.stringify(['test', 'invalid\0key']), expectedVersion: null },
+        { resource: 'unsupported' as ChangeSetResource, id: absentNodeId, expectedVersion: null },
+      ],
+      writeSet: [{ resource: 'knowledge_node', id: absentNodeId }],
+      provenance: { source: 'author', actorId: 'author', details: {} },
+    }),
+  );
+  await assert.rejects(
+    persistence.transaction(transaction =>
+      transaction.approveChangeSet({
+        projectId: project.id,
+        changeSetId: orderedChange.changeSet.id,
+        expectedVersion: orderedChange.changeSet.version,
+        approvedBy: 'author',
+      }),
+    ),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'conflict' && error.details?.id === absentNodeId,
+  );
 
   const nodeId = randomUUID() as KnowledgeNodeId;
   const secondNodeId = randomUUID() as KnowledgeNodeId;
