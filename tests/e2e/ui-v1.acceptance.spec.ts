@@ -1765,17 +1765,27 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
   };
   const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /星喰いの獣/ });
 
-  // Showing and cancelling candidates changes nothing.
+  // Showing and cancelling candidates changes nothing, and the focus stays in the manuscript.
   await request();
-  await expect(candidate).toBeFocused();
+  await expect(candidate).toBeVisible();
+  await expect(input).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(candidate).toBeHidden();
   await expect(input).toBeFocused();
   await expectMarkdown(page, typed);
 
+  // A confirming key pressed before moving to a candidate is ordinary input; it never adopts one.
+  await request();
+  await expect(candidate).toBeVisible();
+  await input.press('Enter');
+  await expect(candidate).toBeHidden();
+  await expectMarkdown(page, typed.replace('あすとら。', 'あすとら\n。'));
+  await input.press('Control+z');
+  await expectMarkdown(page, typed);
+
   // A remote Revision can open the same document with byte-identical text. Its old offer must not survive.
   await request();
-  await expect(candidate).toBeFocused();
+  await expect(candidate).toBeVisible();
   const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
   const reopened = await seedManuscriptRevisions(author, documentPath, [typed]);
   const remoteRead = page.waitForResponse(
@@ -1797,7 +1807,7 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
     element.style.alignSelf = 'flex-start';
   });
   await request();
-  await expect(candidate).toBeFocused();
+  await expect(candidate).toBeVisible();
   const list = page.getByRole('toolbar', { name: '作品補完の候補' });
   const listBox = await list.boundingBox();
   const writingBox = await manuscriptBox.boundingBox();
@@ -1807,7 +1817,11 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
     expect(listBox.x).toBeGreaterThanOrEqual(writingBox.x - 1);
     expect(listBox.x + listBox.width).toBeLessThanOrEqual(writingBox.x + writingBox.width + 1);
   }
-  await candidate.press('Enter');
+  // The author moves to the candidate and confirms it.
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(candidate).toBeFocused();
+  await page.keyboard.press('Enter');
   await expectMarkdown(page, completed);
   await input.press('Control+z');
   await expectMarkdown(page, typed);
