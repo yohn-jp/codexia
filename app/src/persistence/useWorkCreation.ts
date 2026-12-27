@@ -66,6 +66,12 @@ export function useWorkCreation(
   const [documentKind, setDocumentKind] = useState('scene');
   const [documentTitle, setDocumentTitle] = useState('');
   const [chosenParent, setNewDocumentParent] = useState('');
+  // Counts the author's edits to the new-document form, so a late response can tell whether the form is still the one it sent.
+  const documentInputRef = useRef(0);
+  const editDocumentInput = (set: (value: string) => void) => (value: string) => {
+    documentInputRef.current += 1;
+    set(value);
+  };
   // A parent chosen in another work, or removed since, is the root: what is shown is what is sent.
   const newDocumentParent = documents.some(item => item.id === chosenParent && item.projectId === project?.id) ? chosenParent : '';
 
@@ -133,6 +139,7 @@ export function useWorkCreation(
     if (!project) return;
     const title = documentTitle.trim();
     if (!title || creationInFlightRef.current) return;
+    const submittedInput = documentInputRef.current;
     const selectionIntent = coordinator.currentSelectionIntent();
     const guard = coordinator.capture();
     const isCurrent = () => guard.isCurrent() && coordinator.isSelectionCurrent(selectionIntent);
@@ -201,7 +208,8 @@ export function useWorkCreation(
       }
       // Refresh the canonical outline instead of assuming local order.
       if (projectIdRef.current !== project.id) return;
-      setDocumentTitle('');
+      // Anything entered for the next document while this request was in flight is the author's, even the same name.
+      if (documentInputRef.current === submittedInput) setDocumentTitle('');
       const created = await readOutline(project.id, {
         failurePrefix: '文書は作成済みですが、目次を再取得できませんでした。',
         apply: false,
@@ -235,11 +243,11 @@ export function useWorkCreation(
     projectTitle,
     setProjectTitle,
     documentTitle,
-    setDocumentTitle,
+    setDocumentTitle: editDocumentInput(setDocumentTitle),
     documentKind,
-    setDocumentKind,
+    setDocumentKind: editDocumentInput(setDocumentKind),
     newDocumentParent,
-    setNewDocumentParent,
+    setNewDocumentParent: editDocumentInput(setNewDocumentParent),
     createProject,
     createDocument,
   };
