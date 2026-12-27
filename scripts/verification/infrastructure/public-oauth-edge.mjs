@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:compute', 'mcp:propose']);
-// The public contract owns every published path; this probe only owns what it expects behind them.
+// The MCP and discovery paths come from the public contract, so a path change cannot leave this probe behind.
 const PUBLIC_PATHS = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8'));
 const PROTECTED_RESOURCE_PATH = PUBLIC_PATHS.protected_resource_metadata.path;
 const AS_METADATA_PATH = PUBLIC_PATHS.authorization_server_metadata.path;
 const MCP_PATH = PUBLIC_PATHS.mcp.path;
 const PROTECTED_API_PATH = '/api/projects';
 const PROTECTED_UI_PATH = '/desktop';
-const AUTH_METHODS_PATH = PUBLIC_PATHS.oauth_auth_methods.path;
+const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
 const AUTH_SESSION_PATH = PUBLIC_PATHS.auth_session.path;
-const OAUTH_LOGIN_PATH = PUBLIC_PATHS.oauth_login_page.path;
-const OAUTH_CONSENT_PATH = PUBLIC_PATHS.oauth_consent_page.path;
+const OAUTH_LOGIN_PATH = '/oauth/login';
+const OAUTH_CONSENT_PATH = '/oauth/consent';
 
 function assertOrigin(value) {
   let origin;
