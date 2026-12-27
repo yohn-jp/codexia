@@ -24,6 +24,7 @@ final class WorkCompletionController: ObservableObject {
     private weak var coordinator: ManuscriptEditor.Coordinator?
     private var requestGeneration = 0
     private var pending: Target?
+    private var dictionary = ReadingDictionary.disabled
 
     func attach(_ textView: UITextView, _ coordinator: ManuscriptEditor.Coordinator) {
         if self.textView !== textView || self.coordinator !== coordinator {
@@ -43,6 +44,16 @@ final class WorkCompletionController: ObservableObject {
         self.coordinator = nil
     }
 
+    /// A new dictionary ends every request made against the old one: cancelling advances the request generation,
+    /// which both display and accept check.
+    func use(_ dictionary: ReadingDictionary) {
+        guard dictionary != self.dictionary else { return }
+        self.dictionary = dictionary
+        let withdrawn = offer != nil
+        cancel()
+        if withdrawn { notice = "登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。" }
+    }
+
     /// The author scrolling ends the request. UIKit also scrolls on its own while it settles the caret or the
     /// layout; that only withdraws a candidate whose target left the screen. Display and accept check it again.
     func positionDidChange() {
@@ -55,8 +66,8 @@ final class WorkCompletionController: ObservableObject {
     }
 
     /// The manuscript is parsed off the main thread; every intervening edit or selection change invalidates the request.
-    func request(dictionary: ReadingDictionary = .disabled,
-                 lookup: (@Sendable (String, Int, Int) async -> WorkCompletionLookup)? = nil) async {
+    func request(lookup: (@Sendable (String, Int, Int) async -> WorkCompletionLookup)? = nil) async {
+        let dictionary = dictionary
         let lookup = lookup ?? { text, anchor, head in
             await Task.detached(priority: .userInitiated) {
                 lookupWorkCompletion(source: text, anchor: anchor, head: head, registered: dictionary.entries)
@@ -73,9 +84,10 @@ final class WorkCompletionController: ObservableObject {
         pending = nil
         guard isCurrent(target, textView, coordinator) else { return }
         let degraded = dictionary.isUnavailable ? "登録した読みを取得できないため、原稿のルビだけを引いています。" : nil
+        let waiting = dictionary.isPending ? "登録した読みを取得中です。" : nil
         guard result.status == .candidates, let replace = result.replace else {
             let explanation = Self.explanation(result, hasEntries: !dictionary.entries.isEmpty)
-            notice = result.status == .noMatch ? (degraded ?? "") + explanation : explanation
+            notice = result.status == .noMatch ? (degraded ?? waiting ?? "") + explanation : explanation
             return
         }
         let range = NSRange(location: replace.from, length: replace.to - replace.from)

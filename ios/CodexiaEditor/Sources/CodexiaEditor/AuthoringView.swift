@@ -93,7 +93,7 @@ public struct AuthoringView: View {
                 .disabled(isProtecting)
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("作品補完") { Task { await completion.request(dictionary: readingDictionary) } }
+                Button("作品補完") { Task { await completion.request() } }
                     .disabled(state.isComposing || state.recoveredComposition != nil)
                     .accessibilityIdentifier("editor.work-completion")
             }
@@ -106,7 +106,7 @@ public struct AuthoringView: View {
             }
         }
         // Candidates made from an earlier list of registered readings are withdrawn with it.
-        .onChange(of: readingDictionary) { _, _ in completion.cancel() }
+        .onChange(of: readingDictionary, initial: true) { _, value in completion.use(value) }
         .accessibilityIdentifier("screen.writing")
         .sheet(item: $reference) { screen in
             NavigationStack {

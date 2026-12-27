@@ -2,11 +2,13 @@ import Foundation
 
 /// A reading the author registered for the work (MODULES: 作品読み辞書).
 public struct RegisteredReading: Decodable, Equatable, Sendable {
+    public let id: String
     public let surface: String
     public let readings: [String]
     public let kind: String?
 
-    public init(surface: String, readings: [String], kind: String? = nil) {
+    public init(id: String, surface: String, readings: [String], kind: String? = nil) {
+        self.id = id
         self.surface = surface
         self.readings = readings
         self.kind = kind
@@ -18,18 +20,23 @@ public struct ReadingDictionary: Equatable, Sendable {
     public let entries: [RegisteredReading]
     /// The dictionary should be there but could not be read; completion then uses the ruby alone.
     public let isUnavailable: Bool
+    /// The latest read has not answered yet; no earlier list is used meanwhile.
+    public let isPending: Bool
 
     public init(entries: [RegisteredReading]) {
         self.entries = entries
         isUnavailable = false
+        isPending = false
     }
 
-    private init(isUnavailable: Bool) {
+    private init(isUnavailable: Bool = false, isPending: Bool = false) {
         entries = []
         self.isUnavailable = isUnavailable
+        self.isPending = isPending
     }
 
-    public static let disabled = ReadingDictionary(isUnavailable: false)
+    public static let disabled = ReadingDictionary()
+    public static let pending = ReadingDictionary(isPending: true)
     public static let unavailable = ReadingDictionary(isUnavailable: true)
 
     /// Reads the body of `search.readings.list`. A warning, a failure or another work's answer is unavailable.

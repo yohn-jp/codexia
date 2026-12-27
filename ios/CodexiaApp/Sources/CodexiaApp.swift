@@ -823,6 +823,7 @@ private final class ProductEditorModel: ObservableObject {
     private var rejectedSnapshot: EditorState.Snapshot?
     @Published private(set) var pendingState: DraftRecord.State?
     private let prepared: PreparedProjectSession
+    private var readingGeneration = 0
 
     init(route: LoadedEditorRoute, account: AccountSession) {
         let document = route.document
@@ -835,9 +836,15 @@ private final class ProductEditorModel: ObservableObject {
         state = EditorState(documentID: document.id, text: document.text)
     }
 
-    /// Replaced as a whole once the read completes. It is discarded with this editor.
+    /// The old list is dropped when a read starts, and only the latest read's answer is taken.
+    /// It is discarded with this editor.
     func loadReadingDictionary() async {
-        readingDictionary = await account.loadReadingDictionary(prepared)
+        readingGeneration += 1
+        let generation = readingGeneration
+        readingDictionary = .pending
+        let loaded = await account.loadReadingDictionary(prepared)
+        guard generation == readingGeneration else { return }
+        readingDictionary = loaded
     }
 
     func restore() async {

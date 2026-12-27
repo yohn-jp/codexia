@@ -162,6 +162,23 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.insertText("が")
         XCTAssertNil(completion.offer)
 
+        // Another dictionary ends a shown offer and a running lookup alike.
+        view.text = original
+        view.selectedRange = selection
+        coordinator.textViewDidChange(view)
+        await completion.request()
+        guard let shown = completion.offer else { return XCTFail("no candidate") }
+        completion.use(.pending)
+        XCTAssertNil(completion.offer)
+        completion.accept(0, requestID: shown.target.id)
+        XCTAssertEqual(view.text, original)
+        let stale = Task { await completion.request(lookup: { _, _, _ in await gate.run() }) }
+        await gate.waitUntilStarted()
+        completion.use(ReadingDictionary(entries: []))
+        await gate.finish(lookupWorkCompletion(source: original, anchor: selection.location, head: NSMaxRange(selection)))
+        await stale.value
+        XCTAssertNil(completion.offer)
+
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
         await completion.request()
         XCTAssertNil(completion.offer)
