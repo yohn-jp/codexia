@@ -1513,8 +1513,47 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await input.press('Enter');
   await search.fill('一点');
   await palette.getByRole('button', { name: '一点を挿入' }).click();
+  // An accepted insertion closes the palette and writing continues in the manuscript.
+  await expect(palette).not.toHaveAttribute('open', '');
+  await expect(input).toBeFocused();
   await page.keyboard.type('続');
   await expectMarkdown(page, '本文……\n……続');
+  await palette.locator('summary').click();
+  await expect(search).toHaveValue('');
+  await palette.getByRole('button', { name: '三点リーダーを挿入' }).click();
+  await input.press('Control+z');
+  await expectMarkdown(page, '本文……\n……続');
+
+  // Escape pressed back in the manuscript closes a palette left open.
+  await palette.locator('summary').click();
+  await input.focus();
+  await input.press('Escape');
+  await expect(palette).not.toHaveAttribute('open', '');
+  await expect(input).toBeFocused();
+
+  // At every width of the manuscript the panel stays inside the action row.
+  const section = page.locator('.pg-editor');
+  const actions = page.locator('.pg-editor-actions');
+  await palette.locator('summary').click();
+  for (const width of [320, 504, 543, 544, 558, 640, 760]) {
+    await section.evaluate((element: HTMLElement, value) => {
+      element.style.width = `${value}px`;
+    }, width);
+    await expect
+      .poll(async () => {
+        const row = await actions.boundingBox();
+        const panel = await palette.locator('.pg-editor-symbol-menu').boundingBox();
+        if (!row || !panel) return 'missing';
+        return panel.x >= row.x - 0.5 && panel.x + panel.width <= row.x + row.width + 0.5
+          ? 'inside'
+          : `${width}: ${panel.x}+${panel.width}`;
+      })
+      .toBe('inside');
+  }
+  await section.evaluate((element: HTMLElement) => {
+    element.style.width = '';
+  });
+  await palette.locator('summary').click();
 
   // A named preset can be applied again after a setting changed.
   await display.locator('summary').click();
@@ -1525,4 +1564,87 @@ preparedAuthorTest('writing palette entries, shortcuts and named typography surv
   await size.blur();
   await presets.selectOption({ label: '推敲' });
   await expect(size).toHaveValue('16');
+});
+
+preparedAuthorTest('a selection stays visible and its tools never act on text scrolled away', async ({ page, authorizeAuthor }) => {
+  const manuscript = ['紫陽花の向こうに、古い駅舎が見えた。', ...Array.from({ length: 80 }, (_, index) => `${index + 1}行目の本文。`)].join(
+    '\n',
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, manuscript);
+  const firstLine = page.locator('.cm-line').first();
+  const toolbar = page.getByRole('toolbar', { name: '書式' });
+  const input = editor(page);
+  const select = async () => {
+    await input.focus();
+    await input.press('Control+Home');
+    for (let index = 0; index < 3; index += 1) await input.press('Shift+ArrowRight');
+  };
+
+  // The selected part of the current line differs from the rest of it, in every theme.
+  for (const theme of ['light', 'dark', 'paper']) {
+    await page.evaluate(value => localStorage.setItem('arcadia-theme-mode', value), theme);
+    await page.reload();
+    await select();
+    const box = await firstLine.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    const image = await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } });
+    const colors = await page.evaluate(
+      async ({ data, x }) => {
+        const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        if (!context) return [];
+        context.drawImage(bitmap, 0, 0);
+        // The leading above the glyphs holds the background only.
+        return x.map(position => context.getImageData(position, 2, 1, 1).data.join(','));
+      },
+      { data: image.toString('base64'), x: [20, Math.floor(box.width) - 4] },
+    );
+    expect(colors[0], theme).not.toBe(colors[1]);
+    await test.info().attach(`selection-${theme}`, { body: image, contentType: 'image/png' });
+  }
+
+  // A pointer selection offers the bar below the first line, not over the actions above the manuscript.
+  await input.press('Control+Home');
+  const range = await firstLine.evaluate(line => {
+    const range = document.createRange();
+    const node = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode();
+    if (!node) throw new Error('manuscript text is missing');
+    range.setStart(node, 0);
+    range.setEnd(node, 3);
+    const rect = range.getBoundingClientRect();
+    return { left: rect.left, right: rect.right, top: rect.top, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.move(range.left + 1, range.y);
+  await page.mouse.down();
+  await page.mouse.move(range.right - 1, range.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(toolbar).toBeVisible();
+  expect((await toolbar.boundingBox())?.y).toBeGreaterThan(range.top);
+
+  // Scrolling the surrounding panel closes the bar; the text stays as it was and the selection is kept.
+  const scrolled = await input.evaluate(element => {
+    let node: Element | null = element;
+    while (node && !(node.scrollHeight > node.clientHeight + 100 && /auto|scroll/u.test(getComputedStyle(node).overflowY)))
+      node = node.parentElement;
+    if (!node) return 0;
+    node.scrollTop = 360;
+    return node.scrollTop;
+  });
+  expect(scrolled).toBe(360);
+  await expect(toolbar).toBeHidden();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await input.focus();
+  await input.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('紫陽花');
+  // The explicit request does not act on a selection that is out of view either.
+  const actions = page.locator('.pg-editor-command-menu');
+  await actions.locator('summary').evaluate((element: HTMLElement) => element.click());
+  await actions.getByRole('button', { name: '選択範囲の操作' }).evaluate((element: HTMLElement) => element.click());
+  await expect(toolbar).toBeHidden();
+  // Nothing was applied to the manuscript.
+  await input.press('Control+Home');
+  await expect(firstLine).toHaveText('紫陽花の向こうに、古い駅舎が見えた。');
 });

@@ -62,6 +62,9 @@ export const menu = style({
   '@container': { 'manuscript (inline-size < 34rem)': { position: 'static' } },
 });
 
+/** A menu placed from the action row instead of from its own summary. */
+export const paletteMenu = style({ position: 'static' });
+
 export const menuSummary = style({
   minBlockSize: '32px',
   display: 'flex',
@@ -111,6 +114,9 @@ export const menuPanel = style({
     },
   },
 });
+
+/** Declared after `menuPanel`: its border and padding count inside the width, and the position is measured. */
+export const placedMenuPanel = style({ boxSizing: 'border-box' });
 
 export const setting = style({
   display: 'grid',

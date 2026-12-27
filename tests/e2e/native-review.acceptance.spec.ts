@@ -212,7 +212,14 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(auditLog.getByText(/確定した変更を表示します/)).toBeVisible();
   await expect(appliedRecord).not.toContainText('適用済み');
   await expect(appliedRecord).toContainText('作者');
-  await expect(auditLog.getByRole('listitem').filter({ hasText: scene.id }).first()).toBeVisible();
+  // The card names the document; identifiers stay in the closed record details.
+  const documentRecord = auditLog.getByRole('listitem').filter({ hasText: scene.id }).first();
+  await expect(documentRecord).toContainText(`現在の文書名「${scene.title}（シーン）`);
+  await expect(documentRecord).not.toContainText(scene.id, { useInnerText: true });
+  await documentRecord.getByText('記録の詳細').click();
+  await expect(documentRecord).toContainText(`document: ${scene.id}`, { useInnerText: true });
+  await appliedRecord.getByText('記録の詳細').click();
+  await expect(appliedRecord).toContainText(proposal.id, { useInnerText: true });
   await appliedRecord.getByRole('button', { name: '変更の詳細を確認' }).click();
   await expect(page.locator('.native-changeset-card')).toContainText(proposal.changeSetId);
   expect(applyVersions).toEqual([approvedChangeSet.version, approvedChangeSet.version]);

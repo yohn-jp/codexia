@@ -19,14 +19,18 @@ import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
 import './terminology.css';
 
+/** Escape in the manuscript that the editor did not use itself. A menu that closes on it cancels the event. */
+export const EDITOR_DISMISS = 'codexia:editor-dismiss';
+
 export interface ManuscriptInputHandle {
   focus(options?: FocusOptions): void;
   isComposing(): boolean;
   flushComposition(): Promise<string>;
   readForNavigation(): string;
-  insert(entry: PaletteEntry): void;
-  /** ルビ・傍点を現在の選択範囲へ指定する。 */
-  format(kind: MarkupKind): void;
+  /** True only when the manuscript accepted the insertion. */
+  insert(entry: PaletteEntry): boolean;
+  /** ルビ・傍点を現在の選択範囲へ指定する。`onApplied` は原稿へ適用されたときだけ呼ぶ。 */
+  format(kind: MarkupKind, onApplied?: () => void): void;
   openSelectionToolbar(): boolean;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
@@ -257,10 +261,10 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         return readSourceText(view, sourceTextRef.current);
       },
       insert(entry) {
-        if (viewRef.current) insertPaletteEntry(viewRef.current, entry);
+        return viewRef.current ? insertPaletteEntry(viewRef.current, entry) : false;
       },
-      format(kind) {
-        markupRef.current?.run(kind);
+      format(kind, onApplied) {
+        markupRef.current?.run(kind, onApplied);
       },
       openSelectionToolbar() {
         return markupRef.current?.offer(true) ?? false;
@@ -317,11 +321,22 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         editabilityCompartment.of(editabilityExtensions(readOnly)),
         drawSelection(),
         highlightActiveLine(),
+        // The current-line background is opaque and covers the selection layer beneath the text.
+        EditorView.editorAttributes.of(view =>
+          view.state.selection.ranges.some(range => !range.empty) ? { class: 'cm-has-selection' } : null,
+        ),
         keymap.of([
           // Consume Escape while the selection tools are visible, ahead of CodeMirror's simplifySelection.
           {
             key: 'Escape',
             run: view => !view.state.readOnly && !isViewComposing(view) && (markupRef.current?.close(true) ?? false),
+          },
+          // Then an open menu of this manuscript, one surface for each key press.
+          {
+            key: 'Escape',
+            run: view =>
+              !isViewComposing(view) &&
+              !view.contentDOM.dispatchEvent(new CustomEvent(EDITOR_DISMISS, { bubbles: true, cancelable: true })),
           },
           ...defaultKeymap,
           ...historyKeymap,
@@ -403,6 +418,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
     const onScroll = () => {
+      cancelAnimationFrame(selectionFrame);
       markupRef.current?.close();
       reportPosition(view);
     };
@@ -521,8 +537,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 });
 
 /** A palette insertion is one Undo step. A read-only or composing editor is left alone. */
-function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
-  if (view.state.readOnly || isViewComposing(view)) return;
+function insertPaletteEntry(view: EditorView, entry: PaletteEntry): boolean {
+  if (view.state.readOnly || isViewComposing(view)) return false;
+  const before = view.state.doc;
   const selection = view.state.selection.main;
   const plan = planPaletteInsert(view.state.doc.toString(), selection.from, selection.to, entry);
   view.dispatch({
@@ -538,6 +555,7 @@ function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
   view.dispatch({ scrollIntoView: true });
   const cursorDomPosition = view.domAtPos(view.state.selection.main.head);
   view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
+  return view.state.doc !== before;
 }
 
 /** The formatting bar is offered for a selection within one line of a writable manuscript. */
