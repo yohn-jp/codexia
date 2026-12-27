@@ -22,6 +22,14 @@ public struct ReadingDictionary: Equatable, Sendable {
     public let isUnavailable: Bool
     /// The latest read has not answered yet; no earlier list is used meanwhile.
     public let isPending: Bool
+    /// Which read of the owner produced this value.
+    public private(set) var generation = 0
+
+    public func read(_ generation: Int) -> ReadingDictionary {
+        var copy = self
+        copy.generation = generation
+        return copy
+    }
 
     public init(entries: [RegisteredReading]) {
         self.entries = entries

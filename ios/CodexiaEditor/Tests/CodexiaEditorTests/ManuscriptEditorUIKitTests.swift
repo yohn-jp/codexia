@@ -178,7 +178,18 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertNil(completion.offer)
         completion.accept(0, requestID: shown.target.id)
         XCTAssertEqual(view.text, original)
+        // The owner has started another read, but the view has not handed it over yet.
         completion.use(registered)
+        await completion.request()
+        guard let unseen = completion.offer,
+              let index = unseen.candidates.firstIndex(where: { !$0.entryIds.isEmpty })
+        else { return XCTFail("no registered candidate") }
+        completion.latestReading = { 1 }
+        completion.accept(index, requestID: unseen.target.id)
+        XCTAssertEqual(view.text, original)
+        await completion.request()
+        XCTAssertNil(completion.offer)
+        completion.latestReading = { 0 }
         let stale = Task { await completion.request(lookup: { _, _, _ in await gate.run() }) }
         await gate.waitUntilStarted()
         completion.use(.pending)

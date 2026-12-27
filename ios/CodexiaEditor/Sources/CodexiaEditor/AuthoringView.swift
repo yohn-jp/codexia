@@ -29,6 +29,7 @@ public struct AuthoringView: View {
     private let onLeave: () -> Void
     private let onProtect: EditorProtectionHandler?
     private let readingDictionary: ReadingDictionary
+    private let latestReading: () -> Int
     @State private var showingProtectionNotice = false
     @State private var reference: ReferenceScreen?
     @StateObject private var completion = WorkCompletionController()
@@ -40,12 +41,14 @@ public struct AuthoringView: View {
         state: Binding<EditorState>,
         onLeave: @escaping () -> Void,
         onProtect: EditorProtectionHandler? = nil,
-        readingDictionary: ReadingDictionary = .disabled
+        readingDictionary: ReadingDictionary = .disabled,
+        latestReading: @escaping () -> Int = { 0 }
     ) {
         self._state = state
         self.onLeave = onLeave
         self.onProtect = onProtect
         self.readingDictionary = readingDictionary
+        self.latestReading = latestReading
     }
 
     public var body: some View {
@@ -106,7 +109,10 @@ public struct AuthoringView: View {
             }
         }
         // Candidates made from an earlier list of registered readings are withdrawn with it.
-        .onChange(of: readingDictionary, initial: true) { _, value in completion.use(value) }
+        .onChange(of: readingDictionary, initial: true) { _, value in
+            completion.latestReading = latestReading
+            completion.use(value)
+        }
         .accessibilityIdentifier("screen.writing")
         .sheet(item: $reference) { screen in
             NavigationStack {

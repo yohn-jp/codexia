@@ -823,7 +823,7 @@ private final class ProductEditorModel: ObservableObject {
     private var rejectedSnapshot: EditorState.Snapshot?
     @Published private(set) var pendingState: DraftRecord.State?
     private let prepared: PreparedProjectSession
-    private var readingGeneration = 0
+    private(set) var readingGeneration = 0
 
     init(route: LoadedEditorRoute, account: AccountSession) {
         let document = route.document
@@ -841,10 +841,10 @@ private final class ProductEditorModel: ObservableObject {
     func loadReadingDictionary() async {
         readingGeneration += 1
         let generation = readingGeneration
-        readingDictionary = .pending
+        readingDictionary = .pending.read(generation)
         let loaded = await account.loadReadingDictionary(prepared)
         guard generation == readingGeneration else { return }
-        readingDictionary = loaded
+        readingDictionary = loaded.read(generation)
     }
 
     func restore() async {
@@ -1162,7 +1162,8 @@ private struct ProductEditorScreen: View {
                     state: $model.state,
                     onLeave: onLeave,
                     onProtect: { snapshot in try await model.protect(snapshot) },
-                    readingDictionary: model.readingDictionary
+                    readingDictionary: model.readingDictionary,
+                    latestReading: { [weak model] in model?.readingGeneration ?? -1 }
                 )
                 .onChange(of: model.state.snapshot.version) { _, _ in model.scheduleProtection() }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
