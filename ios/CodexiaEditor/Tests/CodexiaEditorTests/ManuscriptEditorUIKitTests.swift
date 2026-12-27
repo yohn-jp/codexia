@@ -41,6 +41,148 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         window.isHidden = true
     }
 
+    func testWorkCompletionReplacesOnlyTheReadingAsOneUndoStep() async {
+        let box = Box()
+        let typed = "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\nあすとら。"
+        box.state = EditorState(documentID: "a", text: typed)
+        let binding = Binding(get: { box.state }, set: { box.state = $0 })
+        let coordinator = ManuscriptEditor.Coordinator(state: binding)
+        let view = ManuscriptEditor.makeTextView(text: typed, coordinator: coordinator)
+        let completion = WorkCompletionController()
+        completion.attach(view, coordinator)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        window.makeKeyAndVisible()
+        defer {
+            view.resignFirstResponder()
+            window.isHidden = true
+        }
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.selectedRange = NSRange(location: (typed as NSString).length - 1, length: 0)
+
+        await completion.request()
+        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["別名", "星喰いの獣"],
+                       completion.notice ?? "request was withdrawn")
+        guard let offered = completion.offer else { return XCTFail("no offer") }
+        var focus: Int? = nil
+        // No candidate focus: normal editor keys keep their existing behavior.
+        _ = completion.handleCandidateKey(.return, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(view.text, typed)
+        XCTAssertEqual(completion.offer?.target.id, offered.target.id)
+        focus = 0
+        _ = completion.handleCandidateKey(.downArrow, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(focus, 1)
+        _ = completion.handleCandidateKey(.upArrow, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(focus, 0)
+        let beforeCancel = view.selectedRange
+        _ = completion.handleCandidateKey(.escape, focus: &focus, requestID: offered.target.id)
+        XCTAssertNil(focus)
+        XCTAssertNil(completion.offer)
+        XCTAssertEqual(view.selectedRange, beforeCancel)
+        XCTAssertEqual(view.text, typed)
+        XCTAssertTrue(box.state.canLeave)
+
+        await completion.request()
+        guard let old = completion.offer else { return XCTFail("no candidate") }
+        await completion.request()
+        guard let current = completion.offer else { return XCTFail("no candidate") }
+        completion.accept(0, requestID: old.target.id)
+        XCTAssertEqual(completion.offer?.target.id, current.target.id)
+        XCTAssertEqual(view.text, typed)
+        focus = 0
+        _ = completion.handleCandidateKey(.downArrow, focus: &focus, requestID: current.target.id)
+        _ = completion.handleCandidateKey(.return, focus: &focus, requestID: current.target.id)
+        completion.accept(1, requestID: current.target.id)
+        XCTAssertNil(focus)
+        XCTAssertEqual(view.text, "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+        XCTAssertTrue(view.isFirstResponder)
+        XCTAssertEqual(box.state.text, view.text)
+        XCTAssertFalse(box.state.canLeave)
+        view.undoManager?.undo()
+        XCTAssertEqual(view.text, typed)
+        XCTAssertEqual(box.state.text, typed)
+        view.undoManager?.redo()
+        XCTAssertEqual(box.state.text, "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+    }
+
+    private actor DeferredLookup {
+        private var continuation: CheckedContinuation<WorkCompletionLookup, Never>?
+        func run() async -> WorkCompletionLookup {
+            await withCheckedContinuation { continuation = $0 }
+        }
+        func waitUntilStarted() async {
+            while continuation == nil { await Task.yield() }
+        }
+        func finish(_ result: WorkCompletionLookup) {
+            continuation?.resume(returning: result)
+            continuation = nil
+        }
+    }
+
+    func testWorkCompletionRefusesMarkedAndChangedText() async {
+        let box = Box()
+        box.state = EditorState(documentID: "a", text: "｜銀河《ぎんが》\nぎん")
+        let binding = Binding(get: { box.state }, set: { box.state = $0 })
+        let coordinator = ManuscriptEditor.Coordinator(state: binding)
+        let view = ManuscriptEditor.makeTextView(text: box.state.text, coordinator: coordinator)
+        let completion = WorkCompletionController()
+        completion.attach(view, coordinator)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        window.makeKeyAndVisible()
+        defer {
+            view.resignFirstResponder()
+            window.isHidden = true
+        }
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
+        await completion.request()
+        XCTAssertNotNil(completion.offer, completion.notice ?? "request was withdrawn")
+        let gate = DeferredLookup()
+        let selection = view.selectedRange
+        let original = view.text!
+        let old = Task { await completion.request(lookup: { _, _, _ in await gate.run() }) }
+        await gate.waitUntilStarted()
+        view.selectedRange = NSRange(location: 0, length: 0)
+        coordinator.textViewDidChangeSelection(view)
+        view.selectedRange = selection
+        coordinator.textViewDidChangeSelection(view)
+        await completion.request()
+        let currentID = completion.offer?.target.id
+        XCTAssertNotNil(currentID)
+        await gate.finish(lookupWorkCompletion(source: original, anchor: selection.location, head: NSMaxRange(selection)))
+        await old.value
+        XCTAssertEqual(completion.offer?.target.id, currentID)
+        view.insertText("が")
+        XCTAssertNil(completion.offer)
+
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        await completion.request()
+        XCTAssertNil(completion.offer)
+        view.unmarkText()
+        view.text = original
+        view.selectedRange = selection
+        coordinator.textViewDidChange(view)
+        await completion.request()
+        guard let readOnly = completion.offer else { return XCTFail("no candidate") }
+        view.isEditable = false
+        completion.accept(0, requestID: readOnly.target.id)
+        XCTAssertEqual(view.text, original)
+        view.isEditable = true
+        await completion.request()
+        guard let replacedSession = completion.offer else { return XCTFail("no candidate") }
+        box.state = EditorState(documentID: "b", text: "別の原稿")
+        completion.accept(0, requestID: replacedSession.target.id)
+        XCTAssertEqual(view.text, original)
+        XCTAssertEqual(box.state.text, "別の原稿")
+    }
+
     func testCancelMarkedTextKeepsCommittedText() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
