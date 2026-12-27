@@ -64,7 +64,8 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.selectedRange = NSRange(location: (typed as NSString).length - 1, length: 0)
 
         await completion.request()
-        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["別名", "星喰いの獣"])
+        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["別名", "星喰いの獣"],
+                       completion.notice ?? "request was withdrawn")
         guard let offered = completion.offer else { return XCTFail("no offer") }
         var focus: Int? = nil
         // No candidate focus: normal editor keys keep their existing behavior.
@@ -142,7 +143,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertTrue(view.becomeFirstResponder())
         view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
         await completion.request()
-        XCTAssertNotNil(completion.offer)
+        XCTAssertNotNil(completion.offer, completion.notice ?? "request was withdrawn")
         let gate = DeferredLookup()
         let selection = view.selectedRange
         let original = view.text!

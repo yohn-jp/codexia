@@ -43,8 +43,15 @@ final class WorkCompletionController: ObservableObject {
         self.coordinator = nil
     }
 
+    /// The author scrolling ends the request. UIKit also scrolls on its own while it settles the caret or the
+    /// layout; that only withdraws a candidate whose target left the screen. Display and accept check it again.
     func positionDidChange() {
-        if pending != nil || offer != nil { cancel() }
+        guard let textView else { return }
+        if textView.isTracking || textView.isDragging || textView.isDecelerating {
+            if pending != nil || offer != nil { cancel() }
+        } else if let offer, visibleTextRange(offer.range, in: textView) == nil {
+            cancel()
+        }
     }
 
     /// The manuscript is parsed off the main thread; every intervening edit or selection change invalidates the request.
@@ -69,8 +76,7 @@ final class WorkCompletionController: ObservableObject {
         }
         let range = NSRange(location: replace.from, length: replace.to - replace.from)
         // An explicit request shows both ends before offering a candidate.
-        textView.scrollRangeToVisible(range)
-        textView.layoutIfNeeded()
+        reveal(range, in: textView)
         guard target.id == requestGeneration, isCurrent(target, textView, coordinator),
               visibleTextRange(range, in: textView) != nil else {
             if target.id == requestGeneration {
@@ -142,12 +148,30 @@ final class WorkCompletionController: ObservableObject {
             && textView.selectedRange == target.selection && textView.text.utf16.elementsEqual(target.text.utf16)
     }
 
-    private func visibleTextRange(_ range: NSRange, in textView: UITextView) -> UITextRange? {
+    /// `scrollRangeToVisible` may animate or leave the target under an inset, so the offset is settled at once.
+    private func reveal(_ range: NSRange, in textView: UITextView) {
+        textView.scrollRangeToVisible(range)
+        textView.layoutIfNeeded()
+        guard visibleTextRange(range, in: textView) == nil, let target = textRange(range, in: textView) else { return }
+        let ends = textView.caretRect(for: target.start).union(textView.caretRect(for: target.end))
+        let inset = textView.adjustedContentInset
+        var offset = textView.contentOffset
+        offset.y = max(min(offset.y, ends.minY - inset.top), ends.maxY + inset.bottom - textView.bounds.height)
+        textView.setContentOffset(offset, animated: false)
+        textView.layoutIfNeeded()
+    }
+
+    private func textRange(_ range: NSRange, in textView: UITextView) -> UITextRange? {
         guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
-              let end = textView.position(from: start, offset: range.length),
-              let target = textView.textRange(from: start, to: end) else { return nil }
-        let visible = textView.bounds.inset(by: textView.adjustedContentInset)
-        guard visible.contains(textView.caretRect(for: start)), visible.contains(textView.caretRect(for: end)) else { return nil }
+              let end = textView.position(from: start, offset: range.length) else { return nil }
+        return textView.textRange(from: start, to: end)
+    }
+
+    private func visibleTextRange(_ range: NSRange, in textView: UITextView) -> UITextRange? {
+        guard let target = textRange(range, in: textView) else { return nil }
+        // The offset is rounded to pixels, so an end that touches the edge still counts.
+        let visible = textView.bounds.inset(by: textView.adjustedContentInset).insetBy(dx: -1, dy: -1)
+        guard visible.contains(textView.caretRect(for: target.start)), visible.contains(textView.caretRect(for: target.end)) else { return nil }
         return target
     }
 
