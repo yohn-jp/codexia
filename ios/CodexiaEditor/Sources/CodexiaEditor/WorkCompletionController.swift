@@ -96,6 +96,30 @@ final class WorkCompletionController: ObservableObject {
         coordinator.synchronize(textView)
     }
 
+    /// Only the candidate whose native focus is active handles hardware navigation.
+    func handleCandidateKey(_ key: KeyEquivalent, focus: inout Int?, requestID: Int) -> KeyPress.Result {
+        guard let index = focus, let offer, offer.target.id == requestID, offer.candidates.indices.contains(index),
+              let textView, let coordinator, isCurrent(offer.target, textView, coordinator),
+              visibleTextRange(offer.range, in: textView) != nil else { return .ignored }
+        switch key {
+        case .upArrow:
+            focus = max(0, index - 1)
+        case .downArrow:
+            focus = min(offer.candidates.count - 1, index + 1)
+        case .return:
+            accept(index, requestID: requestID)
+            focus = nil
+            textView.becomeFirstResponder()
+        case .escape:
+            cancel()
+            focus = nil
+            textView.becomeFirstResponder()
+        default:
+            return .ignored
+        }
+        return .handled
+    }
+
     func cancel() {
         requestGeneration += 1
         pending = nil
@@ -142,6 +166,7 @@ final class WorkCompletionController: ObservableObject {
 /// Candidates below the manuscript. Tapping them does not resign the text view, so the keyboard stays.
 struct WorkCompletionCandidates: View {
     @ObservedObject var completion: WorkCompletionController
+    @FocusState private var focusedCandidate: Int?
 
     var body: some View {
         if completion.offer != nil || completion.notice != nil {
@@ -153,16 +178,24 @@ struct WorkCompletionCandidates: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .accessibilityIdentifier("completion.candidate.\(index)")
+                        .focusable()
+                        .focused($focusedCandidate, equals: index)
+                        .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape], phases: .down) { press in
+                            var focus = focusedCandidate
+                            let result = completion.handleCandidateKey(press.key, focus: &focus, requestID: offer.target.id)
+                            focusedCandidate = focus
+                            return result
+                        }
                     }
                 }
                 if let notice = completion.notice {
                     Text(notice).font(.caption)
                 }
                 Button("閉じる") { completion.cancel() }
-                    .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("completion.close")
             }
             .padding()
+            .onChange(of: completion.offer?.target.id) { _, _ in focusedCandidate = nil }
         }
     }
 }

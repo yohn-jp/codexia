@@ -43,7 +43,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
 
     func testWorkCompletionReplacesOnlyTheReadingAsOneUndoStep() async {
         let box = Box()
-        let typed = "｜星喰いの獣《アストラヴォルフ》\nあすとら。"
+        let typed = "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\nあすとら。"
         box.state = EditorState(documentID: "a", text: typed)
         let binding = Binding(get: { box.state }, set: { box.state = $0 })
         let coordinator = ManuscriptEditor.Coordinator(state: binding)
@@ -64,8 +64,23 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.selectedRange = NSRange(location: (typed as NSString).length - 1, length: 0)
 
         await completion.request()
-        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["星喰いの獣"])
-        completion.cancel()
+        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["別名", "星喰いの獣"])
+        guard let offered = completion.offer else { return XCTFail("no offer") }
+        var focus: Int? = nil
+        // No candidate focus: normal editor keys keep their existing behavior.
+        _ = completion.handleCandidateKey(.return, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(view.text, typed)
+        XCTAssertEqual(completion.offer?.target.id, offered.target.id)
+        focus = 0
+        _ = completion.handleCandidateKey(.downArrow, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(focus, 1)
+        _ = completion.handleCandidateKey(.upArrow, focus: &focus, requestID: offered.target.id)
+        XCTAssertEqual(focus, 0)
+        let beforeCancel = view.selectedRange
+        _ = completion.handleCandidateKey(.escape, focus: &focus, requestID: offered.target.id)
+        XCTAssertNil(focus)
+        XCTAssertNil(completion.offer)
+        XCTAssertEqual(view.selectedRange, beforeCancel)
         XCTAssertEqual(view.text, typed)
         XCTAssertTrue(box.state.canLeave)
 
@@ -76,9 +91,12 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         completion.accept(0, requestID: old.target.id)
         XCTAssertEqual(completion.offer?.target.id, current.target.id)
         XCTAssertEqual(view.text, typed)
-        completion.accept(0, requestID: current.target.id)
-        completion.accept(0, requestID: current.target.id)
-        XCTAssertEqual(view.text, "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+        focus = 0
+        _ = completion.handleCandidateKey(.downArrow, focus: &focus, requestID: current.target.id)
+        _ = completion.handleCandidateKey(.return, focus: &focus, requestID: current.target.id)
+        completion.accept(1, requestID: current.target.id)
+        XCTAssertNil(focus)
+        XCTAssertEqual(view.text, "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
         XCTAssertTrue(view.isFirstResponder)
         XCTAssertEqual(box.state.text, view.text)
         XCTAssertFalse(box.state.canLeave)
@@ -86,7 +104,7 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         XCTAssertEqual(view.text, typed)
         XCTAssertEqual(box.state.text, typed)
         view.undoManager?.redo()
-        XCTAssertEqual(box.state.text, "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+        XCTAssertEqual(box.state.text, "｜別名《あすとら》\n｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
     }
 
     private actor DeferredLookup {
