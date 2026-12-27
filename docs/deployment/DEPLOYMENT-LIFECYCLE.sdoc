@@ -96,7 +96,7 @@ STATEMENT: >>>
 | 定期バックアップ | 所有者／Consoleで承認済み設定、VM内の既存実行主体 | scheduleが未受入なら無効。承認済みwindow/RPO/RTO/retentionに従う。新規scheduler・Actions cronを要求しない | 手動と同じ結果/失敗通知。未実装なら未実装と明示 |
 | 初回・定期復元試験 | 復旧担当／独立復旧ホスト | 選択したbackup ID、独立receipt、外部保管からのread権限・復号鍵・必要なruntime秘密。隔離DBで同一性・認証・readiness確認 | 結果を保護運用記録に保存し既存のConsole記録経路で参照。ACTIVEとACCEPTEDを区別。不成立は未受入/復旧試験を再実行。Actions Runnerに本番鍵を登録しない |
 | 運用開始 | 配備運用者＋所有者＋復旧担当／受入記録・通常Console | 実VM・edge・ownerログイン・reboot・独立保管・復元試験の証拠、復旧秘密の独立保管 | ACCEPTED。重要データ投入・通常自動更新は受入後。新たなライセンス/画面ロック/承認フラグは作らない |
-| 互換Frontend/Backend更新 (R8) | CI／認定済みmain成果物、配備運用者／VMローカル（将来Actionsも同じ処理） | 独立component配備。Backend変更前のみ共通backup経路で保全 | health/identity確認、失敗は共通transactionで切戻し。必要保全不成立・非互換・未知状態は停止 |
+| 互換Frontend/Backend更新 (R8) | CI／認定済みmain成果物、配備運用者／VMローカル（将来Actionsも同じ処理） | 認定セットとの差分だけを配備。Backend変更前のみ共通backup経路で保全 | health/identity確認、失敗は共通transactionで切戻し。必要保全不成立・非互換・未知状態は停止 |
 | 監視・再起動・障害調査 (R1/R3) | 所有者／Console、配備運用者／既存Actions・VMのhealth/log、インフラ管理者／外部管理面 | systemd/Quadlet、API readiness、DB、Tunnel、Access、release identityと既存運用記録 | writer二重起動なし。既知transactionを再開/切戻し。不明はR0、必要ならR2 |
 | 認証・資格情報管理/紛失 | 所有者／ /console/security・/console/identity、配備/復旧担当／保護運用 | owner Passkey・session・OIDC/OAuthは本人UI。外部接続credentialは元の管理面。VM内秘密の変更は役割とDB/サービスの整合を明示承認 | 既存ownerを保持。端末喪失時は本人確認した既存owner回復。初回setupを流用しない。無承認の一括rotationはしない |
 | 災害復旧・VM/DB喪失 (R2) | 復旧担当／独立ホスト＋保護されたoperator手順、配備運用者／既存Ansible | 元VMなし・Console停止でも復元可能。新VM基盤収束、外部保管から選択backupと独立秘密を取得、writer停止・DB/roles/Auth復元、同一ownerと認定releaseを検証 | [LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 保護された引き渡し]をPreflightで再観測し、R3で既存ownerの通常起動、外部疎通とbackup運用を再確認。復元点以後の書込み喪失は明示判断。無断上書き・新owner作成禁止 |
@@ -239,13 +239,15 @@ TITLE: Frontend・Backendの配備表
 [TEXT]
 MID: 5c7fa80f0d8bfa8c85f65d5540b558be
 STATEMENT: >>>
+初回配備、通常更新、独立復元後の公開では、導入済みBootstrapが選んだ最新の認定セットを配備目標とする。完了時と再実行時に、稼働中のBackendと実際に公開するFrontendがそれぞれ対象の認定成果物と一致することを確認する。互換性だけでは完了としない。以下の表は経路を選ぶために使う。
+
 候補B/Fは互いに互換であることが前提。H/D/Aの収束、承認・証明・Tの解決を先行する。setup-onlyはR5であり通常Bではない。「互換」は候補profile/API epochに対する状態で、DB schema binding/persistence/認証schema不一致、確認済み旧認証方式はR0で停止する。
 
 | Backend ＼ Frontend | 未配備 | 非互換・旧形式確定 | 互換 |
 | --- | --- | --- | --- |
 | clean未配備 | R0（R5の完了を確認） | R0（R5の完了を確認） | R6 初回Backendのみ |
 | 通常稼働・非互換 | R0 | R0 | R0 |
-| 通常稼働・互換 | R0 | R8 通常Frontend admission成立時のみ。それ以外はR0 | R8 独立更新/no-op |
+| 通常稼働・互換 | R0 | R8 通常Frontend admission成立時のみ。それ以外はR0 | R8 差分を更新。両方一致なら変更なし |
 | 停止・障害・残存状態 | R3復旧後再判定 | R3復旧後再判定 | R3復旧後再判定 |
 | 不明 | R0 | R0 | R0 |
 

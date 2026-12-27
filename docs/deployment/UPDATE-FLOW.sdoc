@@ -54,7 +54,7 @@ STATEMENT: >>>
 | --- | --- | --- |
 | API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、schema fingerprint、persistence format、auth schema 互換 |
 | 稼働中と同一 digest の再適用 | **安全な no-op** | image identity・release record・readiness を検証し、無条件の再起動を行わない |
-| 静的 UI のみの変更 | **別の Frontend lane** | 稼働 API epoch と Access / route の preflight を確認 |
+| 静的 UI のみの変更 | Frontendだけを更新し、Backendの切替・再起動やDB変更は行わない | 稼働 API epoch と Access / route の preflight を確認 |
 | アプリschema・認証schemaの版差（移行ステップ） | **別承認の通常更新** | 導入済み版の [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 移行ステップ] の一覧が候補の一覧の先頭部分である場合に、残りを適用する。Preflightがステップ列のdigestをDeployment planと承認に束縛し、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経て適用する。一覧が一致しない、または導入済み状態を認定できない場合は無変更停止 |
 | 宣言的SQLの書式・コメントだけの差 | **通常更新** | 物理step・認証catalog差がないことを検証し、DDLを実行せず受領印だけを更新する |
 | API epoch / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
@@ -123,6 +123,8 @@ TITLE: Frontendの切戻しと整合性
 [TEXT]
 MID: ebc71a945af34046998b957c4d0e0102
 STATEMENT: >>>
+更新対象は成果物ごとに判定する。セットの版が変わっても同じ成果物は再配備しない。切戻しで稼働を回復しても、目標への更新は未完了として扱う。
+
 Frontend公開の切戻しはBackendのQuadlet切替とは別の実行責務であるが、同じ認定・配備先identity・互換性判定・運用排他・復旧契約に従う。ローカル優先のR8と将来のGitHub Actions起動経路で同じFrontend配備・復旧処理を利用し、OpenTofuによる資源構成管理へWorkerの版公開を混ぜない。
 
 公開前に、実際に稼働する対象Worker・deployment・version IDと認定成果物の対応、FrontendのAPI epoch、稼働Backendのidentityを観測する。直前の正常な認定版を既存の保護された配備記録に保持する。切替後は配備済みversion、静的資産の取得、API epoch、Access/route、作者操作を確認する。公開失敗または実利用上の重大な異常時は、既存の保護された公開権限と公式Wranglerの版切戻し機能を使用し、対象Workerの認定済み旧versionへ復旧する。推測したversion、未認定のartifact、別環境のWorkerへ切り替えない。秘密を配備記録に残さない。

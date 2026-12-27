@@ -1113,7 +1113,7 @@ export async function runLocalBootstrap({ command, deps }) {
           });
         }
         const recoveryWindow = deps.recoverRestored ? (observed.host.recovery?.window ?? null) : null;
-        const first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
+        let first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         // A protected restore has its own admission; it is never redirected to removal.
         if (!observed.probeRepair && !deps.recoverRestored)
           stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
@@ -1123,6 +1123,22 @@ export async function runLocalBootstrap({ command, deps }) {
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
+        // Tunnel drift converges by the same Plan, approval and apply as the installation. A refused or ineffective apply stops below.
+        if (command === 'run' && !deps.recoverRestored && first.plan.blockers.includes('unconverged-tunnel-ingress')) {
+          await convergeCloudflare({
+            deps,
+            target,
+            allowUpdate: [TUNNEL_CONFIG],
+            limitUpdates: { [TUNNEL_CONFIG]: ['config'] },
+            approval: {
+              onApproved: () => {
+                changeStarted = true;
+              },
+            },
+          });
+          observed = await deps.observeWorld();
+          first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
+        }
         // The host observer verifies an already published recovery against the live writer and the same protected operation.
         // The recovery entry point cannot authorize a second publication or a normal update, even after expiry.
         if (deps.recoverRestored && observed.host.backend?.state === 'running' && first.plan.observation.recoveryOperationId) {

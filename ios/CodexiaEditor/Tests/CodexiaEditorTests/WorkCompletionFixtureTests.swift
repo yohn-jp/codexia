@@ -1,0 +1,28 @@
+import Foundation
+import XCTest
+
+/// Checks that the offsets shared with the web tests address the same UTF-16 code units in Swift.
+final class WorkCompletionFixtureTests: XCTestCase {
+    private struct Fixture: Decodable { let cases: [Case] }
+    private struct Case: Decodable { let id: String; let source: String; let expected: Expected }
+    private struct Expected: Decodable { let replace: Replacement?; let candidates: [Candidate]?; let accept: Accept? }
+    private struct Replacement: Decodable { let from: Int; let to: Int; let text: String }
+    private struct Candidate: Decodable { let text: String }
+    private struct Accept: Decodable { let candidate: Int; let source: String }
+
+    func testReplacementRangesUseUTF16CodeUnits() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "work-completion", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for item in fixture.cases {
+            guard let replace = item.expected.replace else { continue }
+            let source = item.source as NSString
+            let range = NSRange(location: replace.from, length: replace.to - replace.from)
+            // String equality accepts canonically equivalent text, so compare code units.
+            XCTAssertEqual(Array(source.substring(with: range).utf16), Array(replace.text.utf16), item.id)
+            guard let accept = item.expected.accept, let candidates = item.expected.candidates else { continue }
+            let applied = source.replacingCharacters(in: range, with: candidates[accept.candidate].text)
+            XCTAssertEqual(Array(applied.utf16), Array(accept.source.utf16), item.id)
+        }
+    }
+}

@@ -90,6 +90,7 @@ STATEMENT: >>>
 **採用する実装の基準:** SwiftUIの画面に、UIViewRepresentableで包んだUIKitの**UITextView／TextKit 2**編集面を組み込む。SwiftUI TextEditorは短期間の比較実験に限って評価できるが、**並行して配布するfallback editorにはしない**。実機証拠によって選択した方式が不適合と判明した場合、別のeditor engineを導入する前に設計変更を求める。
 
 - text viewが変換中テキスト、挿入位置、選択範囲と方向、hardware／soft keyboard入力、音声入力、Undo grouping、scroll位置を所有する。確定した編集を外へ同期する際、各keystroke後やIME変換中にattributed string全体を書き換えない。
+- [LINK: DOC-DESIGN-UX-CONTRACT-s-14-作品補完は選んだ語だけを確定する, 作品補完]では、`ManuscriptEditor`のCoordinatorが`NSRange`の検査、選択、`UITextView`の入力経路を通した範囲置換を担い、`EditorState`がセッションと本文の世代を担う。`markedTextRange`がある間は適用せず、SwiftUIの再描画で全文を差し替えない。候補の計算はメインスレッドの外で行う。カスタムキーボード拡張、App Groups、フルアクセス権限は使わない。
 - 原稿のMarkdownはsource textとして保持する。ruby、縦書き／組版、preview、検索highlightは**派生表示**とし、見た目の変更を理由にsource Markdownを書き換えない。ruby／縦書きの実現性は別に検証する。TextKit 2を使うだけでは、日本語の書籍組版が完全である証明にならない。
 - 文書identity、基準Revision、ローカルで編集したtext版は、描画layoutの状態とは別に管理する。遅れて届いたserver応答で、新しいローカル入力や別のopen documentを上書きしない。
 - 長いscene名、絵文字、ruby markup、改行幅の混在を含む、日本語文字数10k／100k／500kのfixtureで評価する。同一の実機iPhone上で、既存WKWebView／CodeMirror方式を比較対象にし、入力から描画までの遅延分布、scrollの引っ掛かり、memoryの最大使用量、復旧の正確さを記録する。
