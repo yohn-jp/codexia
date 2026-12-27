@@ -178,7 +178,9 @@ flowchart TD
 
 native-only PRの受付はreview済みの `ios/CodexiaTransport/`、`ios/CodexiaApp/`、`ios/CodexiaEditor/` のSwift/Xcode/configuration入力と、専用の `ios-api.yml` / `ios-editor.yml` workflowに限定する。正確なPR diffには `unit-root` と正本の `coverage` 証明を適用する。native buildとsimulator受入はnative workflowが引き続き所有する。共有OpenAPI入力では影響する契約taskを維持し、lockfileや未知入力では該当する保守的な検証範囲を維持する。
 
-**iOS appの一時停止。** Native iOS開発と自動native Xcode CI（state model、editor/app Simulator、API契約とtransport/Keychain Simulator、native SwiftUIのunsigned IPA）は、明示的に再開されるまで停止する。[Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) と [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) は `workflow_dispatch` からのみ実行できる。Desktop/Backendと共有API契約の検証は継続する。native受入証拠は免除ではなく延期であり、停止期間中にiOSのrelease準備完了を主張しない。
+**Native iOSの開発と配布凍結。** Native iOSの実装と手動検証は行う。製品化と配布（署名、実機配布、App Store対応）は凍結を継続する。自動native Xcode CI（state model、editor/app Simulator、API契約とtransport/Keychain Simulator、native SwiftUIのunsigned IPA）は、通常CIの負荷を増やさないため停止したままとする。[Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) と [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) は `workflow_dispatch` からのみ実行する。Desktop/Backendと共有API契約の検証は継続する。native受入証拠は免除ではなく延期であり、凍結中にiOSのrelease準備完了を主張しない。
+
+app SimulatorのUI試験は、Debug buildだけに含むアプリ内の検証用API（`--codexia-fixture-api`）に対して製品の画面を操作する。生成型で応答を組み立てるが、実サーバーの認可・永続化・認証は証明しない。画面のスクリーンショットは `screenshots` 入力を指定した実行だけがArtifactとして保持し、repositoryへcommitしない。
 
 **Native iOSの実行。** 独立したChromium groupと同様、native state-model、UIKit editor Simulator、SwiftUI app Simulator、ARM64 unsigned IPAの証明は、hosted `xcode-27` の別々のlaneに保ち、相互にfail-fastしない。PR内でのみ古いrunをcancelすること、候補のexact checkout、SDK/architecture検証、固定SwiftPM入力、既存の署名/archive証明書を維持する。各Simulator laneはdeviceを同時起動せず、まず汎用ARM64 iOS Simulator向けのtest productをbuildする。その後、選択したiOS 27 iPhoneの準備完了を待ち、同じschemeの全test inventoryを、再buildせずローカル `.xctestrun` から実行する。build、boot、testはそれぞれ別に時間を計測する。この順序はcold-start比較で裏付ける。正味の削減効果を測り、test証拠が変わらないことを確認するまでは、実験的なremote compiler cacheを有効化したりindexingを無効化したりしない。buildと実際のSimulator準備完了の両方を成功条件とする。test productが欠落・曖昧な場合や成功したresult bundleがない場合はlaneを失敗させる。Simulator証拠はlane/source/attemptごとに保持する。test productのcompileは重複する単独Editor Simulator buildを置き換える。macOS state-model testは別の義務を明示的に廃止するまで独立して維持する。Native APIは、macOS生成・契約test、署名済みKeychainProbe Simulator、Transport package Simulatorの3つの独立laneを使う。後者2つは同じbuild-for-testing / boot / test-without-buildingの順序を使い、既存scheme inventory、固定依存関係、署名をすべて維持する。単独unsigned iOS compileはtest productのcompileで置き換える。実機受入は [LINK: DOC-DEPLOYMENT-IOS-CLIENT, iOS実機受入] に従い、免除しない。Mobile Webの廃止（N5）は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, Native iOS設計] に従う。別の旧配備機構は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-旧cutover機構の撤去境界, 配備の旧機構撤去] が定め、native受入には含めない。queue時間、runner秒、boot、build、test、wall-clockを別々に計測する。remote DerivedDataやcached test resultを証拠として採用しない。
 
@@ -236,7 +238,7 @@ flowchart TD
 | Backend handoff / 再検証 | 認定済み候補、保護された有効化、読み取り専用再検証 | 有効化には受付済み不変handoffが必要。再検証は変更を認可しない |
 | Bootstrap Release / tag付きOCI publisher | artifact公開とidentity | 認定済みexact sourceと所有者の受付が必要。Verifyやruntime有効化の代用にはならない |
 | 本番preflight / bootstrap | ingress/host観測と保護された操作 | 明示的mode、受付済み候補、該当host identity、environment承認、lifecycle前提 |
-| Native iOS API/editor | native macOS/Simulator/unsigned IPAの証明 | 停止中は手動のみ。無関係なDesktop作業の前提条件ではない |
+| Native iOS API/editor | native macOS/Simulator/unsigned IPAの証明 | 手動のみ。無関係なDesktop作業の前提条件ではない |
 | Full-model OCI受入 | pin済み実model lifecycle | 選択されたPR call、または対応するmain/manual event。必須certification artifactはない |
 | Dependency cache / Chromium CI image | 範囲を限定したcache保守、pin済みbrowser imageの適格性・公開 | 独立した基盤所有者を持つ。cache入力やtool imageで製品動作を認定できない |
 

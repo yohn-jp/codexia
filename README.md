@@ -33,7 +33,7 @@ Codexia は、1人の作者が原稿を執筆し、作品の構成や資料を�
 | クライアント | 位置づけ | 備考 |
 | --- | --- | --- |
 | Desktop Web（React / CodeMirror） | 製品対象 | 正式対応は Windows 上の Chromium 系ブラウザー（Chrome / Edge） |
-| iOS ネイティブ（SwiftUI） | 設計目標 | 開発凍結中は提供対象外。再開時の条件は [iOS 配布・検証](docs/deployment/IOS-CLIENT.sdoc) を参照 |
+| iOS ネイティブ（SwiftUI） | 開発中（配布凍結） | 提供対象外。検証と受入の条件は [iOS 配布・検証](docs/deployment/IOS-CLIENT.sdoc) を参照 |
 | 執筆用モバイル Web / PWA | 対象外 | — |
 
 > [!NOTE]
