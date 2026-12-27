@@ -407,11 +407,7 @@ export class CoreReadModel {
           const hashes = await this.persistence.read(reader => reader.getDocumentHeadRevisionHashes(pid(projectId), heads));
           for (const [position, head] of heads.entries()) {
             const observed = hashes[position];
-            if (
-              observed?.documentId !== head.documentId ||
-              observed.revisionId !== head.revisionId ||
-              observed.sha256 !== head.revision
-            )
+            if (observed?.documentId !== head.documentId || observed.revisionId !== head.revisionId || observed.sha256 !== head.revision)
               fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
           }
         }
