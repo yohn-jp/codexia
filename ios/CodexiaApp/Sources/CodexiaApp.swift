@@ -257,6 +257,29 @@ private final class AccountSession: ObservableObject {
         }
     }
 
+    /// Reads the whole registered readings of one work. A failure leaves completion on the ruby alone.
+    func loadReadingDictionary(_ prepared: PreparedProjectSession) async -> ReadingDictionary {
+        do {
+            return try await withPreparedCoordinator(prepared) { _ in
+                try await withTransport { transport -> ReadingDictionary in
+                    let projectID = prepared.projectID
+                    let modules = try await transport.client.project_modules_get(.init(path: .init(projectId: projectID)))
+                    guard case .ok(let listed) = modules,
+                          let enabled = ReadingDictionary.isSearchEnabled(modules: try JSONEncoder().encode(listed.body.json))
+                    else { return ReadingDictionary.unavailable }
+                    guard enabled else { return .disabled }
+                    let output = try await transport.client.project_action_post(.init(
+                        path: .init(projectId: projectID, actionId: "search.readings.list"),
+                        body: .json(.init(additionalProperties: try .init(unvalidatedValue: ["input": [String: (any Sendable)?]()])))
+                    ))
+                    guard case .ok(let response) = output else { return .unavailable }
+                    return ReadingDictionary.decode(
+                        actionResult: try JSONEncoder().encode(response.body.json), projectID: projectID)
+                }
+            }
+        } catch { return .unavailable }
+    }
+
     func prepareCoordinator(projectID: String) async throws -> PreparedProjectSession {
         try await withCoordinator(projectID: projectID) { coordinator in
             guard let authorID = authenticatedSubject, let config else { throw OAuthError.signInRequired }
@@ -789,6 +812,7 @@ private final class ProductEditorModel: ObservableObject {
     @Published private(set) var canReconcile = false
     @Published private(set) var conflictRemoteText: String?
     @Published private(set) var conflictRevisionID: String?
+    @Published private(set) var readingDictionary = ReadingDictionary.disabled
 
     let projectID: String
     let documentID: String
@@ -809,6 +833,11 @@ private final class ProductEditorModel: ObservableObject {
         baseRevisionID = document.revisionID
         baseText = document.text
         state = EditorState(documentID: document.id, text: document.text)
+    }
+
+    /// Replaced as a whole once the read completes. It is discarded with this editor.
+    func loadReadingDictionary() async {
+        readingDictionary = await account.loadReadingDictionary(prepared)
     }
 
     func restore() async {
@@ -1124,7 +1153,8 @@ private struct ProductEditorScreen: View {
                 AuthoringView(
                     state: $model.state,
                     onLeave: onLeave,
-                    onProtect: { snapshot in try await model.protect(snapshot) }
+                    onProtect: { snapshot in try await model.protect(snapshot) },
+                    readingDictionary: model.readingDictionary
                 )
                 .onChange(of: model.state.snapshot.version) { _, _ in model.scheduleProtection() }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -1149,10 +1179,16 @@ private struct ProductEditorScreen: View {
             }
         }
         .task { await model.restore() }
+        .task { await model.loadReadingDictionary() }
         .onAppear { navigationGuardID = model.registerNavigationGuard() }
         .onChange(of: model.recovery != .checking && model.state.canLeave) { _, value in onCanLeaveChanged(value) }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { Task { await model.protectBeforeBackground() } }
+            if phase != .active {
+                Task { await model.protectBeforeBackground() }
+            } else {
+                // Changes are approved on the desktop; returning to the app reads them.
+                Task { await model.loadReadingDictionary() }
+            }
         }
         .onDisappear {
             model.cancelPendingProtection()

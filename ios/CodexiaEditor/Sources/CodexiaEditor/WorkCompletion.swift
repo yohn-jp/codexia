@@ -1,6 +1,6 @@
 import Foundation
 
-/// UX-CONTRACT S-14: looks a reading up among the explicit ruby of one manuscript.
+/// UX-CONTRACT S-14: looks a reading up among registered readings and one manuscript's ruby.
 /// Offsets are UTF-16 code units of the source, as in the web editor.
 public struct WorkCompletionLookup: Equatable, Sendable {
     public enum Status: String, Sendable { case candidates, noMatch = "no-match", notApplicable = "not-applicable" }
@@ -19,6 +19,8 @@ public struct WorkCompletionLookup: Equatable, Sendable {
     public struct Candidate: Equatable, Sendable {
         public let text: String
         public let reading: String
+        public var kind: String?
+        /// Ruby in the manuscript with this spelling and reading. Empty for a candidate only the dictionary holds.
         public var sources: [SourceRange]
     }
 
@@ -79,7 +81,49 @@ private func startsWithCodeUnits(_ text: String, _ prefix: String) -> Bool {
     text.utf16.starts(with: prefix.utf16)
 }
 
-public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> WorkCompletionLookup {
+private struct Entry {
+    let surface: String
+    let kind: String?
+    let key: String
+
+    static func ordered(_ a: Entry, _ b: Entry) -> Bool {
+        for (left, right) in [(a.key, b.key), (a.surface, b.surface), (a.kind ?? "", b.kind ?? "")]
+        where !left.utf16.elementsEqual(right.utf16) {
+            return left.utf16.lexicographicallyPrecedes(right.utf16)
+        }
+        return false
+    }
+}
+
+/// Exact readings before prefixes; in each group the registered entries come before the ruby.
+private func merged(_ entries: [Entry], _ ruby: [Ruby], reading: String) -> [WorkCompletionLookup.Candidate] {
+    var candidates: [WorkCompletionLookup.Candidate] = []
+    var identities: Set<[UInt16]> = []
+    var spellings: [[UInt16]: Int] = [:]
+    for exact in [true, false] {
+        for entry in entries where entry.key.utf16.elementsEqual(reading.utf16) == exact {
+            let spelling = "\(entry.surface)\n\(entry.key)"
+            guard identities.insert(Array("\(spelling)\n\(entry.kind ?? "")".utf16)).inserted else { continue }
+            if spellings[Array(spelling.utf16)] == nil { spellings[Array(spelling.utf16)] = candidates.count }
+            candidates.append(.init(text: entry.surface, reading: entry.key, kind: entry.kind, sources: []))
+        }
+        for item in ruby where item.key.utf16.elementsEqual(reading.utf16) == exact {
+            let spelling = Array("\(item.base)\n\(item.key)".utf16)
+            let range = WorkCompletionLookup.SourceRange(from: item.start, to: item.end)
+            if let index = spellings[spelling] {
+                candidates[index].sources.append(range)
+            } else {
+                spellings[spelling] = candidates.count
+                candidates.append(.init(text: item.base, reading: item.key, sources: [range]))
+            }
+        }
+    }
+    return Array(candidates.prefix(maximumCandidates))
+}
+
+public func lookupWorkCompletion(
+    source: String, anchor: Int, head: Int, registered: [RegisteredReading] = []
+) -> WorkCompletionLookup {
     let text = source as NSString
     let start = min(anchor, head)
     let end = max(anchor, head)
@@ -123,32 +167,23 @@ public func lookupWorkCompletion(source: String, anchor: Int, head: Int) -> Work
     if insideMarkup { return refuse(.insideMarkup) }
 
     let lexemes = rubies(in: text, range: whole)
+    let entries = registered.flatMap { item in
+        item.readings.map { Entry(surface: item.surface, kind: item.kind, key: readingKey($0)) }
+    }.sorted(by: Entry.ordered)
     for at in starts {
         let reading = readingKey(substring(at, end))
-        // Exact readings first; then the nearest source before the range, then the sources after it in order.
-        func rank(_ ruby: Ruby) -> (Int, Int, Int) {
-            (ruby.key.utf16.elementsEqual(reading.utf16) ? 0 : 1, ruby.start < at ? 0 : 1,
-             ruby.start < at ? -ruby.start : ruby.start)
+        // The nearest source before the range first, then the sources after it in order.
+        func rank(_ ruby: Ruby) -> (Int, Int) {
+            (ruby.start < at ? 0 : 1, ruby.start < at ? -ruby.start : ruby.start)
         }
-        let matches = lexemes.filter { startsWithCodeUnits($0.key, reading) }.sorted { rank($0) < rank($1) }
-        if matches.isEmpty { continue }
-        var indexes: [[UInt16]: Int] = [:]
-        var candidates: [WorkCompletionLookup.Candidate] = []
-        for ruby in matches {
-            let key = Array("\(ruby.base)\n\(ruby.key)".utf16)
-            let range = WorkCompletionLookup.SourceRange(from: ruby.start, to: ruby.end)
-            if let index = indexes[key] {
-                candidates[index].sources.append(range)
-            } else if candidates.count < maximumCandidates {
-                indexes[key] = candidates.count
-                candidates.append(.init(text: ruby.base, reading: ruby.key, sources: [range]))
-            }
-        }
+        let rubyMatches = lexemes.filter { startsWithCodeUnits($0.key, reading) }.sorted { rank($0) < rank($1) }
+        let entryMatches = entries.filter { startsWithCodeUnits($0.key, reading) }
+        if rubyMatches.isEmpty && entryMatches.isEmpty { continue }
         return WorkCompletionLookup(
             status: .candidates,
             replace: .init(from: at, to: end, text: substring(at, end)),
             reading: reading,
-            candidates: candidates)
+            candidates: merged(entryMatches, rubyMatches, reading: reading))
     }
     return WorkCompletionLookup(status: .noMatch, replace: .init(from: from, to: end, text: substring(from, end)),
                                 reading: readingKey(substring(from, end)))

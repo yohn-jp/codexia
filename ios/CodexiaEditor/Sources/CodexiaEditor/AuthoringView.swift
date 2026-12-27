@@ -28,6 +28,7 @@ public struct AuthoringView: View {
     @Binding private var state: EditorState
     private let onLeave: () -> Void
     private let onProtect: EditorProtectionHandler?
+    private let readingDictionary: ReadingDictionary
     @State private var showingProtectionNotice = false
     @State private var reference: ReferenceScreen?
     @StateObject private var completion = WorkCompletionController()
@@ -38,11 +39,13 @@ public struct AuthoringView: View {
     public init(
         state: Binding<EditorState>,
         onLeave: @escaping () -> Void,
-        onProtect: EditorProtectionHandler? = nil
+        onProtect: EditorProtectionHandler? = nil,
+        readingDictionary: ReadingDictionary = .disabled
     ) {
         self._state = state
         self.onLeave = onLeave
         self.onProtect = onProtect
+        self.readingDictionary = readingDictionary
     }
 
     public var body: some View {
@@ -90,7 +93,7 @@ public struct AuthoringView: View {
                 .disabled(isProtecting)
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button("作品補完") { Task { await completion.request() } }
+                Button("作品補完") { Task { await completion.request(dictionary: readingDictionary) } }
                     .disabled(state.isComposing || state.recoveredComposition != nil)
                     .accessibilityIdentifier("editor.work-completion")
             }

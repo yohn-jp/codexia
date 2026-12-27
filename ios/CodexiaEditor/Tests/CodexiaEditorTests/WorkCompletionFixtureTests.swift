@@ -4,7 +4,23 @@ import XCTest
 
 /// The same expectations as the web tests, in the same UTF-16 code units.
 final class WorkCompletionFixtureTests: XCTestCase {
-    private struct Fixture: Decodable { let cases: [Case] }
+    private struct Fixture: Decodable {
+        let cases: [Case]
+        let registeredCases: [RegisteredCase]
+    }
+    private struct RegisteredCase: Decodable {
+        let id: String
+        let source: String
+        let selection: Selection
+        let registered: [RegisteredReading]
+        let expected: [RegisteredCandidate]
+    }
+    private struct RegisteredCandidate: Decodable, Equatable {
+        let text: String
+        let reading: String
+        var kind: String?
+        let ruby: Int
+    }
     private struct Case: Decodable { let id: String; let source: String; let selection: Selection; let expected: Expected }
     private struct Selection: Decodable { let anchor: Int; let head: Int }
     private struct Expected: Decodable {
@@ -39,6 +55,35 @@ final class WorkCompletionFixtureTests: XCTestCase {
             XCTAssertEqual(result.candidates.map(\.text), expected.candidates?.map(\.text) ?? [], item.id)
             XCTAssertEqual(result.candidates.map(\.reading), expected.candidates?.map(\.reading) ?? [], item.id)
         }
+    }
+
+    func testRegisteredReadingsJoinTheRubyInTheSharedOrder() throws {
+        let cases = try loadFixture().registeredCases
+        XCTAssertFalse(cases.isEmpty)
+        for item in cases {
+            let result = lookupWorkCompletion(source: item.source, anchor: item.selection.anchor,
+                                              head: item.selection.head, registered: item.registered)
+            XCTAssertEqual(result.candidates.map {
+                RegisteredCandidate(text: $0.text, reading: $0.reading, kind: $0.kind, ruby: $0.sources.count)
+            }, item.expected, item.id)
+        }
+    }
+
+    func testOnlyACompleteAnswerForThisWorkBecomesTheDictionary() {
+        func decode(_ json: String) -> ReadingDictionary {
+            ReadingDictionary.decode(actionResult: Data(json.utf8), projectID: "work")
+        }
+        let entry = #"{"id":"reading-1","surface":"佳苗","readings":["かなえ"]}"#
+        let answer = #"{"ok":true,"snapshot":{"projectId":"work","projectVersion":1},"data":{"entries":[\#(entry)]}}"#
+        XCTAssertEqual(decode(answer), ReadingDictionary(entries: [.init(surface: "佳苗", readings: ["かなえ"])]))
+        for unusable in [
+            answer.replacingOccurrences(of: "\"work\"", with: "\"other\""),
+            answer.replacingOccurrences(of: "\"entries\"", with: "\"warning\":\"reading_dictionary_oversized\",\"entries\""),
+            #"{"ok":false,"error":{"code":"x","message":"y","retryable":false}}"#,
+        ] {
+            XCTAssertEqual(decode(unusable), .unavailable)
+        }
+        XCTAssertEqual(ReadingDictionary.isSearchEnabled(modules: Data(#"[{"id":"search","availability":"disabled"}]"#.utf8)), false)
     }
 
     func testOriginalGraphemeBoundsAndSourceSets() {
