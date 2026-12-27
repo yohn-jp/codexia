@@ -726,8 +726,8 @@ export function exceedsChangeOperationFileLimits(readCount: number, writeCount: 
   return readCount > 512 || writeCount > 256;
 }
 
-function isValidChangeOperationCollections(v: ChangeOperation): boolean {
-  return Array.isArray(v.reads) && Array.isArray(v.writes) && v.writes.length > 0 && !exceedsChangeOperationFileLimits(v.reads.length, v.writes.length);
+function isValidChangeOperationCollections({ reads, writes }: ChangeOperation): boolean {
+  return Array.isArray(reads) && Array.isArray(writes) && writes.length > 0 && !exceedsChangeOperationFileLimits(reads.length, writes.length);
 }
 
 function assertChangeOperationEnvelope(value: unknown): void {
