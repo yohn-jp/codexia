@@ -193,6 +193,7 @@ function observedSetup(database, backend = { state: 'absent' }, intent = 'instal
         ingressConverged: true,
         publicProtocolEnabled: false,
         deployment: frontendReady ? { versionId: 'version' } : null,
+        ...(frontendReady ? { frontendArtifactDigest: hash } : {}),
         frontendState: frontendReady ? 'running' : 'absent',
         frontend: frontendReady
           ? { format: 'codexia-frontend-identity/v1', version: '1.0.0', sourceSha: 'b'.repeat(40), profile: 'full', apiEpoch: 2 }

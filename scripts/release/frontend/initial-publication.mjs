@@ -554,16 +554,20 @@ export function createDeploymentEdge({
 
   // Ordinary update: a staged candidate replaces the existing Worker version while the Backend serves traffic. The
   // same version promotion and ingress/Worker boundary checks as owner enrollment, with the Backend expected live.
-  async function deployNormalVersion({ observed, staged, artifactDigest }) {
+  // A protected restore (`recovery`) replaces the retained screen before the restored Backend is published, so the Backend
+  // must be absent there instead.
+  async function deployNormalVersion({ observed, staged, artifactDigest, recovery = false }) {
     assert.ok(
-      observed?.workerId && observed.routesReady && observed.backend && observed.deployment?.versionId,
-      'An ordinary Frontend update requires a running Backend and an existing Worker version',
+      observed?.workerId && observed.routesReady && observed.deployment?.versionId && (recovery ? !observed.backend : observed.backend),
+      recovery
+        ? 'A restored Frontend update requires an unpublished Backend and an existing Worker version'
+        : 'An ordinary Frontend update requires a running Backend and an existing Worker version',
     );
     await assertWorkerArtifact({ ...staged, artifactDigest, initialWorkerId: observed.workerId });
     const fromVersionId = observed.deployment.versionId;
     const toVersionId = staged.versionId;
     return promoteVersion({ fromVersionId, toVersionId }, async after => {
-      const current = await observeLifecycle({ backendExpected: true });
+      const current = await observeLifecycle({ backendExpected: !recovery });
       assert.ok(
         current.routesReady && current.ingressDigest === observed.ingressDigest && current.workerId === observed.workerId,
         'Canonical ingress changed during Frontend publication',
@@ -891,6 +895,7 @@ export function createDeploymentEdge({
     // A failed identity probe is unknown, never absence; only its fixed class is kept for diagnosis.
     const probeFailures = {};
     let frontend = null;
+    let frontendArtifactDigest = null;
     let frontendState = ingress.deployment === null ? 'absent' : 'unknown';
     if (ingress.deployment !== null) {
       try {
@@ -910,6 +915,9 @@ export function createDeploymentEdge({
                 deploymentConfigMode: value.deploymentConfigMode,
               }),
         };
+        // The served identity alone does not prove which archive runs: the Worker version tag binds the artifact itself.
+        const version = await readNormalVersion(ingress.deployment.versionId, { initialWorkerId: ingress.workerId });
+        frontendArtifactDigest = /^frontend-([a-f0-9]{64})$/u.exec(version.annotations?.['workers/tag'] ?? '')?.[1] ?? null;
         frontendState = 'running';
       } catch (error) {
         probeFailures.frontend = classifyEdgeFailure(error);
@@ -959,6 +967,7 @@ export function createDeploymentEdge({
       ingressConverged: observed.ingressConverged && !reflected,
       frontendState,
       frontend,
+      ...(frontendArtifactDigest ? { frontendArtifactDigest } : {}),
       backend,
       ...(Object.keys(probeFailures).length ? { probeFailures } : {}),
     };

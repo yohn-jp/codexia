@@ -36,10 +36,10 @@ test('R8 updates only the independently changed certified components and converg
         world.host.backend.writer = { image: candidateBackend.image, identity: candidateBackend.identity, authMode: 'better-auth' };
         world.edge.backend.version = candidateBackend.identity.version;
         fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidateBackend.image }));
-        s.deps.priorBackend = candidateBackend;
       }
       if (!frontend) {
         world.edge.frontend = candidateFrontend;
+        world.edge.frontendArtifactDigest = release.admission.frontend.certifiedArchiveSha256;
         world.edge.deployment = { versionId: 'v-existing' };
       }
       fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
@@ -96,7 +96,7 @@ test('R8 refuses an immutable identity conflict before asking approval or applyi
       if (conflict === 'backend') {
         // A changed digest for the same source is not a new Backend release.
         world.host.backend.writer.identity.sourceSha = release.admission.certificate.identity.sourceSha;
-        s.deps.priorBackend.identity = world.host.backend.writer.identity;
+        world.host.releaseCertificate.identity = world.host.backend.writer.identity;
       } else {
         // A version already served may never refer to a different Frontend source.
         world.edge.frontend.version = release.admission.frontend.identity.version;
@@ -115,7 +115,7 @@ test('R8 refuses an immutable identity conflict before asking approval or applyi
 });
 
 for (const previousFrontend of [false, true])
-  test(`R3 restored publication with ${previousFrontend ? 'an independently certified prior' : 'the candidate'} Frontend uses the exact protected handoff and never repeats publication`, async () => {
+  test(`R3 restored publication with ${previousFrontend ? 'an older' : 'the candidate'} Frontend ends on the certified one and uses the exact protected handoff and never repeats publication`, async () => {
     const s = scenario('r8', { frontendConfiguration: { deploymentConfigIdentity: h('8'), deploymentConfigMode: 'candidate' } });
     try {
       const release = await s.deps.acquireRelease();
@@ -131,10 +131,10 @@ for (const previousFrontend of [false, true])
         secretHashes: { 'codexia-auth-secret': h('a') },
       };
       world.edge.backend = null;
-      if (previousFrontend) s.deps.priorFrontend = { identity: { ...frontend.identity, version: '0.1.1' }, artifactDigest: h('6') };
-      world.edge.frontend = s.deps.priorFrontend?.identity ?? frontend.identity;
+      world.edge.frontend = previousFrontend ? { ...frontend.identity, version: '0.1.1' } : frontend.identity;
+      world.edge.frontendArtifactDigest = previousFrontend ? h('6') : frontend.certifiedArchiveSha256;
+      delete world.host.releaseCertificate;
       world.edge.routesReady = true;
-      world.edge.recoveryFrontendArtifactSha256 = s.deps.priorFrontend?.artifactDigest ?? frontend.certifiedArchiveSha256;
       world.host.recovery = {
         operationId: 'restore-test',
         evidenceSha256: h('7'),
@@ -207,7 +207,9 @@ for (const previousFrontend of [false, true])
       );
       assert.equal(s.calls()[0].vars.codexia_expected_recovery_activation.operationId, 'restore-test');
       assert.equal(s.calls()[0].vars.codexia_expected_recovery_activation.evidenceSha256, h('7'));
-      assert.equal(s.uploads.length, 0);
+      // An older screen is replaced behind the closed gate, before the Backend is published.
+      assert.equal(s.uploads.length, previousFrontend ? 1 : 0);
+      assert.equal(s.readWorld().edge.frontendArtifactDigest, frontend.certifiedArchiveSha256);
       // The publication is now committed. An expired window must never authorize another mutation.
       s.deps.clock = () => new Date(now.getTime() + 120_000);
       assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
@@ -224,7 +226,7 @@ for (const steps of [1, 0]) {
     try {
       const release = await s.deps.acquireRelease();
       const candidate = release.admission.certificate;
-      const prior = s.deps.priorBackend;
+      const prior = s.readWorld().host.releaseCertificate;
       candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
       const held = {
         from: prior.identity.migrationFingerprint,
@@ -254,6 +256,7 @@ for (const steps of [1, 0]) {
           world.host.database.schemaFingerprint = held.target;
         }
         world.edge.frontend = release.admission.frontend.identity;
+        world.edge.frontendArtifactDigest = release.admission.frontend.certifiedArchiveSha256;
         return world;
       };
       s.deps.observeWorld = observe;

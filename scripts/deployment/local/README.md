@@ -135,20 +135,15 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap run \
 
 初回稼働とは別に、[通常更新の正本](../../../docs/deployment/UPDATE-FLOW.sdoc)に従って保全と独立復元の受入を済ませてから開始します。APTはBootstrapと次の認定済み配備セットを更新するだけで、稼働中のBackendは切り替えません。
 
-現在のパッケージに同梱されたセットが**稼働中のBackend**の認定セットであることを運用記録で確認します。そのセットをAPT更新前にサービスアカウントの非公開ディレクトリへ保全し、新しいBootstrapへ `--prior-release-dir` で渡します。
-
 ```bash
-(
-  set -e
-  prior=$(sudo -u codexia -H sh -c 'mktemp -d "$HOME/codexia-prior-release.XXXXXX"')
-  sudo -u codexia -H cp -R -- /usr/lib/codexia-bootstrap/deploy/default-release "$prior/"
-  sudo apt update -o APT::Update::Error-Mode=any
-  sudo apt install -y --only-upgrade codexia-bootstrap
-  sudo codexia-bootstrap run --prior-release-dir "$prior/default-release"
-)
+sudo apt update -o APT::Update::Error-Mode=any
+sudo apt install -y --only-upgrade codexia-bootstrap
+sudo codexia-bootstrap run
 ```
 
-既にパッケージだけを更新していた場合は、実際に配備した旧版を既存の署名済みAPT配布元から版指定で取得し、再インストールせず `dpkg-deb --extract` で展開します。展開先の `usr/lib/codexia-bootstrap/deploy/default-release` をサービスアカウントが読み取れる非公開の場所に置き、`--prior-release-dir` に指定します。パッケージ公開の `bootstrap-v*` タグを `--prior-release-tag` に指定しても製品配備セットは取得できません。別発行の署名済み製品配備Releaseがある場合にだけ、そのタグを使えます。旧セットを確認できない場合は別の版を推測して渡さず、更新を止めます。
+`run` は同梱の認定セットと稼働中の Backend・Frontend を比べ、違う成果物だけを配備します。画面だけが違う場合、Backend は切り替えず、DB も変更しません。稼働中の Backend の認定は、配備時に保存した配備記録と自動で照合します。
+
+配備記録に認定証拠がない VM（この仕組みより前の版で配備した VM）では、Backend を別の版へ切り替える前に、`run` は何も変更せずに停止します。
 
 ## 独立復元後の保護公開（R3）
 
@@ -159,7 +154,7 @@ sudo -u codexia -H /usr/bin/codexia-bootstrap plan --recover-restored
 sudo -u codexia -H /usr/bin/codexia-bootstrap run --recover-restored
 ```
 
-同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・互換Frontendと実Worker版の認定archive tagを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。互換な旧Frontendは、その署名済みセットを既存の`--prior-release-dir`または`--prior-release-tag`で渡し、構成・実Worker版・archive tagが同じと証明できる場合だけ許容します。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
+同じ保護記録の復元先・認定候補・承認済みwindow・閉鎖済み公開ゲート・実Worker版の認定archive tagを再観測し、既存のR3承認と配備トランザクションだけを実行します。復元、DB初期化、Owner再登録、State取込み、Cloudflare構成変更は行いません。旧版の Frontend が残っている場合は、公開ゲートを閉じたまま同梱の認定版に更新し、実Workerを再確認してから公開します。構成や API epoch が違う場合、同梱版より新しい場合、実Workerを確認できない場合は停止します。期限切れ・不一致・不明状態は停止します。すでに同じ復旧操作の公開が完了した場合は、既存release記録と現在の稼働を読み取り専用で確認して終了します。
 
 ## バックアップ実行主体を配備する（R6の後）
 

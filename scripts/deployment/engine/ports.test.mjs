@@ -120,6 +120,7 @@ test('the Frontend publishers upload exactly the verified archive files and refu
       frontendState: 'running',
       deployment: { versionId: 'v2' },
       frontend: identity,
+      frontendArtifactDigest: admitted.frontend.archiveSha256,
       ingressDigest: 'i',
     }),
   };
@@ -175,5 +176,20 @@ test('the Frontend publishers upload exactly the verified archive files and refu
     normalFrontendPublisher({ edge, observeEdge: async () => ({ backend: null, deployment: null }) })({ admitted }),
     /running Backend/u,
   );
+  await assert.rejects(
+    normalFrontendPublisher({
+      edge,
+      recovery: true,
+      observeEdge: async () => ({ backend: { name: 'codexia' }, deployment: { versionId: 'v1' } }),
+    })({
+      admitted,
+    }),
+    /unpublished Backend/u,
+  );
   assert.deepEqual(staged, [], 'nothing reached the edge');
+  // A protected restore replaces the retained screen while the Backend is still unpublished.
+  await normalFrontendPublisher({ edge, recovery: true, observeEdge: async () => ({ backend: null, deployment: { versionId: 'v1' } }) })({
+    admitted,
+  });
+  assert.equal(staged[0].previousVersionId, 'v1');
 });

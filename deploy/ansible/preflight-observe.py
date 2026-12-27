@@ -783,12 +783,15 @@ def observe():
         # enough to rule out a clean slot, and its target is checked by writer observation.
         residue = any(os.path.lexists(p) for p in residues)
         deployed_release = residues[2]
+        # The certificate the lifecycle stored with the committed release; a record without one yields no evidence.
+        release_certificate = None
         if metadata(deployed_release) is not None:
             record = json.loads(private_text(deployed_release), object_pairs_hook=no_duplicate_keys)
             require(isinstance(record, dict) and record.get("format") == "codexia-push-deployment/v1"
                     and re.fullmatch(full_image_pattern(), record.get("image", "")))
             if any(key in record for key in ("repository", "repositoryId", "ownerId")):
                 require(matches_repository(record))
+            release_certificate = record.get("certificate")
         storage = home / ".local/share/containers/storage"
         store = metadata(storage)
         require((store is not None) == facts["storagePresent"])
@@ -948,6 +951,8 @@ def observe():
             topology["releaseRecord"] = True
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
+        if release_certificate is not None:
+            result["releaseCertificate"] = release_certificate
         if recovery is not None:
             record, evidence_digest = recovery
             require(h == "ready" and database["state"] == "initialized" and database["authState"] == "ready")

@@ -53,8 +53,11 @@ async function main(stage, env) {
   const { plan, planSha256 } = receipt;
   const recovery = env.CODEXIA_FIRST_ACTIVATION_APPROVAL === 'PUBLISH_RESTORED_CODEXIA_BACKEND';
   const adoption = env.CODEXIA_FIRST_ACTIVATION_APPROVAL === 'ADOPT_EXISTING_CODEXIA_BACKEND';
-  if (recovery) assertRestoredBackendOnly(plan);
-  else if (adoption) assertAdoptedBackendOnly(plan);
+  if (recovery) {
+    assertRestoredBackendOnly(plan);
+    // This entry publishes no Frontend: a restored screen is replaced by the local Bootstrap before publication.
+    assert.ok(!plan.observation.changeAxes.includes('frontend'), 'The restored Frontend must already serve the certified candidate');
+  } else if (adoption) assertAdoptedBackendOnly(plan);
   else {
     assert.equal(env.CODEXIA_FIRST_ACTIVATION_APPROVAL, 'ACTIVATE_CODEXIA_BACKEND');
     assertBackendOnly(plan);
@@ -80,7 +83,7 @@ async function main(stage, env) {
 
   assert.equal(stage, 'admit');
   const { deploymentEdgeFromEnvironment } = await import('../../release/frontend/initial-publication.mjs');
-  const { planFromObservations, backendExpectedByHost, observeRecoveryFrontend } = await import('../preflight/observe.mjs');
+  const { planFromObservations, backendExpectedByHost } = await import('../preflight/observe.mjs');
   const releases = await readLifecycleCandidate(request);
   assert.deepEqual(
     releases.candidateBackend,
@@ -94,8 +97,7 @@ async function main(stage, env) {
     adoption,
   });
   const edgeReader = deploymentEdgeFromEnvironment(env);
-  let edge = await edgeReader.observeLifecycle({ backendExpected: backendExpectedByHost(host) });
-  if (recovery) edge = await observeRecoveryFrontend(edgeReader, edge, releases.candidateFrontend);
+  const edge = await edgeReader.observeLifecycle({ backendExpected: backendExpectedByHost(host) });
   const { readPreservationEvidence } = await import('../preflight/preservation.mjs');
   const preservationReceipt = adoption
     ? readPreservationEvidence(JSON.stringify(receipt.evidence?.preservationReceipt ?? null), host, { repository, repositoryId, ownerId })

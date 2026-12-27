@@ -38,6 +38,56 @@ class AbsentHostIdentityTests(unittest.TestCase):
 
 
 
+class ReleaseCertificateTests(unittest.TestCase):
+    def test_host_observation_reports_only_the_certificate_stored_with_the_release(self):
+        image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64
+        certificate = {"image": image, "identity": {"profile": "full"}}
+
+        def command(argv, *args):
+            if argv[:2] == ["podman", "info"]:
+                return 0, "true"
+            if argv[:2] == ["systemctl", "--user"]:
+                return 0, "LoadState=not-found\nActiveState=inactive"
+            return 1, ""
+
+        for stored in ({"certificate": certificate}, {}):
+            with self.subTest(stored=bool(stored)), tempfile.TemporaryDirectory() as tmp:
+                home = Path(tmp)
+                state = home / ".local/state/codexia-deploy"
+                state.mkdir(parents=True)
+                (home / ".local/share/containers/storage").mkdir(parents=True)
+                (state / "host.lock").touch()
+                release = state / "deployed-release.json"
+                release.write_text(json.dumps({"format": "codexia-push-deployment/v1", "image": image, **stored}))
+                release.chmod(0o600)
+                facts = {"accountPresent": True, "storagePresent": True, "hostReady": True, "quadlets": {},
+                         "systemUnits": {}, "baseEvidence": {"database": False}, "baseDrift": False,
+                         "volumeLayout": "empty"}
+                units = {"gateState": "closed", "unitsMatch": True, "unitsDrift": False,
+                         "connectorActive": False, "connectorReady": False}
+                env = {"CODEXIA_INSPECT_FACTS": json.dumps(facts), "CODEXIA_WRITER_OBSERVATION": "{}", "HOME": tmp,
+                       "CODEXIA_POSTGRES_CLUSTER_QUERY": "", "CODEXIA_AUTH_SCHEMA_QUERY": ""}
+                uid = os.getuid() or 1
+                if os.getuid() != uid:
+                    os.chown(state / "host.lock", uid, -1)
+                account = SimpleNamespace(pw_uid=uid, pw_gid=1, pw_dir=tmp)
+                with patch.dict(os.environ, env), patch.object(observer, "machine_identity", return_value="a" * 64), \
+                        patch.object(observer, "user_exists", return_value=True), \
+                        patch.object(observer.pwd, "getpwnam", return_value=account), \
+                        patch.object(observer.os, "getuid", return_value=uid), \
+                        patch.object(observer, "system_unit_evidence", return_value=units), \
+                        patch.object(observer, "observe_transaction", return_value=None), \
+                        patch.object(observer, "private_text", side_effect=lambda path: path.read_text()), \
+                        patch.object(observer, "secret_identities", return_value={}), \
+                        patch.object(observer, "require_no_legacy_history"), \
+                        patch.object(observer, "legacy_tunnel_present", return_value=False), \
+                        patch.object(observer, "observe_database", return_value={"state": "absent"}), \
+                        patch.object(observer, "command", side_effect=command):
+                    observed = observer.observe()
+                self.assertEqual(observed.get("releaseCertificate"), stored.get("certificate"))
+                self.assertEqual("releaseCertificate" in observed, bool(stored))
+
+
 class SetupWriterIdentityTests(unittest.TestCase):
     def test_setup_slot_requires_the_certified_installation_image_and_running_container(self):
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64

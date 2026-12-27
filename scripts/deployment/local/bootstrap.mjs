@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
-import { deploymentConfigIdentity } from '../bootstrap/public-env.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
@@ -25,13 +24,7 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import {
-  authResumeCheckpoint,
-  backendExpectedByHost,
-  observeRecoveryFrontend,
-  planFromObservations,
-  r4PublicationUnmet,
-} from '../preflight/observe.mjs';
+import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -72,8 +65,6 @@ const hclDirectory = path.join(repositoryRoot, 'deploy/opentofu/cloudflare');
 const optionSpec = {
   'release-dir': { type: 'string' },
   'release-tag': { type: 'string' },
-  'prior-release-dir': { type: 'string' },
-  'prior-release-tag': { type: 'string' },
   repository: { type: 'string' },
   'repository-id': { type: 'string' },
   'owner-id': { type: 'string' },
@@ -115,7 +106,7 @@ export const usage = `使い方: codexia-bootstrap <doctor|plan|run|enable-backu
 非対話: --author-policy-id <uuid> --team-name <name> を指定し、観測結果との一致を確認
 R5のOwner登録開始: 登録キーをコンソールへ1回だけ表示（ログには残さない）。同じrunで登録完了の確認を待つ
 R3（独立復元後の保護公開）: plan/run --recover-restored（既存保護記録・期限・認定候補を照合。runは対話承認）
-R8（稼働中Backendを更新）: --prior-release-dir <dir>（または --prior-release-tag <tag>）で、稼働中imageの署名済みReleaseを渡す
+R8（稼働中Backendを更新）: APT更新後に run を実行する。稼働中imageの認定証拠は配備記録から自動で照合する
 外部MCP/OAuth公開: 稼働後の run が public-protocol-paths.json の限定pathと変更内容を示して確認する（既定は公開しない）
 管理SSOの許可origin（R6完了後）: --oidc-allowed-origins <https-origin,...>（指定値に置換。空文字で解除。plan は差分表示のみ）
 機械可読の診断: --diagnostics-file <新規path>（版管理JSON。秘密を含まない。既存fileは上書きしない）
@@ -384,7 +375,6 @@ export async function buildDeps(
   const progress = { sink: null };
   const onProgress = event => progress.sink?.(event);
   const state = {
-    prior: null,
     release: null,
     selection: null,
     teamName: null,
@@ -694,32 +684,13 @@ export async function buildDeps(
     });
 
   let managementHostname;
-  const sourceOf = dir => ({ directory: dir });
-  const acquire = async source => seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
   const acquireRelease = async () => {
     const source = currentReleaseSource(values, seams.runtimeRoot ?? repositoryRoot);
-    state.release = await acquire(source);
+    state.release = await seam.acquireBootstrapRelease({ source, target, scratchRoot: scratch });
     cleanups.push(() => state.release.cleanup());
     target.repository ??= state.release.summary.repository;
     target.repositoryId ??= state.release.summary.repositoryId;
     target.ownerId ??= state.release.summary.ownerId;
-    // R8: the running Backend's identity must be backed by its own signed Release (never trusted from the host's say-so).
-    if (values['prior-release-dir'] || values['prior-release-tag']) {
-      const prior = await seam.acquireBootstrapRelease({
-        source: values['prior-release-dir']
-          ? sourceOf(values['prior-release-dir'])
-          : { tag: values['prior-release-tag'], repository: target.repository },
-        target,
-        scratchRoot: scratch,
-      });
-      cleanups.push(() => prior.cleanup());
-      state.prior = prior.admission.certificate;
-      if (values['recover-restored'])
-        state.priorFrontend = {
-          identity: prior.admission.frontend.identity,
-          artifactDigest: prior.admission.frontend.certifiedArchiveSha256,
-        };
-    }
     return state.release;
   };
 
@@ -872,9 +843,11 @@ export async function buildDeps(
     if (backend?.state === 'running' && gate === 'open' && backendExpectedByHost(host)) return true;
     if (backend?.state === 'absent' && gate === 'closed') return false;
     if (backend?.state !== 'setup' || !['closed', 'open'].includes(gate)) return null;
-    const certificate = [state.release?.admission.certificate, state.prior].find(
-      cert => cert && cert.image === database?.setupImage && cert.identity.migrationFingerprint === database.schemaFingerprint,
-    );
+    const candidate = state.release?.admission.certificate;
+    const certificate =
+      candidate?.image === database?.setupImage && candidate?.identity.migrationFingerprint === database?.schemaFingerprint
+        ? candidate
+        : null;
     const checkpoint = database?.ownerSetupCheckpoint;
     if (
       !certificate ||
@@ -977,10 +950,6 @@ export async function buildDeps(
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
     // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
     if (!probeRepairRequested) assertResumable?.(host.host);
-    // On a converged rerun the verified candidate itself is the publication receipt for this image.
-    if (!state.prior && host.host.backend?.writer?.image === state.release.admission.certificate.image) {
-      state.prior = state.release.admission.certificate;
-    }
     state.protocolEnabled = protocolObserved(observation);
     if (settlingPublicProtocol && !state.protocolEnabled && !isDeepStrictEqual(observation.publicPathOverrides, []))
       throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
@@ -1184,22 +1153,7 @@ export async function buildDeps(
       probeRepairSettled = true;
       return { ...host, edge: observedEdge, probeRepair: null, probeReachability: reachable };
     }
-    const frontend = values['recover-restored'] ? state.release?.admission.frontend : null;
-    return {
-      ...host,
-      edge:
-        frontend && frontend.identity.deploymentConfigIdentity === deploymentConfigIdentity(target, state.origin.origin, managementHostname)
-          ? await observeRecoveryFrontend(
-              edge,
-              observedEdge,
-              {
-                identity: frontend.identity,
-                artifactDigest: frontend.certifiedArchiveSha256,
-              },
-              state.priorFrontend,
-            )
-          : observedEdge,
-    };
+    return { ...host, edge: observedEdge };
   };
 
   const toolchain = async () => {
@@ -1246,6 +1200,8 @@ export async function buildDeps(
     // The engine calls this port only for the admitted publication phase, under its host lock.
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
+    // A protected restore publishes the certified Frontend while the Backend is stopped and the gate is closed.
+    const recovery = admitted.mode === 'recovery';
     const initial = admitted.mode === 'bootstrap';
     return (
       initial
@@ -1256,7 +1212,7 @@ export async function buildDeps(
             recordRelease: recordLocalRelease,
             ensureWorkerRoutes: () => state.convergeWorkerRoutes(lock),
           })
-        : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: true }) })
+        : normalFrontendPublisher({ edge, observeEdge: () => edge.observeLifecycle({ backendExpected: !recovery }), recovery })
     )({ admitted, lock });
   };
 
@@ -1436,8 +1392,6 @@ export async function buildDeps(
         parts.push('--oidc-allowed-origins', quote(values['oidc-allowed-origins']));
       if (values['release-dir']) parts.push('--release-dir', quote(values['release-dir']));
       else if (values['release-tag']) parts.push('--release-tag', quote(values['release-tag']));
-      if (values['prior-release-dir']) parts.push('--prior-release-dir', quote(values['prior-release-dir']));
-      else if (values['prior-release-tag']) parts.push('--prior-release-tag', quote(values['prior-release-tag']));
       // Placement flags are non-secret and decide which State/window/diagnostics the resumed run reads: resume with the same ones.
       for (const flag of ['service-home', 'state-dir', 'socket-dir'])
         if (values[flag] !== undefined) parts.push(`--${flag}`, quote(values[flag]));
@@ -1655,12 +1609,6 @@ export async function buildDeps(
     lifecycle,
     get authSchemas() {
       return certifiedAuthSchemas();
-    },
-    get priorBackend() {
-      return state.prior;
-    },
-    get priorFrontend() {
-      return state.priorFrontend;
     },
     canRevealSecret: () => !nonInteractive && stdin.isTTY && stdout.isTTY && fs.fstatSync(stdin.fd).rdev === fs.fstatSync(stdout.fd).rdev,
     ownerAccess: async () => {

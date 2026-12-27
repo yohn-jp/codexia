@@ -918,6 +918,11 @@ test('engine adapter R8: the verified archive is the only upload input and promo
   );
   assert.equal(f.state.uploadTag, `frontend-${verifiedSha}`);
   assert.equal(f.state.activeVersion, newVersion);
+  assert.equal(
+    (await f.client.observeLifecycle({ backendExpected: true })).frontendArtifactDigest,
+    verifiedSha,
+    'the observation reports the archive bound to the running Worker version',
+  );
   assert.deepEqual(
     f.writes.map(({ method, auth }) => [method, auth]),
     [['POST', 'Bearer worker-secret']],

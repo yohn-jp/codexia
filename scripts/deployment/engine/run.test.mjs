@@ -116,6 +116,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate }) {
     deployment: { versionId: 'v1' },
     frontendState: 'running',
     frontend: { ...frontendIdentity, version },
+    frontendArtifactDigest: version === frontendIdentity.version ? archiveSha256 : h('9'),
   });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
   const publicBackend = ident => ({ name: 'codexia', version: ident.version, profile: 'full', apiEpoch: 1, standaloneOAuth: true });
@@ -343,7 +344,15 @@ function ports(s, calls, hooks = {}) {
     publishFrontend: async ({ lock }) => {
       calls.push(`frontend:${lock?.held() ? 'locked' : 'unlocked'}`);
       await hooks.frontend?.();
-      s.world.edge = { ...s.world.edge, ...{ deployment: { versionId: 'v2' }, frontendState: 'running', frontend: s.frontendIdentity } };
+      s.world.edge = {
+        ...s.world.edge,
+        ...{
+          deployment: { versionId: 'v2' },
+          frontendState: 'running',
+          frontend: s.frontendIdentity,
+          frontendArtifactDigest: s.archiveSha256,
+        },
+      };
     },
   };
 }
@@ -390,6 +399,40 @@ test('an update admits, plans, locks, deploys and re-observes in order with real
   }
 });
 
+test('a screen-only difference publishes the Frontend and never enters the Backend transaction', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const { image, identity } = s.certificate;
+    Object.assign(s.world.host.backend.writer, { image, identity });
+    s.world.edge.backend.version = identity.version;
+    const priorBackend = s.certificate;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      priorBackend,
+      now: s.clock(),
+      context: target,
+    });
+    assert.deepEqual(plan.observation.changeAxes, ['frontend']);
+    const candidate = request(s, state);
+    candidate.admission.installed = { image, identity };
+    candidate.preflight = {
+      ...s.preflightBase,
+      priorBackend,
+      approved: { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } },
+    };
+    candidate.previousRelease = image;
+    const calls = [];
+    const result = await runDeployment({ request: candidate, ports: ports(s, calls), clock: s.clock });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['frontend:locked']);
+  } finally {
+    cleanup();
+  }
+});
+
 test('an approved Auth snapshot reaches the same-image Backend transaction and verifies its active digest', async () => {
   const { s, state, cleanup } = setup();
   try {
@@ -400,6 +443,7 @@ test('an approved Auth snapshot reaches the same-image Backend transaction and v
     s.world.host.database.settingsSha256 = stagedSha256;
     s.world.edge.backend.version = identity.version;
     s.world.edge.frontend = s.frontendIdentity;
+    s.world.edge.frontendArtifactDigest = s.archiveSha256;
     const priorBackend = s.certificate;
     const { plan, planSha256 } = planFromObservations({
       ...s.observation(),
@@ -767,7 +811,7 @@ test('an operation that finishes between the first check and the host lock inval
     // observation 1 = initial preflight, 2 = phase observe, 3 = preflight under the lock: another operator publishes then.
     const result = await run(s, state, calls, {
       onObserve: n => {
-        if (n === 3) s.world.edge = { ...s.world.edge, frontend: s.frontendIdentity };
+        if (n === 3) s.world.edge = { ...s.world.edge, frontend: s.frontendIdentity, frontendArtifactDigest: s.archiveSha256 };
       },
     });
     assert.equal(result.phases.frontend, 'FAILED');
@@ -1114,6 +1158,7 @@ test('R5 owner setup runs the existing owner-setup operation under the host lock
       deployment: { versionId: 'v1' },
       frontendState: 'running',
       frontend: { ...s.frontendIdentity },
+      frontendArtifactDigest: s.archiveSha256,
       backend: null,
       routesReady: true,
       publicProtocolEnabled: false,
@@ -1191,6 +1236,7 @@ test('R5 starts a setup-only API that is no longer running even though its publi
       deployment: { versionId: 'v1' },
       frontendState: 'running',
       frontend: { ...s.frontendIdentity },
+      frontendArtifactDigest: s.archiveSha256,
       backend: null,
       routesReady: true,
       publicProtocolEnabled: false,
