@@ -565,5 +565,11 @@
         }
       }
     }
+  ],
+  "registeredCases": [
+    {"id": "registered-without-ruby", "source": "彼はえるで", "selection": {"anchor": 5, "head": 5}, "registered": [{"surface": "エルディア王国", "readings": ["えるでぃあおうこく"], "kind": "国家"}], "expected": [{"text": "エルディア王国", "reading": "えるでぃあおうこく", "kind": "国家", "ruby": 0}]},
+    {"id": "exact-before-prefix-registered-first", "source": "｜銀河《ぎんが》｜吟我《ぎん》ぎん", "selection": {"anchor": 17, "head": 17}, "registered": [{"surface": "銀", "readings": ["ぎん"]}, {"surface": "銀嶺", "readings": ["ぎんれい"]}], "expected": [{"text": "銀", "reading": "ぎん", "ruby": 0}, {"text": "吟我", "reading": "ぎん", "ruby": 1}, {"text": "銀嶺", "reading": "ぎんれい", "ruby": 0}]},
+    {"id": "same-spelling-merges-with-ruby", "source": "｜佳苗《かなえ》かな", "selection": {"anchor": 10, "head": 10}, "registered": [{"surface": "佳苗", "readings": ["カナエ"], "kind": "人物"}], "expected": [{"text": "佳苗", "reading": "かなえ", "kind": "人物", "ruby": 1}]},
+    {"id": "different-kinds-stay-apart", "source": "あお", "selection": {"anchor": 2, "head": 2}, "registered": [{"surface": "蒼", "readings": ["あお"], "kind": "地名"}, {"surface": "蒼", "readings": ["あお"], "kind": "人物"}], "expected": [{"text": "蒼", "reading": "あお", "kind": "人物", "ruby": 0}, {"text": "蒼", "reading": "あお", "kind": "地名", "ruby": 0}]}
   ]
 }

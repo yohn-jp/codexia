@@ -86,6 +86,7 @@ import { useManuscriptPrint } from './useManuscriptPrint';
 import { useModules } from './useModules';
 import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
+import { useReadingDictionary } from './useReadingDictionary';
 import { useRevisionHistory } from './useRevisionHistory';
 import { useWorkCreation } from './useWorkCreation';
 import { useWorkTransfer } from './useWorkTransfer';
@@ -283,6 +284,14 @@ export function PersistenceWorkspace({
   });
   const { modules, contributions, proposals, refresh: refreshModules, snapshot: moduleSnapshot } = moduleFeature;
   const moduleProfileLabel = profileLabel(modules);
+  const readingDictionary = useReadingDictionary({
+    projectId,
+    authorScope,
+    sessionBlocked,
+    modules,
+    moduleError: moduleFeature.error,
+    proposals,
+  });
   const knowledgeBrowse = useKnowledgeBrowse(coordinator, projectId, sessionBlocked);
   const knowledge = useKnowledge(
     coordinator,
@@ -957,6 +966,7 @@ export function PersistenceWorkspace({
               textSelectionRef.current = selection;
             }}
             editorReadOnly={editorReadOnly}
+            readingDictionary={readingDictionary}
             onEditorChange={onEditorChange}
             evidenceJump={evidenceJump}
             evidenceJumpBlocked={saveProjection.dirty || hasConflict}

@@ -1665,6 +1665,47 @@ test('an approved module proposal reaches the open manuscript', async ({ page, a
   await expect.poll(() => readManuscriptMarkdown(page)).not.toContain(sentence);
 });
 
+test('a registered reading becomes a work completion candidate after the author approves it', async ({ page, authorizeAuthor }) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the reading dictionary belongs to Search, which only Full ships.
+  test.skip(profile !== 'full', 'Run this acceptance with CODEXIA_PROFILE=full.');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFixtureScene(page, authorizeAuthor);
+  await replaceManuscript(page, '彼はえるで');
+  await expectServerSaved(page);
+  await useLayoutControl(page, '調査');
+  const show = async (title: string) => {
+    await openPanelMenu(page);
+    const toolbar = workspaceToolbar(page);
+    await toolbar.getByRole('searchbox', { name: 'パネルを検索' }).fill(title);
+    await toolbar.getByRole('button', { name: `${title}を表示`, exact: true }).click();
+    await closePanelMenu(page);
+  };
+  await show('用語辞典');
+  const terms = page.locator('[data-workspace-panel="module:search.terms"]');
+  await terms.getByLabel('表記').fill('エルディア王国');
+  await terms.getByLabel('読み（読点またはカンマ区切り）').fill('エルディアおうこく');
+  await terms.getByLabel('種別（任意）').fill('国家');
+  await terms.getByRole('button', { name: '読みの提案を作成' }).click();
+  await expect(terms.getByText('提案を作成しました。承認後に作品補完へ反映されます。')).toBeVisible();
+  await show(persistenceLabels.proposalReview);
+  await page.getByRole('button', { name: '承認して PostgreSQL Revision' }).click();
+  await expect(page.locator('.pg-notice')).toContainText('PostgreSQL Revision に保存しました');
+
+  const manuscript = page.getByRole('textbox', { name: '本文' });
+  await manuscript.click();
+  await page.keyboard.press('Control+End');
+  const actions = page.getByRole('group', { name: '原稿の操作' });
+  const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /エルディア王国/u });
+  await expect(async () => {
+    await actions.getByText('その他', { exact: true }).click();
+    await actions.getByRole('button', { name: '作品補完' }).click();
+    await expect(candidate).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await expect(candidate).toContainText('えるでぃあおうこく・国家');
+  await candidate.click();
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain('彼はエルディア王国');
+});
+
 test('the placed local inference panel survives tab and saved revision changes, and closes on removal', async ({
   page,
   authorizeAuthor,
