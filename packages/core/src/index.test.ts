@@ -1238,6 +1238,45 @@ test('search and writing statistics share immutable Unicode-aware scene data', a
   assert.equal(stats.stats.totalCharCount, 5);
   assert.deepEqual(stats.snapshot, search.snapshot);
 });
+test('literal search reads bodies only for the places that title matches leave open', async () => {
+  const p = await hierarchy();
+  let loaded = 0;
+  const bound = <T extends object>(target: T, key: string | symbol) => {
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const counted = new Proxy(persistence, {
+    get: (target, key) =>
+      key === 'read'
+        ? (work: Parameters<typeof persistence.read>[0]) =>
+            target.read(reader =>
+              work(
+                new Proxy(reader, {
+                  get: (source, name) =>
+                    name === 'getDocumentHeadRevisions'
+                      ? (...input: Parameters<typeof source.getDocumentHeadRevisions>) => {
+                          loaded += input[1].length;
+                          return source.getDocumentHeadRevisions(...input);
+                        }
+                      : bound(source, name),
+                }),
+              ),
+            )
+        : bound(target, key),
+  });
+  const searching = new CoreStore({ persistence: counted });
+  const titleOnly = await searching.searchSnapshot(p.id, 'e', 1);
+  assert.deepEqual(
+    titleOnly.results.map(result => result.field),
+    ['name'],
+  );
+  assert.equal(loaded, 0);
+  const all = await searching.searchSnapshot(p.id, 'e', 100);
+  assert.deepEqual(all.results[0], titleOnly.results[0]);
+  assert.ok(all.results.some(result => result.field === 'body'));
+  assert.equal(loaded, 1);
+});
+
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {
   const p = await hierarchy();
   await createHierarchy(p.id, {
