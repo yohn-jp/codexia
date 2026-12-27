@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { observeUntil } from '../../release/frontend/initial-publication.mjs';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
@@ -25,9 +26,6 @@ const activationModes = Object.freeze({
   adoption: admitBackendAdoption,
   recovery: admitBackendRecovery,
 });
-// A published Worker version reaches the Cloudflare reads with a delay: observe again for at most 30 seconds.
-const PROPAGATION_ATTEMPTS = 6;
-const PROPAGATION_INTERVAL_MS = 5_000;
 const axisUnknown = (state, axes) => axes.some(axis => state[axis] === 'unknown');
 const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
 
@@ -389,15 +387,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
 
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
-    let after = await observeState();
-    for (
-      let attempt = 1;
-      phase === 'frontend' && attempt < PROPAGATION_ATTEMPTS && phaseState(phase, after) !== 'converged';
-      attempt += 1
-    ) {
-      await wait(PROPAGATION_INTERVAL_MS);
-      after = await observeState();
-    }
+    const after = await observeUntil(observeState, observed => phase !== 'frontend' || phaseState(phase, observed) === 'converged', wait);
     const consumedResume = phase === 'host-config' && Boolean(before.observation.bootstrapResume);
     if (consumedResume) {
       const resume = before.observation.bootstrapResume;
