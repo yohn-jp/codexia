@@ -281,6 +281,8 @@ function deriveFrontend(edge, target, artifactDigest, ctx) {
   return 'unknown';
 }
 
+const unmetLabels = conditions => conditions.filter(([, ok]) => !ok).map(([label]) => label);
+
 // R4 and R5 share this edge boundary, but only R4 requires a completely closed host.
 const initialPublicationBoundary = edge => [
   ['公開経路（Worker route）が揃っていない', edge?.routesReady === true],
@@ -289,11 +291,12 @@ const initialPublicationBoundary = edge => [
   ['公開経路にBackendが応答している', edge?.backend === null],
 ];
 export const initialPublicationBoundaryReady = edge => initialPublicationBoundary(edge).every(([, ready]) => ready);
+export const initialPublicationBoundaryUnmet = edge => unmetLabels(initialPublicationBoundary(edge));
 
 // The local R4 connector completion and the next preflight must use the same publication evidence.
 // Each unmet condition is named by the same owner that decides readiness, so a diagnosis never drifts from the decision.
 export const r4PublicationUnmet = (host, edge, expected = null) =>
-  [
+  unmetLabels([
     ['VMの管理接続が確認できない', host?.M === 'ready'],
     ['初期化済みデータベースが確認できない', host?.database?.state === 'initialized'],
     ['登録状態が確認できない', ['pending', 'unprepared', 'ready'].includes(host?.database?.authState)],
@@ -310,9 +313,7 @@ export const r4PublicationUnmet = (host, edge, expected = null) =>
     ['公開ゲートが閉鎖されていない', host?.topology?.systemUnits?.gateState === 'closed'],
     ['Backendが未配備ではない', host?.backend?.state === 'absent'],
     ...initialPublicationBoundary(edge),
-  ]
-    .filter(([, ok]) => !ok)
-    .map(([label]) => label);
+  ]);
 export const r4PublicationReady = (host, edge) => r4PublicationUnmet(host, edge).length === 0;
 
 // Continuations that must be proven against the live database and recovery record:

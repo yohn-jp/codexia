@@ -23,9 +23,9 @@ TITLE: 製品境界
 [TEXT]
 MID: 5fb78599c6cfcc2e7f54d49fa12a6bc7
 STATEMENT: >>>
-- DesktopはReact/CodeMirror、iOSはSwiftUI + UIKit UITextView/TextKit 2の原稿編集面を使う。両者でUI部品、画面遷移、クライアント状態を共有しない。
-- iOSはライブラリ、構成、執筆／読書、知識、提案確認、履歴、設定をネイティブ画面とsheetで構成する。Ionic、Capacitor、WebView内CodeMirror、/mobile/?view=... は旧実装であり正式製品の対象ではない。
-- 共通化するのは作者・プロジェクト・文書・Revision、サーバー側のAPI認可、保存receipt、競合・回復の意味だけとする。iOSに独立したCore/DBを置かない。
+- 対応クライアントと提供範囲は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]、執筆画面の実装は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-4-japanese-manuscript-editor, 日本語原稿のエディター]に従う。
+- ライブラリ、構成、執筆・読書、知識、提案確認、履歴、設定の間を移動するときは、[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-3-native-ui-and-navigation, ネイティブUIと画面遷移]に従う。
+- 作者・プロジェクト・文書・Revisionの識別、API認可、保存の受領確認、競合と復旧の意味はDesktopと共通にする。端末に独立したCoreやDBを置かず、端末とサーバーの分担は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-2-target-system-and-responsibilities, システム構成と責務]に従う。
 <<<
 
 [[/SECTION]]
@@ -48,7 +48,7 @@ STATEMENT: >>>
 
 Dynamic Type、VoiceOver、安全領域、ソフト／ハードキーボード、ネイティブの戻る操作、IME、長文・長い構成名を実機で検証する。競合・応答喪失・401/403/409/412・アプリの強制終了は実APIと隔離DBで確認する。
 
-**Mobile Reactの320/375/390/430 CSS px、Ionic sheet、WebKitモバイルエミュレーションは製品受入対象外。** Mobile Webのroute、執筆shell、専用依存とテストは製品対象外とする。Desktop、コンソール、公開リーダーの狭幅検証は引き続き要求する。ネイティブiOSの独立実装と実機受入が必要であり、設計だけで受入済みとは扱わない。
+実機受入の条件とモバイルWebの試験で代替できない範囲は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-7-implementation-slices-and-acceptance-gates, iOSの受入条件]に従う。Desktop、コンソール、公開リーダーの狭幅検証は引き続き必要とする。
 <<<
 
 [[/SECTION]]

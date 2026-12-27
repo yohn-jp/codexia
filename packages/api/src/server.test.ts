@@ -699,6 +699,7 @@ async function startCustomApi(
 
 const TEST_ISSUER = 'https://auth.codexia.test/api/auth';
 const TEST_AUDIENCE = 'https://auth.codexia.test/api';
+const TEST_MCP_AUDIENCE = 'https://auth.codexia.test/mcp';
 const TEST_OWNER_SUBJECT = 'owner';
 const TEST_IOS_CLIENT = 'codexia-ios';
 const TEST_MCP_CLIENT = 'codexia-mcp';
@@ -710,7 +711,7 @@ function createSignedRequestFixture() {
     replies.set(token, {
       active: true,
       iss: TEST_ISSUER,
-      aud: TEST_AUDIENCE,
+      aud: clientId === TEST_MCP_CLIENT ? TEST_MCP_AUDIENCE : TEST_AUDIENCE,
       sub: TEST_OWNER_SUBJECT,
       client_id: clientId,
       azp: clientId,
@@ -736,12 +737,16 @@ function testClientSettings(projectId: string, introspectAccessToken: (token: st
   };
   return {
     // These API contracts exercise bearer verification and do not call the OAuth provider routes.
-    betterAuth: { issuer: TEST_ISSUER, audience: TEST_AUDIENCE, hasSessionCookie: async () => false } as unknown as NonNullable<
-      ApiServerOptions['betterAuth']
-    >,
+    betterAuth: {
+      issuer: TEST_ISSUER,
+      audience: TEST_AUDIENCE,
+      mcpResource: TEST_MCP_AUDIENCE,
+      hasSessionCookie: async () => false,
+    } as unknown as NonNullable<ApiServerOptions['betterAuth']>,
     oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [TEST_IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
+      audience: TEST_MCP_AUDIENCE,
       ownerClientIds: [TEST_IOS_CLIENT],
       projectIdsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? [projectId] : undefined),
     },
@@ -1040,6 +1045,7 @@ describe('Codexia HTTP boundary', () => {
     const fake = {
       issuer: 'https://api.example.test/api/auth',
       audience: 'https://api.example.test/api',
+      mcpResource: 'https://api.example.test/mcp',
       handler: async (request: Request) => {
         const body = request.method === 'GET' ? '' : await request.text();
         delegated.push({ method: request.method, path: new URL(request.url).pathname, body });
@@ -1066,12 +1072,12 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(mcp.status, 401);
     assert.match(
       mcp.headers.get('www-authenticate') ?? '',
-      /resource_metadata="https:\/\/api\.example\.test\/\.well-known\/oauth-protected-resource\/api"/u,
+      /resource_metadata="https:\/\/api\.example\.test\/\.well-known\/oauth-protected-resource\/mcp"/u,
     );
-    const resource = await fetch(`${api.base}/.well-known/oauth-protected-resource/api`);
+    const resource = await fetch(`${api.base}/.well-known/oauth-protected-resource/mcp`);
     assert.equal(resource.status, 200);
     assert.deepEqual(await resource.json(), {
-      resource: fake.audience,
+      resource: fake.mcpResource,
       authorization_servers: [fake.issuer],
       scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
       bearer_methods_supported: ['header'],
@@ -2374,6 +2380,7 @@ describe('Codexia HTTP boundary', () => {
     tempDirs.push(staticDir);
     const issuer = 'https://api.codexia.example/api/auth';
     const audience = 'https://api.codexia.example/api';
+    const mcpResource = 'https://api.codexia.example/mcp';
     const now = Math.floor(Date.now() / 1000);
     const introspection = new Map<string, Record<string, unknown>>();
     const makeToken = (scope: string, overrides: Record<string, unknown> = {}, typ = 'at+jwt') => {
@@ -2382,7 +2389,7 @@ describe('Codexia HTTP boundary', () => {
         active: true,
         iss: issuer,
         sub: 'owner-subject',
-        aud: audience,
+        aud: scope === 'codexia:api' ? audience : mcpResource,
         client_id: 'codexia-mcp-client',
         scope,
         token_type: typ === 'at+jwt' ? 'Bearer' : typ,
@@ -2397,7 +2404,7 @@ describe('Codexia HTTP boundary', () => {
     let onlineChecks = 0;
     const oauthMcp = {
       issuer,
-      audience,
+      audience: mcpResource,
       ownerSubject: 'owner-subject',
       ownerClientIds: ['codexia-ios'],
       projectIdsFor: async clientId =>
@@ -2465,11 +2472,11 @@ describe('Codexia HTTP boundary', () => {
         ? fetchWithHost(`${api.base}${path}`, { ...init, headers }, new URL(audience).host)
         : fetch(`${api.base}${path}`, { ...init, headers });
     };
-    const protectedMetadata = await fetch(`${api.base}/.well-known/oauth-protected-resource/api`);
+    const protectedMetadata = await fetch(`${api.base}/.well-known/oauth-protected-resource/mcp`);
     assert.equal(protectedMetadata.status, 200);
     assert.equal(protectedMetadata.headers.get('content-type'), 'application/json; charset=utf-8');
     assert.deepEqual(await protectedMetadata.json(), {
-      resource: audience,
+      resource: mcpResource,
       authorization_servers: [issuer],
       scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
       bearer_methods_supported: ['header'],
@@ -2490,7 +2497,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(standaloneChallenge.status, 401);
     assert.equal(
       standaloneChallenge.headers.get('www-authenticate'),
-      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/api", scope="mcp:read mcp:compute mcp:propose"',
+      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:compute mcp:propose"',
     );
     const preflight = await fetchWithHost(
       `${api.base}/mcp`,
@@ -2538,8 +2545,8 @@ describe('Codexia HTTP boundary', () => {
       401,
     );
     assert.equal((await send('/api/session', ownerToken)).status, 200);
-    assert.equal((await send('/mcp', ownerToken, initialize)).status, 403);
-    assert.equal((await send('/api/projects/project-1/modules/mcp/streamable', ownerToken)).status, 403);
+    assert.equal((await send('/mcp', ownerToken, initialize)).status, 401);
+    assert.equal((await send('/api/projects/project-1/modules/mcp/streamable', ownerToken)).status, 401);
     const selectProject = await send('/mcp', readToken);
     assert.equal(selectProject.status, 400);
     assert.equal(((await selectProject.json()) as { code: string }).code, 'MCP_PROJECT_REQUIRED');
@@ -2618,7 +2625,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(metadataChallenge.status, 401);
     assert.equal(
       metadataChallenge.headers.get('www-authenticate'),
-      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/api", scope="mcp:read mcp:compute mcp:propose"',
+      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:compute mcp:propose"',
     );
 
     const limitedSession = await send('/api/session', readToken);
@@ -2650,7 +2657,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(((await computeTokenCannotRead.json()) as { code: string }).code, 'OAUTH_MCP_SCOPE_REQUIRED');
     assert.equal(
       computeTokenCannotRead.headers.get('www-authenticate'),
-      'Bearer error="insufficient_scope", resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/api", scope="mcp:read"',
+      'Bearer error="insufficient_scope", resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="mcp:read"',
     );
 
     const computeAction = await send('/api/projects/project-1/actions/nlp.analyze', computeToken, {
@@ -3868,7 +3875,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(observed.linkedReaderError, 'public_access_restricted');
   });
 
-  it('bounds shutdown when an in-flight module handler ignores cancellation', async t => {
+  it('bounds shutdown when an in-flight module handler ignores cancellation', { timeout: 15_000 }, async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-drain-'));
     const cacheDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-drain-cache-'));
     tempDirs.push(staticDir, cacheDir);
@@ -3920,7 +3927,12 @@ describe('Codexia HTTP boundary', () => {
     const request = fetch(`${apiServer.base}/api/projects/project-1/modules/mcp/hang`, {
       headers: { Authorization: signedRequests.mcpHeaders().Authorization },
     }).catch((error: unknown) => error);
-    await entered;
+    await Promise.race([
+      entered,
+      request.then(result => {
+        assert.fail(`Module handler was not entered: ${result instanceof Response ? `HTTP ${result.status}` : String(result)}`);
+      }),
+    ]);
     const startedAt = Date.now();
     closeCalled = true;
     const closeError = await apiServer.close().then(

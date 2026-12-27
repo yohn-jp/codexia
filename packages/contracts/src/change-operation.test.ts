@@ -27,3 +27,12 @@ test('change operation payload limit counts the normalized UTF-8 JSON bytes of t
   assert.doesNotThrow(() => assertChangeOperation(filled(MAX_PROPOSAL_BYTES - used)));
   assert.throws(() => assertChangeOperation(filled(MAX_PROPOSAL_BYTES - used + 1)), { message: 'Operation payload exceeds limit' });
 });
+
+test('change operation caps file reads and writes independently', () => {
+  const reads = Array.from({ length: 512 }, (_, i) => ({ path: `manuscript/read-${i}.md`, revision: null }));
+  const writes = Array.from({ length: 256 }, (_, i) => ({ path: `manuscript/write-${i}.md`, revision: null, content: 'x' }));
+  assert.doesNotThrow(() => assertChangeOperation({ ...operation, reads, writes }));
+  const extra = { path: 'manuscript/extra.md', revision: null, content: 'x' };
+  assert.throws(() => assertChangeOperation({ ...operation, reads: [...reads, extra] }), { message: 'Invalid change operation' });
+  assert.throws(() => assertChangeOperation({ ...operation, writes: [...writes, extra] }), { message: 'Invalid change operation' });
+});

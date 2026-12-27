@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ModuleActionContext, ProposalEvidence } from '@codexia/contracts';
-import { orderKeyAt } from '@codexia/contracts';
+import { exceedsChangeOperationFileLimits, orderKeyAt } from '@codexia/contracts';
 import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { NARRATIVE_SOURCE_EVIDENCE_BYTES, type NarrativeChangeSet } from '@codexia/contracts/narrative-change-set';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
@@ -646,7 +646,7 @@ export async function buildNarrativeChangeProposal(
         'Reference already exists',
       );
     }
-    if (reads.size > 512 || writes.size > 256) fail(`Operation ${op.id} exceeds Core file operation limits`);
+    if (exceedsChangeOperationFileLimits(reads.size, writes.size)) fail(`Operation ${op.id} exceeds Core file operation limits`);
     const operation = makeOperation(context, changeSet.id, op, reads, writes, linkedEvidenceIds(op, evidenceIds), readScopes);
     if (!operation.writes.length) fail(`Operation ${op.id} does not produce a Story write`);
     operationMap[op.id] = operation.id;

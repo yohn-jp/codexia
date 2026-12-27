@@ -39,6 +39,7 @@ export async function provisionSetupOAuthClients(
     redirectUris: readonly string[],
     applicationType: 'web' | 'native',
     confidential = false,
+    resources: readonly string[] = [audience.href],
   ) {
     const scopes = confidential ? [CODEXIA_OWNER_SCOPE] : ownerScopes;
     const grantTypes = confidential ? (['authorization_code'] as const) : (['authorization_code', 'refresh_token'] as const);
@@ -74,7 +75,7 @@ export async function provisionSetupOAuthClients(
           redirect_uris: [...redirectUris],
           application_type: applicationType,
           scope: scopes.join(' '),
-          resources: [audience.href],
+          resources: [...resources],
           token_endpoint_auth_method: tokenEndpointAuthMethod,
           grant_types: [...grantTypes],
           response_types: ['code'],
@@ -94,6 +95,7 @@ export async function provisionSetupOAuthClients(
     [`${audience.origin}/oauth/introspection`],
     introspectionType,
     true,
+    [audience.href, runtime.mcpResource],
   );
   await runtime.assertRegisteredClients(ownerSubject);
   // Verify the stored secret through Better Auth's own authenticated client boundary.

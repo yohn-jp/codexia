@@ -1348,3 +1348,45 @@ test('a stage cannot report VERIFIED if Owner readiness or the certified Auth ca
     }
   }
 });
+
+test('a just published Frontend is re-observed within a bound, and the unmet condition is named when it never appears', async () => {
+  for (const [delayed, verdict] of [
+    [2, 'VERIFIED'],
+    [Number.POSITIVE_INFINITY, 'UNKNOWN'],
+  ]) {
+    const { s, state, cleanup } = setup('r5');
+    try {
+      let stale = 0;
+      let before;
+      const p = ports(s, []);
+      const { publishFrontend, observe } = p;
+      p.publishFrontend = async context => {
+        before = s.world.edge;
+        await publishFrontend(context);
+        stale = delayed;
+      };
+      p.observe = async options => {
+        const observation = await observe(options);
+        if (stale <= 0) return observation;
+        stale -= 1;
+        return { ...observation, edge: { ...observation.edge, ...before, routesReady: false } };
+      };
+      const waits = [];
+      const result = await runDeployment({
+        request: request(s, state, { changes: { frontend: true } }),
+        ports: p,
+        clock: s.clock,
+        wait: async ms => waits.push(ms),
+      });
+      assert.equal(result.verdict, verdict, JSON.stringify(result));
+      assert.equal(waits.length, Math.min(delayed, 5));
+      if (verdict === 'UNKNOWN')
+        assert.match(
+          result.errors.frontend,
+          /did not reach its expected state \(公開経路（Worker route）が揃っていない、.*成果物digest.*\)/u,
+        );
+    } finally {
+      cleanup();
+    }
+  }
+});
