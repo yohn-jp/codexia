@@ -549,8 +549,7 @@ public actor JournalSaveCoordinator {
                     var refused: SaveDisposition?
                     switch outcome {
                     case .conflict: refused = .conflict(nil)
-                    case .preconditionFailed: refused = .preconditionFailed
-                    case .rejected(let status), .rejectedBeforeWrite(let status): refused = .rejected(status)
+                    case .rejected(let status): refused = .rejected(status)
                     default: break
                     }
                     if let refused {

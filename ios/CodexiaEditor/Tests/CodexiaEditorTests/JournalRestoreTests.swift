@@ -53,6 +53,13 @@ final class JournalRestoreTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 1)
     }
 
+    func testUndocumentedStatusKeepsTheRestoreForReconciliation() async throws {
+        let subject = try coordinator(RestoreTransport([.tooManyRequests]))
+        guard case .pending = try await restore(subject) else { return XCTFail("expected pending") }
+        let pending = try await subject.records(documentID: "document")
+        XCTAssertEqual(pending.count, 1)
+    }
+
     func testRefusedRestoreLeavesNoPendingOperation() async throws {
         let subject = try coordinator(RestoreTransport([.conflict]))
         guard case .conflict = try await restore(subject) else { return XCTFail("expected conflict") }

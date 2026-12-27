@@ -175,8 +175,7 @@ private struct RevisionScreen: View {
         restoring = true
         defer { restoring = false }
         do {
-            let prepared = try await account.prepareCoordinator(projectID: projectID)
-            let result = try await account.restore(prepared, documentID: documentID,
+            let result = try await account.restore(projectID: projectID, documentID: documentID,
                                                    sourceRevisionID: revision.id, sourceText: text)
             switch result {
             case .saved:

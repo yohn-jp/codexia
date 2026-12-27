@@ -46,7 +46,7 @@ final class AccountSession: ObservableObject {
     private var closingSession = false
     private var pendingDeepLink: NativeDeepLink?
     private var deepLinkWaiting = false
-    private var savesInFlight: [String: Task<SaveDisposition, Never>] = [:]
+    private var savesInFlight: [String: Task<Result<SaveDisposition, any Error>, Never>] = [:]
     private var authenticatedSubject: String?
     private var sessionGeneration: UInt64 = 0
     private var activeEditorGuard: (id: UUID, protect: @MainActor () async throws -> Void)?
@@ -122,6 +122,8 @@ final class AccountSession: ObservableObject {
                 return
             }
         }
+        // A link held from an unfinished restore never carries over to whoever signs in now.
+        dropDeepLink()
         status = .signingIn
         projects = []
         projectNextCursor = nil
@@ -130,7 +132,6 @@ final class AccountSession: ObservableObject {
             if requiresReauthentication {
                 closingSession = true
                 _ = try await oauth.signOut()
-                dropDeepLink()
                 coordinators.removeAll()
                 authenticatedSubject = nil
                 sessionGeneration &+= 1
@@ -328,14 +329,18 @@ final class AccountSession: ObservableObject {
     }
 
     /// Restores through the persistent journal, so an unknown result is reconciled with the same key.
-    func restore(_ prepared: PreparedProjectSession, documentID: String, sourceRevisionID: String,
+    /// The whole restore is in flight from its first step: opening the manuscript waits for it.
+    func restore(projectID: String, documentID: String, sourceRevisionID: String,
                  sourceText: String) async throws -> SaveDisposition {
-        await waitForSave(projectID: prepared.projectID, documentID: documentID)
-        let head = try await loadDocument(projectID: prepared.projectID, documentID: documentID)
-        return try await withPreparedCoordinator(prepared) { coordinator in
-            try await coordinator.restore(documentID: documentID, sourceRevisionID: sourceRevisionID,
-                sourceText: sourceText, currentRevisionID: head.revisionID, currentText: head.text)
-        }
+        await waitForSave(projectID: projectID, documentID: documentID)
+        return try await tracked(projectID: projectID, documentID: documentID) {
+            let prepared = try await self.prepareCoordinator(projectID: projectID)
+            let head = try await self.loadDocument(projectID: projectID, documentID: documentID)
+            return try await self.withPreparedCoordinator(prepared) { coordinator in
+                try await coordinator.restore(documentID: documentID, sourceRevisionID: sourceRevisionID,
+                    sourceText: sourceText, currentRevisionID: head.revisionID, currentText: head.text)
+            }
+        }.get()
     }
 
     /// Settles a restore whose result is unknown before its manuscript is edited again.
@@ -362,11 +367,22 @@ final class AccountSession: ObservableObject {
         _ prepared: PreparedProjectSession, documentID: String,
         _ operation: @escaping @Sendable (JournalSaveCoordinator) async -> SaveDisposition
     ) async -> SaveDisposition {
-        let key = "\(prepared.projectID)/\(documentID)"
-        let task = Task { @MainActor () -> SaveDisposition in
+        let result = await tracked(projectID: prepared.projectID, documentID: documentID) {
+            try await self.withPreparedCoordinator(prepared) { await operation($0) }
+        }
+        return (try? result.get()) ?? .atRisk
+    }
+
+    /// Registers one update of a manuscript so that `waitForSave` covers it.
+    private func tracked(
+        projectID: String, documentID: String,
+        _ operation: @escaping @MainActor () async throws -> SaveDisposition
+    ) async -> Result<SaveDisposition, any Error> {
+        let key = "\(projectID)/\(documentID)"
+        let task = Task { @MainActor () -> Result<SaveDisposition, any Error> in
             defer { savesInFlight[key] = nil }
-            do { return try await withPreparedCoordinator(prepared) { await operation($0) } }
-            catch { return .atRisk }
+            do { return .success(try await operation()) }
+            catch { return .failure(error) }
         }
         savesInFlight[key] = task
         return await task.value

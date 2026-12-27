@@ -100,7 +100,8 @@ public struct DocumentSave: Sendable {
         } catch {
             let clientError = error as? ClientError
             if let status = clientError?.response?.status.code {
-                return status == 200 ? .unknown(.invalidReceipt) : classify(status)
+                if status == 200 { return .unknown(.invalidReceipt) }
+                return restoreSourceRevisionID == nil ? classify(status) : .unknown(.serverStatus(status))
             }
             let cause = clientError?.underlyingError ?? error
             if let failure = cause as? APITransportError { throw failure }
@@ -135,7 +136,8 @@ public struct DocumentSave: Sendable {
         case .unsupportedMediaType: return .rejected(status: 415)
         case .unauthorized: return .unauthorized
         case .serviceUnavailable: return classify(503)
-        case .undocumented(let status, _): return classify(status)
+        // Only a documented refusal ends a restore; a proxy's bare status leaves its result unknown.
+        case .undocumented(let status, _): return .unknown(.serverStatus(status))
         }
     }
 
