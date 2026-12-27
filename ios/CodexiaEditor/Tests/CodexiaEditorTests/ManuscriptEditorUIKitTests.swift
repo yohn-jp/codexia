@@ -41,6 +41,74 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         window.isHidden = true
     }
 
+    func testWorkCompletionReplacesOnlyTheReadingAsOneUndoStep() {
+        let box = Box()
+        let typed = "｜星喰いの獣《アストラヴォルフ》\nあすとら。"
+        box.state = EditorState(documentID: "a", text: typed)
+        let binding = Binding(get: { box.state }, set: { box.state = $0 })
+        let coordinator = ManuscriptEditor.Coordinator(state: binding)
+        let view = ManuscriptEditor.makeTextView(text: typed, coordinator: coordinator)
+        let completion = WorkCompletionController()
+        completion.attach(view, coordinator)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        window.makeKeyAndVisible()
+        defer {
+            view.resignFirstResponder()
+            window.isHidden = true
+        }
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.selectedRange = NSRange(location: (typed as NSString).length - 1, length: 0)
+
+        completion.request()
+        XCTAssertEqual(completion.offer?.candidates.map(\.text), ["星喰いの獣"])
+        completion.cancel()
+        XCTAssertEqual(view.text, typed)
+        XCTAssertTrue(box.state.canLeave)
+
+        completion.request()
+        guard let candidate = completion.offer?.candidates.first else { return XCTFail("no candidate") }
+        completion.accept(candidate)
+        completion.accept(candidate)
+        XCTAssertEqual(view.text, "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。")
+        XCTAssertEqual(box.state.text, view.text)
+        XCTAssertFalse(box.state.canLeave)
+        view.undoManager?.undo()
+        XCTAssertEqual(view.text, typed)
+    }
+
+    func testWorkCompletionRefusesMarkedAndChangedText() {
+        let box = Box()
+        box.state = EditorState(documentID: "a", text: "｜銀河《ぎんが》\nぎん")
+        let binding = Binding(get: { box.state }, set: { box.state = $0 })
+        let coordinator = ManuscriptEditor.Coordinator(state: binding)
+        let view = ManuscriptEditor.makeTextView(text: box.state.text, coordinator: coordinator)
+        let completion = WorkCompletionController()
+        completion.attach(view, coordinator)
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        controller.view.addSubview(view)
+        window.makeKeyAndVisible()
+        defer {
+            view.resignFirstResponder()
+            window.isHidden = true
+        }
+        XCTAssertTrue(view.becomeFirstResponder())
+        view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
+        completion.request()
+        XCTAssertNotNil(completion.offer)
+        view.insertText("が")
+        XCTAssertNil(completion.offer)
+
+        view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        completion.request()
+        XCTAssertNil(completion.offer)
+    }
+
     func testCancelMarkedTextKeepsCommittedText() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

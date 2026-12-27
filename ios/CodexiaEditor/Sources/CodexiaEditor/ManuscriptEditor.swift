@@ -6,12 +6,21 @@ import UIKit
 public struct ManuscriptEditor: UIViewRepresentable {
     @Binding private var state: EditorState
 
+    private var completion: WorkCompletionController?
+
     public init(state: Binding<EditorState>) { self._state = state }
+
+    init(state: Binding<EditorState>, completion: WorkCompletionController) {
+        self.init(state: state)
+        self.completion = completion
+    }
 
     public func makeCoordinator() -> Coordinator { Coordinator(state: $state) }
 
     public func makeUIView(context: Context) -> UITextView {
-        Self.makeTextView(text: state.text, coordinator: context.coordinator)
+        let view = Self.makeTextView(text: state.text, coordinator: context.coordinator)
+        completion?.attach(view, context.coordinator)
+        return view
     }
 
     static func makeTextView(text: String, coordinator: Coordinator) -> UITextView {
@@ -50,6 +59,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
         private(set) var documentID: String
         private(set) var sessionID: UUID
         private var deferredReplacement: Binding<EditorState>?
+        weak var completion: WorkCompletionController?
         init(state: Binding<EditorState>) {
             self.state = state
             self.documentID = state.wrappedValue.documentID
@@ -84,10 +94,11 @@ public struct ManuscriptEditor: UIViewRepresentable {
             textView.text = replacement.wrappedValue.text
             textView.selectedRange = NSRange(location: 0, length: 0)
             textView.setContentOffset(.zero, animated: false)
+            completion?.cancel()
         }
 
         @discardableResult
-        private func synchronize(_ textView: UITextView) -> Bool {
+        func synchronize(_ textView: UITextView) -> Bool {
             var current = state.wrappedValue
             // A SwiftUI binding can keep the same storage location while its
             // value is replaced. Never write the old TextView into that new session.
@@ -102,8 +113,12 @@ public struct ManuscriptEditor: UIViewRepresentable {
             return true
         }
 
-        public func textViewDidChange(_ textView: UITextView) { synchronize(textView) }
+        public func textViewDidChange(_ textView: UITextView) {
+            completion?.invalidate()
+            synchronize(textView)
+        }
         public func textViewDidChangeSelection(_ textView: UITextView) {
+            completion?.invalidate()
             if textView.markedTextRange != nil || state.wrappedValue.isComposing {
                 synchronize(textView)
             }
