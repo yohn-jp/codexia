@@ -354,54 +354,74 @@ export class CoreReadModel {
       fail(400, 'invalid_search_query', 'Invalid search query or limit');
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);
-    const results: LiteralSearchResult[] = [];
     const normalizedQuery = query.toLocaleLowerCase();
-    for (let start = 0; query && start < manifest.documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
-      const documents = manifest.documents.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
-      const bodyPaths = documents.map(document => index.pathsByDocumentId.get(document.id)?.bodyPath);
-      const bodies = await this.resolveSnapshotFiles(
-        projectId,
-        bodyPaths.map(path => (path ? manifest.files[path] : undefined)),
-      );
-      for (const [position, document] of documents.entries()) {
-        const bodyPath = bodyPaths[position];
-        const entry = bodies[position];
-        for (const field of ['name', 'body'] as const) {
-          const text = field === 'name' ? document.title : entry ? manuscriptBody(entry.content) : '';
-          const folded = text.toLocaleLowerCase(),
-            match = folded.indexOf(normalizedQuery);
-          if (match < 0) continue;
-          let offset = match,
-            end = match + normalizedQuery.length;
-          if (folded.length !== text.length) {
-            let original = 0,
-              normalized = 0;
-            for (const character of text) {
-              const next = normalized + character.toLocaleLowerCase().length;
-              if (normalized <= match && match < next) offset = original;
-              if (normalized < match + normalizedQuery.length && match + normalizedQuery.length <= next) {
-                end = original + character.length;
-                break;
-              }
-              original += character.length;
-              normalized = next;
-            }
+    const bodyPathOf = (document: Document) => index.pathsByDocumentId.get(document.id)?.bodyPath;
+    const matchesIn = (document: Document, field: 'name' | 'body', text: string): LiteralSearchResult[] => {
+      const folded = text.toLocaleLowerCase(),
+        match = folded.indexOf(normalizedQuery);
+      if (match < 0) return [];
+      let offset = match,
+        end = match + normalizedQuery.length;
+      if (folded.length !== text.length) {
+        let original = 0,
+          normalized = 0;
+        for (const character of text) {
+          const next = normalized + character.toLocaleLowerCase().length;
+          if (normalized <= match && match < next) offset = original;
+          if (normalized < match + normalizedQuery.length && match + normalizedQuery.length <= next) {
+            end = original + character.length;
+            break;
           }
-          results.push({
-            id: this.logicalId(index, document),
-            type: document.kind as LiteralSearchResult['type'],
-            name: document.title,
-            snippet: text.slice(...codePointRange(text, offset - 48, end + 48)),
-            filePath: bodyPath ?? '',
-            score: field === 'name' ? 2 : 1,
-            field,
-            offset,
-            length: end - offset,
-          });
+          original += character.length;
+          normalized = next;
         }
       }
+      return [
+        {
+          id: this.logicalId(index, document),
+          type: document.kind as LiteralSearchResult['type'],
+          name: document.title,
+          snippet: text.slice(...codePointRange(text, offset - 48, end + 48)),
+          filePath: bodyPathOf(document) ?? '',
+          score: field === 'name' ? 2 : 1,
+          field,
+          offset,
+          length: end - offset,
+        },
+      ];
+    };
+    const documents = query ? manifest.documents : [];
+    const capped = Math.min(limit, 100);
+    // Title matches outrank body matches and need no body, so bodies are read only until the remaining places are filled.
+    const results = documents.flatMap(document => matchesIn(document, 'name', document.title)).slice(0, capped);
+    for (let start = 0; start < documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
+      const batch = documents.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
+      const files = batch.map(document => {
+        const path = bodyPathOf(document);
+        return path ? manifest.files[path] : undefined;
+      });
+      if (results.length >= capped) {
+        // Preserve the immutable snapshot error contract without loading bodies that cannot change the results.
+        const heads = files.flatMap(file => (file && 'revisionId' in file ? [file] : []));
+        if (heads.length) {
+          const hashes = await this.persistence.read(reader => reader.getDocumentHeadRevisionHashes(pid(projectId), heads));
+          for (const [position, head] of heads.entries()) {
+            const observed = hashes[position];
+            if (observed?.documentId !== head.documentId || observed.revisionId !== head.revisionId || observed.sha256 !== head.revision)
+              fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
+          }
+        }
+        continue;
+      }
+      const bodies = await this.resolveSnapshotFiles(projectId, files);
+      results.push(
+        ...batch.flatMap((document, position) => {
+          const entry = bodies[position];
+          return matchesIn(document, 'body', entry ? manuscriptBody(entry.content) : '');
+        }),
+      );
     }
-    return { snapshot: manifest.snapshot, results: results.sort((a, b) => b.score - a.score).slice(0, Math.min(limit, 100)) };
+    return { snapshot: manifest.snapshot, results: results.slice(0, capped) };
   }
   async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
     const manifest = await this.snapshots.manifest(projectId, pinned);
