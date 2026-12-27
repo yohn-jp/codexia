@@ -32,13 +32,13 @@ jobs:
       pull-requests: read
     outputs:
       reuse: ${{ steps.reuse.outputs.eligible }}
-      plan: ${{ steps.taskproof.outputs.plan || steps.select.outputs.plan }}
+      plan: ${{ steps.select.outputs.plan }}
       biome: ${{ steps.select.outputs.biome }}
-      unit: ${{ steps.taskproof.outputs.unit || steps.select.outputs.unit }}
-      types: ${{ steps.taskproof.outputs.types || steps.select.outputs.types }}
-      build: ${{ steps.taskproof.outputs.build || steps.select.outputs.build }}
-      oci: ${{ steps.taskproof.outputs.oci || steps.select.outputs.oci }}
-      browser_full: ${{ steps.taskproof.outputs.browser_full || steps.select.outputs.browser_full }}
+      unit: ${{ steps.select.outputs.unit }}
+      types: ${{ steps.select.outputs.types }}
+      build: ${{ steps.select.outputs.build }}
+      oci: ${{ steps.select.outputs.oci }}
+      browser_full: ${{ steps.select.outputs.browser_full }}
       full_model_oci: ${{ steps.select.outputs.full_model_oci }}
       postgres_image: ${{ steps.select.outputs.postgres_image }}
     steps:
@@ -69,15 +69,6 @@ jobs:
           CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
           CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/impact/plan.mjs
-      - name: Resolve exact-base task input proof
-        id: taskproof
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
-        run: node scripts/ci/evidence/reuse-coverage-proof.mjs plan
       - name: Resolve reusable merged PR source proof
         id: reuse
         if: github.event_name == 'merge_group' || github.event_name == 'push'

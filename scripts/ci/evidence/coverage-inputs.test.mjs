@@ -11,12 +11,6 @@ import {
   coverageRuntime,
   trackedHttpOutputs,
 } from './coverage-inputs.mjs';
-import { selectEquivalentTaskProofs } from './input-proof.mjs';
-
-const identity = { sourceSha: 'a'.repeat(40), planDigest: 'b'.repeat(64), workflowRunId: 42, workflowAttempt: 1 };
-function taskProof(inputClosure) {
-  return { task: 'coverage', status: 'passed', ...identity, workflowJob: 'types', inputClosure };
-}
 
 test('coverage closure changes when a declared test input changes and is stable otherwise', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'codexia-coverage-closure-'));
@@ -91,31 +85,10 @@ test('coverage closure changes when a declared test input changes and is stable 
   await writeFile(path.join(root, 'packages/core/dist/generated.test.js'), 'generated output\n');
   const generated = await captureCoverageInputClosure(input);
   assert.deepEqual(generated, original, 'generated tests do not alter source coverage');
-  assert.deepEqual(
-    selectEquivalentTaskProofs({
-      tasks: ['coverage'],
-      baseline: [taskProof(original)],
-      candidate: [taskProof(generated)],
-      baselineIdentity: identity,
-      candidateIdentity: identity,
-    }),
-    ['coverage'],
-  );
   await writeFile(path.join(root, 'packages/core/core.spec.ts'), 'changed test source\n');
   const changedTest = await captureCoverageInputClosure(input);
   assert.notEqual(changedTest.tests, original.tests, 'changed declared test input must invalidate coverage proof');
   assert.equal(changedTest.recipe, original.recipe, 'test contents do not change the declared task recipe');
-  assert.deepEqual(
-    selectEquivalentTaskProofs({
-      tasks: ['coverage'],
-      baseline: [taskProof(original)],
-      candidate: [taskProof(changedTest)],
-      baselineIdentity: identity,
-      candidateIdentity: identity,
-    }),
-    [],
-    'changed declared input must refuse proof reuse',
-  );
 });
 
 async function coverageFixture(t) {
@@ -254,7 +227,6 @@ test('coverage proof, invocation and runtime helpers keep their exact identity s
     inputClosure: closure,
   });
   assert.equal('reusedFrom' in proof, false);
-  assert.deepEqual(coverageInputProof({ ...base, reusedFrom: { runId: 9 } }).reusedFrom, { runId: 9 });
   assert.deepEqual(coverageInvocation('/usr/bin/node'), {
     executable: '/usr/bin/node',
     arguments: ['scripts/ci/execution/workspace.mjs', 'coverage'],

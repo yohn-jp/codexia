@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path';
 import { createBrowserTemplate, usesBrowserTemplate, withBrowserFixture } from '../browser/fixture.mjs';
 import { captureCoverageInputClosure, coverageInputProof, coverageInvocation, coverageRuntime } from '../evidence/coverage-inputs.mjs';
-import { assertTaskProducerInventory, sanitizeProducerArguments, selectEquivalentTaskProofs } from '../evidence/input-proof.mjs';
+import { assertTaskProducerInventory, sanitizeProducerArguments } from '../evidence/input-proof.mjs';
 import { assertProfileReceipt } from '../evidence/profile-artifact.mjs';
 import { stageCertificationReceipt } from '../evidence/stage-receipt.mjs';
 import { captureTaskInputSource, taskInputProof, taskInvocation } from '../evidence/task-inputs.mjs';
@@ -186,49 +186,8 @@ async function executeTaskInContext(task, index, scope) {
           throw error;
         }
       } else if (task === 'coverage') {
-        const runtime = coverageRuntime();
-        const workflowRunId = Number(process.env.GITHUB_RUN_ID);
-        const workflowAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
-        const workflowJob = process.env.GITHUB_JOB;
-        const closure = await captureCoverageInputClosure({
-          root: process.cwd(),
-          runtime,
-          invocation: coverageInvocation(runtime.execPath),
-          workflowJob,
-        });
-        const proofArgs = { closure, sourceSha: sha, planDigest: planDigest(plan), workflowRunId, workflowAttempt, workflowJob, runtime };
-        const candidateProof = coverageInputProof(proofArgs);
-        const reuse = plan.coverageReuse;
-        let reusable = false;
-        if (reuse && plan.base === reuse.sourceSha && process.env.GITHUB_RUN_ID && process.env.GITHUB_RUN_ATTEMPT) {
-          const baselineProof = {
-            ...reuse,
-            sourceSha: reuse.proofSourceSha,
-            format: 'codexia-ci-task-input-proof/v2',
-            mode: 'static-coverage',
-            status: 'passed',
-          };
-          reusable = selectEquivalentTaskProofs({
-            tasks: ['coverage'],
-            baseline: [baselineProof],
-            candidate: [candidateProof],
-            baselineIdentity: {
-              sourceSha: reuse.proofSourceSha,
-              planDigest: reuse.planDigest,
-              workflowRunId: reuse.workflowRunId,
-              workflowAttempt: reuse.workflowAttempt,
-            },
-            candidateIdentity: { sourceSha: sha, planDigest: planDigest(plan), workflowRunId, workflowAttempt },
-          }).includes('coverage');
-        }
-        if (reusable) {
-          inputProof = coverageInputProof({ ...proofArgs, reusedFrom: reuse });
-          console.log('Reused exact-base static coverage proof; supplemental CI contract tests remain selected when required.');
-        } else {
-          await node('scripts/ci/execution/workspace.mjs', 'coverage');
-        }
-        // These supplemental contract tests remain mandatory for affected plans even when the
-        // static coverage check itself is safely reused.
+        await node('scripts/ci/execution/workspace.mjs', 'coverage');
+        // Supplemental contract tests remain mandatory for affected plans.
         if (!plan.tasks.includes('unit-root'))
           await node(
             '--test',
@@ -300,7 +259,7 @@ async function executeTaskInContext(task, index, scope) {
       });
     } catch (caught) {
       console.log(
-        `Task input proof unavailable for ${task}; task result remains executed and future reuse will fall back (${String(caught).replace(/[\r\n]+/gu, ' | ')}).`,
+        `Task input proof unavailable for ${task}; task result remains executed (${String(caught).replace(/[\r\n]+/gu, ' | ')}).`,
       );
     }
   }

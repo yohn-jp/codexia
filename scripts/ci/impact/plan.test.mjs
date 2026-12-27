@@ -856,7 +856,7 @@ test('Orval manifest and transport changes verify the deployment API route asser
 test('CI contract-test changes select root, coverage, and trace for test sources, including the iOS freeze diff', async () => {
   const paths = [
     'scripts/ci/impact/plan.test.mjs',
-    'scripts/ci/evidence/proof-reuse.test.mjs',
+    'scripts/ci/evidence/artifact-selection.test.mjs',
     'scripts/ci/certification/reuse-merged-pr.test.mjs',
   ];
   for (const file of paths) {
@@ -875,7 +875,7 @@ test('CI contract-test changes select root, coverage, and trace for test sources
   }
   const freeze = await plan([...paths, '.github/workflows/ios-api.yml', '.github/workflows/ios-editor.yml']);
   assert.deepEqual(freeze.tasks, ['unit-root', 'coverage', 'biome-ci', 'requirements-trace']);
-  for (const file of ['scripts/ci/impact/plan.mjs', 'scripts/ci/evidence/proof-reuse.mjs', 'scripts/ci/impact/unknown.test.mjs']) {
+  for (const file of ['scripts/ci/impact/plan.mjs', 'scripts/ci/evidence/proof-client.mjs', 'scripts/ci/impact/unknown.test.mjs']) {
     const result = await plan([...paths, file]);
     assert.deepEqual(result.tasks, file === 'scripts/ci/impact/plan.mjs' ? VERIFICATION_TASKS : NON_SWIFT_TASKS, file);
     assert.equal(result.full_model_oci, true, file);
@@ -1094,119 +1094,13 @@ test('official product-site inputs stay in independent static delivery and retai
     assert.ok(workflow.jobs.publish.if.includes(expression));
 });
 
-// Reuse receipts are an execution optimization: each malformed field must be refused for its own reason.
-test('plan validation names the exact reason for every malformed coverage reuse receipt', async () => {
+test('plan validation rejects retired per-task receipts and preserves exact PR and Queue impact', async () => {
   const { createVerificationPlan, validateVerificationPlan, assertExactPrImpact, assertExactMergeGroupImpact } = await import('./plan.mjs');
   const base = 'b'.repeat(40);
   const head = 'c'.repeat(40);
-  const hash = char => char.repeat(64);
-  const closure = () =>
-    Object.fromEntries(['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(key => [key, hash('d')]));
-  const runtime = () => ({
-    platform: 'linux',
-    arch: 'x64',
-    nodeVersion: 'v24.0.0',
-    execPath: '/usr/bin/node',
-    cwd: '/work',
-    imageOS: 'ubuntu24',
-    imageVersion: '1',
-  });
-  const coverage = () => ({
-    task: 'coverage',
-    sourceSha: base,
-    proofSourceSha: head,
-    planDigest: hash('e'),
-    workflowRunId: 1,
-    workflowAttempt: 1,
-    workflowId: 2,
-    repositoryId: 3,
-    jobId: 4,
-    workflowJob: 'types',
-    artifactId: 5,
-    artifactName: 'ci-evidence-types-tests',
-    artifactDigest: `sha256:${hash('f')}`,
-    inputClosure: closure(),
-    runtime: runtime(),
-    certification: {
-      sourceSha: base,
-      step: 'Certify every required exact-source matrix element',
-      workflowRunId: 1,
-      workflowAttempt: 1,
-      workflowId: 2,
-      repositoryId: 3,
-      jobId: 4,
-    },
-  });
   const prPlan = createVerificationPlan({ files: ['package.json'], event: 'pull_request', sha: head, base });
-  const fails = (plan, reason) =>
-    assert.throws(
-      () => validateVerificationPlan(plan),
-      error => error.message === reason,
-      reason,
-    );
-  assert.doesNotThrow(() => validateVerificationPlan({ ...prPlan, coverageReuse: coverage() }));
-  for (const bad of [null, [], 'x']) fails(bad, 'Verification plan is invalid');
-  const withCoverage = receipt => ({ ...prPlan, coverageReuse: receipt });
-  const cases = [
-    ['Invalid coverage reuse receipt schema', () => null],
-    ['Invalid coverage reuse receipt schema', () => []],
-    ['Invalid coverage reuse receipt schema', () => ({ ...coverage(), extra: 1 })],
-    [
-      'Invalid coverage reuse receipt schema',
-      () => {
-        const { jobId, ...rest } = coverage();
-        return rest;
-      },
-    ],
-    ['Invalid exact-base coverage proof identity', () => ({ ...coverage(), task: 'unit-app' })],
-    ['Invalid exact-base coverage proof identity', () => ({ ...coverage(), sourceSha: head })],
-    ['Invalid task proof source', () => ({ ...coverage(), proofSourceSha: 'zz' })],
-    ['Invalid task proof plan digest', () => ({ ...coverage(), planDigest: 'zz' })],
-    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId', 'artifactId'].map(key => [
-      `Invalid task proof ${key}`,
-      () => ({ ...coverage(), [key]: 0 }),
-    ]),
-    ['Invalid task proof workflowRunId', () => ({ ...coverage(), workflowRunId: 1.5 })],
-    ['Invalid task proof producer identity', () => ({ ...coverage(), workflowJob: 'unit' })],
-    ['Invalid task proof producer identity', () => ({ ...coverage(), artifactName: 'ci-evidence-unit-app' })],
-    ['Invalid task proof artifact digest', () => ({ ...coverage(), artifactDigest: hash('f') })],
-    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: null })],
-    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: [] })],
-    [
-      'Incomplete task proof input closure',
-      () => {
-        const value = closure();
-        delete value.source;
-        return { ...coverage(), inputClosure: value };
-      },
-    ],
-    ['Incomplete task proof input closure', () => ({ ...coverage(), inputClosure: { ...closure(), source: 'zz' } })],
-    ['Missing task proof runtime', () => ({ ...coverage(), runtime: null })],
-    ['Missing task proof runtime', () => ({ ...coverage(), runtime: [] })],
-    ...['platform', 'arch', 'nodeVersion', 'execPath', 'cwd'].map(key => [
-      `Invalid task proof runtime ${key}`,
-      () => ({ ...coverage(), runtime: { ...runtime(), [key]: '' } }),
-    ]),
-    ['Task proof runtime paths must be absolute', () => ({ ...coverage(), runtime: { ...runtime(), execPath: 'node' } })],
-    ['Task proof runtime paths must be absolute', () => ({ ...coverage(), runtime: { ...runtime(), cwd: 'work' } })],
-    ['Invalid task proof runtime imageOS', () => ({ ...coverage(), runtime: { ...runtime(), imageOS: 5 } })],
-    ['Invalid task proof runtime imageVersion', () => ({ ...coverage(), runtime: { ...runtime(), imageVersion: 5 } })],
-    ['Invalid main task proof certification', () => ({ ...coverage(), certification: null })],
-    ['Invalid main task proof certification', () => ({ ...coverage(), certification: { ...coverage().certification, sourceSha: head } })],
-    ['Invalid main task proof certification', () => ({ ...coverage(), certification: { ...coverage().certification, step: 'other' } })],
-    ...['workflowRunId', 'workflowAttempt', 'workflowId', 'repositoryId', 'jobId'].map(key => [
-      `Invalid main task proof certification ${key}`,
-      () => ({ ...coverage(), certification: { ...coverage().certification, [key]: 0 } }),
-    ]),
-  ];
-  for (const [reason, make] of cases) fails(withCoverage(make()), reason);
-  assert.doesNotThrow(() =>
-    validateVerificationPlan(withCoverage({ ...coverage(), runtime: { ...runtime(), imageOS: null, imageVersion: null } })),
-  );
-  fails(
-    { ...createVerificationPlan({ files: null, event: 'push', sha: head, base }), coverageReuse: coverage() },
-    'Coverage proof reuse is only valid for a selected PR coverage task',
-  );
+  for (const bad of [null, [], 'x']) assert.throws(() => validateVerificationPlan(bad), /Verification plan is invalid/);
+  assert.throws(() => validateVerificationPlan({ ...prPlan, coverageReuse: {} }), /canonical impact rules/);
 
   const pushPlan = createVerificationPlan({ files: null, event: 'push', sha: head, base });
   const files = prPlan.files;

@@ -203,49 +203,13 @@ test('same-tree certification returns the exact plan and reports it verified alo
   await assert.rejects(verifyReusableMainProof(args), /Unexpected executed verification job/);
 });
 
-test('compact main proof accepts a full PR plan with optional coverage reuse and rejects unknown metadata', async () => {
+test('compact main proof rejects retired per-task receipts and unknown metadata', async () => {
   const { args, plan, state } = fixture();
   const artifact = state.artifacts.find(item => item.name === 'ci-plan');
-  const coverage = {
-    task: 'coverage',
-    sourceSha: base,
-    proofSourceSha: base,
-    planDigest: '1'.repeat(64),
-    workflowRunId: 10,
-    workflowAttempt: 1,
-    workflowId: workflow_id,
-    repositoryId: repo.id,
-    jobId: 40,
-    workflowJob: 'types',
-    artifactId: 50,
-    artifactName: 'ci-evidence-types-tests',
-    artifactDigest: digest,
-    inputClosure: Object.fromEntries(
-      ['source', 'tests', 'dependencies', 'environment', 'toolchain', 'recipe', 'producers'].map(input => [input, '2'.repeat(64)]),
-    ),
-    runtime: {
-      platform: 'linux',
-      arch: 'x64',
-      nodeVersion: 'v24.22.3',
-      execPath: '/opt/node/bin/node',
-      cwd: '/home/runner/work/codexia/codexia',
-      imageOS: null,
-      imageVersion: null,
-    },
-    certification: {
-      sourceSha: base,
-      workflowRunId: 10,
-      workflowAttempt: 1,
-      workflowId: workflow_id,
-      repositoryId: repo.id,
-      jobId: 41,
-      step: 'Certify every required exact-source matrix element',
-    },
-  };
-  state.contents.set(artifact.id, { ...plan, coverageReuse: coverage });
-  assert.equal((await verifyReusableMainProof(args)).planDigest, planDigest(plan));
-  state.contents.set(artifact.id, { ...plan, taskInputReuse: { coverage } });
-  await assert.rejects(verifyReusableMainProof(args), /canonical impact rules/);
+  for (const field of ['coverageReuse', 'taskInputReuse']) {
+    state.contents.set(artifact.id, { ...plan, [field]: {} });
+    await assert.rejects(verifyReusableMainProof(args), /canonical impact rules/);
+  }
 });
 
 test('compact main evidence resolves from an exact PR checkout without relaxing main identity', async () => {

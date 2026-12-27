@@ -43,6 +43,10 @@ export function assertPlanEvidence(plan, jobs, reports) {
       'Execution evidence omitted or duplicated a validation',
     );
     assert.ok(
+      report.results.every(item => item.inputProof?.reusedFrom === undefined),
+      'Task evidence must come from actual execution',
+    );
+    assert.ok(
       report.results.every(item => item.status === 'passed'),
       'A selected validation failed, was blocked or skipped',
     );

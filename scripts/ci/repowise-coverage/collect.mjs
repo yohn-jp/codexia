@@ -30,10 +30,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const MAX_ARCHIVE_BYTES = MAX_ASSET_ARCHIVE;
 
 function assertCanonicalPlan(actual, expected) {
-  const canonical = ({ coverageReuse: _coverageReuse, ...plan }) => plan;
   assert.deepEqual(
-    canonical(validateVerificationPlan(actual)),
-    canonical(validateVerificationPlan(expected)),
+    validateVerificationPlan(actual),
+    validateVerificationPlan(expected),
     'Plan artifact does not match the verified plan output',
   );
 }
