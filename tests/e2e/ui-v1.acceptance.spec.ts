@@ -1639,6 +1639,17 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   });
   await expect(toolbar).toBeHidden();
   expect(await start()).toBe(before);
+  // A selection finished in a manuscript that is already too narrow does not offer the bar at all.
+  await input.press('Control+Home');
+  await page.mouse.move(range.left + 1, range.y);
+  await page.mouse.down();
+  await page.mouse.move(range.right - 1, range.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('紫陽花');
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  await expect(toolbar).toBeHidden();
   await manuscriptBox.evaluate((element: HTMLElement) => {
     element.style.width = '';
   });

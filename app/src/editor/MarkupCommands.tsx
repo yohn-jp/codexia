@@ -282,21 +282,21 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     const above = Math.min(first.top, last.top) - height - GAP;
     const below = Math.max(first.bottom, last.bottom) + GAP;
     const fits = above >= area.top || below + height <= area.bottom;
-    // With no room on either side the bar would cover the selection, so it appears only when the author asked for it.
-    if (!fits && !menu.focus) {
+    const clamp = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end));
+    bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
+    bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
+    const inside = () => contains(visibleArea(menu.view.dom), bar.getBoundingClientRect());
+    const fitted = inside();
+    // With no room the bar would cover the selection or leave the manuscript, so it appears only when the author asked.
+    if ((!fits || !fitted) && !menu.focus) {
       offerRef.current = null;
       setMenu(null);
       bar.hidePopover();
       return;
     }
-    const clamp = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end));
-    bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
-    bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
     if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
-    // A bar asked for where there is no room may overlap the edge from the start; one that fitted must keep fitting.
-    const inside = () => contains(visibleArea(menu.view.dom), bar.getBoundingClientRect());
-    const fitted = inside();
     // Measure again only when something that can move the selection happens to the manuscript or around it.
+    // A bar asked for where there is no room starts outside it, and is not closed for that alone.
     let frame = 0;
     const check = () => {
       frame = 0;
