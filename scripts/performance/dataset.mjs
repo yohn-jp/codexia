@@ -24,6 +24,10 @@ const scenarios = {
     historyRevisions: 10,
     knowledge: { nodes: 500, aliasesPerNode: 2, evidencePerNode: 4, assertionsPerNode: 1 },
   },
+  // MCP並列負荷（mcp-load.mjs）用の日本語本文。charactersは作品全体の本文字数で、シーンへ均等に割る。
+  'work-100k': { documentCount: 100, volumes: 1, chapters: 5, characters: 100_000, historyRevisions: 0 },
+  'work-1m': { documentCount: 500, volumes: 2, chapters: 20, characters: 1_000_000, historyRevisions: 0 },
+  'work-10m': { documentCount: 999, volumes: 2, chapters: 40, characters: 10_000_000, historyRevisions: 0 },
   'limit-999': { documentCount: 999, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1000': { documentCount: 1000, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
   'limit-1001': { documentCount: 1001, volumes: 1, chapters: 1, defaultBodyBytes: 1024, historyRevisions: 1 },
@@ -56,6 +60,14 @@ function sceneBody(index, bytes) {
   if (Buffer.byteLength(header) > bytes) throw new Error(`Scene body target is too small: ${bytes}`);
   const prose = 'Synthetic prose for a fixed benchmark paragraph; literal search remains deterministic.\n';
   return (header + prose.repeat(Math.ceil((bytes - header.length) / prose.length))).slice(0, bytes);
+}
+
+/** BMPの文字だけを使うので、UTF-16の長さが本文字数になる。 */
+function japaneseSceneBody(index, characters) {
+  const header = `# 合成シーン${index}\n\n灯台の記録${index}番。合成した固定の叙述で、検索語benchmarkneedleを含む。\n`;
+  if (header.length > characters) throw new Error(`Scene body target is too small: ${characters}`);
+  const prose = '波の音を聞きながら、書き手は古い海図を広げて次の航路を確かめた。\n';
+  return (header + prose.repeat(Math.ceil((characters - header.length) / prose.length))).slice(0, characters);
 }
 
 function sha256(value) {
@@ -112,10 +124,13 @@ export async function generate(root, scenario) {
   const scenes = [];
   let documentBytes = 0;
   for (let index = 1; index <= sceneCount; index++) {
-    const bytes = [1024, 100 * 1024, 1024 * 1024][index - 1] ?? spec.defaultBodyBytes;
     const name = `scene-${String(index).padStart(4, '0')}.md`;
-    const markdown = sceneBody(index, bytes);
-    if (Buffer.byteLength(markdown) !== bytes) throw new Error(`Scene ${index} byte count changed during generation`);
+    const fixedBytes = spec.characters ? null : ([1024, 100 * 1024, 1024 * 1024][index - 1] ?? spec.defaultBodyBytes);
+    const markdown = spec.characters
+      ? japaneseSceneBody(index, Math.floor(spec.characters / sceneCount) + (index <= spec.characters % sceneCount ? 1 : 0))
+      : sceneBody(index, fixedBytes);
+    const bytes = Buffer.byteLength(markdown);
+    if (fixedBytes !== null && bytes !== fixedBytes) throw new Error(`Scene ${index} byte count changed during generation`);
     await writeFile(join(seed, name), markdown, { flag: 'wx', mode: 0o600 });
     documentBytes += bytes;
     scenes.push({
@@ -133,7 +148,8 @@ export async function generate(root, scenario) {
     volumeCount: spec.volumes,
     chapterCount: spec.chapters,
     sceneCount,
-    defaultBodyBytes: spec.defaultBodyBytes,
+    defaultBodyBytes: spec.defaultBodyBytes ?? null,
+    ...(spec.characters ? { characters: spec.characters } : {}),
     historyTarget: { sceneIndex: 1, additionalRevisions: spec.historyRevisions },
     knowledge: spec.knowledge ?? { nodes: 0, aliasesPerNode: 0, evidencePerNode: 0, assertionsPerNode: 0 },
     scenes,
