@@ -81,6 +81,7 @@ test('the Tunnel ingress is built from the real probe instances and never tolera
     /cloudflare_zero_trust_access_application\.probe\[key\]\.aud,\s*\n\s*cloudflare_zero_trust_access_application\.product\.aud/,
   );
   assert.match(tunnel, /required\s*=\s*true/);
+  assert.match(tunnel, /ingress_public_rules\s*=[\s\S]*?if local\.protocol_paths\[key\]\.tunnelPath != null\]/u);
   // A normal plan still needs every identity probe: the config resource refuses a subset.
   const config = tunnel.slice(tunnel.indexOf('resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia"'));
   assert.match(config, /precondition\s*\{[\s\S]*local\.ingress_probe_rules[\s\S]*local\.identity_probes[\s\S]*\}/);

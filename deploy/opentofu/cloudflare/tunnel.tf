@@ -48,7 +48,7 @@ locals {
       http_host_header = var.product_hostname
       access           = null
     }
-  }]
+  } if local.protocol_paths[key].tunnelPath != null]
 
   ingress_rules = concat(
     local.ingress_public_rules,

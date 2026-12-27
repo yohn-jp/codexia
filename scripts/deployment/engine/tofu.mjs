@@ -248,7 +248,10 @@ export function describeChanges(plan) {
     lines.push(`変更: ${change.address} [${change.change.actions.join('+')}]`);
     for (const key of [...new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(unknown)])].sort()) {
       const afterText = unknown[key] === true && !(key in after) ? '(適用後に決定)' : shown(after[key]);
-      if (shown(before[key]) !== afterText) lines.push(`  ${key}: ${shown(before[key])} -> ${afterText}`);
+      // Ingress rules decide what bypasses Access, and the one-line form truncates them: print each rule whole.
+      const [was, now] = [before[key], after[key]].map(value => value?.ingress?.map(rule => `    ${JSON.stringify(rule)}`));
+      if (was && now) lines.push(`  ${key}.ingress 変更前:`, ...was, `  ${key}.ingress 変更後:`, ...now);
+      else if (shown(before[key]) !== afterText) lines.push(`  ${key}: ${shown(before[key])} -> ${afterText}`);
     }
   }
   return lines;

@@ -66,7 +66,7 @@ const BLOCKER = {
   'unverified-fresh-installation': '新規インストールを確認できません',
   'unverified-bootstrap-publication': '初回公開の安全性を確認できません。公開ゲート・保護経路・Owner引渡し状態を確認してください',
   'unconverged-tunnel-ingress':
-    'Tunnel ingressが承認済みの構成に収束していません。Cloudflareの実状態を確認し、承認付きのR4修復で収束させてください',
+    'Tunnel ingressが承認済みの構成に収束していません。runでTunnelのPlanを確認して承認してください。適用済みの場合は反映を待って再実行してください',
 };
 export const describeBlockers = codes => codes.map(code => BLOCKER[code] ?? `未分類の阻害要因（${text(code)}）`);
 

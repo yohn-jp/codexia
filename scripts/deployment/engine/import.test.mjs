@@ -194,12 +194,17 @@ test2('the approval shows the concrete redacted before/after of each change, nev
           after_unknown: { id: true },
         },
       },
+      {
+        address: 't.config',
+        change: { actions: ['update'], before: { config: { ingress: [{ path: 'gone' }] } }, after: { config: { ingress: [] } } },
+      },
     ],
   });
   const text = lines.join('\n');
   assert2.match(text, /変更: cloudflare_zero_trust_tunnel_cloudflared\.codexia \[update\]/u);
   assert2.match(text, /name: "old" -> "new"/u);
   assert2.match(text, /id: null -> \(適用後に決定\)/u);
+  assert2.match(text, /変更前:\n {4}\{"path":"gone"\}\n {2}config\.ingress 変更後:/u);
   assert2.doesNotMatch(text, /S3CRET|N3WSECRET|a\.noop|ttl/u);
 });
 

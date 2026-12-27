@@ -2146,7 +2146,7 @@ test('public protocol: only a converged runtime may take the approved transition
     unknown.cleanup();
   }
 
-  // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.
+  // Tunnel ingress that is not converged is no converged runtime: only the Tunnel-only Plan may run, and success needs it to converge.
   const drifted = scenario('r8');
   try {
     drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
@@ -2154,9 +2154,31 @@ test('public protocol: only a converged runtime may take the approved transition
     const world = drifted.readWorld();
     world.edge = { ...world.edge, ingressConverged: false };
     fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(world));
-    drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any approval');
+    drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any other approval');
+    let applies = false;
+    drifted.deps.infrastructure = {
+      prepare: async () => {},
+      variables: {},
+      config: () => ({}),
+      observer: () => ({ observe: async () => ({ existing: {}, absent: [] }) }),
+    };
+    drifted.deps.engine = {
+      ...drifted.deps.engine,
+      importObservedResources: async () => ({ status: 'NOOP' }),
+      changeInfrastructure: async (_lock, _config, { allow }) => {
+        assert.deepEqual(allow.update, ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']);
+        if (applies)
+          fs.writeFileSync(
+            path.join(drifted.dir, 'world.json'),
+            JSON.stringify(drifted.readWorld(), (k, v) => k === 'ingressConverged' || v),
+          );
+        return { status: 'APPLIED' };
+      },
+    };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
+    applies = true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
   } finally {
     drifted.cleanup();
   }
