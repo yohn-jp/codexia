@@ -539,7 +539,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       assert.equal(coreData.proposal.state, 'applied');
       assert.equal(Boolean(coreData.proposal.coauthor), self);
       assert.equal(coreData.proposal.applications.length === 1, self);
-      const http = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${delegatedStoryId}`, {
+      const http: Response = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${delegatedStoryId}`, {
         headers: { authorization: `Bearer ${token.accessToken}` },
       });
       assert.equal(http.status, 200);
