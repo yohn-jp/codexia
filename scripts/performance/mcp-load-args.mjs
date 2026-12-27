@@ -11,11 +11,12 @@ export function parseMcpLoadArgs(argv) {
       trials: { type: 'string', default: '3' },
       saves: { type: 'string', default: '20' },
       cycles: { type: 'string', default: '3' },
+      'save-interval-ms': { type: 'string', default: '200' },
     },
   });
   if (positionals.length !== 2)
     throw new Error(
-      'Usage: mcp-load.mjs <dataset> <output-dir> [--revisions N] [--concurrency 0,1,4] [--trials N] [--saves N] [--cycles N]',
+      'Usage: mcp-load.mjs <dataset> <output-dir> [--revisions N] [--concurrency 0,1,4] [--trials N] [--saves N] [--cycles N] [--save-interval-ms N]',
     );
   const count = (name, value, minimum) => {
     const number = Number(value);
@@ -30,6 +31,7 @@ export function parseMcpLoadArgs(argv) {
     trials: count('trials', values.trials, 1),
     saves: count('saves', values.saves, 1),
     cycles: count('cycles', values.cycles, 1),
+    saveIntervalMs: count('save-interval-ms', values['save-interval-ms'], 0),
   };
 }
 

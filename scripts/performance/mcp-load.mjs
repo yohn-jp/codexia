@@ -2,7 +2,7 @@
 // Not run by CI. Each dataset needs its own fresh disposable database.
 //
 //   node scripts/performance/mcp-load.mjs <dataset> <output-dir> [--revisions N] [--concurrency 0,1,4,8,16,32]
-//                                         [--trials N] [--saves N] [--cycles N]
+//                                         [--trials N] [--saves N] [--cycles N] [--save-interval-ms N]
 //
 // Every trial starts a new API process. `first` is the first request of each operation by each client in that process
 // (and its first save); `reuse` is every later request. PostgreSQL buffers stay warm across trials.
@@ -30,7 +30,6 @@ const requireMcp = createRequire(new URL('../../modules/mcp/package.json', impor
 const { Client, StreamableHTTPClientTransport } = await import(requireMcp.resolve('@modelcontextprotocol/client'));
 
 const REQUEST_TIMEOUT_MS = 60_000;
-const SAVE_INTERVAL_MS = 200; // Pause between saves, so the saver behaves like autosave rather than a tight loop.
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -190,7 +189,8 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
           const current = await api(`/documents/${target.documentId}`);
           Object.assign(target, { revisionId: current.revision.id, markdown: current.revision.markdown });
         }
-        await pause(SAVE_INTERVAL_MS);
+        // A pause between saves, so the saver behaves like autosave rather than a tight loop.
+        await pause(options.saveIntervalMs);
       }
     };
     await Promise.all([saver(), ...clients.map(worker)]);
@@ -211,7 +211,7 @@ const report = {
   node: process.version,
   cpu: { models: [...new Set(os.cpus().map(cpu => cpu.model))], logical: os.cpus().length },
   totalMemoryBytes: os.totalmem(),
-  options: { ...options, requestTimeoutMs: REQUEST_TIMEOUT_MS, saveIntervalMs: SAVE_INTERVAL_MS },
+  options: { ...options, requestTimeoutMs: REQUEST_TIMEOUT_MS },
   dataset: {
     id: manifest.datasetId,
     fixtureSha256: manifest.fixtureSha256,
