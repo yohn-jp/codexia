@@ -846,7 +846,7 @@ UID: OBL-REQ-UI-001-O01
 TITLE: REQ-UI-001の成立を検証ケースで確認
 DESIGN_REFERENCE: [UX契約](../design/UX-CONTRACT.sdoc)、[iOSアーキテクチャ](../architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc)
 IMPLEMENTATION_IDENTIFIERS: app/src/launcher.tsx
-SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=AccountScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=FixtureProjectView; nativeIosView=FixtureListView; nativeIosView=FixtureEditorDestination; nativeIosView=AuthoringView
+SURFACE_IDENTIFIERS: nativeIosView=LibraryView; nativeIosView=SettingsScreen; nativeIosView=ProjectScreen; nativeIosView=ProductEditorScreen; nativeIosView=AuthoringView
 TEST_IDS: TEST-UI-001-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-UI-001, 親要求] の成立を確認する。
