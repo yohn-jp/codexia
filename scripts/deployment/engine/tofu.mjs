@@ -406,7 +406,6 @@ export async function changeInfrastructure(
       allowDelete: asSet(allow.delete),
       limitUpdates: allow.attributes,
       removePublicIngressOnly: asSet(allow.removePublicIngressOnly),
-      removePathlessPublicIngressOnly: asSet(allow.removePathlessPublicIngressOnly),
     });
     if (review.verdict !== 'PASS') throw new PlanStopped(review, plan);
     // The approval is checked against the exact saved Plan about to be applied, under the same lock; a mismatch applies nothing.

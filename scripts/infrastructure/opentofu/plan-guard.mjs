@@ -42,7 +42,6 @@ export function guard(
     allowDelete = new Set(),
     limitUpdates = {},
     removePublicIngressOnly = new Set(),
-    removePathlessPublicIngressOnly = new Set(),
     // Uninstall: an approved address of the contract may be deleted; nothing else about the rules changes.
     removal = false,
   },
@@ -133,19 +132,6 @@ export function guard(
         if (beyond.length) note('unapproved-attribute', address, `this transition may not change: ${beyond.sort().join(', ')}`);
       }
       // Closing public paths may only drop ingress rules that skip Access: every other rule and setting stays as it was, in order.
-      if (removePathlessPublicIngressOnly.has(address)) {
-        const rules = before?.config?.ingress;
-        const kept = rules?.filter(rule => !(rule.hostname && !rule.path && !rule.origin_request?.access));
-        const unresolved = value =>
-          value === true || (value !== null && typeof value === 'object' && Object.values(value).some(unresolved));
-        if (
-          unresolved(unknown?.config) ||
-          !kept ||
-          rules.length - kept.length !== 3 ||
-          JSON.stringify({ ...before.config, ingress: kept }) !== JSON.stringify(after?.config)
-        )
-          note('unapproved-ingress', address, 'this repair may only remove three pathless public rules');
-      }
       if (removePublicIngressOnly.has(address)) {
         const kept = before?.config?.ingress?.filter(rule => !rule.path || rule.origin_request?.access);
         if (unknown?.config === true || !kept || JSON.stringify({ ...before.config, ingress: kept }) !== JSON.stringify(after?.config))

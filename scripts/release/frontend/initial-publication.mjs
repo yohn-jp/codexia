@@ -726,8 +726,8 @@ export function createDeploymentEdge({
       }),
     );
     const audits = Object.fromEntries(relevantPolicies.map(({ path, app }) => [path ?? managementHost, app.aud]));
-    const expectedIngress = (enabled, legacyPathless = false) => [
-      ...(enabled ? canonicalProtocols.filter(entry => legacyPathless || entry.tunnelPath).map(entry => [entry.tunnelPath, null]) : []),
+    const expectedIngress = enabled => [
+      ...(enabled ? canonicalProtocols.filter(entry => entry.tunnelPath).map(entry => [entry.tunnelPath, null]) : []),
       ...Object.values(identities).map(({ path, tunnelPath }) => [tunnelPath, [audits[path], audits['']].sort()]),
       [null, [audits['']]],
     ];
@@ -748,8 +748,8 @@ export function createDeploymentEdge({
     );
     // Reviewed HCL moves the Tunnel ingress (for example its origin service or Access audience). Only that drift, which the
     // approved OpenTofu run converges, is reported as unconverged to a read-only world observation; every acting caller stays strict.
-    const assertIngress = (enabled, legacyPathless = false) => {
-      const expected = expectedIngress(enabled, legacyPathless);
+    const assertIngress = enabled => {
+      const expected = expectedIngress(enabled);
       assert.ok(ingress.length === expected.length + 2, 'Cloudflare Tunnel ingress list differs from the reviewed topology');
       for (const [index, [path, aud]] of expected.entries()) {
         const item = ingress[index];
@@ -794,7 +794,6 @@ export function createDeploymentEdge({
     };
     let ingressConverged = true;
     let observedTunnelProtocol = observedPublicProtocol;
-    let pathlessRepair = false;
     try {
       assertIngress(observedPublicProtocol);
     } catch (error) {
@@ -804,16 +803,6 @@ export function createDeploymentEdge({
         assertIngress(!observedPublicProtocol);
         observedTunnelProtocol = !observedPublicProtocol;
       } else if (!tolerateStaleIngress) throw error;
-      else if (observedPublicProtocol) {
-        // The released HCL once included Worker-only paths as host-wide Tunnel rules.
-        // Admit only that entire former canonical topology, never arbitrary ingress drift.
-        try {
-          assertIngress(true, true);
-          pathlessRepair = true;
-        } catch (legacyError) {
-          if (!(legacyError instanceof assert.AssertionError)) throw legacyError;
-        }
-      }
       ingressConverged = false;
     }
     const workerId = normalWorker?.id ?? null;
@@ -867,17 +856,6 @@ export function createDeploymentEdge({
             workerRoutesDeclared,
             publicProtocolEnabled: observedPublicProtocol,
             ingressConverged,
-            ...(pathlessRepair
-              ? {
-                  pathlessIngressRepairDigest: topologyDigest({
-                    ...topology,
-                    tunnel: {
-                      ...topology.tunnel,
-                      ingress: ingress.filter((_, index) => index >= canonicalProtocols.length || canonicalProtocols[index].tunnelPath),
-                    },
-                  }),
-                }
-              : {}),
             ...(protocolReflection ? { protocolReflection } : {}),
           }
         : {}),

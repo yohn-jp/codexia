@@ -75,7 +75,6 @@ function fixture(pinnedPublicProtocol = false) {
     overrideHost: null,
     accessPublic: false,
     tunnelPublic: false,
-    legacyPathlessIngress: false,
     reflectDuringObservation: false,
     accessReads: 0,
     tunnelReads: 0,
@@ -286,7 +285,7 @@ function fixture(pinnedPublicProtocol = false) {
             ingress: [
               ...(state.tunnelPublic || (state.reflectDuringObservation && ++state.tunnelReads > 1)
                 ? protocolPaths
-                    .filter(item => state.legacyPathlessIngress || item.tunnelPath)
+                    .filter(item => item.tunnelPath)
                     .map(item => ({
                       hostname,
                       path: item.tunnelPath,
@@ -371,25 +370,6 @@ test('a read-only observation reports only HCL-repairable Tunnel ingress drift a
   await assert.rejects(client.observeIngress({ lifecycle: true }), /Tunnel ingress endpoint/u);
   state.bypassPublicationGate = false;
   assert.equal((await client.observeLifecycle({ backendExpected: false, tolerateStaleIngress: true })).ingressConverged, true);
-  assert.deepEqual(writes, []);
-});
-
-test('only the exact former public ingress is eligible for pathless repair', async () => {
-  const { client, state, writes } = fixture(true);
-  state.accessPublic = state.tunnelPublic = state.legacyPathlessIngress = true;
-  const old = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
-  assert.equal(old.ingressConverged, false);
-  assert.match(old.pathlessIngressRepairDigest, /^sha256:[a-f0-9]{64}$/u);
-  await assert.rejects(client.observeIngress(), /Tunnel ingress/u);
-  state.legacyPathlessIngress = false;
-  const fixed = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
-  assert.equal(fixed.ingressDigest, old.pathlessIngressRepairDigest);
-  assert.equal(fixed.pathlessIngressRepairDigest, undefined);
-  state.legacyPathlessIngress = state.bypassPublicationGate = true;
-  assert.equal(
-    (await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true })).pathlessIngressRepairDigest,
-    undefined,
-  );
   assert.deepEqual(writes, []);
 });
 

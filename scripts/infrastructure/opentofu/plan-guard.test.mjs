@@ -121,27 +121,6 @@ test('closing public paths may only remove ingress rules that skip Access', () =
   ]);
 });
 
-test('repair may only remove three pathless public entries and preserve all other rules', () => {
-  const address = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
-  const limit = {
-    allowUpdate: new Set([address]),
-    limitUpdates: { [address]: ['config'] },
-    removePathlessPublicIngressOnly: new Set([address]),
-  };
-  const old = { hostname: 'example.test', path: null, origin_request: { access: null } };
-  const retained = [
-    { hostname: 'example.test', path: '^/mcp$', origin_request: { access: null } },
-    { hostname: 'example.test', path: null, origin_request: { access: { required: true } } },
-    { service: 'http_status:404' },
-  ];
-  const before = [old, retained[0], old, old, ...retained.slice(1)];
-  const change = (input, ingress) => plan([address, ['update'], { config: { ingress: input } }, { config: { ingress } }]);
-  assert.equal(run(change(before, retained), limit).verdict, 'PASS');
-  assert.equal(run(change(before, retained.slice(1)), limit).verdict, 'STOP');
-  assert.equal(run(change([old, ...before], retained), limit).verdict, 'STOP');
-  assert.equal(run(change(before, [...retained].reverse()), limit).verdict, 'STOP');
-});
-
 test('a lost State plans every resource as a create and is refused until absence is attested per address', () => {
   const creates = Object.keys(contract.resources).map(address => [address, ['create']]);
   const refused = run(plan(...creates));

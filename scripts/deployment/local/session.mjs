@@ -457,23 +457,11 @@ export async function convergeCloudflare({
   allowDelete = [],
   limitUpdates,
   closing,
-  repairPathlessIngress,
   approvedDeletes,
   assertHost,
   approval,
 }) {
-  return convergeCloudflareWith({
-    deps,
-    target,
-    allowUpdate,
-    allowDelete,
-    limitUpdates,
-    closing,
-    repairPathlessIngress,
-    approvedDeletes,
-    assertHost,
-    approval,
-  });
+  return convergeCloudflareWith({ deps, target, allowUpdate, allowDelete, limitUpdates, closing, approvedDeletes, assertHost, approval });
 }
 
 const TUNNEL_CONFIG = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
@@ -490,7 +478,6 @@ export async function convergeCloudflareWith({
   limitUpdates,
   // Closing public paths: only the named updates and deletions. No create, rotation or operator grant joins that plan.
   closing = false,
-  repairPathlessIngress = false,
   lock: heldLock,
   adoption,
   resume = false,
@@ -561,9 +548,7 @@ export async function convergeCloudflareWith({
           for (const [address, id] of Object.entries(observation.existing))
             if (adoption.existing[address] !== id) assert.equal(recorded.get(address), id, '承認していない資源は取り込みません');
         }
-        const pending = observer.plannedImports({ observation, state });
-        if (repairPathlessIngress) assert.equal(pending.length, 0, '稼働中の公開経路修復には既存Stateが必要です');
-        return pending;
+        return observer.plannedImports({ observation, state });
       },
       confirm: ({ pending }) =>
         ui.approve({
@@ -585,36 +570,33 @@ export async function convergeCloudflareWith({
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
     const obsolete = retiredProtocolResources(observation);
-    const replace = repairPathlessIngress
-      ? []
-      : ((await infrastructure.reconcileProbeRotation?.({
-          lock,
-          config,
-          observation,
-          rotate: closing || repairPathlessIngress ? [] : rotate,
-          rebuild: Boolean(adoption),
-        })) ?? []);
-    const allow =
-      closing || repairPathlessIngress
-        ? {
-            create: [],
-            update: allowUpdate,
-            rotate: [],
-            delete: allowDelete,
-            attributes: limitUpdates,
-            removePublicIngressOnly: closing ? [TUNNEL_CONFIG] : [],
-            removePathlessPublicIngressOnly: repairPathlessIngress ? [TUNNEL_CONFIG] : [],
-          }
-        : {
-            create: observation.absent,
-            // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
-            update: adoption
-              ? Object.keys(observation.existing).filter(address => !obsolete.includes(address))
-              : [...deps.allow.update, ...allowUpdate],
-            rotate,
-            delete: adoption ? obsolete : [...deps.allow.delete, ...allowDelete],
-            ...(limitUpdates ? { attributes: limitUpdates } : {}),
-          };
+    const replace =
+      (await infrastructure.reconcileProbeRotation?.({
+        lock,
+        config,
+        observation,
+        rotate: closing ? [] : rotate,
+        rebuild: Boolean(adoption),
+      })) ?? [];
+    const allow = closing
+      ? {
+          create: [],
+          update: allowUpdate,
+          rotate: [],
+          delete: allowDelete,
+          attributes: limitUpdates,
+          removePublicIngressOnly: [TUNNEL_CONFIG],
+        }
+      : {
+          create: observation.absent,
+          // A rebuild converges every dedicated resource to this release: the approval shows the whole saved plan.
+          update: adoption
+            ? Object.keys(observation.existing).filter(address => !obsolete.includes(address))
+            : [...deps.allow.update, ...allowUpdate],
+          rotate,
+          delete: adoption ? obsolete : [...deps.allow.delete, ...allowDelete],
+          ...(limitUpdates ? { attributes: limitUpdates } : {}),
+        };
     const applied = await engine.changeInfrastructure(lock, config, {
       variables: infrastructure.variables,
       approvedTarget: target,
@@ -623,7 +605,6 @@ export async function convergeCloudflareWith({
       allow,
       replace,
       confirm: async ({ digest, summary, plan }) => {
-        if (repairPathlessIngress) await assertHost?.();
         const authorPolicy = await deps.cloudflare.verifyAuthorPolicy();
         const approved = await ui.approve({
           id: approval?.id ?? 'cloudflare-change',
@@ -652,7 +633,6 @@ export async function convergeCloudflareWith({
         });
         if (!approved) return false;
         await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
-        if (repairPathlessIngress) await assertHost?.();
         approval?.onApproved?.();
         if (adoption) {
           // Recorded before apply, so an interrupted apply can be told apart from a resource made by someone else.
@@ -816,70 +796,6 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
     closing: true,
     approvedDeletes: retiredIds,
   });
-}
-
-/** Repair the released pathless-rule defect without admitting a new runtime. */
-async function repairPathlessPublicIngress({ deps, target, observed, onApproved }) {
-  const expected = observed.edge.pathlessIngressRepairDigest;
-  const runtime = value => ({
-    hostPinSha256: value.hostPinSha256,
-    hostId: value.host.hostId,
-    database: value.host.database,
-    backend: value.host.backend,
-    transaction: value.host.transaction,
-    gate: value.host.topology?.systemUnits?.gateState,
-    frontend: value.edge?.frontend,
-    publicBackend: value.edge?.backend,
-    deployment: value.edge?.deployment,
-  });
-  const initial = runtime(observed);
-  const assertRunningSystem = value => {
-    const { host, edge } = value;
-    assert.ok(
-      host.M === 'ready' &&
-        host.H === 'ready' &&
-        host.database?.state === 'initialized' &&
-        host.database.authState === 'ready' &&
-        host.transaction === null &&
-        host.backend?.state === 'running' &&
-        host.topology?.systemUnits?.gateState === 'open' &&
-        edge?.frontendState === 'running' &&
-        edge.routesReady &&
-        edge.publicProtocolEnabled &&
-        edge.backend?.standaloneOAuth &&
-        edge.backend.apiEpoch === host.backend.writer.identity.apiEpoch &&
-        edge.backend.version === host.backend.writer.identity.version &&
-        edge.frontend?.apiEpoch === edge.backend.apiEpoch &&
-        !Object.keys(edge.probeFailures ?? {}).length,
-      '稼働中のVM・Owner・Backend/Frontend・保護経路を確認できません',
-    );
-    assert.equal(digestEvidence(runtime(value)), digestEvidence(initial), '公開経路修復中に稼働状態が変化しました');
-    assert.ok(
-      (edge.ingressDigest === observed.edge.ingressDigest && edge.pathlessIngressRepairDigest === expected) ||
-        (edge.ingressDigest === expected && edge.ingressConverged === true),
-      '公開経路修復の対象が変化しました',
-    );
-  };
-  assertRunningSystem(observed);
-  await convergeCloudflare({
-    deps,
-    target,
-    allowUpdate: [TUNNEL_CONFIG],
-    limitUpdates: { [TUNNEL_CONFIG]: ['config'] },
-    repairPathlessIngress: true,
-    assertHost: async () => assertRunningSystem(await deps.observeWorld()),
-    approval: {
-      id: 'cloudflare-change',
-      onApproved,
-      title: '稼働中のTunnel公開経路の修復（Backend・DBの変更なし）',
-      impact: ['誤って追加されたパス未指定の公開規則3件を削除。既存の公開パスと保護経路は維持する'],
-    },
-  });
-  const after = await deps.observeWorld();
-  assertRunningSystem(after);
-  if (after.edge.ingressConverged !== true || after.edge.ingressDigest !== expected)
-    throw new UnknownState('PROTOCOL_UNVERIFIED', 'Tunnel修復の収束が確認できません', '実観測から再実行');
-  return after;
 }
 
 const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
@@ -1126,20 +1042,6 @@ export async function runLocalBootstrap({ command, deps }) {
         }
         // The recorded image alone already decides: stop before any Cloudflare migration or adoption.
         if (!observed.probeRepair) assertResumable(observed.host);
-        if (observed.edge?.pathlessIngressRepairDigest && !deps.recoverRestored) {
-          if (command !== 'run')
-            throw new NeedsAction('TUNNEL_PATHLESS_REPAIR', '稼働中のTunnelに旧版のパス未指定公開規則があります', 'runで修復Planを承認');
-          observed = await repairPathlessPublicIngress({
-            deps,
-            target,
-            observed,
-            onApproved: () => {
-              changeStarted = true;
-            },
-          });
-          completedStages.push('cloudflare');
-          ui.notice('Tunnel公開経路の修復を再観測しました。Backend・DBは変更していません');
-        }
         if (observed.retired) {
           changeStarted = true;
           await migratePublicProtocol({ deps, target, command, retired: observed.retired, retiredIds: observed.retiredIds });
