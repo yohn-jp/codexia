@@ -122,7 +122,7 @@ export function assertVerificationJobs(jobs) {
 /**
  * Validate the live job set and the certification attempt of a selected Verify run.
  * @param {unknown} jobs
- * @param {{id: number, head_sha: string, run_attempt: number}} run
+ * @param {{id: number, head_sha: string, run_attempt: number, event?: string, head_branch?: string}} run
  */
 export function assertVerificationRunJobs(jobs, run) {
   if (!Array.isArray(jobs) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) {
@@ -144,7 +144,19 @@ export function assertVerificationRunJobs(jobs, run) {
   if (jobs.find(job => job.name === 'certification')?.run_attempt !== run.run_attempt) {
     throw new Error('Verify certification attempt mismatch');
   }
-  assertVerificationJobs(jobs);
+  const cert = jobs.find(job => job.name === 'certification');
+  const compact = cert?.steps?.filter(step => step.name === 'Certify reused exact-SHA main queue proof') ?? [];
+  if (
+    run.event === 'push' &&
+    run.head_branch === 'main' &&
+    compact.length === 1 &&
+    compact[0].status === 'completed' &&
+    compact[0].conclusion === 'success'
+  ) {
+    assertNamedJobs(jobs, ['plan', 'certification'], [...PR_PROOF_SKIPPED_JOBS, ADVISORY_PR_COVERAGE_JOB]);
+    if (!PR_PROOF_SKIPPED_JOBS.every(name => jobs.some(job => job.name === name && job.conclusion === 'skipped')))
+      throw new Error('Compact main verification does not contain the exact skipped job set');
+  } else assertVerificationJobs(jobs);
 }
 
 /** @param {string} tag @param {string} expectedSha @param {string} actualSha */

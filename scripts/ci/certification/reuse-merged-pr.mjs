@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deploymentConfigIdentity } from '../../deployment/bootstrap/public-env.mjs';
 // Read-only certification of a merged PR's source tree; never promote PR bytes here.
 import { actionsRepository, assertArtifactRunRepository, deploymentRepository, matchesRunRepository } from '../../github/repository.mjs';
 import { ADVISORY_PR_COVERAGE_JOB, PR_PROOF_SKIPPED_JOBS } from '../../release/components/policy.mjs';
@@ -199,28 +200,28 @@ function mainContext(repository, currentRun, sourceSha, workflowPath, event = 'p
   return context;
 }
 
-async function exactPrRun({ context, candidate, request }) {
+async function exactProofRun({ context, candidate, request, event = 'pull_request' }) {
   const runs = await apiList(request, `actions/workflows/${context.workflowId}/runs`, 'workflow_runs', {
     head_sha: candidate.head,
-    event: 'pull_request',
+    event,
   });
   const run = newest(
     runs.filter(
       value =>
         value?.head_sha === candidate.head &&
-        value.event === 'pull_request' &&
+        value.event === event &&
         value.workflow_id === context.workflowId &&
         value.path === context.workflowPath &&
         matchesRunRepository(value, context),
     ),
   );
-  assertWorkflowRun(run, context, candidate.head, 'pull_request');
-  assert.ok(success(run), 'Latest PR verification is not successful');
+  assertWorkflowRun(run, context, candidate.head, event);
+  assert.ok(success(run), `Latest ${event === 'pull_request' ? 'PR' : 'Queue'} verification is not successful`);
   return run;
 }
 
 async function mergedPrRun({ context, candidate, request, cutoff = Infinity }) {
-  const run = await exactPrRun({ context, candidate, request });
+  const run = await exactProofRun({ context, candidate, request });
   const prNumber = await mergedPrNumber(run, candidate, context.repoId, request);
   const pr = await request(`pulls/${prNumber}`);
   const mergedAt = assertMergedPull(pr, prNumber, candidate, context.repoId);
@@ -267,7 +268,7 @@ async function openQueuePrRun({ context, candidate, currentRun, request }) {
   assert.equal(pr.base?.ref, 'main');
   assert.equal(pr.base?.sha, candidate.base, 'Queue PR base mismatch');
   assert.ok(sameRepo(pr.head?.repo, context.repoId) && sameRepo(pr.base?.repo, context.repoId), 'Foreign queue PR');
-  const run = await exactPrRun({ context, candidate, request });
+  const run = await exactProofRun({ context, candidate, request });
   assert.equal(run.head_branch, pr.head.ref, 'Workflow branch does not identify the queue PR head');
   assert.ok(Array.isArray(run.pull_requests), 'Invalid PR association inventory');
   if (run.pull_requests.length > 0) {
@@ -329,7 +330,48 @@ export async function readReusableQueueEvidence({ sourceSha, before, repository,
   return evidence;
 }
 
-async function readSourceEvidence({ candidate, proof, request, readArtifact }) {
+/** Main retains its own configuration-bound plan and accepts only a fully executed queue of the same SHA. */
+export async function readReusableMainQueueEvidence({
+  sourceSha,
+  before,
+  repository,
+  currentRun,
+  git,
+  request,
+  readArtifact,
+  mainPlan,
+  configurationIdentity,
+}) {
+  const context = mainContext(repository, currentRun, sourceSha, WORKFLOW);
+  assert.match(before, shaPattern);
+  assert.equal(git(['rev-parse', 'HEAD']).trim(), sourceSha);
+  assert.equal(git(['merge-base', before, sourceSha]).trim(), before, 'Main push is not a fast-forward');
+  const candidate = {
+    sourceSha,
+    base: before,
+    head: sourceSha,
+    tree: git(['rev-parse', `${sourceSha}^{tree}`]).trim(),
+    files: changedPaths(git, before, sourceSha),
+  };
+  assert.match(candidate.tree, shaPattern);
+  validateVerificationPlan(mainPlan);
+  assert.equal(mainPlan.event, 'push');
+  assert.equal(mainPlan.mode, 'full');
+  assert.equal(mainPlan.sha, sourceSha);
+  assert.equal(mainPlan.base, before);
+  assert.deepEqual(mainPlan.files, candidate.files);
+  assert.match(configurationIdentity ?? '', /^[a-f0-9]{64}$/u);
+  assert.equal(mainPlan.configurationIdentity, configurationIdentity, 'Main configuration identity mismatch');
+  assertExactSwiftWorkflowImpact(mainPlan, { event: 'push', base: before, sha: sourceSha });
+  const run = await exactProofRun({ context, candidate, request, event: 'merge_group' });
+  queuePrNumber(run, candidate);
+  const jobs = await completedPrJobs(run, request, queueCreatedAt(currentRun));
+  const evidence = await readSourceEvidence({ candidate, proof: { run, jobs }, request, readArtifact, assertSourcePlan: assertQueuePlan });
+  assert.deepEqual(evidence.plan.tasks, mainPlan.tasks, 'Queue obligations do not match the main plan');
+  return evidence;
+}
+
+async function readSourceEvidence({ candidate, proof, request, readArtifact, assertSourcePlan = assertCandidatePlan }) {
   const { sourceSha } = candidate;
   const { run, jobs, prNumber = null, mergedAt = null, headRef = null } = proof;
   const cert = assertCertificationJob(jobs, run);
@@ -341,7 +383,7 @@ async function readSourceEvidence({ candidate, proof, request, readArtifact }) {
   const [selectedPlan] = selectedArtifacts(inventory, [planArtifact.id], identity, 'plan');
   assertArtifactRunRepository(selectedPlan, run);
   const plan = await readArtifact(selectedPlan, 'ci-plan.json');
-  assertCandidatePlan(plan, candidate);
+  assertSourcePlan(plan, candidate);
   assertFullModelJob(plan, jobs);
   const evidence = selectLatestEvidenceArtifacts(plan, artifacts, jobs, identity);
   const selected = selectedArtifacts(
@@ -477,10 +519,10 @@ async function main() {
     GITHUB_EVENT_PATH: eventPath,
   } = process.env;
   assert.ok(['plan', 'certify', 'dedicated'].includes(command));
-  // plan/certify reuse a PR proof only for a Merge Queue candidate; main pushes reuse only dedicated proofs.
-  const isQueue = command !== 'dedicated';
+  const isQueue = event === 'merge_group';
+  const mainReuse = !isQueue && command !== 'dedicated';
+  if (command === 'dedicated') assert.equal(event, 'push');
   if (isQueue) {
-    assert.equal(event, 'merge_group');
     assert.ok(ref?.startsWith(`refs/heads/${QUEUE_REF_PREFIX}`), 'Not a main merge queue ref');
   } else {
     assert.equal(event, 'push');
@@ -509,13 +551,23 @@ async function main() {
     assert.equal(String(currentRun.id), runId);
     assert.ok(matchesRunRepository(currentRun, context), 'Verify repository mismatch');
     if (isQueue) assert.equal(`refs/heads/${currentRun.head_branch}`, ref, 'Queue run ref mismatch');
-    const verify = isQueue ? readReusableQueueEvidence : verifyReusableDedicatedProof;
+    const verify = isQueue ? readReusableQueueEvidence : mainReuse ? readReusableMainQueueEvidence : verifyReusableDedicatedProof;
     return verify({
       sourceSha,
       before: isQueue ? payload.merge_group.base_sha : payload.before,
       repository,
       currentRun,
       request,
+      ...(mainReuse
+        ? {
+            mainPlan: JSON.parse(await readFile(process.env.CODEXIA_CI_PLAN_PATH, 'utf8')),
+            configurationIdentity: deploymentConfigIdentity(
+              context,
+              process.env.CODEXIA_PUBLIC_ORIGIN,
+              process.env.CODEXIA_MANAGEMENT_HOSTNAME,
+            ),
+          }
+        : {}),
       git: args => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15000 }),
       readArtifact: async (artifact, filename) =>
         JSON.parse(await extractJsonEntry(await downloadArtifact(artifact, repository, token), filename)),
@@ -546,7 +598,7 @@ async function main() {
   }
   assertCompactNeeds(JSON.parse(process.env.CODEXIA_REQUIRED_RESULTS ?? 'null'));
   await resolve();
-  const message = `Certified exact queue source ${sourceSha} from a freshly revalidated PR proof. No release artifact promoted.`;
+  const message = `Certified exact ${mainReuse ? 'main' : 'queue'} source ${sourceSha} from a freshly revalidated ${mainReuse ? 'full queue' : 'PR'} proof. No release artifact promoted.`;
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
 }
