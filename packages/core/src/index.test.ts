@@ -1238,6 +1238,68 @@ test('search and writing statistics share immutable Unicode-aware scene data', a
   assert.equal(stats.stats.totalCharCount, 5);
   assert.deepEqual(stats.snapshot, search.snapshot);
 });
+test('writing statistics read only the manuscript revisions that changed since an earlier version', async () => {
+  const p = await hierarchy();
+  let loaded = 0;
+  const bound = <T extends object>(target: T, key: string | symbol) => {
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const counted = new Proxy(persistence, {
+    get: (target, key) =>
+      key === 'read'
+        ? (work: Parameters<typeof persistence.read>[0]) =>
+            target.read(reader =>
+              work(
+                new Proxy(reader, {
+                  get: (source, name) =>
+                    name === 'getDocumentHeadRevisions'
+                      ? (...input: Parameters<typeof source.getDocumentHeadRevisions>) => {
+                          loaded += input[1].length;
+                          return source.getDocumentHeadRevisions(...input);
+                        }
+                      : bound(source, name),
+                }),
+              ),
+            )
+        : bound(target, key),
+  });
+  const reusing = new CoreStore({ persistence: counted });
+  assert.equal((await reusing.writingStatsSnapshot(p.id)).stats.totalCharCount, 5);
+  assert.equal(loaded, 1);
+  await createHierarchy(p.id, {
+    kind: 'scene',
+    id: 's2',
+    title: 'Second',
+    volumeId: 'v1',
+    chapterId: 'c1',
+    manuscriptBody: 'Second',
+  });
+  loaded = 0;
+  const added = await reusing.writingStatsSnapshot(p.id);
+  assert.equal(loaded, 1);
+  assert.deepEqual(added, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+  const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Scene'));
+  const body = present(await persistence.read(reader => reader.getRevision(p.id, scene.id, present(scene.headRevisionId)))).markdown;
+  const rewritten = `Rewritten ${body}`;
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: p.id,
+      documentId: scene.id,
+      baseRevisionId: present(scene.headRevisionId),
+      authorId: 'author',
+      clientId: 'testing',
+      idempotencyKey: randomUUID(),
+      changes: [{ fromUtf16: 0, toUtf16: 0, insert: 'Rewritten ' }],
+      resultingSha256: createHash('sha256').update(rewritten).digest('hex'),
+    }),
+  );
+  loaded = 0;
+  const edited = await reusing.writingStatsSnapshot(p.id);
+  assert.equal(loaded, 1);
+  assert.deepEqual(edited, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+});
+
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {
   const p = await hierarchy();
   await createHierarchy(p.id, {
