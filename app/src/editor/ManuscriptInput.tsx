@@ -39,6 +39,8 @@ export interface ManuscriptInputHandle {
   openSelectionToolbar(): boolean;
   /** Opens the work completion candidates for the reading at the selection. Nothing is applied. */
   openWorkCompletion(): boolean;
+  /** Withdraws candidates when the coordinator opens a new document session. */
+  closeWorkCompletion(): void;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
   revealCaret(): boolean;
@@ -294,6 +296,9 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       openWorkCompletion() {
         markupRef.current?.close();
         return completionRef.current?.open() ?? false;
+      },
+      closeWorkCompletion() {
+        completionRef.current?.close();
       },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;

@@ -438,6 +438,8 @@ export function PersistenceWorkspace({
         setPageError('');
         return;
       case 'document-opened': {
+        // A new session may have identical text and the same CodeMirror instance.
+        editorRef.current?.closeWorkCompletion();
         const { projectId: openedProjectId, documentId: openedDocumentId, revision } = event;
         if (!event.sameDocument) {
           textSelectionRef.current = null;
