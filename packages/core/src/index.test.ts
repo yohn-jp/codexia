@@ -1266,7 +1266,7 @@ test('search and writing statistics share immutable Unicode-aware scene data', a
 });
 /** Counts the head revision bodies that a store loads. */
 function countingHeadReads() {
-  const reads = { loaded: 0 };
+  const reads = { loaded: 0, hashes: 0, hashOverride: undefined as string | null | undefined };
   const bound = <T extends object>(target: T, key: string | symbol) => {
     const value = Reflect.get(target, key);
     return typeof value === 'function' ? value.bind(target) : value;
@@ -1284,7 +1284,14 @@ function countingHeadReads() {
                           reads.loaded += input[1].length;
                           return source.getDocumentHeadRevisions(...input);
                         }
-                      : bound(source, name),
+                      : name === 'getDocumentHeadRevisionHashes'
+                        ? async (...input: Parameters<typeof source.getDocumentHeadRevisionHashes>) => {
+                            reads.hashes += input[1].length;
+                            const hashes = await source.getDocumentHeadRevisionHashes(...input);
+                            const { hashOverride } = reads;
+                            return hashOverride === undefined ? hashes : hashes.map(row => ({ ...row, sha256: hashOverride }));
+                          }
+                        : bound(source, name),
                 }),
               ),
             )
@@ -1335,13 +1342,21 @@ test('literal search reads bodies only for the places that title matches leave o
   const p = await hierarchy();
   const { counted, reads } = countingHeadReads();
   const searching = new CoreStore({ persistence: counted });
-  const titleOnly = await searching.searchSnapshot(p.id, 'e', 1);
+  const { snapshot } = await core.reader(p.id);
+  const titleOnly = await searching.searchSnapshot(p.id, 'e', 1, snapshot);
   assert.deepEqual(
     titleOnly.results.map(result => result.field),
     ['name'],
   );
   assert.equal(reads.loaded, 0);
-  const all = await searching.searchSnapshot(p.id, 'e', 100);
+  assert.equal(reads.hashes, 1);
+  for (const hashOverride of [null, '0'.repeat(64)]) {
+    reads.hashOverride = hashOverride;
+    await assert.rejects(searching.searchSnapshot(p.id, 'e', 1, snapshot), { code: 'snapshot_unavailable' });
+    assert.equal(reads.loaded, 0);
+  }
+  reads.hashOverride = undefined;
+  const all = await searching.searchSnapshot(p.id, 'e', 100, snapshot);
   assert.deepEqual(all.results[0], titleOnly.results[0]);
   assert.ok(all.results.some(result => result.field === 'body'));
   assert.equal(reads.loaded, 1);

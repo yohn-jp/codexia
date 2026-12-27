@@ -394,15 +394,30 @@ export class CoreReadModel {
     const capped = Math.min(limit, 100);
     // Title matches outrank body matches and need no body, so bodies are read only until the remaining places are filled.
     const results = documents.flatMap(document => matchesIn(document, 'name', document.title)).slice(0, capped);
-    for (let start = 0; results.length < capped && start < documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
+    for (let start = 0; start < documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
       const batch = documents.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
-      const bodies = await this.resolveSnapshotFiles(
-        projectId,
-        batch.map(document => {
-          const path = bodyPathOf(document);
-          return path ? manifest.files[path] : undefined;
-        }),
-      );
+      const files = batch.map(document => {
+        const path = bodyPathOf(document);
+        return path ? manifest.files[path] : undefined;
+      });
+      if (results.length >= capped) {
+        // Preserve the immutable snapshot error contract without loading bodies that cannot change the results.
+        const heads = files.flatMap(file => (file && 'revisionId' in file ? [file] : []));
+        if (heads.length) {
+          const hashes = await this.persistence.read(reader => reader.getDocumentHeadRevisionHashes(pid(projectId), heads));
+          for (const [position, head] of heads.entries()) {
+            const observed = hashes[position];
+            if (
+              observed?.documentId !== head.documentId ||
+              observed.revisionId !== head.revisionId ||
+              observed.sha256 !== head.revision
+            )
+              fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
+          }
+        }
+        continue;
+      }
+      const bodies = await this.resolveSnapshotFiles(projectId, files);
       results.push(
         ...batch.flatMap((document, position) => {
           const entry = bodies[position];
