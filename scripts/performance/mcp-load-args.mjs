@@ -35,21 +35,41 @@ export function parseMcpLoadArgs(argv) {
   };
 }
 
+/**
+ * What else was running when a save started. `alone` has no MCP client at all; `after` is a save of a mixed trial
+ * that started once every client had finished, so it never counts as measured under load.
+ */
+export function saveLoad(concurrency, activeWorkers) {
+  if (concurrency === 0) return 'alone';
+  return activeWorkers > 0 ? 'mixed' : 'after';
+}
+
+/** `first` is decided by the requests actually sent, so a skipped request never turns the later one into `reuse`. */
+export function phaseRecorder() {
+  const sent = new Set();
+  return operation => {
+    const phase = sent.has(operation) ? 'reuse' : 'first';
+    sent.add(operation);
+    return phase;
+  };
+}
+
 /** Latency percentiles cover successful attempts only; failures are counted beside them, never averaged in. */
 export function summarizeAttempts(attempts, distribution) {
   const groups = new Map();
   for (const attempt of attempts) {
-    const key = JSON.stringify([attempt.concurrency, attempt.operation, attempt.phase]);
+    const key = JSON.stringify([attempt.concurrency, attempt.operation, attempt.load, attempt.phase]);
     groups.set(key, [...(groups.get(key) ?? []), attempt]);
   }
-  return [...groups].map(([key, rows]) => {
-    const [concurrency, operation, phase] = JSON.parse(key);
+  const summary = [...groups].map(([key, rows]) => {
+    const [concurrency, operation, load, phase] = JSON.parse(key);
     const failed = rows.filter(row => row.error !== undefined);
     const errors = {};
     for (const row of failed) errors[row.error] = (errors[row.error] ?? 0) + 1;
     return {
       concurrency,
       operation,
+      load,
       phase,
       attempts: rows.length,
       failures: failed.length,
@@ -58,4 +78,21 @@ export function summarizeAttempts(attempts, distribution) {
       ms: distribution(rows.filter(row => row.error === undefined).map(row => row.ms)),
     };
   });
+  // A mixed condition whose saves all missed the load says so with an empty row instead of omitting it.
+  const measured = new Set(summary.map(row => JSON.stringify([row.concurrency, row.operation, row.load, row.phase])));
+  for (const concurrency of new Set(attempts.map(attempt => attempt.concurrency))) {
+    if (concurrency === 0 || measured.has(JSON.stringify([concurrency, 'save', 'mixed', 'reuse']))) continue;
+    summary.push({
+      concurrency,
+      operation: 'save',
+      load: 'mixed',
+      phase: 'reuse',
+      attempts: 0,
+      failures: 0,
+      failureRate: null,
+      errors: {},
+      ms: distribution([]),
+    });
+  }
+  return summary;
 }

@@ -4,8 +4,9 @@
 //   node scripts/performance/mcp-load.mjs <dataset> <output-dir> [--revisions N] [--concurrency 0,1,4,8,16,32]
 //                                         [--trials N] [--saves N] [--cycles N] [--save-interval-ms N]
 //
-// Every trial starts a new API process. `first` is the first request of each operation by each client in that process
-// (and its first save); `reuse` is every later request. PostgreSQL buffers stay warm across trials.
+// Every trial starts a new API process on a fresh copy of the seeded database, so earlier trials leave no saves,
+// revisions or proposals behind. `first` is the first request actually sent for an operation by each client in that
+// process (and its first save); `reuse` is every later request. Saves are also separated by the load beside them.
 import { fork } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -16,7 +17,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { distribution, save, sourceIdentity } from './common.mjs';
 import { generate } from './dataset.mjs';
-import { parseMcpLoadArgs, summarizeAttempts } from './mcp-load-args.mjs';
+import { parseMcpLoadArgs, phaseRecorder, saveLoad, summarizeAttempts } from './mcp-load-args.mjs';
 import { databaseTarget, postgresFixture } from './postgres-fixture.mjs';
 
 const options = parseMcpLoadArgs(process.argv.slice(2));
@@ -32,6 +33,35 @@ const { Client, StreamableHTTPClientTransport } = await import(requireMcp.resolv
 const REQUEST_TIMEOUT_MS = 60_000;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Run statements on the maintenance database; CREATE/DROP DATABASE cannot run inside the database itself. */
+async function maintenance(...statements) {
+  const url = new URL(databaseUrl);
+  url.pathname = '/postgres';
+  const client = new PgClient({ connectionString: url.href });
+  await client.connect();
+  try {
+    for (const statement of statements) await client.query(statement);
+  } finally {
+    await client.end();
+  }
+}
+
+async function databaseState(projectId) {
+  const client = new PgClient({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const result = await client.query(
+      `SELECT (SELECT count(*) FROM document_revision WHERE project_id = $1) AS revisions,
+              (SELECT version FROM project WHERE id = $1) AS project_version,
+              pg_database_size(current_database()) AS database_bytes`,
+      [projectId],
+    );
+    return Object.fromEntries(Object.entries(result.rows[0]).map(([key, value]) => [key, Number(value)]));
+  } finally {
+    await client.end();
+  }
+}
 
 /** Append non-head history rows with full bodies up to the requested total, directly in PostgreSQL. */
 async function addHistory(projectId, total) {
@@ -98,7 +128,7 @@ function errorCode(error) {
 
 async function trial({ concurrency, projectId, sceneIds, target, attempts, trialIndex }) {
   const server = await startServer(projectId);
-  const record = async (operation, first, action) => {
+  const record = async (operation, load, phase, action) => {
     const at = performance.now();
     let error, value;
     try {
@@ -110,7 +140,8 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
       concurrency,
       trial: trialIndex,
       operation,
-      phase: first ? 'first' : 'reuse',
+      load,
+      phase,
       ms: performance.now() - at,
       ...(error === undefined ? {} : { error }),
     });
@@ -147,14 +178,15 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
     };
     let activeWorkers = concurrency;
     const worker = async (client, index) => {
+      const phaseOf = phaseRecorder();
+      const request = (operation, action) => record(operation, 'mixed', phaseOf(operation), action);
       try {
         for (let cycle = 0; cycle < options.cycles; cycle++) {
-          const first = cycle === 0;
           const sceneId = sceneIds[(trialIndex + index * options.cycles + cycle) % sceneIds.length];
-          await record('mcp.search', first, () => call(client, 'search_lexical', { query: 'benchmarkneedle' }));
-          const entity = await record('mcp.get_entity', first, () => call(client, 'get_entity', { id: sceneId }));
+          await request('mcp.search', () => call(client, 'search_lexical', { query: 'benchmarkneedle' }));
+          const entity = await request('mcp.get_entity', () => call(client, 'get_entity', { id: sceneId }));
           if (!entity) continue;
-          await record('mcp.update_entity', first, () =>
+          await request('mcp.update_entity', () =>
             call(client, 'update_entity', {
               id: sceneId,
               base_revision: entity.data.revision,
@@ -168,11 +200,12 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
       }
     };
     const saver = async () => {
+      const phaseOf = phaseRecorder();
       // Keeps saving until every MCP worker has finished, so each MCP request runs beside an active author.
       for (let index = 0; index < options.saves || activeWorkers > 0; index++) {
         const insert = '\n追記。';
         const markdown = target.markdown + insert;
-        const saved = await record('save', index === 0, () =>
+        const saved = await record('save', saveLoad(concurrency, activeWorkers), phaseOf('save'), () =>
           api(`/documents/${target.documentId}`, {
             method: 'PATCH',
             headers: { 'content-type': 'application/json', 'x-client-id': 'mcp-load', 'idempotency-key': randomUUID() },
@@ -205,7 +238,7 @@ await mkdir(options.output); // fresh output directory only
 const datasetPath = join(options.output, 'dataset');
 const manifest = await generate(datasetPath, options.dataset);
 const report = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   status: 'running',
   source: sourceIdentity(),
   node: process.version,
@@ -222,6 +255,9 @@ const report = {
   attempts: [],
 };
 const output = join(options.output, 'mcp-load.json');
+const database = databaseTarget(databaseUrl).database;
+const seedDatabase = `${database}_seed`;
+let seedCreated = false;
 try {
   console.log(`Seeding ${options.dataset}`);
   const fixture = await postgresFixture(datasetPath);
@@ -232,11 +268,18 @@ try {
   report.history = await addHistory(fixture.project.id, options.revisions);
   const sceneIds = fixture.sceneRecords.map(row => row.document.id);
   const last = fixture.sceneRecords.at(-1);
-  const target = { documentId: last.document.id, revisionId: last.revision.id, markdown: last.revision.markdown };
+  const seeded = { documentId: last.document.id, revisionId: last.revision.id, markdown: last.revision.markdown };
+  await maintenance(`CREATE DATABASE "${seedDatabase}" TEMPLATE "${database}"`);
+  seedCreated = true;
+  report.trials = [];
   for (const concurrency of options.concurrency) {
     for (let trialIndex = 0; trialIndex < options.trials; trialIndex++) {
       console.log(`concurrency ${concurrency}, trial ${trialIndex + 1}/${options.trials}`);
+      await maintenance(`DROP DATABASE "${database}" WITH (FORCE)`, `CREATE DATABASE "${database}" TEMPLATE "${seedDatabase}"`);
+      const before = await databaseState(fixture.project.id);
+      const target = { ...seeded };
       await trial({ concurrency, projectId: fixture.project.id, sceneIds, target, attempts: report.attempts, trialIndex });
+      report.trials.push({ concurrency, trial: trialIndex, before, after: await databaseState(fixture.project.id) });
       report.summary = summarizeAttempts(report.attempts, distribution);
       await save(output, report);
     }
@@ -247,6 +290,7 @@ try {
   report.error = { message: error.message, stack: error.stack };
   process.exitCode = 1;
 } finally {
+  if (seedCreated) await maintenance(`DROP DATABASE IF EXISTS "${seedDatabase}" WITH (FORCE)`);
   report.summary = summarizeAttempts(report.attempts, distribution);
   await save(output, report);
   console.log(`${report.status}: ${output}`);
