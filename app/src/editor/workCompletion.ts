@@ -1,4 +1,4 @@
-import { parseManuscriptMarkup } from '@codexia/contracts/manuscript';
+import { parseManuscriptMarkup, readingKey } from '@codexia/contracts/manuscript';
 
 /** UX-CONTRACT S-14: looks a reading up among the explicit ruby of one manuscript. Offsets are source UTF-16. */
 export type WorkCompletionLookup =
@@ -22,14 +22,6 @@ const MAX_QUERY_GRAPHEMES = 64;
 const MAX_CANDIDATES = 3;
 const KANA = /^[\p{sc=Hiragana}\p{sc=Katakana}ーｰﾞﾟ][\u3099\u309aﾞﾟ]*$/u;
 const graphemes = new Intl.Segmenter('ja', { granularity: 'grapheme' });
-
-/** The comparison key of a reading. It never replaces manuscript or candidate text. */
-function readingKey(text: string): string {
-  return text
-    .normalize('NFKC')
-    .replace(/[\u30a1-\u30f6]/gu, character => String.fromCharCode(character.charCodeAt(0) - 0x60))
-    .normalize('NFC');
-}
 
 type Markup = ReturnType<typeof parseManuscriptMarkup>;
 

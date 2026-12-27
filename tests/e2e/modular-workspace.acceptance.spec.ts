@@ -1560,6 +1560,7 @@ test('full profile exposes optional lexical search and terminology without chang
     },
     { action: 'search.terms.propose', input: { ...existing, aliases: ['Updated alias'] }, kind: 'term_registry_update' },
     { action: 'search.terms.remove', input: { id: existing.id }, kind: 'term_registry_remove' },
+    { action: 'search.readings.propose', input: { surface: '佳苗', readings: ['かなえ'] }, kind: 'reading_dictionary_update' },
   ];
   for (const { action, input, kind } of proposedInputs) {
     const response = await fixture.author.fetch(`${projectPath}/actions/${action}`, {
@@ -1807,7 +1808,7 @@ test('desktop floating panels preserve drafts and saved layout geometry', async 
   await expect(manuscript).toBeFocused();
   expect(await manuscript.evaluate(() => window.getSelection()?.toString())).toBe(selection);
   await page.keyboard.insertText('！');
-  await expect(manuscript).toHaveText(draft.slice(0, -1) + '！');
+  await expect(manuscript).toHaveText(`${draft.slice(0, -1)}！`);
   await manuscript.press('Control+z');
   await expect(manuscript).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);

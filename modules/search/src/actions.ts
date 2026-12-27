@@ -17,6 +17,7 @@ import { z } from 'zod/v4';
 import { SnapshotIndexCache } from './index-cache.js';
 import { MAX_TERM_LENGTH } from './limits.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
+import { createReadingActions } from './reading-actions.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
 import {
   normalizeTerm,
@@ -237,6 +238,7 @@ export function createSearchActions(
   };
 
   return [
+    ...createReadingActions(),
     defineModuleAction('search.query', 'compute', queryInput, async (raw, context) => {
       const input = raw as ReturnType<typeof queryInput.parse>;
       const index = await indexes.get(context.reader, context.signal);

@@ -143,3 +143,11 @@ export function displayText(source: string): DisplayText {
     },
   };
 }
+
+/** Comparison key of a reading (UX-CONTRACT S-14). It never replaces manuscript or candidate text. */
+export function readingKey(text: string): string {
+  return text
+    .normalize('NFKC')
+    .replace(/[\u30a1-\u30f6]/gu, character => String.fromCharCode(character.charCodeAt(0) - 0x60))
+    .normalize('NFC');
+}
