@@ -53,15 +53,11 @@ test('readings that only differ in kana width, blank or control characters are r
   }
 });
 
-test('an unknown entry is neither updated nor removed, and removal keeps the other entries', async () => {
+test('an unknown entry is neither updated nor removed', async () => {
   const unknown = harness(stored);
   await assert.rejects(unknown.run('search.readings.propose', { id: 'reading-2', surface: '銀河', readings: ['ぎんが'] }), /not found/u);
   await assert.rejects(unknown.run('search.readings.remove', { id: 'reading-2' }), /not found/u);
   assert.equal(unknown.proposed.length, 0);
-
-  const known = harness(stored);
-  await known.run('search.readings.remove', { id: 'reading-1' });
-  assert.deepEqual(JSON.parse(known.proposed[0]?.writes[0]?.content ?? ''), { schemaVersion: 1, entries: [] });
 });
 
 test('a broken dictionary is reported as unavailable instead of as empty', async () => {

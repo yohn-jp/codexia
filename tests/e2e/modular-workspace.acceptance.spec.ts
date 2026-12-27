@@ -1735,8 +1735,34 @@ test('a registered reading becomes a work completion candidate after the author 
     await expect(candidate).toBeVisible({ timeout: 1000 });
   }).toPass();
   await expect(candidate).toContainText('えるでぃあおうこく・国家');
+  await page.keyboard.press('Escape');
+
+  // A new version of the work drops the list at once: while the next read is unanswered the old entry is not offered.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/actions/search.readings.list', async route => {
+    await held;
+    await route.continue();
+  });
+  await replaceManuscript(page, '朝、彼はえるで');
+  await expectServerSaved(page);
+  await manuscript.click();
+  await page.keyboard.press('Control+End');
+  await actions.getByText('その他', { exact: true }).click();
+  await actions.getByRole('button', { name: '作品補完' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '登録した読みを取得中です。' })).toBeVisible();
+  await expect(candidate).toHaveCount(0);
+  release();
+  // 「その他」 toggles, so a menu left open would be closed by the first click; the retry opens it again.
+  await expect(async () => {
+    await actions.getByText('その他', { exact: true }).click();
+    await actions.getByRole('button', { name: '作品補完' }).click({ timeout: 1000 });
+    await expect(candidate).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await candidate.click();
-  await expect.poll(() => readManuscriptMarkdown(page)).toContain('彼はエルディア王国');
+  await expect.poll(() => readManuscriptMarkdown(page)).toContain('朝、彼はエルディア王国');
 });
 
 test('the placed local inference panel survives tab and saved revision changes, and closes on removal', async ({

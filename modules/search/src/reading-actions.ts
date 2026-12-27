@@ -37,7 +37,9 @@ const proposalInput = declaredInput(
       .describe(`Optional label shown beside the candidate, at most ${MAX_READING_KIND_LENGTH} code points`),
   }),
 );
-const removalInput = declaredInput(z.object({ id: entryId }));
+const removalInput = declaredInput(
+  z.object({ id: entryId.describe('ID of the registered entry to remove, as returned by search.readings.list') }),
+);
 const emptyInput = declaredInput(z.looseObject({}));
 
 const byteLength = (content: string): number => new TextEncoder().encode(content).byteLength;
