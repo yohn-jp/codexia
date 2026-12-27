@@ -221,7 +221,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
               key={`${candidate.text}\n${candidate.reading}`}
               onClick={() => accept(offer, candidate.text)}
             >
-              {candidate.text} <small>ルビ由来・{candidate.reading}</small>
+              {candidate.text} <small>{candidate.reading}</small>
             </button>
           ))}
         </div>
