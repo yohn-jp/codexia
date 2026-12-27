@@ -68,3 +68,19 @@ test('a broken dictionary is reported as unavailable instead of as empty', async
   const result = await harness('{').run('search.readings.list', {});
   assert.deepEqual(result.ok && result.data, { entries: [], warning: 'reading_dictionary_unavailable' });
 });
+
+test('an oversized dictionary takes no addition or update, even one that would bring it under the limit', async () => {
+  const long = JSON.stringify({ schemaVersion: 1, entries: [{ id: 'reading-1', surface: '佳苗', readings: ['かなえ'] }] });
+  const { run, proposed } = harness(`${long}${' '.repeat(1024 * 1024)}`);
+  await assert.rejects(run('search.readings.propose', { id: 'reading-1', surface: '佳', readings: ['か'] }), /remove entries/u);
+  assert.equal(proposed.length, 0);
+  assert.equal((await run('search.readings.remove', { id: 'reading-1' })).ok, true);
+});
+
+test('the published input schema states the length limits', () => {
+  const propose = createReadingActions().find(action => action.id === 'search.readings.propose');
+  const schema = propose?.inputSchema.toJSONSchema?.() as { properties: Record<string, { maxLength?: number; maxItems?: number }> };
+  assert.equal(schema.properties.surface?.maxLength, 256);
+  assert.equal(schema.properties.kind?.maxLength, 32);
+  assert.equal(schema.properties.readings?.maxItems, 8);
+});
