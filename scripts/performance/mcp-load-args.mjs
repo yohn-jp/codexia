@@ -54,7 +54,7 @@ export function phaseRecorder() {
   };
 }
 
-/** Latency percentiles cover successful attempts only; failures are counted beside them, never averaged in. */
+/** Latency percentiles cover successful attempts only; each failure code keeps its own count and elapsed times. */
 export function summarizeAttempts(attempts, distribution) {
   const groups = new Map();
   for (const attempt of attempts) {
@@ -65,7 +65,10 @@ export function summarizeAttempts(attempts, distribution) {
     const [concurrency, operation, load, phase] = JSON.parse(key);
     const failed = rows.filter(row => row.error !== undefined);
     const errors = {};
-    for (const row of failed) errors[row.error] = (errors[row.error] ?? 0) + 1;
+    for (const code of new Set(failed.map(row => row.error))) {
+      const times = failed.filter(row => row.error === code).map(row => row.ms);
+      errors[code] = { count: times.length, ms: distribution(times) };
+    }
     return {
       concurrency,
       operation,

@@ -16,7 +16,8 @@ test('failed attempts count toward the failure rate and stay out of the percenti
   assert.equal(summary.attempts, 3);
   assert.equal(summary.failures, 1);
   assert.equal(summary.failureRate, 1 / 3);
-  assert.deepEqual(summary.errors, { timeout: 1 });
+  assert.equal(summary.errors.timeout.count, 1);
+  assert.equal(summary.errors.timeout.ms.p95, 60000);
   assert.equal(summary.ms.n, 2);
   assert.equal(summary.ms.p99, 30);
 });

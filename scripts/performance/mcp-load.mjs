@@ -211,7 +211,8 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
             headers: { 'content-type': 'application/json', 'x-client-id': 'mcp-load', 'idempotency-key': randomUUID() },
             body: JSON.stringify({
               baseRevisionId: target.revisionId,
-              changes: [{ fromUtf16: target.markdown.length, toUtf16: target.markdown.length, insert }],
+              // Replaces the whole body, the same edit as the serial API breakdown, so the two can be compared.
+              changes: [{ fromUtf16: 0, toUtf16: target.markdown.length, insert: markdown }],
               resultingSha256: sha256(markdown),
             }),
           }),
