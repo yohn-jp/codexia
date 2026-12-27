@@ -304,32 +304,37 @@
     },
     {
       "kind": "nativeIosView",
-      "id": "AccountScreen",
-      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
-    },
-    {
-      "kind": "nativeIosView",
       "id": "AuthoringView",
       "classification": "REQ-UI-001 candidate; device acceptance remains unverified"
     },
     {
       "kind": "nativeIosView",
-      "id": "FixtureEditorDestination",
+      "id": "ChangeSetScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
       "kind": "nativeIosView",
-      "id": "FixtureListView",
+      "id": "HistoryScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
       "kind": "nativeIosView",
-      "id": "FixtureProjectView",
+      "id": "KnowledgeScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
       "kind": "nativeIosView",
       "id": "LibraryView",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "ManuscriptText",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "NodeScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
@@ -340,6 +345,26 @@
     {
       "kind": "nativeIosView",
       "id": "ProjectScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "ReadingScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "ReviewScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "RevisionScreen",
+      "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
+    },
+    {
+      "kind": "nativeIosView",
+      "id": "SettingsScreen",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
