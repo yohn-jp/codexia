@@ -3,7 +3,16 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { breakdown, createTrace, instrumentPg, instrumentSerializer, instrumentServer, unionMs } from './request-trace.mjs';
+import {
+  breakdown,
+  createTrace,
+  instrumentPg,
+  instrumentSerializer,
+  instrumentServer,
+  runTraced,
+  startLockWaitSampler,
+  unionMs,
+} from './request-trace.mjs';
 
 // One connection shared by all requests, released from whichever request holds it, as a saturated pg pool does.
 class Pool {
@@ -99,4 +108,32 @@ test('concurrent requests keep their own pool wait, SQL, JSON and bytes, also ac
   }
   assert.ok(Math.max(...results.map(result => result.poolWaitMs)) >= 15, 'the queued request waited for the connection');
   assert.deepEqual(Object.keys(breakdown(traces.get('baseline'))), ['totalMs', 'status', 'responseBytes']);
+});
+
+test('lock waits of parallel connections are counted once and stay within the SQL time', async () => {
+  let waiting = true;
+  class Monitor {
+    async connect() {}
+    async end() {}
+    async query(_, [pids]) {
+      return { rows: waiting ? pids.map(pid => ({ pid })) : [] };
+    }
+  }
+  const sampler = await startLockWaitSampler(Monitor, '', 5);
+  const measure = async () => {
+    const trace = createTrace('parallel');
+    trace.startMs = performance.now();
+    await runTraced(trace, () => Promise.all([11, 12].map(pid => Object.assign(new Client(), { processID: pid }).query())));
+    trace.endMs = performance.now();
+    return breakdown(trace);
+  };
+  try {
+    const blocked = await measure();
+    assert.ok(blocked.lockWaitMs > 0);
+    assert.ok(blocked.lockWaitMs <= blocked.sqlMs, `${blocked.lockWaitMs} > ${blocked.sqlMs}`);
+    waiting = false;
+    assert.equal((await measure()).lockWaitMs, 0);
+  } finally {
+    await sampler.stop();
+  }
 });

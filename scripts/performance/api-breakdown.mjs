@@ -97,24 +97,33 @@ async function main() {
     const projectId = fixture.project.id;
     const documentPath = `/api/v1/persistence/projects/${projectId}/documents/${fixture.historyTarget.document.id}`;
     const searchPath = `/api/projects/${projectId}/search?q=${searchTerm}`;
-    for (let run = 0; run < runs * 2; run++) {
-      // Alternate traced and baseline requests so both see the same data growth.
-      const detailed = run % 2 === 0;
+    // One sequence of the measured requests. Without `detailed` it only warms caches and is not recorded.
+    const sequence = async (run, detailed) => {
+      const measured = operation => (detailed === undefined ? undefined : operation);
       const { revision } = await call(undefined, documentPath);
-      const markdown = `${revision.markdown}\nSynthetic breakdown save ${run}.`;
-      await call('save', documentPath, {
+      // Append at the end, so that this serial run and a concurrent load save the same kind of edit.
+      const insert = `\nSynthetic breakdown save ${run}.`;
+      const end = revision.markdown.length;
+      await call(measured('save'), documentPath, {
         detailed,
         method: 'PATCH',
         headers: { 'content-type': 'application/json', 'idempotency-key': randomUUID(), 'x-client-id': 'performance-harness' },
         body: JSON.stringify({
           baseRevisionId: revision.id,
-          changes: [{ fromUtf16: 0, toUtf16: revision.markdown.length, insert: markdown }],
-          resultingSha256: createHash('sha256').update(markdown).digest('hex'),
+          changes: [{ fromUtf16: end, toUtf16: end, insert }],
+          resultingSha256: createHash('sha256')
+            .update(revision.markdown + insert)
+            .digest('hex'),
         }),
       });
-      await call('get', documentPath, { detailed });
-      await call('search.after-save', searchPath, { detailed });
-      await call('search.repeat', searchPath, { detailed });
+      await call(measured('get'), documentPath, { detailed });
+      await call(measured('search.after-save'), searchPath, { detailed });
+      await call(measured('search.repeat'), searchPath, { detailed });
+    };
+    await sequence('warm-up');
+    for (let run = 0; run < runs * 2; run++) {
+      // Traced and baseline requests take turns going first, so data growth and position favor neither.
+      await sequence(run, run % 4 === 0 || run % 4 === 3);
     }
   } finally {
     try {
@@ -138,6 +147,7 @@ async function main() {
     conditions: {
       runs,
       concurrency: 1,
+      warmUp: 'one unrecorded sequence; traced and baseline sequences alternate which goes first',
       lockWait: 'sampled from pg_stat_activity on a separate connection; included in sqlMs; short waits can be missed',
       lockSamplingErrors: samplerResult.errors,
       segments: 'poolWaitMs, sqlMs, jsonMs and sendMs are wall-clock unions; overlapMs is the time counted by more than one of them',

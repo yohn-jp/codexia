@@ -17,7 +17,7 @@ export function createTrace(operation, detailed = true) {
     responseBytes: 0,
     sqlCount: 0,
     sqlErrors: 0,
-    lockWaitMs: 0,
+    lockWaits: [],
     jsonCount: 0,
     intervals: Object.fromEntries(segments.map(name => [name, []])),
   };
@@ -78,7 +78,7 @@ export function instrumentPg({ Client, Pool }) {
     keepContext(args);
     const trace = current();
     if (!trace) return Reflect.apply(query, this, args);
-    const active = { trace, waitMs: 0 };
+    const active = { waits: [] };
     const start = performance.now();
     activeQueries.set(this.processID, active);
     return observe(this, query, args, error => {
@@ -87,7 +87,7 @@ export function instrumentPg({ Client, Pool }) {
       trace.sqlCount++;
       if (error) trace.sqlErrors++;
       trace.intervals.sql.push([start, end]);
-      trace.lockWaitMs += Math.min(active.waitMs, end - start);
+      for (const [from, to] of active.waits) trace.lockWaits.push([Math.max(from, start), Math.min(to, end)]);
     });
   };
 }
@@ -178,7 +178,7 @@ export function breakdown(trace) {
     sqlCount: trace.sqlCount,
     sqlErrors: trace.sqlErrors,
     sqlMs: unionMs(trace.intervals.sql),
-    lockWaitMs: trace.lockWaitMs,
+    lockWaitMs: unionMs(trace.lockWaits),
     jsonCount: trace.jsonCount,
     jsonMs: unionMs(trace.intervals.json),
     sendMs: unionMs(trace.intervals.send),
@@ -198,8 +198,8 @@ export async function startLockWaitSampler(Client, connectionString, intervalMs)
   let previous = performance.now();
   let errors = 0;
   const sample = async () => {
+    const since = previous;
     const now = performance.now();
-    const elapsed = now - previous;
     previous = now;
     const observed = new Map(activeQueries);
     if (!observed.size) return;
@@ -208,7 +208,7 @@ export async function startLockWaitSampler(Client, connectionString, intervalMs)
        WHERE datname = current_database() AND pid = ANY($1::int[]) AND wait_event_type = 'Lock'`,
       [[...observed.keys()]],
     );
-    for (const { pid } of result.rows) observed.get(pid).waitMs += elapsed;
+    for (const { pid } of result.rows) observed.get(pid).waits.push([since, now]);
   };
   const timer = setInterval(() => {
     pending ??= sample()
