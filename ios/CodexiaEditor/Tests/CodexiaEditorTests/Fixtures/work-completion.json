@@ -1,0 +1,569 @@
+{
+  "cases": [
+    {
+      "id": "T01-a",
+      "title": "全角の縦棒のルビを句点の直前で引く",
+      "source": "｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、あすとら。",
+      "selection": {
+        "anchor": 33,
+        "head": 33
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 29,
+          "to": 33,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、星喰いの獣。",
+          "selection": {
+            "anchor": 34,
+            "head": 34
+          }
+        }
+      }
+    },
+    {
+      "id": "T01-b",
+      "title": "半角の縦棒のルビを句点の直前で引く",
+      "source": "|星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、あすとら。",
+      "selection": {
+        "anchor": 33,
+        "head": 33
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 29,
+          "to": 33,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "|星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、星喰いの獣。",
+          "selection": {
+            "anchor": 34,
+            "head": 34
+          }
+        }
+      }
+    },
+    {
+      "id": "T01-c",
+      "title": "全角と半角の同じルビは1件にまとめる",
+      "source": "｜星喰いの獣《アストラヴォルフ》と|星喰いの獣《アストラヴォルフ》。\nあすとら。",
+      "selection": {
+        "anchor": 39,
+        "head": 39
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 35,
+          "to": 39,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》と|星喰いの獣《アストラヴォルフ》。\n星喰いの獣。",
+          "selection": {
+            "anchor": 40,
+            "head": 40
+          }
+        }
+      }
+    },
+    {
+      "id": "T02-a",
+      "title": "絵文字とCRLFの後ろを置換する",
+      "source": "🌙\r\nあすとら。\r\n｜星喰いの獣《アストラヴォルフ》",
+      "selection": {
+        "anchor": 8,
+        "head": 8
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 4,
+          "to": 8,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "🌙\r\n星喰いの獣。\r\n｜星喰いの獣《アストラヴォルフ》",
+          "selection": {
+            "anchor": 9,
+            "head": 9
+          }
+        }
+      },
+      "editorRange": {
+        "from": 3,
+        "to": 7
+      }
+    },
+    {
+      "id": "T03-a",
+      "title": "合成済みのひらがなを同じ候補に解決する",
+      "source": "｜銀河《ギンガ》\nぎんが",
+      "selection": {
+        "anchor": 12,
+        "head": 12
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 9,
+          "to": 12,
+          "text": "ぎんが"
+        },
+        "reading": "ぎんが",
+        "candidates": [
+          {
+            "text": "銀河",
+            "reading": "ぎんが"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜銀河《ギンガ》\n銀河",
+          "selection": {
+            "anchor": 11,
+            "head": 11
+          }
+        }
+      }
+    },
+    {
+      "id": "T03-b",
+      "title": "半角かなと半角濁点を同じ候補に解決する",
+      "source": "｜銀河《ギンガ》\n\uff77\uff9e\uff9d\uff76\uff9e",
+      "selection": {
+        "anchor": 14,
+        "head": 14
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 9,
+          "to": 14,
+          "text": "\uff77\uff9e\uff9d\uff76\uff9e"
+        },
+        "reading": "ぎんが",
+        "candidates": [
+          {
+            "text": "銀河",
+            "reading": "ぎんが"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜銀河《ギンガ》\n銀河",
+          "selection": {
+            "anchor": 11,
+            "head": 11
+          }
+        }
+      }
+    },
+    {
+      "id": "T03-c",
+      "title": "結合濁点のひらがなを同じ候補に解決する",
+      "source": "｜銀河《ギンガ》\nき\u3099んか\u3099",
+      "selection": {
+        "anchor": 14,
+        "head": 14
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 9,
+          "to": 14,
+          "text": "き\u3099んか\u3099"
+        },
+        "reading": "ぎんが",
+        "candidates": [
+          {
+            "text": "銀河",
+            "reading": "ぎんが"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜銀河《ギンガ》\n銀河",
+          "selection": {
+            "anchor": 11,
+            "head": 11
+          }
+        }
+      }
+    },
+    {
+      "id": "T04-a",
+      "title": "読み完全一致を先に、近い出典の順に並べて3件で打ち切る",
+      "source": "｜聖剣士《せいけんし》。｜政権《せいけん》と｜聖剣伝承《せいけんでんしょう》。｜聖剣《せいけん》。\nせいけん。｜政権《せいけん》",
+      "selection": {
+        "anchor": 54,
+        "head": 54
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 50,
+          "to": 54,
+          "text": "せいけん"
+        },
+        "reading": "せいけん",
+        "candidates": [
+          {
+            "text": "聖剣",
+            "reading": "せいけん"
+          },
+          {
+            "text": "政権",
+            "reading": "せいけん"
+          },
+          {
+            "text": "聖剣伝承",
+            "reading": "せいけんでんしょう"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜聖剣士《せいけんし》。｜政権《せいけん》と｜聖剣伝承《せいけんでんしょう》。｜聖剣《せいけん》。\n聖剣。｜政権《せいけん》",
+          "selection": {
+            "anchor": 52,
+            "head": 52
+          }
+        }
+      }
+    },
+    {
+      "id": "T04-b",
+      "title": "後方だけにある出典はソース出現順に並べる",
+      "source": "せいけん\n｜政権《せいけん》｜聖剣《せいけん》",
+      "selection": {
+        "anchor": 4,
+        "head": 4
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 0,
+          "to": 4,
+          "text": "せいけん"
+        },
+        "reading": "せいけん",
+        "candidates": [
+          {
+            "text": "政権",
+            "reading": "せいけん"
+          },
+          {
+            "text": "聖剣",
+            "reading": "せいけん"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "政権\n｜政権《せいけん》｜聖剣《せいけん》",
+          "selection": {
+            "anchor": 2,
+            "head": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "T04-c",
+      "title": "一致する最長の読み接尾辞だけを置換する",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nこれはあすとら",
+      "selection": {
+        "anchor": 24,
+        "head": 24
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 20,
+          "to": 24,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》\nこれは星喰いの獣",
+          "selection": {
+            "anchor": 25,
+            "head": 25
+          }
+        }
+      }
+    },
+    {
+      "id": "T05-a",
+      "title": "直前にかながなければ適用しない",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nその夜。",
+      "selection": {
+        "anchor": 21,
+        "head": 21
+      },
+      "expected": {
+        "status": "not-applicable",
+        "reason": "no-reading"
+      }
+    },
+    {
+      "id": "T05-b",
+      "title": "未完のルビは候補の出典にしない",
+      "source": "｜銀河《ぎんが\nぎんが",
+      "selection": {
+        "anchor": 11,
+        "head": 11
+      },
+      "expected": {
+        "status": "no-match",
+        "replace": {
+          "from": 8,
+          "to": 11,
+          "text": "ぎんが"
+        },
+        "reading": "ぎんが"
+      }
+    },
+    {
+      "id": "T05-c",
+      "title": "ルビの内部では適用しない",
+      "source": "｜銀河《ぎんが》",
+      "selection": {
+        "anchor": 6,
+        "head": 6
+      },
+      "expected": {
+        "status": "not-applicable",
+        "reason": "inside-markup"
+      }
+    },
+    {
+      "id": "T05-d",
+      "title": "傍点の内部では適用しない",
+      "source": "｜星喰いの獣《アストラヴォルフ》\n《《あすとら》》",
+      "selection": {
+        "anchor": 23,
+        "head": 23
+      },
+      "expected": {
+        "status": "not-applicable",
+        "reason": "inside-markup"
+      }
+    },
+    {
+      "id": "T05-e",
+      "title": "改行をまたぐ選択には適用しない",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nあすと\nら",
+      "selection": {
+        "anchor": 17,
+        "head": 22
+      },
+      "expected": {
+        "status": "not-applicable",
+        "reason": "multiline"
+      }
+    },
+    {
+      "id": "T05-f",
+      "title": "逆方向の選択は許可し、取消しで方向を保つ",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nあすとら。",
+      "selection": {
+        "anchor": 21,
+        "head": 17
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 17,
+          "to": 21,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。",
+          "selection": {
+            "anchor": 22,
+            "head": 22
+          }
+        }
+      }
+    },
+    {
+      "id": "T05-g",
+      "title": "かなの連なりが64書記素を超えたら切り取らない",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nあああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ",
+      "selection": {
+        "anchor": 82,
+        "head": 82
+      },
+      "expected": {
+        "status": "not-applicable",
+        "reason": "too-long"
+      }
+    },
+    {
+      "id": "T06-a",
+      "title": "唯一の出典がある状態",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nあすとら。",
+      "selection": {
+        "anchor": 21,
+        "head": 21
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 17,
+          "to": 21,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。",
+          "selection": {
+            "anchor": 22,
+            "head": 22
+          }
+        }
+      }
+    },
+    {
+      "id": "T06-b",
+      "title": "唯一の出典を削除した後",
+      "source": "星喰いの獣\nあすとら。",
+      "selection": {
+        "anchor": 10,
+        "head": 10
+      },
+      "expected": {
+        "status": "no-match",
+        "replace": {
+          "from": 6,
+          "to": 10,
+          "text": "あすとら"
+        },
+        "reading": "あすとら"
+      }
+    },
+    {
+      "id": "T06-c",
+      "title": "削除を元に戻した後",
+      "source": "｜星喰いの獣《アストラヴォルフ》\nあすとら。",
+      "selection": {
+        "anchor": 21,
+        "head": 21
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 17,
+          "to": 21,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星喰いの獣",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星喰いの獣《アストラヴォルフ》\n星喰いの獣。",
+          "selection": {
+            "anchor": 22,
+            "head": 22
+          }
+        }
+      }
+    },
+    {
+      "id": "T06-d",
+      "title": "Revisionの置換後は新しい版の出典だけを使う",
+      "source": "｜星の狼《アストラヴォルフ》\nあすとら。",
+      "selection": {
+        "anchor": 19,
+        "head": 19
+      },
+      "expected": {
+        "status": "candidates",
+        "replace": {
+          "from": 15,
+          "to": 19,
+          "text": "あすとら"
+        },
+        "reading": "あすとら",
+        "candidates": [
+          {
+            "text": "星の狼",
+            "reading": "あすとらゔぉるふ"
+          }
+        ],
+        "accept": {
+          "candidate": 0,
+          "source": "｜星の狼《アストラヴォルフ》\n星の狼。",
+          "selection": {
+            "anchor": 18,
+            "head": 18
+          }
+        }
+      }
+    }
+  ]
+}
