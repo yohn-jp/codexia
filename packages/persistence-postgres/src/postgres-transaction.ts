@@ -168,6 +168,63 @@ function assertLinkableKnowledgeNode(node: KnowledgeNode): void {
   if (node.status === 'retired' || node.deletedAt) throw validationError('A retired Knowledge node cannot receive confirmed links');
 }
 
+interface CurrentReadSetEntry {
+  actualVersion: number | null;
+  actualRevisionId: string | null;
+}
+
+/** Each query takes the project and one array per identity column, and returns the 1-based `ordinal` of each row found. */
+const versionedRows = (table: string, columns = 'target.version', condition = '') => ({
+  columns: 1,
+  statement: `SELECT wanted.ordinal, ${columns} FROM unnest($2::uuid[]) WITH ORDINALITY AS wanted(id, ordinal)
+    JOIN ${table} target ON target.project_id = $1 AND target.id = wanted.id${condition} FOR UPDATE OF target`,
+});
+const linkRows = (table: string, first: string, second: string) => ({
+  columns: 2,
+  statement: `SELECT wanted.ordinal, 1 AS version FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS wanted(first, second, ordinal)
+    JOIN ${table} target ON target.project_id = $1 AND target.${first} = wanted.first AND target.${second} = wanted.second
+    FOR UPDATE OF target`,
+});
+const READ_SET_QUERIES: Record<ChangeSetReadSetEntry['resource'], { columns: number; statement: string }> = {
+  document: versionedRows('document', 'target.version, target.head_revision_id', ' AND target.deleted_at IS NULL'),
+  module_record: {
+    columns: 2,
+    statement: `SELECT wanted.ordinal, target.version FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS wanted(module_id, key, ordinal)
+      JOIN module_record target ON target.project_id = $1 AND target.module_id = wanted.module_id AND target.key = wanted.key
+      FOR UPDATE OF target`,
+  },
+  knowledge_node: versionedRows('knowledge_node'),
+  knowledge_relation: versionedRows('knowledge_relation'),
+  evidence_anchor: versionedRows('text_anchor'),
+  assertion: versionedRows('assertion'),
+  knowledge_alias: versionedRows('knowledge_alias', '1 AS version'),
+  mention_link: linkRows('mention_link', 'evidence_id', 'node_id'),
+  assertion_evidence: linkRows('assertion_evidence', 'assertion_id', 'evidence_id'),
+};
+
+/** The column values that identify a read-set target, or why its id cannot name one. */
+function readSetIdentity(entry: ChangeSetReadSetEntry): string[] | PersistenceError {
+  if (entry.resource === 'module_record') {
+    let identity: unknown;
+    try {
+      identity = JSON.parse(entry.id);
+    } catch {
+      return validationError('Invalid module record identity');
+    }
+    if (!Array.isArray(identity) || identity.length !== 2 || identity.some(part => typeof part !== 'string'))
+      return validationError('Invalid module record identity');
+    return identity as string[];
+  }
+  if (entry.resource !== 'mention_link' && entry.resource !== 'assertion_evidence') return [entry.id];
+  const [first, second, ...rest] = entry.id.split(':');
+  if (first && second && rest.length === 0) return [first, second];
+  return validationError(
+    entry.resource === 'mention_link'
+      ? 'Mention-link read-set ids must be evidenceId:nodeId'
+      : 'Assertion-evidence read-set ids must be assertionId:evidenceId',
+  );
+}
+
 export class PostgresTransaction implements PersistenceTransaction {
   private readonly pendingProjectVersions = new Set<ProjectId>();
   private readonly finalizedProjectVersions = new Set<ProjectId>();
@@ -2524,97 +2581,61 @@ export class PostgresTransaction implements PersistenceTransaction {
       throw scopeConflict();
   }
 
-  private async currentChangeSetReadSetEntry(
+  private async currentChangeSetReadSetEntry(projectId: ProjectId, entry: ChangeSetReadSetEntry): Promise<CurrentReadSetEntry> {
+    const [current] = await this.currentChangeSetReadSet(projectId, [entry]);
+    if (current instanceof PersistenceError) throw current;
+    return current as CurrentReadSetEntry;
+  }
+
+  /**
+   * Locks and reads the current state of every target with one statement per resource kind, under the project lock.
+   * The result is in entry order; a malformed identity is returned at its position, so the first failing entry is
+   * still the one reported.
+   */
+  private async currentChangeSetReadSet(
     projectId: ProjectId,
-    entry: ChangeSetReadSetEntry,
-  ): Promise<{ actualVersion: number | null; actualRevisionId: string | null }> {
-    let actualVersion: number | null;
-    let actualRevisionId: string | null = null;
-    switch (entry.resource) {
-      case 'document': {
-        const result = await this.query(
-          'SELECT version, head_revision_id FROM document WHERE project_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE',
-          [projectId, entry.id],
-        );
-        actualVersion = result.rows[0] ? asNumber(result.rows[0].version) : null;
-        actualRevisionId = result.rows[0] ? asNullableString(result.rows[0].head_revision_id) : null;
-        break;
+    entries: readonly ChangeSetReadSetEntry[],
+  ): Promise<readonly (CurrentReadSetEntry | PersistenceError)[]> {
+    const current: (CurrentReadSetEntry | PersistenceError)[] = entries.map(() => ({ actualVersion: null, actualRevisionId: null }));
+    const groups = new Map<ChangeSetReadSetEntry['resource'], { position: number; identity: string[] }[]>();
+    for (const [position, entry] of entries.entries()) {
+      const identity = readSetIdentity(entry);
+      if (identity instanceof PersistenceError) {
+        current[position] = identity;
+        continue;
       }
-      case 'module_record': {
-        let identity: unknown;
-        try {
-          identity = JSON.parse(entry.id);
-        } catch {
-          throw validationError('Invalid module record identity');
-        }
-        if (!Array.isArray(identity) || identity.length !== 2 || identity.some(part => typeof part !== 'string'))
-          throw validationError('Invalid module record identity');
-        const result = await this.query(
-          'SELECT version FROM module_record WHERE project_id = $1 AND module_id = $2 AND key = $3 FOR UPDATE',
-          [projectId, identity[0], identity[1]],
-        );
-        actualVersion = result.rows[0] ? asNumber(result.rows[0].version) : null;
-        break;
-      }
-      case 'knowledge_node':
-      case 'knowledge_relation':
-      case 'evidence_anchor':
-      case 'assertion': {
-        const table = {
-          knowledge_node: 'knowledge_node',
-          knowledge_relation: 'knowledge_relation',
-          evidence_anchor: 'text_anchor',
-          assertion: 'assertion',
-        }[entry.resource];
-        const result = await this.query(`SELECT version FROM ${table} WHERE project_id = $1 AND id = $2 FOR UPDATE`, [projectId, entry.id]);
-        actualVersion = result.rows[0] ? asNumber(result.rows[0].version) : null;
-        break;
-      }
-      case 'knowledge_alias': {
-        const result = await this.query('SELECT 1 FROM knowledge_alias WHERE project_id = $1 AND id = $2 FOR UPDATE', [
-          projectId,
-          entry.id,
-        ]);
-        actualVersion = result.rows[0] ? 1 : null;
-        break;
-      }
-      case 'mention_link': {
-        const [evidenceId, nodeId, ...rest] = entry.id.split(':');
-        if (!evidenceId || !nodeId || rest.length > 0) throw validationError('Mention-link read-set ids must be evidenceId:nodeId');
-        const result = await this.query(
-          'SELECT 1 FROM mention_link WHERE project_id = $1 AND evidence_id = $2 AND node_id = $3 FOR UPDATE',
-          [projectId, evidenceId, nodeId],
-        );
-        actualVersion = result.rows[0] ? 1 : null;
-        break;
-      }
-      case 'assertion_evidence': {
-        const [assertionId, evidenceId, ...rest] = entry.id.split(':');
-        if (!assertionId || !evidenceId || rest.length > 0)
-          throw validationError('Assertion-evidence read-set ids must be assertionId:evidenceId');
-        const result = await this.query(
-          'SELECT 1 FROM assertion_evidence WHERE project_id = $1 AND assertion_id = $2 AND evidence_id = $3 FOR UPDATE',
-          [projectId, assertionId, evidenceId],
-        );
-        actualVersion = result.rows[0] ? 1 : null;
-        break;
-      }
-      default: {
-        const exhaustive: never = entry.resource;
-        throw validationError(`Unsupported ChangeSet read-set resource: ${String(exhaustive)}`);
+      const group = groups.get(entry.resource) ?? [];
+      group.push({ position, identity });
+      groups.set(entry.resource, group);
+    }
+    for (const [resource, group] of groups) {
+      const { statement, columns } = READ_SET_QUERIES[resource];
+      const result = await this.query(statement, [
+        projectId,
+        ...Array.from({ length: columns }, (_, column) => group.map(item => item.identity[column])),
+      ]);
+      for (const row of result.rows) {
+        const target = group[asNumber(row.ordinal) - 1];
+        if (target)
+          current[target.position] = {
+            actualVersion: asNumber(row.version),
+            actualRevisionId: asNullableString(row.head_revision_id ?? null),
+          };
       }
     }
-    return { actualVersion, actualRevisionId };
+    return current;
   }
 
   private async assertChangeSetReadSet(projectId: ProjectId, entries: readonly ChangeSetReadSetEntry[]): Promise<void> {
-    for (const entry of entries) {
-      const { actualVersion, actualRevisionId } = await this.currentChangeSetReadSetEntry(projectId, entry);
-      if (actualVersion !== entry.expectedVersion) {
-        throw conflict(entry.resource, entry.id, entry.expectedVersion, actualVersion);
+    const current = await this.currentChangeSetReadSet(projectId, entries);
+    for (const [position, entry] of entries.entries()) {
+      const actual = current[position] as CurrentReadSetEntry | PersistenceError;
+      if (actual instanceof PersistenceError) throw actual;
+      if (actual.actualVersion !== entry.expectedVersion) {
+        throw conflict(entry.resource, entry.id, entry.expectedVersion, actual.actualVersion);
       }
-      if (entry.expectedRevisionId !== undefined && actualRevisionId !== entry.expectedRevisionId) {
-        throw conflict(entry.resource, entry.id, entry.expectedRevisionId, actualRevisionId);
+      if (entry.expectedRevisionId !== undefined && actual.actualRevisionId !== entry.expectedRevisionId) {
+        throw conflict(entry.resource, entry.id, entry.expectedRevisionId, actual.actualRevisionId);
       }
     }
   }

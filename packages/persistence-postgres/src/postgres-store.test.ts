@@ -1598,6 +1598,47 @@ test('ChangeSet application is atomic, versioned and idempotent', async () => {
   assert.equal((await persistence.read(reader => reader.getChangeSet(project.id, staleReadChange.changeSet.id)))?.status, 'proposed');
   assert.equal(await persistence.read(reader => reader.getKnowledgeNode(project.id, staleReadNodeId)), undefined);
 
+  // Lookups are grouped by resource kind, but the first failing entry in read-set order is the one reported.
+  const absentNodeId = randomUUID() as KnowledgeNodeId;
+  const orderedChange = await persistence.transaction(transaction =>
+    transaction.createChangeSet({
+      projectId: project.id,
+      authorId: 'author',
+      idempotencyKey: randomUUID(),
+      operations: [
+        {
+          type: 'knowledge.node.save',
+          command: {
+            projectId: project.id,
+            id: absentNodeId,
+            type: 'character',
+            name: 'Must not apply',
+            attributes: {},
+            status: 'proposed',
+            expectedVersion: null,
+          },
+        },
+      ],
+      readSet: [
+        { resource: 'knowledge_node', id: absentNodeId, expectedVersion: 1 },
+        { resource: 'document', id: document.document.id, expectedVersion: document.document.version + 1 },
+      ],
+      writeSet: [{ resource: 'knowledge_node', id: absentNodeId }],
+      provenance: { source: 'author', actorId: 'author', details: {} },
+    }),
+  );
+  await assert.rejects(
+    persistence.transaction(transaction =>
+      transaction.approveChangeSet({
+        projectId: project.id,
+        changeSetId: orderedChange.changeSet.id,
+        expectedVersion: orderedChange.changeSet.version,
+        approvedBy: 'author',
+      }),
+    ),
+    (error: unknown) => error instanceof PersistenceError && error.code === 'conflict' && error.details?.id === absentNodeId,
+  );
+
   const nodeId = randomUUID() as KnowledgeNodeId;
   const secondNodeId = randomUUID() as KnowledgeNodeId;
   const evidenceId = randomUUID() as EvidenceId;
