@@ -5,6 +5,7 @@ import {
   type JsonObject,
   CORE_DOCUMENT_PATHS as PATHS,
   PersistenceError,
+  type PersistenceReader,
   type PersistenceTransaction,
   type ProjectId,
   replayDocumentTextChanges,
@@ -38,7 +39,7 @@ export function assertEvidenceRevisions(manifest: Manifest, proposal: ChangeProp
 }
 
 export async function validateApplyPreconditions(
-  transaction: PersistenceTransaction,
+  reader: PersistenceReader,
   projectId: string,
   manifest: Manifest,
   proposal: ChangeProposal,
@@ -53,15 +54,15 @@ export async function validateApplyPreconditions(
     }
   }
   if (operation.readScopes?.length) {
-    const reader = makeSnapshotReader(manifest, heads => transaction.getDocumentHeadRevisions(pid(projectId), heads));
+    const files = makeSnapshotReader(manifest, heads => reader.getDocumentHeadRevisions(pid(projectId), heads));
     for (const scope of operation.readScopes) {
-      if ((await snapshotScopeRevision(reader, scope.prefix)) !== scope.revision) {
+      if ((await snapshotScopeRevision(files, scope.prefix)) !== scope.revision) {
         fail(409, 'scope_conflict', `The scope changed: ${scope.prefix}`);
       }
     }
   }
   for (const set of operation.readDocumentSets ?? []) {
-    const siblings = (await transaction.listDocuments(pid(projectId), set.parentId as DocumentId | null, 1000))
+    const siblings = (await reader.listDocuments(pid(projectId), set.parentId as DocumentId | null, 1000))
       .filter(document => document.kind === set.kind)
       .map(document => document.id)
       .sort();
@@ -197,7 +198,7 @@ function assertArtifactPath(path: string): void {
  * so only what the operation alone settles is refused for it. Parents and hierarchy IDs are left to apply.
  */
 export async function assertStaticallyApplicable(
-  transaction: PersistenceTransaction,
+  reader: PersistenceReader,
   projectId: string,
   manifest: Manifest,
   operation: ChangeOperation,
@@ -238,7 +239,7 @@ export async function assertStaticallyApplicable(
     assertManuscriptWrite(manifest, operation, write, documentId);
     const headRevisionId = manifest.documents.find(({ id }) => id === documentId)?.headRevisionId;
     if (write.textChanges === undefined || write.content === null || !headRevisionId) continue;
-    const base = await transaction.getRevision(pid(projectId), documentId as DocumentId, headRevisionId);
+    const base = await reader.getRevision(pid(projectId), documentId as DocumentId, headRevisionId);
     if (base && hash(replayDocumentTextChanges(base.markdown, write.textChanges)) !== hash(write.content)) {
       throw new PersistenceError('validation', 'The supplied changes do not produce resultingSha256');
     }

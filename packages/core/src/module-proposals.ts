@@ -242,6 +242,13 @@ export class ModuleProposals {
 
     if (coauthor && (proposal.source !== 'mcp' || !canApplyCoauthorProposal(proposal.operations)))
       fail(403, 'proposal_scope_mismatch', 'Coauthor grant permits only admitted project writing operations');
+    // Validation reads the whole project, so it runs on a read snapshot and the author's saves do not wait
+    // for it. A coauthor proposal applies in the same transaction and validates under the lock.
+    const validatedVersion = coauthor
+      ? undefined
+      : await this.persistence.read(async reader =>
+          (await this.proposalStatus(reader, projectId, proposal.id)) ? undefined : this.validateProposal(reader, projectId, proposal),
+        );
     return this.persistence.transaction(async transaction => {
       coauthor?.assertActive();
       // Serialize the identity check with proposal registration so concurrent first submissions
@@ -265,27 +272,11 @@ export class ModuleProposals {
         return registered.status.proposal;
       }
 
-      // Another document's save advances the project version, so it alone does not make a metadata update stale.
+      // Nothing the validation reads changes without advancing the version, so an unchanged version
+      // under the lock means the result still holds. Otherwise validate again against the current state.
       const project = await transaction.getProject(pid(projectId));
-      const observed = proposal.snapshot.projectVersion;
-      const advanced = observed !== project?.version;
-      if (advanced && !(project && observed < project.version && proposal.operations.every(updatesExistingMetadata))) {
-        fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
-      }
-      const manifest = await constructCurrentManifest(transaction, projectId);
-      // Read once, and only for a proposal that creates hierarchy.
-      let mappings: ReturnType<typeof transaction.listModuleRecords> | undefined;
-      const hierarchyMappings = () => {
-        mappings ??= transaction.listModuleRecords(pid(projectId), PATHS);
-        return mappings;
-      };
-      for (const operation of proposal.operations) {
-        assertCurrentOperation(operation);
-        if (advanced) await validateApplyPreconditions(transaction, projectId, manifest, proposal, operation);
-        await assertStaticallyApplicable(transaction, projectId, manifest, operation, hierarchyMappings);
-        assertKnowledgeRevision(manifest, operation);
-        assertEvidenceRevisions(manifest, proposal, operation);
-      }
+      if (!project) fail(404, 'project_not_found', 'Project not found');
+      if (project.version !== validatedVersion) await this.validateProposal(transaction, projectId, proposal);
 
       const state: ProposalStatus = {
         proposal,
@@ -318,7 +309,7 @@ export class ModuleProposals {
           clientId: coauthor.clientId,
           subject: coauthor.subject,
           grantRevision: coauthor.grantRevision,
-          beforeProjectVersion: manifest.project.version,
+          beforeProjectVersion: project.version,
           afterProjectVersion: after.version,
         };
         await transaction.saveModuleRecord({
@@ -332,6 +323,33 @@ export class ModuleProposals {
       }
       return proposal;
     });
+  }
+
+  /** Refuses a proposal that cannot be registered against the reader's state, and returns the version it read. */
+  private async validateProposal(reader: PersistenceReader, projectId: string, proposal: ChangeProposal): Promise<number> {
+    const project = await reader.getProject(pid(projectId));
+    if (!project) fail(404, 'project_not_found', 'Project not found');
+    // Another document's save advances the project version, so it alone does not make a metadata update stale.
+    const observed = proposal.snapshot.projectVersion;
+    const advanced = observed !== project.version;
+    if (advanced && !(observed < project.version && proposal.operations.every(updatesExistingMetadata))) {
+      fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
+    }
+    const manifest = await constructCurrentManifest(reader, projectId, project);
+    // Read once, and only for a proposal that creates hierarchy.
+    let mappings: ReturnType<typeof reader.listModuleRecords> | undefined;
+    const hierarchyMappings = () => {
+      mappings ??= reader.listModuleRecords(pid(projectId), PATHS);
+      return mappings;
+    };
+    for (const operation of proposal.operations) {
+      assertCurrentOperation(operation);
+      if (advanced) await validateApplyPreconditions(reader, projectId, manifest, proposal, operation);
+      await assertStaticallyApplicable(reader, projectId, manifest, operation, hierarchyMappings);
+      assertKnowledgeRevision(manifest, operation);
+      assertEvidenceRevisions(manifest, proposal, operation);
+    }
+    return project.version;
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {

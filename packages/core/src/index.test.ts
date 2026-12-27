@@ -1055,6 +1055,75 @@ test('a metadata update stays proposable after unrelated saves and is refused on
   // A creation depends on more than its own path, so it keeps the project version fence.
   await assert.rejects(propose(operation(reader.snapshot, 'bible/new.yaml', 'New')), { code: 'project_version_conflict' });
 });
+/** A Core whose proposal validation runs `during` once, after it has read and while it is still open. */
+function duringValidation(during: () => Promise<unknown>): CoreStore {
+  let pending = true;
+  return new CoreStore({
+    persistence: new Proxy(persistence, {
+      get(target, key) {
+        if (key === 'read')
+          return <T>(work: Parameters<typeof target.read<T>>[0]) =>
+            target.read(async reader => {
+              const result = await work(reader);
+              if (pending) {
+                pending = false;
+                await during();
+              }
+              return result;
+            });
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+  });
+}
+test('proposal validation does not hold up saves, and registration validates again once the version moved', {
+  timeout: 30_000,
+}, async () => {
+  const p = await hierarchy(),
+    reader = await core.reader(p.id),
+    path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml',
+    body = 'manuscript/v1/c1/s1.md',
+    scene = present(await reader.read(path));
+  const proposal = async (path_: string, content: string, effect: ChangeOperation['effect']): Promise<ChangeProposal> => {
+    const current = await core.reader(p.id);
+    const file = await current.read(path_);
+    return {
+      id: randomUUID(),
+      snapshot: current.snapshot,
+      operations: [{ ...operation(current.snapshot, path_, content, file?.revision ?? null), effect }],
+      source: 'mcp',
+    };
+  };
+  const save = async (target: string, content: string) => {
+    const current = await core.reader(p.id);
+    await accept(p.id, operation(current.snapshot, target, content, present(await current.read(target)).revision));
+  };
+
+  // An unrelated save commits while validation is open; the metadata update still registers.
+  const update = await proposal(path, `${scene.content}summary: kept\n`, 'metadata');
+  await duringValidation(() => save(body, 'Saved meanwhile')).propose(p.id, update);
+  assert.equal((await core.getProposal(p.id, update.id))?.proposal.id, update.id);
+
+  // The target itself changes: the result of the first validation must not be registered.
+  const overtaken = await proposal(path, `${scene.content}summary: overtaken\n`, 'metadata');
+  await assert.rejects(duringValidation(() => save(path, `${scene.content}summary: newer\n`)).propose(p.id, overtaken), {
+    code: 'revision_conflict',
+  });
+  assert.equal(await core.getProposal(p.id, overtaken.id), null);
+
+  // A creation keeps the project version fence.
+  const creation = await proposal('bible/new.yaml', 'New', 'manuscript');
+  await assert.rejects(duringValidation(() => save(body, 'Saved again')).propose(p.id, creation), {
+    code: 'project_version_conflict',
+  });
+  assert.equal(await core.getProposal(p.id, creation.id), null);
+
+  // Submissions of one identity that validate side by side register it once.
+  const twice = await proposal('bible/twice.yaml', 'Twice', 'manuscript');
+  assert.deepEqual(await duringValidation(() => core.propose(p.id, twice)).propose(p.id, twice), twice);
+  assert.equal((await core.listProposals(p.id)).filter(status => status.proposal.id === twice.id).length, 1);
+});
 test('disjoint operations approved together can apply in sequence', async () => {
   const p = await project(),
     reader = await core.reader(p.id),
