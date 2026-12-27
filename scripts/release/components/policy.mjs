@@ -145,13 +145,16 @@ export function assertVerificationRunJobs(jobs, run) {
     throw new Error('Verify certification attempt mismatch');
   }
   const cert = jobs.find(job => job.name === 'certification');
-  const compact = cert?.steps?.filter(step => step.name === 'Certify reused exact-SHA main queue proof') ?? [];
+  const steps = /** @type {unknown[]} */ (Array.isArray(cert?.steps) ? cert.steps : []);
+  const compact = steps.filter(step => record(step) && step.name === 'Certify reused exact-SHA main queue proof');
+  const step = compact[0];
   if (
     run.event === 'push' &&
     run.head_branch === 'main' &&
     compact.length === 1 &&
-    compact[0].status === 'completed' &&
-    compact[0].conclusion === 'success'
+    record(step) &&
+    step.status === 'completed' &&
+    step.conclusion === 'success'
   ) {
     assertNamedJobs(jobs, ['plan', 'certification'], [...PR_PROOF_SKIPPED_JOBS, ADVISORY_PR_COVERAGE_JOB]);
     if (!PR_PROOF_SKIPPED_JOBS.every(name => jobs.some(job => job.name === name && job.conclusion === 'skipped')))
