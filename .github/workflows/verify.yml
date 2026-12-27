@@ -100,7 +100,7 @@ jobs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.biome == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 3
     permissions:
       contents: read
       security-events: write
@@ -162,7 +162,7 @@ jobs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.unit != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && 30 || matrix.group == 'architecture' && 5 || matrix.group == 'api' && 10 || 12 }}
     env:
       CODEXIA_TEST_DATABASE_URL: postgres://codexia:codexia@127.0.0.1:5432/codexia_test
       CODEXIA_AUTH_TEST_DATABASE_URL: postgres://codexia:codexia@127.0.0.1:5432/codexia_auth_test
@@ -290,6 +290,7 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" createdb -U codexia codexia_perf_mcp_conformance
           echo 'CODEXIA_MCP_CONFORMANCE_DATABASE_URL=postgres://codexia:codexia@127.0.0.1:5432/codexia_perf_mcp_conformance' >> "$GITHUB_ENV"
       - name: Run selected validations
+        timeout-minutes: ${{ matrix.group == 'architecture' && contains(fromJSON(needs.plan.outputs.plan).tasks, 'swift-linux') && 28 || matrix.group == 'architecture' && 3 || matrix.group == 'api' && 8 || 10 }}
         id: validation
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/unit-${{ matrix.group }}
@@ -380,7 +381,7 @@ jobs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.types != '[]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -489,7 +490,7 @@ jobs:
       - plan
     if: needs.plan.result == 'success' && needs.plan.outputs.reuse != 'true' && needs.plan.outputs.oci != '[]'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -649,7 +650,7 @@ jobs:
       fromJSON(needs.plan.outputs.plan).mode == 'full' && needs.unit.result == 'success' &&
       needs.certification.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     continue-on-error: true
     permissions:
       actions: read

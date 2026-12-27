@@ -19,7 +19,7 @@ jobs:
   trivy:
     name: Trivy (dependencies and IaC)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
       security-events: write
@@ -76,7 +76,7 @@ jobs:
   gitleaks:
     name: Gitleaks (Git history)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
       security-events: write

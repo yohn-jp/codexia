@@ -13,7 +13,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 5
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -75,7 +75,7 @@ jobs:
           key: audit-pages-v1-${{ hashFiles('scripts/audit/export.mjs', 'scripts/audit/repomix.config.json', 'scripts/audit/publication-policy.mjs', 'scripts/audit/ci-tools/package.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
   architecture:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 6
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -128,7 +128,7 @@ jobs:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 6
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       producer-attempt: ${{ steps.producer.outputs.attempt }}
@@ -204,7 +204,7 @@ jobs:
           retention-days: 3
   reference:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 6
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
@@ -247,7 +247,7 @@ jobs:
   pack:
     needs: [audit, architecture, specification, reference]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 6
     permissions:
       contents: read
       actions: read
@@ -387,7 +387,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: pack
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
       pages: write

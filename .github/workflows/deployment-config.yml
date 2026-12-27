@@ -44,7 +44,7 @@ jobs:
   configuration:
     name: Verify Ansible configuration
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read
@@ -83,7 +83,7 @@ jobs:
   opentofu-iac:
     name: Verify OpenTofu IaC foundation
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
