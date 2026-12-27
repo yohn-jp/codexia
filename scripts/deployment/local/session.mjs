@@ -1137,7 +1137,6 @@ export async function runLocalBootstrap({ command, deps }) {
               },
             },
           });
-          completedStages.push('cloudflare');
           observed = await deps.observeWorld();
           first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         }

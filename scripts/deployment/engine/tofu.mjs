@@ -233,24 +233,6 @@ const shown = value => {
   const text = JSON.stringify(value);
   return text === undefined ? 'null' : text.length > 120 ? `${text.slice(0, 117)}...` : text;
 };
-// Ingress rules decide what bypasses Access, so each removed or added rule is printed whole, with its position.
-function describeIngress(before, after) {
-  const shape = rule => JSON.stringify(canonical(rule));
-  const only = (mark, rules, others) => {
-    const rest = others.map(shape);
-    return rules.flatMap((rule, index) => {
-      const at = rest.indexOf(shape(rule));
-      if (at < 0) return [`  ingress ${mark} ${index + 1}番目: ${shape(rule)}`];
-      rest.splice(at, 1);
-      return [];
-    });
-  };
-  const changed = [...only('-', before, after), ...only('+', after, before)];
-  if (changed.length) return changed;
-  if (shape(before) === shape(after)) return [];
-  return after.map((rule, index) => `  ingress 順序変更後 ${index + 1}番目: ${shape(rule)}`);
-}
-
 /**
  * The concrete, secret-redacted before/after of every non-no-op resource change of the saved Plan, as reviewable lines.
  * It is derived from the same redacted values the digest binds, so what the operator reads is what the approval authorises.
@@ -265,13 +247,11 @@ export function describeChanges(plan) {
     const unknown = change.change.after_unknown && typeof change.change.after_unknown === 'object' ? change.change.after_unknown : {};
     lines.push(`変更: ${change.address} [${change.change.actions.join('+')}]`);
     for (const key of [...new Set([...Object.keys(before), ...Object.keys(after), ...Object.keys(unknown)])].sort()) {
-      const rules = [before[key]?.ingress, after[key]?.ingress];
-      if (rules.every(Array.isArray)) {
-        lines.push(...describeIngress(...rules));
-        continue;
-      }
       const afterText = unknown[key] === true && !(key in after) ? '(適用後に決定)' : shown(after[key]);
-      if (shown(before[key]) !== afterText) lines.push(`  ${key}: ${shown(before[key])} -> ${afterText}`);
+      // Ingress rules decide what bypasses Access, and the one-line form truncates them: print each rule whole.
+      const [was, now] = [before[key], after[key]].map(value => value?.ingress?.map(rule => `    ${JSON.stringify(rule)}`));
+      if (was && now) lines.push(`  ${key}.ingress 変更前:`, ...was, `  ${key}.ingress 変更後:`, ...now);
+      else if (shown(before[key]) !== afterText) lines.push(`  ${key}: ${shown(before[key])} -> ${afterText}`);
     }
   }
   return lines;
