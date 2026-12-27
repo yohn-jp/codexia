@@ -12,8 +12,14 @@ enum FixtureAPI {
 
     /// A separate journal per launch, so that one test run never restores another's draft.
     static func journal() -> ProtectedDraftJournal? {
-        try? ProtectedDraftJournal(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent("fixture-drafts-\(UUID().uuidString)", isDirectory: true))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fixture-drafts-\(UUID().uuidString)", isDirectory: true)
+        let journal = try? ProtectedDraftJournal(directory: directory)
+        // A read-only journal makes protection fail, so the guard against leaving can be verified.
+        if ProcessInfo.processInfo.arguments.contains("--codexia-fixture-unprotectable") {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        }
+        return journal
     }
 }
 

@@ -31,10 +31,13 @@ public struct DraftRecord: Codable, Sendable, Equatable {
     public var saveRequest: Components.Schemas.SaveDocumentRequest
     public var receipt: Components.Schemas.SaveDocumentResponse?
     public var conflict: Components.Schemas.SaveConflictResponse?
+    /// Set for a history restore. `text` is then the restored revision's manuscript.
+    public var restoreSourceRevisionID: String? = nil
 
     fileprivate func saveOperation() throws -> DocumentSave {
         try DocumentSave(projectID: projectID, documentID: documentID,
-            operationID: operationID, clientID: clientID, body: saveRequest)
+            operationID: operationID, clientID: clientID, body: saveRequest,
+            restoreSourceRevisionID: restoreSourceRevisionID)
     }
 
     // Keep the cancellation version on disk so a delayed marked-text write cannot restore it.
@@ -69,6 +72,7 @@ public enum DraftJournalError: Error, Equatable {
     case sessionChanged
     case staleConflict
     case staleSnapshot
+    case unresolvedDraft
 }
 
 private enum DocumentChangeBuilder {
@@ -267,6 +271,22 @@ public actor ProtectedDraftJournal {
         current.append(record)
         try write(current, scope: scope)
         return record
+    }
+
+    /// A restore starts only when no other update of this manuscript is unresolved.
+    fileprivate func insertRestore(_ record: DraftRecord, scope: JournalScope) throws {
+        let current = try records(scope: scope)
+        guard current.allSatisfy({ $0.state == .committed || $0.isLocalBaseline }) else {
+            throw DraftJournalError.unresolvedDraft
+        }
+        try write([record], scope: scope)
+    }
+
+    /// Drops an operation the server definitely did not apply. A restore holds no author text.
+    fileprivate func discard(scope: JournalScope, operationID: String) throws {
+        var current = try records(scope: scope)
+        current.removeAll(where: { $0.operationID == operationID })
+        try write(current, scope: scope)
     }
 
     fileprivate func begin(scope: JournalScope, reconcile: Bool) throws -> JournalBegin {
@@ -479,6 +499,33 @@ public actor JournalSaveCoordinator {
         return try await journal.resolveConflict(scope: key, operationID: expectedOperationID, replacement: replacement)
     }
 
+    /// Restores a past revision. The operation is durable before it is sent, so an unknown result is
+    /// reconciled with the same idempotency key, also after the app restarts.
+    public func restore(documentID: String, sourceRevisionID: String, sourceText: String,
+                        currentRevisionID: String, currentText: String) async throws -> SaveDisposition {
+        let key = scope(documentID: documentID)
+        let pending = try await records(documentID: documentID)
+        if pending.count == 1, pending[0].restoreSourceRevisionID == sourceRevisionID {
+            return await reconcile(documentID: documentID)
+        }
+        guard !sourceRevisionID.isEmpty, !currentRevisionID.isEmpty, sourceText.utf16.count <= Int(Int32.max),
+              currentText.utf16.count <= Int(Int32.max) else { throw DraftJournalError.invalidScope }
+        let hash = ProtectedDraftJournal.sha256(sourceText)
+        let request = Components.Schemas.SaveDocumentRequest(
+            baseRevisionId: currentRevisionID,
+            changes: DocumentChangeBuilder.make(from: currentText, to: sourceText),
+            resultingSha256: hash, clientId: clientID)
+        var record = DraftRecord(authorID: authorID, apiOrigin: apiOrigin, projectID: projectID,
+            documentID: documentID, sessionID: UUID(), version: 1,
+            baseRevisionID: currentRevisionID, baseText: currentText, text: sourceText,
+            operationID: UUID().uuidString, clientID: clientID,
+            expectedReceiptAuthorID: expectedReceiptAuthorID, contentSHA256: hash,
+            isComposing: nil, compositionBaseText: nil, state: .unknown, saveRequest: request)
+        record.restoreSourceRevisionID = sourceRevisionID
+        try await journal.insertRestore(record, scope: key)
+        return await reconcile(documentID: documentID)
+    }
+
     public func save(documentID: String) async -> SaveDisposition { await submit(documentID: documentID, reconcile: false) }
     public func reconcile(documentID: String) async -> SaveDisposition { await submit(documentID: documentID, reconcile: true) }
 
@@ -496,7 +543,23 @@ public actor JournalSaveCoordinator {
             case .record(let record):
                 let snapshot = EditorState.Snapshot(sessionID: record.sessionID, documentID: record.documentID,
                     version: record.version, text: record.text, isComposing: false, compositionBaseText: nil)
-                switch try await record.saveOperation().submit(using: api) {
+                let outcome = try await record.saveOperation().submit(using: api)
+                // The server replays a committed restore before checking it again, so a refusal is final.
+                if record.restoreSourceRevisionID != nil {
+                    var refused: SaveDisposition?
+                    switch outcome {
+                    case .conflict: refused = .conflict(nil)
+                    case .preconditionFailed: refused = .preconditionFailed
+                    case .rejected(let status), .rejectedBeforeWrite(let status): refused = .rejected(status)
+                    default: break
+                    }
+                    if let refused {
+                        try await journal.discard(scope: key, operationID: record.operationID)
+                        await journal.release(scope: key)
+                        return refused
+                    }
+                }
+                switch outcome {
                 case .committed(let receipt):
                     let accepted = try await journal.finish(scope: key, operationID: record.operationID,
                         state: .committed, receipt: receipt, expectedAuthorID: record.expectedReceiptAuthorID)

@@ -208,6 +208,10 @@ final class ProjectContentsModel: ObservableObject {
         do {
             await account.waitForSave(projectID: projectID, documentID: scene.id)
             let prepared = try await account.prepareCoordinator(projectID: projectID)
+            guard try await account.settlePendingRestore(prepared, documentID: scene.id) else {
+                message = "履歴の復元結果を確認できません。接続を確認して原稿を開き直してください。"
+                return
+            }
             let document = try await account.loadDocument(projectID: projectID, documentID: scene.id)
             try Task.checkCancellation()
             let route = LoadedEditorRoute(document: document, prepared: prepared)

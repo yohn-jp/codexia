@@ -91,6 +91,7 @@ final class AccountSession: ObservableObject {
             await loadProjects()
             await resolvePendingDeepLink()
         } catch OAuthError.signInRequired {
+            dropDeepLink()
             status = .signedOut
         } catch {
             // Signing in again would revoke the stored grant; a lost connection only needs a retry.
@@ -129,6 +130,7 @@ final class AccountSession: ObservableObject {
             if requiresReauthentication {
                 closingSession = true
                 _ = try await oauth.signOut()
+                dropDeepLink()
                 coordinators.removeAll()
                 authenticatedSubject = nil
                 sessionGeneration &+= 1
@@ -170,8 +172,7 @@ final class AccountSession: ObservableObject {
         guard let session else { status = .signedOut; return }
         closingSession = true
         defer { closingSession = false }
-        pendingDeepLink = nil
-        deepLinkWaiting = false
+        dropDeepLink()
         do {
             let revocation = try await session.signOut()
             projects = []
@@ -235,6 +236,14 @@ final class AccountSession: ObservableObject {
             let cause = APIFailure.unwrap(error)
             if (cause as? APIFailure)?.status == 401 { status = .reauthenticationRequired }
             throw cause
+        }
+    }
+
+    func loadProjectDocuments(projectID: String) async throws -> [Components.Schemas.PersistenceDocument] {
+        try await read { client in
+            try await client.persistence_documents_get(.init(
+                path: .init(projectId: projectID), query: .init(limit: 1000)
+            )).ok.body.json.documents
         }
     }
 
@@ -316,6 +325,28 @@ final class AccountSession: ObservableObject {
 
     func reconcile(_ prepared: PreparedProjectSession, documentID: String) async -> SaveDisposition {
         await tracked(prepared, documentID: documentID) { await $0.reconcile(documentID: documentID) }
+    }
+
+    /// Restores through the persistent journal, so an unknown result is reconciled with the same key.
+    func restore(_ prepared: PreparedProjectSession, documentID: String, sourceRevisionID: String,
+                 sourceText: String) async throws -> SaveDisposition {
+        await waitForSave(projectID: prepared.projectID, documentID: documentID)
+        let head = try await loadDocument(projectID: prepared.projectID, documentID: documentID)
+        return try await withPreparedCoordinator(prepared) { coordinator in
+            try await coordinator.restore(documentID: documentID, sourceRevisionID: sourceRevisionID,
+                sourceText: sourceText, currentRevisionID: head.revisionID, currentText: head.text)
+        }
+    }
+
+    /// Settles a restore whose result is unknown before its manuscript is edited again.
+    /// Returns false while the result stays unknown.
+    func settlePendingRestore(_ prepared: PreparedProjectSession, documentID: String) async throws -> Bool {
+        func pending() async throws -> Bool {
+            try await records(prepared, documentID: documentID).contains { $0.restoreSourceRevisionID != nil }
+        }
+        guard try await pending() else { return true }
+        _ = await reconcile(prepared, documentID: documentID)
+        return try await !pending()
     }
 
     /// Opening a manuscript waits for its save in flight. Otherwise the new editor would restore
@@ -424,18 +455,24 @@ final class AccountSession: ObservableObject {
         // OAuth callback handling belongs exclusively to ASWebAuthenticationSession.
         // App links are accepted only for a project UUID and never carry identity.
         guard let link = NativeDeepLink(url: url) else { return }
+        // A link belongs to the current session. `.checking` is the launch that restores it.
+        guard !closingSession, status.isSignedIn || status == .checking else { return }
         pendingDeepLink = link
         guard status.isSignedIn else { return }
         Task { await resolvePendingDeepLink() }
     }
 
     func resolvePendingDeepLink() async {
-        guard status.isSignedIn, let link = pendingDeepLink else { return }
+        guard status.isSignedIn, !closingSession, let link = pendingDeepLink else { return }
+        let generation = sessionGeneration
         do { try await activeEditorGuard?.protect() }
         catch {
             accountNotice = "画面を切り替える前に、最新の入力を端末へ保護できませんでした。"
             return
         }
+        // Protection suspends: the session may have ended and a newer link may have arrived.
+        guard status.isSignedIn, !closingSession, sessionGeneration == generation,
+              pendingDeepLink == link else { return }
         guard activeSessionOperations == 0 else {
             deepLinkWaiting = true
             accountNotice = "保護または保存の処理が終わり次第、作品を切り替えます。"
@@ -444,6 +481,12 @@ final class AccountSession: ObservableObject {
         pendingDeepLink = nil
         accountNotice = nil
         pendingProjectID = link.projectID
+    }
+
+    private func dropDeepLink() {
+        pendingDeepLink = nil
+        pendingProjectID = nil
+        deepLinkWaiting = false
     }
 
     func registerActiveEditorGuard(_ protect: @escaping @MainActor () async throws -> Void) -> UUID {

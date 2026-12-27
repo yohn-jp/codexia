@@ -50,6 +50,8 @@ final class AuthoringFlowUITests: XCTestCase {
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {
+        // Images are recorded only for a run that requested them.
+        guard ProcessInfo.processInfo.environment["CODEXIA_SCREENSHOTS"] == "1" else { return }
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -192,6 +194,24 @@ final class AuthoringFlowUITests: XCTestCase {
         tap(app.buttons[story])
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
         wait(editor, "value CONTAINS %@", "SceneProof")
+    }
+
+    func testUnprotectedTextSurvivesBackGuardAndHomeRoundTrip() {
+        let app = launch(["--codexia-fixture-api", "--codexia-fixture-unprotectable"])
+        let editor = openEditor(app, scene: story)
+        editor.tap()
+        editor.typeText("SceneProof")
+
+        tap(app.buttons["戻る"])
+        let alert = app.alerts["原稿を保護できませんでした"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        alert.buttons["編集を続ける"].tap()
+        XCTAssertTrue((editor.value as? String ?? "").contains("SceneProof"))
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        XCTAssertTrue((editor.value as? String ?? "").contains("SceneProof"))
     }
 
     func testWorkCompletionReplacesTheReadingFromTheAuthoringScreen() throws {

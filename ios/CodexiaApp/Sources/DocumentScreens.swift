@@ -134,8 +134,8 @@ private struct RevisionScreen: View {
     @State private var confirming = false
     @State private var restoring = false
     @State private var message: String?
-    /// Kept until a definite answer, so that a retry after a lost response replays the same operation.
-    @State private var attempt: (key: String, base: String)?
+    @State private var text = ""
+    @State private var loaded = false
 
     var body: some View {
         RemoteContent {
@@ -145,9 +145,10 @@ private struct RevisionScreen: View {
                     query: .init(revision: revision.id)
                 )).ok.body.json
             }
-            return body.revision?.markdown ?? ""
-        } content: { text in
-            ManuscriptText(text: text)
+            guard let markdown = body.revision?.markdown else { throw ProductAPIError.unexpectedResponse }
+            return markdown
+        } content: { markdown in
+            ManuscriptText(text: markdown).onAppear { text = markdown; loaded = true }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let message {
@@ -158,7 +159,7 @@ private struct RevisionScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if allowsRestore, !isCurrent {
-                Button("この版を復元") { confirming = true }.disabled(restoring)
+                Button("この版を復元") { confirming = true }.disabled(restoring || !loaded)
             }
         }
         .confirmationDialog("この版の本文を復元しますか？", isPresented: $confirming, titleVisibility: .visible) {
@@ -174,28 +175,24 @@ private struct RevisionScreen: View {
         restoring = true
         defer { restoring = false }
         do {
-            if attempt == nil {
-                let head = try await account.loadDocument(projectID: projectID, documentID: documentID)
-                attempt = (UUID().uuidString, head.revisionID)
+            let prepared = try await account.prepareCoordinator(projectID: projectID)
+            let result = try await account.restore(prepared, documentID: documentID,
+                                                   sourceRevisionID: revision.id, sourceText: text)
+            switch result {
+            case .saved:
+                await onRestored()
+                dismiss()
+            case .conflict, .preconditionFailed:
+                message = "別の版が保存されたため、復元しませんでした。履歴を更新してください。"
+            case .rejected(let status), .rejectedBeforeWrite(let status, _):
+                message = "サーバーが復元を拒否しました（HTTP \(status)）。"
+            default:
+                message = "復元の結果を確認できません。もう一度実行するか原稿を開くと、同じ操作として照合します。"
             }
-            guard let attempt else { return }
-            _ = try await account.read { client in
-                try await client.persistence_document_restore_post(.init(
-                    path: .init(projectId: projectID, documentId: documentID),
-                    headers: .init(Idempotency_hyphen_Key: attempt.key),
-                    body: .json(.init(baseRevisionId: attempt.base, sourceRevisionId: revision.id))
-                )).ok.body.json
-            }
-            self.attempt = nil
-            await onRestored()
-            dismiss()
+        } catch DraftJournalError.unresolvedDraft {
+            message = "この原稿には未確定の保存があります。原稿を開いて保存または照合してから復元してください。"
         } catch {
-            if let failure = error as? APIFailure, (400..<500).contains(failure.status) {
-                attempt = nil
-                message = failureMessage(error)
-            } else {
-                message = "復元の結果を確認できません。もう一度実行すると同じ操作として照合します。"
-            }
+            message = failureMessage(error)
         }
     }
 }

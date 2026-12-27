@@ -100,11 +100,34 @@ jobs:
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane != 'state-model' }}
         timeout-minutes: 15
+        env:
+          SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
+          TEST_RUNNER_CODEXIA_SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
         run: |
           test -f "$NATIVE_TEST_RUN"
+          if [ "$SCREENSHOTS" != 1 ]; then
+            # Without a request the result bundle must hold no images, including Xcode's automatic captures.
+            python3 - "$NATIVE_TEST_RUN" <<'PY'
+          import plistlib, sys
+          with open(sys.argv[1], "rb") as file:
+              run = plistlib.load(file)
+          def discard(node):
+              if isinstance(node, dict):
+                  if "TestBundlePath" in node:
+                      node["SystemAttachmentLifetime"] = node["UserAttachmentLifetime"] = "keepNever"
+                  for value in node.values():
+                      discard(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      discard(value)
+          discard(run)
+          with open(sys.argv[1], "wb") as file:
+              plistlib.dump(run, file)
+          PY
+          fi
           xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
             -destination "platform=iOS Simulator,id=$EDITOR_SIMULATOR_ID" \
-            -parallel-testing-enabled NO \
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
           test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
       - name: Export app screenshots on request
