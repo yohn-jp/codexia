@@ -6,6 +6,7 @@ import type { RegisteredReading } from '../editor/workCompletion';
 
 const DISABLED: ReadingDictionary = { entries: [], unavailable: false };
 const UNAVAILABLE: ReadingDictionary = { entries: [], unavailable: true };
+const PENDING: ReadingDictionary = { entries: [], unavailable: false, pending: true };
 
 function isRegisteredReading(value: unknown): value is RegisteredReading {
   const entry = value as Partial<RegisteredReading> | null;
@@ -19,9 +20,9 @@ function isRegisteredReading(value: unknown): value is RegisteredReading {
 }
 
 /**
- * The registered readings of one work and author. The whole list is read when the work opens and when the work's
- * version is seen to change (a save, an applied proposal, a revalidation), and replaced at once. An unchanged list keeps
- * its identity, so candidates on screen stay. Nothing is stored on the device and nothing typed is sent.
+ * The registered readings of one work and author (UX-CONTRACT S-14). One list belongs to one work version: as soon as
+ * another version, work or author is seen, or Search is off, the old list is no longer returned, and only the answer of
+ * the latest read is taken. Each returned object is one generation. Nothing is stored and nothing typed is sent.
  */
 export function useReadingDictionary(input: {
   projectId: string;
@@ -34,25 +35,12 @@ export function useReadingDictionary(input: {
 }): ReadingDictionary {
   const { projectId, authorScope, sessionBlocked, modules, moduleError, projectVersion } = input;
   const enabled = modules.some(item => item.id === 'search' && (item.availability === 'enabled-idle' || item.availability === 'active'));
-  const owner = JSON.stringify([projectId, authorScope]);
-  const [loaded, setLoaded] = useState<{ owner: string; dictionary: ReadingDictionary } | null>(null);
-  const [seen, setSeen] = useState({ owner, version: projectVersion });
-  if (seen.owner !== owner || (projectVersion !== undefined && seen.version !== projectVersion))
-    setSeen({ owner, version: projectVersion });
-  const version = seen.version;
+  const key = projectVersion === undefined ? '' : JSON.stringify([projectId, authorScope, projectVersion]);
+  const [loaded, setLoaded] = useState<{ key: string; dictionary: ReadingDictionary } | null>(null);
 
-  // `version` is not read inside: it names the state of the work the list has to be fetched for.
   useEffect(() => {
-    if (sessionBlocked) {
-      setLoaded(null);
-      return;
-    }
-    if (!projectId || !enabled) return;
+    if (!projectId || !key || !enabled || sessionBlocked) return;
     const controller = new AbortController();
-    const replace = (dictionary: ReadingDictionary) =>
-      setLoaded(current =>
-        current?.owner === owner && JSON.stringify(current.dictionary) === JSON.stringify(dictionary) ? current : { owner, dictionary },
-      );
     void api.action(projectId, 'search.readings.list', {}, controller.signal).then(
       result => {
         if (controller.signal.aborted) return;
@@ -62,15 +50,19 @@ export function useReadingDictionary(input: {
           data && data.warning === undefined && Array.isArray(data.entries)
             ? { entries: data.entries.filter(isRegisteredReading), unavailable: false }
             : UNAVAILABLE;
-        replace(dictionary);
+        setLoaded({ key, dictionary });
       },
       () => {
-        if (!controller.signal.aborted) replace(UNAVAILABLE);
+        if (!controller.signal.aborted) setLoaded({ key, dictionary: UNAVAILABLE });
       },
     );
-    return () => controller.abort();
-  }, [projectId, owner, enabled, sessionBlocked, version]);
+    return () => {
+      controller.abort();
+      setLoaded(null);
+    };
+  }, [projectId, key, enabled, sessionBlocked]);
 
-  if (moduleError && modules.length === 0) return UNAVAILABLE;
-  return enabled && !sessionBlocked && loaded?.owner === owner ? loaded.dictionary : DISABLED;
+  if (moduleError && (modules.length === 0 || !key)) return UNAVAILABLE;
+  if (!enabled || sessionBlocked) return DISABLED;
+  return loaded?.key === key ? loaded.dictionary : PENDING;
 }

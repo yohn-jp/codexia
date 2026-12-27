@@ -12,6 +12,8 @@ import { lookupWorkCompletion, type RegisteredReading, type ReplacementRange, ty
 export interface ReadingDictionary {
   entries: readonly RegisteredReading[];
   unavailable: boolean;
+  /** The latest read has not answered yet; no earlier list is used meanwhile. */
+  pending?: boolean;
 }
 
 const NO_DICTIONARY: ReadingDictionary = { entries: [], unavailable: false };
@@ -48,6 +50,8 @@ const NOT_APPLICABLE = {
 const NO_MATCH = 'この原稿のルビに、一致する読みはありません。';
 const NO_MATCH_WITH_DICTIONARY = 'この原稿のルビと登録した読みに、一致する読みはありません。';
 const DICTIONARY_UNAVAILABLE = '登録した読みを取得できないため、原稿のルビだけを引いています。';
+const DICTIONARY_PENDING = '登録した読みを取得中です。';
+const DICTIONARY_CHANGED = '登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。';
 const HIDDEN = '対象の本文が画面に収まらないため、候補を開けませんでした。';
 
 function current(offer: Offer, view: EditorView | null, source: string): boolean {
@@ -112,9 +116,10 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
     const queryStart = toSource(Math.min(anchor, head));
     const result = lookupWorkCompletion(source, queryStart, toSource(Math.max(anchor, head)), dictionary.entries);
     const degraded = dictionary.unavailable ? DICTIONARY_UNAVAILABLE : '';
+    const pending = dictionary.pending ? DICTIONARY_PENDING : '';
     if (result.status !== 'candidates') {
       const noMatch = dictionary.entries.length > 0 ? NO_MATCH_WITH_DICTIONARY : NO_MATCH;
-      setNotice(result.status === 'no-match' ? `${degraded}${noMatch}` : NOT_APPLICABLE[result.reason]);
+      setNotice(result.status === 'no-match' ? `${degraded}${pending}${noMatch}` : NOT_APPLICABLE[result.reason]);
       return false;
     }
     const toEditor = editorOffsetReader(source);
@@ -150,7 +155,10 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
   const accept = (bound: Offer, text: string) => {
     // The offer is consumed first, so a second click or key press finds nothing to apply.
     if (offerRef.current !== bound) return;
-    const valid = current(bound, readView(), readSource()) && samePlace(bound.view, bound.from, bound.to, bound.ends);
+    const valid =
+      bound.dictionary === dictionary &&
+      current(bound, readView(), readSource()) &&
+      samePlace(bound.view, bound.from, bound.to, bound.ends);
     close();
     if (!valid) {
       setNotice('原稿が変わったため、適用しませんでした。もう一度呼び出してください。');
@@ -186,6 +194,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
     offerRef.current = null;
     setOffer(null);
     listRef.current?.hidePopover();
+    setNotice(DICTIONARY_CHANGED);
   }, [dictionary]);
 
   useEffect(() => {
