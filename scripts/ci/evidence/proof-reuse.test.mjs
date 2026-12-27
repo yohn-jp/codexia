@@ -115,6 +115,10 @@ test('task proof Octokit client blocks arbitrary file data and destinations with
     `commits/${sourceSha}/pulls?per_page=100&page=1&secret=extra`,
   ])
     await assert.rejects(client.get(path), /Unexpected GitHub task proof API endpoint/);
+  await assert.rejects(
+    client.paginate('actions/workflows/7/runs', { head_sha: sourceSha, event: 'workflow_dispatch' }, 'workflow_runs'),
+    /Unexpected GitHub task proof API endpoint/,
+  );
   assert.equal(calls, 0);
   assert.throws(() => createGitHubProofClient({ repository: 'foreign/repo', token: 'test-token', request }), /Invalid Codexia repository/);
   assert.throws(() => createGitHubProofClient({ repository: 'yohn-jp/codexia', token: '', request }), /GitHub read token is required/);

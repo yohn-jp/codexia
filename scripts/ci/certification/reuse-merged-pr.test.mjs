@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { requiredBuildProfile, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
 import * as sourceProof from './reuse-merged-pr.mjs';
@@ -1220,7 +1221,15 @@ test('main revalidates a completed full queue run of exactly the same SHA and co
   const { args, state, plan } = fixture(['package.json'], 'merge_group');
   const configurationIdentity = 'e'.repeat(64);
   const mainPlan = createVerificationPlan({ files: plan.files, event: 'push', sha: sourceSha, base, configurationIdentity });
-  const input = { ...args, currentRun: { ...args.currentRun, created_at: merged }, mainPlan, configurationIdentity };
+  const { get: request } = createGitHubProofClient({
+    repository,
+    token: 'fixture-token',
+    request: async address => {
+      const url = new URL(String(address));
+      return Response.json(await args.request(url.pathname.replace(`/repos/${repository}/`, '') + url.search));
+    },
+  });
+  const input = { ...args, request, currentRun: { ...args.currentRun, created_at: merged }, mainPlan, configurationIdentity };
   const evidence = await sourceProof.readReusableMainQueueEvidence(input);
   assert.equal(evidence.receipt.headSha, sourceSha);
   assert.equal(evidence.receipt.runId, state.prRun.id);
