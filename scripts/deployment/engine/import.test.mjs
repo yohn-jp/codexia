@@ -203,6 +203,26 @@ test2('the approval shows the concrete redacted before/after of each change, nev
   assert2.doesNotMatch(text, /S3CRET|N3WSECRET|a\.noop|ttl/u);
 });
 
+test2('removed, added and reordered Tunnel ingress rules are printed whole', () => {
+  const kept = { hostname: 'app.example', path: null, origin_request: { access: { aud_tag: ['a'.repeat(64)] } } };
+  const open = { hostname: 'app.example', path: null, origin_request: { access: null } };
+  const linesFor = (before, after) =>
+    describePlanChanges({
+      resource_changes: [
+        {
+          address: 't.config',
+          change: { actions: ['update'], before: { config: { ingress: before } }, after: { config: { ingress: after } } },
+        },
+      ],
+    }).slice(1);
+  assert2.deepEqual(linesFor([open, open, kept], [kept]), [
+    `  ingress - 1番目: {"hostname":"app.example","origin_request":{"access":null},"path":null}`,
+    `  ingress - 2番目: {"hostname":"app.example","origin_request":{"access":null},"path":null}`,
+  ]);
+  assert2.match(linesFor([kept], [kept, open])[0], /ingress \+ 2番目/u);
+  assert2.match(linesFor([kept, open], [open, kept])[0], /順序変更後 1番目/u);
+});
+
 test('a failed import reports only a secret-free class, never the OpenTofu stderr', async () => {
   const w = workspace();
   try {

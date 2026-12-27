@@ -87,6 +87,49 @@ test('R8 updates only the independently changed certified components and converg
   }
 });
 
+test('a running installation converges Tunnel drift by the approved Plan, and stops while it stays unconverged', async () => {
+  for (const [command, applies, expected] of [
+    ['run', true, EXIT.OK],
+    ['run', false, EXIT.NEEDS_ACTION],
+    ['plan', true, EXIT.NEEDS_ACTION],
+  ]) {
+    const s = scenario('r8');
+    try {
+      const drift = converged => {
+        const world = s.readWorld();
+        world.edge.ingressConverged = converged;
+        fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+      };
+      drift(false);
+      const applied = [];
+      s.deps.ui.approve = approvePlan(s, []);
+      s.deps.infrastructure = {
+        prepare: async () => {},
+        variables: {},
+        config: () => ({}),
+        observer: () => ({ observe: async () => ({ existing: {}, absent: [] }) }),
+      };
+      s.deps.engine = {
+        ...s.deps.engine,
+        importObservedResources: async () => ({ status: 'NOOP' }),
+        changeInfrastructure: async (_lock, _config, { allow }) => {
+          applied.push(allow);
+          if (applies) drift(true);
+          return { status: 'APPLIED' };
+        },
+      };
+      assert.equal(await runLocalBootstrap({ command, deps: s.deps }), expected, s.notices.join('\n'));
+      assert.deepEqual(
+        applied.map(allow => [allow.update, Object.values(allow.attributes)]),
+        command === 'run' ? [[['cloudflare_zero_trust_tunnel_cloudflared_config.codexia'], [['config']]]] : [],
+      );
+      if (expected !== EXIT.OK) assert.deepEqual(s.calls(), []);
+    } finally {
+      s.cleanup();
+    }
+  }
+});
+
 test('R8 refuses an immutable identity conflict before asking approval or applying work', async () => {
   for (const conflict of ['backend', 'frontend']) {
     const s = scenario('r8');
@@ -2146,7 +2189,7 @@ test('public protocol: only a converged runtime may take the approved transition
     unknown.cleanup();
   }
 
-  // Tunnel ingress that is not converged is no converged runtime: neither the plan nor the enablement may report success.
+  // Tunnel ingress that is not converged is no converged runtime: a read-only plan never approves or reports success.
   const drifted = scenario('r8');
   try {
     drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
@@ -2155,7 +2198,7 @@ test('public protocol: only a converged runtime may take the approved transition
     world.edge = { ...world.edge, ingressConverged: false };
     fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(world));
     drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any approval');
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
+    assert.equal(await runLocalBootstrap({ command: 'plan', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
   } finally {
     drifted.cleanup();
