@@ -2149,7 +2149,7 @@ test('public protocol: only a converged runtime may take the approved transition
     unknown.cleanup();
   }
 
-  // Tunnel ingress that is not converged is no converged runtime: only the Tunnel-only Plan may run, and success needs it to converge.
+  // Tunnel ingress that is not converged is no converged runtime: only the public-path Plan (product overrides and Tunnel) may run, and success needs it to converge.
   const drifted = scenario('r8');
   try {
     drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
@@ -2169,7 +2169,10 @@ test('public protocol: only a converged runtime may take the approved transition
       ...drifted.deps.engine,
       importObservedResources: async () => ({ status: 'NOOP' }),
       changeInfrastructure: async (_lock, _config, { allow }) => {
-        assert.deepEqual(allow.update, ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia']);
+        assert.deepEqual(allow.update, [
+          'cloudflare_zero_trust_access_application.product',
+          'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
+        ]);
         if (applies)
           fs.writeFileSync(
             path.join(drifted.dir, 'world.json'),

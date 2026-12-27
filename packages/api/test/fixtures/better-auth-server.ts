@@ -79,6 +79,7 @@ export interface BetterAuthFixture {
   readonly tlsCaCertificate?: string;
   readonly issuer: string;
   readonly audience: string;
+  readonly mcpResource: string;
   readonly idpIssuer: string;
   readonly iosClientId: string;
   readonly upstreamOidcIssuer: string;
@@ -521,6 +522,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     const apiOrigin = `${options.includeMcp ? 'https' : 'http'}://${options.apiHostname ?? '127.0.0.1'}:${publicPort}`;
     const issuer = `${apiOrigin}/api/auth`;
     const audience = `${apiOrigin}/api`;
+    const mcpResource = `${apiOrigin}/mcp`;
 
     // Production initializes the application schemas before the independent Better Auth schema exists.
     if (options.usePostgresPersistence) {
@@ -628,7 +630,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           ? {
               oauthMcp: {
                 issuer,
-                audience,
+                audience: mcpResource,
                 ownerSubject,
                 ownerClientIds,
                 projectIdsFor: (clientId: string) => required(runtime, 'runtime').mcpClientProjectIds(clientId),
@@ -783,6 +785,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       const cookie = productionCookie.header();
       const verifier = randomBytes(32).toString('base64url');
       const state = randomUUID();
+      const resource = clientId === FIXTURE_MCP_CLIENT_ID || clientId === FIXTURE_OTHER_MCP_CLIENT_ID ? mcpResource : audience;
       const redirectUri = path.includes(':') ? path : new URL(path, apiOrigin).href;
       const authorization = await fetch(
         `${issuer}/oauth2/authorize?${new URLSearchParams({
@@ -792,7 +795,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           scope: scopes,
           state,
           prompt: 'consent',
-          resource: audience,
+          resource,
           code_challenge: createHash('sha256').update(verifier).digest('base64url'),
           code_challenge_method: 'S256',
         })}`,
@@ -834,7 +837,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
             code,
             redirect_uri: redirectUri,
             code_verifier: verifier,
-            resource: audience,
+            resource,
           }),
         });
     }
@@ -855,6 +858,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       ...(tls ? { tlsCaCertificate: tls.certificate.toString('utf8') } : {}),
       issuer,
       audience,
+      mcpResource,
       idpIssuer,
       iosClientId: registered.iosClientId,
       upstreamOidcIssuer: idpIssuer,
@@ -944,7 +948,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
             grant_type: 'refresh_token',
             client_id: FIXTURE_MCP_CLIENT_ID,
             refresh_token: refreshToken,
-            resource: audience,
+            resource: mcpResource,
           }),
         });
         if (!response.ok) throw new Error(`MCP OAuth refresh failed (${response.status})`);

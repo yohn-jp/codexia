@@ -47,7 +47,7 @@ export function createRequestAdmission(dependencies: {
   const authenticateOAuthMcp = oauthMcp ? createOAuthMcpAuthenticator(oauthMcp) : undefined;
   const publicBetterAuth =
     betterAuth.audience?.startsWith('https://') && betterAuth.issuer?.startsWith('https://') ? betterAuth : undefined;
-  const oauthResource = oauthMcp?.audience ?? publicBetterAuth?.audience;
+  const oauthResource = oauthMcp?.audience ?? publicBetterAuth?.mcpResource;
   const oauthAuthorizationServer = oauthMcp?.issuer ?? publicBetterAuth?.issuer;
   const oauthMcpMetadataUrl = oauthResource ? protectedResourceMetadataUrl(oauthResource) : undefined;
   const oauthMcpMetadata =
@@ -205,27 +205,27 @@ export function createRequestAdmission(dependencies: {
         throw httpFailure(401, 'UNAUTHORIZED', 'MCP OAuth authentication required');
       }
     }
-    const bearerAuthenticator = mcpStreamableRoute ? authenticateOAuthMcp : (authenticateOAuthOwner ?? authenticateOAuthMcp);
-    if (needsAuth && bearer && bearerAuthenticator) {
+    if (needsAuth && bearer && (authenticateOAuthOwner || authenticateOAuthMcp)) {
       try {
-        const claims = await bearerAuthenticator.verify(bearer);
-        if (mcpStreamableRoute || !authenticateOAuthOwner) {
-          admittedMcpClient = await authenticateOAuthMcp?.authorize(claims);
-        } else {
-          try {
-            oauthPrincipal = authenticateOAuthOwner.authorize(claims);
-            const owner = authenticateOAuthOwner;
-            streamAuthorization = {
-              revalidate: async () => void owner.authorize(await owner.verify(bearer)),
-              expiresAt: oauthPrincipal.expiresAt,
-              oauthTokenId: oauthPrincipal.tokenId,
-              oauthGrantId: oauthPrincipal.grantId,
-              ...(oauthPrincipal.sessionId ? { sessionId: oauthPrincipal.sessionId } : {}),
-            };
-          } catch (error) {
-            if (!authenticateOAuthMcp || !(error instanceof OAuthAuthenticationError) || error.code !== 'OAUTH_SCOPE_REQUIRED') throw error;
-            admittedMcpClient = await authenticateOAuthMcp.authorize(claims);
-          }
+        // Owner and MCP tokens have distinct audiences; only a token that fails owner verification can be an MCP token.
+        const ownerClaims = mcpStreamableRoute
+          ? undefined
+          : await authenticateOAuthOwner?.verify(bearer).catch((error: unknown) => {
+              if (authenticateOAuthMcp && error instanceof OAuthAuthenticationError && error.status === 401) return undefined;
+              throw error;
+            });
+        if (ownerClaims && authenticateOAuthOwner) {
+          const owner = authenticateOAuthOwner;
+          oauthPrincipal = owner.authorize(ownerClaims);
+          streamAuthorization = {
+            revalidate: async () => void owner.authorize(await owner.verify(bearer)),
+            expiresAt: oauthPrincipal.expiresAt,
+            oauthTokenId: oauthPrincipal.tokenId,
+            oauthGrantId: oauthPrincipal.grantId,
+            ...(oauthPrincipal.sessionId ? { sessionId: oauthPrincipal.sessionId } : {}),
+          };
+        } else if (authenticateOAuthMcp) {
+          admittedMcpClient = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer));
         }
       } catch (error) {
         rejectOAuth(error);

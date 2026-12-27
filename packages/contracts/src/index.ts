@@ -67,6 +67,7 @@ export {
   MCP_OAUTH_SCOPES,
   type McpProtectedResourceMetadata,
   type McpProtectedResourceOptions,
+  mcpResourceUrl,
   OFFLINE_ACCESS_SCOPE,
   protectedResourceMetadataUrl,
 } from './oauth-metadata.js';
@@ -721,8 +722,15 @@ function isValidChangeOperationMetadata(v: ChangeOperation): boolean {
   );
 }
 
-function isValidChangeOperationCollections(v: ChangeOperation): boolean {
-  return Array.isArray(v.reads) && Array.isArray(v.writes) && v.reads.length <= 512 && v.writes.length > 0 && v.writes.length <= 256;
+/** Shared upper bounds for file counts before and after materializing a ChangeOperation. */
+export function exceedsChangeOperationFileLimits(readCount: number, writeCount: number): boolean {
+  return readCount > 512 || writeCount > 256;
+}
+
+function isValidChangeOperationCollections({ reads, writes }: ChangeOperation): boolean {
+  return (
+    Array.isArray(reads) && Array.isArray(writes) && writes.length > 0 && !exceedsChangeOperationFileLimits(reads.length, writes.length)
+  );
 }
 
 function assertChangeOperationEnvelope(value: unknown): void {

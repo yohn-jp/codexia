@@ -26,6 +26,8 @@ import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
 
 /** Longest literal search text, shared by the store and the `core.search` action. The HTTP limit is declared in TypeSpec. */
 export const LITERAL_SEARCH_QUERY_MAX_LENGTH = 512;
+/** Several works at the document limit, each keeping a few superseded revisions; entries are only short keys and numbers. */
+const REVISION_CHARACTER_COUNT_LIMIT = 10_000;
 
 export interface TreeScene {
   id: string;
@@ -150,10 +152,20 @@ export class CoreReadModel {
   private snapshotIndexBytes = 0;
   private readonly storyProjectionCache = new Map<string, StoryProjectionEntry>();
   private storyProjectionBytes = 0;
+  /** Character counts of immutable manuscript revisions, shared by every project version that keeps that revision. */
+  private readonly revisionCharacterCounts = new Map<string, number>();
 
   constructor(persistence: Persistence, snapshots: Pick<SnapshotLifecycle, 'manifest'>) {
     this.persistence = persistence;
     this.snapshots = snapshots;
+  }
+
+  private rememberCharacterCount(key: string, count: number): void {
+    this.revisionCharacterCounts.set(key, count);
+    if (this.revisionCharacterCounts.size > REVISION_CHARACTER_COUNT_LIMIT) {
+      // Insertion order: the oldest revision is dropped and simply recounted if it is asked for again.
+      this.revisionCharacterCounts.delete(this.revisionCharacterCounts.keys().next().value as string);
+    }
   }
 
   private nativeStoryProjection(manifest: Manifest): NativeStoryDocument[] {
@@ -406,16 +418,28 @@ export class CoreReadModel {
     // Aggregate per physical scene document; logical IDs are only a public projection.
     const physicalScenes = manifest.documents.filter(document => document.kind === 'scene');
     const counts = index.writingCharacterCountsByDocumentId;
-    const missing = physicalScenes.map(document => document.id).filter(id => !counts.has(id));
+    const missing: { sourceId: string; file: StoredFile | undefined; revisionKey: string | undefined }[] = [];
+    for (const { id: sourceId } of physicalScenes) {
+      if (counts.has(sourceId)) continue;
+      const path = index.pathsByDocumentId.get(sourceId)?.bodyPath;
+      const file = path ? manifest.files[path] : undefined;
+      // Only a head-revision reference names content that cannot change, so only it is reused across versions.
+      const revisionKey =
+        file && 'revisionId' in file ? JSON.stringify([projectId, file.documentId, file.revisionId, file.revision]) : undefined;
+      const known = revisionKey === undefined ? undefined : this.revisionCharacterCounts.get(revisionKey);
+      if (known === undefined) missing.push({ sourceId, file, revisionKey });
+      else counts.set(sourceId, known);
+    }
     for (let start = 0; start < missing.length; start += SNAPSHOT_READ_MANY_LIMIT) {
-      const documents = missing.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
-      const files = documents.map(sourceId => {
-        const path = index.pathsByDocumentId.get(sourceId)?.bodyPath;
-        return path ? manifest.files[path] : undefined;
-      });
-      const bodies = await this.resolveSnapshotFiles(projectId, files);
-      for (const [position, sourceId] of documents.entries()) {
-        counts.set(sourceId, manuscriptCharacterCount(bodies[position]?.content ?? ''));
+      const batch = missing.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
+      const bodies = await this.resolveSnapshotFiles(
+        projectId,
+        batch.map(item => item.file),
+      );
+      for (const [position, { sourceId, revisionKey }] of batch.entries()) {
+        const count = manuscriptCharacterCount(bodies[position]?.content ?? '');
+        counts.set(sourceId, count);
+        if (revisionKey !== undefined) this.rememberCharacterCount(revisionKey, count);
       }
     }
     const statsFor = (document: Document): SceneWritingStats => {

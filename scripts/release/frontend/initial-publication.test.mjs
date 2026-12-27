@@ -74,6 +74,8 @@ function fixture(pinnedPublicProtocol = false) {
     foreignSshTag: false,
     overrideHost: null,
     accessPublic: false,
+    // The published path an earlier contract declared for protected resource metadata.
+    previousMetadataPath: false,
     tunnelPublic: false,
     reflectDuringObservation: false,
     accessReads: 0,
@@ -237,7 +239,16 @@ function fixture(pinnedPublicProtocol = false) {
                       {
                         type: 'public',
                         uri: hostname,
-                        ...(publicNow ? { overrides: protocolPaths.map(({ path }) => ({ behavior: 'public', path_pattern: path })) } : {}),
+                        ...(publicNow
+                          ? {
+                              overrides: protocolPaths.map(({ path }) => ({
+                                behavior: 'public',
+                                path_pattern: state.previousMetadataPath
+                                  ? path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')
+                                  : path,
+                              })),
+                            }
+                          : {}),
                       },
                     ],
                   }
@@ -357,6 +368,18 @@ test('settling a public protocol recognizes only complete old/new observations a
   converged.state.overrideHost = null;
   converged.state.bypassPublicationGate = true;
   await assert.rejects(converged.client.observeLifecycle(request), /Tunnel ingress/u);
+});
+
+test('a publication of an earlier path contract is observed as published and unconverged, never accepted for acting', async () => {
+  const { client, state, writes } = fixture(true);
+  Object.assign(state, { accessPublic: true, tunnelPublic: true, previousMetadataPath: true });
+  const observed = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
+  assert.equal(observed.publicProtocolEnabled, true);
+  assert.equal(observed.ingressConverged, false);
+  const settling = await client.observeLifecycle({ backendExpected: true, settlingPublicProtocol: true });
+  assert.equal(settling.ingressConverged, false);
+  await assert.rejects(client.observeLifecycle({ backendExpected: true }), /public path overrides/u);
+  assert.deepEqual(writes, []);
 });
 
 test('a read-only observation reports only HCL-repairable Tunnel ingress drift as unconverged', async () => {

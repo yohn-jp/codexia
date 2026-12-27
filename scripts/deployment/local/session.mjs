@@ -1128,9 +1128,12 @@ export async function runLocalBootstrap({ command, deps }) {
           await convergeCloudflare({
             deps,
             target,
-            allowUpdate: [TUNNEL_CONFIG],
-            limitUpdates: { [TUNNEL_CONFIG]: ['config'] },
+            // A changed public path moves the product Application's overrides together with the Tunnel rules.
+            allowUpdate: PROTOCOL_UPDATES,
+            limitUpdates: { ...PROTOCOL_ATTRIBUTES, [TUNNEL_CONFIG]: ['config'] },
             approval: {
+              // What bypasses Access on a published installation is never auto-approved.
+              ...(observed.edge?.publicProtocolEnabled ? { id: 'public-protocol' } : {}),
               onApproved: () => {
                 changeStarted = true;
               },

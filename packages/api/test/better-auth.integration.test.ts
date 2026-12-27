@@ -192,6 +192,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     registration_endpoint?: string;
   };
   assert.equal(authorizationServerMetadata.client_id_metadata_document_supported, true);
+  // RFC 9728 3.3: the resource must be the URL the client connects to, or clients discard the metadata.
+  const challenged = await apiRequest(`${origin}/mcp`, { method: 'POST' });
+  const metadataUrl = /resource_metadata="([^"]+)"/u.exec(challenged.headers.get('www-authenticate') ?? '')?.[1];
+  assert.equal(metadataUrl, `${origin}/.well-known/oauth-protected-resource/mcp`);
+  const resourceMetadata = (await (await apiRequest(metadataUrl)).json()) as { resource: string };
+  assert.equal(resourceMetadata.resource, `${origin}/mcp`);
   assert.equal(authorizationServerMetadata.registration_endpoint, undefined);
   const registration = await apiRequest(`${baseAuth}/oauth2/register`, {
     method: 'POST',
@@ -305,7 +311,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   const ownerBearer = await fixture.issueOwnerAccessToken();
   assert.equal(
     (await apiRequest(mcpResource, { headers: { authorization: `Bearer ${ownerBearer}` } })).status,
-    403,
+    401,
     'owner OAuth tokens do not gain MCP client admission',
   );
 

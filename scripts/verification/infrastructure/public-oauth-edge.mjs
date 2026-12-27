@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:compute', 'mcp:propose']);
-const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource/api';
-const AS_METADATA_PATH = '/.well-known/oauth-authorization-server/api/auth';
-const MCP_PATH = '/mcp';
+// The MCP and discovery paths come from the public contract, so a path change cannot leave this probe behind.
+const PUBLIC_PATHS = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8'));
+const PROTECTED_RESOURCE_PATH = PUBLIC_PATHS.protected_resource_metadata.path;
+const AS_METADATA_PATH = PUBLIC_PATHS.authorization_server_metadata.path;
+const MCP_PATH = PUBLIC_PATHS.mcp.path;
 const PROTECTED_API_PATH = '/api/projects';
 const PROTECTED_UI_PATH = '/desktop';
 const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
-const AUTH_SESSION_PATH = '/api/auth/get-session';
+const AUTH_SESSION_PATH = PUBLIC_PATHS.auth_session.path;
 const OAUTH_LOGIN_PATH = '/oauth/login';
 const OAUTH_CONSENT_PATH = '/oauth/consent';
 
@@ -62,7 +65,7 @@ async function readJson(response, path) {
  */
 export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fetch }) {
   const origin = assertOrigin(inputOrigin instanceof URL ? inputOrigin.toString() : inputOrigin);
-  const expectedResource = new URL('/api', origin).toString();
+  const expectedResource = new URL(MCP_PATH, origin).toString();
   const expectedIssuer = new URL('/api/auth', origin).toString();
   const protectedResourceUrl = new URL(PROTECTED_RESOURCE_PATH, origin).toString();
 
@@ -140,14 +143,14 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     !MCP_SCOPES.every(scope => resource.scopes_supported.includes(scope)) ||
     JSON.stringify(resource.bearer_methods_supported) !== JSON.stringify(['header'])
   ) {
-    throw new Error(`${PROTECTED_RESOURCE_PATH} does not publish the configured API audience, issuer and limited MCP scopes.`);
+    throw new Error(`${PROTECTED_RESOURCE_PATH} does not publish the public MCP resource, issuer and limited MCP scopes.`);
   }
 
   const authorizationServer = await readPublicJson(AS_METADATA_PATH);
   if (
     authorizationServer?.issuer !== expectedIssuer ||
-    authorizationServer.authorization_endpoint !== new URL('/api/auth/oauth2/authorize', origin).toString() ||
-    authorizationServer.token_endpoint !== new URL('/api/auth/oauth2/token', origin).toString() ||
+    authorizationServer.authorization_endpoint !== new URL(PUBLIC_PATHS.oauth_authorize.path, origin).toString() ||
+    authorizationServer.token_endpoint !== new URL(PUBLIC_PATHS.oauth_token.path, origin).toString() ||
     !Array.isArray(authorizationServer.code_challenge_methods_supported) ||
     !authorizationServer.code_challenge_methods_supported.includes('S256')
   ) {
