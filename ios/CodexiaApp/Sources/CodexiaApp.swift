@@ -954,6 +954,11 @@ private final class ProductEditorModel: ObservableObject {
         switch result {
         // A save changes the work's version; the registered readings may have changed with it.
         case .saved: Task { [weak self] in await self?.loadReadingDictionary() }
+        // Another revision exists, so the list read before is no longer the work's. Reading again withdraws its
+        // candidates at once; the ruby of the draft keeps completing meanwhile.
+        case .conflict, .preconditionFailed:
+            Task { [weak self] in await self?.loadReadingDictionary() }
+            return
         case .rejectedBeforeWrite(_, let submitted):
             guard state.isCurrent(submitted) else { return }
         default: return
