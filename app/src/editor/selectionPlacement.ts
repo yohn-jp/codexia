@@ -63,9 +63,20 @@ export function fitsInside(bar: HTMLElement, view: EditorView): boolean {
  * Keeps an open popover inside the manuscript, above the selected text or else below it. `fits` says there was room on
  * one side; `fitted` says the bar ended up inside the manuscript.
  */
-export function placeBeside(bar: HTMLElement, view: EditorView, { first, last }: SelectionEnds): { fits: boolean; fitted: boolean } {
-  const { width, height } = bar.getBoundingClientRect();
+export function placeBeside(
+  bar: HTMLElement,
+  view: EditorView,
+  { first, last }: SelectionEnds,
+  constrain = false,
+): { fits: boolean; fitted: boolean } {
   const area = visibleArea(view.dom);
+  if (constrain) {
+    const space = Math.max(Math.min(first.top, last.top) - area.top, area.bottom - Math.max(first.bottom, last.bottom)) - GAP;
+    if (space < 32 || area.right - area.left < GAP * 2) return { fits: false, fitted: false };
+    bar.style.maxInlineSize = `${area.right - area.left - GAP}px`;
+    bar.style.maxBlockSize = `${space}px`;
+  }
+  const { width, height } = bar.getBoundingClientRect();
   const above = Math.min(first.top, last.top) - height - GAP;
   const below = Math.max(first.bottom, last.bottom) + GAP;
   const clamp = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end));
@@ -93,7 +104,8 @@ export function watchPlacement(bar: HTMLElement, view: EditorView, placed: () =>
   };
   const scrolled = (event: Event) => {
     // Another panel or a menu that scrolls does not contain the manuscript and cannot move it.
-    if (event.target === document || (event.target instanceof Node && event.target.contains(view.dom))) schedule();
+    if (event.target === document || (event.target instanceof Node && (event.target === view.scrollDOM || event.target.contains(view.dom))))
+      schedule();
   };
   window.addEventListener('scroll', scrolled, { capture: true, passive: true });
   window.addEventListener('resize', schedule);

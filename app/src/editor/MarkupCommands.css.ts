@@ -20,7 +20,15 @@ export const menu = style({
 });
 
 /** Completion candidates read as a list, one per line. */
-export const candidateList = style([menu, { selectors: { '&:popover-open': { flexDirection: 'column' } } }]);
+export const candidateList = style([
+  menu,
+  {
+    boxSizing: 'border-box',
+    overflowY: 'auto',
+    overflowWrap: 'anywhere',
+    selectors: { '&:popover-open': { flexDirection: 'column', flexWrap: 'nowrap' } },
+  },
+]);
 
 export const menuItem = style({
   minBlockSize: '32px',
