@@ -50,11 +50,12 @@ export function createLegacyOidcPlugin(
 
 export function createOAuthProviderPlugin(options: {
   readonly audience: string;
+  readonly mcpResource: string;
   readonly clientSecretStorageKey: string;
   readonly introspectionClientSecret: string;
   readonly bootstrap: BetterAuthBootstrapRegistration | undefined;
 }) {
-  const { audience, clientSecretStorageKey, bootstrap } = options;
+  const { audience, mcpResource, clientSecretStorageKey, bootstrap } = options;
   return oauthProvider({
     loginPage: '/oauth/login',
     consentPage: '/oauth/consent',
@@ -78,10 +79,16 @@ export function createOAuthProviderPlugin(options: {
         accessTokenTtl: ACCESS_TOKEN_LIFETIME_SECONDS,
         allowedScopes: [...SUPPORTED_OAUTH_SCOPES],
       },
+      {
+        identifier: mcpResource,
+        name: 'Codexia MCP',
+        accessTokenTtl: ACCESS_TOKEN_LIFETIME_SECONDS,
+        allowedScopes: [...MCP_CLIENT_SCOPES],
+      },
     ],
     clientRegistrationDefaultScopes: [...MCP_CLIENT_SCOPES],
-    clientRegistrationDefaultResources: [audience],
-    clientRegistrationAllowedResources: [audience],
+    clientRegistrationDefaultResources: [mcpResource],
+    clientRegistrationAllowedResources: [mcpResource],
     grantTypes: ['authorization_code', 'refresh_token'],
     advertisedMetadata: {
       scopes_supported: [...SUPPORTED_OAUTH_SCOPES],

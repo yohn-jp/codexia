@@ -3,7 +3,7 @@ import test from 'node:test';
 import { probePublicOAuthEdge } from './public-oauth-edge.mjs';
 
 const origin = 'https://api.codexia.example';
-const resourceUrl = `${origin}/.well-known/oauth-protected-resource/api`;
+const resourceUrl = `${origin}/.well-known/oauth-protected-resource/mcp`;
 const resourceMetadata = {
   resource: `${origin}/api`,
   authorization_servers: [`${origin}/api/auth`],
@@ -44,7 +44,7 @@ function fixtureFetch(overrides = {}) {
     }
     if (overrides[url.pathname]) return overrides[url.pathname](url, init);
     switch (url.pathname) {
-      case '/.well-known/oauth-protected-resource/api':
+      case '/.well-known/oauth-protected-resource/mcp':
         return response(resourceMetadata);
       case '/.well-known/oauth-authorization-server/api/auth':
         return response(authorizationServer);
@@ -96,7 +96,7 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
     new Set(calls.map(({ url }) => url.href)),
     new Set(
       [
-        '/.well-known/oauth-protected-resource/api',
+        '/.well-known/oauth-protected-resource/mcp',
         '/.well-known/oauth-authorization-server/api/auth',
         '/api/auth/codexia/auth-methods',
         '/api/auth/get-session',
@@ -116,20 +116,20 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
 
 test('public OAuth metadata cannot be hidden behind an Access redirect or edge challenge', async () => {
   const { fetchImpl: redirected } = fixtureFetch({
-    '/.well-known/oauth-protected-resource/api': () =>
+    '/.well-known/oauth-protected-resource/mcp': () =>
       response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: redirected }), /Access redirect or edge challenge/u);
 
   const { fetchImpl: challenged } = fixtureFetch({
-    '/.well-known/oauth-protected-resource/api': () => response({ challenge: true }, 403, { 'cf-mitigated': 'challenge' }),
+    '/.well-known/oauth-protected-resource/mcp': () => response({ challenge: true }, 403, { 'cf-mitigated': 'challenge' }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: challenged }), /interactive edge challenge/u);
 });
 
 test('public OAuth probe rejects incorrect resource metadata and missing MCP bearer challenge', async () => {
   const { fetchImpl: wrongResource } = fixtureFetch({
-    '/.well-known/oauth-protected-resource/api': () => response({ ...resourceMetadata, resource: `${origin}/` }),
+    '/.well-known/oauth-protected-resource/mcp': () => response({ ...resourceMetadata, resource: `${origin}/` }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: wrongResource }), /configured API audience/u);
 

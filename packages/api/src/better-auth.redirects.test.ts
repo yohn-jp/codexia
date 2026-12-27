@@ -3,6 +3,7 @@ import test from 'node:test';
 import { assertBetterAuthClientRegistrations, type BetterAuthClientRegistry } from './better-auth.js';
 
 const audience = 'https://codexia.example.test/api';
+const mcpResource = 'https://codexia.example.test/mcp';
 const ownerSubject = 'registered-owner';
 const webCallback = 'https://codexia.example.test/desktop';
 const iosCallback = 'jp.yohn.codexia:/oauth2redirect';
@@ -16,6 +17,7 @@ test('deployed Better Auth client verification rejects changed or extra OAuth ca
   };
   const config = {
     audience,
+    mcpResource,
     ownerSubject,
     ownerClientIds: ['codexia-web', 'codexia-ios'],
     introspectionClientId: 'codexia-introspector',
@@ -48,7 +50,7 @@ test('deployed Better Auth client verification rejects changed or extra OAuth ca
       return clients[clientId] ?? null;
     },
     async getClientResources() {
-      return [{ resourceId: audience }];
+      return [{ resourceId: audience }, { resourceId: mcpResource }];
     },
   };
   await assertBetterAuthClientRegistrations(config, registry);

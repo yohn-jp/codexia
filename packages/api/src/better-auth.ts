@@ -51,7 +51,8 @@ export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';
 
 /** Composition root: validates the configuration, selects the runtime mode once, and wires the maintained plugins. */
 export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstrap?: BetterAuthBootstrapRegistration) {
-  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, clientSecretStorageKey } = resolveRuntimeConfiguration(config);
+  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpResource, clientSecretStorageKey } =
+    resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
   const credentialRevocationListeners = new Set<(revocation: CredentialRevocation) => void>();
@@ -169,6 +170,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       ...(oidc ? [createLegacyOidcPlugin(oidc, bootstrap?.ownerOidcSubject)] : []),
       createOAuthProviderPlugin({
         audience,
+        mcpResource,
         clientSecretStorageKey,
         introspectionClientSecret: config.oauthIntrospectionClientSecret,
         bootstrap,
@@ -193,6 +195,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     origin: publicOrigin.origin,
     authSecret: config.authSecret,
     audience,
+    mcpResource,
     isMcpClientPermitted,
   });
   return {
@@ -215,6 +218,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       await assertBetterAuthClientRegistrations(
         {
           audience,
+          mcpResource,
           ownerSubject,
           ownerClientIds: config.ownerClientIds,
           introspectionClientId: config.oauthIntrospectionClientId,
@@ -245,6 +249,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     },
     issuer,
     audience,
+    mcpResource,
     toHeaders: fromNodeHeaders,
     handler: createOwnerOidcHandler(
       issuer,
@@ -273,7 +278,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     },
     /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
     async mcpClientProjectIds(clientId: string): Promise<readonly string[] | undefined> {
-      return readMcpClientProjects((await auth.$context).adapter, clientId, audience);
+      return readMcpClientProjects((await auth.$context).adapter, clientId, mcpResource);
     },
     async withCoauthorGrant<T>(clientId: string, projectId: string, action: (revision: number | undefined) => Promise<T>): Promise<T> {
       return withOAuthGrantMutationLock(issuer, async () => {
@@ -282,7 +287,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       });
     },
     mcpEventAccess(ownerSubject: string) {
-      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience, ownerSubject });
+      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience: mcpResource, ownerSubject });
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({

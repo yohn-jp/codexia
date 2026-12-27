@@ -5,6 +5,7 @@ import { assertBetterAuthClientRegistrations, type BetterAuthClientRegistry } fr
 
 const config = {
   audience: 'https://codexia.example.test/api',
+  mcpResource: 'https://codexia.example.test/mcp',
   ownerSubject: 'existing-owner-user',
   ownerClientIds: ['codexia-web', 'codexia-ios'],
   introspectionClientId: 'codexia-introspector',
@@ -44,7 +45,10 @@ function makeRegistry(
 ): BetterAuthClientRegistry {
   const clients = overrides.clients ?? validClients();
   const resources =
-    overrides.resources ?? Object.fromEntries(Object.keys(clients).map(clientId => [clientId, [{ resourceId: config.audience }]]));
+    overrides.resources ??
+    Object.fromEntries(
+      Object.keys(clients).map(clientId => [clientId, [{ resourceId: config.audience }, { resourceId: config.mcpResource }]]),
+    );
   return {
     async getOwner() {
       return Object.hasOwn(overrides, 'owner') ? overrides.owner : { id: config.ownerSubject };
@@ -95,12 +99,9 @@ test('registration validation rejects a public client with ambiguous enabled sta
   await assert.rejects(assertBetterAuthClientRegistrations(config, registry), /disabled or does not require Authorization Code with PKCE/u);
 });
 
-test('registration validation rejects clients not linked to the configured API audience', async () => {
+test('registration validation rejects clients not linked to their configured resources', async () => {
   const resources = { 'codexia-web': [{ resourceId: 'https://other.example.test/api' }] };
-  await assert.rejects(
-    assertBetterAuthClientRegistrations(config, makeRegistry({ resources })),
-    /not linked to the configured API audience/u,
-  );
+  await assert.rejects(assertBetterAuthClientRegistrations(config, makeRegistry({ resources })), /not linked to the configured resource/u);
 });
 
 test('registration validation rejects a public introspection client', async () => {

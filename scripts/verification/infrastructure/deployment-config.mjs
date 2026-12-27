@@ -170,7 +170,7 @@ assert.ok(!uiRoutes.originRoutes.some(pattern => identityProbes.frontend.path.st
 const publicEndpointPaths = Object.fromEntries(Object.entries(publicProtocolPaths).map(([key, endpoint]) => [key, endpoint.path]));
 assert.deepEqual(publicEndpointPaths, {
   mcp: '/mcp',
-  protected_resource_metadata: '/.well-known/oauth-protected-resource/api',
+  protected_resource_metadata: '/.well-known/oauth-protected-resource/mcp',
   authorization_server_metadata: '/.well-known/oauth-authorization-server/api/auth',
   oauth_authorize: '/api/auth/oauth2/authorize',
   oauth_token: '/api/auth/oauth2/token',

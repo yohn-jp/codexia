@@ -24,7 +24,7 @@ export interface McpProtectedResourceMetadata {
 }
 
 export interface McpProtectedResourceOptions {
-  /** Canonical API audience/resource identifier, not a project or session URL. */
+  /** Canonical identifier of the public MCP endpoint, not a project or session URL. */
   resource: string;
   /** Better Auth OAuth authorization-server issuer. */
   authorizationServer: string;

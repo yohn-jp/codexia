@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 
 const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:compute', 'mcp:propose']);
-const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource/api';
+const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource/mcp';
 const AS_METADATA_PATH = '/.well-known/oauth-authorization-server/api/auth';
 const MCP_PATH = '/mcp';
 const PROTECTED_API_PATH = '/api/projects';

@@ -75,6 +75,8 @@ export interface ResolvedRuntimeConfiguration {
     | { readonly issuer: string; readonly configuredIssuer: string; readonly clientId: string; readonly clientSecret: string }
     | undefined;
   readonly audience: string;
+  /** Resource identifier of the public MCP endpoint; MCP tokens never share the owner API audience. */
+  readonly mcpResource: string;
   readonly clientSecretStorageKey: string;
 }
 
@@ -109,6 +111,7 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
   const audience = config.apiAudience ?? new URL('/api', publicOrigin).toString();
   assertHttpsUrl(audience, 'CODEXIA_API_AUDIENCE', config.allowInsecureLoopbackForTests);
   if (new URL(audience).pathname !== '/api') throw new Error('CODEXIA_API_AUDIENCE must identify the public API resource');
+  const mcpResource = new URL('/mcp', audience).toString();
   if (
     !config.databaseUrl.trim() ||
     (config.oidcClientId !== undefined && !config.oidcClientId.trim()) ||
@@ -139,5 +142,5 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
     config.oidcIssuer && oidcIssuer && config.oidcClientId && config.oidcClientSecret
       ? { issuer: oidcIssuer, configuredIssuer: config.oidcIssuer, clientId: config.oidcClientId, clientSecret: config.oidcClientSecret }
       : undefined;
-  return { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, clientSecretStorageKey };
+  return { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpResource, clientSecretStorageKey };
 }

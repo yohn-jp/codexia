@@ -319,7 +319,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
       try {
         // An anonymous challenge confirms this is an MCP route, not a preview or login page.
         const url = new URL('/mcp', window.location.href);
-        const expected = protectedResourceMetadataUrl(new URL('/api', url).href);
+        const expected = protectedResourceMetadataUrl(url.href);
         const reply = await fetch(url, {
           credentials: 'omit',
           redirect: 'error',

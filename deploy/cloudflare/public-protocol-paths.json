@@ -6,8 +6,8 @@
   },
   "protected_resource_metadata": {
     "name": "Codexia OAuth protected resource metadata",
-    "path": "/.well-known/oauth-protected-resource/api",
-    "tunnelPath": "^/\\.well-known/oauth-protected-resource/api$"
+    "path": "/.well-known/oauth-protected-resource/mcp",
+    "tunnelPath": "^/\\.well-known/oauth-protected-resource/mcp$"
   },
   "authorization_server_metadata": {
     "name": "Codexia OAuth authorization server metadata",

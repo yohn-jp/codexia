@@ -186,7 +186,6 @@ function createApiServer(
     options.oauthOwner &&
     options.oauthMcp &&
     (options.oauthOwner.issuer !== options.oauthMcp.issuer ||
-      options.oauthOwner.audience !== options.oauthMcp.audience ||
       options.oauthOwner.introspectAccessToken !== options.oauthMcp.introspectAccessToken)
   ) {
     throw new Error('Owner and MCP OAuth must use the same introspection authority');
@@ -762,7 +761,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     };
     const oauthMcp: OAuthMcpOptions = {
       issuer: betterAuth.issuer,
-      audience: betterAuth.audience,
+      audience: betterAuth.mcpResource,
       introspectAccessToken: betterAuth.introspectAccessToken,
       projectIdsFor: betterAuth.mcpClientProjectIds,
       ownerClientIds,

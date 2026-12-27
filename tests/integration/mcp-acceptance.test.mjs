@@ -46,7 +46,7 @@ const READY_MODULES = (process.env.CODEXIA_MCP_ACCEPTANCE_MODULES ?? 'story,sear
 const DATABASE_URL = process.env.CODEXIA_TEST_DATABASE_URL ?? process.env.CODEXIA_DATABASE_URL;
 if (!DATABASE_URL) throw new Error('CODEXIA_TEST_DATABASE_URL must name a disposable PostgreSQL database for MCP acceptance');
 const FIXTURE_ISSUER = 'https://mcp-acceptance.codexia.test/api/auth';
-const FIXTURE_RESOURCE = 'https://mcp-acceptance.codexia.test/api';
+const FIXTURE_RESOURCE = 'https://mcp-acceptance.codexia.test/mcp';
 const FIXTURE_AUTHORITY = new URL(FIXTURE_RESOURCE).host;
 const FIXTURE_SUBJECT = 'owner';
 const IOS_CLIENT = 'acceptance-ios';
@@ -988,7 +988,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   assert.equal(challenge.status, 401);
   assert.equal(
     challenge.headers.get('www-authenticate'),
-    `Bearer resource_metadata="${new URL(FIXTURE_RESOURCE).origin}/.well-known/oauth-protected-resource/api", scope="mcp:read mcp:compute mcp:propose"`,
+    `Bearer resource_metadata="${new URL(FIXTURE_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:compute mcp:propose"`,
   );
   assert.equal(
     (await apiRequest(host, '/mcp', { accessToken: host.credentials.mcp })).status,
