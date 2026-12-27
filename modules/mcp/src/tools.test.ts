@@ -148,6 +148,10 @@ test('search_lexical requests semantic enrichment only when opted in and preserv
 test('Story Context preserves producer output and bounds its budget', async () => {
   const payload = { parts: [{ kind: 'excerpt', value: 'text' }], omitted: 3, budgetUnit: 'characters', producerExtension: { revision: 2 } };
   const { tools, calls } = setup([descriptor('story.context.package', 'story', 'read')], () => ({ ok: true, snapshot, data: payload }));
+  const sceneSchema = registered(tools, 'get_scene_context').schema;
+  assert.equal(sceneSchema.safeParse({ scene_id: ' ' }).success, false);
+  const writingSchema = registered(tools, 'get_writing_context').schema;
+  assert.equal(writingSchema.safeParse({ scene_id: ' ' }).success, false);
   const contextSchema = registered(tools, 'get_context_package').schema;
   assert.equal(contextSchema.safeParse({ scene_id: 'scene-1', scope: 'reader', budget: 127 }).success, false);
   const context = await registered(tools, 'get_context_package').handler({ scene_id: 'scene-1', scope: 'reader' }, sdkContext());
@@ -242,6 +246,10 @@ test('native Knowledge and Evidence tools expose typed names and delegate exact 
   ])
     assert(tools.has(name), `missing MCP tool ${name}`);
 
+  await registered(tools, 'list_knowledge_nodes').handler(
+    { project_version: 7, limit: 10, query: 'alias', type: 'person', status: 'confirmed', cursor: 'opaque' },
+    sdkContext(),
+  );
   await registered(tools, 'get_knowledge_node').handler(
     { project_id: 'project-one', node_id: '22222222-2222-4222-8222-222222222222', project_version: 7, related_limit: 12 },
     sdkContext(),
@@ -251,6 +259,10 @@ test('native Knowledge and Evidence tools expose typed names and delegate exact 
     sdkContext(),
   );
   assert.deepEqual(calls, [
+    {
+      id: 'core.knowledge.nodes.list',
+      input: { projectVersion: 7, limit: 10, query: 'alias', type: 'person', status: 'confirmed', cursor: 'opaque' },
+    },
     { id: 'core.knowledge.node.get', input: { nodeId: '22222222-2222-4222-8222-222222222222', projectVersion: 7, relatedLimit: 12 } },
     {
       id: 'core.evidence.document.list',

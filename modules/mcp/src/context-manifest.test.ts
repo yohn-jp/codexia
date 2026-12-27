@@ -5,6 +5,7 @@ import { createMcpWritingContext, McpWritingContextInputError, mcpWritingContext
 test('selection character limits count Unicode code points while offsets count UTF-16 units', () => {
   const input = { projectId: 'p', sceneId: 's', manuscriptId: 'm', manuscriptRevision: 'r', manuscriptText: '' };
   const selectedText = '𠮷'.repeat(5_000);
+  assert.partialDeepStrictEqual(mcpWritingContextSelectionSchema.toJSONSchema(), { properties: { text: { maxLength: 5_000 } } });
   const selection = mcpWritingContextSelectionSchema.parse({ from: 0, to: selectedText.length, text: selectedText });
   for (const manifestOnly of [false, true]) {
     const context = createMcpWritingContext({ ...input, selection, manifestOnly });

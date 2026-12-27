@@ -155,16 +155,25 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
   server.registerTool(
     'list_knowledge_nodes',
     {
-      description: 'List native Knowledge nodes in the selected project snapshot',
+      description:
+        'Browse native Knowledge by name or alias in the selected project snapshot. Send nextCursor as cursor with the same filters and project version for the next page',
       inputSchema: z.strictObject({
         project_version: version,
-        limit: limit(500, 100),
+        limit: limit(100, 50),
+        query: z.string().max(128).optional().describe('Filter by name or alias'),
+        type: z.string().max(64).optional().describe('Filter by Knowledge node type'),
+        status: z.enum(['', 'proposed', 'confirmed', 'retired']).optional(),
+        cursor: z.string().max(4096).optional().describe('nextCursor returned by the preceding page'),
       }),
     },
-    guarded(async ({ project_version, limit: count }) =>
+    guarded(async ({ project_version, limit: count, query, type, status, cursor }) =>
       invokeNative(baseClient, 'core.knowledge.nodes.list', {
         ...(project_version === undefined ? {} : { projectVersion: project_version }),
         ...(count === undefined ? {} : { limit: count }),
+        ...(query === undefined ? {} : { query }),
+        ...(type === undefined ? {} : { type }),
+        ...(status === undefined ? {} : { status }),
+        ...(cursor === undefined ? {} : { cursor }),
       }),
     ),
   );

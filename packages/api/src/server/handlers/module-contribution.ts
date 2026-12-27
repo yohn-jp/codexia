@@ -111,6 +111,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
         withCoauthorGrant,
+        admittedMcpClient,
       );
       if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
         const { clientId, userId } = admittedMcpClient;

@@ -100,7 +100,7 @@ export interface BetterAuthFixture {
   createFreshOwnerSession(): Promise<string>;
   ageOwnerSession(): Promise<void>;
   issueForeignClientAccessToken(): Promise<string>;
-  issueMcpAccessToken(): Promise<{ accessToken: string; refreshToken: string }>;
+  issueMcpAccessToken(clientId?: string, scopes?: string): Promise<{ accessToken: string; refreshToken: string }>;
   prepareMcpAuthorizationCode(): Promise<() => Promise<Response>>;
   refreshMcpAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }>;
   restartApi(): Promise<void>;
@@ -108,6 +108,7 @@ export interface BetterAuthFixture {
 }
 
 export const FIXTURE_MCP_CLIENT_ID = 'https://mcp-client.example.com/oauth/client.json';
+export const FIXTURE_OTHER_MCP_CLIENT_ID = 'https://mcp-client.example.com/oauth/other-client.json';
 export const FIXTURE_MCP_REDIRECT_URI = 'https://mcp-client.example.com/callback';
 
 export function assertDisposableAuthFixtureDatabaseUrl(connectionString: string): void {
@@ -570,9 +571,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         }),
       fetchMetadataForTests: (async input => {
         const url = input instanceof Request ? input.url : String(input);
-        if (url !== FIXTURE_MCP_CLIENT_ID) return new Response(null, { status: 404 });
+        if (url !== FIXTURE_MCP_CLIENT_ID && url !== FIXTURE_OTHER_MCP_CLIENT_ID) return new Response(null, { status: 404 });
         return Response.json({
-          client_id: FIXTURE_MCP_CLIENT_ID,
+          client_id: url,
           client_name: 'Codexia Fixture MCP Public Client',
           redirect_uris: [FIXTURE_MCP_REDIRECT_URI],
           token_endpoint_auth_method: 'none',
@@ -930,9 +931,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         if (!options.includeMcp) throw new Error('MCP OAuth client was not permitted in this fixture');
         return prepareAuthorizationCode(FIXTURE_MCP_CLIENT_ID, FIXTURE_MCP_REDIRECT_URI, 'mcp:read mcp:compute mcp:propose offline_access');
       },
-      async issueMcpAccessToken() {
+      async issueMcpAccessToken(clientId = FIXTURE_MCP_CLIENT_ID, scopes = 'mcp:read mcp:compute mcp:propose offline_access') {
         if (!options.includeMcp) throw new Error('MCP OAuth client was not permitted in this fixture');
-        return issueAccessToken(FIXTURE_MCP_CLIENT_ID, FIXTURE_MCP_REDIRECT_URI, 'mcp:read mcp:compute mcp:propose offline_access');
+        return issueAccessToken(clientId, FIXTURE_MCP_REDIRECT_URI, scopes);
       },
       async refreshMcpAccessToken(refreshToken: string) {
         if (!options.includeMcp || !refreshToken) throw new Error('MCP refresh requires a registered client and token');

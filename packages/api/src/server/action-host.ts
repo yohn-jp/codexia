@@ -20,6 +20,7 @@ import type { CoreActionBuilder } from './core-actions.js';
 import type { WithCoauthorGrant } from './handler-context.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
+import type { ReceiptReader } from './receipt-read.js';
 import { isVisibleProposal } from './request-input.js';
 
 const SOURCE_DOMAIN_JOB_TYPES = new Set(['speaker-eval', 'speaker-retrain', 'aspect-review', 'zukan-proposal', 'summary-refresh']);
@@ -92,6 +93,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     canReviewPrivateChangeSets = false,
     resolvePublishingAuthor?: () => Promise<string>,
     withCoauthorGrant?: WithCoauthorGrant,
+    receiptReader?: ReceiptReader,
   ): ApiActionHost => {
     const host: ApiActionHost = {
       projectId,
@@ -121,6 +123,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
               resolveNativeProposalActor,
               canReviewPrivateChangeSets && source !== 'mcp',
               withCoauthorGrant,
+              receiptReader,
             ),
       propose: async (operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, proposalSignal?: AbortSignal) => {
         if (access === 'public') throw httpFailure(403, 'PUBLIC_PROPOSAL_DENIED', 'Public module requests cannot propose changes');

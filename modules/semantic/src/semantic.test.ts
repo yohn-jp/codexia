@@ -131,6 +131,7 @@ test('semantic task status, cancellation and caller-chosen task IDs are scoped t
   const rebuild = get('semantic.index.rebuild');
   const status = get('semantic.task.status');
   const cancel = get('semantic.task.cancel');
+  assert.equal(cancel.authorOnly, true);
   const indexStatus = get('semantic.index.status');
   const taskId = 'same-client-task';
   const fixture = (projectId: string) => {

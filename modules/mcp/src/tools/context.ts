@@ -5,7 +5,7 @@ import type { McpActionClient } from '../api-client.js';
 import { createMcpWritingContext, mcpWritingContextSelectionSchema } from '../context-manifest.js';
 import { actionResult, errorResult, guarded, isRecord, outputResult, ToolFailure } from './shared.js';
 
-const sceneIdSchema = z.string().min(1).max(256);
+const sceneIdSchema = z.string().min(1).max(256).regex(/\S/u);
 
 export async function sceneContext(client: McpActionClient, sceneId: string): Promise<ActionResult> {
   return client.invoke('story.scene.context', { sceneId });
@@ -88,7 +88,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     {
       description: 'Get a scene with its linked story context and saved manuscript',
       inputSchema: z.strictObject({
-        scene_id: z.string().describe('Saved scene ID'),
+        scene_id: z.string().regex(/\S/u).describe('Saved scene ID'),
       }),
     },
     guarded(async ({ scene_id }) => {

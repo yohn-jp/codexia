@@ -1,0 +1,44 @@
+import type { ProposalStatus } from '@codexia/contracts';
+import type { ChangeSet } from '@codexia/persistence-contracts';
+import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
+
+export type ReceiptReader = Pick<OAuthMcpPrincipal, 'userId' | 'clientId'>;
+
+export function canReadReceipt(
+  owner: boolean,
+  reader: ReceiptReader | undefined,
+  identity: { subject?: unknown; clientId?: unknown } | undefined,
+): boolean {
+  return owner || Boolean(reader && identity?.subject === reader.userId && identity.clientId === reader.clientId);
+}
+
+/** Public proposal content and review state remain visible; private application/actor evidence is a separate authority. */
+export function discloseProposalStatus(status: ProposalStatus, owner: boolean, reader?: ReceiptReader): ProposalStatus {
+  if (!status.coauthor || canReadReceipt(owner, reader, status.coauthor)) return status;
+  const { coauthor: _coauthor, approvedByOperationId: _approvers, ...visible } = status;
+  return { ...visible, applications: [] };
+}
+
+export function discloseNativeChangeSet(changeSet: ChangeSet, owner: boolean, reader?: ReceiptReader) {
+  const identity = changeSet.provenance.details;
+  if (identity.mode !== 'coauthor' || canReadReceipt(owner, reader, identity)) return changeSet;
+  const { authorId: _author, approvedBy: _approver, rejectedBy: _rejecter, ...visible } = changeSet;
+  const { subject: _subject, clientId: _client, grantRevision: _grant, appliedProjectVersion: _applied, ...details } = identity;
+  const operations = visible.operations.map(operation => {
+    if (
+      operation.type !== 'document.create' &&
+      operation.type !== 'document.save' &&
+      operation.type !== 'document.restore' &&
+      operation.type !== 'knowledge.merge'
+    )
+      return operation;
+    const {
+      authorId: _actor,
+      actorId: _mergeActor,
+      clientId: _clientId,
+      ...command
+    } = operation.command as typeof operation.command & { authorId?: unknown; actorId?: unknown; clientId?: unknown };
+    return { ...operation, command };
+  });
+  return { ...visible, operations, provenance: { ...changeSet.provenance, actorId: null, details } };
+}

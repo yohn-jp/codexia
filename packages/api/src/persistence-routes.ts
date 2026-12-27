@@ -31,6 +31,7 @@ import {
   listNativeEvidenceForAssertion,
   listNativeEvidenceForDocument,
   listNativeEvidenceForNode,
+  listNativeKnowledgeNodes,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
   readCurrentNativeKnowledge,
@@ -155,34 +156,6 @@ function idempotencyKey(value: string | string[] | undefined): string {
 
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
-type KnowledgeCursor = { projectId: string; version: number; query: string; type: string; status: string; name: string; id: string };
-function parseKnowledgeCursor(value: string | null): KnowledgeCursor | undefined {
-  if (value === null) return undefined;
-  try {
-    if (value.length > 4096) throw new Error();
-    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Partial<KnowledgeCursor>;
-    if (
-      typeof parsed.projectId !== 'string' ||
-      !Number.isSafeInteger(parsed.version) ||
-      (parsed.version as number) < 1 ||
-      typeof parsed.query !== 'string' ||
-      typeof parsed.type !== 'string' ||
-      typeof parsed.status !== 'string' ||
-      typeof parsed.name !== 'string' ||
-      parsed.name.includes('\0') ||
-      typeof parsed.id !== 'string' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(parsed.id)
-    )
-      throw new Error();
-    return parsed as KnowledgeCursor;
-  } catch {
-    return failure(400, 'INVALID_CURSOR', 'Knowledge cursor is invalid');
-  }
-}
-function knowledgeCursor(cursor: KnowledgeCursor): string {
-  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
 }
 
 function errorResponse(error: unknown): PersistenceRouteResponse {
@@ -419,51 +392,16 @@ const handlers: Record<string, PersistenceHandler> = {
     const query = input.query.get('q') ?? '';
     const type = input.query.get('type') ?? '';
     const status = input.query.get('status') ?? '';
-    const suppliedCursor = parseKnowledgeCursor(input.query.get('cursor'));
-    if (
-      Array.from(type).some(character => character < ' ' || character === '\x7f') ||
-      query.includes('\0') ||
-      (status && !(KNOWLEDGE_NODE_STATUSES as readonly string[]).includes(status))
-    )
-      failure(400, 'INVALID_QUERY', 'Knowledge filters are invalid');
     const limit = requestLimit(input.query.get('limit'), 50, 100);
-    if (
-      suppliedCursor &&
-      (suppliedCursor.projectId !== projectId ||
-        suppliedCursor.query !== query ||
-        suppliedCursor.type !== type ||
-        suppliedCursor.status !== status)
-    ) {
-      failure(400, 'INVALID_CURSOR', 'Knowledge cursor does not match these filters');
-    }
-    const requestedVersion = selectedProjectVersion(input.query);
-    if (suppliedCursor && requestedVersion !== undefined && suppliedCursor.version !== requestedVersion) {
-      failure(400, 'INVALID_CURSOR', 'Knowledge cursor does not match the selected project version');
-    }
-    const version = suppliedCursor?.version ?? requestedVersion;
-    const page = await nativeRead(input, persistence, projectId, async reader => {
-      const project = await reader.getProject(projectId);
-      if (!project) throw new NativeKnowledgeServiceError('snapshot_unavailable', 'The selected native Knowledge snapshot is unavailable');
-      if (version !== undefined && project.version !== version)
-        throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Knowledge changed; restart the search');
-      if (!reader.searchKnowledgeNodes) throw new NativeKnowledgeServiceError('invalid_input', 'Knowledge browse is unavailable');
-      const nodes = await reader.searchKnowledgeNodes(projectId, {
-        query,
-        type: type || undefined,
-        status: status ? (status as 'proposed' | 'confirmed' | 'retired') : undefined,
-        after: suppliedCursor
-          ? { name: suppliedCursor.name, id: suppliedCursor.id as import('@codexia/persistence-contracts').KnowledgeNodeId }
-          : undefined,
-        limit: limit + 1,
-      });
-      return { version: project.version, nodes };
+    const body = await listNativeKnowledgeNodes(persistence, projectId, {
+      query,
+      type,
+      status,
+      limit,
+      cursor: input.query.get('cursor') ?? undefined,
+      projectVersion: selectedProjectVersion(input.query),
     });
-    const hasMore = page.nodes.length > limit;
-    const nodes = page.nodes.slice(0, limit);
-    const last = nodes.at(-1);
-    const nextCursor =
-      hasMore && last ? knowledgeCursor({ projectId, version: page.version, query, type, status, name: last.name, id: last.id }) : null;
-    return { status: 200, body: { nodes, nextCursor, projectVersion: page.version } };
+    return { status: 200, body };
   },
   persistence_document_metadata_patch: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;

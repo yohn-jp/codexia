@@ -40,7 +40,7 @@ import { z } from 'zod';
 
 export class NativeKnowledgeServiceError extends Error {
   constructor(
-    readonly code: 'snapshot_unavailable' | 'invalid_input',
+    readonly code: 'snapshot_unavailable' | 'invalid_input' | 'invalid_cursor' | 'invalid_query',
     message: string,
   ) {
     super(message);
@@ -105,9 +105,101 @@ function snapshotRead<T>(
     : readNativeKnowledge(persistence, projectId, projectVersion, read);
 }
 
-export function listNativeKnowledgeNodes(persistence: Persistence, projectId: ProjectId, limit = 100, projectVersion?: number) {
-  boundedLimit(limit, 500, 'Knowledge node limit');
-  return snapshotRead(persistence, projectId, projectVersion, reader => reader.listKnowledgeNodes(projectId, limit));
+type KnowledgeCursor = { projectId: string; version: number; filterDigest: string; name: string; id: string };
+function parseKnowledgeCursor(value: string | undefined): KnowledgeCursor | undefined {
+  if (value === undefined) return undefined;
+  try {
+    if (value.length > 4096) throw new Error();
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as Partial<KnowledgeCursor>;
+    if (
+      typeof parsed.projectId !== 'string' ||
+      !Number.isSafeInteger(parsed.version) ||
+      (parsed.version as number) < 1 ||
+      typeof parsed.filterDigest !== 'string' ||
+      !/^[0-9a-f]{64}$/u.test(parsed.filterDigest) ||
+      typeof parsed.name !== 'string' ||
+      typeof parsed.id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(parsed.id)
+    )
+      throw new Error();
+    const name = Buffer.from(parsed.name, 'base64url').toString('utf8');
+    if (name.includes('\0') || Buffer.from(name, 'utf8').toString('base64url') !== parsed.name) throw new Error();
+    return { ...parsed, name } as KnowledgeCursor;
+  } catch {
+    throw new NativeKnowledgeServiceError('invalid_cursor', 'Knowledge cursor is invalid');
+  }
+}
+function knowledgeCursor(cursor: KnowledgeCursor): string {
+  return Buffer.from(JSON.stringify({ ...cursor, name: Buffer.from(cursor.name, 'utf8').toString('base64url') }), 'utf8').toString(
+    'base64url',
+  );
+}
+
+/** The owner REST route and MCP native read share one filter-bound cursor and snapshot read. */
+export async function listNativeKnowledgeNodes(
+  persistence: Persistence,
+  projectId: ProjectId,
+  {
+    query = '',
+    type = '',
+    status = '',
+    limit = 50,
+    cursor,
+    projectVersion,
+    snapshotVersion,
+  }: {
+    query?: string;
+    type?: string;
+    status?: string;
+    limit?: number;
+    cursor?: string;
+    projectVersion?: number;
+    snapshotVersion?: number;
+  } = {},
+) {
+  const suppliedCursor = parseKnowledgeCursor(cursor);
+  const filterDigest = createHash('sha256')
+    .update(JSON.stringify([query, type, status]))
+    .digest('hex');
+  if (
+    Array.from(type).some(character => character < ' ' || character === '\x7f') ||
+    query.includes('\0') ||
+    (status && !(KNOWLEDGE_NODE_STATUSES as readonly string[]).includes(status))
+  )
+    throw new NativeKnowledgeServiceError('invalid_query', 'Knowledge filters are invalid');
+  boundedLimit(limit, 100, 'Knowledge node limit');
+  if (
+    suppliedCursor &&
+    (suppliedCursor.projectId !== projectId ||
+      suppliedCursor.filterDigest !== filterDigest ||
+      (projectVersion !== undefined && suppliedCursor.version !== projectVersion))
+  )
+    throw new NativeKnowledgeServiceError('invalid_cursor', 'Knowledge cursor does not match these filters or project version');
+  const version = suppliedCursor?.version ?? projectVersion ?? snapshotVersion;
+  if (snapshotVersion !== undefined && version !== snapshotVersion)
+    throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Knowledge changed; restart the search');
+  const page = await persistence.read(async reader => {
+    const project = await reader.getProject(projectId);
+    if (!project) throw new NativeKnowledgeServiceError('snapshot_unavailable', 'The selected native Knowledge snapshot is unavailable');
+    if (version !== undefined && project.version !== version)
+      throw new NativeKnowledgeServiceError('snapshot_unavailable', 'Knowledge changed; restart the search');
+    if (!reader.searchKnowledgeNodes) throw new NativeKnowledgeServiceError('invalid_input', 'Knowledge browse is unavailable');
+    const nodes = await reader.searchKnowledgeNodes(projectId, {
+      query,
+      type: type || undefined,
+      status: status ? (status as 'proposed' | 'confirmed' | 'retired') : undefined,
+      after: suppliedCursor ? { name: suppliedCursor.name, id: suppliedCursor.id as KnowledgeNodeId } : undefined,
+      limit: limit + 1,
+    });
+    return { version: project.version, nodes };
+  });
+  const nodes = page.nodes.slice(0, limit);
+  const last = nodes.at(-1);
+  const nextCursor =
+    page.nodes.length > limit && last
+      ? knowledgeCursor({ projectId, version: page.version, filterDigest, name: last.name, id: last.id })
+      : null;
+  return { nodes, nextCursor, projectVersion: page.version };
 }
 
 export function getNativeKnowledgeNode(

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
-import { FIXTURE_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
+import { FIXTURE_MCP_CLIENT_ID, FIXTURE_OTHER_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
 test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart and removal revokes the grant', async t => {
   const databaseUrl = process.env.CODEXIA_AUTH_TEST_DATABASE_URL;
@@ -166,6 +166,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     authProvider: { token: async () => writer.accessToken },
   });
   const client = new sdk.Client({ name: 'coauthor-mode-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  let delegatedStoryId: string | undefined;
   const storyArgs = {
     action_id: 'story.entities.create',
     input: { type: 'character', id: 'char-coauthor-test', name: 'Coauthor Test', operationId: 'coauthor-story-test' },
@@ -220,6 +221,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     assert.notEqual(story.isError, true, JSON.stringify(story.structuredContent));
     const proposalId = (story.structuredContent?.proposals as { id: string }[] | undefined)?.[0]?.id;
     assert.ok(proposalId, JSON.stringify(story.structuredContent));
+    delegatedStoryId = proposalId;
     const storyStatusResponse = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${proposalId}`, { headers: owner() });
     assert.equal(storyStatusResponse.status, 200, await storyStatusResponse.clone().text());
     const storyStatus = (await storyStatusResponse.json()) as { state: string; coauthor: { clientId: string }; applications: unknown[] };
@@ -508,5 +510,59 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   } finally {
     await downgraded.close();
     await downgradedTransport.close();
+  }
+  assert.ok(delegatedStoryId);
+  await fixture.createFreshOwnerSession();
+  assert.equal((await post('set', { clientId: FIXTURE_OTHER_MCP_CLIENT_ID, projectIds: [mcpProjectId], revision: 6 })).status, 200);
+  const other = await fixture.issueMcpAccessToken(FIXTURE_OTHER_MCP_CLIENT_ID, 'mcp:read offline_access');
+  const selfRead = await fixture.issueMcpAccessToken(FIXTURE_MCP_CLIENT_ID, 'mcp:read offline_access');
+  for (const [token, self] of [
+    [selfRead, true],
+    [other, false],
+  ] as const) {
+    const readerTransport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
+      authProvider: { token: async () => token.accessToken },
+    });
+    const reader = new sdk.Client({ name: 'audit-reader', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    try {
+      await reader.connect(readerTransport);
+      const core = await reader.callTool({ name: 'get_change_set', arguments: { change_set_id: delegatedStoryId } });
+      assert.notEqual(core.isError, true, JSON.stringify(core.structuredContent));
+      assert.equal(core.structuredContent?.status, 'applied');
+      assert.equal(Boolean(core.structuredContent?.coauthor), self);
+      assert.equal(Boolean(core.structuredContent?.applications), self);
+      const genericCore = await reader.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.proposals.get', input: { proposalId: delegatedStoryId } },
+      });
+      const coreData = genericCore.structuredContent?.data as { proposal: { state: string; coauthor?: unknown; applications: unknown[] } };
+      assert.equal(coreData.proposal.state, 'applied');
+      assert.equal(Boolean(coreData.proposal.coauthor), self);
+      assert.equal(coreData.proposal.applications.length === 1, self);
+      const http: Response = await fetch(`${apiOrigin}/api/projects/${mcpProjectId}/proposals/${delegatedStoryId}`, {
+        headers: { authorization: `Bearer ${token.accessToken}` },
+      });
+      assert.equal(http.status, 200);
+      const direct = (await http.json()) as typeof coreData.proposal;
+      assert.equal(direct.state, 'applied');
+      assert.equal(Boolean(direct.coauthor), self);
+      assert.equal(direct.applications.length === 1, self);
+      const native = await reader.callTool({ name: 'get_change_set', arguments: { change_set_id: change.id } });
+      const nativeData = native.structuredContent?.data as {
+        changeSet: { status: string; provenance: { details: { clientId?: string } } };
+        receipt?: unknown;
+      };
+      assert.equal(nativeData.changeSet.status, 'applied');
+      assert.equal(Boolean(nativeData.receipt), self);
+      assert.equal(nativeData.changeSet.provenance.details.clientId, self ? FIXTURE_MCP_CLIENT_ID : undefined);
+      const genericNative = await reader.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.changeset.get', input: { changeSetId: change.id } },
+      });
+      assert.deepEqual(genericNative.structuredContent?.data, native.structuredContent?.data);
+    } finally {
+      await reader.close();
+      await readerTransport.close();
+    }
   }
 });

@@ -22,6 +22,7 @@ import {
   getNativeChangeSet,
   getNativeEvidenceAnchor,
   listNativeEvidenceForDocument,
+  listNativeKnowledgeNodes,
   NativeKnowledgeServiceError,
   proposeNativeKnowledgeChange,
   readNativeKnowledge,
@@ -44,6 +45,39 @@ function nodeOperation(projectId: ProjectId, name: string, id = randomUUID() as 
     command: { projectId, id, type: 'person', name, attributes: {}, status: 'proposed', expectedVersion: null },
   };
 }
+
+test('Knowledge browse cursors round trip the longest legal names with filter, project and version binding', async () => {
+  const p = await project('knowledge-cursor');
+  const names = ['A' + '\u0001'.repeat(511), '𠮷'.repeat(512)];
+  for (const name of names) {
+    const query = Array.from(name).slice(0, 64).join('');
+    const ids = [randomUUID(), randomUUID()] as KnowledgeNodeId[];
+    await persistence.transaction(async tx => {
+      for (const id of ids) await tx.saveKnowledgeNode(nodeOperation(p.id, name, id).command);
+    });
+    const page = await listNativeKnowledgeNodes(persistence, p.id, { query, limit: 1 });
+    assert.equal(page.nodes.length, 1);
+    assert.ok(page.nextCursor && page.nextCursor.length <= 4096);
+    const next = await listNativeKnowledgeNodes(persistence, p.id, {
+      query,
+      limit: 1,
+      cursor: page.nextCursor,
+      projectVersion: page.projectVersion,
+    });
+    assert.deepEqual(new Set([...page.nodes, ...next.nodes].map(node => node.id)), new Set(ids));
+    assert.equal(next.nextCursor, null);
+    await assert.rejects(listNativeKnowledgeNodes(persistence, p.id, { query: 'changed', cursor: page.nextCursor }), {
+      code: 'invalid_cursor',
+    });
+    await assert.rejects(
+      listNativeKnowledgeNodes(persistence, p.id, { query, cursor: page.nextCursor, projectVersion: page.projectVersion + 1 }),
+      { code: 'invalid_cursor' },
+    );
+    await assert.rejects(listNativeKnowledgeNodes(persistence, randomUUID() as ProjectId, { query, cursor: page.nextCursor }), {
+      code: 'invalid_cursor',
+    });
+  }
+});
 
 test('only author review reads include private Publishing ChangeSets and receipts', async () => {
   const p = await project('private-publishing-review');

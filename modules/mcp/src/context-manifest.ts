@@ -8,7 +8,7 @@ export const mcpWritingContextSelectionSchema = z
   .object({
     from: z.number().int().nonnegative(),
     to: z.number().int().nonnegative(),
-    text: z.string(),
+    text: z.string().meta({ maxLength: MCP_WRITING_CONTEXT_MAX_SELECTION_CHARACTERS }),
   })
   .strict();
 
