@@ -77,6 +77,12 @@ export async function publishInitialFrontend({
   };
   const after = await observeUntil(() => edge.observeLifecycle({ backendExpected: false, ownerSetup: true }), promoted, wait);
   assertInitialFrontendReady(after, candidate.identity, candidate.artifactDigest);
+  // The bound may end the wait on the previous state: only the promoted version is ever recorded.
+  assert.equal(
+    after.deployment?.versionId ?? null,
+    needsPublication ? stagedVersionId : previousVersionId,
+    'Cloudflare did not show the published Frontend Worker version',
+  );
   await assertCurrentSource();
   await recordRelease(release);
   return { deployed: needsPublication, releaseTag: release.tag };

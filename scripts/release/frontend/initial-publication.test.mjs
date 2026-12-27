@@ -722,6 +722,31 @@ test('R5 stops at once on a state that is neither the previous one nor the certi
   }
 });
 
+test('R5 judges the last observation within the bound and records nothing on a conflicting one', async () => {
+  const stale = { deployment: { versionId: oldVersion }, frontend: null };
+  for (const [last, refusal] of [
+    [{ deployment: { versionId: retriedVersion } }, /Worker version changed/u],
+    [{ ingressDigest: 'other' }, /Canonical ingress changed/u],
+    [{ deployment: { versionId: oldVersion } }, /did not show the published/u],
+  ]) {
+    const f = await enrollmentFixture();
+    let reads = 0;
+    const edge = {
+      ...f.client,
+      observeLifecycle: async options => {
+        const observed = await f.client.observeLifecycle(options);
+        reads++;
+        return { ...observed, ...(reads < 6 ? stale : last) };
+      },
+    };
+    await assert.rejects(f.publish({ edge, observed: await f.observe() }), refusal);
+    assert.equal(reads, 6);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.records.length, 0);
+    assert.equal(f.state.waits, 5);
+  }
+});
+
 test('R5 replaces only the observed older Worker version and reconciles a lost promotion response', async () => {
   const f = await enrollmentFixture();
   f.state.replyLost = true;

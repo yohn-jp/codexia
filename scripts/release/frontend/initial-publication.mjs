@@ -317,12 +317,12 @@ export const PROPAGATION = Object.freeze({ attempts: 6, intervalMs: 5_000 });
 
 /** Observe again, never changing anything, while `settled` says the approved previous state is still read. */
 export async function observeUntil(observe, settled, wait = delay) {
-  let value = await observe();
-  for (let attempt = 1; attempt < PROPAGATION.attempts && !settled(value); attempt += 1) {
+  // Every observation is judged, the last one included: a conflicting state read at the bound must still stop.
+  for (let attempt = 1; ; attempt += 1) {
+    const value = await observe();
+    if (settled(value) || attempt === PROPAGATION.attempts) return value;
     await wait(PROPAGATION.intervalMs);
-    value = await observe();
   }
-  return value;
 }
 
 export function createDeploymentEdge({
