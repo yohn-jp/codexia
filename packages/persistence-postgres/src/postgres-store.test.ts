@@ -1466,6 +1466,64 @@ test('concurrent document saves use compare-and-swap on the observed revision', 
   );
 });
 
+test('authority records are added beside an open writer without waiting or advancing the version', { timeout: 15_000 }, async () => {
+  const project = await createProject(`authority-${randomUUID()}`);
+  const scene = await createDocument(project.id, 'base');
+  const other = await createDocument(project.id, 'other');
+  const version = async () => (await persistence.read(reader => reader.getProject(project.id)))?.version;
+  const stored = (key: string) => persistence.read(reader => reader.getModuleRecord(project.id, 'core.authority.test', key));
+  const save = (document: typeof scene, markdown: string) =>
+    saveCommand(project.id, document.document.id, document.revision.id, markdown, [
+      { fromUtf16: document.revision.markdown.length, toUtf16: document.revision.markdown.length, insert: '!' },
+    ]);
+  const add = (entries: [string, { value: number }][]) =>
+    persistence.transaction(transaction => transaction.addImmutableModuleRecords(project.id, 'core.authority.test', new Map(entries)));
+  const start = await version();
+  assert.ok(start);
+
+  // Both directions: a save commits while an add is open, and an add commits while a save is open.
+  await persistence.transaction(async transaction => {
+    await transaction.addImmutableModuleRecords(project.id, 'core.authority.test', new Map([['held', { value: 1 }]]));
+    await persistence.transaction(writer => writer.saveDocument(save(scene, 'base!')));
+  });
+  await persistence.transaction(async writer => {
+    await writer.saveDocument(save(other, 'other!'));
+    await add([['beside', { value: 2 }]]);
+  });
+  assert.equal(await version(), start + 2);
+
+  // An existing key keeps its value, and concurrent adders of overlapping keys all succeed.
+  await Promise.all([
+    add([
+      ['b', { value: 1 }],
+      ['a', { value: 1 }],
+    ]),
+    add([
+      ['a', { value: 1 }],
+      ['b', { value: 1 }],
+    ]),
+  ]);
+  await add([['held', { value: 9 }]]);
+  assert.deepEqual((await stored('held'))?.value, { value: 1 });
+  assert.equal((await stored('a'))?.version, 1);
+  assert.equal(await version(), start + 2);
+
+  await assert.rejects(
+    persistence.transaction(async transaction => {
+      await transaction.addImmutableModuleRecords(project.id, 'core.authority.test', new Map([['rolled-back', { value: 1 }]]));
+      throw new Error('force rollback');
+    }),
+    /force rollback/u,
+  );
+  assert.equal(await stored('rolled-back'), undefined);
+  await assert.rejects(
+    persistence.transaction(transaction =>
+      transaction.addImmutableModuleRecords(project.id, 'module.test', new Map([['key', { value: 1 }]])),
+    ),
+    /authority records/u,
+  );
+});
+
 test('transaction failures roll back document, revision and idempotency rows', async () => {
   const project = await createProject(`rollback-${randomUUID()}`);
   const beforeProject = await persistence.read(reader => reader.getProject(project.id));

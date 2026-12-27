@@ -867,6 +867,11 @@ export interface PersistenceTransaction extends PersistenceReader {
   updateDocument(command: UpdateDocumentCommand): Promise<UpdatedDocument>;
   deleteDocument(command: DeleteDocumentCommand): Promise<Document>;
   saveModuleRecord(command: SaveModuleRecordCommand): Promise<ModuleRecord>;
+  /**
+   * Add immutable `core.authority.*` records that do not exist yet. An existing key keeps its value.
+   * These records neither wait for the project's writers nor advance its version.
+   */
+  addImmutableModuleRecords(projectId: ProjectId, moduleId: string, entries: ReadonlyMap<string, JsonObject>): Promise<void>;
   createProject(command: CreateProjectCommand): Promise<Project>;
   createDocument(command: CreateDocumentCommand): Promise<DocumentWriteResult>;
   saveDocument(command: SaveDocumentCommand): Promise<DocumentWriteResult>;

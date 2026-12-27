@@ -1,5 +1,5 @@
 import type { SnapshotId } from '@codexia/contracts';
-import { type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
+import { type JsonObject, type Persistence, PersistenceError, type PersistenceReader } from '@codexia/persistence-contracts';
 import { canonicalJson, fail, hash, pid } from './core-primitives.js';
 import { constructCurrentManifest } from './snapshot-construction.js';
 import type { Manifest } from './snapshot-manifest.js';
@@ -108,34 +108,27 @@ export class SnapshotLifecycle {
     const projectId = pid(manifest.snapshot.projectId);
     const version = manifest.snapshot.projectVersion;
     const key = `snapshot:${version}`;
+    const fingerprint = manifestFingerprint(manifest);
+    // Snapshot records are immutable and keyed by project version, so they are added without the
+    // project lock: the author's saves do not wait while a snapshot is stored and verified.
     return this.persistence.transaction(async tx => {
-      let record: Awaited<ReturnType<PersistenceReader['getModuleRecord']>>;
       const { head, parts } = splitManifest(manifest);
-      try {
-        record = await tx.saveModuleRecord({ projectId, moduleId: SNAPSHOT_MODULE, key, value: head, expectedVersion: null });
-        await saveParts(tx, projectId, parts);
-      } catch (error) {
-        if (!(error instanceof PersistenceError) || error.code !== 'conflict') throw error;
-        record = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, key);
-        if (!record) throw error;
-      }
+      const add = async (recordKey: string, value: JsonObject) => {
+        await tx.addImmutableModuleRecords(projectId, SNAPSHOT_MODULE, new Map([[recordKey, value]]));
+        const record = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, recordKey);
+        if (!record) fail(409, 'snapshot_unavailable', 'The immutable project snapshot could not be stored');
+        return record;
+      };
+      // The head is added first: a concurrent builder of the same version waits here for this commit.
+      const record = await add(key, head);
+      await saveParts(tx, projectId, parts);
       const saved = await readManifest(tx, record.value, projectId, version);
-      if (manifestFingerprint(saved) !== manifestFingerprint(manifest)) {
+      if (manifestFingerprint(saved) !== fingerprint) {
         fail(409, 'snapshot_unavailable', 'Concurrent snapshot builders produced different immutable project snapshots');
       }
-      // The immutable record and its proof are committed together, under the
-      // existing project lock. Proofs are scoped to the exact record version.
-      const proofKey = projectionProofKey(version);
-      const proof = await tx.getModuleRecord(projectId, SNAPSHOT_MODULE, proofKey);
-      if (!proof) {
-        await tx.saveModuleRecord({
-          projectId,
-          moduleId: SNAPSHOT_MODULE,
-          key: proofKey,
-          value: { snapshotRecordVersion: record.version },
-          expectedVersion: null,
-        });
-      } else if (proof.value.snapshotRecordVersion !== record.version) {
+      // The immutable record and its proof are committed together. Proofs are scoped to the exact record version.
+      const proof = await add(projectionProofKey(version), { snapshotRecordVersion: record.version });
+      if (proof.value.snapshotRecordVersion !== record.version) {
         fail(409, 'snapshot_unavailable', 'Stored snapshot compatibility proof does not match its immutable record');
       }
       return saved;

@@ -996,14 +996,18 @@ export class PostgresTransaction implements PersistenceTransaction {
 
   async assertProjectVersion(projectId: ProjectId, expectedVersion?: number): Promise<void> {
     this.ensureWritable();
-    const result = await this.query('SELECT version FROM project WHERE id = $1 FOR UPDATE', [projectId]);
+    const result = await this.query('SELECT version FROM project WHERE id = $1 FOR NO KEY UPDATE', [projectId]);
     if (!result.rows[0]) throw notFound('project', projectId);
     const actual = asNumber(result.rows[0].version);
     if (expectedVersion !== undefined && actual !== expectedVersion) throw conflict('project', projectId, expectedVersion, actual);
   }
 
+  /**
+   * Serializes the writers of one project. Inserting a child row only takes a key share on the
+   * project, so immutable derived records are added beside an open writer without waiting for it.
+   */
   private async lockProject(projectId: ProjectId): Promise<void> {
-    const result = await this.query('SELECT id FROM project WHERE id = $1 FOR UPDATE', [projectId]);
+    const result = await this.query('SELECT id FROM project WHERE id = $1 FOR NO KEY UPDATE', [projectId]);
     if (!result.rows[0]) throw notFound('project', projectId);
   }
 
@@ -1238,6 +1242,23 @@ export class PostgresTransaction implements PersistenceTransaction {
       );
     if (!command.moduleId.startsWith('core.authority.')) this.markChanged(command.projectId);
     return mapModuleRecord(result.rows[0]);
+  }
+
+  async addImmutableModuleRecords(projectId: ProjectId, moduleId: string, entries: ReadonlyMap<string, JsonObject>): Promise<void> {
+    this.ensureWritable();
+    assertNonEmpty(moduleId, 'Module id');
+    // Other modules' records belong to the project version and are written under its lock.
+    if (!moduleId.startsWith('core.authority.')) throw validationError('Only authority records can be added without the project lock');
+    // Concurrent adders that share keys wait on each other in one order instead of deadlocking.
+    const keys = [...entries.keys()].sort();
+    for (const key of keys) assertNonEmpty(key, 'Module record key');
+    if (!keys.length) return;
+    await this.query(
+      `INSERT INTO module_record(project_id, module_id, key, value)
+       SELECT $1, $2, entry.key, entry.value::jsonb FROM unnest($3::text[], $4::text[]) AS entry(key, value)
+       ON CONFLICT DO NOTHING`,
+      [projectId, moduleId, keys, keys.map(key => toJson(entries.get(key)))],
+    );
   }
 
   /** Serialize same-project retries before checking the durable idempotency receipt. */

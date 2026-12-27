@@ -64,19 +64,15 @@ export function splitManifest(manifest: Manifest): { head: JsonObject; parts: Ma
   return { head: head as unknown as JsonObject, parts };
 }
 
-/** Add the parts no earlier version stored. The caller's transaction already holds the project lock. */
+/** Add the parts no earlier version stored. Parts are content-addressed, so an existing key already holds them. */
 export async function saveParts(tx: PersistenceTransaction, projectId: ProjectId, parts: ReadonlyMap<string, unknown[]>): Promise<void> {
   const stored = new Set((await tx.getModuleRecords(projectId, SNAPSHOT_MODULE, [...parts.keys()])).map(record => record.key));
-  for (const [key, items] of parts) {
-    if (stored.has(key)) continue;
-    await tx.saveModuleRecord({
-      projectId,
-      moduleId: SNAPSHOT_MODULE,
-      key,
-      value: { items } as unknown as JsonObject,
-      expectedVersion: null,
-    });
-  }
+  const missing = [...parts].filter(([key]) => !stored.has(key));
+  await tx.addImmutableModuleRecords(
+    projectId,
+    SNAPSHOT_MODULE,
+    new Map(missing.map(([key, items]) => [key, { items } as unknown as JsonObject])),
+  );
 }
 
 // An empty collection has an explicit empty list. A missing list is a damaged snapshot.
