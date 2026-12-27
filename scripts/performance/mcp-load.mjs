@@ -4,8 +4,8 @@
 //   node scripts/performance/mcp-load.mjs <dataset> <output-dir> [--revisions N] [--concurrency 0,1,4,8,16,32]
 //                                         [--trials N] [--saves N] [--cycles N] [--save-interval-ms N]
 //
-// Every trial starts a new API process on a fresh copy of the seeded database, so earlier trials leave no saves,
-// revisions or proposals behind. `first` is the first request actually sent for an operation by each client in that
+// Every trial starts a new API process on its own copy of the seeded database, so earlier trials leave no saves,
+// revisions or proposals behind. The script drops only the copies it created; the given database keeps the seed. `first` is the first request actually sent for an operation by each client in that
 // process (and its first save); `reuse` is every later request. Saves are also separated by the load beside them.
 import { fork } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { distribution, save, sourceIdentity } from './common.mjs';
+import { buildIdentity, distribution, save, sourceIdentity } from './common.mjs';
 import { generate } from './dataset.mjs';
 import { parseMcpLoadArgs, phaseRecorder, saveLoad, summarizeAttempts } from './mcp-load-args.mjs';
 import { databaseTarget, postgresFixture } from './postgres-fixture.mjs';
@@ -47,8 +47,8 @@ async function maintenance(...statements) {
   }
 }
 
-async function databaseState(projectId) {
-  const client = new PgClient({ connectionString: databaseUrl });
+async function databaseState(connectionString, projectId) {
+  const client = new PgClient({ connectionString });
   await client.connect();
   try {
     const result = await client.query(
@@ -98,8 +98,11 @@ async function addHistory(projectId, total) {
   }
 }
 
-async function startServer(projectId) {
-  const child = fork(new URL('./mcp-load-server.mjs', import.meta.url), [projectId], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+async function startServer(projectId, connectionString) {
+  const child = fork(new URL('./mcp-load-server.mjs', import.meta.url), [projectId], {
+    env: { ...process.env, CODEXIA_TEST_DATABASE_URL: connectionString },
+    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
   // Module logs are not evidence; keep only the tail to explain a failed start or crash.
   let errorTail = '';
   child.stderr.on('data', chunk => {
@@ -126,8 +129,9 @@ function errorCode(error) {
   return String(error.code ?? error.cause?.code ?? error.name);
 }
 
-async function trial({ concurrency, projectId, sceneIds, target, attempts, trialIndex }) {
-  const server = await startServer(projectId);
+async function trial({ concurrency, projectId, connectionString, sceneIds, target, attempts, trialIndex }) {
+  const server = await startServer(projectId, connectionString);
+  let updatesNotExecuted = 0;
   const record = async (operation, load, phase, action) => {
     const at = performance.now();
     let error, value;
@@ -185,7 +189,10 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
           const sceneId = sceneIds[(trialIndex + index * options.cycles + cycle) % sceneIds.length];
           await request('mcp.search', () => call(client, 'search_lexical', { query: 'benchmarkneedle' }));
           const entity = await request('mcp.get_entity', () => call(client, 'get_entity', { id: sceneId }));
-          if (!entity) continue;
+          if (!entity) {
+            updatesNotExecuted++;
+            continue;
+          }
           await request('mcp.update_entity', () =>
             call(client, 'update_entity', {
               id: sceneId,
@@ -233,6 +240,7 @@ async function trial({ concurrency, projectId, sceneIds, target, attempts, trial
     stopped = await server.stop();
   }
   if (!stopped) throw new Error(`API process crashed at concurrency ${concurrency}, trial ${trialIndex}`);
+  return { updatesNotExecuted };
 }
 
 await mkdir(options.output); // fresh output directory only
@@ -242,6 +250,7 @@ const report = {
   schemaVersion: 2,
   status: 'running',
   source: sourceIdentity(),
+  build: await buildIdentity(),
   node: process.version,
   cpu: { models: [...new Set(os.cpus().map(cpu => cpu.model))], logical: os.cpus().length },
   totalMemoryBytes: os.totalmem(),
@@ -257,8 +266,9 @@ const report = {
 };
 const output = join(options.output, 'mcp-load.json');
 const database = databaseTarget(databaseUrl).database;
-const seedDatabase = `${database}_seed`;
-let seedCreated = false;
+const trialDatabase = `${database}_trial`;
+const trialUrl = new URL(databaseUrl);
+trialUrl.pathname = `/${trialDatabase}`;
 try {
   console.log(`Seeding ${options.dataset}`);
   const fixture = await postgresFixture(datasetPath);
@@ -270,17 +280,28 @@ try {
   const sceneIds = fixture.sceneRecords.map(row => row.document.id);
   const last = fixture.sceneRecords.at(-1);
   const seeded = { documentId: last.document.id, revisionId: last.revision.id, markdown: last.revision.markdown };
-  await maintenance(`CREATE DATABASE "${seedDatabase}" TEMPLATE "${database}"`);
-  seedCreated = true;
   report.trials = [];
   for (const concurrency of options.concurrency) {
     for (let trialIndex = 0; trialIndex < options.trials; trialIndex++) {
       console.log(`concurrency ${concurrency}, trial ${trialIndex + 1}/${options.trials}`);
-      await maintenance(`DROP DATABASE "${database}" WITH (FORCE)`, `CREATE DATABASE "${database}" TEMPLATE "${seedDatabase}"`);
-      const before = await databaseState(fixture.project.id);
-      const target = { ...seeded };
-      await trial({ concurrency, projectId: fixture.project.id, sceneIds, target, attempts: report.attempts, trialIndex });
-      report.trials.push({ concurrency, trial: trialIndex, before, after: await databaseState(fixture.project.id) });
+      // Fails rather than reuses a database this run did not create, so only its own copy is ever dropped.
+      await maintenance(`CREATE DATABASE "${trialDatabase}" TEMPLATE "${database}"`);
+      try {
+        const before = await databaseState(trialUrl.href, fixture.project.id);
+        const { updatesNotExecuted } = await trial({
+          concurrency,
+          projectId: fixture.project.id,
+          connectionString: trialUrl.href,
+          sceneIds,
+          target: { ...seeded },
+          attempts: report.attempts,
+          trialIndex,
+        });
+        const after = await databaseState(trialUrl.href, fixture.project.id);
+        report.trials.push({ concurrency, trial: trialIndex, updatesNotExecuted, before, after });
+      } finally {
+        await maintenance(`DROP DATABASE "${trialDatabase}" WITH (FORCE)`);
+      }
       report.summary = summarizeAttempts(report.attempts, distribution);
       await save(output, report);
     }
@@ -291,7 +312,6 @@ try {
   report.error = { message: error.message, stack: error.stack };
   process.exitCode = 1;
 } finally {
-  if (seedCreated) await maintenance(`DROP DATABASE IF EXISTS "${seedDatabase}" WITH (FORCE)`);
   report.summary = summarizeAttempts(report.attempts, distribution);
   await save(output, report);
   console.log(`${report.status}: ${output}`);

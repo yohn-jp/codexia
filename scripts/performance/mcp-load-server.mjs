@@ -8,9 +8,11 @@ import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { createHostDatabasePool, createPostgresPersistence } from '../../packages/persistence-postgres/dist/index.js';
 import { startPublicHostForwarder } from '../../tests/helpers/public-host-forwarder.mjs';
+import { databaseTarget } from './postgres-fixture.mjs';
 
 const projectId = process.argv[2];
 const databaseUrl = process.env.CODEXIA_TEST_DATABASE_URL;
+databaseTarget(databaseUrl);
 const profile = await import('../../profiles/full/generated/server.mjs');
 const persistence = createPostgresPersistence({
   connectionString: databaseUrl,
