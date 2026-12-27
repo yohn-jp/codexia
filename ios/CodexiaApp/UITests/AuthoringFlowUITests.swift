@@ -75,4 +75,33 @@ final class AuthoringFlowUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
         XCTAssertTrue((editor.value as? String ?? "").contains("SceneProof"))
     }
+
+    func testWorkCompletionReplacesTheReadingFromTheAuthoringScreen() throws {
+        let app = XCUIApplication()
+        openFixture(app)
+        let editor = app.textViews["原稿本文"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 15))
+        editor.tap()
+        let input = "\n｜銀河《ぎんが》\nぎん"
+        editor.typeText(input)
+        let typed = editor.value as? String ?? ""
+        let inserted = try XCTUnwrap(typed.range(of: input))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+
+        app.buttons["editor.work-completion"].tap()
+        // The candidates sit below the manuscript while the software keyboard stays up.
+        let candidate = app.buttons["銀河（ルビ由来・ぎんが）"]
+        XCTAssertTrue(candidate.waitForExistence(timeout: 10))
+        XCTAssertEqual(editor.value as? String, typed)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        candidate.tap()
+
+        var replaced = typed
+        replaced.replaceSubrange(inserted, with: "\n｜銀河《ぎんが》\n銀河")
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", replaced), object: editor)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed)
+        app.buttons["戻る"].tap()
+        XCTAssertTrue(app.alerts["原稿はまだ保護されていません"].waitForExistence(timeout: 5))
+    }
 }
