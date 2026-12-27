@@ -58,6 +58,11 @@ function fixture(pinnedPublicProtocol = false) {
   const state = {
     preview: false,
     activeVersion: oldVersion,
+    // Reads that still show the state before an accepted promotion.
+    staleDeploymentReads: 0,
+    staleIdentityReads: 0,
+    replacedVersion: undefined,
+    waits: 0,
     uploadTag: null,
     replyLost: false,
     alias: false,
@@ -110,6 +115,9 @@ function fixture(pinnedPublicProtocol = false) {
     publicProtocolEnabled: pinnedPublicProtocol,
     readToken: 'read-secret',
     workerToken: 'worker-secret',
+    wait: async () => {
+      state.waits++;
+    },
     accessEnv: { CODEXIA_PUBLIC_ORIGIN: origin, CODEXIA_ACCESS_CLIENT_ID: 'identity-id', CODEXIA_ACCESS_CLIENT_SECRET: 'identity-secret' },
     uploadInitialVersion: async ({ workerId: targetWorker, tag, assets }) => {
       state.uploadCount++;
@@ -130,7 +138,10 @@ function fixture(pinnedPublicProtocol = false) {
         }
         if (init.headers['CF-Access-Client-Id'] && target.pathname === '/desktop/update-identity.json') {
           if (state.frontendDenied) return new Response('Denied', { status: 403 });
-          if (state.candidateIdentity && state.activeVersion === newVersion) return Response.json(state.candidateIdentity);
+          const stale = state.replacedVersion !== undefined && state.staleIdentityReads > 0;
+          if (stale) state.staleIdentityReads--;
+          if (stale && state.replacedVersion === null) return new Response('Not found', { status: 404 });
+          if (!stale && state.candidateIdentity && state.activeVersion === newVersion) return Response.json(state.candidateIdentity);
           return Response.json({
             format: 'codexia-frontend-identity/v1',
             version: '1.0.0',
@@ -166,16 +177,22 @@ function fixture(pinnedPublicProtocol = false) {
       if (path === `${workerPath}/deployments`) {
         if (method === 'POST') {
           if (state.rejectPromotion) return new Response('Unavailable', { status: 503 });
+          state.replacedVersion = state.activeVersion;
           state.activeVersion = writes.at(-1).body.versions[0].version_id;
           if (state.replyLost) throw new Error('connection reset');
+        }
+        let versionId = state.activeVersion;
+        if (method === 'GET' && state.replacedVersion !== undefined && state.staleDeploymentReads > 0) {
+          state.staleDeploymentReads--;
+          versionId = state.replacedVersion;
         }
         const deployment = {
           id: deploymentId,
           created_on: '2026-11-23T12:00:00Z',
           strategy: 'percentage',
-          versions: [{ version_id: state.activeVersion, percentage: 100 }],
+          versions: [{ version_id: versionId, percentage: 100 }],
         };
-        return apiResponse(method === 'GET' ? { deployments: state.activeVersion === null ? [] : [deployment] } : deployment);
+        return apiResponse(method === 'GET' ? { deployments: versionId === null ? [] : [deployment] } : deployment);
       }
       if (path === workerResource || path.startsWith(`${workerResource}/versions/`)) {
         return new Response('Worker ID required', { status: 404 });
@@ -607,6 +624,9 @@ async function enrollmentFixture({ empty = false } = {}) {
       assertCurrentSource: async () => {},
       recordRelease: async record => records.push(record),
       assets: certifiedAssets(),
+      wait: async () => {
+        f.state.waits++;
+      },
       ...overrides,
     });
   return { ...f, records, observe, publish };
@@ -654,6 +674,29 @@ test('R5 publishes the first version of the canonical private Worker and records
   assert.equal(f.records[0].metadata.repositoryId, 321);
   assert.equal(f.records[0].metadata.ownerId, 123);
   assert.equal(f.records[0].metadata.requiredApiEpoch, 3);
+});
+
+test('R5 observes again, without resending the promotion, while Cloudflare still shows the previous state', async () => {
+  for (const empty of [true, false]) {
+    const f = await enrollmentFixture({ empty });
+    Object.assign(f.state, { staleDeploymentReads: 2, staleIdentityReads: 2 });
+    assert.equal((await f.publish()).deployed, true);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.records.length, 1);
+    assert.equal(f.state.activeVersion, newVersion);
+    assert.ok(f.state.waits >= 2);
+  }
+});
+
+test('R5 records nothing when the promoted screen never appears within the bound', async () => {
+  for (const stale of [{ staleDeploymentReads: 100 }, { staleIdentityReads: 100 }]) {
+    const f = await enrollmentFixture({ empty: true });
+    Object.assign(f.state, stale);
+    await assert.rejects(f.publish(), /did not confirm|must be observed/u);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.records.length, 0);
+    assert.equal(f.state.waits, 5);
+  }
 });
 
 test('R5 replaces only the observed older Worker version and reconciles a lost promotion response', async () => {
