@@ -6,6 +6,10 @@ on:
         description: Run only Editor Simulator tests (no app test or IPA)
         type: boolean
         default: false
+      screenshots:
+        description: Publish the app Simulator screenshots as an artifact
+        type: boolean
+        default: false
       api_origin:
         description: Approved public HTTPS API origin for the unsigned app
         type: string
@@ -103,6 +107,33 @@ jobs:
             -parallel-testing-enabled NO \
             -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
           test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
+      - name: Export app screenshots on request
+        if: ${{ inputs.screenshots && !cancelled() && matrix.lane == 'app-simulator' }}
+        run: |
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/native-evidence/tests.xcresult" \
+            --output-path "$RUNNER_TEMP/screenshot-export"
+          python3 - "$RUNNER_TEMP/screenshot-export" "$RUNNER_TEMP/screenshots" <<'PY'
+          import json, pathlib, shutil, sys
+          source, target = map(pathlib.Path, sys.argv[1:])
+          target.mkdir()
+          for test in json.loads((source / "manifest.json").read_text()):
+              for item in test["attachments"]:
+                  # Xcode appends "_<index>_<uuid>" to the name given by the test.
+                  name = item["suggestedHumanReadableName"]
+                  if name[:2].isdigit() and name.endswith(".png"):
+                      shutil.copyfile(source / item["exportedFileName"], target / (name.split("_")[0].removesuffix(".png") + ".png"))
+          if not any(target.iterdir()):
+              raise SystemExit("No screenshots were attached by the UI tests")
+          PY
+      - name: Retain app screenshots
+        if: ${{ inputs.screenshots && !cancelled() && matrix.lane == 'app-simulator' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ios-screenshots-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/screenshots/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain lane Simulator results
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
         uses: actions/upload-artifact@v7.0.2

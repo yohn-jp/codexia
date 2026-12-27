@@ -1,0 +1,477 @@
+import CodexiaAPI
+import CodexiaTransport
+import SwiftUI
+
+@MainActor
+final class ProductEditorModel: ObservableObject {
+    @Published var state: EditorState
+    @Published private(set) var saveMessage = ""
+    @Published private(set) var saveIsInFlight = false
+    enum Recovery { case checking, ready, failed }
+    @Published private(set) var recovery: Recovery = .checking
+    private var restoreInFlight = false
+    @Published private(set) var canReconcile = false
+    @Published private(set) var conflictRemoteText: String?
+    @Published private(set) var conflictRevisionID: String?
+    @Published private(set) var readingDictionary = ReadingDictionary.disabled
+
+    let projectID: String
+    let documentID: String
+    let account: AccountSession
+    private var baseRevisionID: String
+    private var baseText: String
+    private var protectionTask: Task<Void, Never>?
+    private var rejectedSnapshot: EditorState.Snapshot?
+    @Published private(set) var pendingState: DraftRecord.State?
+    private let prepared: PreparedProjectSession
+    private(set) var readingGeneration = 0
+
+    init(route: LoadedEditorRoute, account: AccountSession) {
+        let document = route.document
+        prepared = route.prepared
+        projectID = route.prepared.projectID
+        documentID = document.id
+        self.account = account
+        baseRevisionID = document.revisionID
+        baseText = document.text
+        state = EditorState(documentID: document.id, text: document.text)
+    }
+
+    /// The old list is dropped when a read starts, and only the latest read's answer is taken.
+    /// It is discarded with this editor.
+    func loadReadingDictionary() async {
+        let generation = withdrawReadingDictionary()
+        let loaded = await account.loadReadingDictionary(prepared)
+        guard generation == readingGeneration else { return }
+        readingDictionary = loaded.read(generation)
+    }
+
+    /// Ends the current list at once, including candidates already computed from it.
+    @discardableResult
+    private func withdrawReadingDictionary() -> Int {
+        readingGeneration += 1
+        readingDictionary = .pending.read(readingGeneration)
+        return readingGeneration
+    }
+
+    /// Another revision exists, so the list read before is no longer the work's. This runs before the save's
+    /// remaining steps suspend; the ruby of the draft keeps completing while the list is read again.
+    private func withdrawReadingDictionaryOnConflict(_ result: SaveDisposition) {
+        switch result {
+        case .conflict, .preconditionFailed: withdrawReadingDictionary()
+        default: return
+        }
+    }
+
+    func restore() async {
+        guard recovery != .ready, !restoreInFlight else { return }
+        restoreInFlight = true
+        recovery = .checking
+        defer { restoreInFlight = false }
+        do {
+            let records = try await account.records(prepared, documentID: documentID, includeLocalBaseline: true)
+            try Task.checkCancellation()
+            recovery = .ready
+            saveMessage = ""
+            guard let latest = records.last else { return }
+            let hasOnlyBaseline = records.count == 1 && latest.isLocalBaseline
+            state = latest.restoreEditor(confirmedText: hasOnlyBaseline ? baseText : nil)
+            if hasOnlyBaseline { return }
+            baseRevisionID = latest.baseRevisionID
+            baseText = latest.baseText
+            pendingState = records.first(where: { $0.state == .conflict })?.state ?? latest.state
+            canReconcile = records.contains { $0.state == .unknown || $0.state == .inFlight }
+            saveMessage = Self.recoveryMessage(records: records)
+        } catch {
+            recovery = .failed
+            saveMessage = "端末の下書きを確認できません。復旧を確認するまで本文は編集できません。"
+        }
+    }
+
+    func protect(_ snapshot: EditorState.Snapshot) async throws {
+        _ = try await account.protect(
+            prepared,
+            snapshot: snapshot,
+            baseRevisionID: baseRevisionID,
+            baseText: baseText
+        )
+        guard state.snapshot == snapshot else { return }
+        var current = state
+        current.markProtected(snapshot)
+        state = current
+        if pendingState != .conflict {
+            pendingState = .protected
+            if state.canLeave { saveMessage = "端末に保護済み。サーバーへの保存は未確認です。" }
+        }
+    }
+
+    func scheduleProtection() {
+        protectionTask?.cancel()
+        guard !state.isCurrentVersionProtected else { return }
+        let snapshot = state.snapshot
+        protectionTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(450))
+                guard state.snapshot == snapshot else { return }
+                try await protect(snapshot)
+                guard !Task.isCancelled, state.snapshot == snapshot else { return }
+                protectionTask = nil
+                await saveProtectedChangesIfReady()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, state.snapshot == snapshot, !state.isCurrentVersionProtected else { return }
+                saveMessage = "入力を端末に保護できません。入力リスクがあります。"
+            }
+        }
+    }
+
+    func protectBeforeBackground() async {
+        protectionTask?.cancel()
+        guard recovery == .ready, !state.isCurrentVersionProtected else { return }
+        let snapshot = state.snapshot
+        do { try await protect(snapshot) }
+        catch {
+            guard state.snapshot == snapshot, !state.isCurrentVersionProtected else { return }
+            saveMessage = "バックグラウンド移行前に端末へ保護できませんでした。入力リスクがあります。"
+        }
+    }
+
+    func save() async {
+        guard !saveIsInFlight, !state.isComposing else { return }
+        saveIsInFlight = true
+        defer { saveIsInFlight = false }
+        protectionTask?.cancel()
+        let snapshot = state.snapshot
+        do {
+            try await protect(snapshot)
+        } catch {
+            saveMessage = "端末に保護できないため、サーバーへ送信しませんでした。入力リスクがあります。"
+            return
+        }
+        guard state.snapshot == snapshot, state.canLeave else { return }
+        let result = await account.save(prepared, documentID: documentID)
+        withdrawReadingDictionaryOnConflict(result)
+        await refreshJournalState()
+        await handle(result)
+        continueAutosave(after: result)
+    }
+
+    func reconcile() async {
+        guard !saveIsInFlight, !state.isComposing else { return }
+        saveIsInFlight = true
+        defer { saveIsInFlight = false }
+        let result = await account.reconcile(prepared, documentID: documentID)
+        withdrawReadingDictionaryOnConflict(result)
+        await refreshJournalState()
+        await handle(result)
+        continueAutosave(after: result)
+    }
+
+    private func continueAutosave(after result: SaveDisposition) {
+        switch result {
+        // A save changes the work's version; the registered readings may have changed with it.
+        case .saved: Task { [weak self] in await self?.loadReadingDictionary() }
+        // The list was withdrawn when the result arrived; read the current one.
+        case .conflict, .preconditionFailed:
+            Task { [weak self] in await self?.loadReadingDictionary() }
+            return
+        case .rejectedBeforeWrite(_, let submitted):
+            guard state.isCurrent(submitted) else { return }
+        default: return
+        }
+        guard state.hasLocalEdits, canAutosaveAfterRejection else { return }
+        if !state.isCurrentVersionProtected {
+            scheduleProtection()
+            return
+        }
+        Task { [weak self] in await self?.saveProtectedChangesIfReady() }
+    }
+
+    private var canAutosaveAfterRejection: Bool {
+        guard let rejectedSnapshot, state.isCurrent(rejectedSnapshot) else { return true }
+        let current = state.snapshot
+        return current.version > rejectedSnapshot.version && !current.text.utf8.elementsEqual(rejectedSnapshot.text.utf8)
+    }
+
+    private func saveProtectedChangesIfReady() async {
+        guard state.canLeave, state.hasLocalEdits, !saveIsInFlight, !canReconcile,
+              pendingState == .protected, canAutosaveAfterRejection else { return }
+        await save()
+    }
+
+    private func handle(_ result: SaveDisposition) async {
+        switch result {
+        case .saved(let receipt, let submitted):
+            guard state.isCurrent(submitted) else { return }
+            guard receipt.revision.documentId == documentID,
+                  receipt.revision.projectId == projectID,
+                  receipt.revision.id == receipt.document.headRevisionId else {
+                saveMessage = "保存receiptのrevision identityを照合できません。"
+                pendingState = .unknown
+                return
+            }
+            rejectedSnapshot = nil
+            baseRevisionID = receipt.revision.id
+            baseText = receipt.revision.markdown
+            var current = state
+            current.markCommitted(submitted)
+            state = current
+            if state.snapshot == submitted {
+                pendingState = nil
+                saveMessage = "サーバーに保存済み。revisionを確認しました。"
+            } else {
+                pendingState = .protected
+                saveMessage = state.canLeave
+                    ? "送信済みのRevisionを確認しました。後続の入力は端末に保護され、未送信です。"
+                    : "送信済みのRevisionを確認しました。後続の入力は端末に未保護です。"
+            }
+            canReconcile = false
+        case .pending:
+            saveMessage = "サーバーの応答を確認できません。下書きは端末に保護されています。照合してください。"
+        case .accepted:
+            saveMessage = "サーバーが受け付けました。保存完了はまだ確認されていません。照合してください。"
+        case .conflict(let conflict):
+            conflictRemoteText = conflict?.current?.revision?.markdown
+            conflictRevisionID = conflict?.current?.revision?.id
+            pendingState = .conflict
+            canReconcile = false
+            saveMessage = "別のrevisionがあります。下書きは保護されています。内容を確認するまで再送しません。"
+        case .preconditionFailed:
+            pendingState = .conflict
+            canReconcile = false
+            saveMessage = "別のrevisionがあります。下書きは保護されています。内容を確認するまで再送しません。"
+        case .unauthorized:
+            account.requireReauthentication()
+            saveMessage = "再認証が必要です。下書きは端末に保護されています。"
+        case .forbidden:
+            saveMessage = "この操作は許可されていません。下書きは端末に保護されています。"
+        case .rejected(let status), .rejectedBeforeWrite(let status, _):
+            if case .rejectedBeforeWrite(_, let submitted) = result {
+                guard state.isCurrent(submitted) else { return }
+                rejectedSnapshot = submitted
+            }
+            saveMessage = "サーバーが保存を拒否しました（HTTP \(status)）。下書きは端末に保護されています。"
+        case .nothingToSave:
+            if state.canLeave, state.text.utf8.elementsEqual(baseText.utf8) {
+                var current = state
+                current.markCommitted(state.snapshot)
+                state = current
+            }
+            pendingState = nil
+            canReconcile = false
+            saveMessage = "未送信の下書きはありません。"
+        case .atRisk:
+            saveMessage = "保存状態を確認できません。端末の下書きを再確認してください。"
+        }
+    }
+
+    func protectBeforeNavigation() async throws {
+        guard recovery != .checking else { throw ProductAPIError.editorUnavailable }
+        // Recovery failure never opens an editor, so leaving cannot discard new edits.
+        if recovery == .failed { return }
+        guard !state.isComposing else { throw ProductAPIError.compositionInProgress }
+        if state.canLeave { return }
+        let snapshot = state.snapshot
+        try await protect(snapshot)
+        guard state.isCurrent(snapshot), state.canLeave else {
+            throw ProductAPIError.editorUnavailable
+        }
+    }
+
+    func cancelPendingProtection() { protectionTask?.cancel() }
+
+    func loadConflictComparison() async {
+        guard pendingState == .conflict else { return }
+        do {
+            let head = try await account.conflictHead(prepared, documentID: documentID)
+            conflictRemoteText = head.text
+            conflictRevisionID = head.revisionID
+        } catch {
+            conflictRemoteText = nil
+            conflictRevisionID = nil
+            saveMessage = "現行のRevisionを取得できませんでした。下書きは端末に保持されています。"
+        }
+    }
+
+    func acceptConflictResolution() async -> Bool {
+        guard !saveIsInFlight, !state.isComposing, let displayedRevision = conflictRevisionID else { return false }
+        saveIsInFlight = true
+        defer { saveIsInFlight = false }
+        protectionTask?.cancel()
+        let snapshot = state.snapshot
+        do {
+            let records = try await account.records(prepared, documentID: documentID)
+            guard let conflict = records.first(where: { $0.state == .conflict }) else { return false }
+            let head = try await account.conflictHead(prepared, documentID: documentID)
+            guard head.revisionID == displayedRevision, state.snapshot == snapshot, !state.isComposing else {
+                conflictRemoteText = head.text
+                conflictRevisionID = head.revisionID
+                saveMessage = "本文またはサーバーのRevisionが変わりました。もう一度比較してください。"
+                return false
+            }
+            try await account.resolveConflict(prepared, operationID: conflict.operationID, snapshot: snapshot, head: head)
+            baseRevisionID = head.revisionID
+            baseText = head.text
+            var current = state
+            current.markProtected(snapshot)
+            state = current
+            pendingState = .protected
+            canReconcile = false
+            conflictRemoteText = nil
+            conflictRevisionID = nil
+            saveMessage = "解決後の本文を端末に保護しました。サーバーへの保存を実行してください。"
+            return true
+        } catch {
+            saveMessage = "競合の解決内容を端末へ保護できませんでした。"
+            return false
+        }
+    }
+
+    func registerNavigationGuard() -> UUID {
+        account.registerActiveEditorGuard { [weak self] in
+            guard let self else { throw ProductAPIError.editorUnavailable }
+            try await self.protectBeforeNavigation()
+        }
+    }
+
+    func unregisterNavigationGuard(_ id: UUID) { account.unregisterActiveEditorGuard(id) }
+
+    private func refreshJournalState() async {
+        guard let records = try? await account.records(prepared, documentID: documentID) else { return }
+        pendingState = records.first(where: { $0.state == .conflict })?.state ?? records.last?.state
+        canReconcile = records.contains { $0.state == .unknown || $0.state == .inFlight }
+    }
+
+    private static func recoveryMessage(records: [DraftRecord]) -> String {
+        guard let latest = records.last else { return "" }
+        if records.contains(where: { $0.state == .unknown || $0.state == .inFlight }) {
+            return "端末の下書きを復元しました。送信結果を照合してください。"
+        }
+        if records.contains(where: { $0.state == .conflict }) {
+            return "Revision競合の下書きを復元しました。現行本文と比較してください。"
+        }
+        return switch latest.state {
+        case .protected: "端末に保護済み。サーバーへの保存は未確認です。"
+        case .conflict: "revision競合の下書きを復元しました。内容確認が必要です。"
+        case .inFlight, .unknown: "送信結果を確認できません。下書きを復元しました。照合してください。"
+        case .committed: "保存済みrevisionを確認しました。"
+        }
+    }
+}
+
+struct ProductEditorScreen: View {
+    @StateObject var model: ProductEditorModel
+    let onLeave: () -> Void
+    let onCanLeaveChanged: (Bool) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var navigationGuardID: UUID?
+    @State private var showingConflict = false
+
+    init(model: ProductEditorModel, onLeave: @escaping () -> Void, onCanLeaveChanged: @escaping (Bool) -> Void) {
+        _model = StateObject(wrappedValue: model)
+        self.onLeave = onLeave
+        self.onCanLeaveChanged = onCanLeaveChanged
+    }
+
+    var body: some View {
+        Group {
+            switch model.recovery {
+            case .checking:
+                ProgressView("下書きを復元しています")
+            case .failed:
+                VStack {
+                    Text(model.saveMessage)
+                    Button("下書きの確認を再試行") { Task { await model.restore() } }
+                    Button("作品へ戻る", action: onLeave)
+                }
+            case .ready:
+                AuthoringView(
+                    state: $model.state,
+                    onLeave: onLeave,
+                    onProtect: { snapshot in try await model.protect(snapshot) },
+                    readingDictionary: model.readingDictionary,
+                    latestReading: { [weak model] in model?.readingGeneration ?? -1 },
+                    referenceContent: { screen in AnyView(reference(screen)) }
+                )
+                .onChange(of: model.state.snapshot.version) { _, _ in model.scheduleProtection() }
+#if DEBUG
+                .modifier(ClipboardTestControls(text: model.state.text))
+#endif
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.saveMessage)
+                            .font(.caption)
+                            .accessibilityIdentifier("save.status")
+                        HStack {
+                            Button("サーバーへ保存") { Task { await model.save() } }
+                                .disabled(model.saveIsInFlight || model.state.isComposing || !model.state.hasLocalEdits || model.pendingState == .conflict)
+                            Button("保存結果を照合") { Task { await model.reconcile() } }
+                                .disabled(model.saveIsInFlight || model.state.isComposing || !model.canReconcile)
+                            if model.pendingState == .conflict {
+                                Button("競合を確認") { showingConflict = true }
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                }
+            }
+        }
+        .task { await model.restore() }
+        .task { await model.loadReadingDictionary() }
+        .onAppear { navigationGuardID = model.registerNavigationGuard() }
+        .onChange(of: model.recovery != .checking && model.state.canLeave) { _, value in onCanLeaveChanged(value) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                Task { await model.protectBeforeBackground() }
+            } else {
+                // Changes are approved on the desktop; returning to the app reads them.
+                Task { await model.loadReadingDictionary() }
+            }
+        }
+        .onDisappear {
+            model.cancelPendingProtection()
+            if let navigationGuardID { model.unregisterNavigationGuard(navigationGuardID) }
+        }
+        .sheet(isPresented: $showingConflict) {
+            NavigationStack {
+                List {
+                    Section("端末の下書き") { Text(model.state.text).textSelection(.enabled) }
+                    Section("サーバーの現在のrevision \(model.conflictRevisionID ?? "未取得")") {
+                        Text(model.conflictRemoteText ?? "現在の本文を取得できませんでした。")
+                            .textSelection(.enabled)
+                    }
+                    Section {
+                        Text("必要な変更を原稿へ反映してから、比較したRevisionを基準に解決後の本文を端末に保護できます。")
+                            .foregroundStyle(.secondary)
+                        Button("解決後の本文を端末に保護") {
+                            Task { if await model.acceptConflictResolution() { showingConflict = false } }
+                        }
+                        .disabled(model.conflictRevisionID == nil || model.saveIsInFlight)
+                        Text(model.saveMessage).font(.caption)
+                    }
+                }
+                .navigationTitle("revision競合")
+                .task { await model.loadConflictComparison() }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { showingConflict = false } } }
+            }
+        }
+    }
+
+    @ViewBuilder private func reference(_ screen: ReferenceScreen) -> some View {
+        switch screen {
+        case .reading: EmptyView()
+        case .history:
+            HistoryScreen(account: model.account, projectID: model.projectID,
+                          documentID: model.documentID, allowsRestore: false)
+        case .review:
+            ReviewScreen(account: model.account, projectID: model.projectID, allowsActions: false)
+        case .knowledge:
+            KnowledgeScreen(account: model.account, projectID: model.projectID)
+        case .settings:
+            SettingsScreen(account: model.account)
+        }
+    }
+}

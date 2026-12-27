@@ -295,3 +295,17 @@ private func save() throws -> DocumentSave {
     }
     #expect(await fixture.exchanges.count == 3)
 }
+
+@Test func strictClientReportsRejectionStatusAndDocumentedCode() async throws {
+    let fixture = FixtureTransport {
+        (.init(status: .conflict, headerFields: [.contentType: "application/json"]),
+         HTTPBody(#"{"error":"stale","code":"VERSION_CONFLICT"}"#))
+    }
+    let client = try APITransport(origin: origin, accessToken: nil, transport: fixture).strictClient
+    do {
+        _ = try await client.projects_list_get(.init())
+        Issue.record("A rejected request returned a body")
+    } catch {
+        #expect(APIFailure.unwrap(error) as? APIFailure == APIFailure(status: 409, code: "VERSION_CONFLICT"))
+    }
+}
