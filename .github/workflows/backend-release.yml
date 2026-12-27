@@ -216,7 +216,7 @@ jobs:
   build-test:
     name: Build and test backend OCI image (${{ matrix.profile }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 45 }}
     needs: [source, promotion]
     if: >-
       always() && (github.event_name == 'pull_request' ||
