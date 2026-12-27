@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   type ChangeSetOperation,
+  type ChangeSetResource,
   type CreateDocumentCommand,
   type DocumentId,
   type EvidenceId,
@@ -1598,7 +1599,7 @@ test('ChangeSet application is atomic, versioned and idempotent', async () => {
   assert.equal((await persistence.read(reader => reader.getChangeSet(project.id, staleReadChange.changeSet.id)))?.status, 'proposed');
   assert.equal(await persistence.read(reader => reader.getKnowledgeNode(project.id, staleReadNodeId)), undefined);
 
-  // Lookups are grouped by resource kind, but the first failing entry in read-set order is the one reported.
+  // Grouped lookups keep the first failure in read-set order even when a later identity cannot be bound to SQL.
   const absentNodeId = randomUUID() as KnowledgeNodeId;
   const orderedChange = await persistence.transaction(transaction =>
     transaction.createChangeSet({
@@ -1620,8 +1621,13 @@ test('ChangeSet application is atomic, versioned and idempotent', async () => {
         },
       ],
       readSet: [
+        { resource: 'document', id: document.document.id.replaceAll('-', ''), expectedVersion: document.document.version },
         { resource: 'knowledge_node', id: absentNodeId, expectedVersion: 1 },
         { resource: 'document', id: document.document.id, expectedVersion: document.document.version + 1 },
+        { resource: 'document', id: 'invalid-uuid', expectedVersion: null },
+        { resource: 'mention_link', id: `invalid-uuid:${absentNodeId}`, expectedVersion: null },
+        { resource: 'module_record', id: JSON.stringify(['test', 'invalid\0key']), expectedVersion: null },
+        { resource: 'unsupported' as ChangeSetResource, id: absentNodeId, expectedVersion: null },
       ],
       writeSet: [{ resource: 'knowledge_node', id: absentNodeId }],
       provenance: { source: 'author', actorId: 'author', details: {} },
