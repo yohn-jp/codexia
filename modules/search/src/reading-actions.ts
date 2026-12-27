@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { ActionResult, ChangeOperation, ModuleAction, ModuleActionContext, SnapshotReader } from '@codexia/contracts';
 import { declaredInput, defineModuleAction, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
-import { MAX_TERM_LENGTH } from './limits.js';
+import { MAX_READING_KIND_LENGTH, MAX_READINGS_PER_ENTRY, MAX_STATE_FILE_BYTES, MAX_TERM_LENGTH } from './limits.js';
 import {
   hasRepeatedReading,
   isReadingText,
-  MAX_READING_KIND_LENGTH,
-  MAX_READINGS_PER_ENTRY,
   parseReadingDictionary,
   READING_DICTIONARY_PATH,
   READING_ENTRY_ID,
@@ -15,21 +13,28 @@ import {
   type ReadingEntry,
 } from './readings.js';
 
-const MAX_DICTIONARY_BYTES = 1024 * 1024;
-
-const line = (max: number, message: string) => z.string({ error: message }).refine(value => isReadingText(value, max), message);
+const line = (max: number, message: string) =>
+  z
+    .string({ error: message })
+    .max(max, message)
+    .refine(value => isReadingText(value, max), message);
 const entryId = z.string({ error: 'id is invalid' }).regex(READING_ENTRY_ID, 'id is invalid');
 const readingsMessage = `readings must contain 1 to ${MAX_READINGS_PER_ENTRY} distinct readings of at most ${MAX_TERM_LENGTH} characters`;
 const proposalInput = declaredInput(
   z.object({
-    id: entryId.optional(),
-    surface: line(MAX_TERM_LENGTH, `surface must be one line of 1 to ${MAX_TERM_LENGTH} characters`),
+    id: entryId.optional().describe('ID of the entry to replace; omit to add one'),
+    surface: line(MAX_TERM_LENGTH, `surface must be one line of 1 to ${MAX_TERM_LENGTH} characters`).describe(
+      `Spelling to insert. One line of at most ${MAX_TERM_LENGTH} Unicode code points`,
+    ),
     readings: z
       .array(line(MAX_TERM_LENGTH, readingsMessage), { error: readingsMessage })
       .min(1, readingsMessage)
       .max(MAX_READINGS_PER_ENTRY, readingsMessage)
-      .refine(readings => !hasRepeatedReading(readings), readingsMessage),
-    kind: line(MAX_READING_KIND_LENGTH, `kind must be one line of at most ${MAX_READING_KIND_LENGTH} characters`).optional(),
+      .refine(readings => !hasRepeatedReading(readings), readingsMessage)
+      .describe(`1 to ${MAX_READINGS_PER_ENTRY} readings of at most ${MAX_TERM_LENGTH} code points, distinct after kana folding`),
+    kind: line(MAX_READING_KIND_LENGTH, `kind must be one line of at most ${MAX_READING_KIND_LENGTH} characters`)
+      .optional()
+      .describe(`Optional label shown beside the candidate, at most ${MAX_READING_KIND_LENGTH} code points`),
   }),
 );
 const removalInput = declaredInput(z.object({ id: entryId }));
@@ -81,7 +86,7 @@ export function createReadingActions(): ModuleAction[] {
       let warning: string | undefined;
       try {
         const { dictionary, bytes } = await readDictionary(context.reader);
-        if (bytes > MAX_DICTIONARY_BYTES) warning = 'reading_dictionary_oversized';
+        if (bytes > MAX_STATE_FILE_BYTES) warning = 'reading_dictionary_oversized';
         entries = dictionary.entries;
       } catch {
         warning = 'reading_dictionary_unavailable';
@@ -90,7 +95,9 @@ export function createReadingActions(): ModuleAction[] {
     }),
     defineModuleAction('search.readings.propose', 'propose', proposalInput, async (raw, context) => {
       const input = raw as ReturnType<typeof proposalInput.parse>;
-      const { dictionary, revision } = await readDictionary(context.reader);
+      const { dictionary, revision, bytes } = await readDictionary(context.reader);
+      // An oversized dictionary only takes removals, even when this change would bring it under the limit.
+      if (bytes > MAX_STATE_FILE_BYTES) throw moduleActionInputError('Reading dictionary exceeds its 1 MiB limit; remove entries first');
       if (input.id !== undefined && !dictionary.entries.some(entry => entry.id === input.id))
         throw Object.assign(new Error('Reading entry was not found'), { code: 'reading_not_found' });
       const id = input.id ?? `reading-${randomUUID()}`;
@@ -99,7 +106,7 @@ export function createReadingActions(): ModuleAction[] {
         entries: [...dictionary.entries.filter(entry => entry.id !== id), { ...input, id }],
       });
       const content = `${JSON.stringify(next)}\n`;
-      if (byteLength(content) > MAX_DICTIONARY_BYTES)
+      if (byteLength(content) > MAX_STATE_FILE_BYTES)
         throw moduleActionInputError('Reading dictionary would exceed its 1 MiB limit; remove entries first');
       const entry = next.entries.find(candidate => candidate.id === id) as ReadingEntry;
       const proposal = await proposeDictionary(context, revision, content, {

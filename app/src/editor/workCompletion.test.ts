@@ -42,7 +42,13 @@ test('registered readings join the ruby: exact before prefix, registered first, 
     assert.equal(result.status, 'candidates', id);
     if (result.status !== 'candidates') continue;
     assert.deepEqual(
-      result.candidates.map(({ text, reading, kind, sources }) => ({ text, reading, ...(kind ? { kind } : {}), ruby: sources.length })),
+      result.candidates.map(({ text, reading, kind, sources, entryIds }) => ({
+        text,
+        reading,
+        ...(kind ? { kind } : {}),
+        ruby: sources.length,
+        entries: entryIds,
+      })),
       expected,
       id,
     );
