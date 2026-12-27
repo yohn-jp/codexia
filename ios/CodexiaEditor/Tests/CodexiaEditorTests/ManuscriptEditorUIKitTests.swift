@@ -162,6 +162,30 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
         view.insertText("が")
         XCTAssertNil(completion.offer)
 
+        // Another dictionary ends what used the old entries; candidates from the ruby alone stay.
+        view.text = original
+        view.selectedRange = selection
+        coordinator.textViewDidChange(view)
+        await completion.request()
+        let rubyOnly = completion.offer?.target.id
+        XCTAssertNotNil(rubyOnly)
+        let registered = ReadingDictionary(entries: [.init(id: "reading-1", surface: "銀河系", readings: ["ぎんがけい"])])
+        completion.use(registered)
+        XCTAssertEqual(completion.offer?.target.id, rubyOnly)
+        await completion.request()
+        guard let shown = completion.offer else { return XCTFail("no candidate") }
+        completion.use(.pending)
+        XCTAssertNil(completion.offer)
+        completion.accept(0, requestID: shown.target.id)
+        XCTAssertEqual(view.text, original)
+        completion.use(registered)
+        let stale = Task { await completion.request(lookup: { _, _, _ in await gate.run() }) }
+        await gate.waitUntilStarted()
+        completion.use(.pending)
+        await gate.finish(lookupWorkCompletion(source: original, anchor: selection.location, head: NSMaxRange(selection)))
+        await stale.value
+        XCTAssertNil(completion.offer)
+
         view.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
         await completion.request()
         XCTAssertNil(completion.offer)
