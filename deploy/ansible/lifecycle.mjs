@@ -1722,6 +1722,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       previousImage: currentImage,
       ...target,
       identity: cfg.identity,
+      certificate: cfg.certificate,
       authMode: 'better-auth',
       authSettingsSha256: cfg.authSettingsDigest,
       ...(s.backupPendingId && { backupRunId: s.backupPendingId }),

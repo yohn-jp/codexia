@@ -155,9 +155,12 @@ const ROUTES = Object.freeze({
   R3: {
     label: 'R3 復元済み Backend の保護公開',
     mode: 'recovery',
-    changes: { backend: true },
-    impact: ['承認済みの独立復元記録に拘束された Backend を起動し、公開経路を検証する'],
-    unchanged: ['復元済みDB・owner・Passkey・clientの登録', 'Frontend・Cloudflare資源'],
+    changes: { frontend: true, backend: true },
+    impact: [
+      '旧版の Frontend が残っていれば、公開ゲートを閉じたまま認定版に更新する',
+      '承認済みの独立復元記録に拘束された Backend を起動し、公開経路を検証する',
+    ],
+    unchanged: ['復元済みDB・owner・Passkey・clientの登録', 'Cloudflare資源'],
   },
   R6: {
     label: 'R6 Backend の有効化',
@@ -225,8 +228,6 @@ function currentPlan({ deps, release, observed, intent, window, createPlan }) {
     candidateBackend: release.admission.certificate,
     candidateFrontend: { identity: release.admission.frontend.identity, artifactDigest: release.admission.frontend.certifiedArchiveSha256 },
     authSchemas: deps.authSchemas,
-    priorBackend: deps.priorBackend ?? null,
-    priorFrontend: deps.priorFrontend ?? null,
     intent,
     window,
     now: deps.clock(),
@@ -347,11 +348,11 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
   const shape = ROUTES[shapeKey(plan)];
   const host = observed.host;
   // A held writer is deliberately stopped. The reviewed plan already bound
-  // the journal's prior image to its separately signed Release.
+  // the journal's prior image to the certificate in the retained release record.
   const installed =
     shape.mode === 'update'
       ? host.backend.state === 'held'
-        ? { image: host.backend.priorImage, identity: deps.priorBackend.identity }
+        ? { image: host.backend.priorImage, identity: host.releaseCertificate.identity }
         : { image: host.backend.writer.image, identity: host.backend.writer.identity }
       : null;
   const admission = {
@@ -367,8 +368,6 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
     preflight: {
       intent,
       authSchemas: deps.authSchemas,
-      priorBackend: deps.priorBackend ?? null,
-      priorFrontend: deps.priorFrontend ?? null,
       flags,
       window,
       ...(shape.bootstrapMode ? { bootstrapMode: shape.bootstrapMode } : {}),
@@ -1128,7 +1127,7 @@ export async function runLocalBootstrap({ command, deps }) {
         // The recovery entry point cannot authorize a second publication or a normal update, even after expiry.
         if (deps.recoverRestored && observed.host.backend?.state === 'running' && first.plan.observation.recoveryOperationId) {
           const { plan: normal } = currentPlan({ deps, release, observed, intent: 'update', window: null, createPlan: deps.createPlan });
-          if (observedActivation(normal, observed.host) !== 'ACTIVE' || normal.observation.changeAxes.some(axis => axis !== 'frontend'))
+          if (observedActivation(normal, observed.host) !== 'ACTIVE' || normal.observation.changeAxes.length > 0)
             throw new UnknownState('RECOVERY_PUBLICATION_UNVERIFIED', '復旧公開済みの通常稼働を確認できません', RECOVERY_HANDOFF.R3);
           diagnostics?.setActivation('ACTIVE');
           diagnostics?.record({
@@ -1136,7 +1135,7 @@ export async function runLocalBootstrap({ command, deps }) {
             stage: 'plan',
             status: 'VERIFIED',
             reason: 'RECOVERY_PUBLICATION_VERIFIED',
-            detail: '同じ保護復旧記録の公開済み writer と互換 Frontend を確認した',
+            detail: '同じ保護復旧記録の公開済み writer と認定 Frontend を確認した',
             evidence: { planSha256: first.planSha256 },
           });
           ui.notice('変更なし: 同じ復旧操作の公開を観測済み。通常更新は別の入口で承認してください');

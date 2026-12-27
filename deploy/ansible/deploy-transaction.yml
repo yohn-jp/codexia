@@ -463,6 +463,7 @@
           },
           'image': codexia_image,
           'identity': codexia_candidate_identity_file.content | b64decode | from_json,
+          'certificate': codexia_deployment_certificate_source.content | b64decode | from_json,
           'sourceSha': codexia_source_sha,
           'priorSourceSha': (codexia_current_identity_result.stdout | from_json).sourceSha if codexia_api_present | bool else codexia_source_sha,
           'production': not (codexia_lifecycle_fixture | default(false) | bool),

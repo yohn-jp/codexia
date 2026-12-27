@@ -39,7 +39,7 @@ export async function publishInitialFrontend({
 }) {
   let observed = observedBefore;
   const release = initialFrontendRelease(candidate, context);
-  const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity);
+  const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity, candidate.artifactDigest);
   await assertCurrentSource();
   if (needsPublication) {
     const artifactDigest = `sha256:${candidate.artifactDigest}`;
@@ -59,7 +59,7 @@ export async function publishInitialFrontend({
   }
   const after = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
   assert.equal(after.ingressDigest, observed.ingressDigest, 'Canonical ingress changed during frontend publication');
-  assertInitialFrontendReady(after, candidate.identity);
+  assertInitialFrontendReady(after, candidate.identity, candidate.artifactDigest);
   await assertCurrentSource();
   await recordRelease(release);
   return { deployed: needsPublication, releaseTag: release.tag };

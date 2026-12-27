@@ -60,17 +60,23 @@ export function ownerSetupFrontendBindings(identity, origin) {
 }
 
 /** R5 has its own exact-plan admission; the ordinary release gate is unchanged. */
-export function initialFrontendNeedsPublication(edge, candidate) {
+export function initialFrontendNeedsPublication(edge, candidate, artifactDigest) {
   assert.ok(initialPublicationBoundaryReady(edge), 'Initial frontend requires protected canonical ingress and no ordinary API writer');
   if (edge.frontendState === 'absent') {
     assert.equal(edge.deployment, null, 'Frontend absence must be positively observed');
     return true;
   }
   assert.ok(edge.frontendState === 'running' && edge.deployment && edge.frontend, 'Existing frontend identity must be observed');
-  return assertFrontendReleaseAdmission(edge.frontend, candidate);
+  // Admission first: a newer or conflicting screen is never replaced, even when its artifact differs.
+  const newer = assertFrontendReleaseAdmission(edge.frontend, candidate);
+  return newer || edge.frontendArtifactDigest !== artifactDigest;
 }
 
-export function assertInitialFrontendReady(edge, candidate) {
-  assert.equal(initialFrontendNeedsPublication(edge, candidate), false, 'The canonical frontend must serve the certified candidate');
+export function assertInitialFrontendReady(edge, candidate, artifactDigest) {
+  assert.equal(
+    initialFrontendNeedsPublication(edge, candidate, artifactDigest),
+    false,
+    'The canonical frontend must serve the certified candidate',
+  );
   assert.ok(isDeepStrictEqual(edge.frontend, candidate), 'Live frontend differs from the certified identity');
 }

@@ -395,16 +395,7 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
 });
 
 test('a prepared VM with a missing probe secret only repairs the independently approved probe resource', async t => {
-  for (const interruption of [
-    'none',
-    'response-lost',
-    'deleted',
-    'setup-current',
-    'setup-prior',
-    'topology-changed',
-    'prepared-prior',
-    'restored',
-  ])
+  for (const interruption of ['none', 'response-lost', 'deleted', 'setup-current', 'topology-changed', 'prepared-prior', 'restored'])
     await t.test(interruption, async t => {
       const f = fixture();
       const createSession = f.seams.createCloudflareSession;
@@ -472,15 +463,6 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
       let publicPathOverrides = [];
       let changeOverridesOnApproval = false;
       let currentCertificate, priorCertificate, catalog;
-      const acquire = f.seams.acquireBootstrapRelease;
-      f.seams.acquireBootstrapRelease = async input => {
-        const release = await acquire(input);
-        if (input.source.directory === '/prior') {
-          priorCertificate = { ...release.admission.certificate, image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}` };
-          return { ...release, admission: { ...release.admission, certificate: priorCertificate } };
-        }
-        return release;
-      };
       const createHost = f.seams.localHostObserver;
       f.seams.localHostObserver = (...args) => ({
         observe: async options => {
@@ -493,6 +475,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             secretHashes: { 'codexia-auth-secret': secretHash },
           };
           if (preparedPriorMode) {
+            priorCertificate = { ...currentCertificate, image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}` };
             observed.host.database = {
               ...observed.host.database,
               databaseOid: '456',
@@ -504,18 +487,17 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             };
           }
           if (edgeCase.startsWith('setup-')) {
-            const cert = edgeCase === 'setup-prior' ? priorCertificate : currentCertificate;
+            const cert = currentCertificate;
             observed.host.backend = { state: 'setup', containerSha256: 'f'.repeat(64) };
             observed.host.database = {
               ...observed.host.database,
-              authState: edgeCase === 'setup-prior' ? 'unprepared' : 'pending',
+              authState: 'pending',
               setupImage: edgeCase === 'setup-unknown-image' ? 'unknown' : cert.image,
               schemaFingerprint: cert.identity.migrationFingerprint,
               authSchemaSha256: catalog,
               ownerBindingSha256: null,
               ownerSetupCheckpoint: { setupMarkerPresent: true, grantBindingSha256: '7'.repeat(64) },
             };
-            if (edgeCase === 'setup-prior') observed.host.database.ownerBindingSha256 = `sha256:${'8'.repeat(64)}`;
             observed.host.topology.systemUnits.gateState = 'open';
           }
           if (restoredMode) {
@@ -565,12 +547,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
         return approve;
       };
       const common = ['run', ...omitOptions(flags, new Set(['--non-interactive'])), '--service-home', f.home];
-      let repairArgs = [
-        ...common,
-        '--allow-rotate',
-        address,
-        ...(interruption === 'setup-prior' || preparedPriorMode ? ['--prior-release-dir', '/prior'] : []),
-      ];
+      let repairArgs = [...common, '--allow-rotate', address];
       if (restoredMode) {
         const recovery = await buildDeps(parseCli([...common, '--recover-restored']), { ui: { notice() {} }, seams: f.seams });
         try {
@@ -604,6 +581,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           assert.match(messages.join(''), /sudo codexia-bootstrap uninstall/u);
           assert.doesNotMatch(messages.join(''), /下のコマンドをそのままコピー/u);
           assert.ok(!f.calls.slice(firstCall).some(call => ['verifyTarget', 'observer', 'toolchain'].includes(call[0])));
+          return;
         }
         await deps.cloudflare.select();
         socketPresent = false;
@@ -668,7 +646,7 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
           publicPathOverrides = [];
           changeOverridesOnApproval = false;
         }
-        if (interruption === 'none' || setupMode || preparedPriorMode || restoredMode) await deps.repairProbe(observed.probeRepair);
+        if (interruption === 'none' || setupMode || restoredMode) await deps.repairProbe(observed.probeRepair);
         else {
           await assert.rejects(deps.repairProbe(observed.probeRepair), /after delete|response unknown|修復後の同一State/u);
           await assert.rejects(deps.repairProbe(observed.probeRepair), { code: 'PROBE_REPAIR_CHANGED' });
@@ -715,7 +693,6 @@ if (process.argv[2] === 'output') process.stdout.write(fs.readFileSync(${JSON.st
             await recovery.dispose();
           }
         }
-        if (preparedPriorMode) assert.equal(verified.host.database.setupImage, priorCertificate.image);
       } finally {
         await deps.dispose();
         f.cleanup();
@@ -1045,55 +1022,6 @@ async function checkAdoption(t, deployed) {
   }
 }
 
-test('R8 prior Backend: the running image is backed by its own signed Release', async () => {
-  const f = fixture();
-  const acquired = [];
-  const base = f.seams.acquireBootstrapRelease;
-  const priorCertificate = {
-    format: 'codexia-backend-deployment-certificate/v1',
-    image: `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`,
-  };
-  f.seams.acquireBootstrapRelease = async input => {
-    acquired.push(input);
-    const release = await base(input);
-    return input.source.directory === '/prior'
-      ? { ...release, admission: { ...release.admission, certificate: priorCertificate } }
-      : release;
-  };
-  try {
-    const { buildDeps } = await import('./bootstrap.mjs');
-    const deps = await buildDeps(
-      {
-        command: 'plan',
-        values: {
-          repository: 'yohn-jp/codexia',
-          'repository-id': '1450072993',
-          'owner-id': '405',
-          'public-origin': 'https://example.test',
-          'management-hostname': 'ssh.example.test',
-          'author-policy-id': '11111111-1111-4111-8111-111111111111',
-          'team-name': 'team',
-          'release-dir': '/unused',
-          'prior-release-dir': '/prior',
-          'service-home': f.home,
-          'non-interactive': true,
-        },
-      },
-      { ui: { notice() {} }, seams: f.seams },
-    );
-    assert.equal(deps.priorBackend, null, 'nothing is trusted before the signed Release is acquired');
-    await deps.acquireRelease();
-    assert.deepEqual(deps.priorBackend, priorCertificate);
-    assert.deepEqual(
-      acquired.map(input => input.source.directory),
-      ['/unused', '/prior'],
-    );
-    await deps.dispose();
-  } finally {
-    f.cleanup();
-  }
-});
-
 test('the public origin may be given as a bare FQDN; anything that is not a bare host or an https origin is refused', async () => {
   const { buildDeps } = await import('./bootstrap.mjs');
   const attempt = async origin => {
@@ -1421,6 +1349,8 @@ test('the publication port obtains its write credential only after read-only obs
       deps.engine.changeInfrastructure = async () => ({ status: 'NOOP' });
       let live = null;
       let next = null;
+      let nextDigest = null;
+      let liveDigest = null;
       initialEdge = {
         observeLifecycle: async () => ({
           routesReady: true,
@@ -1429,11 +1359,13 @@ test('the publication port obtains its write credential only after read-only obs
           ingressDigest: 'ingress',
           frontendState: live ? 'running' : 'absent',
           frontend: live,
+          frontendArtifactDigest: liveDigest,
           deployment: live ? { versionId: 'live' } : null,
         }),
         stage: async () => ({ versionId: 'candidate' }),
         deployForOwnerEnrollment: async () => {
           live = next;
+          liveDigest = nextDigest;
         },
       };
       const publishInitial = version => {
@@ -1445,6 +1377,7 @@ test('the publication port obtains its write credential only after read-only obs
           'desktop/update-identity.json': JSON.stringify(next),
         });
         const archiveSha256 = createHash('sha256').update(archive).digest('hex');
+        nextDigest = archiveSha256;
         const producer = { artifactDigest: archiveSha256, runId: 1, producerAttempt: 1, artifactId: 2 };
         return deps.ports.publishFrontend({
           admitted: { mode: 'bootstrap', target: deps.target, frontend: { archive, archiveSha256, identity: next, producer } },

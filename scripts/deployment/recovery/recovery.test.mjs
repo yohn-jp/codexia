@@ -355,6 +355,7 @@ esac
     input: JSON.stringify({
       image: next,
       identity,
+      certificate: { image: next, identity },
       sourceSha: 'd'.repeat(40),
       priorSourceSha: identity.sourceSha,
       authSettingsDigest: candidate.record.authSettingsSha256,
@@ -426,6 +427,9 @@ test('an update swaps the certified helpers under the host lock and a failed one
       const activeUnit = readFileSync(path.join(target.quadletDir, 'codexia-api.container'), 'utf8');
       assert.equal(activeUnit, failing ? target.previous.unit : target.candidate.unit);
       assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
+      // The committed release keeps the admitted certificate as the next update's evidence; a rollback keeps the prior record.
+      const record = JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'));
+      assert.deepEqual(record.certificate, failing ? undefined : { image: target.candidate.record.image, identity });
     });
   }
 });

@@ -171,12 +171,14 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         H: 'ready',
         database,
         backend: { state: 'running', writer: { image: installedImage, identity: oldIdentity, authMode: 'better-auth' } },
+        releaseCertificate: { image: installedImage, identity: oldIdentity, verifiedMainSha: previous },
         topology: { systemUnits: { gateState: 'open' } },
       },
       edge: {
         deployment: { versionId: 'v1' },
         frontendState: 'running',
         frontend: old,
+        frontendArtifactDigest: h('1'),
         backend: { name: 'codexia', version: '0.1.1', profile: 'full', apiEpoch: 1, standaloneOAuth: true },
       },
     },
@@ -227,6 +229,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         ...value.edge,
         deployment: { versionId: 'v2' },
         frontend: frontendIdentity,
+        frontendArtifactDigest: archiveSha256,
         ...(kind === 'r5' || kind === 'r4' ? { frontendState: 'running', routesReady: true, publicProtocolEnabled: false } : {}),
       };
       fs.writeFileSync(world, JSON.stringify(value));
@@ -248,7 +251,15 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
         topology: {},
         ...value.host,
       },
-      edge: { observedAt: at, origin: 'https://example.test', ingressDigest: digest('e'), ingressConverged: true, ...value.edge },
+      // A served Worker reports the archive tag of its version; a case that observes another artifact states it.
+      edge: {
+        observedAt: at,
+        origin: 'https://example.test',
+        ingressDigest: digest('e'),
+        ingressConverged: true,
+        ...(value.edge.frontendState === 'running' && { frontendArtifactDigest: archiveSha256 }),
+        ...value.edge,
+      },
       hostPinSha256: h('f'),
       authSchemaQuery: 'select 1',
     };
@@ -300,7 +311,6 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
     },
     observeWorld,
     authSchemas: [schema],
-    priorBackend: kind === 'r8' ? { image: installedImage, identity: oldIdentity, verifiedMainSha: previous } : null,
     createPlan: input => planFromObservations(input),
     engine: { runDeployment, withHostLock, changeInfrastructure, importObservedResources, withPrivateDirectory },
     ports: {
@@ -325,6 +335,7 @@ export function scenario(kind, { frontendConfiguration = {} } = {}) {
           : normalFrontendPublisher({
               edge,
               observeEdge: async () => ({ backend: readWorld().edge.backend, deployment: readWorld().edge.deployment }),
+              recovery: admitted.mode === 'recovery',
             }))({ admitted, lock }),
     },
   };

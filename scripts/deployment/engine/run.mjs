@@ -4,12 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import {
-  initialPublicationBoundaryReady,
-  planFromObservations,
-  publicFrontendEvidence,
-  r4PublicationReady,
-} from '../preflight/observe.mjs';
+import { frontendMatches, initialPublicationBoundaryReady, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
@@ -193,7 +188,6 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       candidateFrontend,
       authSchemas: input.authSchemas,
       priorBackend: input.priorBackend ?? null,
-      priorFrontend: input.priorFrontend ?? null,
       intent: input.intent,
       window: input.window ?? null,
       preservationReceipt: input.preservationReceipt ?? null,
@@ -230,7 +224,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           );
         }
         // Owner setup opens enrollment only behind the certified canonical Frontend that the earlier R5 operation published.
-        if (route !== 'publish-frontend') assertInitialFrontendReady(fresh.edge, candidateFrontend.identity);
+        if (route !== 'publish-frontend')
+          assertInitialFrontendReady(fresh.edge, candidateFrontend.identity, candidateFrontend.artifactDigest);
       }
       const admission = admitBootstrap({
         mode: route,
@@ -327,11 +322,7 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
           (['ready', 'unprepared'].includes(state.A) && !registeredOwnerCheckpointReady(fresh.host)))
       )
         return 'unknown';
-      if (
-        state.F === 'compatible' &&
-        edge?.frontend &&
-        isDeepStrictEqual(publicFrontendEvidence(edge.frontend), publicFrontendEvidence(candidateFrontend.identity))
-      )
+      if (state.F === 'compatible' && edge?.frontend && frontendMatches(edge, candidateFrontend.identity, candidateFrontend.artifactDigest))
         return 'converged';
       return 'pending';
     }

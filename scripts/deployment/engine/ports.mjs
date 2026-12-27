@@ -132,21 +132,23 @@ export function initialFrontendPublisher({ edge, observeEdge, producer, recordRe
 }
 
 /**
- * Ordinary Frontend update (a running Backend and an existing Worker version) through the existing edge client:
+ * Ordinary Frontend update (a running Backend, or none for a protected restore) through the existing edge client:
  * the verified archive is re-hashed, staged without traffic, then promoted with the ingress/Worker boundary checks.
  * Initial R5 publication has its own adapter above and its own approval.
  */
-export function normalFrontendPublisher({ edge, observeEdge }) {
+export function normalFrontendPublisher({ edge, observeEdge, recovery = false }) {
   return async ({ admitted }) => {
     const assets = await verifiedAssets(admitted);
     const artifactDigest = `sha256:${admitted.frontend.archiveSha256}`;
     const observed = await observeEdge();
     assert.ok(
-      observed?.backend && observed.deployment?.versionId,
-      'An ordinary Frontend update requires a running Backend and an existing Worker version',
+      observed?.deployment?.versionId && (recovery ? !observed.backend : observed.backend),
+      recovery
+        ? 'A restored Frontend update requires an unpublished Backend and an existing Worker version'
+        : 'An ordinary Frontend update requires a running Backend and an existing Worker version',
     );
     const staged = await edge.stage({ previousVersionId: observed.deployment.versionId, artifactDigest, assets });
-    await edge.deployNormalVersion({ observed, staged, artifactDigest });
+    await edge.deployNormalVersion({ observed, staged, artifactDigest, recovery });
     return { deployed: true };
   };
 }
