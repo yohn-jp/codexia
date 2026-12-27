@@ -28,19 +28,10 @@ jobs:
         uses: $/.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
-      - &install-profile-dependencies
-        name: Install frozen dependencies
+      - name: Install frozen dependencies
         env:
           PROFILE: ${{ inputs.profile }}
-        run: |
-          set -euo pipefail
-          case "$PROFILE" in
-            core)
-              pnpm --filter '@codexia/profile-core...' --filter '@codexia/app...' --filter @codexia/ci-evidence --fail-if-no-match install --frozen-lockfile --prefer-offline
-              ;;
-            full) pnpm install --frozen-lockfile --prefer-offline ;;
-            *) exit 2 ;;
-          esac
+        run: bash scripts/ci/execution/install-profile.sh "$PROFILE"
       - name: Dependency cache hit=${{ steps.dependencies.outputs.cache-hit || 'false' }}
         env:
           CACHE_HIT: ${{ steps.dependencies.outputs.cache-hit }}
@@ -115,8 +106,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Start isolated PostgreSQL alongside browser setup
-        run: bash scripts/ci/browser/postgres.sh start
       - uses: ./.github/actions/setup-node-pnpm
       - name: Verify and mount read-only Chromium SquashFS
         id: chromium-input
@@ -128,9 +117,25 @@ jobs:
         uses: $/.github/actions/pnpm-dependency-cache
         with:
           restore: ${{ inputs.profile == 'full' }}
-      - *install-profile-dependencies
-      - name: Install pinned pgschema (native binaries are not part of the shared profile build)
-        run: node packages/persistence-postgres/scripts/install-pgschema.mjs
+      - name: Install browser dependencies and start PostgreSQL
+        id: browser-setup
+        shell: bash
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          set -euo pipefail
+          # Join both children even if a prerequisite fails before cleanup.
+          trap 'wait' EXIT
+          bash scripts/ci/execution/install-profile.sh "$PROFILE" &
+          dependencies=$!
+          node packages/persistence-postgres/scripts/install-pgschema.mjs &
+          pgschema=$!
+          timeout -k 5s 120s docker compose up --wait --wait-timeout 70
+          wait "$dependencies"
+          wait "$pgschema"
+          id="$(docker compose ps -q postgres)"
+          test -n "$id"
+          echo "container=$id" >> "$GITHUB_OUTPUT"
       - name: Dependency cache hit=${{ steps.dependencies.outputs.cache-hit || 'false' }}
         env:
           CACHE_HIT: ${{ steps.dependencies.outputs.cache-hit }}
@@ -146,10 +151,6 @@ jobs:
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
           CODEXIA_CI_PROFILE_RECEIPT: ${{ runner.temp }}/profile-receipt.json
         run: node scripts/ci/evidence/profile-artifact.mjs restore "${{ inputs.profile }}" "$CODEXIA_CI_PROFILE_RECEIPT"
-      - name: Require healthy PostgreSQL
-        id: postgres
-        if: always() && !cancelled() && steps.chromium-input.outcome == 'success'
-        run: bash scripts/ci/browser/postgres.sh ready
       - name: Observe browser runner before validation
         if: always() && !cancelled()
         continue-on-error: true
@@ -169,7 +170,7 @@ jobs:
       # Do not invoke any browser validation without verified Chromium and healthy PostgreSQL.
       # Other prerequisite failures are still handled as blocked tasks by group.mjs.
       - name: Run selected validations
-        if: always() && !cancelled() && steps.chromium-input.outcome == 'success' && steps.postgres.outcome == 'success'
+        if: always() && !cancelled() && steps.chromium-input.outcome == 'success' && steps.browser-setup.outcome == 'success'
         env:
           CODEXIA_CI_REPORT_DIR: ${{ runner.temp }}/ci-evidence/browser-${{ matrix.group }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
@@ -178,7 +179,7 @@ jobs:
           # The virtual display lets the headful tab-visibility cases run instead of being skipped.
           CODEXIA_E2E_NATIVE_VISIBILITY: '1'
           # The Passkey recovery case runs pg_dump/pg_restore of the server's own version inside the service container.
-          CODEXIA_TEST_POSTGRES_CONTAINER: ${{ steps.postgres.outputs.container }}
+          CODEXIA_TEST_POSTGRES_CONTAINER: ${{ steps.browser-setup.outputs.container }}
         run: xvfb-run -a node scripts/ci/execution/group.mjs "browser-${{ matrix.group }}"
       - name: Observe browser runner after validation
         if: always() && !cancelled()
@@ -234,13 +235,15 @@ jobs:
           retention-days: 7
       - name: Remove isolated PostgreSQL
         if: always()
-        run: bash scripts/ci/browser/postgres.sh stop
+        run: docker compose down --volumes
       - name: Unmount Chromium SquashFS
         if: always()
         shell: bash
         run: bash scripts/ci/browser/squashfs.sh unmount
     env:
       CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      COMPOSE_FILE: scripts/ci/browser/postgres.yml
+      COMPOSE_PROJECT_NAME: browser-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.group }}
       POSTGRES_IMAGE: ${{ inputs.postgres_image }}
       CODEXIA_CI_BROWSER_GROUP: ${{ matrix.group }}
       CODEXIA_E2E_DATABASE_URL: postgres://codexia:codexia@postgres:5432/codexia_test
