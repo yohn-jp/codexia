@@ -6,7 +6,7 @@ import { isViewComposing } from './cm/compositionGuard';
 import * as styles from './MarkupCommands.css';
 import { fitsInside, placeBeside, type SelectionEnds, samePlace, visibleEnds, watchPlacement } from './selectionPlacement';
 import { editorOffsetReader, sourceOffsetReader } from './sourceText';
-import { lookupWorkCompletion, type WorkCandidate } from './workCompletion';
+import { lookupWorkCompletion, type ReplacementRange, type WorkCandidate } from './workCompletion';
 
 export interface WorkCompletionHandle {
   /** The author's explicit request. True when candidates opened; otherwise the reason is shown and nothing changes. */
@@ -19,6 +19,8 @@ export interface WorkCompletionHandle {
 interface Offer {
   view: EditorView;
   doc: Text;
+  source: string;
+  replace: ReplacementRange;
   anchor: number;
   head: number;
   from: number;
@@ -32,12 +34,27 @@ const NOT_APPLICABLE = {
   'inside-markup': 'ルビや傍点の中、またはまたぐ位置では作品補完を使えません。',
   multiline: '1行の中の読みを選択してください。',
   'too-long': '読みが長すぎます。引きたい部分だけを選択してください。',
+  'invalid-range': '文字の途中では作品補完を使えません。文字全体を選択してください。',
 };
 const NO_MATCH = 'この原稿のルビに、一致する読みはありません。';
 const HIDDEN = '対象の本文が画面に収まらないため、候補を開けませんでした。';
 
-function current(offer: Offer, view: EditorView | null): boolean {
-  if (!view || view !== offer.view || view.state.doc !== offer.doc || view.state.readOnly || isViewComposing(view)) return false;
+function current(offer: Offer, view: EditorView | null, source: string): boolean {
+  if (
+    !view ||
+    view !== offer.view ||
+    view.state.doc !== offer.doc ||
+    source !== offer.source ||
+    view.state.readOnly ||
+    isViewComposing(view) ||
+    view.state.selection.ranges.length !== 1
+  )
+    return false;
+  if (
+    source.slice(offer.replace.from, offer.replace.to) !== offer.replace.text ||
+    view.state.sliceDoc(offer.from, offer.to) !== offer.replace.text
+  )
+    return false;
   const { anchor, head } = view.state.selection.main;
   return anchor === offer.anchor && head === offer.head;
 }
@@ -56,13 +73,16 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
       offerRef.current = null;
       setOffer(null);
       listRef.current?.hidePopover();
-      if (focus && current(closing, readView())) closing.view.focus();
+      if (focus && current(closing, readView(), readSource())) closing.view.focus();
     };
 
     const open = (): boolean => {
       close();
       const view = readView();
-      if (!view || view.state.readOnly || isViewComposing(view)) return false;
+      if (!view || view.state.readOnly || isViewComposing(view)) {
+        setNotice('編集できない状態では作品補完を使えません。');
+        return false;
+      }
       if (view.state.selection.ranges.length > 1) {
         setNotice('選択を1つにしてください。');
         return false;
@@ -70,7 +90,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
       const source = readSource();
       const { anchor, head } = view.state.selection.main;
       const toSource = sourceOffsetReader(source);
-      const result = lookupWorkCompletion(source, toSource(anchor), toSource(head));
+      const result = lookupWorkCompletion(source, toSource(Math.min(anchor, head)), toSource(Math.max(anchor, head)));
       if (result.status !== 'candidates') {
         setNotice(result.status === 'no-match' ? NO_MATCH : NOT_APPLICABLE[result.reason]);
         return false;
@@ -86,7 +106,18 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
         setNotice(HIDDEN);
         return false;
       }
-      const next = { view, doc: view.state.doc, anchor, head, from, to, ends, candidates: result.candidates };
+      const next = {
+        view,
+        doc: view.state.doc,
+        source,
+        replace: result.replace,
+        anchor,
+        head,
+        from,
+        to,
+        ends,
+        candidates: result.candidates,
+      };
       setNotice('');
       offerRef.current = next;
       setOffer(next);
@@ -96,7 +127,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
     const accept = (bound: Offer, text: string) => {
       // The offer is consumed first, so a second click or key press finds nothing to apply.
       if (offerRef.current !== bound) return;
-      const valid = current(bound, readView()) && samePlace(bound.view, bound.from, bound.to, bound.ends);
+      const valid = current(bound, readView(), readSource()) && samePlace(bound.view, bound.from, bound.to, bound.ends);
       close();
       if (!valid) {
         setNotice('原稿が変わったため、適用しませんでした。もう一度呼び出してください。');
@@ -121,22 +152,29 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
       close: () => close(),
       invalidate: () => {
         const bound = offerRef.current;
-        if (bound && !current(bound, readView())) close();
+        if (bound && !current(bound, readView(), readSource())) close();
       },
     }));
 
     useEffect(() => {
       const list = listRef.current;
       if (!offer || !list || offerRef.current !== offer) return;
+      if (!current(offer, readView(), readSource()) || !samePlace(offer.view, offer.from, offer.to, offer.ends)) {
+        close();
+        return;
+      }
       if (!list.matches(':popover-open')) list.showPopover();
-      const { fitted } = placeBeside(list, offer.view, offer.ends);
+      const { fits, fitted } = placeBeside(list, offer.view, offer.ends, true);
+      if (!fits || !fitted) {
+        close();
+        setNotice(HIDDEN);
+        return;
+      }
       list.querySelector('button')?.focus({ preventScroll: true });
       return watchPlacement(
         list,
         offer.view,
-        () =>
-          offerRef.current !== offer ||
-          (samePlace(offer.view, offer.from, offer.to, offer.ends) && (!fitted || fitsInside(list, offer.view))),
+        () => offerRef.current !== offer || (samePlace(offer.view, offer.from, offer.to, offer.ends) && fitsInside(list, offer.view)),
         () => {
           offerRef.current = null;
           setOffer(null);
@@ -154,7 +192,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
           aria-label="作品補完の候補"
           className={styles.candidateList}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();
@@ -166,7 +204,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, { view: () => Edi
             event.preventDefault();
             const buttons = [...event.currentTarget.querySelectorAll('button')];
             const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            buttons[(at + step + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+            buttons[(at + step + buttons.length) % buttons.length]?.focus();
           }}
           onToggle={event => {
             // Light dismiss by the popover layer ends the request.

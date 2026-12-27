@@ -4,7 +4,7 @@ import { parseManuscriptMarkup } from '@codexia/contracts/manuscript';
 export type WorkCompletionLookup =
   | { status: 'candidates'; replace: ReplacementRange; reading: string; candidates: WorkCandidate[] }
   | { status: 'no-match'; replace: ReplacementRange; reading: string }
-  | { status: 'not-applicable'; reason: 'no-reading' | 'inside-markup' | 'multiline' | 'too-long' };
+  | { status: 'not-applicable'; reason: 'no-reading' | 'inside-markup' | 'multiline' | 'too-long' | 'invalid-range' };
 
 export interface ReplacementRange {
   from: number;
@@ -15,6 +15,7 @@ export interface ReplacementRange {
 export interface WorkCandidate {
   text: string;
   reading: string;
+  sources: Array<{ from: number; to: number }>;
 }
 
 const MAX_QUERY_GRAPHEMES = 64;
@@ -39,29 +40,33 @@ function rubies(nodes: Markup): Extract<Markup[number], { kind: 'ruby' }>[] {
 export function lookupWorkCompletion(source: string, anchor: number, head: number): WorkCompletionLookup {
   const start = Math.min(anchor, head);
   const end = Math.max(anchor, head);
+  const segments = graphemes.segment(source);
+  const boundary = (at: number) =>
+    Number.isSafeInteger(at) && at >= 0 && at <= source.length && (at === source.length || segments.containing(at)?.index === at);
+  if (!boundary(start) || !boundary(end)) return { status: 'not-applicable', reason: 'invalid-range' };
   if (/[\r\n]/u.test(source.slice(start, end))) return { status: 'not-applicable', reason: 'multiline' };
-  const markup = parseManuscriptMarkup(source);
-  // lastIndexOf clamps a negative position to 0, which would find a break at the caret itself.
-  const lineStart = start === 0 ? 0 : Math.max(source.lastIndexOf('\n', start - 1), source.lastIndexOf('\r', start - 1)) + 1;
 
-  // Start offsets of the readings to try, longest first.
-  let starts: number[];
+  // Only inspect the bounded reading; do not enumerate long lines or split a source grapheme.
+  const starts: number[] = [];
   if (start < end) {
-    if ([...graphemes.segment(source.slice(start, end))].length > MAX_QUERY_GRAPHEMES)
-      return { status: 'not-applicable', reason: 'too-long' };
-    starts = [start];
+    let count = 0;
+    for (const _segment of graphemes.segment(source.slice(start, end))) {
+      if (++count > MAX_QUERY_GRAPHEMES) return { status: 'not-applicable', reason: 'too-long' };
+    }
+    starts.push(start);
   } else {
-    starts = [];
-    const before = [...graphemes.segment(source.slice(lineStart, start))];
-    for (let at = before.length - 1; at >= 0; at--) {
-      const segment = before[at];
+    for (let at = start; at > 0; ) {
+      const segment = segments.containing(at - 1);
       if (!segment || !KANA.test(segment.segment)) break;
-      starts.unshift(lineStart + segment.index);
+      starts.push(segment.index);
+      if (starts.length > MAX_QUERY_GRAPHEMES) return { status: 'not-applicable', reason: 'too-long' };
+      at = segment.index;
     }
     if (starts.length === 0) return { status: 'not-applicable', reason: 'no-reading' };
-    if (starts.length > MAX_QUERY_GRAPHEMES) return { status: 'not-applicable', reason: 'too-long' };
+    starts.reverse();
   }
 
+  const markup = parseManuscriptMarkup(source);
   const from = starts[0] ?? start;
   if (markup.some(node => node.kind !== 'text' && from < node.end && end > node.start))
     return { status: 'not-applicable', reason: 'inside-markup' };
@@ -79,9 +84,12 @@ export function lookupWorkCompletion(source: string, anchor: number, head: numbe
         (a.start < at ? b.start - a.start : a.start - b.start),
     );
     const unique = new Map<string, WorkCandidate>();
-    for (const { base, key } of matches) {
+    for (const { base, key, start, end } of matches) {
       const identity = `${base}\n${key}`;
-      if (!unique.has(identity)) unique.set(identity, { text: base, reading: key });
+      const source = { from: start, to: end };
+      const existing = unique.get(identity);
+      if (existing) existing.sources.push(source);
+      else unique.set(identity, { text: base, reading: key, sources: [source] });
     }
     return {
       status: 'candidates',

@@ -1771,7 +1771,23 @@ test('work completion writes only the chosen ruby base, as one undo step, and ke
   await expect(input).toBeFocused();
   await expectMarkdown(page, typed);
 
+  // The same candidate remains selectable in a narrow manuscript, without spilling outside it.
+  const manuscriptBox = page.locator('.manuscript-input');
+  await manuscriptBox.evaluate((element: HTMLElement) => {
+    element.style.width = '220px';
+    element.style.alignSelf = 'flex-start';
+  });
   await request();
+  await expect(candidate).toBeFocused();
+  const list = page.getByRole('toolbar', { name: '作品補完の候補' });
+  const listBox = await list.boundingBox();
+  const writingBox = await manuscriptBox.boundingBox();
+  expect(listBox).not.toBeNull();
+  expect(writingBox).not.toBeNull();
+  if (listBox && writingBox) {
+    expect(listBox.x).toBeGreaterThanOrEqual(writingBox.x - 1);
+    expect(listBox.x + listBox.width).toBeLessThanOrEqual(writingBox.x + writingBox.width + 1);
+  }
   await candidate.press('Enter');
   await expectMarkdown(page, completed);
   await input.press('Control+z');

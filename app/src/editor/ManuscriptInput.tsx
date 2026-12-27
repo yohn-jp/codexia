@@ -422,7 +422,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         }),
         EditorView.updateListener.of(update => {
           markupRef.current?.invalidate();
-          completionRef.current?.invalidate();
+          if (update.docChanged || update.selectionSet) completionRef.current?.close();
+          else completionRef.current?.invalidate();
           if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalDocumentSync))) {
             const textChanges: TextChange[] = [];
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
@@ -497,6 +498,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     if (localEditCountRef.current !== renderedEditCount) return;
     // The parent can reflect the same edit; the exact source is already in the editor.
     if (sourceTextRef.current === value) return;
+    completionRef.current?.close();
     if (readSourceText(view, value) === value) {
       sourceTextRef.current = value;
       return;
