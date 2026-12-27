@@ -137,3 +137,58 @@ test('lock waits of parallel connections are counted once and stay within the SQ
     await sampler.stop();
   }
 });
+
+test('a lock wait is charged to the query running on the backend, not to the one queued behind it', async () => {
+  let running;
+  class SharedClient {
+    processID = 21;
+    query(name) {
+      this.tail = Promise.resolve(this.tail).then(async () => {
+        running = name;
+        await delay(30);
+        running = undefined;
+      });
+      return this.tail;
+    }
+  }
+  class Monitor {
+    async connect() {}
+    async end() {}
+    async query(_, [pids]) {
+      return { rows: running === 'blocked' ? pids.map(pid => ({ pid })) : [] };
+    }
+  }
+  instrumentPg({ Client: SharedClient, Pool: class {} });
+  const sampler = await startLockWaitSampler(Monitor, '', 5);
+  const client = new SharedClient();
+  const traced = name => {
+    const trace = createTrace(name);
+    trace.startMs = performance.now();
+    const done = runTraced(trace, () => client.query(name)).then(() => {
+      trace.endMs = performance.now();
+      return breakdown(trace);
+    });
+    return done;
+  };
+  try {
+    const [blocked, behind] = await Promise.all([traced('blocked'), traced('behind')]);
+    assert.ok(blocked.lockWaitMs > 0);
+    assert.equal(behind.lockWaitMs, 0);
+  } finally {
+    await sampler.stop();
+  }
+});
+
+test('the segments, their overlap and the remainder add up to the request time', () => {
+  const trace = createTrace('sum');
+  Object.assign(trace, { startMs: 100, endMs: 200 });
+  trace.intervals.pool.push([90, 110]);
+  trace.intervals.sql.push([105, 150], [120, 160]);
+  trace.intervals.json.push([155, 170]);
+  trace.intervals.send.push([190, 200]);
+  const { poolWaitMs, sqlMs, jsonMs, sendMs, overlapMs, otherMs } = breakdown(trace);
+  assert.deepEqual(
+    { poolWaitMs, sqlMs, jsonMs, sendMs, overlapMs, otherMs },
+    { poolWaitMs: 10, sqlMs: 55, jsonMs: 15, sendMs: 10, overlapMs: 10, otherMs: 20 },
+  );
+});

@@ -3,7 +3,8 @@ import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
 
 const traces = new AsyncLocalStorage();
-const activeQueries = new Map();
+// pg runs one query at a time per backend: each queue holds the issued queries, the running one first.
+const backendQueries = new Map();
 const segments = ['pool', 'sql', 'json', 'send'];
 
 /** `detailed: false` records only the total, as the baseline for the instrumentation's own cost. */
@@ -47,7 +48,13 @@ function observe(target, method, args, done) {
     };
     return Reflect.apply(method, target, args);
   }
-  const result = Reflect.apply(method, target, args);
+  let result;
+  try {
+    result = Reflect.apply(method, target, args);
+  } catch (error) {
+    done(error);
+    throw error;
+  }
   if (typeof result?.then !== 'function') {
     done();
     return result;
@@ -77,17 +84,27 @@ export function instrumentPg({ Client, Pool }) {
   Client.prototype.query = function (...args) {
     keepContext(args);
     const trace = current();
-    if (!trace) return Reflect.apply(query, this, args);
-    const active = { waits: [] };
     const start = performance.now();
-    activeQueries.set(this.processID, active);
+    // Untraced queries are queued too: a wait observed while one runs must not be charged to the query behind it.
+    const queued = { runningSince: start, waits: [] };
+    const queue = backendQueries.get(this.processID) ?? [];
+    backendQueries.set(this.processID, queue);
+    queue.push(queued);
     return observe(this, query, args, error => {
       const end = performance.now();
-      if (activeQueries.get(this.processID) === active) activeQueries.delete(this.processID);
+      const running = queue[0] === queued;
+      queue.splice(queue.indexOf(queued), 1);
+      if (running && queue.length) queue[0].runningSince = end;
+      if (!queue.length) backendQueries.delete(this.processID);
+      if (!trace) return;
       trace.sqlCount++;
       if (error) trace.sqlErrors++;
       trace.intervals.sql.push([start, end]);
-      for (const [from, to] of active.waits) trace.lockWaits.push([Math.max(from, start), Math.min(to, end)]);
+      for (const [from, to] of queued.waits) {
+        const since = Math.max(from, queued.runningSince);
+        const until = Math.min(to, end);
+        if (until > since) trace.lockWaits.push([since, until]);
+      }
     });
   };
 }
@@ -169,21 +186,28 @@ export function unionMs(intervals) {
 export function breakdown(trace) {
   const total = { totalMs: trace.endMs - trace.startMs, status: trace.status, responseBytes: trace.responseBytes };
   if (!trace.detailed) return total;
-  const all = segments.flatMap(name => trace.intervals[name]);
-  const summed = all.reduce((sum, [start, end]) => sum + end - start, 0);
-  const covered = unionMs(all);
+  // Only the part inside the request counts, so that the segments and the remainder add up to the total.
+  const within = intervals =>
+    intervals.flatMap(([start, end]) => {
+      const from = Math.max(start, trace.startMs);
+      const to = Math.min(end, trace.endMs);
+      return to > from ? [[from, to]] : [];
+    });
+  const [poolWaitMs, sqlMs, jsonMs, sendMs] = segments.map(name => unionMs(within(trace.intervals[name])));
+  const covered = unionMs(within(segments.flatMap(name => trace.intervals[name])));
   return {
     ...total,
-    poolWaitMs: unionMs(trace.intervals.pool),
+    poolWaitMs,
     sqlCount: trace.sqlCount,
     sqlErrors: trace.sqlErrors,
-    sqlMs: unionMs(trace.intervals.sql),
-    lockWaitMs: unionMs(trace.lockWaits),
+    sqlMs,
+    lockWaitMs: unionMs(within(trace.lockWaits)),
     jsonCount: trace.jsonCount,
-    jsonMs: unionMs(trace.intervals.json),
-    sendMs: unionMs(trace.intervals.send),
+    jsonMs,
+    sendMs,
     otherMs: total.totalMs - covered,
-    overlapMs: summed - covered,
+    // Time shared between different segments; parallel intervals of one segment are already counted once.
+    overlapMs: poolWaitMs + sqlMs + jsonMs + sendMs - covered,
   };
 }
 
@@ -201,7 +225,7 @@ export async function startLockWaitSampler(Client, connectionString, intervalMs)
     const since = previous;
     const now = performance.now();
     previous = now;
-    const observed = new Map(activeQueries);
+    const observed = new Map([...backendQueries].map(([pid, queue]) => [pid, queue[0]]));
     if (!observed.size) return;
     const result = await monitor.query(
       `SELECT pid FROM pg_stat_activity
