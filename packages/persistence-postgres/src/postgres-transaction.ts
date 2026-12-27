@@ -204,6 +204,8 @@ const READ_SET_QUERIES: Record<ChangeSetReadSetEntry['resource'], { columns: num
 
 /** The column values that identify a read-set target, or why its id cannot name one. */
 function readSetIdentity(entry: ChangeSetReadSetEntry): string[] | PersistenceError {
+  if (!Object.hasOwn(READ_SET_QUERIES, entry.resource))
+    return validationError(`Unsupported ChangeSet read-set resource: ${String(entry.resource)}`);
   if (entry.resource === 'module_record') {
     let identity: unknown;
     try {
@@ -2595,13 +2597,29 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async currentChangeSetReadSet(
     projectId: ProjectId,
     entries: readonly ChangeSetReadSetEntry[],
-  ): Promise<readonly (CurrentReadSetEntry | PersistenceError)[]> {
-    const current: (CurrentReadSetEntry | PersistenceError)[] = entries.map(() => ({ actualVersion: null, actualRevisionId: null }));
+  ): Promise<readonly (CurrentReadSetEntry | PersistenceError | undefined)[]> {
+    const current: (CurrentReadSetEntry | PersistenceError | undefined)[] = entries.map(() => ({
+      actualVersion: null,
+      actualRevisionId: null,
+    }));
     const groups = new Map<ChangeSetReadSetEntry['resource'], { position: number; identity: string[] }[]>();
     for (const [position, entry] of entries.entries()) {
       const identity = readSetIdentity(entry);
       if (identity instanceof PersistenceError) {
         current[position] = identity;
+        continue;
+      }
+      // PostgreSQL accepts noncanonical UUID spellings as well. Leave those (and potentially
+      // unbindable values) to a single lookup at their original position instead of validating or rejecting them here.
+      if (
+        entries.length > 1 &&
+        identity.some(part =>
+          entry.resource === 'module_record'
+            ? part.includes('\0')
+            : part.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(part),
+        )
+      ) {
+        current[position] = undefined;
         continue;
       }
       const group = groups.get(entry.resource) ?? [];
@@ -2629,7 +2647,7 @@ export class PostgresTransaction implements PersistenceTransaction {
   private async assertChangeSetReadSet(projectId: ProjectId, entries: readonly ChangeSetReadSetEntry[]): Promise<void> {
     const current = await this.currentChangeSetReadSet(projectId, entries);
     for (const [position, entry] of entries.entries()) {
-      const actual = current[position] as CurrentReadSetEntry | PersistenceError;
+      const actual = current[position] ?? (await this.currentChangeSetReadSetEntry(projectId, entry));
       if (actual instanceof PersistenceError) throw actual;
       if (actual.actualVersion !== entry.expectedVersion) {
         throw conflict(entry.resource, entry.id, entry.expectedVersion, actual.actualVersion);
