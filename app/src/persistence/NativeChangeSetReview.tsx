@@ -434,6 +434,7 @@ export function NativeChangeSetReview({
   canWrite = true,
   showCoreReviews = false,
   requestedChangeSetId,
+  documentNames,
   onApplied,
   onOpenSource,
   onOpenDocument,
@@ -442,6 +443,7 @@ export function NativeChangeSetReview({
   canWrite?: boolean;
   showCoreReviews?: boolean;
   requestedChangeSetId?: string;
+  documentNames: ReadonlyMap<string, string>;
   onApplied: (changeSet: ChangeSet) => void;
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
@@ -627,6 +629,7 @@ export function NativeChangeSetReview({
       {Boolean(canWrite) && projectId.length > 0 && (
         <ProjectAuditPanel
           projectId={projectId}
+          documentNames={documentNames}
           navigationDisabled={busy}
           labelOperation={operation =>
             (operationDescriptors as Record<string, { label: string } | undefined>)[operation]?.label ?? operation

@@ -19,14 +19,22 @@ import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
 import './terminology.css';
 
+/** Escape in the manuscript that the editor did not use itself. A menu that closes on it cancels the event. */
+export const EDITOR_DISMISS = 'codexia:editor-dismiss';
+
 export interface ManuscriptInputHandle {
   focus(options?: FocusOptions): void;
   isComposing(): boolean;
   flushComposition(): Promise<string>;
   readForNavigation(): string;
-  insert(entry: PaletteEntry): void;
-  /** ルビ・傍点を現在の選択範囲へ指定する。 */
-  format(kind: MarkupKind): void;
+  /**
+   * True only when the manuscript accepted the insertion now. A selection that is off screen is shown first and the
+   * insertion is offered beside it; `onApplied` is called if it is accepted there.
+   */
+  insert(entry: PaletteEntry, onApplied?: () => void): boolean;
+  /** ルビ・傍点を現在の選択範囲へ指定する。`onApplied` は原稿へ適用されたときだけ呼ぶ。 */
+  format(kind: MarkupKind, onApplied?: () => void): void;
+  /** Shows the selection tools for an explicit request, scrolling the selection into view first if needed. */
   openSelectionToolbar(): boolean;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
@@ -256,14 +264,27 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         }
         return readSourceText(view, sourceTextRef.current);
       },
-      insert(entry) {
-        if (viewRef.current) insertPaletteEntry(viewRef.current, entry);
+      insert(entry, onApplied) {
+        const view = viewRef.current;
+        if (!view) return false;
+        if (markupRef.current?.selectionHidden()) {
+          markupRef.current.reveal({
+            action: {
+              label: `${entry.label}を挿入`,
+              run: () => {
+                if (insertPaletteEntry(view, entry)) onApplied?.();
+              },
+            },
+          });
+          return false;
+        }
+        return insertPaletteEntry(view, entry);
       },
-      format(kind) {
-        markupRef.current?.run(kind);
+      format(kind, onApplied) {
+        markupRef.current?.run(kind, onApplied);
       },
       openSelectionToolbar() {
-        return markupRef.current?.offer(true) ?? false;
+        return markupRef.current?.reveal() ?? false;
       },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;
@@ -317,11 +338,22 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         editabilityCompartment.of(editabilityExtensions(readOnly)),
         drawSelection(),
         highlightActiveLine(),
+        // The current-line background is opaque and covers the selection layer beneath the text.
+        EditorView.editorAttributes.of(view =>
+          view.state.selection.ranges.some(range => !range.empty) ? { class: 'cm-has-selection' } : null,
+        ),
         keymap.of([
           // Consume Escape while the selection tools are visible, ahead of CodeMirror's simplifySelection.
           {
             key: 'Escape',
             run: view => !view.state.readOnly && !isViewComposing(view) && (markupRef.current?.close(true) ?? false),
+          },
+          // Then an open menu of this manuscript, one surface for each key press.
+          {
+            key: 'Escape',
+            run: view =>
+              !isViewComposing(view) &&
+              !view.contentDOM.dispatchEvent(new CustomEvent(EDITOR_DISMISS, { bubbles: true, cancelable: true })),
           },
           ...defaultKeymap,
           ...historyKeymap,
@@ -403,12 +435,20 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     const view = new EditorView({ state, parent, dispatchTransactions: dispatchManuscriptTransactions });
     viewRef.current = view;
     const onScroll = () => {
+      cancelAnimationFrame(selectionFrame);
       markupRef.current?.close();
       reportPosition(view);
     };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+    // A panel that scrolls the whole manuscript also withdraws the bar that a finished selection has reserved.
+    const onSurroundingScroll = (event: Event) => {
+      if (event.target === document || (event.target instanceof Node && event.target.contains(view.dom)))
+        cancelAnimationFrame(selectionFrame);
+    };
+    window.addEventListener('scroll', onSurroundingScroll, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(selectionFrame);
+      window.removeEventListener('scroll', onSurroundingScroll, { capture: true });
       view.scrollDOM.removeEventListener('scroll', onScroll);
       view.destroy();
       viewRef.current = null;
@@ -508,6 +548,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 
   return (
     <>
+      {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
+      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
       <div
         ref={containerRef}
         className={`manuscript-input ${manuscriptInput}`}
@@ -515,14 +557,14 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         style={style}
         data-testid="manuscript-input"
       />
-      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
     </>
   );
 });
 
 /** A palette insertion is one Undo step. A read-only or composing editor is left alone. */
-function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
-  if (view.state.readOnly || isViewComposing(view)) return;
+function insertPaletteEntry(view: EditorView, entry: PaletteEntry): boolean {
+  if (view.state.readOnly || isViewComposing(view)) return false;
+  const before = view.state.doc;
   const selection = view.state.selection.main;
   const plan = planPaletteInsert(view.state.doc.toString(), selection.from, selection.to, entry);
   view.dispatch({
@@ -538,6 +580,7 @@ function insertPaletteEntry(view: EditorView, entry: PaletteEntry): void {
   view.dispatch({ scrollIntoView: true });
   const cursorDomPosition = view.domAtPos(view.state.selection.main.head);
   view.contentDOM.ownerDocument.getSelection()?.collapse(cursorDomPosition.node, cursorDomPosition.offset);
+  return view.state.doc !== before;
 }
 
 /** The formatting bar is offered for a selection within one line of a writable manuscript. */

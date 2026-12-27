@@ -1,5 +1,5 @@
-import { type Dispatch, type RefObject, type SetStateAction, useId, useState } from 'react';
-import type { ManuscriptInputHandle } from '../../editor/ManuscriptInput';
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { EDITOR_DISMISS, type ManuscriptInputHandle } from '../../editor/ManuscriptInput';
 import { TypographyPresets } from '../../editor/TypographyPresets';
 import { FONT_SIZE_RANGE, parseFontSizeInput, storeTypographySettings, type TypographySettings } from '../../editor/typography';
 import { WritingPalette } from '../../editor/WritingPalette';
@@ -163,6 +163,32 @@ export function EditorActions({
   );
 }
 
+/**
+ * Places an open menu panel from the action row: as near its summary as possible without leaving the row. The panel
+ * follows a changed split, a wrapped row and its own content.
+ */
+function useMenuPlacement(menuRef: RefObject<HTMLDetailsElement | null>, panelRef: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const menu = menuRef.current;
+    const panel = panelRef.current;
+    const row = menu?.parentElement;
+    if (!menu || !panel || !row) return;
+    const place = () => {
+      if (!menu.open) return;
+      panel.style.left = `${Math.max(0, Math.min(menu.offsetLeft, row.clientWidth - panel.offsetWidth))}px`;
+      panel.style.top = `${menu.offsetTop + menu.offsetHeight + 4}px`;
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(row);
+    observer.observe(panel);
+    menu.addEventListener('toggle', place);
+    return () => {
+      observer.disconnect();
+      menu.removeEventListener('toggle', place);
+    };
+  }, [menuRef, panelRef]);
+}
+
 /** Menu-local search state is discarded with the editing surface or its document. */
 function WritingPaletteMenu({
   menuGroup,
@@ -174,10 +200,29 @@ function WritingPaletteMenu({
   editorReadOnly: boolean;
 }) {
   const [paletteQuery, setPaletteQuery] = useState('');
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
+    if (menuRef.current) menuRef.current.open = false;
+    setPaletteQuery('');
+  }, []);
+  // Escape pressed back in the manuscript closes the palette that was left open over it.
+  useEffect(() => {
+    const dismiss = (event: Event) => {
+      const menu = menuRef.current;
+      if (!menu?.open || !menu.closest('section')?.contains(event.target as Node)) return;
+      event.preventDefault();
+      close();
+    };
+    document.addEventListener(EDITOR_DISMISS, dismiss);
+    return () => document.removeEventListener(EDITOR_DISMISS, dismiss);
+  }, [close]);
+  useMenuPlacement(menuRef, panelRef);
   return (
     <details
+      ref={menuRef}
       name={menuGroup}
-      className={`pg-editor-palette-menu ${editorStyle.menu}`}
+      className={`pg-editor-palette-menu ${editorStyle.paletteMenu}`}
       onToggle={event => {
         if (!event.currentTarget.open) setPaletteQuery('');
       }}
@@ -192,20 +237,21 @@ function WritingPaletteMenu({
           return;
         event.preventDefault();
         event.stopPropagation();
-        event.currentTarget.open = false;
-        setPaletteQuery('');
+        close();
         editorRef.current?.focus();
       }}
     >
       <summary className={editorStyle.menuSummary}>記号と定型文</summary>
-      <div className={`pg-editor-symbol-menu ${editorStyle.menuPanel}`}>
+      <div ref={panelRef} className={`pg-editor-symbol-menu ${editorStyle.menuPanel} ${editorStyle.placedMenuPanel}`}>
         <WritingPalette
           disabled={editorReadOnly}
           buttonClassName={editorStyle.actionButton}
           query={paletteQuery}
           onQueryChange={setPaletteQuery}
-          onInsert={entry => editorRef.current?.insert(entry)}
-          onFormat={kind => editorRef.current?.format(kind)}
+          onInsert={entry => {
+            if (editorRef.current?.insert(entry, close)) close();
+          }}
+          onFormat={kind => editorRef.current?.format(kind, close)}
         />
       </div>
     </details>

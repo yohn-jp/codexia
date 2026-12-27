@@ -37,6 +37,14 @@ globalStyle(`${manuscriptInput} .cm-editor`, {
 // The focus ring belongs to the wrapper (:focus-within), so the inner editor outline stays off.
 globalStyle(`${manuscriptInput} .cm-editor.cm-focused`, { outline: 'none', outlineOffset: '2px' });
 globalStyle(`${manuscriptInput} .cm-activeLine`, { background: themeVars.surfaceSubtle });
+globalStyle(`${manuscriptInput} .cm-editor.cm-has-selection .cm-activeLine`, { background: 'transparent' });
+// CodeMirror's default selection colours assume a light surface; both states follow the theme instead.
+globalStyle(`${manuscriptInput} .cm-selectionLayer .cm-selectionBackground`, {
+  background: `color-mix(in srgb, ${themeVars.accent} 20%, ${themeVars.folio})`,
+});
+globalStyle(`${manuscriptInput} .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground`, {
+  background: `color-mix(in srgb, ${themeVars.accent} 30%, ${themeVars.folio})`,
+});
 
 globalStyle(`${manuscriptInput} .cm-scroller`, {
   minHeight: '60vh',

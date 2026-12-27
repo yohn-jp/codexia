@@ -94,14 +94,25 @@ export function outlineDropPlacement(
 
 /** One choice per document for a single-document scope, named by its place in the outline. */
 export function documentScopeOptions(documents: readonly PersistenceDocument[]): Array<{ id: string; label: string }> {
+  // A volume or chapter scope covers its own text only, never the documents below it.
+  return documentPlaces(documents, kind => documentKindLabel(kind) + (kind === 'volume' || kind === 'chapter' ? 'の本文のみ' : ''));
+}
+
+/** The full place of every document by ID. Equal places are told apart by their outline order. */
+export function documentPlaceNames(documents: readonly PersistenceDocument[]): Map<string, string> {
+  return new Map(documentPlaces(documents, documentKindLabel).map(place => [place.id, place.label]));
+}
+
+function documentPlaces(
+  documents: readonly PersistenceDocument[],
+  kindName: (kind: string) => string,
+): Array<{ id: string; label: string }> {
   const options: Array<{ id: string; label: string }> = [];
   const collect = (nodes: readonly OutlineDocument[], ancestors: readonly string[]) => {
     for (const node of nodes) {
-      // A volume or chapter scope covers its own text only, never the documents below it.
-      const kind = documentKindLabel(node.kind) + (node.kind === 'volume' || node.kind === 'chapter' ? 'の本文のみ' : '');
       // The title leads so that it stays readable when the closed control cuts the label off.
       const place = ancestors.length ? ` — ${ancestors.join(' / ')}` : '';
-      options.push({ id: node.id, label: `${node.title}（${kind}）${place}` });
+      options.push({ id: node.id, label: `${node.title}（${kindName(node.kind)}）${place}` });
       collect(node.children, [...ancestors, node.title]);
     }
   };

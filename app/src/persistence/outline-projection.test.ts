@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Document } from '@codexia/persistence-contracts';
-import { documentScopeOptions, outlineDropPlacement } from './outline-projection';
+import { documentPlaceNames, documentScopeOptions, outlineDropPlacement } from './outline-projection';
 
 const document = (id: string, kind: string, title: string, parentId: string | null = null) =>
   ({ id, kind, title, parentId, projectId: 'project' }) as Document;
@@ -49,4 +49,19 @@ test('outline insertion excludes virtual headings and invalid document ancestry'
   assert.equal(outlineDropPlacement(documents, 'chapter', 'scene', [], undefined), null);
   assert.equal(outlineDropPlacement(documents, 'source', null, [{ id: 'scene' }], 0), null);
   assert.equal(outlineDropPlacement(documents, 'source', 'unknown', [], undefined), null);
+});
+
+test('a move names a destination by its whole place and tells equal places apart', () => {
+  const long = '第十二章　海辺の町で長く待ち続けた人びとの記録';
+  const names = documentPlaceNames([
+    document('volume', 'volume', '第三巻'),
+    document('first', 'chapter', `${long}　前編`, 'volume'),
+    document('second', 'chapter', `${long}　後編`, 'volume'),
+    document('deep', 'scene', '駅', 'second'),
+    document('twin', 'chapter', `${long}　後編`, 'volume'),
+  ]);
+  assert.equal(names.get('volume'), '第三巻（巻）');
+  assert.equal(names.get('deep'), `駅（シーン） — 第三巻 / ${long}　後編`);
+  assert.equal(names.get('second'), `${long}　後編（章） — 第三巻 同名の1件目（目次順）`);
+  assert.equal(names.get('twin'), `${long}　後編（章） — 第三巻 同名の2件目（目次順）`);
 });

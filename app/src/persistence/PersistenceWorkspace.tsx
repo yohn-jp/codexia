@@ -45,6 +45,7 @@ import { refreshAfterReview } from './native-review-refresh';
 import {
   buildDocumentOutline,
   buildOutlineTreeItems,
+  documentPlaceNames,
   documentScopeOptions,
   filterDocumentOutline,
   findOutlineNode,
@@ -305,6 +306,8 @@ export function PersistenceWorkspace({
   const openDocumentMissingFromOutline = active?.document.projectId === projectId && outlineReadyProject === projectId && !selectedDocument;
   const canCreateDocument = outlineReadyProject === projectId && !!projectId && documents.length < 999;
   const documentOutline = useMemo(() => buildDocumentOutline(documents), [documents]);
+  // Only the open project's list names documents; a list still held for another project names none.
+  const documentNames = useMemo(() => documentPlaceNames(documents.filter(item => item.projectId === projectId)), [documents, projectId]);
   const filteredDocumentOutline = useMemo(
     () => filterDocumentOutline(documentOutline, outline.view.query),
     [documentOutline, outline.view.query],
@@ -1151,6 +1154,7 @@ export function PersistenceWorkspace({
             key={projectId}
             projectId={projectId}
             showCoreReviews={Boolean(journalError)}
+            documentNames={documentNames}
             requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
             onApplied={refreshAfterNativeApply}
             onOpenSource={(anchor, quote) => openNodeEvidence({ anchor, quote })}

@@ -4,12 +4,15 @@ import { ApiError } from '../api-error';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
+import { auditSubject } from './audit-subject';
 import * as styles from './NativeChangeSetReview.css';
 
 type AuditPage = Awaited<ReturnType<typeof api.persistenceProjectAudit>>;
 type AuditEntry = AuditPage['entries'][number];
 
 interface AuditActions {
+  /** Current names of the open project's documents by ID. A document that is not listed has no entry. */
+  readonly documentNames: ReadonlyMap<string, string>;
   readonly navigationDisabled: boolean;
   readonly labelOperation: (operation: string) => string;
   readonly onOpenChangeSet: (id: string) => void;
@@ -34,6 +37,7 @@ function describeVersion(version: number | null): string {
 
 function AuditHistory({
   projectId,
+  documentNames,
   navigationDisabled,
   labelOperation,
   onOpenChangeSet,
@@ -109,36 +113,26 @@ function AuditHistory({
         <ul className={styles.coreList}>
           {entries.map(entry => {
             const { changeSetId, documentId } = entry;
+            const operation = auditOperationLabel(entry.operation, labelOperation);
+            const subject = auditSubject(entry, documentNames);
+            const actor = entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明';
+            const occurredAt = formatDateTime(entry.occurredAt);
             return (
               <li key={entry.id}>
                 <article className={styles.coreCard}>
-                  <header className={styles.coreMeta}>
-                    <strong className={styles.coreTitle}>{auditOperationLabel(entry.operation, labelOperation)}</strong>
-                    <time className={styles.metaLabel} dateTime={entry.occurredAt ?? undefined}>
-                      {formatDateTime(entry.occurredAt)}
-                    </time>
-                  </header>
-                  <p className={styles.coreNote}>
-                    {entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明'}:{' '}
-                    {entry.actorId ?? '記録なし'}
-                  </p>
-                  {entry.clientId !== null && <p className={styles.rowTarget}>クライアント: {entry.clientId}</p>}
-                  <p className={styles.coreNote}>
-                    作品の版: {describeVersion(entry.beforeVersion)} → {describeVersion(entry.afterVersion)}
-                  </p>
-                  <p className={styles.rowTarget}>
-                    対象: {entry.targets.map(target => `${target.resource}: ${target.id}`).join(' / ') || '記録なし'}
-                  </p>
-                  {entry.revisionId !== null && (
-                    <p className={styles.rowTarget}>
-                      Revision: {entry.baseRevisionId ?? '記録なし'} → {entry.revisionId}
+                  <header>
+                    <strong className={styles.coreTitle}>{operation}</strong>
+                    <p className={styles.rowTarget}>{subject}</p>
+                    <p className={styles.coreNote}>
+                      {actor}・<time dateTime={entry.occurredAt ?? undefined}>{occurredAt}</time>
                     </p>
-                  )}
+                  </header>
                   {changeSetId !== null && (
                     <Button
                       tone="outline"
                       size="control"
                       type="button"
+                      aria-label={`変更の詳細を確認（${operation}、${subject}、${occurredAt}）`}
                       disabled={navigationDisabled}
                       onClick={() => onOpenChangeSet(changeSetId)}
                     >
@@ -150,6 +144,7 @@ function AuditHistory({
                       tone="quiet"
                       size="control"
                       type="button"
+                      aria-label={`対象文書を開く（${documentNames.get(documentId) ?? documentId}）`}
                       disabled={navigationDisabled}
                       onClick={() => {
                         setNavigationError('');
@@ -161,7 +156,23 @@ function AuditHistory({
                       対象文書を開く
                     </Button>
                   )}
-                  {entry.proposalId !== null && <p className={styles.rowTarget}>提案ID: {entry.proposalId}</p>}
+                  <details>
+                    <summary className={styles.coreNote}>記録の詳細</summary>
+                    <p className={styles.coreNote}>実行主体ID: {entry.actorId ?? '記録なし'}</p>
+                    {entry.clientId !== null && <p className={styles.rowTarget}>クライアント: {entry.clientId}</p>}
+                    <p className={styles.coreNote}>
+                      作品の版: {describeVersion(entry.beforeVersion)} → {describeVersion(entry.afterVersion)}
+                    </p>
+                    <p className={styles.rowTarget}>
+                      対象: {entry.targets.map(target => `${target.resource}: ${target.id}`).join(' / ') || '記録なし'}
+                    </p>
+                    {entry.revisionId !== null && (
+                      <p className={styles.rowTarget}>
+                        Revision: {entry.baseRevisionId ?? '記録なし'} → {entry.revisionId}
+                      </p>
+                    )}
+                    {entry.proposalId !== null && <p className={styles.rowTarget}>提案ID: {entry.proposalId}</p>}
+                  </details>
                 </article>
               </li>
             );

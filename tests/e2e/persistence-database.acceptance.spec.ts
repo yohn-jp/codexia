@@ -1279,6 +1279,9 @@ preparedAuthorTest(
     await dialog.getByLabel('文書名').fill('章の先頭');
     await dialog.getByLabel('移動先').selectOption(chapter.id);
     await dialog.getByLabel('挿入位置').selectOption(scene.id);
+    // The whole destination is stated before it is confirmed.
+    await expect(dialog).toContainText(`の1番目（「${scene.title}」の前）に移動します。`);
+    await expect(dialog).toContainText(`「${second.title}（シーン）`);
     await dialog.getByRole('button', { name: '変更を適用' }).click();
     const children = page.locator(
       `.pg-outline-item[data-document-id="${chapter.id}"] > .pg-document-children > .pg-outline-item[data-document-id]`,
@@ -1292,6 +1295,7 @@ preparedAuthorTest(
     const returnToRoot = async () => {
       await row(second.id).getByRole('button', { name: '章の先頭の名前・移動先を変更' }).click();
       await dialog.getByLabel('移動先').selectOption('');
+      await expect(dialog).toContainText('を「作品の直下」の末尾に移動します。');
       await dialog.getByRole('button', { name: '変更を適用' }).click();
       await expect(children).toHaveCount(1);
     };
@@ -2628,7 +2632,7 @@ for (const forceAppendFallback of [false, true]) {
           createHash('sha256').update(typedEdit).digest('hex'),
         );
         await expect.poll(async () => (await storedDocumentMarkdown(author.fetch, project.id, scene.id)).markdown).toBe(typedEdit);
-        await paletteMenu.locator('summary').click();
+        await expect(paletteMenu).not.toHaveAttribute('open', '');
 
         await openRevisionHistory(page);
         const revisionsResponse = await author.fetch(
@@ -3395,13 +3399,16 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   const secondParent = document('別巻乙', 'volume', null);
   const first = document('同名の章', 'chapter', firstParent.id);
   const second = document('同名の章', 'chapter', secondParent.id);
+  const longTitle = '海辺の町で長く待ち続けた人びとが最後に交わした手紙をめぐる長い章の記録';
+  const earlier = { ...document(longTitle, 'chapter', secondParent.id), orderKey: 'x' };
+  const later = { ...document(longTitle, 'chapter', secondParent.id), orderKey: 'y' };
   const archive = await author.fetch('/api/v1/persistence/import', {
     method: 'POST',
     headers: { Origin: origin },
     data: {
       format: 'codexia-work/v1',
       project: { title: `Move ${crypto.randomUUID()}`, settings: {} },
-      documents: [volume, child, grandchild, firstParent, secondParent, first, second],
+      documents: [volume, child, grandchild, firstParent, secondParent, first, second, earlier, later],
       knowledge: { nodes: [], aliases: [], relations: [] },
       evidence: {
         anchors: [],
@@ -3428,6 +3435,9 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   await expect(targets.locator(`option[value="${first.id}"]`)).toContainText('別巻甲');
   await expect(targets.locator(`option[value="${second.id}"]`)).toContainText('別巻乙');
 
+  // Long candidates with the same name are told apart, in full, before the move is confirmed.
+  await targets.selectOption(later.id);
+  await expect(dialog).toContainText(`「${longTitle}（章） — 別巻乙 同名の2件目（目次順）」の末尾に移動します。`);
   await targets.selectOption(first.id);
   const candidate = await author.fetch(`${projectRoute}/${first.id}`);
   expect(candidate.ok()).toBe(true);

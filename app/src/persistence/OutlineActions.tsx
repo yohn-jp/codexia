@@ -4,7 +4,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import * as modal from '../ui/dialog.css';
 import { Select, TextInput } from '../ui/Field';
-import { documentMoveTargets } from './outline-projection';
+import { documentMoveTargets, documentPlaceNames } from './outline-projection';
 import * as library from './PersistenceLibrary.css';
 import type { DocumentStructureUpdate } from './useDocumentStructure';
 
@@ -44,6 +44,15 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
     (parent !== '' && !destinations.some(item => item.id === parent)) ||
     position === 0;
   const disabled = busy || stale || !title.trim() || (!renamed && !moved);
+  // Full names resolved from IDs. The shortened option labels are never parsed back.
+  const names = documentPlaceNames(shown);
+  const gap = others[position - 1];
+  const movement =
+    moved && !stale
+      ? `「${names.get(original.id)}」を「${parentId ? names.get(parentId) : '作品の直下'}」の${
+          gap ? `${position}番目（「${gap.title}」の前）` : '末尾'
+        }に移動します。`
+      : '';
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
@@ -104,6 +113,10 @@ export function OutlineActions({ documents, target, busy, onClose, onApply }: Pr
           ))}
           <option value="">末尾</option>
         </Select>
+        {/* Announced when the destination changes; typing a title leaves it unchanged. */}
+        <p className={library.confirmation} aria-live="polite">
+          {movement}
+        </p>
         {stale ? <p role="alert">構成が変わりました。閉じて対象を選び直してください。</p> : null}
         <div className={modal.dialogActions}>
           <Button type="button" tone="outline" onClick={() => dialog.current?.close()}>

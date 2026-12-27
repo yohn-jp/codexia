@@ -45,6 +45,9 @@ export const label = style({ display: 'block', color: themeVars.muted, fontSize:
 /** Width of the sidebar's select; the control itself is the canonical Field select. */
 export const select = style({ inlineSize: '100%' });
 
+/** The whole destination of a move, which a closed select cuts off. */
+export const confirmation = style({ margin: 0, fontSize: '0.875rem', overflowWrap: 'anywhere', color: themeVars.ink });
+
 /** Gap between the select and the load action that follows it. */
 export const loadMore = style({ marginBlockStart: '0.5rem' });
 
