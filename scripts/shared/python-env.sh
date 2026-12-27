@@ -72,7 +72,9 @@ elif [[ "$mode" == ensure ]]; then
 else
   # Bind cleanup to this invocation's mkdir, not a pre-existing or replaced path.
   mkdir -- "$venv"
-  exec {created_fd}<"$venv"
+  # macOS runners use Bash 3.2, which cannot allocate a named descriptor.
+  exec 9<"$venv"
+  created_fd=9
   "$uv" --no-config venv --allow-existing --python "$python_bin" "$venv"
 fi
 test -x "$venv/bin/python"

@@ -1744,3 +1744,77 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await input.press('Control+Home');
   await expect(firstLine).toHaveText('紫陽花の向こうに、古い駅舎が見えた。');
 });
+
+test('work completion writes only the chosen ruby base, as one undo step, and keeps it after reload', async ({ page, authorizeAuthor }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { project, scene, author } = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', undefined, '');
+  const typed = '｜星喰いの獣《アストラヴォルフ》が目を覚ました。\nその夜、あすとら。';
+  const completed = typed.replace('あすとら。', '星喰いの獣。');
+  const input = editor(page);
+  await input.click();
+  await page.keyboard.insertText(typed);
+  await expectMarkdown(page, typed);
+  await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(typed);
+  await expectServerSaved(page);
+  await input.press('ArrowLeft'); // before the closing 。
+
+  const actions = page.locator('.pg-editor-command-menu');
+  const request = async () => {
+    await actions.locator('summary').press('Enter');
+    await actions.getByRole('button', { name: '作品補完' }).press('Enter');
+  };
+  const candidate = page.getByRole('toolbar', { name: '作品補完の候補' }).getByRole('button', { name: /星喰いの獣/ });
+
+  // Showing and cancelling candidates changes nothing.
+  await request();
+  await expect(candidate).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(candidate).toBeHidden();
+  await expect(input).toBeFocused();
+  await expectMarkdown(page, typed);
+
+  // A remote Revision can open the same document with byte-identical text. Its old offer must not survive.
+  await request();
+  await expect(candidate).toBeFocused();
+  const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
+  const reopened = await seedManuscriptRevisions(author, documentPath, [typed]);
+  const remoteRead = page.waitForResponse(
+    response => response.request().method() === 'GET' && new URL(response.url()).pathname === documentPath,
+  );
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  const observed = await remoteRead;
+  expect((await observed.json()).revision.id).toBe(reopened.id);
+  await expect(candidate).toBeHidden();
+  await expectMarkdown(page, typed);
+  await input.focus();
+  await input.press('Control+End');
+  await input.press('ArrowLeft');
+
+  // The same candidate remains selectable in a narrow manuscript, without spilling outside it.
+  const manuscriptBox = page.locator('.manuscript-input');
+  await manuscriptBox.evaluate((element: HTMLElement) => {
+    element.style.width = '220px';
+    element.style.alignSelf = 'flex-start';
+  });
+  await request();
+  await expect(candidate).toBeFocused();
+  const list = page.getByRole('toolbar', { name: '作品補完の候補' });
+  const listBox = await list.boundingBox();
+  const writingBox = await manuscriptBox.boundingBox();
+  expect(listBox).not.toBeNull();
+  expect(writingBox).not.toBeNull();
+  if (listBox && writingBox) {
+    expect(listBox.x).toBeGreaterThanOrEqual(writingBox.x - 1);
+    expect(listBox.x + listBox.width).toBeLessThanOrEqual(writingBox.x + writingBox.width + 1);
+  }
+  await candidate.press('Enter');
+  await expectMarkdown(page, completed);
+  await input.press('Control+z');
+  await expectMarkdown(page, typed);
+  await input.press('Control+y');
+  await expectMarkdown(page, completed);
+  await expect.poll(() => persistedMarkdown(author, project.id, scene.id)).toBe(completed);
+  await page.reload();
+  await authorizeAuthor('desktop', page, { continueCurrentPage: true });
+  await expectMarkdown(page, completed);
+});

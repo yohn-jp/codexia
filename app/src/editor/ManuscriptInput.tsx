@@ -17,6 +17,7 @@ import { entryForShortcut, type PaletteEntry, paletteSettings, planPaletteInsert
 import { createUiSentencePositionIndexCache, type UiSentencePositionIndexCache } from './sentencePositions';
 import { editorOffsetReader, sourceEdit, sourceSelection } from './sourceText';
 import type { ResolveEditorTerms } from './terms';
+import { WorkCompletion, type WorkCompletionHandle } from './WorkCompletion';
 import './terminology.css';
 
 /** Escape in the manuscript that the editor did not use itself. A menu that closes on it cancels the event. */
@@ -36,6 +37,10 @@ export interface ManuscriptInputHandle {
   format(kind: MarkupKind, onApplied?: () => void): void;
   /** Shows the selection tools for an explicit request, scrolling the selection into view first if needed. */
   openSelectionToolbar(): boolean;
+  /** Opens the work completion candidates for the reading at the selection. Nothing is applied. */
+  openWorkCompletion(): boolean;
+  /** Withdraws candidates when the coordinator opens a new document session. */
+  closeWorkCompletion(): void;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
   revealCaret(): boolean;
@@ -131,6 +136,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   const viewRef = useRef<EditorView | null>(null);
   const markupRef = useRef<MarkupCommandsHandle>(null);
   const readMarkupView = useCallback(() => viewRef.current, []);
+  const completionRef = useRef<WorkCompletionHandle>(null);
   // The text in the editor's own (source) line-break form. It follows the editor's edits and a prop that was applied,
   // never a prop that merely re-rendered late: the parent shows typed text at a bounded rate, so a render can carry a
   // text that the editor has already moved past.
@@ -138,6 +144,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   // How many author edits the editor has made. A render's `value` is stale when this has moved since the render.
   const localEditCountRef = useRef(0);
   const renderedEditCount = localEditCountRef.current;
+  const readCurrentSource = useCallback(() => sourceTextRef.current, []);
   const sentencePositionIndexRef = useRef<UiSentencePositionIndexCache<EditorState['doc']> | null>(null);
   const editabilityCompartment = useRef(new Compartment()).current;
   const suppressPositionRef = useRef(false);
@@ -286,6 +293,13 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       openSelectionToolbar() {
         return markupRef.current?.reveal() ?? false;
       },
+      openWorkCompletion() {
+        markupRef.current?.close();
+        return completionRef.current?.open() ?? false;
+      },
+      closeWorkCompletion() {
+        completionRef.current?.close();
+      },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;
         if (!view || isViewComposing(view) || !Number.isSafeInteger(offset) || offset < 0 || offset > view.state.doc.length) return false;
@@ -391,6 +405,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
           compositionstart: () => {
             cancelAnimationFrame(selectionFrame);
             markupRef.current?.close();
+            completionRef.current?.close();
             return false;
           },
           contextmenu: (event, view) => {
@@ -412,6 +427,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         }),
         EditorView.updateListener.of(update => {
           markupRef.current?.invalidate();
+          if (update.docChanged || update.selectionSet) completionRef.current?.close();
+          else completionRef.current?.invalidate();
           if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalDocumentSync))) {
             const textChanges: TextChange[] = [];
             update.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
@@ -486,6 +503,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     if (localEditCountRef.current !== renderedEditCount) return;
     // The parent can reflect the same edit; the exact source is already in the editor.
     if (sourceTextRef.current === value) return;
+    completionRef.current?.close();
     if (readSourceText(view, value) === value) {
       sourceTextRef.current = value;
       return;
@@ -550,6 +568,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     <>
       {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
       <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
+      <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} />
       <div
         ref={containerRef}
         className={`manuscript-input ${manuscriptInput}`}

@@ -8,6 +8,7 @@ import { TextInput } from '../ui/Field';
 import { isViewComposing } from './cm/compositionGuard';
 import * as styles from './MarkupCommands.css';
 import { type MarkupEdit, planBouten, planRuby, type RubyDraft, rubyDraft } from './markupEdits';
+import { fitsInside, placeBeside, type SelectionEnds, samePlace, visibleEnds, watchPlacement } from './selectionPlacement';
 
 export type MarkupKind = 'ruby' | 'bouten';
 
@@ -55,64 +56,14 @@ interface SelectionOffer {
 
 type SelectionTarget = Pick<SelectionOffer, 'view' | 'doc' | 'from' | 'to'>;
 
-interface Area {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-/** The measured caret boxes at both ends of a selection, in viewport coordinates. */
-interface SelectionEnds {
-  first: Area;
-  last: Area;
-}
-
-const GAP = 8;
-
-/** The part of an element that the viewport and every clipping ancestor leave visible. */
-function visibleArea(element: Element): Area {
-  const area = { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
-  for (let node: Element | null = element; node; node = node.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(node);
-    if (overflowX === 'visible' && overflowY === 'visible') continue;
-    const box = node.getBoundingClientRect();
-    area.top = Math.max(area.top, box.top);
-    area.left = Math.max(area.left, box.left);
-    area.right = Math.min(area.right, box.right);
-    area.bottom = Math.min(area.bottom, box.bottom);
-  }
-  return area;
-}
-
-function contains(area: Area, box: Area): boolean {
-  return box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && box.left >= area.left - 1 && box.right <= area.right + 1;
-}
-
-/** Null when an end cannot be measured or is not on screen. */
-function visibleEnds(view: EditorView, from: number, to: number): SelectionEnds | null {
-  const first = view.coordsAtPos(from, 1);
-  const last = view.coordsAtPos(to, -1);
-  if (!first || !last) return null;
-  const area = visibleArea(view.scrollDOM);
-  return contains(area, first) && contains(area, last) ? { first, last } : null;
-}
-
 /** A non-empty selection that the toolbar's own visibility judgement does not accept. */
 function hiddenSelection(view: EditorView): boolean {
   const { from, to, empty } = view.state.selection.main;
   return !empty && visibleEnds(view, from, to) === null;
 }
 
-/** The selection is still on screen where it was when the tools were offered. */
-function stillPlaced(offer: SelectionOffer): boolean {
-  const ends = visibleEnds(offer.view, offer.from, offer.to);
-  return (
-    ends !== null &&
-    (['first', 'last'] as const).every(
-      end => Math.abs(ends[end].top - offer.ends[end].top) <= 1 && Math.abs(ends[end].left - offer.ends[end].left) <= 1,
-    )
-  );
+function stillPlaced({ view, from, to, ends }: SelectionOffer): boolean {
+  return samePlace(view, from, to, ends);
 }
 
 function selectionTarget(view: EditorView): SelectionTarget {
@@ -275,18 +226,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     }
     shownOfferRef.current = menu;
     if (!bar.matches(':popover-open')) bar.showPopover();
-    const { width, height } = bar.getBoundingClientRect();
-    // Keep the small bar inside the manuscript, above the selected text or else below it.
-    const area = visibleArea(menu.view.dom);
-    const { first, last } = menu.ends;
-    const above = Math.min(first.top, last.top) - height - GAP;
-    const below = Math.max(first.bottom, last.bottom) + GAP;
-    const fits = above >= area.top || below + height <= area.bottom;
-    const clamp = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end));
-    bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
-    bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
-    const inside = () => contains(visibleArea(menu.view.dom), bar.getBoundingClientRect());
-    const fitted = inside();
+    const { fits, fitted } = placeBeside(bar, menu.view, menu.ends);
     // With no room the bar would cover the selection or leave the manuscript, so it appears only when the author asked.
     if ((!fits || !fitted) && !menu.focus) {
       offerRef.current = null;
@@ -295,42 +235,15 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       return;
     }
     if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
-    // Measure again only when something that can move the selection happens to the manuscript or around it.
-    // A bar asked for where there is no room starts outside it, and is not closed for that alone.
-    let frame = 0;
-    const check = () => {
-      frame = 0;
-      if (offerRef.current !== menu || (stillPlaced(menu) && (!fitted || inside()))) return;
-      const focused = bar.contains(document.activeElement);
-      offerRef.current = null;
-      setMenu(null);
-      bar.hidePopover();
-      if (focused) menu.view.contentDOM.focus({ preventScroll: true });
-    };
-    const schedule = () => {
-      frame ||= requestAnimationFrame(check);
-    };
-    const scrolled = (event: Event) => {
-      // Another panel or a menu that scrolls does not contain the manuscript and cannot move it.
-      if (event.target === document || (event.target instanceof Node && event.target.contains(menu.view.dom))) schedule();
-    };
-    window.addEventListener('scroll', scrolled, { capture: true, passive: true });
-    window.addEventListener('resize', schedule);
-    // Only the manuscript and what contains it: a size change, or a style that moves a split or floating panel.
-    const resizes = new ResizeObserver(schedule);
-    const moves = new MutationObserver(schedule);
-    for (let node: Element | null = menu.view.dom; node; node = node.parentElement) {
-      resizes.observe(node);
-      moves.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
-    }
-    schedule();
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', scrolled, { capture: true });
-      window.removeEventListener('resize', schedule);
-      resizes.disconnect();
-      moves.disconnect();
-    };
+    return watchPlacement(
+      bar,
+      menu.view,
+      () => offerRef.current !== menu || (stillPlaced(menu) && (!fitted || fitsInside(bar, menu.view))),
+      () => {
+        offerRef.current = null;
+        setMenu(null);
+      },
+    );
   }, [menu, readView]);
 
   useEffect(() => {

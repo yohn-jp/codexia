@@ -6,12 +6,21 @@ import UIKit
 public struct ManuscriptEditor: UIViewRepresentable {
     @Binding private var state: EditorState
 
+    private var completion: WorkCompletionController?
+
     public init(state: Binding<EditorState>) { self._state = state }
+
+    init(state: Binding<EditorState>, completion: WorkCompletionController) {
+        self.init(state: state)
+        self.completion = completion
+    }
 
     public func makeCoordinator() -> Coordinator { Coordinator(state: $state) }
 
     public func makeUIView(context: Context) -> UITextView {
-        Self.makeTextView(text: state.text, coordinator: context.coordinator)
+        let view = Self.makeTextView(text: state.text, coordinator: context.coordinator)
+        completion?.attach(view, context.coordinator)
+        return view
     }
 
     static func makeTextView(text: String, coordinator: Coordinator) -> UITextView {
@@ -32,7 +41,12 @@ public struct ManuscriptEditor: UIViewRepresentable {
         // and the text view remains the owner of IME and selection while focused.
         guard view.markedTextRange == nil, !view.isFirstResponder,
               !view.text.utf8.elementsEqual(state.text.utf8) else { return }
+        context.coordinator.completion?.cancel()
         Self.applyText(state.text, to: view)
+    }
+
+    public static func dismantleUIView(_ view: UITextView, coordinator: Coordinator) {
+        coordinator.completion?.detach(view, coordinator)
     }
 
     private static func applyText(_ text: String, to view: UITextView) {
@@ -50,6 +64,10 @@ public struct ManuscriptEditor: UIViewRepresentable {
         private(set) var documentID: String
         private(set) var sessionID: UUID
         private var deferredReplacement: Binding<EditorState>?
+        var hasCurrentBinding: Bool {
+            deferredReplacement == nil && state.wrappedValue.documentID == documentID && state.wrappedValue.sessionID == sessionID
+        }
+        weak var completion: WorkCompletionController?
         init(state: Binding<EditorState>) {
             self.state = state
             self.documentID = state.wrappedValue.documentID
@@ -64,6 +82,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
             guard next.documentID == documentID, next.sessionID == sessionID else {
                 // Hosts should pass their navigation protection gate first. This
                 // fallback prevents focused keystrokes from crossing identities.
+                completion?.cancel()
                 deferredReplacement = incoming
                 if textView.markedTextRange == nil, !textView.isFirstResponder {
                     finishDeferredReplacement(in: textView)
@@ -84,10 +103,11 @@ public struct ManuscriptEditor: UIViewRepresentable {
             textView.text = replacement.wrappedValue.text
             textView.selectedRange = NSRange(location: 0, length: 0)
             textView.setContentOffset(.zero, animated: false)
+            completion?.cancel()
         }
 
         @discardableResult
-        private func synchronize(_ textView: UITextView) -> Bool {
+        func synchronize(_ textView: UITextView) -> Bool {
             var current = state.wrappedValue
             // A SwiftUI binding can keep the same storage location while its
             // value is replaced. Never write the old TextView into that new session.
@@ -102,11 +122,18 @@ public struct ManuscriptEditor: UIViewRepresentable {
             return true
         }
 
-        public func textViewDidChange(_ textView: UITextView) { synchronize(textView) }
+        public func textViewDidChange(_ textView: UITextView) {
+            completion?.cancel()
+            synchronize(textView)
+        }
         public func textViewDidChangeSelection(_ textView: UITextView) {
+            completion?.invalidate()
             if textView.markedTextRange != nil || state.wrappedValue.isComposing {
                 synchronize(textView)
             }
+        }
+        public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            completion?.positionDidChange()
         }
         public func textViewDidBeginEditing(_ textView: UITextView) {
             var current = state.wrappedValue
@@ -127,6 +154,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
             current.setFocused(false)
             // Install a deferred response before focus can return to this view.
             if textView.markedTextRange == nil, !textView.text.utf8.elementsEqual(current.text.utf8) {
+                completion?.cancel()
                 ManuscriptEditor.applyText(current.text, to: textView)
             }
             state.wrappedValue = current

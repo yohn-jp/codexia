@@ -30,6 +30,7 @@ public struct AuthoringView: View {
     private let onProtect: EditorProtectionHandler?
     @State private var showingProtectionNotice = false
     @State private var reference: ReferenceScreen?
+    @StateObject private var completion = WorkCompletionController()
     @State private var isProtecting = false
     @State private var protectionAlertTitle = "原稿はまだ保護されていません"
     @State private var protectionAlertMessage = "保存機能はまだ利用できません。この画面を離れると入力内容が失われる可能性があります。"
@@ -66,7 +67,8 @@ public struct AuthoringView: View {
                 }
                 .padding()
             } else {
-                ManuscriptEditor(state: $state)
+                ManuscriptEditor(state: $state, completion: completion)
+                WorkCompletionCandidates(completion: completion)
             }
         }
         .navigationTitle("原稿")
@@ -86,6 +88,11 @@ public struct AuthoringView: View {
                     leaveOrProtect()
                 }
                 .disabled(isProtecting)
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("作品補完") { Task { await completion.request() } }
+                    .disabled(state.isComposing || state.recoveredComposition != nil)
+                    .accessibilityIdentifier("editor.work-completion")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if onProtect != nil {
