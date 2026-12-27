@@ -35,3 +35,22 @@ test('work completion keeps all source ranges of a deduplicated candidate and bo
   const long = 'あ'.repeat(100_000);
   assert.deepEqual(lookupWorkCompletion(long, long.length, long.length), { status: 'not-applicable', reason: 'too-long' });
 });
+
+test('registered readings join the ruby: exact before prefix, registered first, one entry per spelling and reading', () => {
+  for (const { id, source, selection, registered, expected } of fixture.registeredCases) {
+    const result = lookupWorkCompletion(source, selection.anchor, selection.head, registered);
+    assert.equal(result.status, 'candidates', id);
+    if (result.status !== 'candidates') continue;
+    assert.deepEqual(
+      result.candidates.map(({ text, reading, kind, sources, entryIds }) => ({
+        text,
+        reading,
+        ...(kind ? { kind } : {}),
+        ruby: sources.length,
+        entries: entryIds,
+      })),
+      expected,
+      id,
+    );
+  }
+});

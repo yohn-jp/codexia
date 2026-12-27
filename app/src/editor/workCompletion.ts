@@ -1,6 +1,6 @@
 import { parseManuscriptMarkup, readingKey } from '@codexia/contracts/manuscript';
 
-/** UX-CONTRACT S-14: looks a reading up among the explicit ruby of one manuscript. Offsets are source UTF-16. */
+/** UX-CONTRACT S-14: looks a reading up among registered readings and one manuscript's ruby. Offsets are source UTF-16. */
 export type WorkCompletionLookup =
   | { status: 'candidates'; replace: ReplacementRange; reading: string; candidates: WorkCandidate[] }
   | { status: 'no-match'; replace: ReplacementRange; reading: string }
@@ -12,10 +12,22 @@ export interface ReplacementRange {
   text: string;
 }
 
+/** A reading the author registered for the work (MODULES: 作品読み辞書). */
+export interface RegisteredReading {
+  id: string;
+  surface: string;
+  readings: readonly string[];
+  kind?: string;
+}
+
 export interface WorkCandidate {
   text: string;
   reading: string;
+  kind?: string;
+  /** Ruby in the manuscript with this spelling and reading. Empty for a candidate only the dictionary holds. */
   sources: Array<{ from: number; to: number }>;
+  /** Every registered entry this candidate stands for. */
+  entryIds: string[];
 }
 
 const MAX_QUERY_GRAPHEMES = 64;
@@ -29,7 +41,14 @@ function rubies(nodes: Markup): Extract<Markup[number], { kind: 'ruby' }>[] {
   return nodes.flatMap(node => (node.kind === 'ruby' ? [node] : node.kind === 'bouten' ? rubies(node.children) : []));
 }
 
-export function lookupWorkCompletion(source: string, anchor: number, head: number): WorkCompletionLookup {
+const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+export function lookupWorkCompletion(
+  source: string,
+  anchor: number,
+  head: number,
+  registered: readonly RegisteredReading[] = [],
+): WorkCompletionLookup {
   const start = Math.min(anchor, head);
   const end = Math.max(anchor, head);
   const segments = graphemes.segment(source);
@@ -64,24 +83,44 @@ export function lookupWorkCompletion(source: string, anchor: number, head: numbe
     return { status: 'not-applicable', reason: 'inside-markup' };
 
   const lexemes = rubies(markup).map(node => ({ ...node, key: readingKey(node.reading) }));
+  const entries = registered
+    .flatMap(({ id, surface, readings, kind }) => readings.map(reading => ({ id, surface, kind, key: readingKey(reading) })))
+    .sort((a, b) => byCodeUnit(a.key, b.key) || byCodeUnit(a.surface, b.surface) || byCodeUnit(a.kind ?? '', b.kind ?? ''));
   for (const at of starts) {
     const reading = readingKey(source.slice(at, end));
-    const matches = lexemes.filter(lexeme => lexeme.key.startsWith(reading));
-    if (matches.length === 0) continue;
-    // Exact readings first; then the nearest source before the range, then the sources after it in order.
-    matches.sort(
-      (a, b) =>
-        Number(b.key === reading) - Number(a.key === reading) ||
-        Number(a.start >= at) - Number(b.start >= at) ||
-        (a.start < at ? b.start - a.start : a.start - b.start),
-    );
+    const rubyMatches = lexemes.filter(lexeme => lexeme.key.startsWith(reading));
+    const entryMatches = entries.filter(entry => entry.key.startsWith(reading));
+    if (rubyMatches.length === 0 && entryMatches.length === 0) continue;
+    // The nearest source before the range first, then the sources after it in order.
+    rubyMatches.sort((a, b) => Number(a.start >= at) - Number(b.start >= at) || (a.start < at ? b.start - a.start : a.start - b.start));
+    // Exact readings before prefixes; in each group the registered entries come before the ruby.
     const unique = new Map<string, WorkCandidate>();
-    for (const { base, key, start, end } of matches) {
-      const identity = `${base}\n${key}`;
-      const source = { from: start, to: end };
-      const existing = unique.get(identity);
-      if (existing) existing.sources.push(source);
-      else unique.set(identity, { text: base, reading: key, sources: [source] });
+    const spellings = new Map<string, WorkCandidate>();
+    for (const exact of [true, false]) {
+      for (const { id, surface, kind, key } of entryMatches) {
+        if ((key === reading) !== exact) continue;
+        const identity = `${surface}\n${key}\n${kind ?? ''}`;
+        const merged = unique.get(identity);
+        if (merged) {
+          merged.entryIds.push(id);
+          continue;
+        }
+        const candidate: WorkCandidate = { text: surface, reading: key, ...(kind ? { kind } : {}), sources: [], entryIds: [id] };
+        unique.set(identity, candidate);
+        if (!spellings.has(`${surface}\n${key}`)) spellings.set(`${surface}\n${key}`, candidate);
+      }
+      for (const { base, key, start, end } of rubyMatches) {
+        if ((key === reading) !== exact) continue;
+        const spelling = `${base}\n${key}`;
+        const range = { from: start, to: end };
+        const existing = spellings.get(spelling);
+        if (existing) existing.sources.push(range);
+        else {
+          const candidate: WorkCandidate = { text: base, reading: key, sources: [range], entryIds: [] };
+          unique.set(spelling, candidate);
+          spellings.set(spelling, candidate);
+        }
+      }
     }
     return {
       status: 'candidates',
