@@ -3399,13 +3399,16 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   const secondParent = document('別巻乙', 'volume', null);
   const first = document('同名の章', 'chapter', firstParent.id);
   const second = document('同名の章', 'chapter', secondParent.id);
+  const longTitle = '海辺の町で長く待ち続けた人びとが最後に交わした手紙をめぐる長い章の記録';
+  const earlier = { ...document(longTitle, 'chapter', secondParent.id), orderKey: 'x' };
+  const later = { ...document(longTitle, 'chapter', secondParent.id), orderKey: 'y' };
   const archive = await author.fetch('/api/v1/persistence/import', {
     method: 'POST',
     headers: { Origin: origin },
     data: {
       format: 'codexia-work/v1',
       project: { title: `Move ${crypto.randomUUID()}`, settings: {} },
-      documents: [volume, child, grandchild, firstParent, secondParent, first, second],
+      documents: [volume, child, grandchild, firstParent, secondParent, first, second, earlier, later],
       knowledge: { nodes: [], aliases: [], relations: [] },
       evidence: {
         anchors: [],
@@ -3432,6 +3435,9 @@ preparedAuthorTest('desktop move destinations exclude descendants and identify s
   await expect(targets.locator(`option[value="${first.id}"]`)).toContainText('別巻甲');
   await expect(targets.locator(`option[value="${second.id}"]`)).toContainText('別巻乙');
 
+  // Long candidates with the same name are told apart, in full, before the move is confirmed.
+  await targets.selectOption(later.id);
+  await expect(dialog).toContainText(`「${longTitle}（章） — 別巻乙 同名の2件目（目次順）」の末尾に移動します。`);
   await targets.selectOption(first.id);
   const candidate = await author.fetch(`${projectRoute}/${first.id}`);
   expect(candidate.ok()).toBe(true);

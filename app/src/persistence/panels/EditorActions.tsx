@@ -249,7 +249,7 @@ function WritingPaletteMenu({
           query={paletteQuery}
           onQueryChange={setPaletteQuery}
           onInsert={entry => {
-            if (editorRef.current?.insert(entry)) close();
+            if (editorRef.current?.insert(entry, close)) close();
           }}
           onFormat={kind => editorRef.current?.format(kind, close)}
         />

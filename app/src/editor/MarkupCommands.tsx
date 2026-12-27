@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands';
 import type { Text } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { type FormEvent, forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { Button } from '../ui/Button';
 import { dialog, dialogActions, dialogTitle } from '../ui/dialog.css';
@@ -11,10 +11,25 @@ import { type MarkupEdit, planBouten, planRuby, type RubyDraft, rubyDraft } from
 
 export type MarkupKind = 'ruby' | 'bouten';
 
+/** What an operation that could not act yet adds to the tools opened at its selection. */
+export interface MarkupRequest {
+  /** Called once a ruby or emphasis mark from these tools is applied. */
+  onApplied?: (() => void) | undefined;
+  /** The requested operation itself, when it is not one of the standing tools. */
+  action?: { label: string; run: () => void };
+}
+
 export interface MarkupCommandsHandle {
   run(kind: MarkupKind, onApplied?: () => void): void;
   /** Opens the existing selection tools, optionally returning focus to the first action for a keyboard request. */
   offer(focus?: boolean): boolean;
+  /**
+   * An explicit request from outside the manuscript: brings the selection into view if needed, then opens the tools
+   * beside it. Nothing is applied.
+   */
+  reveal(request?: MarkupRequest): boolean;
+  /** A non-empty selection none of which is on screen. An operation must not change it unseen. */
+  selectionOffScreen(): boolean;
   close(focus?: boolean): boolean;
   invalidate(): void;
 }
@@ -35,6 +50,7 @@ interface SelectionOffer {
   to: number;
   ends: SelectionEnds;
   focus: boolean;
+  request: MarkupRequest;
 }
 
 type SelectionTarget = Pick<SelectionOffer, 'view' | 'doc' | 'from' | 'to'>;
@@ -78,6 +94,16 @@ function visibleEnds(view: EditorView, from: number, to: number): SelectionEnds 
   const inside = (box: Area) =>
     box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && box.left >= area.left - 1 && box.right <= area.right + 1;
   return inside(first) && inside(last) ? { first, last } : null;
+}
+
+/** True when no part of a non-empty selection is inside the visible area. Unrendered ends are placed by their line. */
+function offScreen(view: EditorView): boolean {
+  const { from, to, empty } = view.state.selection.main;
+  if (empty) return false;
+  const area = visibleArea(view.scrollDOM);
+  const top = view.coordsAtPos(from, 1)?.top ?? view.documentTop + view.lineBlockAt(from).top;
+  const bottom = view.coordsAtPos(to, -1)?.bottom ?? view.documentTop + view.lineBlockAt(to).bottom;
+  return bottom <= area.top || top >= area.bottom;
 }
 
 /** The selection is still on screen where it was when the tools were offered. */
@@ -162,11 +188,11 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     return true;
   };
 
-  const offer = (focus = false): boolean => {
+  const offer = (focus = false, request: MarkupRequest = {}): boolean => {
     const view = writableView();
     if (!view) return false;
     const { from, to, empty } = view.state.selection.main;
-    if (empty || to > view.state.doc.lineAt(from).to) {
+    if (empty || (!request.action && to > view.state.doc.lineAt(from).to)) {
       if (focus) setNotice('1行の本文を選択してください。');
       return false;
     }
@@ -175,9 +201,30 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       if (focus) setNotice('選択した本文が画面に表示されていません。表示してから操作してください。');
       return false;
     }
-    const next = { ...selectionTarget(view), ends, focus };
+    const next = { ...selectionTarget(view), ends, focus, request };
     offerRef.current = next;
     setMenu(next);
+    return true;
+  };
+
+  const reveal = (request: MarkupRequest = {}): boolean => {
+    const view = writableView();
+    if (!view) return false;
+    const { from, to, empty } = view.state.selection.main;
+    if (empty || (!request.action && to > view.state.doc.lineAt(from).to)) {
+      setNotice('1行の本文を選択してください。');
+      return false;
+    }
+    setNotice('');
+    if (visibleEnds(view, from, to)) return offer(true, request);
+    const target = selectionTarget(view);
+    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main, { y: 'center' }) });
+    // CodeMirror scrolls in its next measure pass; the tools are placed on the frame after it.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (stillSelected(target, readView())) offer(true, request);
+      }),
+    );
     return true;
   };
 
@@ -186,6 +233,10 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     const valid = !bound || usable(bound);
     close();
     if (!view || !valid) return;
+    if (!bound && offScreen(view)) {
+      reveal({ onApplied });
+      return;
+    }
     const selected = selectedLine(view);
     setNotice('');
     if (kind === 'ruby') {
@@ -208,6 +259,11 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
   useImperativeHandle(ref, () => ({
     run,
     offer,
+    reveal,
+    selectionOffScreen: () => {
+      const view = readView();
+      return view !== null && offScreen(view);
+    },
     close,
     invalidate: () => {
       const current = offerRef.current;
@@ -218,6 +274,12 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
   useEffect(() => {
     const bar = menuRef.current;
     if (!menu || !bar || offerRef.current !== menu || !stillSelected(menu, readView())) return;
+    // The manuscript may have moved between the offer and this render.
+    if (!stillPlaced(menu)) {
+      offerRef.current = null;
+      setMenu(null);
+      return;
+    }
     shownOfferRef.current = menu;
     if (!bar.matches(':popover-open')) bar.showPopover();
     const { width, height } = bar.getBoundingClientRect();
@@ -238,20 +300,45 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
     bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
     if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
-    // Scrolling, resizing, splitting, maximizing and floating all show up as moved ends, which closes the bar.
-    let frame = requestAnimationFrame(function watch() {
-      if (offerRef.current !== menu) return;
-      if (stillPlaced(menu)) {
-        frame = requestAnimationFrame(watch);
-        return;
-      }
+    // Measure again only when something that can move the selection happens: a scroll of an ancestor, a resize, or a
+    // change of the document tree or of the styles that place a split, maximized or floating panel.
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      if (offerRef.current !== menu || stillPlaced(menu)) return;
       const focused = bar.contains(document.activeElement);
       offerRef.current = null;
       setMenu(null);
       bar.hidePopover();
       if (focused) menu.view.contentDOM.focus({ preventScroll: true });
+    };
+    const schedule = () => {
+      frame ||= requestAnimationFrame(check);
+    };
+    const scrolled = (event: Event) => {
+      // Another panel or a menu that scrolls does not contain the manuscript and cannot move it.
+      if (event.target === document || (event.target instanceof Node && event.target.contains(menu.view.dom))) schedule();
+    };
+    window.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    window.addEventListener('resize', schedule);
+    const resizes = new ResizeObserver(schedule);
+    resizes.observe(menu.view.dom);
+    resizes.observe(document.body);
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden', 'open'],
     });
-    return () => cancelAnimationFrame(frame);
+    schedule();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', scrolled, { capture: true });
+      window.removeEventListener('resize', schedule);
+      resizes.disconnect();
+      mutations.disconnect();
+    };
   }, [menu, readView]);
 
   useEffect(() => {
@@ -263,6 +350,10 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     const view = writableView();
     if (!request || !view || !stillSelected(request.target, view)) {
       setNotice('原稿が更新されたため、挿入しませんでした。選択し直してください。');
+      return;
+    }
+    if (offScreen(view)) {
+      setNotice('対象の本文が画面に表示されていないため、挿入しませんでした。閉じて表示してから操作してください。');
       return;
     }
     const data = new FormData(event.currentTarget);
@@ -295,6 +386,20 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
           }
         }}
       >
+        {menu?.request.action !== undefined && (
+          <button
+            type="button"
+            className={styles.menuItem}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              const valid = usable(menu);
+              close();
+              if (valid) menu.request.action?.run();
+            }}
+          >
+            {menu.request.action.label}
+          </button>
+        )}
         {(['ruby', 'bouten'] as const).map(kind => (
           <button
             type="button"
@@ -303,7 +408,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
             // The editor keeps focus and its selection while the bar is pressed.
             onMouseDown={event => event.preventDefault()}
             onClick={() => {
-              if (menu) run(kind, undefined, menu);
+              if (menu) run(kind, menu.request.onApplied, menu);
             }}
           >
             {kind === 'ruby' ? 'ルビ' : '傍点'}

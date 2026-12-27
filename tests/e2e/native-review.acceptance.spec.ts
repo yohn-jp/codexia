@@ -230,7 +230,33 @@ test('[TEST-CORE-002-001] desktop native author review keeps approval separate f
   await expect(editor).toBeVisible();
   await expect(editor).toHaveText(draft);
   const document = await author.fetch(`/api/v1/persistence/projects/${project.id}/documents/${scene.id}`);
-  expect(((await document.json()) as { revision: { markdown: string } }).revision.markdown).not.toContain(draft);
+  const stored = (await document.json()) as { document: { version: number }; revision: { markdown: string } };
+  expect(stored.revision.markdown).not.toContain(draft);
+
+  // The log names a document as it is now: after a rename, and by identifier once it is no longer listed.
+  const documentPath = `/api/v1/persistence/projects/${project.id}/documents/${scene.id}`;
+  const headers = { Origin: author.origin };
+  const renamed = await author.fetch(`${documentPath}/metadata`, {
+    method: 'PATCH',
+    headers,
+    data: { title: '改名した場面', expectedVersion: stored.document.version },
+  });
+  expect(renamed.ok(), await renamed.text()).toBe(true);
+  const openAuditLog = async () => {
+    await page.reload();
+    await openReview(page);
+    await page.getByText('変更監査ログ', { exact: true }).click();
+  };
+  await openAuditLog();
+  await expect(auditLog.getByRole('listitem').first()).toContainText('現在の文書名「改名した場面（シーン）');
+  const version = ((await (await author.fetch(documentPath)).json()) as { document: { version: number } }).document.version;
+  const removed = await author.fetch(documentPath, { method: 'DELETE', headers, data: { expectedVersion: version } });
+  expect(removed.ok(), await removed.text()).toBe(true);
+  await openAuditLog();
+  await expect(auditLog.getByRole('listitem').filter({ hasText: scene.id }).first()).toContainText(
+    `現在の文書名を取得できません（document: ${scene.id}）`,
+    { useInnerText: true },
+  );
 });
 
 test('applying an approved restore refreshes the open manuscript without reloading the page', async ({ page, authorizeAuthor }) => {

@@ -27,10 +27,14 @@ export interface ManuscriptInputHandle {
   isComposing(): boolean;
   flushComposition(): Promise<string>;
   readForNavigation(): string;
-  /** True only when the manuscript accepted the insertion. */
-  insert(entry: PaletteEntry): boolean;
+  /**
+   * True only when the manuscript accepted the insertion now. A selection that is off screen is shown first and the
+   * insertion is offered beside it; `onApplied` is called if it is accepted there.
+   */
+  insert(entry: PaletteEntry, onApplied?: () => void): boolean;
   /** ルビ・傍点を現在の選択範囲へ指定する。`onApplied` は原稿へ適用されたときだけ呼ぶ。 */
   format(kind: MarkupKind, onApplied?: () => void): void;
+  /** Shows the selection tools for an explicit request, scrolling the selection into view first if needed. */
   openSelectionToolbar(): boolean;
   revealOffset(offset: number, focus?: boolean): boolean;
   revealReadingOffset(source: string, sourceOffset: number): boolean;
@@ -260,14 +264,27 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         }
         return readSourceText(view, sourceTextRef.current);
       },
-      insert(entry) {
-        return viewRef.current ? insertPaletteEntry(viewRef.current, entry) : false;
+      insert(entry, onApplied) {
+        const view = viewRef.current;
+        if (!view) return false;
+        if (markupRef.current?.selectionOffScreen()) {
+          markupRef.current.reveal({
+            action: {
+              label: `${entry.label}を挿入`,
+              run: () => {
+                if (insertPaletteEntry(view, entry)) onApplied?.();
+              },
+            },
+          });
+          return false;
+        }
+        return insertPaletteEntry(view, entry);
       },
       format(kind, onApplied) {
         markupRef.current?.run(kind, onApplied);
       },
       openSelectionToolbar() {
-        return markupRef.current?.offer(true) ?? false;
+        return markupRef.current?.reveal() ?? false;
       },
       revealOffset(offset, focus = true) {
         const view = viewRef.current;
@@ -423,8 +440,15 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       reportPosition(view);
     };
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
+    // A panel that scrolls the whole manuscript also withdraws the bar that a finished selection has reserved.
+    const onSurroundingScroll = (event: Event) => {
+      if (event.target === document || (event.target instanceof Node && event.target.contains(view.dom)))
+        cancelAnimationFrame(selectionFrame);
+    };
+    window.addEventListener('scroll', onSurroundingScroll, { capture: true, passive: true });
     return () => {
       cancelAnimationFrame(selectionFrame);
+      window.removeEventListener('scroll', onSurroundingScroll, { capture: true });
       view.scrollDOM.removeEventListener('scroll', onScroll);
       view.destroy();
       viewRef.current = null;
@@ -524,6 +548,8 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
 
   return (
     <>
+      {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
+      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
       <div
         ref={containerRef}
         className={`manuscript-input ${manuscriptInput}`}
@@ -531,7 +557,6 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
         style={style}
         data-testid="manuscript-input"
       />
-      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
     </>
   );
 });

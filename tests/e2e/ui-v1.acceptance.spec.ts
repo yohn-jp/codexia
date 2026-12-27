@@ -1624,6 +1624,31 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await expect(toolbar).toBeVisible();
   expect((await toolbar.boundingBox())?.y).toBeGreaterThan(range.top);
 
+  // A scroll of a few pixels before the reserved frame withdraws the bar that the pointer release asked for.
+  await input.press('Escape');
+  await expect(toolbar).toBeHidden();
+  const nudged = await input.evaluate(async element => {
+    let node: Element | null = element;
+    while (node && !(node.scrollHeight > node.clientHeight + 100 && /auto|scroll/u.test(getComputedStyle(node).overflowY)))
+      node = node.parentElement;
+    if (!node) return 0;
+    element.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerType: 'mouse' }));
+    node.scrollTop += 4;
+    const moved = node.scrollTop;
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(resolve => requestAnimationFrame(resolve));
+    node.scrollTop = 0;
+    return moved;
+  });
+  expect(nudged).toBe(4);
+  await expect(toolbar).toBeHidden();
+  // A press inside the old selection would drag its text, so the selection is collapsed first.
+  await input.press('Control+Home');
+  await page.mouse.move(range.left + 1, range.y);
+  await page.mouse.down();
+  await page.mouse.move(range.right - 1, range.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(toolbar).toBeVisible();
+
   // Scrolling the surrounding panel closes the bar; the text stays as it was and the selection is kept.
   const scrolled = await input.evaluate(element => {
     let node: Element | null = element;
@@ -1639,12 +1664,47 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await input.focus();
   await input.press('Control+c');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('紫陽花');
-  // The explicit request does not act on a selection that is out of view either.
+  // From the keyboard the actions above the manuscript scroll the selection away; the request brings it back.
+  const panel = () => input.evaluate(element => element.getBoundingClientRect().top);
+  await input.press('Control+Home');
+  for (let index = 0; index < 40; index += 1) await input.press('ArrowDown');
+  await input.press('Home');
+  await input.press('Shift+ArrowRight');
+  await input.press('Shift+ArrowRight');
+  // Matches the line with or without the marks that the operations below add around its number.
+  const line = page.locator('.cm-line', { hasText: /^\D*40\D*行目の本文。$/u });
   const actions = page.locator('.pg-editor-command-menu');
-  await actions.locator('summary').evaluate((element: HTMLElement) => element.click());
-  await actions.getByRole('button', { name: '選択範囲の操作' }).evaluate((element: HTMLElement) => element.click());
-  await expect(toolbar).toBeHidden();
-  // Nothing was applied to the manuscript.
+  await actions.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  const scrolledAway = await panel();
+  await actions.getByRole('button', { name: '選択範囲の操作' }).press('Enter');
+  await expect(toolbar.getByRole('button', { name: 'ルビ' })).toBeFocused();
+  await expect(line).toBeInViewport();
+  expect(await panel()).toBeLessThan(scrolledAway);
+  await page.keyboard.press('Escape');
+
+  // The palette never changes a selection that is out of view. It shows it and offers the operation there.
+  const palette = page.locator('.pg-editor-palette-menu');
+  for (const [name, confirm, applied] of [
+    ['傍点', '傍点', '《《40》》行目の本文。'],
+    ['鉤括弧を挿入', '「」を挿入', '「40」行目の本文。'],
+  ] as const) {
+    await palette.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    if (name === '傍点') await palette.getByRole('searchbox', { name: '操作を検索' }).fill(name);
+    await palette.getByRole('button', { name, exact: true }).press('Enter');
+    const offered = toolbar.getByRole('button', { name: confirm, exact: true });
+    await expect(offered).toBeVisible();
+    await expect(line).toHaveText('40行目の本文。');
+    await expect(palette).toHaveAttribute('open', '');
+    await offered.click();
+    await expect(line).toHaveText(applied);
+    await expect(palette).not.toHaveAttribute('open', '');
+    await input.press('Control+z');
+    await expect(line).toHaveText('40行目の本文。');
+  }
+
+  // Nothing else was applied to the manuscript.
   await input.press('Control+Home');
   await expect(firstLine).toHaveText('紫陽花の向こうに、古い駅舎が見えた。');
 });
