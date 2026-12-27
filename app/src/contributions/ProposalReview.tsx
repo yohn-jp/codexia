@@ -28,6 +28,7 @@ function effectLabel(effect: ChangeOperation['effect']): string {
     manuscript: '原稿',
     structure: '作品構成',
     metadata: '作品情報',
+    'project-settings': '作品内設定',
     settings: '設定',
     migration: '移行',
   }[effect];

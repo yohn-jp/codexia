@@ -1533,6 +1533,38 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
   assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Proposed volume');
   await applyNative(update.data.changeSet);
   assert.equal((await host.store.readTreeSnapshot(projectId)).tree.volumes[0].title, 'Renamed volume');
+  const listDocuments = async () =>
+    success(
+      await http.client.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.documents', input: {} },
+      }),
+      'MCP document list',
+    );
+  const listed = await listDocuments();
+  const volume = listed.data.documents.find(document => document.kind === 'volume');
+  assert.ok(volume);
+  const noteInput = {
+    operation: 'create',
+    parentId: volume.id,
+    title: '新しいメモ',
+    markdown: '内容',
+    idempotencyKey: randomUUID(),
+    projectVersion: listed.snapshot.projectVersion,
+  };
+  const noteProposal = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.note.change', input: noteInput },
+    }),
+    'MCP note create proposal',
+  );
+  assert.equal(noteProposal.data.changeSet.status, 'proposed');
+  assert.ok(!(await listDocuments()).data.documents.some(document => document.kind === 'note'));
+  await applyNative(noteProposal.data.changeSet);
+  const note = (await listDocuments()).data.documents.find(document => document.kind === 'note');
+  assert.equal(note?.title, noteInput.title);
+  assert.equal(note?.parentId, volume.id);
   const manuscript = await host.store.persistence.transaction(tx =>
     tx.createDocument({
       projectId,

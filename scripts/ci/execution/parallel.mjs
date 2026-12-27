@@ -29,26 +29,36 @@ export async function runBounded(items, execute, { limit = 2, exclusive = () => 
 }
 
 export async function runDependencyBuilds(targets, dependenciesOf, build, limit = 2) {
-  const pending = new Set(targets);
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid concurrency limit');
+  const pending = new Map([...new Set(targets)].map(id => [id, dependenciesOf(id)]));
   const results = new Map();
-  while (pending.size) {
-    const ready = [...pending].filter(id => dependenciesOf(id).every(dep => results.has(dep)));
-    if (!ready.length) throw new Error('Unresolved workspace build dependency');
-    const settled = await runBounded(
-      ready,
-      async id => {
-        const failed = dependenciesOf(id).filter(dep => results.get(dep).status !== 'passed');
-        if (failed.length) return { status: 'blocked', error: `Failed prerequisites: ${failed.join(', ')}` };
-        await build(id);
-        return { status: 'passed' };
-      },
-      { limit },
-    );
-    ready.forEach((id, i) => {
-      const result = settled[i];
-      results.set(id, result.status === 'fulfilled' ? result.value : { status: 'failed', error: String(result.reason) });
+  const running = new Map();
+  async function execute(id) {
+    try {
+      await build(id);
+      results.set(id, { status: 'passed' });
+    } catch (error) {
+      results.set(id, { status: 'failed', error: String(error) });
+    }
+  }
+  while (pending.size || running.size) {
+    const before = pending.size;
+    for (const [id, dependencies] of pending) {
+      if (running.size === limit) break;
+      if (!dependencies.every(dep => results.has(dep))) continue;
       pending.delete(id);
-    });
+      const failed = dependencies.filter(dep => results.get(dep).status !== 'passed');
+      if (failed.length) {
+        results.set(id, { status: 'blocked', error: `Failed prerequisites: ${failed.join(', ')}` });
+      } else {
+        running.set(
+          id,
+          execute(id).finally(() => running.delete(id)),
+        );
+      }
+    }
+    if (running.size) await Promise.race(running.values());
+    else if (pending.size === before) throw new Error('Unresolved workspace build dependency');
   }
   return results;
 }

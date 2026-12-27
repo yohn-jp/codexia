@@ -23,9 +23,11 @@ import type {
 } from '@codexia/persistence-contracts';
 import { type AuthorReviewItem, ModuleProposals } from './module-proposals.js';
 import {
+  type CoauthorGrant,
   type CreateHierarchyInput,
   type HierarchyTarget,
   NativeChangeSets,
+  type NoteChangeInput,
   type ProposeHierarchyOptions,
   type ProposeHierarchyReorderOptions,
   type ProposeManuscriptRestoreInput,
@@ -114,6 +116,10 @@ export class CoreStore implements MutationCoordinator {
     return this.reads.readTreeSnapshot(projectId, pinned);
   }
 
+  async readDocumentsSnapshot(projectId: string, pinned?: SnapshotId) {
+    return this.reads.readDocumentsSnapshot(projectId, pinned);
+  }
+
   async tree(projectId: string): Promise<Tree> {
     return (await this.readTreeSnapshot(projectId)).tree;
   }
@@ -169,8 +175,8 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
-  async propose(projectId: string, proposal: ChangeProposal): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal);
+  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
+    return this.proposals.propose(projectId, proposal, coauthor);
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {
@@ -199,6 +205,10 @@ export class CoreStore implements MutationCoordinator {
 
   async proposeHierarchyUpdate(project: string, input: UpdateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeHierarchyUpdate(project, input, options);
+  }
+
+  async proposeNoteChange(project: string, input: NoteChangeInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {
+    return this.nativeChanges.proposeNoteChange(project, input, options);
   }
 
   async proposeManuscriptRestore(

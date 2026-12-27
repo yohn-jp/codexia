@@ -192,6 +192,14 @@ export async function openWritingProject(
   return author;
 }
 
+// Seed related records before the first navigation so the editor sees the complete fixture on load.
+export async function seedOAuthWritingFixture(authorizeAuthor: AuthorizeAuthor, shell: 'desktop', title?: string, manuscript?: string) {
+  const author = await authorizeAuthor(shell, undefined, { apiSetupOnly: true });
+  const fixture = await test.step('CI phase: seed-writing-project', () =>
+    seedWritingProject(author.fetch, author.origin, title, manuscript));
+  return { ...fixture, author };
+}
+
 export async function createOAuthWritingFixture(
   authorizeAuthor: AuthorizeAuthor,
   page: Page,
@@ -199,9 +207,7 @@ export async function createOAuthWritingFixture(
   title?: string,
   manuscript?: string,
 ): Promise<WritingFixture & { author: AuthorSession }> {
-  const initial = await authorizeAuthor(shell, undefined, { apiSetupOnly: true });
-  const fixture = await test.step('CI phase: seed-writing-project', () =>
-    seedWritingProject(initial.fetch, initial.origin, title, manuscript));
+  const fixture = await seedOAuthWritingFixture(authorizeAuthor, shell, title, manuscript);
   const author = await openWritingProject(authorizeAuthor, page, shell, fixture.project, fixture.scene);
   return { ...fixture, author };
 }

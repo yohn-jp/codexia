@@ -48,6 +48,8 @@ export const TEST_TYPECHECK_WORKSPACES = new Map([
 ]);
 
 export const TEST_TYPECHECK_SCOPES = [...TEST_TYPECHECK_WORKSPACES.keys()];
+// These unit suites consume their own output from the shared group build.
+export const PREBUILT_UNITS = new Set(['persistence-postgres', 'diagnostics', 'semantic']);
 export const PROFILES = ['core', 'full'];
 // Only the Full profile is distributed. Core is built and audited to prove the module boundary.
 export const DISTRIBUTED_PROFILE = 'full';
@@ -151,8 +153,8 @@ export const VERIFICATION_GROUPS = {
   'unit-core': [
     'unit-contracts',
     'unit-persistence-contracts',
-    'unit-persistence-postgres',
     'unit-module-runtime',
+    'unit-persistence-postgres',
     'unit-core',
     'unit-http-contract',
     'unit-app',

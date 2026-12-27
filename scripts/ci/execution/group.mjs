@@ -140,8 +140,9 @@ async function executeTaskInContext(task, index, scope) {
       } else if (Object.hasOwn(CONFORMANCE_TASKS, task)) {
         const { executable, arguments: args } = taskInvocation(task);
         await run(executable, args, { CODEXIA_CI_REPORT_DIR: path.join(reportDirectory, task) });
-      } else if (task.startsWith('unit-')) await node('scripts/ci/execution/workspace.mjs', 'unit', task.slice(5));
-      else if (task === 'db-contract') {
+      } else if (task.startsWith('unit-')) {
+        await node(...taskInvocation(task).arguments);
+      } else if (task === 'db-contract') {
         await run('pnpm', ['--filter', '@codexia/persistence-postgres', 'run', 'test:db-contract'], {
           CODEXIA_CI_REPORT_DIR: path.join(reportDirectory, task),
         });
@@ -317,6 +318,7 @@ async function executeTaskInContext(task, index, scope) {
 }
 // Only proven read-only unit suites can overlap; writers, model tests and root scripts are barriers.
 const independentUnits = new Set([
+  'unit-module-runtime',
   'unit-contracts',
   'unit-persistence-contracts',
   'unit-story',

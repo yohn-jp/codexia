@@ -12,7 +12,7 @@ import {
   type SnapshotId,
   snapshotKey,
 } from '@codexia/contracts';
-import type { CoreStore } from '@codexia/core';
+import { type CoauthorGrant, type CoreStore, canApplyCoauthorProposal } from '@codexia/core';
 import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module-runtime';
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
@@ -64,14 +64,19 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     source: ChangeProposal['source'],
     evidence?: ProposalEvidence[],
     requestedId?: string,
+    coauthor?: CoauthorGrant,
   ): Promise<ChangeProposal> =>
-    store.propose(projectId, {
-      id: requestedId ?? randomBytes(16).toString('hex'),
-      snapshot,
-      operations,
-      source,
-      ...(evidence?.length ? { evidence } : {}),
-    });
+    store.propose(
+      projectId,
+      {
+        id: requestedId ?? randomBytes(16).toString('hex'),
+        snapshot,
+        operations,
+        source,
+        ...(evidence?.length ? { evidence } : {}),
+      },
+      coauthor,
+    );
   return (
     projectId: string,
     reader: Awaited<ReturnType<ProjectAccess['freshReader']>>,
@@ -126,7 +131,22 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           throw httpFailure(400, 'INVALID_PROPOSAL_ID', 'Proposal ID must contain 1 to 128 letters, numbers, underscores, or hyphens');
         const requestSignal = proposalSignal ?? signal;
         if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        const proposal = await proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId);
+        const propose = (grant?: CoauthorGrant) => proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId, grant);
+        const proposal =
+          source === 'mcp' && withCoauthorGrant
+            ? await withCoauthorGrant(grant => {
+                const included = canApplyCoauthorProposal(operations);
+                if (!grant || !included) return propose();
+                return propose({
+                  ...grant,
+                  assertActive: () => {
+                    if (signal.aborted || requestSignal.aborted)
+                      throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
+                    grant.assertActive();
+                  },
+                });
+              })
+            : await propose();
         if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
         return proposal;
       },
@@ -134,8 +154,22 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       findProposal: async (proposalId: string) => {
         if (access === 'public') return undefined;
         if (source === 'mcp' && authorizeProposal) await authorizeProposal();
-        const status = await store.getProposal?.(projectId, proposalId);
-        return status && isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp') ? status.proposal : undefined;
+        const find = async (grant?: CoauthorGrant) => {
+          const status = await store.getProposal?.(projectId, proposalId);
+          if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
+          const effectiveGrant = canApplyCoauthorProposal(status.proposal.operations) ? grant : undefined;
+          if (
+            source === 'mcp' &&
+            (Boolean(status.coauthor) !== Boolean(effectiveGrant) ||
+              (effectiveGrant &&
+                (status.coauthor?.clientId !== effectiveGrant.clientId || status.coauthor?.subject !== effectiveGrant.subject)))
+          ) {
+            throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
+          }
+          grant?.assertActive();
+          return status.proposal;
+        };
+        return source === 'mcp' && withCoauthorGrant ? withCoauthorGrant(find) : find();
       },
       access,
     };

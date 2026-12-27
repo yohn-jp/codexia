@@ -2,10 +2,11 @@ export type { HierarchyKind, ProposalStatus } from '@codexia/contracts';
 export type { Project } from '@codexia/persistence-contracts';
 export { CoreError } from './core-primitives.js';
 export { CoreStore, type CoreStoreOptions } from './core-store.js';
-export type { AuthorReviewItem } from './module-proposals.js';
+export { type AuthorReviewItem, canApplyCoauthorProposal } from './module-proposals.js';
 export type {
   CreateHierarchyInput,
   HierarchyTarget,
+  NoteChangeInput,
   ProposeHierarchyOptions,
   ProposeHierarchyReorderOptions,
   ProposeManuscriptRestoreInput,

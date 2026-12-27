@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { Pool } from 'pg';
+import { packagedSchemaTemplate } from '../tests/schema-template.js';
 import {
   assertPostgresSchemaConverged,
   convergeBackupSchema,
@@ -22,8 +23,13 @@ function requiredDatabaseUrl(): string {
 
 const connectionString = requiredDatabaseUrl();
 const admin = new Pool({ connectionString });
+const template = packagedSchemaTemplate(admin, connectionString);
 after(async () => {
-  await admin.end();
+  try {
+    await template.close();
+  } finally {
+    await admin.end();
+  }
 });
 
 interface Fixture {
@@ -33,38 +39,13 @@ interface Fixture {
   directory: string;
 }
 
-// One database converged through the production path serves as the template of every test that merely needs a
-// converged starting point. The dedicated initialization tests still run the real path on their own databases.
-const templateSuffix = randomUUID().replaceAll('-', '').slice(0, 20);
-const templateDatabase = `codexia_schema_tpl_${templateSuffix}`;
-const templateOwner = `codexia_owner_tpl_${templateSuffix}`;
-let templateReady: Promise<void> | undefined;
-function convergedTemplate(): Promise<void> {
-  templateReady ??= (async () => {
-    await admin.query(`CREATE ROLE ${templateOwner} NOLOGIN`);
-    await admin.query(`CREATE DATABASE ${templateDatabase} OWNER ${templateOwner}`);
-    const url = new URL(connectionString);
-    url.pathname = `/${templateDatabase}`;
-    await initializeFreshPostgresSchema(url.toString(), { ownerRole: templateOwner });
-  })();
-  return templateReady;
-}
-after(async () => {
-  if (!templateReady) return;
-  await templateReady.catch(() => undefined);
-  await admin.query(`DROP DATABASE IF EXISTS ${templateDatabase}`).catch(() => undefined);
-  await admin.query(`DROP OWNED BY ${templateOwner}`).catch(() => undefined);
-  await admin.query(`DROP ROLE IF EXISTS ${templateOwner}`).catch(() => undefined);
-});
-
 /** A disposable database owned by a NOLOGIN role, the production ownership model. */
 async function fixture(t: TestContext, converged = false): Promise<Fixture> {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 20);
   const database = `codexia_schema_${suffix}`;
-  const owner = converged ? templateOwner : `codexia_owner_${suffix}`;
+  const owner = converged ? template.owner : `codexia_owner_${suffix}`;
   if (converged) {
-    await convergedTemplate();
-    await admin.query(`CREATE DATABASE ${database} TEMPLATE ${templateDatabase} OWNER ${owner}`);
+    await template.clone(database);
   } else {
     await admin.query(`CREATE ROLE ${owner} NOLOGIN`);
     await admin.query(`CREATE DATABASE ${database} OWNER ${owner}`);

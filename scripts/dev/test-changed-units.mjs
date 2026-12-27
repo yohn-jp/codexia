@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { taskInvocation } from '../ci/evidence/task-inputs.mjs';
 import { changedPaths } from '../ci/impact/contract.mjs';
 import { createVerificationPlan } from '../ci/impact/plan.mjs';
 
@@ -40,7 +41,7 @@ if (tasks.length && !values.list) {
     for (const task of tasks) {
       const entry = prepared.get(task);
       if (!entry || entry.error) throw new Error(`${task}: ${entry?.error ?? 'missing preparation result'}`);
-      execFileSync(process.execPath, [runner, 'unit', task.slice('unit-'.length)], {
+      execFileSync(process.execPath, taskInvocation(task).arguments, {
         stdio: 'inherit',
         env: { ...process.env, CODEXIA_OASDIFF_BASE_REF: base },
       });

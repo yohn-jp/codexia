@@ -16,12 +16,12 @@ export async function listProjectAudit(
        SELECT * FROM change_set WHERE project_id = $1 AND status = 'applied'
      ), core AS (
        SELECT DISTINCT ON (receipt->>'operationId', receipt->>'generation', operation_identity)
-          m.key, m.value->'proposal'->>'id' AS proposal_id, receipt,
+          m.key, m.value->'proposal'->>'id' AS proposal_id, m.value->'coauthor' AS coauthor, receipt,
           COALESCE(receipt->>'operationDigest', m.key) AS operation_identity
        FROM module_record m
        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(m.value->'applications', '[]'::jsonb)) AS app(receipt)
        WHERE m.project_id = $1 AND m.module_id = 'core.authority.proposals' AND m.key LIKE 'proposal:%'
-       ORDER BY receipt->>'operationId', receipt->>'generation', operation_identity, m.key
+       ORDER BY receipt->>'operationId', receipt->>'generation', operation_identity, (m.value->'coauthor' IS NOT NULL) DESC, m.key
      ), imported AS (
        SELECT created_at,value FROM module_record WHERE project_id=$1 AND module_id='core.portable.archive' AND key='import-receipt'
      ), entries AS (
@@ -61,12 +61,13 @@ export async function listProjectAudit(
        FROM native
        UNION ALL
        SELECT 'core:' || jsonb_build_array(receipt->>'operationId',receipt->>'generation',operation_identity)::text, 'core-proposal',
-          'core.proposal.apply', CASE WHEN receipt->>'appliedBy' IS NULL THEN 'unknown' ELSE 'owner' END,
-          receipt->>'appliedBy', NULL::text,
+          'core.proposal.apply', CASE WHEN coauthor IS NOT NULL THEN 'external-agent' WHEN receipt->>'appliedBy' IS NULL THEN 'unknown' ELSE 'owner' END,
+          COALESCE(coauthor->>'subject', receipt->>'appliedBy'), coauthor->>'clientId',
           (receipt->>'appliedAt')::timestamptz, COALESCE((receipt->>'appliedAt')::timestamptz,'epoch'::timestamptz),
           (SELECT COALESCE(jsonb_agg(jsonb_build_object('resource','path','id',r->>'path')), '[]'::jsonb)
            FROM jsonb_array_elements(receipt->'revisions') r),
-          (receipt->>'beforeProjectVersion')::integer, (receipt->>'projectVersion')::integer,
+          COALESCE((coauthor->>'beforeProjectVersion')::integer,(receipt->>'beforeProjectVersion')::integer),
+          COALESCE((coauthor->>'afterProjectVersion')::integer,(receipt->>'projectVersion')::integer),
           NULL::text, NULL::text, NULL::text, NULL::text, proposal_id
        FROM core
        UNION ALL

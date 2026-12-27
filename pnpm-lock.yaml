@@ -658,6 +658,9 @@ importers:
       '@codexia/module-mcp':
         specifier: workspace:*
         version: link:../../modules/mcp
+      '@codexia/module-story':
+        specifier: workspace:*
+        version: link:../../modules/story
       '@fastify/fast-json-stringify-compiler':
         specifier: 5.2.0
         version: 5.2.0
