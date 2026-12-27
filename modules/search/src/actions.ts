@@ -15,7 +15,7 @@ import {
 import { declaredInput, defineModuleAction, moduleActionInputError } from '@codexia/module-runtime/module-actions';
 import { z } from 'zod/v4';
 import { SnapshotIndexCache } from './index-cache.js';
-import { MAX_TERM_LENGTH } from './limits.js';
+import { MAX_STATE_FILE_BYTES, MAX_TERM_LENGTH } from './limits.js';
 import { combineTerms, nativeTerms, searchableTerms } from './native-terms.js';
 import { createReadingActions } from './reading-actions.js';
 import { type SearchMode, searchDocuments, searchTerms } from './search-ranking.js';
@@ -29,7 +29,6 @@ import {
 } from './terminology.js';
 
 const MAX_VISIBLE_TEXT = 24_000;
-const MAX_REGISTRY_BYTES = 1024 * 1024;
 const NLP_TOKENIZER_CAPABILITY = 'nlp.tokenizer';
 const SEMANTIC_EMBEDDING_CAPABILITY = 'semantic.embedding';
 
@@ -149,13 +148,13 @@ function utf8Bytes(content: string): number {
  */
 function removalRegistryContent(registry: TermRegistry): string {
   const content = serializeRegistry(registry);
-  return utf8Bytes(content) <= MAX_REGISTRY_BYTES ? content : `${JSON.stringify(registry)}\n`;
+  return utf8Bytes(content) <= MAX_STATE_FILE_BYTES ? content : `${JSON.stringify(registry)}\n`;
 }
 
 /** An addition or update must stay readable: the stored bytes are checked before anything is proposed. */
 function boundedRegistryContent(registry: TermRegistry): string {
   const content = serializeRegistry(registry);
-  if (utf8Bytes(content) > MAX_REGISTRY_BYTES)
+  if (utf8Bytes(content) > MAX_STATE_FILE_BYTES)
     throw moduleActionInputError('Search term registry would exceed its 1 MiB limit; remove terms first');
   return content;
 }
@@ -163,7 +162,7 @@ function boundedRegistryContent(registry: TermRegistry): string {
 /** Listing and removal pass no limit so an oversized registry can be shrunk; Core bounds what can be proposed. */
 async function readRegistry(
   reader: SnapshotReader,
-  maxBytes = MAX_REGISTRY_BYTES,
+  maxBytes = MAX_STATE_FILE_BYTES,
 ): Promise<{ registry: TermRegistry; revision: string | null }> {
   const file = await reader.read(TERM_REGISTRY_PATH);
   if (!file) return { registry: { schemaVersion: 1, terms: [] }, revision: null };

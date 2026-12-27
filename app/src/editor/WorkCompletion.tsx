@@ -25,6 +25,7 @@ export interface WorkCompletionHandle {
 
 /** One request, bound to the text and selection it read. It is applied at most once. */
 interface Offer {
+  dictionary: ReadingDictionary;
   view: EditorView;
   doc: Text;
   source: string;
@@ -138,6 +139,7 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
       to,
       ends,
       candidates: result.candidates,
+      dictionary,
     };
     setNotice(degraded);
     offerRef.current = next;
@@ -176,6 +178,15 @@ export const WorkCompletion = forwardRef<WorkCompletionHandle, WorkCompletionPro
       if (bound && !current(bound, readView(), readSource())) close();
     },
   }));
+
+  // Candidates made from an earlier list of registered readings are withdrawn with it.
+  useEffect(() => {
+    const bound = offerRef.current;
+    if (!bound || bound.dictionary === dictionary) return;
+    offerRef.current = null;
+    setOffer(null);
+    listRef.current?.hidePopover();
+  }, [dictionary]);
 
   useEffect(() => {
     const list = listRef.current;

@@ -14,6 +14,7 @@ export interface ReplacementRange {
 
 /** A reading the author registered for the work (MODULES: 作品読み辞書). */
 export interface RegisteredReading {
+  id: string;
   surface: string;
   readings: readonly string[];
   kind?: string;
@@ -25,6 +26,8 @@ export interface WorkCandidate {
   kind?: string;
   /** Ruby in the manuscript with this spelling and reading. Empty for a candidate only the dictionary holds. */
   sources: Array<{ from: number; to: number }>;
+  /** Every registered entry this candidate stands for. */
+  entryIds: string[];
 }
 
 const MAX_QUERY_GRAPHEMES = 64;
@@ -81,7 +84,7 @@ export function lookupWorkCompletion(
 
   const lexemes = rubies(markup).map(node => ({ ...node, key: readingKey(node.reading) }));
   const entries = registered
-    .flatMap(({ surface, readings, kind }) => readings.map(reading => ({ surface, kind, key: readingKey(reading) })))
+    .flatMap(({ id, surface, readings, kind }) => readings.map(reading => ({ id, surface, kind, key: readingKey(reading) })))
     .sort((a, b) => byCodeUnit(a.key, b.key) || byCodeUnit(a.surface, b.surface) || byCodeUnit(a.kind ?? '', b.kind ?? ''));
   for (const at of starts) {
     const reading = readingKey(source.slice(at, end));
@@ -94,10 +97,15 @@ export function lookupWorkCompletion(
     const unique = new Map<string, WorkCandidate>();
     const spellings = new Map<string, WorkCandidate>();
     for (const exact of [true, false]) {
-      for (const { surface, kind, key } of entryMatches) {
+      for (const { id, surface, kind, key } of entryMatches) {
+        if ((key === reading) !== exact) continue;
         const identity = `${surface}\n${key}\n${kind ?? ''}`;
-        if ((key === reading) !== exact || unique.has(identity)) continue;
-        const candidate: WorkCandidate = { text: surface, reading: key, ...(kind ? { kind } : {}), sources: [] };
+        const merged = unique.get(identity);
+        if (merged) {
+          merged.entryIds.push(id);
+          continue;
+        }
+        const candidate: WorkCandidate = { text: surface, reading: key, ...(kind ? { kind } : {}), sources: [], entryIds: [id] };
         unique.set(identity, candidate);
         if (!spellings.has(`${surface}\n${key}`)) spellings.set(`${surface}\n${key}`, candidate);
       }
@@ -108,7 +116,7 @@ export function lookupWorkCompletion(
         const existing = spellings.get(spelling);
         if (existing) existing.sources.push(range);
         else {
-          const candidate: WorkCandidate = { text: base, reading: key, sources: [range] };
+          const candidate: WorkCandidate = { text: base, reading: key, sources: [range], entryIds: [] };
           unique.set(spelling, candidate);
           spellings.set(spelling, candidate);
         }

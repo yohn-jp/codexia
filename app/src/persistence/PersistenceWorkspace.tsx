@@ -290,7 +290,7 @@ export function PersistenceWorkspace({
     sessionBlocked,
     modules,
     moduleError: moduleFeature.error,
-    proposals,
+    projectVersion: moduleSnapshot?.projectVersion,
   });
   const knowledgeBrowse = useKnowledgeBrowse(coordinator, projectId, sessionBlocked);
   const knowledge = useKnowledge(

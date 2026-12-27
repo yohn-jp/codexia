@@ -1,12 +1,9 @@
 import { codePointLength } from '@codexia/contracts';
 import { readingKey } from '@codexia/contracts/manuscript';
-import { MAX_TERM_LENGTH } from './limits.js';
+import { MAX_READING_KIND_LENGTH, MAX_READINGS_PER_ENTRY, MAX_TERM_LENGTH } from './limits.js';
 
 /** 作品読み辞書の保存形式。用語レジストリとは別の作者データで、参照先を必須にしない。 */
 export const READING_DICTIONARY_PATH = 'meta/scriptorium/modules/search/readings.json';
-export const MAX_READING_ENTRIES = 5_000;
-export const MAX_READINGS_PER_ENTRY = 8;
-export const MAX_READING_KIND_LENGTH = 32;
 export const READING_ENTRY_ID = /^[A-Za-z0-9_-]{1,96}$/u;
 
 export interface ReadingEntry {
@@ -31,7 +28,7 @@ export function hasRepeatedReading(readings: readonly string[]): boolean {
 
 export function parseReadingDictionary(value: unknown): ReadingDictionary {
   const dictionary = value as Partial<ReadingDictionary> | null;
-  if (dictionary?.schemaVersion !== 1 || !Array.isArray(dictionary.entries) || dictionary.entries.length > MAX_READING_ENTRIES) {
+  if (dictionary?.schemaVersion !== 1 || !Array.isArray(dictionary.entries)) {
     throw new TypeError('Reading dictionary has an unsupported format');
   }
   const ids = new Set<string>();
