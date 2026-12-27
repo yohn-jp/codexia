@@ -699,6 +699,29 @@ test('R5 records nothing when the promoted screen never appears within the bound
   }
 });
 
+test('R5 stops at once on a state that is neither the previous one nor the certified candidate', async () => {
+  const other = { ...enrollmentCandidate.identity, sourceSha: 'b'.repeat(40) };
+  for (const [unexpected, refusal] of [
+    [{ frontend: other }, /API epoch|identity|immutable/u],
+    [{ deployment: { versionId: retriedVersion } }, /Worker version changed/u],
+  ]) {
+    for (const versionId of [oldVersion, newVersion]) {
+      const f = await enrollmentFixture();
+      let reads = 0;
+      const edge = {
+        ...f.client,
+        observeLifecycle: async options => {
+          const observed = await f.client.observeLifecycle(options);
+          return reads++ === 0 ? { ...observed, deployment: { versionId }, ...unexpected } : observed;
+        },
+      };
+      await assert.rejects(f.publish({ edge, observed: await f.observe() }), refusal);
+      assert.equal(f.records.length, 0);
+      assert.equal(f.state.waits, 0);
+    }
+  }
+});
+
 test('R5 replaces only the observed older Worker version and reconciles a lost promotion response', async () => {
   const f = await enrollmentFixture();
   f.state.replyLost = true;

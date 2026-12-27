@@ -63,22 +63,19 @@ export async function publishInitialFrontend({
     await edge.deployForOwnerEnrollment({ observed, staged, artifactDigest });
   }
   // The deployment was accepted above. While reads still show the approved previous state, nothing is sent again and
-  // nothing is recorded; any other state is judged at once.
+  // nothing is recorded. A third Worker version stops here; a third screen identity ends the wait and is refused below.
   const previousVersionId = observed.deployment?.versionId ?? null;
-  const stillPropagating = after => {
-    if (!needsPublication || isDeepStrictEqual(after.frontend, candidate.identity)) return false;
+  const previousFrontend = observed.frontend ?? null;
+  const promoted = after => {
+    assert.equal(after.ingressDigest, observed.ingressDigest, 'Canonical ingress changed during frontend publication');
+    if (!needsPublication) return true;
     const versionId = after.deployment?.versionId ?? null;
-    if (versionId === previousVersionId) return true;
-    return versionId === stagedVersionId && (!after.frontend || isDeepStrictEqual(after.frontend, observed.frontend));
+    assert.ok(versionId === previousVersionId || versionId === stagedVersionId, 'Frontend Worker version changed after publication');
+    const frontend = after.frontend ?? null;
+    if (isDeepStrictEqual(frontend, candidate.identity)) return versionId === stagedVersionId;
+    return frontend !== null && !isDeepStrictEqual(frontend, previousFrontend);
   };
-  const after = await observeUntil(
-    () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true }),
-    current => {
-      assert.equal(current.ingressDigest, observed.ingressDigest, 'Canonical ingress changed during frontend publication');
-      return !stillPropagating(current);
-    },
-    wait,
-  );
+  const after = await observeUntil(() => edge.observeLifecycle({ backendExpected: false, ownerSetup: true }), promoted, wait);
   assertInitialFrontendReady(after, candidate.identity, candidate.artifactDigest);
   await assertCurrentSource();
   await recordRelease(release);
