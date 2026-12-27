@@ -41,6 +41,7 @@ export function ManuscriptView({
   onPositionMismatch,
   onSelectionChange,
   editorReadOnly,
+  readingDictionary,
   onEditorChange,
   evidenceJump,
   evidenceJumpBlocked,
@@ -67,6 +68,7 @@ export function ManuscriptView({
   onPositionMismatch: () => void;
   onSelectionChange: (selection: { from: number; to: number; text: string } | null) => void;
   editorReadOnly: boolean;
+  readingDictionary: Parameters<typeof ActiveManuscriptInput>[0]['readingDictionary'];
   onEditorChange: Parameters<typeof ActiveManuscriptInput>[0]['onChange'];
   evidenceJump: EvidenceJump | undefined;
   /** Unsaved input or a conflict: the evidence position of the stored Revision is not shown on the editor text. */
@@ -102,6 +104,7 @@ export function ManuscriptView({
           onSelectionChange={onSelectionChange}
           readOnly={editorReadOnly}
           onChange={onEditorChange}
+          readingDictionary={readingDictionary}
           evidenceRangeRequest={
             evidenceJump?.positionConfirmed &&
             evidenceJump.projectId === projectId &&
