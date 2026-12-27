@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-  # GitHub Merge Queue candidates: exact group head, full obligations; same-tree proof may replace execution.
+  # Merge Queue and main: reuse only independently certified exact-source proof.
   merge_group:
     types:
       - checks_requested
@@ -80,10 +80,12 @@ jobs:
         run: node scripts/ci/evidence/reuse-coverage-proof.mjs plan
       - name: Resolve reusable merged PR source proof
         id: reuse
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' || github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/certification/reuse-merged-pr.mjs plan
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -579,7 +581,7 @@ jobs:
       - name: Install frozen CI evidence dependencies
         run: pnpm --filter @codexia/ci-evidence --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Select latest exact-run plan and job inventory
-        if: needs.plan.outputs.reuse != 'true'
+        if: needs.plan.outputs.reuse != 'true' || github.event_name == 'push'
         id: select-plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -589,7 +591,7 @@ jobs:
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/ci/certification/select-plan.mjs
       - name: Download selected plan by exact artifact ID
-        if: needs.plan.outputs.reuse != 'true'
+        if: needs.plan.outputs.reuse != 'true' || github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -634,6 +636,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/ci/certification/reuse-merged-pr.mjs certify
+      - name: Certify reused exact-SHA main queue proof
+        if: needs.plan.outputs.reuse == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEXIA_REQUIRED_RESULTS: ${{ toJSON(needs) }}
+          CODEXIA_CI_PLAN_PATH: ${{ runner.temp }}/ci-plan/ci-plan.json
+          CODEXIA_PUBLIC_ORIGIN: ${{ vars.CODEXIA_PUBLIC_ORIGIN }}
+          CODEXIA_MANAGEMENT_HOSTNAME: ${{ vars.CODEXIA_MANAGEMENT_HOSTNAME }}
         run: node scripts/ci/certification/reuse-merged-pr.mjs certify
   repowise_coverage:
     name: repowise-coverage

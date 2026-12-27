@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { createGitHubProofClient } from '../evidence/proof-client.mjs';
 import { requiredBuildProfile, VERIFICATION_GROUPS } from '../impact/contract.mjs';
 import { createVerificationPlan, planDigest } from '../impact/plan.mjs';
+import * as sourceProof from './reuse-merged-pr.mjs';
 import {
   assertCandidatePlan,
   assertCompactNeeds,
@@ -33,7 +35,8 @@ const digest = `sha256:${'e'.repeat(64)}`;
 const workflowPath = '.github/workflows/verify.yml';
 const status = { status: 'completed', conclusion: 'success' };
 
-function fixture(files = ['package.json']) {
+function fixture(files = ['package.json'], event = 'pull_request') {
+  const producerSha = event === 'merge_group' ? sourceSha : head;
   const git = args => {
     if (args[0] === 'rev-list') return `${[sourceSha, base, head].join(' ')}\n`;
     if (args[0] === 'merge-base') return `${base}\n`;
@@ -66,12 +69,12 @@ function fixture(files = ['package.json']) {
     ...common,
     id: 20,
     run_number: 20,
-    head_sha: head,
-    head_branch: 'feature/example',
-    event: 'pull_request',
+    head_sha: producerSha,
+    head_branch: event === 'merge_group' ? `gh-readonly-queue/main/pr-7-${base}` : 'feature/example',
+    event,
     pull_requests: [{ number: 7, head: pr.head, base: pr.base }],
   };
-  const plan = createVerificationPlan({ files, event: 'pull_request', sha: head, base });
+  const plan = createVerificationPlan({ files, event, sha: producerSha, base });
   const job = (name, run, extra = {}) => ({
     name,
     ...status,
@@ -102,7 +105,7 @@ function fixture(files = ['package.json']) {
       digest,
       size_in_bytes: 100,
       created_at: '2026-11-17T10:01:00Z',
-      workflow_run: { id: prRun.id, head_sha: head, repository_id: repo.id, head_repository_id: repo.id },
+      workflow_run: { id: prRun.id, head_sha: producerSha, repository_id: repo.id, head_repository_id: repo.id },
     };
     artifacts.push(item);
     contents.set(item.id, content);
@@ -119,7 +122,7 @@ function fixture(files = ['package.json']) {
       group,
       {
         group,
-        sha: head,
+        sha: producerSha,
         planDigest: planDigest(plan),
         results: VERIFICATION_GROUPS[group].filter(task => plan.tasks.includes(task)).map(task => ({ task, status: 'passed' })),
       },
@@ -131,7 +134,7 @@ function fixture(files = ['package.json']) {
     if (profile) {
       report.profileArtifact = {
         profile,
-        sourceSha: head,
+        sourceSha: producerSha,
         planDigest: planDigest(plan),
         runId: String(prRun.id),
         producerJob: `build-${profile}`,
@@ -145,8 +148,8 @@ function fixture(files = ['package.json']) {
   const page = (key, values) => ({ total_count: values.length, [key]: values });
   const request = async endpoint => {
     if (endpoint.startsWith('actions/workflows/')) {
-      assert.ok(endpoint.includes(`head_sha=${head}`));
-      assert.ok(endpoint.includes('event=pull_request'));
+      assert.ok(endpoint.includes(`head_sha=${producerSha}`));
+      assert.ok(endpoint.includes(`event=${event}`));
       return page('workflow_runs', state.runs);
     }
     if (endpoint === 'pulls/7') return state.pr;
@@ -1131,8 +1134,16 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
   const refusedEarly = [
     ['unknown command', { command: 'bogus' }, /falsy value/u],
     ['queue cannot be dedicated', { env: queueEnv, payload: queuePayload }, /strictly equal/u],
-    ['main push cannot plan queue reuse', { command: 'plan', payload: pushPayload }, /strictly equal/u],
-    ['main push cannot certify queue reuse', { command: 'certify', payload: pushPayload }, /strictly equal/u],
+    [
+      'manual run cannot plan queue reuse',
+      { command: 'plan', env: { GITHUB_EVENT_NAME: 'workflow_dispatch' }, payload: pushPayload },
+      /strictly equal/u,
+    ],
+    [
+      'PR cannot certify queue reuse',
+      { command: 'certify', env: { GITHUB_EVENT_NAME: 'pull_request' }, payload: pushPayload },
+      /strictly equal/u,
+    ],
     [
       'queue ref',
       { command: 'plan', env: { ...queueEnv, GITHUB_REF: 'refs/heads/main' }, payload: queuePayload },
@@ -1155,6 +1166,11 @@ test('proof commands refuse a wrong event, ref, identity or payload before trust
     ['push ref', { payload: { ...pushPayload, ref: 'refs/heads/dev' } }, 'Expected values to be strictly equal:'],
     ['push after', { payload: { ...pushPayload, after: base } }, 'Expected values to be strictly equal:'],
     ['push forced', { payload: { ...pushPayload, forced: true } }, 'Expected values to be strictly equal:'],
+    [
+      'main queue proof rejects forced push',
+      { command: 'plan', payload: { ...pushPayload, forced: true } },
+      'Expected values to be strictly equal:',
+    ],
     ['push deleted', { payload: { ...pushPayload, deleted: true } }, 'Expected values to be strictly equal:'],
     [
       'queue source',
@@ -1199,4 +1215,37 @@ test('an unselected Full-model job must be the skipped placeholder', async () =>
   const executed = make();
   executed.state.jobs.find(j => j.name === 'full-model-oci').conclusion = 'success';
   await expectReason(readReusableMainEvidence(executed.args), 'EQ', 'unselected model executed');
+});
+
+test('main revalidates a completed full queue run of exactly the same SHA and configuration-bound plan', async () => {
+  const { args, state, plan } = fixture(['package.json'], 'merge_group');
+  const configurationIdentity = 'e'.repeat(64);
+  const mainPlan = createVerificationPlan({ files: plan.files, event: 'push', sha: sourceSha, base, configurationIdentity });
+  const { get: request } = createGitHubProofClient({
+    repository,
+    token: 'fixture-token',
+    request: async address => {
+      const url = new URL(String(address));
+      return Response.json(await args.request(url.pathname.replace(`/repos/${repository}/`, '') + url.search));
+    },
+  });
+  const input = { ...args, request, currentRun: { ...args.currentRun, created_at: merged }, mainPlan, configurationIdentity };
+  const evidence = await sourceProof.readReusableMainQueueEvidence(input);
+  assert.equal(evidence.receipt.headSha, sourceSha);
+  assert.equal(evidence.receipt.runId, state.prRun.id);
+  await assert.rejects(
+    sourceProof.readReusableMainQueueEvidence({ ...input, configurationIdentity: tree + tree.slice(0, 24) }),
+    /configuration/u,
+  );
+  state.prRun.head_sha = head;
+  await assert.rejects(sourceProof.readReusableMainQueueEvidence(input), /No exact verification run/u);
+  state.prRun.head_sha = sourceSha;
+  state.runs.push({ ...state.prRun, id: 21, run_number: 21, conclusion: 'failure' });
+  await assert.rejects(sourceProof.readReusableMainQueueEvidence(input), /Latest Queue verification is not successful/u);
+  state.runs.pop();
+  state.jobs.at(-1).steps = [{ name: 'Certify reused exact-tree queue proof', ...status }];
+  await assert.rejects(sourceProof.readReusableMainQueueEvidence(input), /proof step/u);
+  state.jobs.at(-1).steps = [{ name: 'Certify every required exact-source matrix element', ...status }];
+  state.artifacts[0].expired = true;
+  await assert.rejects(sourceProof.readReusableMainQueueEvidence(input));
 });

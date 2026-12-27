@@ -5,6 +5,8 @@ import {
   assertReleaseIdentity,
   assertVerificationJobs,
   assertVerificationLeafJobs,
+  assertVerificationRunJobs,
+  PR_PROOF_SKIPPED_JOBS,
   releaseVerificationState,
   verifiedSourceRun,
 } from './policy.mjs';
@@ -167,4 +169,44 @@ test('main release polling stops on terminal exact-source failure without accept
     'waiting',
   );
   assert.throws(() => verifiedSourceRun([failed, cancelled], sha));
+});
+
+test('main release accepts only independently certified compact exact-queue proof', () => {
+  const actual = { ...run, run_attempt: 1 };
+  const job = (name, conclusion = 'success') => ({
+    name,
+    status: 'completed',
+    conclusion,
+    run_id: actual.id,
+    run_attempt: 1,
+    head_sha: sha,
+  });
+  const jobs = [
+    job('plan'),
+    ...PR_PROOF_SKIPPED_JOBS.map(name => job(name, 'skipped')),
+    {
+      ...job('certification'),
+      steps: [{ name: 'Certify reused exact-SHA main queue proof', status: 'completed', conclusion: 'success' }],
+    },
+  ];
+  assert.doesNotThrow(() => assertVerificationRunJobs(jobs, actual));
+  assert.throws(() => assertVerificationRunJobs(jobs, { ...actual, event: 'workflow_dispatch' }));
+  assert.throws(() =>
+    assertVerificationRunJobs(
+      jobs.map(j => (j.name === 'certification' ? { ...j, steps: [] } : j)),
+      actual,
+    ),
+  );
+  assert.throws(() =>
+    assertVerificationRunJobs(
+      jobs.map(j => (j.name === 'biome' ? { ...j, conclusion: 'failure' } : j)),
+      actual,
+    ),
+  );
+  assert.throws(() =>
+    assertVerificationRunJobs(
+      jobs.filter(j => j.name !== 'biome'),
+      actual,
+    ),
+  );
 });
