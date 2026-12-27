@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?Missing Verify plan image}
+    environment:
+      POSTGRES_DB: codexia_test
+      POSTGRES_USER: codexia
+      POSTGRES_PASSWORD: codexia
+    ports:
+      - '127.0.0.1:5432:5432'
+    tmpfs:
+      - /var/lib/postgresql:rw,size=1g
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'codexia', '-d', 'codexia_test']
+      start_period: 5s
+      start_interval: 1s
+      interval: 5s
+      timeout: 5s
+      retries: 10

@@ -296,3 +296,20 @@ test('Repowise native service image is deterministically derived from the Quadle
   assert.deepEqual(definition.on, { push: { branches: ['main'] }, workflow_dispatch: null });
   assert.ok(definition.jobs['runtime-evidence'].steps.every(step => !/podman run|docker run/u.test(step.run ?? '')));
 });
+
+test('browser validation requires the isolated PostgreSQL container from the selected profile', () => {
+  const profile = parse(readFileSync(new URL('../../../.github/workflows/verify-profile.yml', import.meta.url), 'utf8'));
+  const browser = profile.jobs.browser;
+  const setup = browser.steps.find(step => step.id === 'browser-setup');
+  const validate = browser.steps.find(step => step.env?.CODEXIA_TEST_POSTGRES_CONTAINER);
+  assert.deepEqual(browser.needs, ['build']);
+  assert.equal(browser.services?.postgres, undefined);
+  assert.equal(browser.env.POSTGRES_IMAGE, `\${{ inputs.postgres_image }}`);
+  assert.match(setup.run, /docker compose up --wait /u);
+  assert.match(validate.if, /steps\.browser-setup\.outcome == 'success'/u);
+  assert.equal(validate.env.CODEXIA_TEST_POSTGRES_CONTAINER, `\${{ steps.browser-setup.outputs.container }}`);
+  assert.equal(browser.steps.find(step => step.run === 'docker compose down --volumes')?.if, 'always()');
+  const { postgres } = parse(readFileSync(new URL(`../../../${browser.env.COMPOSE_FILE}`, import.meta.url), 'utf8')).services;
+  assert.deepEqual(postgres.ports, ['127.0.0.1:5432:5432']);
+  assert.deepEqual(postgres.healthcheck.test, ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'codexia', '-d', 'codexia_test']);
+});
