@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2f3bbc9ee43e148e572e503f15505635
 STATEMENT: >>>
-**iOSで採用済みのnative targetはSwiftUIであり、執筆機能としては提供しない。ネイティブclientの受入は延期するが、免除しない。** iOS workflowは[`.github/workflows/ios-editor.yml`](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml)の`workflow_dispatch`による手動起動に限る。本書は生成物の作成と端末への配布境界を定める。製品境界と受入条件は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]、[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面遷移]、[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]、[LINK: DOC-ARCHITECTURE-CORE, Core]を正本とする。workflowとbuild設定はそれぞれの設定ファイルを参照し、実行証拠はCIとPRに記録する。
+本書はiOSアプリのビルド、署名、端末への配布と実機検証を扱う。SwiftUIは採用済みの設計目標であり、提供と配布の再開は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]に従う。開発凍結中の手動実行と受入の延期は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]に従い、実行証拠はCIとPRに記録する。
 <<<
 
 [[SECTION]]
@@ -23,7 +23,7 @@ TITLE: 目標と境界
 [TEXT]
 MID: 9ccb41de683c863b9788066257f012a5
 STATEMENT: >>>
-個人所有のiPhoneで使う**ネイティブSwiftUI**のiOS applicationを提供する。Desktop WebはWindows上のChromium（Chrome/Edge）で動作するReact applicationとする。iOS buildと端末受入にはmacOS上のXcode環境を使い、macOS用執筆clientは対象に含めない。Mobile Web/PWA、Capacitor/Ionic WebViewによる執筆、WebView上のCodeMirror、React Mobile shellとの同等性は対象外とする。iOSとDesktopではUI部品、route state、client application実装を共有しない。両clientは共通のFastify/Better Auth/Core/PostgreSQL APIと原稿認可契約を使う。Core、DB、MCPを端末へ移さない。
+対象端末は個人所有のiPhoneとする。ビルドと端末受入にはmacOS上のXcodeを使う。macOS用の執筆クライアントは対象外とする。クライアントの構成は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-1-decision-and-scope, iOSの採用方針と適用範囲]、画面遷移は[LINK: DOC-DESIGN-USER-SCREEN-FLOW, 利用者向け画面遷移]に従う。端末にはサーバー側の[LINK: DOC-ARCHITECTURE-CORE, Core]、DB、MCPを配布しない。
 
 Webのstatic assetはCloudflare Accessの背後で配信する。iOS appからHTTPS APIへの接続、公開OAuth client、PKCE、owner/project/effect認可の条件は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]と[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI設計]が所有する。Webと同じhostnameへの配備だけでは、Accessに依存しないAPI到達性を証明**しない**。ingressの構成は[配備概要](https://github.com/yohn-jp/codexia/blob/main/docs/deployment/README.md)を参照する。
 
@@ -94,7 +94,7 @@ STATEMENT: >>>
 - 実機で日本語IME（変換・再変換・取消し）、選択・undo、editor focus、safe area、hardware/software keyboard、長い原稿、VoiceOver、読書、native navigationを検証する。latency/memoryの計測と実機記録を残す。
 - 使い捨ての実API/PostgreSQLで、作成・編集、server save receipt、保存中の追加入力、応答不明、offline/force quit/local journal、revision競合、提案の承認・適用、projectをまたぐ変更の拒否を検証する。
 - upgrade後にre-sign/installし、保留中の下書き、author scope、認証lifecycle、設定が維持されることを検証する。data lossの危険や復旧方法は証拠に記録する。
-- Mobile Web/PWA、Ionic/Capacitor、`/mobile/` route、mobile React viewport E2Eを製品対象から廃止する。native受入とは別に、source inventoryとDesktop/reader/consoleの回帰証拠を確認する。未実装の対象を完了済みと扱わない。
+- [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-1-decision-and-scope, iOSの採用方針と適用範囲]で対象外としたモバイルWebの執筆経路について、専用の依存関係やReactのモバイル画面試験を含めて撤去を確認する。ネイティブ受入とは別に、ソース一覧とDesktop、公開リーダー、コンソールの回帰試験の証拠を確認する。未実装の対象を完了済みと扱わない。
 
 参考資料：[Apple公式のdeveloper account案内](https://developer.apple.com/help/account/basics/about-your-developer-account/)、[RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)、[ASWebAuthenticationSession](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/)、[SideStore FAQ](https://docs.sidestore.io/docs/faq)。
 <<<
