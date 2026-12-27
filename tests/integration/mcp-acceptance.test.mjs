@@ -48,6 +48,7 @@ if (!DATABASE_URL) throw new Error('CODEXIA_TEST_DATABASE_URL must name a dispos
 const FIXTURE_ISSUER = 'https://mcp-acceptance.codexia.test/api/auth';
 const FIXTURE_RESOURCE = 'https://mcp-acceptance.codexia.test/mcp';
 const FIXTURE_AUTHORITY = new URL(FIXTURE_RESOURCE).host;
+const FIXTURE_API_RESOURCE = 'https://mcp-acceptance.codexia.test/api';
 const FIXTURE_SUBJECT = 'owner';
 const IOS_CLIENT = 'acceptance-ios';
 const MCP_CLIENT = 'acceptance-mcp';
@@ -61,7 +62,7 @@ function createOpaqueRequests() {
       claims.set(token, {
         active: true,
         iss: FIXTURE_ISSUER,
-        aud: FIXTURE_RESOURCE,
+        aud: clientId === IOS_CLIENT ? FIXTURE_API_RESOURCE : FIXTURE_RESOURCE,
         sub: FIXTURE_SUBJECT,
         client_id: clientId,
         exp: Math.floor(Date.now() / 1000) + (expired ? -30 : ttlSeconds),
@@ -78,15 +79,15 @@ function createOpaqueRequests() {
 function clientAdmission(projectIds, introspectAccessToken, otherClientProjectIds = []) {
   const verifier = {
     issuer: FIXTURE_ISSUER,
-    audience: FIXTURE_RESOURCE,
     ownerSubject: FIXTURE_SUBJECT,
     introspectAccessToken,
   };
   return {
-    betterAuth: { issuer: FIXTURE_ISSUER, audience: FIXTURE_RESOURCE },
-    oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: [IOS_CLIENT] },
+    betterAuth: { issuer: FIXTURE_ISSUER, audience: FIXTURE_API_RESOURCE, mcpResource: FIXTURE_RESOURCE },
+    oauthOwner: { ...verifier, audience: FIXTURE_API_RESOURCE, requiredScopes: ['codexia:api'], allowedClientIds: [IOS_CLIENT] },
     oauthMcp: {
       ...verifier,
+      audience: FIXTURE_RESOURCE,
       ownerClientIds: [IOS_CLIENT],
       projectIdsFor: async clientId => {
         if (clientId === MCP_CLIENT) return projectIds;
@@ -1782,7 +1783,7 @@ test('[TEST-MCPV-006-006] MCP keeps concurrent requests, clients, principals and
   };
   await denied('other client on an assignment it does not hold', await send(projectA, host.credentials.other), 404, 'PROJECT_NOT_FOUND');
   await denied("MCP client on another client's assignment", await send(projectC, host.credentials.mcp), 404, 'PROJECT_NOT_FOUND');
-  await denied('author principal on the MCP boundary', await send(projectA, host.credentials.owner), 403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED');
+  await denied('author principal on the MCP boundary', await send(projectA, host.credentials.owner), 401, 'OAUTH_TOKEN_INVALID');
   await denied(
     'anonymous request',
     await rawMcpRequest(host, { path: mcpPath(projectA), headers: { 'Content-Type': 'application/json' }, body: initialize }),
