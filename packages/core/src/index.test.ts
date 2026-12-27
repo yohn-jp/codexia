@@ -1029,6 +1029,32 @@ test('stale proposal cannot overwrite a newer canonical body', async () => {
   await assert.rejects(core.apply(p.id, b));
   assert.equal((await core.readScene(p.id, 's1')).text, 'A');
 });
+test('a metadata update stays proposable after unrelated saves and is refused only when its own target changed', async () => {
+  const p = await hierarchy(),
+    reader = await core.reader(p.id),
+    path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml',
+    body = 'manuscript/v1/c1/s1.md',
+    scene = present(await reader.read(path)),
+    update = (content: string): ChangeOperation => ({
+      ...operation(reader.snapshot, path, content, scene.revision),
+      effect: 'metadata',
+    }),
+    propose = (candidate: ChangeOperation) =>
+      core.propose(p.id, { id: randomUUID(), snapshot: reader.snapshot, operations: [candidate], source: 'mcp' });
+  const first = update(`${scene.content}summary: first\n`);
+  const second = update(`${scene.content}summary: second\n`);
+  await accept(p.id, operation(reader.snapshot, body, 'Saved by the author', present(await reader.read(body)).revision));
+  const current = (await core.observe(p.id)).snapshot;
+  assert.ok(current.projectVersion > reader.snapshot.projectVersion);
+
+  await accept(p.id, first, reader.snapshot);
+  assert.equal(present(await (await core.reader(p.id)).read(path)).content.includes('summary: first'), true);
+  assert.equal((await core.readScene(p.id, 's1')).text, 'Saved by the author');
+
+  await assert.rejects(propose(second), { status: 409, code: 'revision_conflict' });
+  // A creation depends on more than its own path, so it keeps the project version fence.
+  await assert.rejects(propose(operation(reader.snapshot, 'bible/new.yaml', 'New')), { code: 'project_version_conflict' });
+});
 test('disjoint operations approved together can apply in sequence', async () => {
   const p = await project(),
     reader = await core.reader(p.id),

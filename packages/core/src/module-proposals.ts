@@ -49,6 +49,13 @@ function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][
     return null;
   }
 }
+/**
+ * Whether an operation's preconditions cover everything it was prepared from, so it may be registered after the
+ * project version has advanced. Creations, deletions, ordering and manuscript writes keep the version fence.
+ */
+function updatesExistingMetadata({ effect, writes }: ChangeOperation): boolean {
+  return effect === 'metadata' && writes.every(write => write.revision !== null && write.content !== null);
+}
 /** Refusals that the operation alone decides, both for a new proposal and for one stored before them. */
 function assertCurrentOperation(operation: ChangeOperation): void {
   for (const write of operation.writes) {
@@ -258,13 +265,12 @@ export class ModuleProposals {
         return registered.status.proposal;
       }
 
-      try {
-        await transaction.assertProjectVersion(pid(projectId), proposal.snapshot.projectVersion);
-      } catch (error) {
-        if (error instanceof PersistenceError && error.code === 'conflict') {
-          fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
-        }
-        throw error;
+      // Another document's save advances the project version, so it alone does not make a metadata update stale.
+      const project = await transaction.getProject(pid(projectId));
+      const observed = proposal.snapshot.projectVersion;
+      const advanced = observed !== project?.version;
+      if (advanced && !(project && observed < project.version && proposal.operations.every(updatesExistingMetadata))) {
+        fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
       }
       const manifest = await constructCurrentManifest(transaction, projectId);
       // Read once, and only for a proposal that creates hierarchy.
@@ -275,6 +281,7 @@ export class ModuleProposals {
       };
       for (const operation of proposal.operations) {
         assertCurrentOperation(operation);
+        if (advanced) await validateApplyPreconditions(transaction, projectId, manifest, proposal, operation);
         await assertStaticallyApplicable(transaction, projectId, manifest, operation, hierarchyMappings);
         assertKnowledgeRevision(manifest, operation);
         assertEvidenceRevisions(manifest, proposal, operation);
@@ -311,7 +318,7 @@ export class ModuleProposals {
           clientId: coauthor.clientId,
           subject: coauthor.subject,
           grantRevision: coauthor.grantRevision,
-          beforeProjectVersion: proposal.snapshot.projectVersion,
+          beforeProjectVersion: manifest.project.version,
           afterProjectVersion: after.version,
         };
         await transaction.saveModuleRecord({
