@@ -44,12 +44,14 @@ final class WorkCompletionController: ObservableObject {
         self.coordinator = nil
     }
 
-    /// A new dictionary ends every request made against the old one: cancelling advances the request generation,
-    /// which both display and accept check.
+    /// A new dictionary ends the requests that used entries of the old one: cancelling advances the request
+    /// generation, which both display and accept check. Ruby-only candidates stay, as every save reads again.
     func use(_ dictionary: ReadingDictionary) {
         guard dictionary != self.dictionary else { return }
+        let lookupUsesEntries = pending != nil && !self.dictionary.entries.isEmpty
         self.dictionary = dictionary
-        let withdrawn = offer != nil
+        let withdrawn = offer?.candidates.contains { !$0.entryIds.isEmpty } ?? false
+        guard withdrawn || lookupUsesEntries else { return }
         cancel()
         if withdrawn { notice = "登録した読みを取り直すため候補を閉じました。もう一度呼び出してください。" }
     }
