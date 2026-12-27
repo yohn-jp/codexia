@@ -190,6 +190,11 @@ assert.deepEqual(publicEndpointPaths, {
   oauth_consent_page: '/oauth/consent',
   oauth_static_assets: '/oauth/assets/*',
 });
+// The HTTP contract owns the MCP route; the public contract may only publish a route it declares.
+assert.ok(
+  (await read('packages/http-contract/src/routes-core.tsp')).includes(`@route("${publicProtocolPaths.mcp.path}")`),
+  'The published MCP path is not a declared HTTP route',
+);
 for (const endpoint of Object.values(publicProtocolPaths)) {
   assert.equal(typeof endpoint.name, 'string');
   assert.ok(endpoint.name.startsWith('Codexia '));

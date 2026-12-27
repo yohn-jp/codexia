@@ -4,6 +4,7 @@ import {
   type BrowserModuleContext,
   type BrowserModuleDefinition,
   codePointLimitMessage,
+  mcpResourceUrl,
   protectedResourceMetadataUrl,
   snapshotKey,
 } from '@codexia/contracts';
@@ -318,7 +319,7 @@ function mountContext(root: HTMLElement, context: BrowserModuleContext, form: Pa
       notice.textContent = '接続先を確認しています…';
       try {
         // An anonymous challenge confirms this is an MCP route, not a preview or login page.
-        const url = new URL('/mcp', window.location.href);
+        const url = new URL(mcpResourceUrl(window.location.href));
         const expected = protectedResourceMetadataUrl(url.href);
         const reply = await fetch(url, {
           credentials: 'omit',

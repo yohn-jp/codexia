@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { mcpResourceUrl } from '@codexia/contracts';
 import type { SetupRegistration } from '../owner-setup-store.js';
 
 export interface BetterAuthRuntimeConfig {
@@ -111,7 +112,7 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
   const audience = config.apiAudience ?? new URL('/api', publicOrigin).toString();
   assertHttpsUrl(audience, 'CODEXIA_API_AUDIENCE', config.allowInsecureLoopbackForTests);
   if (new URL(audience).pathname !== '/api') throw new Error('CODEXIA_API_AUDIENCE must identify the public API resource');
-  const mcpResource = new URL('/mcp', audience).toString();
+  const mcpResource = mcpResourceUrl(audience);
   if (
     !config.databaseUrl.trim() ||
     (config.oidcClientId !== undefined && !config.oidcClientId.trim()) ||

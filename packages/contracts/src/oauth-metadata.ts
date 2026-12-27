@@ -47,6 +47,11 @@ function parseHttpsIdentifier(value: string, label: string): URL {
   return parsed;
 }
 
+/** Resource identifier of the public MCP endpoint on the given origin; it is the URL clients connect to. */
+export function mcpResourceUrl(origin: string): string {
+  return new URL('/mcp', origin).href;
+}
+
 /**
  * Construct the RFC 9728 well-known URL for a path-bearing resource identifier.
  * For example, `https://api.example/api` maps to

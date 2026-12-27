@@ -5,7 +5,7 @@ import { probePublicOAuthEdge } from './public-oauth-edge.mjs';
 const origin = 'https://api.codexia.example';
 const resourceUrl = `${origin}/.well-known/oauth-protected-resource/mcp`;
 const resourceMetadata = {
-  resource: `${origin}/api`,
+  resource: `${origin}/mcp`,
   authorization_servers: [`${origin}/api/auth`],
   scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
   bearer_methods_supported: ['header'],
@@ -83,7 +83,7 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
   const { calls, fetchImpl } = fixtureFetch();
   const result = await probePublicOAuthEdge({ origin, fetchImpl });
   assert.deepEqual(result, {
-    resource: `${origin}/api`,
+    resource: `${origin}/mcp`,
     issuer: `${origin}/api/auth`,
     mcpUnauthorizedStatus: 401,
     protectedApiUnauthorizedStatus: 401,
@@ -131,7 +131,7 @@ test('public OAuth probe rejects incorrect resource metadata and missing MCP bea
   const { fetchImpl: wrongResource } = fixtureFetch({
     '/.well-known/oauth-protected-resource/mcp': () => response({ ...resourceMetadata, resource: `${origin}/` }),
   });
-  await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: wrongResource }), /configured API audience/u);
+  await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: wrongResource }), /public MCP resource/u);
 
   const { fetchImpl: missingChallenge } = fixtureFetch({
     '/mcp': () => response({ error: 'unauthorized' }, 401),

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { createDeploymentEdge } from '../../release/frontend/initial-publication.mjs';
+import { createDeploymentEdge, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -205,11 +205,11 @@ const protocolPaths = () =>
 export { retiredProtocolResources };
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
- * exactly the contracted overrides. A partial set is never read as enabled; it is stopped unless the transition is requested.
+ * a full set of public overrides. A set from an earlier path contract stays enabled, so the approved run converges it
+ * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  const declared = protocolPaths().map(item => `public ${item}`);
-  return JSON.stringify(observation.publicPathOverrides) === JSON.stringify(declared);
+  return publishedOverrides(observation.publicPathOverrides, protocolPaths());
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
