@@ -170,7 +170,7 @@ assert.ok(!uiRoutes.originRoutes.some(pattern => identityProbes.frontend.path.st
 const publicEndpointPaths = Object.fromEntries(Object.entries(publicProtocolPaths).map(([key, endpoint]) => [key, endpoint.path]));
 assert.deepEqual(publicEndpointPaths, {
   mcp: '/mcp',
-  protected_resource_metadata: '/.well-known/oauth-protected-resource/api',
+  protected_resource_metadata: '/.well-known/oauth-protected-resource/mcp',
   authorization_server_metadata: '/.well-known/oauth-authorization-server/api/auth',
   oauth_authorize: '/api/auth/oauth2/authorize',
   oauth_token: '/api/auth/oauth2/token',
@@ -190,6 +190,11 @@ assert.deepEqual(publicEndpointPaths, {
   oauth_consent_page: '/oauth/consent',
   oauth_static_assets: '/oauth/assets/*',
 });
+// The HTTP contract owns the MCP route; the public contract may only publish a route it declares.
+assert.ok(
+  (await read('packages/http-contract/src/routes-core.tsp')).includes(`@route("${publicProtocolPaths.mcp.path}")`),
+  'The published MCP path is not a declared HTTP route',
+);
 for (const endpoint of Object.values(publicProtocolPaths)) {
   assert.equal(typeof endpoint.name, 'string');
   assert.ok(endpoint.name.startsWith('Codexia '));

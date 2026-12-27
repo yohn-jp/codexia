@@ -58,7 +58,7 @@ try {
     discoveries++;
     return route.fulfill({
       status: 401,
-      headers: { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/api", scope="mcp:read"` },
+      headers: { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="mcp:read"` },
     });
   });
   const pageErrors = [];

@@ -398,12 +398,18 @@ test('planning refuses a database that drifted from the installed release', asyn
 });
 
 test('the project audit migration keeps historical edit receipts without inventing actor provenance', async t => {
-  const previous = await release(t);
-  const list = path.join(previous, 'migrations/steps.json');
-  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
-  assert.equal(steps.at(-1), 'project-operation-audit');
-  await writeFile(list, JSON.stringify(steps.slice(0, -1)));
-  await rm(path.join(previous, 'migrations/project-operation-audit.sql'));
+  // Later steps only change the auth schema, so this release pair ends at the audit step.
+  const withoutStep = async (directory: string, name: string, files: readonly string[]) => {
+    const list = path.join(directory, 'migrations/steps.json');
+    const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+    assert.equal(steps.at(-1), name);
+    await writeFile(list, JSON.stringify(steps.slice(0, -1)));
+    for (const file of files) await rm(path.join(directory, 'migrations', file));
+  };
+  const audited = await release(t);
+  await withoutStep(audited, 'mcp-resource-identifier', ['mcp-resource-identifier.auth.sql']);
+  const previous = await release(t, audited);
+  await withoutStep(previous, 'project-operation-audit', ['project-operation-audit.sql']);
   const file = path.join(previous, 'public.sql');
   const sql = await readFile(file, 'utf8');
   await writeFile(file, withoutProjectAudit(sql));
@@ -423,13 +429,13 @@ test('the project audit migration keeps historical edit receipts without inventi
     "INSERT INTO edit_operation(project_id,idempotency_key,operation_type,document_id,new_revision_id,request_sha256,change_desc,client_id,response_document) VALUES ($1,'kept','document.create',$2,$3,repeat('b',64),'{}','untrusted','{}')",
     [projectId, documentId, revisionId],
   );
-  assert.deepEqual(await db.migrate(previous, schemaDirectory), { applied: ['project-operation-audit'] });
+  assert.deepEqual(await db.migrate(previous, audited), { applied: ['project-operation-audit'] });
   assert.deepEqual(
     (await db.pool.query('SELECT idempotency_key,audit_actor_id,before_project_version,after_project_version FROM edit_operation')).rows,
     [{ idempotency_key: 'kept', audit_actor_id: null, before_project_version: null, after_project_version: null }],
   );
   assert.equal((await db.pool.query('SELECT count(*)::int AS count FROM project_operation_audit')).rows[0].count, 0);
-  await assertPostgresSchemaConverged(db.url);
+  await assertPostgresSchemaConverged(db.url, audited);
 });
 function withoutProjectAudit(sql: string): string {
   return sql
