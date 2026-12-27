@@ -1040,6 +1040,11 @@ test('a metadata update stays proposable after unrelated saves and is refused on
     manuscriptBody: 'Second',
   });
   const otherBody = 'manuscript/v1/c1/s2.md';
+  const settingsPath = 'meta/scriptorium/modules/semantic/settings.json';
+  await accept(p.id, {
+    ...operation((await core.observe(p.id)).snapshot, settingsPath, '{"schemaVersion":1,"rerankerEnabled":false}'),
+    effect: 'project-settings',
+  });
   const reader = await core.reader(p.id),
     path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml',
     body = 'manuscript/v1/c1/s1.md',
@@ -1058,6 +1063,12 @@ test('a metadata update stays proposable after unrelated saves and is refused on
 
   for (const candidate of [
     operation(reader.snapshot, otherBody, 'A disguised manuscript update', present(await reader.read(otherBody)).revision),
+    operation(
+      reader.snapshot,
+      settingsPath,
+      '{"schemaVersion":1,"rerankerEnabled":true}',
+      present(await reader.read(settingsPath)).revision,
+    ),
     update(YAML.stringify({ ...YAML.parse(scene.content), order: '9999999999' })),
     update(YAML.stringify({ ...YAML.parse(scene.content), manuscript: 'manuscript/renamed.md' })),
   ]) {

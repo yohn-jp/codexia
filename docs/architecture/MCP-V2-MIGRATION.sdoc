@@ -91,7 +91,7 @@ Existing Core / PostgreSQL snapshot / proposal
 
 **毎request認可が必須。** 旧session mapからprojectやprincipalを信頼してはならない。複数projectが割り当てられたclientは、既存設計どおり明示した対象projectを選ぶ。ID不一致、別project、scope不足、別clientの委譲、前提条件が古い操作を拒否する。MCPが永続正本を直接更新しない境界は不変。
 
-Proposalの送信ではoperation生成時のprojectとversionを維持する。作品版は他の原稿の保存でも進むため、既存metadataの更新だけは版の一致を条件にしない。全operationのeffectが `metadata` で、すべてのwriteが既存fileの内容を置き換え、原稿の変更や階層ID・順序・原稿割当の変更を含まない場合は、登録と同じtransaction内で現行状態に対して適用時と同じ前提条件（reads、writes、readScopes、readDocumentSets、Knowledge revision、evidence revision）を照合する。一致すれば登録し、更新対象または参照先が変わっていれば HTTP 409 と `revision_conflict` などの該当codeを返す。
+Proposalの送信ではoperation生成時のprojectとversionを維持する。作品版は他の原稿の保存でも進むため、既存Story metadataの更新だけは版の一致を条件にしない。全operationのeffectが `metadata` で、すべてのwriteが既存Story metadata fileの内容を置き換え、原稿の変更や階層ID・順序・原稿割当の変更を含まない場合は、登録と同じtransaction内で現行状態に対して適用時と同じ前提条件（reads、writes、readScopes、readDocumentSets、Knowledge revision、evidence revision）を照合する。一致すれば登録し、更新対象または参照先が変わっていれば HTTP 409 と `revision_conflict` などの該当codeを返す。
 
 作成、削除、階層・順序の変更、原稿、project設定を含むProposalは、前提条件だけでは依存範囲を確定できないため、SnapshotがProposal作成時の現行版と一致しなければ HTTP 409 と `project_version_conflict` を返す。Native ChangeSetの版照合は変えない。いずれの拒否でも、MCPは再観測とoperationの再生成が必要であることを呼出元に通知し、自動rebaseや自動再送を行わない。同一ID・同一payloadの再送は既存の登録結果を返し、同一ID・異なるpayloadは `proposal_identity_conflict`（MCPでは `PROPOSAL_IDENTITY_CONFLICT`）として区別する。
 <<<

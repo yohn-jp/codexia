@@ -1,4 +1,5 @@
 import { type ChangeOperation, type ChangeProposal, type HierarchyKind, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
+import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
   type Document,
   type DocumentId,
@@ -155,7 +156,7 @@ function readHierarchyMetadata(path: string, content: string) {
 export function isVersionIndependentMetadataWrite(manifest: Manifest, write: ChangeOperation['writes'][number]): boolean {
   const file = snapshotFile(manifest, write.path);
   if (!file || write.revision === null || write.content === null || (file.documentId && !file.metadata)) return false;
-  if (!isHierarchyMetadataPath(write.path)) return true;
+  if (!isHierarchyMetadataPath(write.path)) return isStoryMetadataPath(write.path);
   const document = manifest.documents.find(candidate => candidate.id === file.documentId);
   if (!document || 'revisionId' in file) return false;
   const previous = readHierarchyMetadata(write.path, file.content);
