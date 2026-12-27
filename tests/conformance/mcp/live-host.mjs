@@ -51,7 +51,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
     });
 
     const issuer = 'https://mcp-conformance.codexia.test/api/auth';
-    const resource = 'https://mcp-conformance.codexia.test/api';
+    const resource = 'https://mcp-conformance.codexia.test/mcp';
     const mcpClientId = 'mcp-conformance-client';
     const iosClientId = 'mcp-conformance-ios';
     const tokenStates = new Map();

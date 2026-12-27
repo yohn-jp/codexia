@@ -4,6 +4,7 @@ import { Button } from '../ui/Button';
 import { CheckInput, TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import * as styles from './identity-management.css';
+import { mcpEndpointUrl, probeMcpPublication } from './mcp-endpoint';
 import { requireFreshOwnerPasskey } from './owner-reauthentication';
 import {
   fetchMcpClients,
@@ -65,6 +66,33 @@ function failureText(error: unknown): string {
   return `操作できませんでした（${error.code ?? error.status}）。`;
 }
 
+function EndpointUrl({ label, url }: { label: string; url: string }) {
+  const [copied, setCopied] = useState('');
+  return (
+    <div className={styles.providerActions}>
+      <span className={styles.meta}>
+        {label}: {url}
+      </span>
+      <Button
+        tone="quiet"
+        type="button"
+        aria-label={`${label}をコピー`}
+        onClick={() => {
+          navigator.clipboard.writeText(url).then(
+            () => setCopied('コピーしました。'),
+            () => setCopied('コピーできませんでした。URLを選択してコピーしてください。'),
+          );
+        }}
+      >
+        コピー
+      </Button>
+      <span className={styles.meta} role="status">
+        {copied}
+      </span>
+    </div>
+  );
+}
+
 export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const id = useId();
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
@@ -73,6 +101,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
   const [removing, setRemoving] = useState<{ clientId: string; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [published, setPublished] = useState<boolean | null>(null);
 
   const reload = async () => {
     try {
@@ -88,6 +117,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
 
   useEffect(() => {
     void reload();
+    void probeMcpPublication().then(setPublished);
   }, []);
 
   async function run(command: McpClientCommand, revision: number, done: string) {
@@ -127,6 +157,13 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
       <p className={styles.intro}>
         許可したクライアントは作品ごとに提案モード（既定）または共同執筆モードで利用できます。共同執筆モードでは作者の個別承認を待たずに作品を変更できます。許可の追加だけでは外部公開は有効になりません。
       </p>
+      <EndpointUrl label="接続先URL" url={mcpEndpointUrl(window.location.origin)} />
+      <p className={styles.hint} role="status">
+        {published === null && '接続先の公開状態を確認しています。'}
+        {published === true && '接続先は外部に公開されています。'}
+        {published === false && '接続先の外部公開を確認できません。公開されるまで外部AIは接続できません。'}
+      </p>
+      <p className={styles.hint}>先にこの画面でクライアントURLを登録してから、外部AI側でこの接続先URLを追加します。</p>
       {loaded === null && !message && (
         <p className={styles.hint} role="status">
           外部AIの許可を確認しています。
@@ -162,6 +199,15 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     作品: {titleOf(projectId)}（{modeLabel(projectId, client.coauthorProjectIds)}）
                   </p>
                 ))}
+                {/* With several works, a client has to name one in the URL. */}
+                {client.projectIds.length > 1 &&
+                  client.projectIds.map(projectId => (
+                    <EndpointUrl
+                      key={projectId}
+                      label={`${titleOf(projectId)}の接続先URL`}
+                      url={mcpEndpointUrl(window.location.origin, projectId)}
+                    />
+                  ))}
               </div>
               {removing?.clientId === client.clientId ? (
                 <div>

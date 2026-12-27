@@ -23,7 +23,7 @@ TITLE: 1. 採用方針と適用範囲
 [TEXT]
 MID: 4212980e29bd5858429e8518d85fd2cf
 STATEMENT: >>>
-- **Desktop:** Windows Chromium（Chrome／Edge）上のReact + CodeMirror。**iPhone:** SwiftUIによるネイティブアプリ。両者でUI部品、routing、state container、design systemの実装を共有する必要はない。API契約と意味上の保証は共有する。
+- 対応クライアント、提供範囲、両クライアントで共有する契約と分離する実装は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]に従う。iPhoneではSwiftUIで画面を構成する。
 - **執筆用Mobile Web／PWAは対象外とする。** Ionic Reactの執筆shellと`/mobile/` routeを再導入しない。CapacitorやWebViewを使った別の執筆client、React／Swift間の恒久fallbackも設けない。Android対応は含まない。
 - **原稿の唯一の正本はCore／PostgreSQLである。** ネイティブのローカル下書きは未確定作業の復旧用であり、複製された原稿正本ではない。iOS appは認証済みAPI clientであり、ローカルCore、直接DB client、VM運用主体、MCP writerにはならない。
 - IPAをbuildまたはinstallできることだけでは、実機iPhoneでSwiftUI画面、日本語編集、復旧、安全性が機能する証明にならない。両者を明確に区別する。

@@ -51,11 +51,12 @@ export function createSessionOperations(
     readonly origin: string;
     readonly authSecret: string;
     readonly audience: string;
+    readonly mcpResource: string;
     /** Whether the owner currently permits this MCP client. */
     readonly isMcpClientPermitted?: (adapter: unknown, clientId: string) => Promise<boolean>;
   },
 ) {
-  const { ownerSubject, origin, authSecret, audience } = options;
+  const { ownerSubject, origin, authSecret, audience, mcpResource } = options;
   async function admitOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionAdmission> {
     const requestOrigin = headers.get('origin');
     const fetchSite = headers.get('sec-fetch-site');
@@ -119,13 +120,14 @@ export function createSessionOperations(
       const scope = signedQueryParam(params, 'scope');
       const requestedScopes = [...new Set(scope.split(/\s+/u).filter(Boolean))];
       const resourceValues = params.getAll('resource');
-      if (resourceValues.length !== 1 || resourceValues[0] !== audience)
-        throw new Error('OAuth consent request does not target the configured API resource');
+      const discovered = isCimdClientIdUrlCandidate(clientId);
+      const resource = discovered ? mcpResource : audience;
+      if (resourceValues.length !== 1 || resourceValues[0] !== resource)
+        throw new Error('OAuth consent request does not target the configured resource');
       if (requestedScopes.some(value => !(SUPPORTED_OAUTH_SCOPES as readonly string[]).includes(value)))
         throw new Error('OAuth consent request includes an unsupported scope');
       const publicClient = await auth.api.getOAuthClientPublicPrelogin({ headers, body: { client_id: clientId, oauth_query: oauthQuery } });
       const context = await auth.$context;
-      const discovered = isCimdClientIdUrlCandidate(clientId);
       if (discovered && !(await options.isMcpClientPermitted?.(context.adapter, clientId)))
         throw new Error('OAuth consent requires a permitted MCP client');
       let clientScopes: readonly string[];
@@ -150,12 +152,8 @@ export function createSessionOperations(
         model: 'oauthClientResource',
         where: [{ field: 'clientId', value: clientId }],
       });
-      if (
-        !linkedResources.some(
-          resource => typeof resource === 'object' && resource !== null && 'resourceId' in resource && resource.resourceId === audience,
-        )
-      )
-        throw new Error('OAuth client is not linked to the requested API resource');
+      if (!linkedResources.some(link => typeof link === 'object' && link !== null && 'resourceId' in link && link.resourceId === resource))
+        throw new Error('OAuth client is not linked to the requested resource');
       const name = publicClient.client_name ?? 'Unknown client';
       return { client: { name: discovered ? `${name} (${new URL(clientId).hostname})` : name }, requestedScopes, redirectUri };
     },

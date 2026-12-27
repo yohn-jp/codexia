@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { admitBootstrap, assertInitialFrontendReady, ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { frontendMatches, initialPublicationBoundaryReady, planFromObservations, r4PublicationReady } from '../preflight/observe.mjs';
+import {
+  frontendMatches,
+  initialPublicationBoundaryReady,
+  initialPublicationBoundaryUnmet,
+  planFromObservations,
+  r4PublicationReady,
+} from '../preflight/observe.mjs';
 import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
@@ -18,6 +25,9 @@ const activationModes = Object.freeze({
   adoption: admitBackendAdoption,
   recovery: admitBackendRecovery,
 });
+// A published Worker version reaches the Cloudflare reads with a delay: observe again for at most 30 seconds.
+const PROPAGATION_ATTEMPTS = 6;
+const PROPAGATION_INTERVAL_MS = 5_000;
 const axisUnknown = (state, axes) => axes.some(axis => state[axis] === 'unknown');
 const secretNames = ['codexia-postgres-admin-password', 'codexia-postgres-app-password'];
 
@@ -146,9 +156,10 @@ export const ownerSetupVerdict = (state, host, edge, enrollment) => {
  * phase's own convergence condition holds. Between phases the next one must start from exactly that checkpoint.
  * `deploy` runs through lifecycle.mjs, which owns its own whole-transaction host lock; the engine hands it the
  * approved prior release (re-verified by lifecycle.mjs under its lock) and verifies the result immediately after, never
- * nesting the lock. `clock` supplies the current time at every observation, approval check and re-observation.
+ * nesting the lock. `clock` supplies the current time at every observation, approval check and re-observation, and
+ * `wait` the pause between the bounded re-observations of a just published Frontend.
  */
-export async function runDeployment({ request, ports, clock = () => new Date() }) {
+export async function runDeployment({ request, ports, clock = () => new Date(), wait = delay }) {
   const admitted = await admitCertifiedDeployment(request.admission);
   const { mode } = admitted;
   const phases = selectPhases({ changes: request.changes });
@@ -304,6 +315,22 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
     };
   };
   const enrollment = { image: admitted.certificate.image, authSchemas: input.authSchemas };
+  const enrollmentHeld = ({ state, host, edge }) =>
+    protectedEnrollmentReady(state, host, edge, enrollment) &&
+    (!['ready', 'unprepared'].includes(state.A) || registeredOwnerCheckpointReady(host));
+  const frontendPublished = ({ state, edge }) =>
+    state.F === 'compatible' &&
+    Boolean(edge?.frontend) &&
+    frontendMatches(edge, candidateFrontend.identity, candidateFrontend.artifactDigest);
+  // Names what the last observation still lacks, using the predicates that decide the verdict.
+  const frontendUnmet = fresh => {
+    const edge = mode === 'bootstrap' && !enrollmentHeld(fresh) ? initialPublicationBoundaryUnmet(fresh.edge) : [];
+    return [
+      ...edge,
+      ...(mode === 'bootstrap' && !enrollmentHeld(fresh) && !edge.length ? ['Owner登録を保護する条件が揃っていない'] : []),
+      ...(frontendPublished(fresh) ? [] : ['配信中のFrontendの版または成果物digestが認定版と一致しない']),
+    ];
+  };
   const phaseState = (phase, fresh) => {
     const { state, edge } = fresh;
     const gate = fresh.host.topology?.systemUnits?.gateState;
@@ -315,16 +342,8 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       return wanted.every(verdict => verdict === 'converged') ? 'converged' : 'pending';
     }
     if (phase === 'frontend') {
-      if (axisUnknown(state, ['F'])) return 'unknown';
-      if (
-        mode === 'bootstrap' &&
-        (!protectedEnrollmentReady(state, fresh.host, edge, enrollment) ||
-          (['ready', 'unprepared'].includes(state.A) && !registeredOwnerCheckpointReady(fresh.host)))
-      )
-        return 'unknown';
-      if (state.F === 'compatible' && edge?.frontend && frontendMatches(edge, candidateFrontend.identity, candidateFrontend.artifactDigest))
-        return 'converged';
-      return 'pending';
+      if (axisUnknown(state, ['F']) || (mode === 'bootstrap' && !enrollmentHeld(fresh))) return 'unknown';
+      return frontendPublished(fresh) ? 'converged' : 'pending';
     }
     if (phase === 'owner-setup') return ownerSetupVerdict(state, fresh.host, edge, enrollment);
     if (phase === 'prepare-activation') {
@@ -370,7 +389,15 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
 
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.
   const settle = async (phase, before) => {
-    const after = await observeState();
+    let after = await observeState();
+    for (
+      let attempt = 1;
+      phase === 'frontend' && attempt < PROPAGATION_ATTEMPTS && phaseState(phase, after) !== 'converged';
+      attempt += 1
+    ) {
+      await wait(PROPAGATION_INTERVAL_MS);
+      after = await observeState();
+    }
     const consumedResume = phase === 'host-config' && Boolean(before.observation.bootstrapResume);
     if (consumedResume) {
       const resume = before.observation.bootstrapResume;
@@ -414,7 +441,10 @@ export async function runDeployment({ request, ports, clock = () => new Date() }
       )
         throw new StateUnknown(`${phase} did not preserve the approved installation and Owner checkpoint`);
     }
-    if (phaseState(phase, after) !== 'converged') throw new StateUnknown(`${phase} did not reach its expected state`);
+    if (phaseState(phase, after) !== 'converged') {
+      const unmet = phase === 'frontend' ? frontendUnmet(after) : [];
+      throw new StateUnknown(`${phase} did not reach its expected state${unmet.length ? ` (${unmet.join('、')})` : ''}`);
+    }
     checkpoint = JSON.stringify({ ...after.observation, observedAt: null });
     completed.add(phase);
   };

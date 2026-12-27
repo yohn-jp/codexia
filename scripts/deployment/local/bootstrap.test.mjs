@@ -1421,7 +1421,7 @@ test('a failed final credential removal prevents a successful exit even if sessi
   }
 });
 
-test('the public protocol is observed enabled only when the product Application carries exactly the contracted overrides', async () => {
+test('the public protocol is observed enabled only when the product Application carries a full set of public overrides', async () => {
   const { protocolObserved, retiredProtocolResources } = await import('./bootstrap.mjs');
   const overrides = Object.values(
     JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
@@ -1429,6 +1429,8 @@ test('the public protocol is observed enabled only when the product Application 
     .map(item => `public ${item.path}`)
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
+  // A changed path contract stays enabled, so the approved run converges it instead of closing it.
+  assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), 'public /previous-path'] }), true);
   assert.equal(protocolObserved({ publicPathOverrides: [] }), false);
   assert.equal(protocolObserved({ publicPathOverrides: overrides.slice(1) }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides, 'public /api/projects'] }), false);

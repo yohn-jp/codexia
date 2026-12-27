@@ -304,6 +304,13 @@ function assertPolicyIds(policies, expected) {
   }
 }
 
+/**
+ * Whether the product Application publishes the protocol paths: as many public overrides as the contract declares.
+ * A partial set is not a publication; a full set with other paths is one of an earlier contract.
+ */
+export const publishedOverrides = (observed, declared) =>
+  observed?.length === declared.length && observed.every(override => override.startsWith('public '));
+
 export function createDeploymentEdge({
   origin,
   accountId,
@@ -595,6 +602,8 @@ export function createDeploymentEdge({
     const expectedPaths = ['', ...identityPaths];
     const expectedOverrides = publicProtocolEnabled ? publicOverrides : [];
     let observedPublicProtocol = publicProtocolEnabled;
+    // A publication of an earlier path contract. Only an observation that the approved OpenTofu run may converge tolerates it.
+    let stalePublicPaths = false;
     // Positive absence requires an authenticated inventory, not a 404, failed
     // identity probe, or denied token.
     const workers = await readWorkerInventory();
@@ -700,7 +709,12 @@ export function createDeploymentEdge({
           .flatMap(destination => destination.overrides ?? [])
           .map(override => `${override.behavior} ${override.path_pattern}`)
           .sort();
-        if (settlingPublicProtocol && app.domain === host) {
+        if (app.domain === host && (tolerateStaleIngress || settlingPublicProtocol) && !isDeepStrictEqual(overrides, publicOverrides)) {
+          stalePublicPaths = publishedOverrides(overrides, publicOverrides);
+        }
+        if (stalePublicPaths && app.domain === host) {
+          observedPublicProtocol = true;
+        } else if (settlingPublicProtocol && app.domain === host) {
           // Authenticated reads can straddle the approved old/new transition. A partial or foreign override is never waitable.
           assert.ok(
             !overrides.length || isDeepStrictEqual(overrides, publicOverrides),
@@ -798,15 +812,16 @@ export function createDeploymentEdge({
     };
     let ingressConverged = true;
     let observedTunnelProtocol = observedPublicProtocol;
+    if (stalePublicPaths) ingressConverged = false;
     try {
       assertIngress(observedPublicProtocol);
     } catch (error) {
       if (!(error instanceof assert.AssertionError)) throw error;
-      if (settlingPublicProtocol) {
+      if (settlingPublicProtocol && !stalePublicPaths) {
         // Only the exact other canonical ingress is an in-flight reflection, not arbitrary HCL-repairable drift.
         assertIngress(!observedPublicProtocol);
         observedTunnelProtocol = !observedPublicProtocol;
-      } else if (!tolerateStaleIngress) throw error;
+      } else if (!tolerateStaleIngress && !stalePublicPaths) throw error;
       ingressConverged = false;
     }
     const workerId = normalWorker?.id ?? null;

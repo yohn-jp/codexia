@@ -45,6 +45,9 @@ function manifestFingerprint(manifest: Manifest): string {
 
 /** Owns immutable SnapshotId resolution, durable manifests and compatibility proofs. */
 export class SnapshotLifecycle {
+  /** Construction of one project version in progress, shared by the requests that arrive while it runs. */
+  private readonly building = new Map<string, Promise<Manifest | undefined>>();
+
   constructor(private readonly persistence: Persistence) {}
 
   async readStoredManifest(reader: PersistenceReader, projectId: string, projectVersion: number): Promise<Manifest | undefined> {
@@ -57,7 +60,7 @@ export class SnapshotLifecycle {
     const resolved = await this.persistence.read(async reader => {
       if (pinned) {
         const saved = await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, `snapshot:${pinned.projectVersion}`);
-        if (saved) return { manifest: await readManifest(reader, saved.value, projectId, pinned.projectVersion), needsPersistence: false };
+        if (saved) return { manifest: await readManifest(reader, saved.value, projectId, pinned.projectVersion) };
       }
       const project = await reader.getProject(pid(projectId));
       if (!project) fail(404, 'project_not_found', 'Project not found');
@@ -71,12 +74,34 @@ export class SnapshotLifecycle {
           if (proof?.value.snapshotRecordVersion !== saved.version) {
             fail(409, 'snapshot_unavailable', 'Current snapshot requires explicit projection maintenance before reuse');
           }
-          return { manifest, needsPersistence: false };
+          return { manifest };
         }
       }
-      return { manifest: await constructCurrentManifest(reader, projectId, project), needsPersistence: true };
+      return { unbuiltVersion: project.version };
     });
-    return resolved.needsPersistence ? this.persistManifest(resolved.manifest) : resolved.manifest;
+    if (resolved.manifest) return resolved.manifest;
+    // A version that moved on before the build read it is resolved again.
+    return (await this.buildOnce(projectId, resolved.unbuiltVersion)) ?? this.manifest(projectId, pinned);
+  }
+
+  private buildOnce(projectId: string, projectVersion: number): Promise<Manifest | undefined> {
+    const key = `${projectId}:${projectVersion}`;
+    let build = this.building.get(key);
+    if (!build) {
+      // A failed build is shared by the requests already waiting and then forgotten, so the next one retries.
+      build = this.build(projectId, projectVersion).finally(() => this.building.delete(key));
+      this.building.set(key, build);
+    }
+    return build;
+  }
+
+  private async build(projectId: string, projectVersion: number): Promise<Manifest | undefined> {
+    const constructed = await this.persistence.read(async reader => {
+      const project = await reader.getProject(pid(projectId));
+      if (project?.version !== projectVersion) return undefined;
+      return constructCurrentManifest(reader, projectId, project);
+    });
+    return constructed && this.persistManifest(constructed);
   }
 
   private async persistManifest(manifest: Manifest): Promise<Manifest> {

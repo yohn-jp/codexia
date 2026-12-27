@@ -156,7 +156,7 @@ TITLE: Better Auth単体構成におけるowner bearer
 [TEXT]
 MID: c73877561ad08c9825f86d34a10b4867
 STATEMENT: >>>
-Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。`CODEXIA_OIDC_ISSUER`、`CODEXIA_OIDC_CLIENT_ID`、`CODEXIA_OIDC_CLIENT_SECRET`は、上流OIDCを使う場合に限り一組で設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
+Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。`CODEXIA_OIDC_ISSUER`、`CODEXIA_OIDC_CLIENT_ID`、`CODEXIA_OIDC_CLIENT_SECRET`は、上流OIDCを使う場合に限り一組で設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。MCPのresourceは同じoriginの`/mcp`に固定し、設定項目を持たない。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
 
 上流OIDC providerには、`CODEXIA_PUBLIC_ORIGIN`とBetter Authのcallback routeから決まるHTTPS callback URIを完全一致で登録する。callback routeの定義はBetter AuthのAPI設定とルート契約に従い、本書に実行時の観測値を複製しない。
 

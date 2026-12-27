@@ -93,6 +93,7 @@ test('OAuth consent context is denied to a session that is not the configured ow
     origin: 'https://codexia.example.test',
     authSecret: baseConfig.authSecret,
     audience: 'https://codexia.example.test/api',
+    mcpResource: 'https://codexia.example.test/mcp',
   });
   await assert.rejects(operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'), /limited to the configured owner/u);
 });

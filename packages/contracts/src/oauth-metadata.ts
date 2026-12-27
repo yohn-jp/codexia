@@ -24,7 +24,7 @@ export interface McpProtectedResourceMetadata {
 }
 
 export interface McpProtectedResourceOptions {
-  /** Canonical API audience/resource identifier, not a project or session URL. */
+  /** Canonical identifier of the public MCP endpoint, not a project or session URL. */
   resource: string;
   /** Better Auth OAuth authorization-server issuer. */
   authorizationServer: string;
@@ -45,6 +45,11 @@ function parseHttpsIdentifier(value: string, label: string): URL {
   if (value.includes('?')) throw new TypeError(`${label} must not contain a query`);
   if (value.includes('#')) throw new TypeError(`${label} must not contain a fragment`);
   return parsed;
+}
+
+/** Resource identifier of the public MCP endpoint on the given origin; it is the URL clients connect to. */
+export function mcpResourceUrl(origin: string): string {
+  return new URL('/mcp', origin).href;
 }
 
 /**

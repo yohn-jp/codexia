@@ -24,13 +24,14 @@ TITLE: 保護対象リソースとメタデータ
 [TEXT]
 MID: 633c188fe73aa2d59c19d3395a11123f
 STATEMENT: >>>
-保護対象リソースの識別子は、設定済みのCodexia APIのaudience URIとする。
+保護対象リソースの識別子は、公開MCPエンドポイント `<公開origin>/mcp` とする。クライアントは接続先URLと `resource` の一致を検証するため（RFC 9728 3.3節）、作者APIのaudience（`<公開origin>/api`）とは別の識別子にする。
+作者用トークンは `/mcp` で受け付けず、MCP用トークンは作者権限にならない。MCPクライアントに許した限定的なAPI経路の範囲は変えない。
 プロジェクトURL、MCPセッションURL、利用者識別子、任意のリクエストURLを識別子として用いてはならない。
 MCPのOAuth要求は `resource` パラメータでこの識別子を指定し、アクセストークンのaudienceも同じ値でなければならない。
 リソース識別子と認可サーバーのissuerは個別に設定し、それぞれAPIの受入設定と一致させる。
 
 リソース識別子にパスがある場合は、URIのauthorityの直後に `/.well-known/oauth-protected-resource` を挿入したwell-knownパスで、RFC 9728のProtected Resource Metadataを公開する。
-リソースが `https://api.example.test/api` の場合、公開先は `https://api.example.test/.well-known/oauth-protected-resource/api` となる。
+リソースが `https://api.example.test/mcp` の場合、公開先は `https://api.example.test/.well-known/oauth-protected-resource/mcp` となる。
 JSON文書の `resource` にはリソース識別子の設定値をそのまま入れ、`authorization_servers` には認可サーバーのissuerの設定値を入れる。
 `bearer_methods_supported: ["header"]` を公開し、スコープは次節で定めるものに限る。
 
@@ -77,7 +78,7 @@ MCPクライアントの分類と作品割当は、[LINK: DOC-ARCHITECTURE-MCP-O
 許可の登録行がまだないCIMDクライアントは、初回認可時にBetter Authが登録する。作成済みの行はCIMD provenance、認証方式、PKCE、scopeとresourceを照合する。CIMDによる登録は作品割当やowner権限を付与しない。
 プロジェクト一覧、レビューキューの結果、プロジェクトのルート、そこからリンクされる下位のreaderは、そのクライアントに割り当てたプロジェクトの範囲に限定する。
 MCPはowner全体を対象とするプロジェクトのイベントストリームを利用できない。
-トークンは許可リスト上のクライアントと設定済みAPI audienceに一致し、Opaque OAuth Access Token専用の厳格なRFC 7662 Introspectionで検証でき、有効でなければならない。
+トークンは許可リスト上のクライアントと設定済みMCPリソースに一致し、Opaque OAuth Access Token専用の厳格なRFC 7662 Introspectionで検証でき、有効でなければならない。
 現行の単一owner配備では、subjectも `CODEXIA_OAUTH_OWNER_SUBJECT` と一致しなければならない。
 得られる主体は `external-mcp` のままとし、そのスコープを付与済みのMCP操作スコープに絞る。
 <<<
@@ -106,7 +107,7 @@ Better Authのクライアント登録だけを変更する操作で、実際に
 
 割り当てが1プロジェクトのクライアントは `/mcp` を使う。
 複数の割り当てがあるクライアントは、各要求で `/mcp?projectId=<assigned-id>` を使ってプロジェクトを選択しなければならない。
-どちらもOAuth audienceは設定済みのAPIリソースとする。
+どちらもOAuth audienceは `<公開origin>/mcp` とする。
 実クライアントがProtected Resource Metadataからこのリソースを選択し、認可要求とトークン要求に使用することを確認する。
 相互運用性を補うために任意のリソースを受理してはならない。
 

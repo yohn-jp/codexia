@@ -9,6 +9,7 @@ export interface BetterAuthClientRegistry {
 
 export interface BetterAuthClientRegistrationConfig {
   readonly audience: string;
+  readonly mcpResource: string;
   readonly ownerSubject: string;
   readonly ownerClientIds: readonly string[];
   readonly introspectionClientId: string;
@@ -85,10 +86,10 @@ export async function assertBetterAuthClientRegistrations(
     }
   };
 
-  const assertLinkedToAudience = async (clientId: string): Promise<void> => {
+  const assertLinkedToResource = async (clientId: string, identifier: string): Promise<void> => {
     const resources = await registry.getClientResources(clientId);
-    if (!resources.some(resource => asRecord(resource)?.resourceId === config.audience)) {
-      throw new Error(`Registered Better Auth client ${clientId} is not linked to the configured API audience`);
+    if (!resources.some(resource => asRecord(resource)?.resourceId === identifier)) {
+      throw new Error(`Registered Better Auth client ${clientId} is not linked to the configured resource ${identifier}`);
     }
   };
   for (const clientId of ownerClientIds) {
@@ -113,7 +114,7 @@ export async function assertBetterAuthClientRegistrations(
       throw new Error(`Registered Better Auth owner client has an unsupported scope: ${clientId}`);
     }
     assertRegisteredRedirects(clientId, client);
-    await assertLinkedToAudience(clientId);
+    await assertLinkedToResource(clientId, config.audience);
   }
 
   const introspectionClient = asRecord(await registry.getClient(config.introspectionClientId));
@@ -130,5 +131,7 @@ export async function assertBetterAuthClientRegistrations(
     );
   }
   assertRegisteredRedirects(config.introspectionClientId, introspectionClient);
-  await assertLinkedToAudience(config.introspectionClientId);
+  await assertLinkedToResource(config.introspectionClientId, config.audience);
+  // Introspection only answers for resources its client is linked to, so MCP tokens need this link too.
+  await assertLinkedToResource(config.introspectionClientId, config.mcpResource);
 }
