@@ -1608,6 +1608,13 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
 
   // A pointer selection offers the bar below the first line, not over the actions above the manuscript.
   await input.press('Control+Home');
+  // Pinned to the start so that a narrower manuscript leaves the selected characters where they are.
+  const manuscriptBox = page.locator('.manuscript-input');
+  await manuscriptBox.evaluate((element: HTMLElement) => {
+    element.style.alignSelf = 'flex-start';
+    element.style.justifySelf = 'start';
+    element.style.marginInline = '0';
+  });
   const range = await firstLine.evaluate(line => {
     const range = document.createRange();
     const node = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode();
@@ -1623,6 +1630,24 @@ preparedAuthorTest('a selection stays visible and its tools never act on text sc
   await page.mouse.up();
   await expect(toolbar).toBeVisible();
   expect((await toolbar.boundingBox())?.y).toBeGreaterThan(range.top);
+
+  // A manuscript that no longer holds the bar closes it, although the selected characters have not moved.
+  const start = () => firstLine.evaluate(line => line.getBoundingClientRect().left + line.getBoundingClientRect().top);
+  const before = await start();
+  await manuscriptBox.evaluate((element: HTMLElement) => {
+    element.style.width = '150px';
+  });
+  await expect(toolbar).toBeHidden();
+  expect(await start()).toBe(before);
+  await manuscriptBox.evaluate((element: HTMLElement) => {
+    element.style.width = '';
+  });
+  await input.press('Control+Home');
+  await page.mouse.move(range.left + 1, range.y);
+  await page.mouse.down();
+  await page.mouse.move(range.right - 1, range.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(toolbar).toBeVisible();
 
   // A scroll of a few pixels before the reserved frame withdraws the bar that the pointer release asked for.
   await input.press('Escape');

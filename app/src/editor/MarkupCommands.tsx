@@ -85,15 +85,17 @@ function visibleArea(element: Element): Area {
   return area;
 }
 
+function contains(area: Area, box: Area): boolean {
+  return box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && box.left >= area.left - 1 && box.right <= area.right + 1;
+}
+
 /** Null when an end cannot be measured or is not on screen. */
 function visibleEnds(view: EditorView, from: number, to: number): SelectionEnds | null {
   const first = view.coordsAtPos(from, 1);
   const last = view.coordsAtPos(to, -1);
   if (!first || !last) return null;
   const area = visibleArea(view.scrollDOM);
-  const inside = (box: Area) =>
-    box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && box.left >= area.left - 1 && box.right <= area.right + 1;
-  return inside(first) && inside(last) ? { first, last } : null;
+  return contains(area, first) && contains(area, last) ? { first, last } : null;
 }
 
 /** A non-empty selection that the toolbar's own visibility judgement does not accept. */
@@ -291,11 +293,14 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
     bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
     if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
+    // A bar asked for where there is no room may overlap the edge from the start; one that fitted must keep fitting.
+    const inside = () => contains(visibleArea(menu.view.dom), bar.getBoundingClientRect());
+    const fitted = inside();
     // Measure again only when something that can move the selection happens to the manuscript or around it.
     let frame = 0;
     const check = () => {
       frame = 0;
-      if (offerRef.current !== menu || stillPlaced(menu)) return;
+      if (offerRef.current !== menu || (stillPlaced(menu) && (!fitted || inside()))) return;
       const focused = bar.contains(document.activeElement);
       offerRef.current = null;
       setMenu(null);
