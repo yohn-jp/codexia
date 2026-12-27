@@ -267,7 +267,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
       insert(entry, onApplied) {
         const view = viewRef.current;
         if (!view) return false;
-        if (markupRef.current?.selectionOffScreen()) {
+        if (markupRef.current?.selectionHidden()) {
           markupRef.current.reveal({
             action: {
               label: `${entry.label}を挿入`,

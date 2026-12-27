@@ -28,8 +28,8 @@ export interface MarkupCommandsHandle {
    * beside it. Nothing is applied.
    */
   reveal(request?: MarkupRequest): boolean;
-  /** A non-empty selection none of which is on screen. An operation must not change it unseen. */
-  selectionOffScreen(): boolean;
+  /** A non-empty selection that is not on screen. An operation must not change it unseen. */
+  selectionHidden(): boolean;
   close(focus?: boolean): boolean;
   invalidate(): void;
 }
@@ -96,14 +96,10 @@ function visibleEnds(view: EditorView, from: number, to: number): SelectionEnds 
   return inside(first) && inside(last) ? { first, last } : null;
 }
 
-/** True when no part of a non-empty selection is inside the visible area. Unrendered ends are placed by their line. */
-function offScreen(view: EditorView): boolean {
+/** A non-empty selection that the toolbar's own visibility judgement does not accept. */
+function hiddenSelection(view: EditorView): boolean {
   const { from, to, empty } = view.state.selection.main;
-  if (empty) return false;
-  const area = visibleArea(view.scrollDOM);
-  const top = view.coordsAtPos(from, 1)?.top ?? view.documentTop + view.lineBlockAt(from).top;
-  const bottom = view.coordsAtPos(to, -1)?.bottom ?? view.documentTop + view.lineBlockAt(to).bottom;
-  return bottom <= area.top || top >= area.bottom;
+  return !empty && visibleEnds(view, from, to) === null;
 }
 
 /** The selection is still on screen where it was when the tools were offered. */
@@ -216,16 +212,11 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       return false;
     }
     setNotice('');
-    if (visibleEnds(view, from, to)) return offer(true, request);
-    const target = selectionTarget(view);
-    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main, { y: 'center' }) });
-    // CodeMirror scrolls in its next measure pass; the tools are placed on the frame after it.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (stillSelected(target, readView())) offer(true, request);
-      }),
-    );
-    return true;
+    // Reading coordinates applies a pending scroll at once, so the tools open now and nothing is left to cancel.
+    if (hiddenSelection(view)) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main, { y: 'center' }) });
+    if (offer(true, request)) return true;
+    setNotice('選択範囲が画面に収まらないため、操作を開けませんでした。選択を短くしてください。');
+    return false;
   };
 
   const run = (kind: MarkupKind, onApplied?: () => void, bound?: SelectionOffer) => {
@@ -233,7 +224,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     const valid = !bound || usable(bound);
     close();
     if (!view || !valid) return;
-    if (!bound && offScreen(view)) {
+    if (!bound && hiddenSelection(view)) {
       reveal({ onApplied });
       return;
     }
@@ -260,9 +251,9 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     run,
     offer,
     reveal,
-    selectionOffScreen: () => {
+    selectionHidden: () => {
       const view = readView();
-      return view !== null && offScreen(view);
+      return view !== null && hiddenSelection(view);
     },
     close,
     invalidate: () => {
@@ -300,8 +291,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     bar.style.insetInlineStart = `${clamp(first.left, Math.max(GAP, area.left), Math.min(window.innerWidth - GAP, area.right) - width)}px`;
     bar.style.insetBlockStart = `${clamp(above >= area.top ? above : below, GAP, window.innerHeight - height - GAP)}px`;
     if (menu.focus) bar.querySelector('button')?.focus({ preventScroll: true });
-    // Measure again only when something that can move the selection happens: a scroll of an ancestor, a resize, or a
-    // change of the document tree or of the styles that place a split, maximized or floating panel.
+    // Measure again only when something that can move the selection happens to the manuscript or around it.
     let frame = 0;
     const check = () => {
       frame = 0;
@@ -321,23 +311,20 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
     };
     window.addEventListener('scroll', scrolled, { capture: true, passive: true });
     window.addEventListener('resize', schedule);
+    // Only the manuscript and what contains it: a size change, or a style that moves a split or floating panel.
     const resizes = new ResizeObserver(schedule);
-    resizes.observe(menu.view.dom);
-    resizes.observe(document.body);
-    const mutations = new MutationObserver(schedule);
-    mutations.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['style', 'class', 'hidden', 'open'],
-    });
+    const moves = new MutationObserver(schedule);
+    for (let node: Element | null = menu.view.dom; node; node = node.parentElement) {
+      resizes.observe(node);
+      moves.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
     schedule();
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('scroll', scrolled, { capture: true });
       window.removeEventListener('resize', schedule);
       resizes.disconnect();
-      mutations.disconnect();
+      moves.disconnect();
     };
   }, [menu, readView]);
 
@@ -352,7 +339,7 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
       setNotice('原稿が更新されたため、挿入しませんでした。選択し直してください。');
       return;
     }
-    if (offScreen(view)) {
+    if (hiddenSelection(view)) {
       setNotice('対象の本文が画面に表示されていないため、挿入しませんでした。閉じて表示してから操作してください。');
       return;
     }
