@@ -46,7 +46,7 @@ jobs:
     name: Verify isolated bootstrap controller contract
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
         with:
