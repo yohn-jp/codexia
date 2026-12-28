@@ -107,6 +107,8 @@ jobs:
       - name: Boot iPhone 17 and verify readiness
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/ios-api-evidence/boot.log"
       - name: Execute complete same-scheme tests without rebuilding
+        env:
+          NSUnbufferedIO: 'YES'
         run: |
           set -euo pipefail
           test -f "$NATIVE_TEST_RUN"

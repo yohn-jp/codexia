@@ -136,7 +136,8 @@ jobs:
           xcodebuild -scheme CodexiaEditor -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
             -parallel-testing-enabled NO -showBuildTimingSummary \
-            -resultBundlePath "$RUNNER_TEMP/native-evidence/build.xcresult" build-for-testing
+            -resultBundlePath "$RUNNER_TEMP/native-evidence/build.xcresult" build-for-testing 2>&1 |
+            tee "$RUNNER_TEMP/native-evidence/build.log"
           # Use only the test products produced on this exact-source runner.
           test_run=$(python3 - "$derived" <<'PY'
           import pathlib, sys
@@ -161,14 +162,20 @@ jobs:
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane == 'editor-simulator' }}
+        shell: bash
+        env:
+          NSUnbufferedIO: 'YES'
         run: |
           test -f "$NATIVE_TEST_RUN"
           python3 -I scripts/ios/xctestrun-captures.py "$NATIVE_TEST_RUN" discard-on-success
           xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
             -destination "platform=iOS Simulator,id=$CODEXIA_IOS_DEVICE_ID" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
-          test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
+            -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building 2>&1 |
+            tee "$RUNNER_TEMP/native-evidence/tests.log"
+          # xcodebuild succeeds when no test runs or every test skips.
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/native-evidence/tests.xcresult" |
+            python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["totalTestCount"] > s.get("skippedTests", 0) else "no test was executed")'
       - name: Retain lane Simulator results
         # A forced cancellation may leave nothing to collect.
         if: ${{ !cancelled() }}

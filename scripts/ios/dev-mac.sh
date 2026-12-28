@@ -27,7 +27,7 @@ else
   xcodebuild -project ios/CodexiaApp/CodexiaApp.xcodeproj -scheme CodexiaAppUI \
     -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$derived" \
     -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO \
-    -resultBundlePath "$out/build.xcresult" build-for-testing
+    -resultBundlePath "$out/build.xcresult" build-for-testing 2>&1 | tee "$out/build.log"
   cmp "$lock" "$out/Package.resolved" || { echo 'dev-mac: the build changed the SwiftPM lock' >&2; exit 1; }
 fi
 runs=("$derived"/Build/Products/*.xctestrun)
@@ -47,9 +47,13 @@ selection=(-skip-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppScreensho
 [[ -z $only ]] || selection=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only")
 attachments=discard-on-success
 [[ $command != screenshot ]] || attachments=keep
+# Times of the wait before the first test. The runner's own log timestamps can lag on a loaded host.
+echo "dev-mac: $(date -u +%T) prepare test run"
 python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
-xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
+echo "dev-mac: $(date -u +%T) start xcodebuild"
+# Unbuffered, so that the saved log keeps its last lines when the run is stopped.
+NSUnbufferedIO=YES xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
   "${selection[@]}" \
   -resultBundlePath "$out/tests.xcresult" test-without-building 2>&1 | tee "$out/tests.log"
