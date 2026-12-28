@@ -51,7 +51,6 @@ python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
 xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 720 \
   "${selection[@]}" \
   -resultBundlePath "$out/tests.xcresult" test-without-building 2>&1 | tee "$out/tests.log"
 # xcodebuild succeeds when the selection matches nothing or every test skips.

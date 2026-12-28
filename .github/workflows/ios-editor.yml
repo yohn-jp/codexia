@@ -32,7 +32,8 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Two minutes for generation, then up to eight per parallel lane.
+    timeout-minutes: 2
     outputs:
       artifact: ${{ steps.source.outputs.artifact-id }}
       variant: ${{ steps.configuration.outputs.variant }}
@@ -95,20 +96,17 @@ jobs:
     concurrency:
       group: ios-editor-${{ matrix.lane }}
       queue: max
-    # App and Editor each budget 41 minutes including evidence, leaving 4 for runner overhead.
-    timeout-minutes: 45
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
         lane: ${{ fromJSON(startsWith(inputs.mode, 'full') && '["state-model","editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
-        timeout-minutes: 2
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify exact source and native toolchain
-        timeout-minutes: 1
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
@@ -118,25 +116,24 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^27(\.|$)'
           swift --version
       - uses: actions/download-artifact@v8.0.2
-        timeout-minutes: 1
         with:
           artifact-ids: ${{ needs.generate.outputs.artifact }}
           merge-multiple: true
       - name: Test state model
-        timeout-minutes: 35
+        timeout-minutes: 6
         if: ${{ matrix.lane == 'state-model' }}
         working-directory: ios/CodexiaEditor
         run: swift test --force-resolved-versions --jobs 4
       - name: Build app test products
+        timeout-minutes: 3
         if: matrix.lane == 'app'
-        timeout-minutes: 7
         env:
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
         run: bash scripts/ios/dev-mac.sh build
       - name: Build test products before Simulator boot
+        timeout-minutes: 3
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 11
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/native-evidence"
@@ -159,16 +156,15 @@ jobs:
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Select iPhone 17 on the newest available iOS 27 runtime
         if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
-        timeout-minutes: 1
         run: bash scripts/ios/select-ci-simulator.sh
       - name: Boot Simulator and verify readiness
+        timeout-minutes: 1
         if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
-        timeout-minutes: 7
         shell: bash
         run: xcrun simctl bootstatus "$CODEXIA_IOS_DEVICE_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run app verification
+        timeout-minutes: 2
         if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
-        timeout-minutes: 19
         env:
           CODEXIA_IOS_TEST_AFTER_BUILD: 1
           COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
@@ -177,8 +173,8 @@ jobs:
           ONLY_TESTING: ${{ inputs.only_testing }}
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Run Simulator tests without rebuilding
+        timeout-minutes: 2
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 15
         run: |
           test -f "$NATIVE_TEST_RUN"
           python3 -I scripts/ios/xctestrun-captures.py "$NATIVE_TEST_RUN" discard-on-success
@@ -187,12 +183,8 @@ jobs:
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
           test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
-      - name: Shut down the selected Simulator before evidence upload
-        if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
-        timeout-minutes: 1
-        run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
       - name: Retain lane Simulator results
-        timeout-minutes: 2
+        timeout-minutes: 1
         # A forced cancellation may leave nothing to collect.
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
         uses: actions/upload-artifact@v7.0.2
@@ -201,12 +193,15 @@ jobs:
           path: ${{ runner.temp }}/native-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Shut down the selected Simulator after evidence upload
+        if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
+        run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
   native-ipa:
     needs: generate
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'ipa' || inputs.mode == 'full-ipa') }}
     name: Native unsigned IPA
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -226,6 +221,7 @@ jobs:
           artifact-ids: ${{ needs.generate.outputs.artifact }}
           merge-multiple: true
       - name: Archive native app for iPhone
+        timeout-minutes: 5
         env:
           API_ORIGIN: ${{ inputs.api_origin }}
           OAUTH_CLIENT_ID: ${{ inputs.oauth_client_id }}
@@ -238,6 +234,7 @@ jobs:
             "CODEXIA_API_ORIGIN=$API_ORIGIN" "CODEXIA_OAUTH_CLIENT_ID=$OAUTH_CLIENT_ID" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive
       - name: Certify native unsigned IPA and archive contents
+        timeout-minutes: 1
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EXPECTED_API_ORIGIN: ${{ inputs.api_origin }}
@@ -250,6 +247,7 @@ jobs:
             "$RUNNER_TEMP/CodexiaNative.xcarchive/Products/Applications/CodexiaApp.app" \
             "$RUNNER_TEMP/codexia-native-ipa" "$EXPECTED_SHA" "$(xcodebuild -version)" "$(swift --version)" "$lock"
       - name: Retain unsigned native archive evidence
+        timeout-minutes: 1
         uses: actions/upload-artifact@v7.0.2
         with:
           name: codexia-native-unsigned-${{ needs.generate.outputs.variant }}-${{ github.event.pull_request.head.sha || github.sha }}
