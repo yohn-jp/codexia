@@ -23,7 +23,7 @@ TITLE: 検証段階ごとのコマンド
 [TEXT]
 MID: 2b0b10840dc64c35a28e9c430982ca29
 STATEMENT: >>>
-コマンドはリポジトリルートで実行する。
+コマンドはリポジトリルートで実行する。`pnpm ios:*`は`package.json`の定義であり、Linux用は`scripts/ios/dev-linux.sh`、Mac用は`scripts/ios/dev-mac.sh`を呼ぶ。workflowの`mode`は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]が所有する。
 
 | 段階 | 実行環境 | コマンド | 内容 |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ STATEMENT: >>>
 | L3 | Mac | `bash scripts/ios/dev-mac.sh ui` | App UI試験の全件を実行 |
 | L3 | Mac | `bash scripts/ios/dev-mac.sh ui <試験名>` | `AuthoringFlowUITests`の試験を1件実行 |
 
-`pnpm ios:build`、`pnpm ios:smoke`、`pnpm ios:screenshot`は、`scripts/ios/dev-mac.sh`の`build`、`smoke`、`screenshot`に対応する。このscriptはSwift API clientを生成してからビルドする。Xcode 27、iOS 27 SDK、iOS 27のiPhone Simulatorがそろわない場合、ビルドが追跡中の`Package.resolved`を変える場合、試験が1件も実行されない場合は失敗する。
+`pnpm ios:build`、`pnpm ios:smoke`、`pnpm ios:screenshot`は、`scripts/ios/dev-mac.sh`の`build`、`smoke`、`screenshot`に対応する。Xcode 27、iOS 27 SDK、iOS 27のiPhone Simulatorがそろわない場合、ビルドが追跡中の`Package.resolved`を変える場合、試験が1件も実行されない場合は失敗する。
 
 次の環境変数は省略できる。
 
@@ -45,13 +45,21 @@ STATEMENT: >>>
 | `CODEXIA_IOS_OUTPUT` | 今回の実行の保存先（`artifacts/ios/`の下の実行ごとのディレクトリ）。以前の実行結果があるディレクトリは指定できない |
 | `CODEXIA_IOS_DERIVED_DATA` | DerivedDataを置くディレクトリ（`artifacts/ios/derived-data`） |
 | `CODEXIA_IOS_DEVICE_ID` | 使うiOS 27のiPhone SimulatorのUDID（起動済みの端末、なければ一覧の先頭） |
-| `CODEXIA_IOS_BUILD_TIMEOUT` | 生成とビルドのそれぞれの上限秒数（1500） |
+| `CODEXIA_IOS_BUILD_TIMEOUT` | 生成の準備、生成、ビルドのそれぞれの上限秒数（1500） |
 | `CODEXIA_IOS_BOOT_TIMEOUT` | Simulatorの起動の上限秒数（600） |
 | `CODEXIA_IOS_TEST_TIMEOUT` | 試験の上限秒数（900） |
+| `CODEXIA_IOS_QUERY_TIMEOUT` | XcodeやSimulatorへの短い問い合わせの上限秒数（120） |
+| `CODEXIA_IOS_API_GENERATED` | 呼出し元が直前にSwift API clientを生成した場合だけ`1`（未指定なら生成する） |
 
-保存先の`status.txt`に結果、失敗した段階、終了コードを、`environment.txt`にcommit SHA、未commit変更の有無、Xcode、SDK、端末、DerivedDataの場所を記録する。段階ごとの所要時間は`timings.txt`、ログと`.xcresult`は同じディレクトリ、書き出した画像は`screenshots/`に置く。終了コードは、失敗したtoolの値、条件の不成立が1、引数の誤りが2、時間超過が124、中断が130または143である。失敗や中断の場合も回収できる添付を書き出すが、部分結果として扱う。
+保存先の`status.txt`に結果、失敗した段階、終了コードを、`environment.txt`にcommit SHA、未commit変更の有無、Xcode、SDK、端末、DerivedDataの場所を記録する。起動したSimulatorを停止できなかった場合は`status.txt`に`shutdown=failed`を残す。段階ごとの所要時間は`timings.txt`、ログと`.xcresult`は同じディレクトリ、書き出した画像は`screenshots/`に置く。終了コードは、失敗したtoolの値、条件の不成立が1、引数の誤りが2、時間超過が124、中断が130または143である。失敗や中断の場合も回収できる添付を書き出すが、部分結果として扱う。
 
-LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせ、API clientの生成にはPyYAML 6.0.3を使えるPythonを用意する。クラウド開発環境のLinuxでは、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発環境]の共通入口`bash scripts/dev/exec.sh`を通して`pnpm`を実行する。この入口と`scripts/dev/setup.sh`はLinux専用であり、Macでは使わない。
+Linuxの`pnpm ios:test`と`pnpm ios:fixture`では、次の環境変数を省略できる。`CODEXIA_IOS_SCRATCH`はSwiftPMのscratchを置くディレクトリ（省略時は各packageの`.build`）、`CODEXIA_IOS_JOBS`はSwiftPMの並列数（省略時はSwiftPMの既定値）を指定する。
+
+**Swift API clientの生成。** 1回の実行で生成は1回とし、生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`dev-mac.sh`は固定版PyYAMLの専用環境を自分で用意して生成し、利用者のPythonに入っているPyYAMLは使わない。workflowは`generate-swift-api` actionで生成し、`CODEXIA_IOS_API_GENERATED=1`で二度目の生成を省く。`dev-linux.sh`は、契約、生成器、tool、生成物が前回と同じなら生成物を再利用する。生成するときは`dev-mac.sh`と同じく固定版PyYAMLの専用環境を自分で用意する。
+
+LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせる。クラウド開発環境では、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発環境]の共通入口`bash scripts/dev/exec.sh`を通して`pnpm`を実行する。この入口と`scripts/dev/setup.sh`はLinux専用であり、Macでは使わない。
+
+画像の保持と、一部の試験だけを実行した結果の扱いは、[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]に従う。
 <<<
 
 [[/SECTION]]
@@ -68,7 +76,7 @@ STATEMENT: >>>
 
 1. Xcode 27とiOS 27のiPhone Simulator runtimeを導入し、初回起動の構成を完了する。`xcodebuild -version`と`xcrun simctl list devices available`で確認する。
 2. `.node-version`の版のNode.jsと、`package.json`の`packageManager`が指定するpnpmを導入する。
-3. PyYAML 6.0.3を使えるPythonを用意し、`python3`で参照できるようにする。
+3. `python3`を用意する。生成用の固定環境は`dev-mac.sh`が作る。初回は取得のための通信が必要になる。
 4. checkoutで`pnpm install --frozen-lockfile`を実行する。
 5. `pnpm ios:build`、`pnpm ios:smoke`の順に実行し、結果が保存先に残ることを確認する。
 
@@ -119,7 +127,7 @@ STATEMENT: >>>
 
 **キャッシュの破損。** 次の順に、解消した時点で止める。
 
-1. 生成APIの不足や不整合が原因なら、`ios/CodexiaTransport/generate.sh`を単独で実行して結果を確認する。
+1. 生成APIの不足や不整合が原因なら、生成物の`ios/CodexiaTransport/Sources/CodexiaAPI/Generated/`を削除し、Linuxは`pnpm ios:test`、Macは`pnpm ios:build`を実行して作り直す。
 2. ビルド成果物が原因なら、そのcheckoutが使ったDerivedDataだけを削除し、`pnpm ios:build`を実行する。場所は`environment.txt`の`derived_data`で確認する。
 3. SwiftPMの解決や取得が原因なら、対象packageの`.build`を削除して再実行する。`Package.resolved`は削除も更新もしない。
 4. Simulatorの状態が原因なら、検証用の端末をUDIDで指定して`xcrun simctl erase <UDID>`を実行する。
