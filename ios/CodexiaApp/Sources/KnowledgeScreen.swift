@@ -6,11 +6,20 @@ private typealias Node = Components.Schemas.KnowledgeNodeBody
 
 private func statusLabel(_ status: Node.statusPayload?) -> String {
     switch status {
-    case .proposed: "提案"
-    case .confirmed: "確定"
-    case .retired: "廃止"
-    case nil: ""
+    case .proposed: "候補"
+    case .confirmed: "作者確定"
+    case .retired: "退役"
+    case nil: "状態なし"
     }
+}
+
+/// Same wording as the Web inspector. The type is a free string, so an unlisted one stays visible.
+private func typeLabel(_ type: String?) -> String {
+    let labels = [
+        "person": "人物", "character": "人物", "place": "場所", "event": "出来事",
+        "setting": "設定", "term": "用語", "object": "物・道具",
+    ]
+    return type.map { labels[$0] ?? $0 } ?? "種類なし"
 }
 
 struct KnowledgeScreen: View {
@@ -40,7 +49,7 @@ struct KnowledgeScreen: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(node.name ?? "名称なし")
-                            Text("\(node._type ?? "")・\(statusLabel(node.status))")
+                            Text("\(typeLabel(node._type))・\(statusLabel(node.status))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -77,10 +86,10 @@ struct KnowledgeScreen: View {
             guard !Task.isCancelled else { return }
             nodes = continuing ? nodes + page.nodes : page.nodes
             nextCursor = page.nextCursor
-            message = nodes.isEmpty ? "登録された知識はありません。" : nil
-        } catch is CancellationError {
-            return
+            message = nodes.isEmpty
+                ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
         } catch {
+            guard !Task.isCancelled else { return }
             message = failureMessage(error)
         }
     }
@@ -111,7 +120,7 @@ private struct NodeScreen: View {
             List {
                 if let node = detail.body.node {
                     Section {
-                        LabeledContent("種類", value: node._type ?? "")
+                        LabeledContent("種類", value: typeLabel(node._type))
                         LabeledContent("状態", value: statusLabel(node.status))
                     }
                 }

@@ -19,7 +19,17 @@ struct SettingsScreen: View {
                 case .reauthenticationRequired:
                     Text("再認証が必要です")
                     Button("再認証") { Task { await account.signIn() } }
-                default:
+                case .checking:
+                    ProgressView("セッションを確認しています")
+                case .signingIn:
+                    ProgressView("システム認証を待っています")
+                case .unavailable(let message):
+                    Text(message)
+                    // Signing in cannot replace a stored grant; only reading it again can succeed.
+                    if account.serverOrigin != nil {
+                        Button("再試行") { Task { await account.restoreSession() } }
+                    }
+                case .signedOut:
                     Text("サインインしていません")
                     Button("サインイン") { Task { await account.signIn() } }
                 }

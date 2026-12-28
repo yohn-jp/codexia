@@ -82,6 +82,8 @@ final class AccountSession: ObservableObject {
 
     func restoreSession() async {
         guard let session else { return }
+        // A retry shows that it is running.
+        status = .checking
         do {
             let subject = try await session.subject()
             authenticated(subject)
@@ -196,10 +198,6 @@ final class AccountSession: ObservableObject {
         guard status.isSignedIn, let scope = lifetime.scope, !isLoadingProjects else { return }
         let cursor = continuing ? projectNextCursor : nil
         guard !continuing || cursor != nil else { return }
-        if !continuing {
-            projects = []
-            projectNextCursor = nil
-        }
         isLoadingProjects = true
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
@@ -212,8 +210,10 @@ final class AccountSession: ObservableObject {
                 return try await client.projects_list_get(.init(query: .init(limit: 100, cursor: cursor))).ok.body.json
             }
             guard sameSession() else { return }
-            var seen = Set(projects.map(\.id))
-            projects.append(contentsOf: page.projects.filter { seen.insert($0.id).inserted })
+            // A new read replaces the list only once it has answered.
+            let kept = continuing ? projects : []
+            var seen = Set(kept.map(\.id))
+            projects = kept + page.projects.filter { seen.insert($0.id).inserted }
             projectNextCursor = page.nextCursor
             projectLoadMessage = projects.isEmpty ? "作品はまだありません。" : nil
         } catch {

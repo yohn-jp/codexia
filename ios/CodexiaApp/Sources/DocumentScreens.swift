@@ -94,6 +94,11 @@ struct HistoryScreen: View {
             }
             if loading { ProgressView() }
         }
+        .overlay {
+            if !loading, message == nil, revisions.isEmpty {
+                ContentUnavailableView("履歴はまだありません", systemImage: "clock.arrow.circlepath")
+            }
+        }
         .accessibilityIdentifier("screen.history")
         .navigationTitle("履歴")
         .task { await load(continuing: false) }
@@ -114,9 +119,8 @@ struct HistoryScreen: View {
             revisions = continuing ? revisions + page.revisions : page.revisions
             nextBefore = page.nextBefore
             message = nil
-        } catch is CancellationError {
-            return
         } catch {
+            guard !Task.isCancelled else { return }
             message = failureMessage(error)
         }
     }
@@ -152,7 +156,9 @@ private struct RevisionScreen: View {
             ManuscriptText(text: markdown).onAppear { text = markdown; loaded = true }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let message {
+            if restoring {
+                ProgressView("復元しています").padding().frame(maxWidth: .infinity).background(.bar)
+            } else if let message {
                 Text(message).font(.callout).padding().frame(maxWidth: .infinity).background(.bar)
             }
         }

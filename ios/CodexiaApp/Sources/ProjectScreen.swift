@@ -76,13 +76,22 @@ struct ProjectScreen: View {
             Button("提案レビュー", systemImage: "checkmark.bubble") { section = .review }
                 .accessibilityIdentifier("project.review")
         }
-        if let message = model.message {
-            Section { Text(message).foregroundStyle(.secondary) }
+        failureSection
+        if model.isLoading, model.chapters.isEmpty {
+            Section { ProgressView("構成を読み込んでいます") }
         }
         ForEach(model.chapters) { chapter in
             Section(chapter.title) {
                 ForEach(chapter.scenes) { scene in
-                    Button(scene.title) { open(scene) }
+                    Button { open(scene) } label: {
+                        HStack {
+                            Text(scene.title)
+                            if model.openingSceneID == scene.id {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
                         .accessibilityIdentifier("scene.\(scene.id)")
                         .contextMenu {
                             Button("執筆", systemImage: "square.and.pencil") { open(scene) }
@@ -98,7 +107,21 @@ struct ProjectScreen: View {
         }
     }
 
+    @ViewBuilder private var failureSection: some View {
+        if let message = model.message {
+            Section {
+                Text(message).foregroundStyle(.secondary)
+                Button("再読み込み") { Task { await model.load() } }.disabled(model.isLoading)
+            }
+        }
+    }
+
     @ViewBuilder private var searchResults: some View {
+        // Opening a result can fail while the outline is hidden.
+        failureSection
+        if model.openingSceneID != nil {
+            ProgressView("原稿を開いています")
+        }
         if let searchMessage {
             Text(searchMessage).foregroundStyle(.secondary)
         }
@@ -152,9 +175,9 @@ struct ProjectScreen: View {
             guard !Task.isCancelled else { return }
             results = body.results ?? []
             searchMessage = results.isEmpty ? "一致する内容はありません。" : nil
-        } catch is CancellationError {
-            return
         } catch {
+            // A replaced search can also end as a network error.
+            guard !Task.isCancelled else { return }
             searchMessage = failureMessage(error)
         }
     }
@@ -185,10 +208,11 @@ final class ProjectContentsModel: ObservableObject {
     @Published private(set) var chapters: [ProjectChapter] = []
     @Published private(set) var message: String?
     @Published private(set) var editorCanLeave = true
+    @Published private(set) var isLoading = false
+    @Published private(set) var openingSceneID: String?
     private let projectID: String
     private let account: AccountSession
     private var editor: ProductEditorModel?
-    private var openingScene = false
 
     init(projectID: String, account: AccountSession) {
         self.projectID = projectID
@@ -196,6 +220,8 @@ final class ProjectContentsModel: ObservableObject {
     }
 
     func load() async {
+        isLoading = true
+        defer { isLoading = false }
         do {
             let documents = try await account.loadProjectDocuments(projectID: projectID)
             let sceneDocs = documents.filter { $0.kind == "scene" }
@@ -217,17 +243,21 @@ final class ProjectContentsModel: ObservableObject {
                 )
             }
             message = chapters.isEmpty ? "この作品には表示できる原稿がありません。" : nil
+        } catch is CancellationError {
+            return
         } catch OAuthError.signInRequired {
             message = "再認証が必要です。未保護の入力は端末に保存されていません。"
         } catch {
+            guard !Task.isCancelled else { return }
             message = "構成を読み込めませんでした。再試行してください。"
         }
     }
 
     func open(_ scene: ProjectScene, onOpen: @escaping (LoadedEditorRoute) -> Void) async {
-        guard !openingScene, editor == nil else { return }
-        openingScene = true
-        defer { openingScene = false }
+        guard openingSceneID == nil, editor == nil else { return }
+        openingSceneID = scene.id
+        defer { openingSceneID = nil }
+        message = nil
         do {
             try await account.waitForSave(projectID: projectID, documentID: scene.id)
             let prepared = try await account.prepareCoordinator(projectID: projectID)

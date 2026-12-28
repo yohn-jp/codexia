@@ -204,7 +204,8 @@ public struct AuthoringView: View {
             } catch {
                 showProtectionNotice(
                     title: "原稿を保護できませんでした",
-                    message: error.localizedDescription
+                    // The thrown values are internal codes, not wording for the author.
+                    message: "入力は画面に残っています。端末の空き容量とロック状態を確認して、もう一度保護してください。"
                 )
             }
         }
