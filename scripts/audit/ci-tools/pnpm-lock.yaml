@@ -54,8 +54,8 @@ packages:
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
     engines: {node: '>=8.0.0'}
 
-  '@repomix/strip-comments@2.6.1':
-    resolution: {integrity: sha512-Atzm2+vXYBdK+zOxBL6QQSH0pWKYxK6yhJB93kmG35b/MLJyZlDLCcldef1lxTCzixgxp4LkJ3hXc8C4T0PeEQ==}
+  '@repomix/strip-comments@2.6.3':
+    resolution: {integrity: sha512-pWzrjcPWECtvmh+372UlonEgQ7OEEcLsUzCMwTRe38m3Wk0JD6Zq7y6tf+xmBM8mraMbuqDHuxi1MXl54eWIDg==}
     engines: {node: '>=10'}
 
   '@repomix/tree-sitter-wasms@0.1.19':
@@ -217,8 +217,8 @@ packages:
     resolution: {integrity: sha512-PXwfBhYu0hBCPw8Dn0E+WDYb7af3dSLVWKi3HGv84IdF4TyFoC0ysxFd0Goxw7nSv4T/PzEJQxsYsEiFCKo2BA==}
     engines: {node: '>=8.6'}
 
-  minimatch@11.0.27:
-    resolution: {integrity: sha512-HQaSFmoT5Cy7s1cXEk2XeYHHywac41rzs7TKboATQgUyaXmgEt+V+MEBknUdMkDTSaEdjUm4UPmOCrWUafR9/Q==}
+  minimatch@11.0.28:
+    resolution: {integrity: sha512-jtXG/cRrI1RoEbBqbbMYLA/+rXk52vFbsbo5wW4+YnBnUwhQHbVT0/mPgdfwTlKq2m2MGRrWKELY/UomAaL0VQ==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -397,7 +397,7 @@ snapshots:
 
   '@opentelemetry/api@1.9.1': {}
 
-  '@repomix/strip-comments@2.6.1': {}
+  '@repomix/strip-comments@2.6.3': {}
 
   '@repomix/tree-sitter-wasms@0.1.19': {}
 
@@ -540,7 +540,7 @@ snapshots:
       braces: 3.0.3
       picomatch: 2.3.2
 
-  minimatch@11.0.27:
+  minimatch@11.0.28:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.13
       brace-expansion: 5.1.6
@@ -586,7 +586,7 @@ snapshots:
     dependencies:
       '@clack/prompts': 0.11.0
       '@modelcontextprotocol/server': 2.6.0
-      '@repomix/strip-comments': 2.6.1
+      '@repomix/strip-comments': 2.6.3
       '@repomix/tree-sitter-wasms': 0.1.19
       '@secretlint/core': 13.1.0
       '@secretlint/secretlint-rule-preset-recommend': 13.1.0
@@ -603,7 +603,7 @@ snapshots:
       jiti: 2.7.0
       jschardet: 4.1.0
       json5: 2.2.3
-      minimatch: 11.0.27
+      minimatch: 11.0.28
       picocolors: 1.1.1
       picospinner: 3.1.2
       tar: 7.5.24
