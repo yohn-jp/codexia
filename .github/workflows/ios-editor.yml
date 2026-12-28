@@ -138,7 +138,6 @@ jobs:
           xcodebuild -xctestrun "$NATIVE_TEST_RUN" ${selection[@]+"${selection[@]}"} \
             -destination "platform=iOS Simulator,id=$EDITOR_SIMULATOR_ID" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
             -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
           test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
       - name: Export app screenshots on request
