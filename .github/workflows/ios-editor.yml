@@ -143,12 +143,14 @@ jobs:
       - name: Export app screenshots on request
         timeout-minutes: 5
         if: ${{ inputs.screenshots && !cancelled() && matrix.lane == 'app-simulator' }}
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
         run: |
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/native-evidence/tests.xcresult" \
             --output-path "$RUNNER_TEMP/screenshot-export"
           python3 - "$RUNNER_TEMP/screenshot-export" "$RUNNER_TEMP/screenshots" <<'PY'
-          import json, pathlib, shutil, sys
+          import json, os, pathlib, shutil, sys
           source, target = map(pathlib.Path, sys.argv[1:])
           target.mkdir()
           for test in json.loads((source / "manifest.json").read_text()):
@@ -157,7 +159,8 @@ jobs:
                   name = item["suggestedHumanReadableName"]
                   if name[:2].isdigit() and name.endswith(".png"):
                       shutil.copyfile(source / item["exportedFileName"], target / (name.split("_")[0].removesuffix(".png") + ".png"))
-          if not any(target.iterdir()):
+          # A single test may attach none; only the whole suite must produce screenshots.
+          if not any(target.iterdir()) and not os.environ["ONLY_TESTING"]:
               raise SystemExit("No screenshots were attached by the UI tests")
           PY
       - name: Retain app screenshots
@@ -166,7 +169,7 @@ jobs:
         with:
           name: ios-screenshots-${{ github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/screenshots/
-          if-no-files-found: error
+          if-no-files-found: ${{ inputs.only_testing && 'ignore' || 'error' }}
           retention-days: 14
       - name: Retain lane Simulator results
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
