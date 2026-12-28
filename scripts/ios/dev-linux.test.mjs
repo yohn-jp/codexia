@@ -36,7 +36,7 @@ function fixture(t) {
   );
   const stub = (name, body) => write(`bin/${name}`, `#!/bin/bash\n${body}\n`, 0o700);
   stub('swift', 'echo "swift $*" >>trace; [[ "$*" != *"$FAIL_PACKAGE "* ]] || exit 7');
-  stub('swiftc', '[[ "$1" == --version ]] && exit 0; printf "%s\\n" "$@" >>trace; exit "${PARSE_STATUS:-0}"');
+  stub('swiftc', String.raw`[[ "$1" == --version ]] && exit 0; printf "%s\n" "$@" >>trace; exit "${'$'}{PARSE_STATUS:-0}"`);
   stub('pnpm', 'echo pnpm');
   stub('python3', 'echo python');
   mkdirSync(path.join(root, 'scripts/ios'), { recursive: true });
