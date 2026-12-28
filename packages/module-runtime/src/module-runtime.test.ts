@@ -2373,9 +2373,19 @@ test('a late HTTP handler cannot return a response after module disable', async 
     runtime.disable('assistant'),
     (error: unknown) => error instanceof ModuleRuntimeError && error.code === 'module_drain_timeout',
   );
-  finishHandler?.(new Response('late'));
+  let discarded = false;
+  finishHandler?.(
+    new Response(
+      new ReadableStream({
+        cancel() {
+          discarded = true;
+        },
+      }),
+    ),
+  );
   const response = await invocation;
   assert.equal(response.status, 499);
+  assert.equal(discarded, true, 'the body of a discarded response must be released');
   await runtime.shutdown();
 });
 
