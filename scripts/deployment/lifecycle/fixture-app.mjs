@@ -221,22 +221,8 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   // The interrupted certification consumes the first value.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.certification_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
-  // The real locked lifecycle must reject an exception when the destination is active or unknowable.
   const revision = await db(ctx, 'SELECT active_revision FROM codexia_backup.state WHERE singleton');
   assert.match(revision, /^[1-9][0-9]*$/u);
-  await expectDeployFailure(ctx, 'schema-interrupted', { stage: 'deploy-schema-omit-configured', varsFile: interruptedFile });
-  await assertHealthy(ctx, update);
-  await fileMissing(ctx, journalFile(ctx));
-  const unknownBackup = join(stateDir(ctx), 'unknown-backup');
-  await ctx.rootless('mkdir', ['-p', unknownBackup]);
-  await install(ctx, 'fault-psql', '#!/bin/sh\nexit 1\n', join(unknownBackup, 'psql'), '0755');
-  await expectDeployFailure(ctx, 'schema-interrupted', {
-    stage: 'deploy-schema-omit-unknown',
-    varsFile: interruptedFile,
-    faultPath: unknownBackup,
-  });
-  await assertHealthy(ctx, update);
-  await fileMissing(ctx, journalFile(ctx));
   // Fixture-only observation setup: no active destination, not a failed backup.
   await db(ctx, 'UPDATE codexia_backup.state SET active_revision = NULL WHERE singleton');
   await expectDeployFailure(ctx, 'schema-interrupted', {
@@ -303,7 +289,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.setState(
     'schema_change_held_resume',
     'PASS',
-    'explicit backup omission, configured/unknown rejection, interrupted certification and reapproved forward resume',
+    'explicit backup omission, interrupted certification and reapproved forward resume',
   );
 
   await ctx.setState('schema_change_failure_hold', 'IN_PROGRESS');

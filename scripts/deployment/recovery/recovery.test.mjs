@@ -436,14 +436,14 @@ test('an update swaps the certified helpers under the host lock and a failed one
 });
 
 test('an explicitly omitted backup skips backup admission but keeps the certified helper transaction', () => {
-  for (const destination of ['absent', 'active']) {
+  for (const destination of ['absent', 'active', 'unknown']) {
     withUpdateFixture((target, installed) => {
       writeFileSync(
         path.join(target.mockBin, 'psql'),
         `#!/bin/sh
 case "$(cat)" in
   *to_regnamespace*) echo '${destination === 'absent' ? 'f' : 't'}';;
-  *active_revision*) echo t;;
+  *active_revision*) echo '${destination === 'unknown' ? '' : 't'}';;
   *) exit 1;;
 esac
 `,
@@ -454,6 +454,7 @@ esac
         env: { CODEXIA_TEST_DEPLOY_CHECK_FAIL: 'true' },
       });
       assert.equal(deploy.status, destination === 'absent' ? 0 : 1, deploy.stderr);
+      if (destination !== 'absent') assert.match(deploy.stderr, /Backup destination is configured or unknown; backup omission refused/u);
       const calls = readFileSync(target.logFile, 'utf8');
       assert.doesNotMatch(calls, /helper .* codexia-backup-control deploy-/u);
       for (const name of runtimeHelpers) {
