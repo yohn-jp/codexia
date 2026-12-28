@@ -49,9 +49,9 @@ attachments=discard-on-success
 [[ $command != screenshot ]] || attachments=keep
 python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
-xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
+# Unbuffered, so that the saved log keeps real timestamps and its last lines when a limit stops it.
+NSUnbufferedIO=YES xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 300 \
   "${selection[@]}" \
   -resultBundlePath "$out/tests.xcresult" test-without-building 2>&1 | tee "$out/tests.log"
 # xcodebuild succeeds when the selection matches nothing or every test skips.

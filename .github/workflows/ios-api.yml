@@ -8,8 +8,8 @@ permissions:
 jobs:
   generate:
     runs-on: ubuntu-24.04
-    # A cold generator build alone has taken two minutes.
-    timeout-minutes: 5
+    # Shared generation plus the longest macOS lane is capped at ten runner minutes.
+    timeout-minutes: 2
     outputs:
       artifact: ${{ steps.source.outputs.artifact-id }}
     steps:
@@ -25,8 +25,7 @@ jobs:
     concurrency:
       group: ios-api-${{ matrix.lane }}
       queue: max
-    # The step limits below stop a hang first, so that the upload still runs.
-    timeout-minutes: 20
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +60,7 @@ jobs:
       - name: Record generated OpenAPI digest
         run: shasum -a 256 packages/http-contract/openapi/codexia.openapi.yaml >> "$RUNNER_TEMP/ios-api-evidence/identity.txt"
       - name: Resolve and build exact test products before Simulator boot
-        timeout-minutes: 6
+        timeout-minutes: 4
         working-directory: ios/CodexiaTransport
         env:
           LANE: ${{ matrix.lane }}
@@ -106,10 +105,12 @@ jobs:
           )
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Boot iPhone 17 and verify readiness
-        timeout-minutes: 4
+        timeout-minutes: 3
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/ios-api-evidence/boot.log"
       - name: Execute complete same-scheme tests without rebuilding
-        timeout-minutes: 8
+        timeout-minutes: 4
+        env:
+          NSUnbufferedIO: 'YES'
         run: |
           set -euo pipefail
           test -f "$NATIVE_TEST_RUN"
