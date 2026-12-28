@@ -369,7 +369,7 @@
     },
     {
       "kind": "nativeIosView",
-      "id": "ManuscriptText",
+      "id": "ManuscriptReader",
       "classification": "REQ-UI-001 candidate; physical-device and view behavior acceptance remains unverified"
     },
     {
