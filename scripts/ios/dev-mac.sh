@@ -15,9 +15,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 out=${CODEXIA_IOS_OUTPUT:-artifacts/ios/$command-$(date -u +%Y%m%dT%H%M%SZ)}
 derived=artifacts/ios/derived-data
 mkdir -p "$out"
-# CI restores only Build/Products and boots its selected Simulator in a separate step.
-if [[ ${CODEXIA_IOS_PREBUILT:-0} == 1 ]]; then
-  : "${CODEXIA_IOS_DEVICE_ID:?prebuilt tests require a booted Simulator}"
+# CI builds and boots in earlier steps of this same job.
+if [[ ${CODEXIA_IOS_TEST_AFTER_BUILD:-0} == 1 ]]; then
+  : "${CODEXIA_IOS_DEVICE_ID:?test step requires a booted Simulator}"
   [[ $command != build ]] || usage
 else
   rm -f "$derived"/Build/Products/*.xctestrun
@@ -36,7 +36,7 @@ runs=("$derived"/Build/Products/*.xctestrun)
 
 device=${CODEXIA_IOS_DEVICE_ID:-$(xcrun simctl list devices available -j | python3 -c \
   'import json,sys; print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if ".iOS-27-" in r for d in ds if d["name"].startswith("iPhone")))')}
-[[ ${CODEXIA_IOS_PREBUILT:-0} == 1 ]] || xcrun simctl bootstatus "$device" -b
+[[ ${CODEXIA_IOS_TEST_AFTER_BUILD:-0} == 1 ]] || xcrun simctl bootstatus "$device" -b
 
 case $command in
   smoke) only=testAppSmoke ;;

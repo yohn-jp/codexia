@@ -95,6 +95,7 @@ jobs:
     concurrency:
       group: ios-editor-${{ matrix.lane }}
       queue: max
+    # App and Editor each budget 41 minutes including evidence, leaving 4 for runner overhead.
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -102,10 +103,12 @@ jobs:
         lane: ${{ fromJSON(startsWith(inputs.mode, 'full') && '["state-model","editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
+        timeout-minutes: 2
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify exact source and native toolchain
+        timeout-minutes: 1
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
@@ -115,48 +118,25 @@ jobs:
           xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^27(\.|$)'
           swift --version
       - uses: actions/download-artifact@v8.0.2
+        timeout-minutes: 1
         with:
           artifact-ids: ${{ needs.generate.outputs.artifact }}
           merge-multiple: true
       - name: Test state model
+        timeout-minutes: 35
         if: ${{ matrix.lane == 'state-model' }}
         working-directory: ios/CodexiaEditor
         run: swift test --force-resolved-versions --jobs 4
-      - name: Identify app test products
-        if: matrix.lane == 'app'
-        id: products
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/native-evidence"
-          { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; } | tee "$RUNNER_TEMP/native-evidence/toolchain"
-          echo "key=app-tests-v1-$GITHUB_SHA-arm64-$(shasum -a 256 "$RUNNER_TEMP/native-evidence/toolchain" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6.1.0
-        id: restore
-        if: matrix.lane == 'app'
-        with:
-          key: ${{ steps.products.outputs.key }}
-          path: artifacts/ios/derived-data/Build/Products
       - name: Build app test products
-        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit != 'true'
-        timeout-minutes: 25
+        if: matrix.lane == 'app'
+        timeout-minutes: 7
         env:
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
         run: bash scripts/ios/dev-mac.sh build
-      - name: Check restored app test products
-        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit == 'true'
-        shell: bash
-        run: |
-          runs=(artifacts/ios/derived-data/Build/Products/*.xctestrun)
-          [[ ${#runs[@]} -eq 1 && -f ${runs[0]} ]]
-      - uses: actions/cache/save@v6.1.0
-        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit != 'true'
-        with:
-          key: ${{ steps.products.outputs.key }}
-          path: artifacts/ios/derived-data/Build/Products
       - name: Build test products before Simulator boot
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 25
+        timeout-minutes: 11
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/native-evidence"
@@ -183,14 +163,14 @@ jobs:
         run: bash scripts/ios/select-ci-simulator.sh
       - name: Boot Simulator and verify readiness
         if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
-        timeout-minutes: 3
+        timeout-minutes: 7
         shell: bash
         run: xcrun simctl bootstatus "$CODEXIA_IOS_DEVICE_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run app verification
         if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
-        timeout-minutes: 30
+        timeout-minutes: 19
         env:
-          CODEXIA_IOS_PREBUILT: 1
+          CODEXIA_IOS_TEST_AFTER_BUILD: 1
           COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
@@ -209,7 +189,7 @@ jobs:
           test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
       - name: Shut down the selected Simulator before evidence upload
         if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
-        timeout-minutes: 2
+        timeout-minutes: 1
         run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
       - name: Retain lane Simulator results
         timeout-minutes: 2
