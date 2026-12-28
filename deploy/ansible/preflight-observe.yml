@@ -114,6 +114,10 @@
                 argv: [/bin/bash, -s]
                 stdin: "{{ lookup('ansible.builtin.file', playbook_dir + '/preflight-writer-observe.sh', rstrip=false) }}"
                 expand_argument_vars: false
+              environment: "{{ (runtime_environment if ansible_facts.user_id == 'codexia' else {}) | combine({
+                'CODEXIA_HOST_LOCK_HOLDER_PID': codexia_host_lock_holder_pid | default('') | string,
+                'CODEXIA_HOST_LOCK_VERIFIER': playbook_dir + '/host-lock-held.py'
+                }) }}"
               register: lifecycle_writer_result
               changed_when: false
               no_log: true
