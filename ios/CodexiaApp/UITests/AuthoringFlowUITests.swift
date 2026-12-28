@@ -116,26 +116,6 @@ final class AuthoringFlowUITests: XCTestCase {
         capture(app, "smoke-03-writing")
     }
 
-    func testReaderSizeFromSceneMenu() {
-        let app = launch()
-        openProject(app)
-        tap(app.buttons[story.replacingOccurrences(of: "scene.", with: "scene.actions.")])
-        tap(app.buttons["読む"])
-        let line = element(app, containing: "澪は窓を開けて")
-        expect(line)
-        let size = app.buttons["reader.size"]
-        tap(size)
-        tap(app.buttons["大きくする"])
-        wait(size, "value == %@", "110%")
-        tap(app.buttons["標準に戻す"])
-        wait(size, "value == %@", "100%")
-        line.doubleTap()
-        wait(size, "value == %@", "140%")
-        line.doubleTap()
-        wait(size, "value == %@", "100%")
-        expect(line)
-    }
-
     /// One image per main screen. Each launch opens its screen directly, so the paths between
     /// screens are verified by the other tests, not here.
     func testAppScreenshots() {
@@ -301,11 +281,30 @@ final class AuthoringFlowUITests: XCTestCase {
         let app = launch(["--codexia-fixture-api", "--initial-screen", "outline"])
         expect(app.buttons[story])
         capture(app, "12-outline-dark")
-        app.buttons[story].swipeLeft()
+        tap(app.buttons[story.replacingOccurrences(of: "scene.", with: "scene.actions.")])
         tap(app.buttons["読む"])
         XCTAssertTrue(app.navigationBars["灯台の朝"].waitForExistence(timeout: 10))
-        expect(element(app, containing: "澪は窓を開けて"))
+        let line = element(app, containing: "澪は窓を開けて")
+        expect(line)
         capture(app, "13-reading-dark")
+
+        // Reader zoom shares the text with scrolling and selection.
+        let size = app.buttons["reader.size"]
+        expect(size)
+        line.doubleTap()
+        wait(size, "value == %@", "140%")
+        line.doubleTap()
+        wait(size, "value == %@", "100%")
+        app.scrollViews.firstMatch.pinch(withScale: 1.5, velocity: 1)
+        wait(size, "value != %@", "100%")
+        tap(size)
+        tap(app.buttons["標準に戻す"])
+        wait(size, "value == %@", "100%")
+        tap(app.buttons["大きくする"])
+        wait(size, "value == %@", "110%")
+        line.press(forDuration: 1.2)
+        tap(element(app, containing: "コピー"))
+        XCTAssertEqual(size.value as? String, "110%")
     }
 
     func testNativeCopyAndPasteAcrossReopen() {

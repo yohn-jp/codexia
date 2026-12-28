@@ -118,9 +118,18 @@ struct ProjectScreen: View {
         }
     }
 
+    /// Reading or history must not cover a manuscript that is still opening for writing.
     @ViewBuilder private func sceneActions(_ scene: ProjectScene) -> some View {
-        Button("読む", systemImage: "book") { reading = scene }.tint(.indigo)
-        Button("履歴", systemImage: "clock.arrow.circlepath") { history = scene }
+        Group {
+            Button("読む", systemImage: "book") {
+                if model.openingSceneID == nil { reading = scene }
+            }
+            .tint(.indigo)
+            Button("履歴", systemImage: "clock.arrow.circlepath") {
+                if model.openingSceneID == nil { history = scene }
+            }
+        }
+        .disabled(model.openingSceneID != nil)
     }
 
     @ViewBuilder private var failureSection: some View {
