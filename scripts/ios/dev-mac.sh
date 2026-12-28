@@ -27,7 +27,7 @@ else
   xcodebuild -project ios/CodexiaApp/CodexiaApp.xcodeproj -scheme CodexiaAppUI \
     -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$derived" \
     -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO \
-    -resultBundlePath "$out/build.xcresult" build-for-testing
+    -resultBundlePath "$out/build.xcresult" build-for-testing 2>&1 | tee "$out/build.log"
   cmp "$lock" "$out/Package.resolved" || { echo 'dev-mac: the build changed the SwiftPM lock' >&2; exit 1; }
 fi
 runs=("$derived"/Build/Products/*.xctestrun)
@@ -51,6 +51,7 @@ python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
 xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 300 \
   "${selection[@]}" \
   -resultBundlePath "$out/tests.xcresult" test-without-building 2>&1 | tee "$out/tests.log"
 # xcodebuild succeeds when the selection matches nothing or every test skips.

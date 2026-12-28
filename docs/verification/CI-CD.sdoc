@@ -195,7 +195,9 @@ app SimulatorのUI試験は、Debug buildだけに含むアプリ内の検証用
 | `ipa` | 実機用のunsigned IPAの生成と証明 |
 | `full-ipa` | `full` と `ipa` を同じcommitで並列実行 |
 
-状態モデルとAPI契約の証明は、該当変更時のLinux `swift-linux` が担う。IPAが必要な場合だけ `ipa` または `full-ipa` を選ぶ。`ipa` 単独では試験の合格を証明できない。公開build設定を受け付けるのは `ipa` と `full-ipa` に限る。`app-ui` だけは `only_testing` で試験を1件に絞れる。選択した `mode` が使わない入力は拒否する。app laneのビルドと試験は、開発端末と同じ `scripts/ios/dev-mac.sh` で実行する。コマンド、環境変数、Swift API clientの生成は[LINK: DOC-VERIFICATION-IOS-DEVELOPMENT-commands, 検証段階ごとのコマンド]に従う。
+状態モデルとAPI契約の証明は、該当変更時のLinux `swift-linux` が担う。IPAが必要な場合だけ `ipa` または `full-ipa` を選ぶ。`ipa` 単独では試験の合格を証明できない。公開build設定を受け付けるのは `ipa` と `full-ipa` に限る。`app-ui` だけは `only_testing` で試験を1件に絞れる。選択した `mode` が使わない入力は拒否する。app laneのビルドと試験は、開発端末と同じ `scripts/ios/dev-mac.sh` で実行する。
+
+**Native iOSの時間上限。** 停止した処理はステップの上限で打ち切り、その後の証拠の保存を実行する。ジョブの上限はjobを取り消して証拠の保存も省くため、各ステップの上限より長くする。appの試験は1件300秒を上限とする。上限は停止の検出に使い、所要時間の目標にしない。コマンド、環境変数、Swift API clientの生成は[LINK: DOC-VERIFICATION-IOS-DEVELOPMENT-commands, 検証段階ごとのコマンド]に従う。
 
 `build-only` はSimulatorを起動せず、試験のresult bundleも必要としない。`only_testing` で試験名を指定した実行は、`app-ui` が全inventoryを実行するという規定の例外となる診断であり、その成功はその1件だけの結果である。`app-smoke` と `screenshots` の成功も、App UI試験の全inventoryの証明にはならない。以下のlaneの規定は、選択した `mode` が含むlaneに適用する。
 
