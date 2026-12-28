@@ -726,7 +726,11 @@ export class ModuleRuntime {
         true,
       );
       const response = await contribution.handle(request, context, relay);
-      if (signal.aborted) return httpFailure(499, 'request_cancelled', 'HTTP request was cancelled');
+      if (signal.aborted) {
+        // The response is discarded here, so release its body without letting a slow cancel hold the drain.
+        if (response instanceof Response) void response.body?.cancel().catch(() => {});
+        return httpFailure(499, 'request_cancelled', 'HTTP request was cancelled');
+      }
       if (!(response instanceof Response))
         return httpFailure(502, 'invalid_http_response', 'HTTP contribution returned an invalid response');
       if (!response.body || [204, 205, 304].includes(response.status)) {
