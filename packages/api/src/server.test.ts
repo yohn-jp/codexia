@@ -2864,7 +2864,8 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(readCannotPropose.status, 403);
     assert.equal(((await readCannotPropose.json()) as { code: string }).code, 'OAUTH_MCP_SCOPE_REQUIRED');
-    const getProposal = storeFixture.store.getProposal!.bind(storeFixture.store);
+    assert.ok(storeFixture.store.getProposal);
+    const getProposal = storeFixture.store.getProposal.bind(storeFixture.store);
     const proposedBefore = storeFixture.proposed.length;
     storeFixture.store.getProposal = async (...args) => {
       const existing = await getProposal(...args);
