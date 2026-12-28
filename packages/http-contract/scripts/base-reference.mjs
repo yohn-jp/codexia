@@ -25,6 +25,14 @@ export function selectBaseReference(environment = process.env) {
     return baseSha.toLowerCase();
   }
 
+  if (environment.GITHUB_EVENT_NAME === "merge_group") {
+    const baseSha = readEvent("merge group", environment.GITHUB_EVENT_PATH)?.merge_group?.base_sha;
+    if (typeof baseSha !== "string" || !SHA1_COMMIT.test(baseSha) || /^0+$/u.test(baseSha)) {
+      throw new Error("invalid merge group base SHA in GitHub event payload");
+    }
+    return baseSha.toLowerCase();
+  }
+
   if (environment.GITHUB_EVENT_NAME === "push") {
     const beforeSha = readEvent("push", environment.GITHUB_EVENT_PATH)?.before;
     if (typeof beforeSha !== "string" || !SHA1_COMMIT.test(beforeSha) || /^0+$/u.test(beforeSha)) {
