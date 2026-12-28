@@ -50,7 +50,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       signal,
       parsedBody,
     }) => {
-      if (signal.aborted) return;
+      if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Module request was cancelled');
       const { moduleId, contributionId, effect } = contribution;
       const relativePath = contribution.relativePath
         .split('/')
@@ -83,6 +83,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
           createWebRequest(request, parsedBody, signal, trustProxy, relativePath),
           host,
         );
+        if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Module request was cancelled');
         reply.hijack();
         await serveModuleResponse(result, response, signal, true);
         return;
@@ -138,6 +139,8 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         localInference,
       );
       if (!(host.authorizeResult && isRecord(parsedBody) && parsedBody.method === 'tools/call')) await requireCurrentMcpAssignment();
+      // A cancelled signal would tear down a hijacked connection, so answer while the reply is still ours.
+      if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Module request was cancelled');
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       reply.hijack();
       await serveModuleResponse(result, response, signal);
