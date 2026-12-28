@@ -68,6 +68,35 @@ function titleFor(path: string): string {
   return name.replace(/\.(?:md|markdown|txt|ya?ml)$/iu, '');
 }
 
+/**
+ * Source positions of a match in the normalized text. Normalization never joins across a line feed, so only the
+ * lines holding the match are segmented; segmenting every whole body costs more than the rest of the search.
+ */
+function sourceMatch(content: string, at: number, length: number): { offset: number; last: number } {
+  let from = 0;
+  let before = 0;
+  let to = content.indexOf('\n') + 1;
+  while (to) {
+    const next = before + normalizeSearchText(content.slice(from, to)).length;
+    if (next > at) break;
+    before = next;
+    from = to;
+    to = content.indexOf('\n', from) + 1;
+  }
+  let through = to || content.length;
+  let normalizedThrough = before + normalizeSearchText(content.slice(from, through)).length;
+  while (normalizedThrough < at + length && through < content.length) {
+    const next = content.indexOf('\n', through) + 1 || content.length;
+    normalizedThrough += normalizeSearchText(content.slice(through, next)).length;
+    through = next;
+  }
+  const offsets = normalizeWithOffsets(content.slice(from, through));
+  return {
+    offset: from + (offsets.starts[at - before] ?? 0),
+    last: from + (offsets.ends[at - before + length - 1] ?? through - from),
+  };
+}
+
 function excerpt(document: SearchDocument, query: string, tokens: readonly string[]): Pick<SearchHit, 'snippet' | 'range'> {
   const { display, normalizedContent } = document;
   const content = display.text;
@@ -75,9 +104,7 @@ function excerpt(document: SearchDocument, query: string, tokens: readonly strin
   if (!matched) return { snippet: content.slice(...codePointRange(content, 0, 180)).trim() };
   const at = normalizedContent.indexOf(matched);
   // NFKC may join or expand characters; the range covers every source unit of the matched graphemes.
-  const offsets = normalizeWithOffsets(content);
-  const offset = offsets.starts[at] ?? 0;
-  const last = offsets.ends[at + matched.length - 1] ?? content.length;
+  const { offset, last } = sourceMatch(content, at, matched.length);
   const [start, end] = codePointRange(content, offset - 70, offset + 180);
   return {
     snippet: `${start ? '…' : ''}${content.slice(start, end).trim()}${end < content.length ? '…' : ''}`,
