@@ -12,6 +12,7 @@ struct ProjectScreen: View {
     @State private var query = ""
     @State private var results: [Components.Schemas.SearchResultBody] = []
     @State private var searchMessage: String?
+    @State private var section: ProjectSection?
 
     init(projectID: String, account: AccountSession) {
         self.projectID = projectID
@@ -30,9 +31,20 @@ struct ProjectScreen: View {
         .accessibilityIdentifier("screen.project")
         .navigationTitle(account.projects.first(where: { $0.id == projectID })?.title ?? "作品")
         .searchable(text: $query, prompt: "本文と構成を検索")
-        .task { await model.load() }
+        .task {
+            await model.load()
+#if DEBUG
+            openInitialScreen()
+#endif
+        }
         .task(id: query) { await search() }
         .refreshable { await model.load() }
+        .navigationDestination(item: $section) { section in
+            switch section {
+            case .knowledge: KnowledgeScreen(account: account, projectID: projectID)
+            case .review: ReviewScreen(account: account, projectID: projectID, allowsActions: true)
+            }
+        }
         .navigationDestination(item: $reading) { scene in
             ReadingScreen(account: account, projectID: projectID, documentID: scene.id)
         }
@@ -59,18 +71,10 @@ struct ProjectScreen: View {
 
     @ViewBuilder private var outline: some View {
         Section {
-            NavigationLink {
-                KnowledgeScreen(account: account, projectID: projectID)
-            } label: {
-                Label("知識", systemImage: "person.2.crop.square.stack")
-            }
-            .accessibilityIdentifier("project.knowledge")
-            NavigationLink {
-                ReviewScreen(account: account, projectID: projectID, allowsActions: true)
-            } label: {
-                Label("提案レビュー", systemImage: "checkmark.bubble")
-            }
-            .accessibilityIdentifier("project.review")
+            Button("知識", systemImage: "person.2.crop.square.stack") { section = .knowledge }
+                .accessibilityIdentifier("project.knowledge")
+            Button("提案レビュー", systemImage: "checkmark.bubble") { section = .review }
+                .accessibilityIdentifier("project.review")
         }
         if let message = model.message {
             Section { Text(message).foregroundStyle(.secondary) }
@@ -114,6 +118,21 @@ struct ProjectScreen: View {
         }
     }
 
+#if DEBUG
+    private func openInitialScreen() {
+        guard let screen = DebugLaunch.take() else { return }
+        let scene = model.chapters.first?.scenes.first
+        switch screen {
+        case .writing: if let scene { open(scene) }
+        case .history: history = scene
+        case .reading: reading = scene
+        case .knowledge: section = .knowledge
+        case .review: section = .review
+        case .library, .outline, .settings: break
+        }
+    }
+#endif
+
     private func open(_ scene: ProjectScene) {
         Task { await model.open(scene) { selectedEditorRoute = $0 } }
     }
@@ -144,6 +163,10 @@ struct ProjectScreen: View {
         selectedEditorRoute = nil
         model.closeEditor()
     }
+}
+
+private enum ProjectSection {
+    case knowledge, review
 }
 
 struct ProjectChapter: Identifiable {
@@ -206,7 +229,7 @@ final class ProjectContentsModel: ObservableObject {
         openingScene = true
         defer { openingScene = false }
         do {
-            await account.waitForSave(projectID: projectID, documentID: scene.id)
+            try await account.waitForSave(projectID: projectID, documentID: scene.id)
             let prepared = try await account.prepareCoordinator(projectID: projectID)
             guard try await account.settlePendingRestore(prepared, documentID: scene.id) else {
                 message = "履歴の復元結果を確認できません。接続を確認して原稿を開き直してください。"

@@ -1,12 +1,12 @@
 #if canImport(UIKit) && canImport(SwiftUI)
 import SwiftUI
 
-typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
+public typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
 
-enum ReferenceScreen: String, CaseIterable, Identifiable {
+public enum ReferenceScreen: String, CaseIterable, Identifiable {
     case reading, history, review, knowledge, settings
-    var id: String { rawValue }
-    var title: String {
+    public var id: String { rawValue }
+    public var title: String {
         switch self {
         case .reading: return "読む"
         case .history: return "履歴"
@@ -15,7 +15,7 @@ enum ReferenceScreen: String, CaseIterable, Identifiable {
         case .settings: return "設定"
         }
     }
-    var uxControlID: String? {
+    public var uxControlID: String? {
         switch self {
         case .reading: return "CTRL-WRT-01.B"
         case .history, .review, .knowledge, .settings: return nil
@@ -24,7 +24,7 @@ enum ReferenceScreen: String, CaseIterable, Identifiable {
 }
 
 /// An editor surface that delegates durable protection to its host before leaving.
-struct AuthoringView: View {
+public struct AuthoringView: View {
     @Binding private var state: EditorState
     private let onLeave: () -> Void
     private let onProtect: EditorProtectionHandler?
@@ -38,7 +38,7 @@ struct AuthoringView: View {
     @State private var protectionAlertTitle = "原稿はまだ保護されていません"
     @State private var protectionAlertMessage = "保存機能はまだ利用できません。この画面を離れると入力内容が失われる可能性があります。"
 
-    init(
+    public init(
         state: Binding<EditorState>,
         onLeave: @escaping () -> Void,
         onProtect: EditorProtectionHandler? = nil,
@@ -54,7 +54,7 @@ struct AuthoringView: View {
         self.referenceContent = referenceContent
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             Text(protectionStatus)
                 .font(.caption)

@@ -1,4 +1,5 @@
 import CodexiaAPI
+import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
 
@@ -10,7 +11,7 @@ struct ReadingScreen: View {
 
     var body: some View {
         RemoteContent {
-            await account.waitForSave(projectID: projectID, documentID: documentID)
+            try await account.waitForSave(projectID: projectID, documentID: documentID)
             return try await account.loadDocument(projectID: projectID, documentID: documentID)
         } content: { document in
             ManuscriptText(text: document.text)

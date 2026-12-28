@@ -137,6 +137,8 @@ pnpm audit:core
 
 変更作業は `main` へ直接書き込まず、独立したブランチから PR を提出します。手順とレビューの規約は [CONTRIBUTING.md](CONTRIBUTING.md) と [AGENTS.md](AGENTS.md) を参照してください。
 
+Native iOSの開発検証のコマンド、準備、遠隔利用、復旧は [iOSの開発検証と開発用Macの運用手順](docs/verification/IOS-DEVELOPMENT.sdoc) を参照してください。これらの成功はiOSの正式受入ではありません。
+
 ## 設計書・開発ポータル
 
 > [!IMPORTANT]

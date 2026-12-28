@@ -1011,6 +1011,9 @@ test('Linux Swift verification follows SwiftPM and generation inputs even in ful
     for (const file of [
       'ios/CodexiaEditor/Package.resolved',
       'ios/CodexiaEditor/Tests/CodexiaEditorTests/EditorStateTests.swift',
+      'ios/CodexiaFixtureTests/Tests/CodexiaFixtureTests/FixtureServerTests.swift',
+      'ios/CodexiaApp/Sources/FixtureServer.swift',
+      'scripts/ios/test-fixture.sh',
       'ios/CodexiaTransport/Sources/CodexiaAPI/Client.swift',
       'ios/CodexiaTransport/normalize-openapi.py',
       'packages/http-contract/openapi/codexia.openapi.yaml',
