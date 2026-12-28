@@ -25,7 +25,7 @@ test('[TEST-EXT-002-001] public metadata publishes only the standalone MCP scope
   assert.deepEqual(await response.json(), {
     resource,
     authorization_servers: [authorizationServer],
-    scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
+    scopes_supported: ['offline_access', 'mcp:read', 'mcp:compute', 'mcp:propose'],
     bearer_methods_supported: ['header'],
   });
 });

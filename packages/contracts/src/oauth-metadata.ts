@@ -15,11 +15,13 @@ export const MCP_OAUTH_SCOPES = [
 export const CODEXIA_OWNER_SCOPE = 'codexia:api';
 /** OAuth refresh-token scope, not an API capability. */
 export const OFFLINE_ACCESS_SCOPE = 'offline_access';
+/** OAuth negotiation scopes advertised and admitted for standalone MCP clients. */
+export const MCP_CLIENT_SCOPES = [OFFLINE_ACCESS_SCOPE, ...MCP_OAUTH_SCOPES] as const;
 
 export interface McpProtectedResourceMetadata {
   resource: string;
   authorization_servers: [string];
-  scopes_supported: [...typeof MCP_OAUTH_SCOPES];
+  scopes_supported: [...typeof MCP_CLIENT_SCOPES];
   bearer_methods_supported: ['header'];
 }
 
@@ -72,7 +74,7 @@ export function buildMcpProtectedResourceMetadata(options: McpProtectedResourceO
   return {
     resource,
     authorization_servers: [authorizationServer],
-    scopes_supported: [...MCP_OAUTH_SCOPES],
+    scopes_supported: [...MCP_CLIENT_SCOPES],
     bearer_methods_supported: ['header'],
   };
 }

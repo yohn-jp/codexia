@@ -194,9 +194,14 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   assert.equal(authorizationServerMetadata.client_id_metadata_document_supported, true);
   // RFC 9728 3.3: the resource must be the URL the client connects to, or clients discard the metadata.
   const challenged = await apiRequest(`${origin}/mcp`, { method: 'POST' });
-  const metadataUrl = /resource_metadata="([^"]+)"/u.exec(challenged.headers.get('www-authenticate') ?? '')?.[1];
+  assert.equal(challenged.status, 401);
+  const discoveryChallenge = challenged.headers.get('www-authenticate') ?? '';
+  const metadataUrl = /resource_metadata="([^"]+)"/u.exec(discoveryChallenge)?.[1];
+  const requestedScopes = /(?:^|, )scope="([^"]+)"/u.exec(discoveryChallenge)?.[1];
+  assert.ok(requestedScopes);
   assert.equal(metadataUrl, `${origin}/.well-known/oauth-protected-resource/mcp`);
-  const resourceMetadata = (await (await apiRequest(metadataUrl)).json()) as { resource: string };
+  const resourceMetadata = (await (await apiRequest(metadataUrl)).json()) as { resource: string; scopes_supported: string[] };
+  assert.deepEqual(requestedScopes.split(' '), resourceMetadata.scopes_supported);
   assert.equal(resourceMetadata.resource, `${origin}/mcp`);
   assert.equal(authorizationServerMetadata.registration_endpoint, undefined);
   const registration = await apiRequest(`${baseAuth}/oauth2/register`, {
@@ -215,7 +220,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     fixture.mcpClientId && fixture.mcpProjectId && fixture.unassignedMcpProjectId,
     'the Better Auth fixture must register one MCP client and create assigned and unassigned projects',
   );
-  const mcpCredential = await fixture.issueMcpAccessToken();
+  const mcpCredential = await fixture.issueMcpAccessToken(fixture.mcpClientId, requestedScopes);
   assert.ok(mcpCredential.accessToken && mcpCredential.refreshToken, 'PKCE MCP authorization must issue access and refresh tokens');
   const refreshedMcpCredential = await fixture.refreshMcpAccessToken(mcpCredential.refreshToken);
   assert.ok(refreshedMcpCredential.accessToken, 'Better Auth must refresh the registered MCP grant');

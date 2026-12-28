@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isApprovedMcpClientRecord } from './better-auth/client-registry.js';
-import { assertBetterAuthClientRegistrations, type BetterAuthClientRegistry } from './better-auth.js';
+import {
+  assertBetterAuthClientRegistrations,
+  type BetterAuthClientRegistry,
+  isApprovedMcpClientRecord,
+} from './better-auth/client-registry.js';
 
 const config = {
   audience: 'https://codexia.example.test/api',
@@ -146,6 +149,8 @@ test('an MCP client record counts only as the CIMD registration Better Auth crea
     { clientSecret: 'stored' },
     { disabled: true },
     { scopes: ['offline_access'] },
+    { scopes: ['mcp:read', null] },
+    { scopes: ['mcp:read', 'unknown'] },
     { scopes: ['mcp:read', 'codexia:api'] },
     { grantTypes: ['authorization_code'] },
   ]) {

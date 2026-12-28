@@ -69,7 +69,7 @@ MCPツールは既存のAPI境界を通じて変更を要求する。提案モ�
 動的クライアント登録は保護対象リソースのメタデータの公開によって有効にならない。
 DCRは無効とする。通常owner runtimeは `oauthProvider()` に公式 `@better-auth/cimd` を合成し、CIMD対応をAuthorization Server Metadataへ公開する。発見を許可するのは、要求の時点でOwnerが許可しているクライアントIDに完全一致するHTTPSのmetadata document URLだけとする。公式Node transportのDNS・接続先拘束・redirect拒否を利用し、MCPプロファイルの文書検証と同一originのredirect URI制約を適用する。CIMDは `none` または `private_key_jwt` のみとし、Authorization Code/PKCE S256、明示的同意、登録scopeの上限 `offline_access` と3つのMCP scope、設定済みresourceを維持する。JWT bearer grantは有効にしない。
 
-登録済みクライアントは、同意を得て `offline_access` を要求し、リフレッシュトークンを取得できる。
+初回の401応答のscopeとProtected Resource Metadataのscopes_supportedは、登録上限と同じ `offline_access` と3つのMCP scopeを公開する。登録済みクライアントは、同意を得て `offline_access` を要求し、リフレッシュトークンを取得できる。
 トークンの更新と失効はBetter Authが処理する。
 MCPの各要求ではアクセストークンが有効であることを確認し、上記3つの操作スコープだけを認可に使う。
 
