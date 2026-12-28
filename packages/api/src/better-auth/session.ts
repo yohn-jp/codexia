@@ -1,8 +1,9 @@
 import { isCimdClientIdUrlCandidate } from '@better-auth/cimd';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { parseCookies } from 'better-auth/cookies';
+import { MCP_CLIENT_SCOPES } from '../oauth-mcp-scopes.js';
 import { isOwnerSessionFresh } from '../owner-security.js';
-import { MCP_CLIENT_SCOPES, SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
+import { SUPPORTED_OAUTH_SCOPES } from './oauth-provider.js';
 
 export interface OAuthConsentContext {
   readonly client: { readonly name: string };

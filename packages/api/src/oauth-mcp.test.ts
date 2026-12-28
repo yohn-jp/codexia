@@ -62,6 +62,15 @@ test('verified MCP principal receives only the operation scopes granted by its t
   assert.equal(instance.activeChecks(), 2);
 });
 
+test('refresh access never expands an individual MCP operation grant', async () => {
+  const instance = authenticator();
+  for (const operation of ['mcp:read', 'mcp:compute', 'mcp:propose']) {
+    for (const scope of [operation, `offline_access ${operation}`]) {
+      assert.deepEqual((await instance.verify(token({ scope }))).scopes, [operation]);
+    }
+  }
+});
+
 test('MCP admission requires a configured MCP client and rejects owner clients', async () => {
   const instance = authenticator({ allowedClientIds: ['another-mcp-client'] });
   await assert.rejects(instance.verify(token()), (error: unknown) => {
