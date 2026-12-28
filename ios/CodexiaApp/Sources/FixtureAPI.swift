@@ -9,7 +9,13 @@ enum FixtureAPI {
     static let isRequested = ProcessInfo.processInfo.arguments.contains("--codexia-fixture-api")
     static let configuration = try! OAuthConfiguration(
         origin: URL(string: "https://fixture.codexia.invalid")!, clientID: "codexia-ios-fixture")
-    static let session = FixtureSession(origin: configuration.origin)
+    static let session = FixtureSession(origin: configuration.origin, scenario: requestedScenario())
+
+    /// A misspelled scenario stops the launch instead of passing as `normal`.
+    private static func requestedScenario() -> FixtureScenario {
+        do { return try FixtureScenario(arguments: ProcessInfo.processInfo.arguments) }
+        catch { fatalError("Unknown --fixture-scenario: \(error)") }
+    }
 
     /// A separate journal per launch, so that one test run never restores another's draft.
     static func journal() -> ProtectedDraftJournal? {
@@ -26,10 +32,13 @@ enum FixtureAPI {
 
 actor FixtureSession: AuthorSession {
     private let origin: URL
-    private let server = FixtureServer()
+    private let server: FixtureServer
     private var signedOut = false
 
-    init(origin: URL) { self.origin = origin }
+    init(origin: URL, scenario: FixtureScenario) {
+        self.origin = origin
+        server = FixtureServer(scenario: scenario)
+    }
 
     func subject() throws -> String {
         guard !signedOut else { throw OAuthError.signInRequired }
