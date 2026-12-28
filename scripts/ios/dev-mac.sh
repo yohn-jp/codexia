@@ -220,6 +220,14 @@ if [[ -n "$(git status --porcelain)" ]]; then dirty=yes; fi
 } >"$out/environment.txt"
 
 stage=generate
+# generate.sh imports PyYAML, which a Mac's python3 does not ship with.
+if ! python3 -c 'import yaml' 2>/dev/null; then
+  yaml="$(dirname -- "$derived")/pyyaml-6.0.3"
+  if [[ ! -x "$yaml/bin/python" ]]; then
+    run "$build_limit" generate.log bash "$root/scripts/shared/python-env.sh" create python3 "$yaml" PyYAML==6.0.3
+  fi
+  PATH="$yaml/bin:$PATH"
+fi
 run "$build_limit" generate.log bash "$root/ios/CodexiaTransport/generate.sh"
 [[ -f "$root/ios/CodexiaTransport/Sources/CodexiaAPI/Generated/Client.swift" ]] || die 'the generated API is missing'
 
