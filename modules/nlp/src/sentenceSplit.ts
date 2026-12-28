@@ -79,7 +79,7 @@ function splitIntoSentenceSegments(text: string): SentenceSegment[] {
     if (!atNewline && !atEnd) continue;
     const lineEnd = i;
     if (lineEnd > lineStart) {
-      segments.push(...splitLineWithSegmenter(text.slice(lineStart, lineEnd), lineStart));
+      for (const segment of splitLineWithSegmenter(text.slice(lineStart, lineEnd), lineStart)) segments.push(segment);
       justSplit = true;
     } else if (atNewline && !justSplit) {
       segments.push({ text: '', start: lineEnd, end: lineEnd });
