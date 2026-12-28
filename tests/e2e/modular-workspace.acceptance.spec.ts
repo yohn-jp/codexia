@@ -331,6 +331,21 @@ test('drag detaches and returns to the original dock without committing a cancel
   await expect(source).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
   expect(await saved()).not.toBe(committed);
+  // Dragging an inactive tab must not give it the offset of the tab that was on screen.
+  await page.addStyleTag({
+    content: '.st-workspace { height: 650px; } [data-testid="fixture-outline"], [data-testid="fixture-inspector"] { min-height: 1200px; }',
+  });
+  await docked.locator('.st-workspace-panel-body').evaluate(el => {
+    el.scrollTop = 96;
+  });
+  await start(inactive);
+  await away();
+  await page.mouse.up();
+  const floatingOutline = page.locator('[data-floating-panel="outline"] .st-workspace-float-content');
+  await expect(floatingOutline).toBeVisible();
+  // The former restore ran a frame after the placement committed.
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  expect(await floatingOutline.evaluate(el => el.scrollTop)).toBe(0);
 });
 
 // Purpose: an unfinished split resize is not saved, while releasing it persists even before another timer fires.

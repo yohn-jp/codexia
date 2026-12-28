@@ -1212,8 +1212,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       : (frame.closest<HTMLElement>('.st-workspace-stack') ?? frame).getBoundingClientRect();
     // A full-workspace tab group still needs both a return target and somewhere to float.
     if (home && root.type !== 'split') home = { left: home.left, top: home.top, width: home.width, height: Math.min(52, home.height) };
-    const body = frame.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-    const previousScroll = body ? ([body.scrollLeft, body.scrollTop] as const) : undefined;
     if (down && (!tab || tab.getAttribute('aria-selected') === 'true')) down.preventDefault();
     const controller = beginPanelDrag(
       input,
@@ -1255,8 +1253,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             if (!allowed || !currentWorkspace()) return;
             const next = displayedFrame(workspaceRef.current, panelId);
             if (!next) return;
-            const nextBody = next.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-            if (previousScroll && nextBody) nextBody.scrollTo(...previousScroll);
             // A delayed draft guard must not take focus back from a newer keyboard or pointer destination.
             if (!ownedFocus || (document.activeElement !== document.body && document.activeElement !== focusAtDrop)) return;
             if (!down) {
