@@ -1,4 +1,5 @@
 import CodexiaAPI
+import CodexiaAppCore
 import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
@@ -11,6 +12,8 @@ final class ProductEditorModel: ObservableObject {
     enum Recovery { case checking, ready, failed }
     @Published private(set) var recovery: Recovery = .checking
     private var restoreInFlight = false
+    /// False once the screen is gone. A sent operation still completes, but nothing new is sent.
+    private var isPresented = true
     @Published private(set) var canReconcile = false
     @Published private(set) var conflictRemoteText: String?
     @Published private(set) var conflictRevisionID: String?
@@ -74,15 +77,14 @@ final class ProductEditorModel: ObservableObject {
             try Task.checkCancellation()
             recovery = .ready
             saveMessage = ""
-            guard let latest = records.last else { return }
-            let hasOnlyBaseline = records.count == 1 && latest.isLocalBaseline
-            state = latest.restoreEditor(confirmedText: hasOnlyBaseline ? baseText : nil)
-            if hasOnlyBaseline { return }
-            baseRevisionID = latest.baseRevisionID
-            baseText = latest.baseText
-            pendingState = records.first(where: { $0.state == .conflict })?.state ?? latest.state
-            canReconcile = records.contains { $0.state == .unknown || $0.state == .inFlight }
-            saveMessage = Self.recoveryMessage(records: records)
+            guard let draft = DraftRecovery(records: records, loadedRevisionID: baseRevisionID,
+                                            loadedText: baseText) else { return }
+            state = draft.editor
+            baseRevisionID = draft.baseRevisionID
+            baseText = draft.baseText
+            pendingState = draft.pendingState
+            canReconcile = draft.canReconcile
+            saveMessage = draft.message
         } catch {
             recovery = .failed
             saveMessage = "端末の下書きを確認できません。復旧を確認するまで本文は編集できません。"
@@ -150,7 +152,8 @@ final class ProductEditorModel: ObservableObject {
             saveMessage = "端末に保護できないため、サーバーへ送信しませんでした。入力リスクがあります。"
             return
         }
-        guard state.snapshot == snapshot, state.canLeave else { return }
+        // Protection suspends: after leaving, the manuscript may already be open again.
+        guard isPresented, state.snapshot == snapshot, state.canLeave else { return }
         let result = await account.save(prepared, documentID: documentID)
         withdrawReadingDictionaryOnConflict(result)
         await refreshJournalState()
@@ -330,34 +333,22 @@ final class ProductEditorModel: ObservableObject {
     }
 
     func registerNavigationGuard() -> UUID {
-        account.registerActiveEditorGuard { [weak self] in
+        isPresented = true
+        return account.registerActiveEditorGuard { [weak self] in
             guard let self else { throw ProductAPIError.editorUnavailable }
             try await self.protectBeforeNavigation()
         }
     }
 
-    func unregisterNavigationGuard(_ id: UUID) { account.unregisterActiveEditorGuard(id) }
+    func unregisterNavigationGuard(_ id: UUID) {
+        isPresented = false
+        account.unregisterActiveEditorGuard(id)
+    }
 
     private func refreshJournalState() async {
         guard let records = try? await account.records(prepared, documentID: documentID) else { return }
         pendingState = records.first(where: { $0.state == .conflict })?.state ?? records.last?.state
         canReconcile = records.contains { $0.state == .unknown || $0.state == .inFlight }
-    }
-
-    private static func recoveryMessage(records: [DraftRecord]) -> String {
-        guard let latest = records.last else { return "" }
-        if records.contains(where: { $0.state == .unknown || $0.state == .inFlight }) {
-            return "端末の下書きを復元しました。送信結果を照合してください。"
-        }
-        if records.contains(where: { $0.state == .conflict }) {
-            return "Revision競合の下書きを復元しました。現行本文と比較してください。"
-        }
-        return switch latest.state {
-        case .protected: "端末に保護済み。サーバーへの保存は未確認です。"
-        case .conflict: "revision競合の下書きを復元しました。内容確認が必要です。"
-        case .inFlight, .unknown: "送信結果を確認できません。下書きを復元しました。照合してください。"
-        case .committed: "保存済みrevisionを確認しました。"
-        }
     }
 }
 

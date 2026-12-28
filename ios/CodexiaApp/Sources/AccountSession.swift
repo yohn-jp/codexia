@@ -46,7 +46,7 @@ final class AccountSession: ObservableObject {
     private var coordinators: [String: JournalSaveCoordinator] = [:]
     private var lifetime = SessionLifetime()
     private var deepLink = DeepLinkState()
-    private var savesInFlight: [String: Task<Result<SaveDisposition, any Error>, Never>] = [:]
+    private let updates = DocumentUpdateQueue()
     private var activeEditorGuard: (id: UUID, protect: @MainActor () async throws -> Void)?
 
     init() {
@@ -352,10 +352,8 @@ final class AccountSession: ObservableObject {
     /// Opening a manuscript waits for its save in flight. Otherwise the new editor would restore
     /// the old base revision and could no longer protect later input once the receipt arrives.
     func waitForSave(projectID: String, documentID: String) async {
-        while let pending = savesInFlight["\(projectID)/\(documentID)"] {
-            _ = await pending.value
-            await Task.yield()
-        }
+        guard let session = lifetime.scope else { return }
+        await updates.wait(for: DocumentScope(session: session, projectID: projectID, documentID: documentID))
     }
 
     private func tracked(
@@ -368,29 +366,16 @@ final class AccountSession: ObservableObject {
         return (try? result.get()) ?? .atRisk
     }
 
-    /// Queues one update of a manuscript behind the one in flight. It is registered before anything
-    /// suspends, so `waitForSave` covers it, and it runs only for the session that asked for it.
+    /// Queues one update of a manuscript. It runs only for the session that asked for it.
     private func tracked(
         projectID: String, documentID: String,
         _ operation: @escaping @MainActor () async throws -> SaveDisposition
     ) async -> Result<SaveDisposition, any Error> {
-        let key = "\(projectID)/\(documentID)"
-        let scope = lifetime.scope
-        let previous = savesInFlight[key]
-        let task = Task { @MainActor () -> Result<SaveDisposition, any Error> in
-            _ = await previous?.value
-            do {
-                guard lifetime.scope == scope else {
-                    throw OAuthError.signInRequired
-                }
-                return .success(try await operation())
-            } catch { return .failure(error) }
-        }
-        savesInFlight[key] = task
-        let result = await task.value
-        // A later update may already be queued; only the last one clears the entry.
-        if savesInFlight[key] == task { savesInFlight[key] = nil }
-        return result
+        guard let session = lifetime.scope else { return .failure(OAuthError.signInRequired) }
+        return await updates.run(
+            DocumentScope(session: session, projectID: projectID, documentID: documentID),
+            isCurrent: { self.lifetime.scope == session },
+            operation: operation)
     }
 
     func conflictHead(_ prepared: PreparedProjectSession, documentID: String) async throws -> LoadedSceneDocument {
