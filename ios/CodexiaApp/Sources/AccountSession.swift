@@ -332,8 +332,7 @@ final class AccountSession: ObservableObject {
     /// The whole restore is in flight from its first step: opening the manuscript waits for it.
     func restore(projectID: String, documentID: String, sourceRevisionID: String,
                  sourceText: String) async throws -> SaveDisposition {
-        await waitForSave(projectID: projectID, documentID: documentID)
-        return try await tracked(projectID: projectID, documentID: documentID) {
+        try await tracked(projectID: projectID, documentID: documentID) {
             let prepared = try await self.prepareCoordinator(projectID: projectID)
             let head = try await self.loadDocument(projectID: projectID, documentID: documentID)
             return try await self.withPreparedCoordinator(prepared) { coordinator in
@@ -373,19 +372,30 @@ final class AccountSession: ObservableObject {
         return (try? result.get()) ?? .atRisk
     }
 
-    /// Registers one update of a manuscript so that `waitForSave` covers it.
+    /// Queues one update of a manuscript behind the one in flight. It is registered before anything
+    /// suspends, so `waitForSave` covers it, and it runs only for the session that asked for it.
     private func tracked(
         projectID: String, documentID: String,
         _ operation: @escaping @MainActor () async throws -> SaveDisposition
     ) async -> Result<SaveDisposition, any Error> {
         let key = "\(projectID)/\(documentID)"
+        let generation = sessionGeneration
+        let subject = authenticatedSubject
+        let previous = savesInFlight[key]
         let task = Task { @MainActor () -> Result<SaveDisposition, any Error> in
-            defer { savesInFlight[key] = nil }
-            do { return .success(try await operation()) }
-            catch { return .failure(error) }
+            _ = await previous?.value
+            do {
+                guard sessionGeneration == generation, authenticatedSubject == subject else {
+                    throw OAuthError.signInRequired
+                }
+                return .success(try await operation())
+            } catch { return .failure(error) }
         }
         savesInFlight[key] = task
-        return await task.value
+        let result = await task.value
+        // A later update may already be queued; only the last one clears the entry.
+        if savesInFlight[key] == task { savesInFlight[key] = nil }
+        return result
     }
 
     func conflictHead(_ prepared: PreparedProjectSession, documentID: String) async throws -> LoadedSceneDocument {
