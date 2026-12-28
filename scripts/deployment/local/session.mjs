@@ -759,6 +759,11 @@ const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
 export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFIG]);
 /** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
 export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
+/**
+ * What an approved ingress convergence on a published installation may change. Updating `config` makes Cloudflare assign a
+ * new `version` and `created_at`, which every such plan reports as known only after apply.
+ */
+export const INGRESS_ATTRIBUTES = Object.freeze({ ...PROTOCOL_ATTRIBUTES, [TUNNEL_CONFIG]: ['config', 'created_at', 'version'] });
 // Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
 // is all the migration may change on any Application.
 const MIGRATION_APPLICATIONS = Object.freeze([
@@ -1154,7 +1159,7 @@ export async function runLocalBootstrap({ command, deps }) {
             target,
             // A changed public path moves the product Application's overrides together with the Tunnel rules.
             allowUpdate: PROTOCOL_UPDATES,
-            limitUpdates: { ...PROTOCOL_ATTRIBUTES, [TUNNEL_CONFIG]: ['config'] },
+            limitUpdates: INGRESS_ATTRIBUTES,
             approval: {
               // What bypasses Access on a published installation is never auto-approved.
               ...(observed.edge?.publicProtocolEnabled
