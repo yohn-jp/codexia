@@ -246,7 +246,9 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   f.candidateBackend = { ...f.candidateBackend, image: image('9'), identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
   assert.deepEqual(planFromObservations(f).plan.observation.changeAxes, ['backend']);
   f.host.backupDestination = false;
-  assert.ok(planFromObservations(f).plan.blockers.includes('missing-backup-destination'));
+  assert.deepEqual(planFromObservations(f).plan.requiredApprovals, ['backup-omission']);
+  assert.ok(!planFromObservations(f).plan.blockers.includes('missing-backup-destination'));
+  assert.ok(planFromObservations(f).plan.blockers.includes('stale-backend-candidate'));
   const ui = fixture();
   ui.host.backupDestination = false;
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };

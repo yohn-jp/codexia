@@ -304,3 +304,19 @@ test('every R5 stage is approved within an open window, and an approval never ou
   };
   assert.deepEqual(createDeploymentPlan({ ...r4, window: null }).plan.blockers, ['approval-required']);
 });
+
+test('missing backup destination requires an explicit ordinary-update grant bound to the plan', () => {
+  const input = baseline();
+  input.observation.state = ready;
+  input.observation.frontendAdmission = 'allowed';
+  input.intent = 'update';
+  input.window = null;
+  const result = createDeploymentPlan({ ...input, evidenceBlockers: ['missing-backup-destination'] });
+  assert.deepEqual(result.plan.requiredApprovals, ['backup-omission']);
+  const approval = { planSha256: result.planSha256, grants: [] };
+  assert.throws(() => assertDeploymentPlanBinding({ ...result, approval, now }), /Approval does not match/u);
+  approval.grants = ['backup-omission'];
+  assertDeploymentPlanBinding({ ...result, approval, now });
+  const current = createDeploymentPlan(input).plan;
+  assert.throws(() => assertDeploymentPlanApproval({ ...result, approval, current, now }), /changed after approval/u);
+});

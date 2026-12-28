@@ -1133,6 +1133,25 @@ export async function runLocalBootstrap({ command, deps }) {
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
+        if (
+          first.plan.requiredApprovals.includes('backup-omission') &&
+          first.plan.blockers.some(code => !['approval-required', 'unconverged-tunnel-ingress'].includes(code))
+        )
+          throw new NeedsAction('BACKUP_OMISSION_BLOCKED', 'バックアップなし更新の計画を確認できません', '阻害要因を解消して再実行');
+        // An exceptional update must be explicitly approved before changing the normal public routes.
+        if (
+          command === 'run' &&
+          first.plan.requiredApprovals.includes('backup-omission') &&
+          first.plan.blockers.includes('unconverged-tunnel-ingress') &&
+          !(await ui.approve({
+            id: 'r8-without-backup-edge',
+            title: 'バックアップなし更新の公開経路準備',
+            binding: stablePlanDigest(first.plan),
+            question: '復元点を作成できない更新に先立ち、公開経路の変更へ進んでよいですか？',
+            details: ['保存先を設定する場合は拒否して終了してください。'],
+          }))
+        )
+          throw new NeedsAction('NOT_APPROVED', 'バックアップなし更新は承認されませんでした', '保存先を設定して再実行');
         // Tunnel drift converges by the same Plan, approval and apply as the installation. A refused or ineffective apply stops below.
         if (command === 'run' && !deps.recoverRestored && first.plan.blockers.includes('unconverged-tunnel-ingress')) {
           await convergeCloudflare({
@@ -1419,16 +1438,24 @@ export async function runLocalBootstrap({ command, deps }) {
           ui.notice('SKIPPED  基盤設定は観測済み。Cloudflare と connector の確認から再開します');
         } else {
           const authSettings = plan.requiredApprovals.includes('auth-settings');
-          const gate = resumePublication ? 'r5-owner-publish' : authSettings ? 'r8-auth-settings' : (shape.gate ?? planRoute.toLowerCase());
+          const omitBackup = plan.requiredApprovals.includes('backup-omission');
+          const gate = omitBackup
+            ? 'r8-without-backup'
+            : resumePublication
+              ? 'r5-owner-publish'
+              : authSettings
+                ? 'r8-auth-settings'
+                : (shape.gate ?? planRoute.toLowerCase());
           const label = resumePublication ? 'R5 登録専用APIの公開再開' : authSettings ? 'R8 認証設定を含む通常更新' : shape.label;
           const binding = stablePlanDigest(plan);
           const approved = await ui.approve({
             id: gate,
             title: label,
             binding,
-            question: `${label}を実行してよいですか？`,
+            question: omitBackup ? '復元点を作成せずBackendを更新してよいですか？' : `${label}を実行してよいですか？`,
             details: [
               ...detail,
+              ...(omitBackup ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。'] : []),
               ...(resumePublication && !interactiveRun
                 ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
                 : []),

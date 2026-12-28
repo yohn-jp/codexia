@@ -50,6 +50,7 @@ export function deployAnsibleVariables({
   priorImage,
   schemaPlan = null,
   schemaChangeApproved = false,
+  backupOmissionApproved = false,
   heldSchemaChange = null,
   approvedAuthSettings = null,
 }) {
@@ -84,6 +85,10 @@ export function deployAnsibleVariables({
           },
         }),
   };
+  if (backupOmissionApproved) {
+    assert.equal(mode, 'update', 'Only an ordinary update may omit backup');
+    vars.codexia_backup_omission_approved = true;
+  }
   if (schemaPlan !== null) {
     assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
@@ -104,7 +109,7 @@ export function deployAnsibleVariables({
       from: heldSchemaChange.from,
       target: heldSchemaChange.target,
       prior: heldSchemaChange.priorImage,
-      backupRunId: heldSchemaChange.backupRunId,
+      ...(heldSchemaChange.backupOmitted === true ? { backupOmitted: true } : { backupRunId: heldSchemaChange.backupRunId }),
     };
   }
   const key = {

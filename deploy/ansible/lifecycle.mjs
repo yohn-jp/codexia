@@ -369,6 +369,7 @@ function parseIntent() {
       (v.hadUnit || !v.gateWasOpen) &&
       (!v.gateHeldForActivation || !v.gateWasOpen) &&
       (v.backupRunId === undefined || (typeof v.backupRunId === 'string' && uuid.test(v.backupRunId))) &&
+      (v.backupOmitted === undefined || (v.backupOmitted === true && v.hadUnit && v.backupRunId === undefined)) &&
       (v.schemaChange === undefined ||
         (v.hadUnit &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
@@ -395,6 +396,7 @@ function parseIntent() {
         !v.apiLinkCreated &&
         !v.gateHeldForActivation &&
         v.backupRunId === undefined &&
+        v.backupOmitted === undefined &&
         v.schemaChange === undefined &&
         typeof v.backupAttach?.digest === 'string' &&
         hash64.test(v.backupAttach.digest) &&
@@ -798,14 +800,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   });
 
 async function ownerDatabase() {
-  const sql =
+  return readAdminSql(
     "SELECT system_identifier || ' ' || (SELECT oid FROM pg_database WHERE datname=current_database()) ||" +
-    " ' sha256:' || encode(sha256(convert_to(setup.owner_id::text,'UTF8')),'hex') " +
-    'FROM pg_control_system() CROSS JOIN codexia_auth.owner_setup setup ' +
-    "WHERE setup.id='first-owner' AND setup.consumed_at IS NOT NULL " +
-    'AND (SELECT count(*) FROM codexia_auth."user") = 1 ' +
-    'AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id ' +
-    'WHERE u.id=setup.owner_id);';
+      " ' sha256:' || encode(sha256(convert_to(setup.owner_id::text,'UTF8')),'hex') " +
+      'FROM pg_control_system() CROSS JOIN codexia_auth.owner_setup setup ' +
+      "WHERE setup.id='first-owner' AND setup.consumed_at IS NOT NULL " +
+      'AND (SELECT count(*) FROM codexia_auth."user") = 1 ' +
+      'AND EXISTS (SELECT FROM codexia_auth."user" u JOIN codexia_auth."passkey" p ON p."userId"=u.id ' +
+      'WHERE u.id=setup.owner_id);',
+  );
+}
+async function readAdminSql(sql) {
   const password = await checked('podman', [
     'secret',
     'inspect',
@@ -1190,6 +1195,8 @@ async function heldJournal(cfg, staged) {
       v.hadUnit &&
       v.schemaChange &&
       v.backupRunId === held.backupRunId &&
+      v.backupOmitted === held.backupOmitted &&
+      (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
       v.schemaChange.from === held.from &&
       v.schemaChange.target === held.target &&
       cfg.schemaChange.from === held.from &&
@@ -1219,7 +1226,7 @@ async function heldJournal(cfg, staged) {
     'Database release identity does not match the held schema change',
   );
   const [shell, ...control] = uninstalled(staged, 'codexia-backup-control');
-  await checked(shell, [...control, 'deploy-finished', v.backupRunId], { inheritLock: true });
+  if (!v.backupOmitted) await checked(shell, [...control, 'deploy-finished', v.backupRunId], { inheritLock: true });
   const { prior, ...raw } = v;
   return { ...held, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
 }
@@ -1430,13 +1437,28 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     console.log((apiLinkCreated || stale ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
   }
+  const backupOmitted = cfg.backupOmissionApproved === true;
+  if (backupOmitted) {
+    requireState(hadUnit, 'Backup omission is only allowed for an existing release');
+    if (held) requireState(held.raw.backupOmitted === true, 'Held update has different backup admission');
+    else {
+      const schema = await readAdminSql("SELECT to_regnamespace('codexia_backup') IS NOT NULL;");
+      requireState(['t', 'f'].includes(schema), 'Backup destination observation is unknown');
+      requireState(
+        schema === 'f'
+          ? !exists(backupDropin)
+          : (await readAdminSql('SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;')) === 'f',
+        'Backup destination is configured or unknown; backup omission refused',
+      );
+    }
+  }
   const s = {
     hadUnit,
     gateWasOpen: held ? held.gateWasOpen : gateState === 'open',
     apiLinkCreated,
     releasePresent,
     rollbackImage,
-    backupPendingId: held ? held.raw.backupRunId : hadUnit ? randomUUID() : '',
+    backupPendingId: held ? held.raw.backupRunId : hadUnit && !backupOmitted ? randomUUID() : '',
     checkpoint,
   };
   if (approval && s.gateWasOpen) throw failure('Stale deployment admission: initial publication gate opened before activation', STALE);
@@ -1461,6 +1483,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         gateHeldForActivation: activationHold,
         ...(approvedChange && { schemaChange: approvedChange }),
         ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
+        ...(backupOmitted && { backupOmitted: true }),
         ...(cfg.recoveryActivation && {
           recoveryOperationId: cfg.recoveryActivation.operationId,
           recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
@@ -1477,7 +1500,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   // The journal is durable, so an interruption from here restores the prior helpers. A refusal changes no service.
   if (hadUnit && !held) await admitHelpers(staged);
   checkpoint('backup_admission');
-  if (hadUnit && !held) {
+  if (s.backupPendingId && !held) {
     const start = await command(
       backupControl,
       ['deploy-start', s.backupPendingId, cfg.priorSourceSha, currentImage.split('@').at(-1), cfg.sourceSha, cfg.image.split('@').at(-1)],
@@ -1534,7 +1557,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (!restored) throw failure(`${error}; rollback is unverified and journal retained`, stage);
     throw failure(error, stage);
   };
-  if (hadUnit && !held) {
+  if (s.backupPendingId && !held) {
     const artifact = await command(backupControl, ['deploy-backup', s.backupPendingId], {
       inheritLock: true,
       processGroup: true,
@@ -1726,6 +1749,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       authMode: 'better-auth',
       authSettingsSha256: cfg.authSettingsDigest,
       ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
+      ...(backupOmitted && { backupOmitted: true }),
       ...(cfg.recoveryActivation && {
         recoveryOperationId: cfg.recoveryActivation.operationId,
         recoveryEvidenceSha256: cfg.recoveryActivation.evidenceSha256,
