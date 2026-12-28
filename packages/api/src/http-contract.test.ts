@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DOCUMENT_TITLE_MAX_LENGTH, NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
+import { DOCUMENT_TITLE_MAX_LENGTH, MAX_ACTIVE_DOCUMENTS_PER_PROJECT, NATIVE_CHANGE_SET_LIMITS } from '@codexia/contracts';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
 import AjvCompiler from '@fastify/ajv-compiler';
 import Fastify, { type FastifyServerOptions } from 'fastify';
@@ -50,6 +50,18 @@ test('the HTTP document title limits equal the limit Core enforces', () => {
   };
   assert.equal(property('PersistenceDocumentCreateRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
   assert.equal(property('PersistenceDocumentMetadataRequest', 'title'), DOCUMENT_TITLE_MAX_LENGTH);
+});
+
+test('the portable work document bound equals the active document limit', () => {
+  const schema = httpContract.schemas.find(({ $id }) => $id === 'urn:codexia:http-contract:WorkArchiveExport');
+  const documents = (schema?.properties as { documents?: { maxItems?: number } } | undefined)?.documents;
+  assert.equal(documents?.maxItems, MAX_ACTIVE_DOCUMENTS_PER_PROJECT);
+});
+
+test('the document list accepts the read that detects more than the active document limit', () => {
+  const route = httpContract.routes.find(({ operationId }) => operationId === 'persistence_documents_get');
+  const query = route?.schema.querystring as { properties: { limit: { maximum: number } } };
+  assert.ok(query.properties.limit.maximum >= MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
 });
 
 test('native ChangeSet wire bounds agree with the shared operation limits', () => {

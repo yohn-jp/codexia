@@ -1,6 +1,7 @@
 import {
   isHierarchyKind,
   isPublishingRecordKey,
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
   type NativeChangeSetReference,
   nextOrderKey,
   type OwnModuleRecordProposal,
@@ -162,8 +163,9 @@ export class NativeChangeSets {
     private readonly snapshots: Pick<SnapshotLifecycle, 'readStoredManifest'>,
   ) {}
   private async readHierarchy(tx: PersistenceTransaction, projectId: ProjectId) {
-    const documents = await tx.listDocuments(projectId, undefined, 1000);
-    if (documents.length === 1000) fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
+    const documents = await tx.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
+    if (documents.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT)
+      fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
     const mappings = new Map((await tx.listModuleRecords(projectId, PATHS)).map(record => [record.key, record.value]));
     return { documents, mappings };
   }

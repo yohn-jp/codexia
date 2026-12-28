@@ -1,4 +1,11 @@
-import { type ChangeOperation, type ChangeProposal, type HierarchyKind, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
+import {
+  type ChangeOperation,
+  type ChangeProposal,
+  type HierarchyKind,
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
+  nextOrderKey,
+  snapshotScopeRevision,
+} from '@codexia/contracts';
 import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
   type Document,
@@ -62,7 +69,9 @@ export async function validateApplyPreconditions(
     }
   }
   for (const set of operation.readDocumentSets ?? []) {
-    const siblings = (await transaction.listDocuments(pid(projectId), set.parentId as DocumentId | null, 1000))
+    const siblings = (
+      await transaction.listDocuments(pid(projectId), set.parentId as DocumentId | null, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1)
+    )
       .filter(document => document.kind === set.kind)
       .map(document => document.id)
       .sort();

@@ -21,6 +21,8 @@ export const ASSISTANT_QUESTION_MAX_LENGTH = 4_000;
 export const DOCUMENT_TITLE_MAX_LENGTH = 256;
 /** Longest saved scenario label, shared by the story action, its panel and the MCP input. */
 export const SCENARIO_LABEL_MAX_LENGTH = 256;
+/** Active documents one work may hold; a read of one more detects an overflow. The HTTP archive declares the same limit. */
+export const MAX_ACTIVE_DOCUMENTS_PER_PROJECT = 999;
 /** Business text length in Unicode code points, the unit TypeSpec and Zod count; `String.length` counts UTF-16 units. */
 export function codePointLength(value: string): number {
   let length = 0;

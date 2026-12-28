@@ -1,4 +1,4 @@
-import { isPrivatePublishingPath, PUBLISHING_RECORD_KEYS, type SnapshotId } from '@codexia/contracts';
+import { isPrivatePublishingPath, MAX_ACTIVE_DOCUMENTS_PER_PROJECT, PUBLISHING_RECORD_KEYS, type SnapshotId } from '@codexia/contracts';
 import { type Document, CORE_DOCUMENT_PATHS as PATHS, type PersistenceReader, type Project } from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import {
@@ -37,8 +37,9 @@ async function readSnapshotConstructionInput(
   knownProject?: Project,
 ): Promise<SnapshotConstructionInput> {
   const project = requireProject(knownProject ?? (await reader.getProject(pid(projectId))));
-  const documents = [...(await reader.listDocuments(pid(projectId), undefined, 1000))];
-  if (documents.length === 1000) fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
+  const documents = [...(await reader.listDocuments(pid(projectId), undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1))];
+  if (documents.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT)
+    fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
   const headKeys = documents.flatMap(document =>
     document.headRevisionId ? [{ documentId: document.id, revisionId: document.headRevisionId }] : [],
   );

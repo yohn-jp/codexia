@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   assertProjectPath,
   isHierarchyKind,
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
   nextOrderKey,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
@@ -135,7 +136,6 @@ import { advanceTextAnchor, bodyDigest, narrowTextChanges } from './text-changes
 const KNOWLEDGE_PROJECTION_NODE_BATCH_SIZE = 32;
 const KNOWLEDGE_PROJECTION_EVIDENCE_BATCH_SIZE = 128;
 const KNOWLEDGE_PROJECTION_REVISION_BATCH_SIZE = 32;
-const MAX_ACTIVE_DOCUMENTS_PER_PROJECT = 999;
 
 function chunks<T>(values: readonly T[], size: number): T[][] {
   const result: T[][] = [];
@@ -403,7 +403,10 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async listDocuments(projectId: ProjectId, parentId?: DocumentId | null, limit = 500): Promise<readonly Document[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw validationError('Document page size must be between 1 and 1000');
+    // One past the active document limit, so that callers can detect an overflow.
+    const maximum = MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1;
+    if (!Number.isInteger(limit) || limit < 1 || limit > maximum)
+      throw validationError(`Document page size must be between 1 and ${maximum}`);
     const result =
       parentId === undefined
         ? await this.query(
