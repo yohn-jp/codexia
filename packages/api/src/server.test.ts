@@ -1079,7 +1079,7 @@ describe('Codexia HTTP boundary', () => {
     assert.deepEqual(await resource.json(), {
       resource: fake.mcpResource,
       authorization_servers: [fake.issuer],
-      scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
+      scopes_supported: ['offline_access', 'mcp:read', 'mcp:compute', 'mcp:propose'],
       bearer_methods_supported: ['header'],
     });
     const token = await fetch(`${api.base}/api/auth/oauth2/token`, {
@@ -2478,7 +2478,7 @@ describe('Codexia HTTP boundary', () => {
     assert.deepEqual(await protectedMetadata.json(), {
       resource: mcpResource,
       authorization_servers: [issuer],
-      scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
+      scopes_supported: ['offline_access', 'mcp:read', 'mcp:compute', 'mcp:propose'],
       bearer_methods_supported: ['header'],
     });
 
@@ -2497,7 +2497,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(standaloneChallenge.status, 401);
     assert.equal(
       standaloneChallenge.headers.get('www-authenticate'),
-      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:compute mcp:propose"',
+      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="offline_access mcp:read mcp:compute mcp:propose"',
     );
     const preflight = await fetchWithHost(
       `${api.base}/mcp`,
@@ -2625,7 +2625,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(metadataChallenge.status, 401);
     assert.equal(
       metadataChallenge.headers.get('www-authenticate'),
-      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:compute mcp:propose"',
+      'Bearer resource_metadata="https://api.codexia.example/.well-known/oauth-protected-resource/mcp", scope="offline_access mcp:read mcp:compute mcp:propose"',
     );
 
     const limitedSession = await send('/api/session', readToken);

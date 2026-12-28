@@ -1,4 +1,4 @@
-import { MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
+import { MCP_CLIENT_SCOPES, MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { type EventStreamAuthorization, oauthGrantId } from './auth-credentials.js';
 import {
   createOAuthAccessTokenVerifier,
@@ -34,7 +34,7 @@ export interface OAuthMcpPrincipal {
 export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
   const ownerClientIds = new Set(options.ownerClientIds ?? []);
   if (!options.ownerSubject.trim()) throw new Error('OAuth MCP owner subject must be configured');
-  const validScopes = new Set<string>([...OAUTH_MCP_SCOPES, OFFLINE_ACCESS_SCOPE]);
+  const validScopes = new Set<string>(MCP_CLIENT_SCOPES);
   const notAllowed = () =>
     new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
   async function assignedProjects(clientId: string): Promise<readonly string[]> {

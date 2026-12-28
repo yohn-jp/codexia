@@ -1,5 +1,5 @@
-import { CODEXIA_OWNER_SCOPE, MCP_OAUTH_SCOPES } from '@codexia/contracts';
-import { CONFIDENTIAL_TOKEN_AUTH_METHODS, MCP_CLIENT_SCOPES, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
+import { CODEXIA_OWNER_SCOPE, MCP_CLIENT_SCOPES, MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { CONFIDENTIAL_TOKEN_AUTH_METHODS, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
 
 export interface BetterAuthClientRegistry {
   getOwner(ownerSubject: string): Promise<unknown | null | undefined>;

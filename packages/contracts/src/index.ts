@@ -63,6 +63,7 @@ export {
   buildMcpProtectedResourceMetadata,
   CODEXIA_OWNER_SCOPE,
   createMcpProtectedResourceMetadataResponse,
+  MCP_CLIENT_SCOPES,
   MCP_OAUTH_SCOPE_BY_EFFECT,
   MCP_OAUTH_SCOPES,
   type McpProtectedResourceMetadata,

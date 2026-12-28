@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { MCP_CLIENT_SCOPES } from '@codexia/contracts';
 import { httpContractHeaderWireName } from '../http-contract.js';
-import { OAUTH_MCP_SCOPES } from '../oauth-mcp.js';
 import { publicationOrigin } from './publication.js';
 
 // Pure HTTP request/response helpers shared by the single admission path in server.ts.
@@ -28,7 +28,7 @@ export function mcpChallenge(metadataUrl: string, requiredScope?: string): strin
   return `Bearer ${[
     ...(requiredScope ? ['error="insufficient_scope"'] : []),
     `resource_metadata="${metadataUrl}"`,
-    `scope="${requiredScope ?? OAUTH_MCP_SCOPES.join(' ')}"`,
+    `scope="${requiredScope ?? MCP_CLIENT_SCOPES.join(' ')}"`,
   ].join(', ')}`;
 }
 
