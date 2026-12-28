@@ -12,6 +12,9 @@ struct ProjectScreen: View {
     @State private var query = ""
     @State private var results: [Components.Schemas.SearchResultBody] = []
     @State private var searchMessage: String?
+#if DEBUG
+    @State private var launchDestination: DebugLaunch.Screen?
+#endif
 
     init(projectID: String, account: AccountSession) {
         self.projectID = projectID
@@ -30,7 +33,21 @@ struct ProjectScreen: View {
         .accessibilityIdentifier("screen.project")
         .navigationTitle(account.projects.first(where: { $0.id == projectID })?.title ?? "作品")
         .searchable(text: $query, prompt: "本文と構成を検索")
-        .task { await model.load() }
+        .task {
+            await model.load()
+#if DEBUG
+            openInitialScreen()
+#endif
+        }
+#if DEBUG
+        .navigationDestination(item: $launchDestination) { screen in
+            if screen == .knowledge {
+                KnowledgeScreen(account: account, projectID: projectID)
+            } else {
+                ReviewScreen(account: account, projectID: projectID, allowsActions: true)
+            }
+        }
+#endif
         .task(id: query) { await search() }
         .refreshable { await model.load() }
         .navigationDestination(item: $reading) { scene in
@@ -113,6 +130,20 @@ struct ProjectScreen: View {
             .disabled(result._type != .scene)
         }
     }
+
+#if DEBUG
+    private func openInitialScreen() {
+        guard let screen = DebugLaunch.take() else { return }
+        let scene = model.chapters.first?.scenes.first
+        switch screen {
+        case .writing: if let scene { open(scene) }
+        case .history: history = scene
+        case .reading: reading = scene
+        case .knowledge, .review: launchDestination = screen
+        case .library, .outline, .settings: break
+        }
+    }
+#endif
 
     private func open(_ scene: ProjectScene) {
         Task { await model.open(scene) { selectedEditorRoute = $0 } }
