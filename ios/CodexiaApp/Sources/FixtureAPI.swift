@@ -1,4 +1,5 @@
 #if DEBUG
+import CodexiaEditor
 import CodexiaTransport
 import Foundation
 

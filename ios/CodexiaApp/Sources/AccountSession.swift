@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CodexiaAPI
+import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
 import UIKit

@@ -49,4 +49,5 @@ PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check
 wait "$editor_resolve_pid"
 swift test --package-path ios/CodexiaTransport --scratch-path "$scratch" --force-resolved-versions --jobs 4
 swift test --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions --jobs 4
-git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved
+swift test --package-path ios/CodexiaAppCore --scratch-path "$scratch" --force-resolved-versions --jobs 4
+git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved ios/CodexiaAppCore/Package.resolved

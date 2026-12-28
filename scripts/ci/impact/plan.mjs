@@ -308,7 +308,7 @@ function isBiomeInput(file) {
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.
 export const NATIVE_IOS_WORKFLOW_INPUTS = Object.freeze(['.github/workflows/ios-api.yml', '.github/workflows/ios-editor.yml']);
-const NATIVE_IOS_ROOTS = Object.freeze(['ios/CodexiaTransport/', 'ios/CodexiaApp/', 'ios/CodexiaEditor/']);
+const NATIVE_IOS_ROOTS = Object.freeze(['ios/CodexiaTransport/', 'ios/CodexiaApp/', 'ios/CodexiaEditor/', 'ios/CodexiaAppCore/']);
 const NATIVE_IOS_GENERATOR_INPUTS = new Set([
   'ios/CodexiaTransport/check-operation-manifest.py',
   'ios/CodexiaTransport/generate.sh',
@@ -348,7 +348,7 @@ function isSwiftLinuxInput(file) {
   return (
     SWIFT_LINUX_INPUTS.has(file) ||
     isOpenApiGenerationInput(file) ||
-    /^ios\/(?:CodexiaEditor|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(file) ||
+    /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaTransport)\/(?:Sources\/|Tests\/|Package\.(?:swift|resolved)$)/u.test(file) ||
     file.startsWith('packages/http-contract/openapi/')
   );
 }

@@ -1,4 +1,5 @@
 import CodexiaAPI
+import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
 
