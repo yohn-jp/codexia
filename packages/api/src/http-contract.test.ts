@@ -58,6 +58,12 @@ test('the portable work document bound equals the active document limit', () => 
   assert.equal(documents?.maxItems, MAX_ACTIVE_DOCUMENTS_PER_PROJECT);
 });
 
+test('the document list accepts the read that detects more than the active document limit', () => {
+  const route = httpContract.routes.find(({ operationId }) => operationId === 'persistence_documents_get');
+  const query = route?.schema.querystring as { properties: { limit: { maximum: number } } };
+  assert.ok(query.properties.limit.maximum >= MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1);
+});
+
 test('native ChangeSet wire bounds agree with the shared operation limits', () => {
   const schema = httpContract.schemas.find(({ $id }) => $id === 'urn:codexia:http-contract:ProposeChangeSetRequest');
   const operations = (schema?.properties as { operations?: { maxItems?: number; description?: string } } | undefined)?.operations;

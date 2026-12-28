@@ -403,7 +403,10 @@ export class PostgresTransaction implements PersistenceTransaction {
   }
 
   async listDocuments(projectId: ProjectId, parentId?: DocumentId | null, limit = 500): Promise<readonly Document[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw validationError('Document page size must be between 1 and 1000');
+    // One past the active document limit, so that callers can detect an overflow.
+    const maximum = MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1;
+    if (!Number.isInteger(limit) || limit < 1 || limit > maximum)
+      throw validationError(`Document page size must be between 1 and ${maximum}`);
     const result =
       parentId === undefined
         ? await this.query(
