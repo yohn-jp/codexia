@@ -103,8 +103,7 @@ jobs:
         run: xcrun simctl bootstatus "$EDITOR_SIMULATOR_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane != 'state-model' }}
-        # The app lane launches the app once per test; a slow hosted Simulator needs more than the editor lane.
-        timeout-minutes: ${{ matrix.lane == 'app-simulator' && 25 || 15 }}
+        timeout-minutes: 15
         env:
           ONLY_TESTING: ${{ inputs.only_testing }}
           SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
@@ -164,7 +163,7 @@ jobs:
         if: ${{ inputs.screenshots && !cancelled() && matrix.lane == 'app-simulator' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ios-screenshots-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: ios-screenshots-${{ github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/screenshots/
           if-no-files-found: error
           retention-days: 14
@@ -172,7 +171,7 @@ jobs:
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ios-simulator-${{ matrix.lane }}-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
+          name: ios-simulator-${{ matrix.lane }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-evidence/
           if-no-files-found: error
           retention-days: 14
