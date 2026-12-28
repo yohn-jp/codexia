@@ -87,7 +87,7 @@ private struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if FixtureAPI.isRequested, ProcessInfo.processInfo.arguments.contains("slow-network") {
                 Button("保留した応答を解除") {
-                    // 未接続: #2327 の FixtureControl.releaseHeldRequests() を呼ぶ。
+                    Task { await FixtureControl.releaseHeldRequests() }
                 }
                 .accessibilityIdentifier("fixture.release-held")
             }
