@@ -117,7 +117,7 @@ jobs:
         if: ${{ matrix.lane == 'state-model' }}
         working-directory: ios/CodexiaEditor
         run: swift test --force-resolved-versions --jobs 4
-      - name: Select the newest available iOS 27 iPhone runtime
+      - name: Select iPhone 17 on the newest available iOS 27 runtime
         if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
         run: bash scripts/ios/select-ci-simulator.sh
       - name: Run app verification

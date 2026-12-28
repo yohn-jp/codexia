@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           swift test --package-path ios/CodexiaTransport --force-resolved-versions --jobs 4 2>&1 | tee "$RUNNER_TEMP/ios-api-evidence/macos-tests.log"
           git diff --exit-code -- ios/CodexiaTransport/Package.resolved
-      - name: Select the newest available iOS 27 iPhone runtime
+      - name: Select iPhone 17 on the newest available iOS 27 runtime
         if: matrix.lane != 'macos-contract'
         run: bash scripts/ios/select-ci-simulator.sh
       - name: Resolve and build exact test products before Simulator boot
