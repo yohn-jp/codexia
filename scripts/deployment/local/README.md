@@ -141,6 +141,8 @@ sudo apt install -y --only-upgrade codexia-bootstrap
 sudo codexia-bootstrap run
 ```
 
+Backend を切り替える更新には、更新前バックアップの保存先が必要です。`sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup` を実行し（[バックアップの構成](../../../docs/deployment/BACKUP-CONSOLE-OPERATIONS.sdoc)）、Console で保存先を確定してください。未設定の場合、`run` は Cloudflare と画面を含めて何も変更せずに停止します。
+
 `run` は同梱の認定セットと稼働中の Backend・Frontend を比べ、違う成果物だけを配備します。画面だけが違う場合、Backend は切り替えず、DB も変更しません。稼働中の Backend の認定は、配備時に保存した配備記録と自動で照合します。
 
 配備記録に認定証拠がない VM（この仕組みより前の版で配備した VM）では、Backend を別の版へ切り替える前に、`run` は何も変更せずに停止します。

@@ -245,7 +245,10 @@ test('observed pair: exact no-op, backend-only and frontend-only updates', () =>
   assert.ok(!JSON.stringify(exact).includes('fixture-public-config'));
   f.candidateBackend = { ...f.candidateBackend, image: image('9'), identity: { ...f.candidateBackend.identity, version: '1.0.1' } };
   assert.deepEqual(planFromObservations(f).plan.observation.changeAxes, ['backend']);
+  f.host.backupDestination = false;
+  assert.ok(planFromObservations(f).plan.blockers.includes('missing-backup-destination'));
   const ui = fixture();
+  ui.host.backupDestination = false;
   ui.candidateFrontend.identity = { ...ui.candidateFrontend.identity, version: '1.0.1' };
   assert.equal(planFromObservations(ui).plan.route, 'R8');
   assert.deepEqual(planFromObservations(ui).plan.observation.changeAxes, ['frontend']);

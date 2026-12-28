@@ -201,6 +201,7 @@ export function createDeploymentPlan({
     'unverified-fresh-installation',
     'unverified-bootstrap-publication',
     'unconverged-tunnel-ingress',
+    'missing-backup-destination',
   ];
   requireCondition(
     Array.isArray(evidenceBlockers) &&

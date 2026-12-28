@@ -579,6 +579,10 @@ export function planFromObservations({
   ) {
     blockers.push('unconverged-tunnel-ingress');
   }
+  // A Backend replacement backs up first. Stop the whole update before any other stage changes the edge or the Frontend.
+  if (host?.backupDestination === false && changeAxes.some(axis => ['backend', 'sql-ledger', 'auth-settings'].includes(axis))) {
+    blockers.push('missing-backup-destination');
+  }
   const { restored, ...continuationFields } = continuation;
   const observation = {
     state,

@@ -309,6 +309,13 @@ def read_schema_fingerprint():
     return fingerprint
 
 
+def backup_destination_active():
+    # A Backend update starts its pre-change backup only with the destination the Owner activated in the Console.
+    if sql("codexia", "SELECT to_regclass('codexia_backup.state') IS NOT NULL;") != "t":
+        return False
+    return sql("codexia", "SELECT EXISTS (SELECT FROM codexia_backup.state WHERE active_revision IS NOT NULL);") == "t"
+
+
 def read_auth_schema_fingerprint(auth_query):
     definitions = sql("codexia", "BEGIN READ ONLY; SET LOCAL search_path TO codexia_auth; " + auth_query + "; COMMIT;").splitlines()
     return "sha256:" + hashlib.sha256(json.dumps(definitions, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
@@ -951,6 +958,8 @@ def observe():
             topology["releaseRecord"] = True
         result = {**base, "H": h, "database": database, "backend": backend,
                   "transaction": transaction, "topology": topology}
+        if full and database["state"] == "initialized":
+            result["backupDestination"] = backup_destination_active()
         if release_certificate is not None:
             result["releaseCertificate"] = release_certificate
         if recovery is not None:
