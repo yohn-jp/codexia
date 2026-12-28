@@ -5,10 +5,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withHostLock } from '../engine/lock.mjs';
 import { zipOf } from '../engine/zip-fixture.mjs';
+import { guard } from '../../infrastructure/opentofu/plan-guard.mjs';
 import { approvalDigest, createTerminalSelector } from './approvals.mjs';
 import { fixture, flags } from './bootstrap.fixture.mjs';
 import { buildDeps, main, parseCli } from './bootstrap.mjs';
 import { BOOTSTRAP_DEFAULT_RELEASE_DIRECTORY } from './release.mjs';
+import { INGRESS_ATTRIBUTES, PROTOCOL_UPDATES } from './session.mjs';
 
 const run = async (argv, seams, lines) => main(argv, { stdout: { write: line => lines.push(line) } }, seams);
 const omitOptions = (args, omitted) => {
@@ -2157,4 +2159,18 @@ test('a half removed VM is refused by the common entry, not only by the root one
   } finally {
     f.cleanup();
   }
+});
+
+test('an ingress convergence admits the values Cloudflare recomputes with the Tunnel config, and nothing else', () => {
+  const address = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+  const contract = JSON.parse(fs.readFileSync('deploy/opentofu/cloudflare/import-contract.json', 'utf8'));
+  const before = { config: { ingress: [] }, created_at: '2026-01-01T00:00:00Z', version: 1, tunnel_id: 'tunnel' };
+  const verdict = after => {
+    const change = { actions: ['update'], before, after, after_unknown: { created_at: true, version: true } };
+    const plan = { format_version: '1.2', resource_changes: [{ address, mode: 'managed', change }] };
+    return guard(plan, { contract, allowUpdate: new Set(PROTOCOL_UPDATES), limitUpdates: INGRESS_ATTRIBUTES }).verdict;
+  };
+  const after = { config: { ingress: [{ path: '^/mcp$' }] }, tunnel_id: 'tunnel' };
+  assert.equal(verdict(after), 'PASS');
+  assert.equal(verdict({ ...after, tunnel_id: 'other' }), 'STOP');
 });

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { INGRESS_ATTRIBUTES, PROTOCOL_UPDATES } from '../../deployment/local/session.mjs';
 import { guard } from './plan-guard.mjs';
 
 const contract = JSON.parse(readFileSync('deploy/opentofu/cloudflare/import-contract.json', 'utf8'));
@@ -104,20 +103,6 @@ test('a limited update may change only the named attributes; an explicit false o
   assert.equal(run(change(before, { ...before, destinations: [], enable_binding_cookie: null }), limit).verdict, 'PASS');
   assert.deepEqual(codes(run(change(before, { ...before, policies: [] }), limit)), [`unapproved-attribute:${address}`]);
   assert.deepEqual(codes(run(change(before, before, { domain: true }), limit)), [`unapproved-attribute:${address}`]);
-});
-
-test('an ingress convergence admits the values Cloudflare recomputes with the Tunnel config, and nothing else', () => {
-  const address = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
-  const limit = { allowUpdate: new Set(PROTOCOL_UPDATES), limitUpdates: INGRESS_ATTRIBUTES };
-  const before = { config: { ingress: [] }, created_at: '2026-01-01T00:00:00Z', version: 1, tunnel_id: 'tunnel' };
-  const change = (after, unknown) => ({
-    format_version: '1.2',
-    resource_changes: [{ address, mode: 'managed', change: { actions: ['update'], before, after, after_unknown: unknown } }],
-  });
-  const recomputed = { created_at: true, version: true };
-  const after = { config: { ingress: [{ path: '^/mcp$' }] }, tunnel_id: 'tunnel' };
-  assert.equal(run(change(after, recomputed), limit).verdict, 'PASS');
-  assert.deepEqual(codes(run(change({ ...after, tunnel_id: 'other' }, recomputed), limit)), [`unapproved-attribute:${address}`]);
 });
 
 test('closing public paths may only remove ingress rules that skip Access', () => {
