@@ -10,6 +10,7 @@ import type {
   ActionResult,
   ChangeOperation,
   ChangeProposal,
+  HttpContribution,
   JobRequest,
   ModuleAction,
   ModuleDefinition,
@@ -19,7 +20,6 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
-import { createMcpHttpContribution } from '@codexia/module-mcp';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
@@ -352,10 +352,7 @@ function publishingRuntime(cacheDirectory: string, observed: PublishingObservati
   });
 }
 
-function actionBoundaryRuntime(
-  cacheDirectory: string,
-  onLinkedRead?: (stage: 'before' | 'after') => void,
-): ModuleRuntime {
+function actionBoundaryRuntime(cacheDirectory: string, onLinkedRead?: (stage: 'before' | 'after') => void): ModuleRuntime {
   const schema: ValueSchema = {
     parse(value) {
       return value;
@@ -415,7 +412,12 @@ function actionBoundaryRuntime(
         access: 'owner',
         effect: 'propose',
         async handle(request, context) {
-          if (request.method === 'POST') return createMcpHttpContribution({ strict: false }).handle(request, context);
+          if (request.method === 'POST') {
+            const mcp = (await import(new URL('../../../modules/mcp/dist/index.js', import.meta.url).href)) as {
+              createMcpHttpContribution(options: { strict: boolean }): HttpContribution;
+            };
+            return mcp.createMcpHttpContribution({ strict: false }).handle(request, context);
+          }
           return new Response(
             new ReadableStream({
               start(controller) {
@@ -2655,9 +2657,7 @@ describe('Codexia HTTP boundary', () => {
         method: 'POST',
         headers: {
           Accept: 'application/json, text/event-stream',
-          ...(modern
-            ? { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'list_projects' }
-            : {}),
+          ...(modern ? { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'list_projects' } : {}),
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -2812,7 +2812,10 @@ describe('Codexia HTTP boundary', () => {
     const stillAssignedResult = (await stillAssigned.json()) as ActionResult;
     assert.equal(stillAssignedResult.ok, true);
     if (stillAssignedResult.ok)
-      assert.deepEqual((stillAssignedResult.data as { projects: Array<{ id: string }> }).projects.map(({ id }) => id), ['project-1']);
+      assert.deepEqual(
+        (stillAssignedResult.data as { projects: Array<{ id: string }> }).projects.map(({ id }) => id),
+        ['project-1'],
+      );
     currentAssignments = allAssigned;
     const readCannotUseComputeModuleRoute = await send('/api/projects/project-1/modules/mcp/compute', readToken, {
       method: 'POST',
