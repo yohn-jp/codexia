@@ -45,33 +45,78 @@ enum FixtureScenario: String, CaseIterable, Sendable {
     }
 }
 
-/// Holds responses until a test lets them go.
+/// Holds responses until a test lets them go. No wait outlives its cancellation or a save that never arrives.
 actor FixtureGate {
-    private var held: [CheckedContinuation<Void, Never>] = []
-    private var observers: [CheckedContinuation<Void, Never>] = []
+    /// The save ended without its response being held.
+    struct NotHeld: Error {}
 
-    func hold() async {
-        await withCheckedContinuation { continuation in
-            held.append(continuation)
-            observers.forEach { $0.resume() }
-            observers = []
+    private var held: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private var observers: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private var missed = false
+
+    func hold() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    abandon()
+                    return
+                }
+                held[id] = continuation
+                missed = false
+                observers.values.forEach { $0.resume() }
+                observers = [:]
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
         }
     }
 
-    /// Returns once a response is held, so that a test never releases too early.
-    func waitUntilHeld() async {
-        guard held.isEmpty else { return }
-        await withCheckedContinuation { observers.append($0) }
+    /// Returns once a response is held. Throws `NotHeld` when the save ended without one.
+    func waitUntilHeld() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if !held.isEmpty {
+                    continuation.resume()
+                } else if missed {
+                    missed = false
+                    continuation.resume(throwing: NotHeld())
+                } else {
+                    observers[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    /// A save finished unheld: whoever waits for it, now or next, is told.
+    func abandon() {
+        missed = observers.isEmpty
+        observers.values.forEach { $0.resume(throwing: NotHeld()) }
+        observers = [:]
     }
 
     func release() {
-        held.forEach { $0.resume() }
-        held = []
+        held.values.forEach { $0.resume() }
+        held = [:]
+    }
+
+    private func cancel(_ id: UUID) {
+        held.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        observers.removeValue(forKey: id)?.resume(throwing: CancellationError())
     }
 }
 
 enum FixtureControl {
     static let gate = FixtureGate()
+
+    /// Returns once a save response is held; only then does a release have something to answer.
+    static func waitForHeldRequest() async throws { try await gate.waitUntilHeld() }
 
     static func releaseHeldRequests() async { await gate.release() }
 }
@@ -185,16 +230,16 @@ actor FixtureServer: ClientTransport {
                 parentRevisionId: revision.parentRevisionId, markdown: revision.markdown,
                 sha256: revision.sha256, authorId: revision.authorId, createdAt: revision.createdAt)))
         case "persistence_document_patch":
-            let save = try JSONDecoder().decode(Schema.SaveDocumentRequest.self, from: payload)
-            if scenario == .saveConflict, !remoteCommitted, let head = revisions[documentID]?.first {
-                remoteCommitted = true
-                _ = commit(documentID, markdown: head.markdown + "　別の端末で書き足した一行。\n")
+            let reply: (HTTPResponse, HTTPBody?)
+            do { reply = try patch(documentID, payload) }
+            catch {
+                if scenario == .slowNetwork { await gate.abandon() }
+                throw error
             }
-            guard let head = revisions[documentID]?.first else { return notFound() }
-            guard head.id == save.baseRevisionId else { return try saveConflict(documentID, head: head) }
-            let receipt = commit(documentID, markdown: Self.applying(save.changes, to: head.markdown))
-            if scenario == .slowNetwork { await gate.hold() }
-            return try json(receipt)
+            if scenario == .slowNetwork {
+                if reply.0.status == .ok { try await gate.hold() } else { await gate.abandon() }
+            }
+            return reply
         case "persistence_document_restore_post":
             let restore = try JSONDecoder().decode(Schema.PersistenceDocumentRestoreRequest.self, from: payload)
             guard let list = revisions[documentID], list.first?.id == restore.baseRevisionId,
@@ -276,6 +321,17 @@ actor FixtureServer: ClientTransport {
         .init(id: heroID, projectId: projectID, _type: "character", name: "澪", status: .confirmed),
         .init(id: placeID, projectId: projectID, _type: "place", name: "灯台", status: .proposed),
     ]
+
+    private func patch(_ documentID: String, _ payload: Data) throws -> (HTTPResponse, HTTPBody?) {
+        let save = try JSONDecoder().decode(Components.Schemas.SaveDocumentRequest.self, from: payload)
+        if scenario == .saveConflict, !remoteCommitted, let head = revisions[documentID]?.first {
+            remoteCommitted = true
+            _ = commit(documentID, markdown: head.markdown + "　別の端末で書き足した一行。\n")
+        }
+        guard let head = revisions[documentID]?.first else { return notFound() }
+        guard head.id == save.baseRevisionId else { return try saveConflict(documentID, head: head) }
+        return try json(commit(documentID, markdown: Self.applying(save.changes, to: head.markdown)))
+    }
 
     private func commit(_ documentID: String, markdown: String) -> Components.Schemas.SaveDocumentResponse {
         let index = documents.firstIndex { $0.id == documentID }!
