@@ -1,6 +1,7 @@
 import {
   codePointLength,
   isPublishingRecordKey,
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
   type NativeStoryDocument,
   type OwnModuleRecord,
   type ProjectObservation,
@@ -553,8 +554,9 @@ export class CoreReadModel {
     const pinnedDocuments = pinned ? (await this.snapshots.manifest(project, pinned)).documents : undefined;
     const revisions = await this.persistence.read(async reader => {
       if (!pinnedDocuments && !(await reader.getProject(projectId))) fail(404, 'project_not_found', 'Project not found');
-      const documents = pinnedDocuments ?? (await reader.listDocuments(projectId, undefined, 1000));
-      if (documents.length === 1000) fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
+      const documents = pinnedDocuments ?? (await reader.listDocuments(projectId, undefined, MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1));
+      if (documents.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT)
+        fail(413, 'snapshot_too_large', 'Project snapshot exceeds the supported document bound');
       const heads = documents.flatMap(document =>
         document.headRevisionId ? [{ documentId: document.id, revisionId: document.headRevisionId }] : [],
       );

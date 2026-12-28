@@ -1,4 +1,4 @@
-import { OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
+import { MAX_ACTIVE_DOCUMENTS_PER_PROJECT, OPEN_WORK_EXPORT_BYTES } from '@codexia/contracts';
 import type {
   CreateDocumentCommand,
   CreateProjectCommand,
@@ -131,7 +131,7 @@ export const documentApi = {
     persistenceProjectGet(projectId, apiOptions(signal)) as unknown as Promise<PersistenceProjectEnvelope>,
 
   persistenceDocuments: async (projectId: string, parentId?: string | null, signal?: AbortSignal) => {
-    const limit = 1000;
+    const limit = MAX_ACTIVE_DOCUMENTS_PER_PROJECT + 1;
     const result = await persistenceDocumentsGet(
       projectId,
       { limit, ...(parentId !== undefined ? { parentId: parentId ?? 'root' } : {}) },
@@ -139,7 +139,7 @@ export const documentApi = {
     );
     // The generated response schema validates the version range and wire
     // structure; additive fields remain intact after validation.
-    if (result.documents.length >= limit) {
+    if (result.documents.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT) {
       throw new ApiError('作品の構成が取得上限に達しています。完全な目次を表示できません。', 413, 'SNAPSHOT_TOO_LARGE');
     }
     return result as unknown as PersistenceDocumentList;
