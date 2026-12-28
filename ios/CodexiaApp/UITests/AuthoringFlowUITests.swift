@@ -23,10 +23,16 @@ final class AuthoringFlowUITests: XCTestCase {
         add(attachment)
     }
 
+    private func launchAndMeasure(_ app: XCUIApplication) {
+        print("Launching app for \(name)")
+        let elapsed = ContinuousClock().measure { app.launch() }
+        print("App launched for \(name) in \(elapsed)")
+    }
+
     private func launch(_ arguments: [String] = ["--codexia-fixture-api"]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += arguments + ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
-        app.launch()
+        launchAndMeasure(app)
         return app
     }
 
@@ -41,7 +47,7 @@ final class AuthoringFlowUITests: XCTestCase {
     }
 
     private func openEditor(_ app: XCUIApplication, scene: String) -> XCUIElement {
-        openProject(app)
+        tap(app.buttons[project])
         tap(app.buttons[scene])
         let editor = app.textViews["原稿本文"]
         XCTAssertTrue(editor.waitForExistence(timeout: 15))
@@ -234,7 +240,7 @@ final class AuthoringFlowUITests: XCTestCase {
         capture(app, "03-search")
 
         app.terminate()
-        app.launch()
+        launchAndMeasure(app)
         tap(app.buttons["account.entry"])
         XCTAssertTrue(element(app, containing: "サーバーの版、fixture").waitForExistence(timeout: 10))
         capture(app, "04-settings")

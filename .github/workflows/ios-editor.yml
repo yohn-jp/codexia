@@ -29,9 +29,6 @@ on:
         required: false
 permissions:
   contents: read
-concurrency:
-  group: ios-editor-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   generate:
     runs-on: ubuntu-24.04
@@ -83,6 +80,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Reject unknown UI tests before generation
+        if: inputs.only_testing != ''
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: python3 -I scripts/ios/app-inventory.py validate "$ONLY_TESTING"
       - id: source
         uses: $/.github/actions/generate-swift-api
   editor:
@@ -90,6 +92,9 @@ jobs:
     if: inputs.mode != 'ipa'
     name: Native iOS (${{ matrix.lane }})
     runs-on: xcode-27
+    concurrency:
+      group: ios-editor-${{ matrix.lane }}
+      queue: max
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -117,18 +122,38 @@ jobs:
         if: ${{ matrix.lane == 'state-model' }}
         working-directory: ios/CodexiaEditor
         run: swift test --force-resolved-versions --jobs 4
-      - name: Select iPhone 17 on the newest available iOS 27 runtime
-        if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
-        run: bash scripts/ios/select-ci-simulator.sh
-      - name: Run app verification
-        if: ${{ matrix.lane == 'app' }}
-        timeout-minutes: 40
+      - name: Identify app test products
+        if: matrix.lane == 'app'
+        id: products
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-evidence"
+          { xcodebuild -version; xcrun --sdk iphonesimulator --show-sdk-build-version; } | tee "$RUNNER_TEMP/native-evidence/toolchain"
+          echo "key=app-tests-v1-$GITHUB_SHA-arm64-$(shasum -a 256 "$RUNNER_TEMP/native-evidence/toolchain" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6.1.0
+        id: restore
+        if: matrix.lane == 'app'
+        with:
+          key: ${{ steps.products.outputs.key }}
+          path: artifacts/ios/derived-data/Build/Products
+      - name: Build app test products
+        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit != 'true'
+        timeout-minutes: 25
         env:
-          COMMAND: ${{ inputs.mode == 'build-only' && 'build' || inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
-          ONLY_TESTING: ${{ inputs.only_testing }}
-        run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
+        run: bash scripts/ios/dev-mac.sh build
+      - name: Check restored app test products
+        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          runs=(artifacts/ios/derived-data/Build/Products/*.xctestrun)
+          [[ ${#runs[@]} -eq 1 && -f ${runs[0]} ]]
+      - uses: actions/cache/save@v6.1.0
+        if: matrix.lane == 'app' && steps.restore.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.products.outputs.key }}
+          path: artifacts/ios/derived-data/Build/Products
       - name: Build test products before Simulator boot
         if: ${{ matrix.lane == 'editor-simulator' }}
         timeout-minutes: 25
@@ -152,11 +177,25 @@ jobs:
           PY
           )
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
+      - name: Select iPhone 17 on the newest available iOS 27 runtime
+        if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
+        timeout-minutes: 1
+        run: bash scripts/ios/select-ci-simulator.sh
       - name: Boot Simulator and verify readiness
-        if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 10
+        if: matrix.lane != 'state-model' && inputs.mode != 'build-only'
+        timeout-minutes: 3
         shell: bash
         run: xcrun simctl bootstatus "$CODEXIA_IOS_DEVICE_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
+      - name: Run app verification
+        if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
+        timeout-minutes: 30
+        env:
+          CODEXIA_IOS_PREBUILT: 1
+          COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
+          CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
+          CODEXIA_IOS_API_GENERATED: 1
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane == 'editor-simulator' }}
         timeout-minutes: 15
@@ -173,6 +212,7 @@ jobs:
         timeout-minutes: 2
         run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
       - name: Retain lane Simulator results
+        timeout-minutes: 2
         # A forced cancellation may leave nothing to collect.
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
         uses: actions/upload-artifact@v7.0.2
