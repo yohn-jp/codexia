@@ -39,12 +39,18 @@ private struct LibraryView: View {
     @State private var path: [String] = []
     @State private var visibleAuthorID: String?
     @State private var showingAccount = false
+#if DEBUG
+    @State private var holdsResponse = false
+    @State private var holdRound = 0
+#endif
 
     var body: some View {
         NavigationStack(path: $path) {
             library
                 .navigationDestination(for: String.self) { projectID in
+                    // A link to another work replaces the path in place; the new identity drops the old work's state.
                     ProjectScreen(projectID: projectID, account: account)
+                        .id(projectID)
                 }
         }
         .onChange(of: account.pendingProjectID) { _, projectID in
@@ -87,9 +93,23 @@ private struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if FixtureAPI.isRequested, ProcessInfo.processInfo.arguments.contains("slow-network") {
                 Button("保留した応答を解除") {
-                    Task { await FixtureControl.releaseHeldRequests() }
+                    holdsResponse = false
+                    Task {
+                        await FixtureControl.releaseHeldRequests()
+                        holdRound += 1
+                    }
                 }
+                .disabled(!holdsResponse)
                 .accessibilityIdentifier("fixture.release-held")
+                .task(id: holdRound) {
+                    // Enabled only once a response is really held. A save that ended unheld is waited past.
+                    while !Task.isCancelled {
+                        if (try? await FixtureControl.waitForHeldRequest()) != nil {
+                            holdsResponse = true
+                            return
+                        }
+                    }
+                }
             }
         }
 #endif

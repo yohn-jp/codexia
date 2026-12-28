@@ -12,9 +12,7 @@ struct ProjectScreen: View {
     @State private var query = ""
     @State private var results: [Components.Schemas.SearchResultBody] = []
     @State private var searchMessage: String?
-#if DEBUG
-    @State private var launchDestination: DebugLaunch.Screen?
-#endif
+    @State private var section: ProjectSection?
 
     init(projectID: String, account: AccountSession) {
         self.projectID = projectID
@@ -39,17 +37,14 @@ struct ProjectScreen: View {
             openInitialScreen()
 #endif
         }
-#if DEBUG
-        .navigationDestination(item: $launchDestination) { screen in
-            if screen == .knowledge {
-                KnowledgeScreen(account: account, projectID: projectID)
-            } else {
-                ReviewScreen(account: account, projectID: projectID, allowsActions: true)
-            }
-        }
-#endif
         .task(id: query) { await search() }
         .refreshable { await model.load() }
+        .navigationDestination(item: $section) { section in
+            switch section {
+            case .knowledge: KnowledgeScreen(account: account, projectID: projectID)
+            case .review: ReviewScreen(account: account, projectID: projectID, allowsActions: true)
+            }
+        }
         .navigationDestination(item: $reading) { scene in
             ReadingScreen(account: account, projectID: projectID, documentID: scene.id)
         }
@@ -76,18 +71,10 @@ struct ProjectScreen: View {
 
     @ViewBuilder private var outline: some View {
         Section {
-            NavigationLink {
-                KnowledgeScreen(account: account, projectID: projectID)
-            } label: {
-                Label("知識", systemImage: "person.2.crop.square.stack")
-            }
-            .accessibilityIdentifier("project.knowledge")
-            NavigationLink {
-                ReviewScreen(account: account, projectID: projectID, allowsActions: true)
-            } label: {
-                Label("提案レビュー", systemImage: "checkmark.bubble")
-            }
-            .accessibilityIdentifier("project.review")
+            Button("知識", systemImage: "person.2.crop.square.stack") { section = .knowledge }
+                .accessibilityIdentifier("project.knowledge")
+            Button("提案レビュー", systemImage: "checkmark.bubble") { section = .review }
+                .accessibilityIdentifier("project.review")
         }
         if let message = model.message {
             Section { Text(message).foregroundStyle(.secondary) }
@@ -139,7 +126,8 @@ struct ProjectScreen: View {
         case .writing: if let scene { open(scene) }
         case .history: history = scene
         case .reading: reading = scene
-        case .knowledge, .review: launchDestination = screen
+        case .knowledge: section = .knowledge
+        case .review: section = .review
         case .library, .outline, .settings: break
         }
     }
@@ -175,6 +163,10 @@ struct ProjectScreen: View {
         selectedEditorRoute = nil
         model.closeEditor()
     }
+}
+
+private enum ProjectSection {
+    case knowledge, review
 }
 
 struct ProjectChapter: Identifiable {
