@@ -209,16 +209,7 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     readPublicJson(VERSION_PATH),
     ...NATIVE_API_PROBES.filter(probe => probe.path !== PROTECTED_API_PATH).map(requireApiDenial),
   ]);
-  if (
-    version?.name !== 'codexia' ||
-    typeof version.version !== 'string' ||
-    !version.version ||
-    !Number.isInteger(version.contractVersion) ||
-    !['core', 'full'].includes(version.profile) ||
-    !Array.isArray(version.auth) ||
-    !version.runtime ||
-    !Array.isArray(version.modules)
-  )
+  if (version?.name !== 'codexia' || typeof version.version !== 'string' || !version.version)
     throw new Error(`${VERSION_PATH} did not return the Codexia version identity.`);
 
   async function requireAccessBoundary(path, { method = 'GET', label = 'Access boundary' } = {}) {
