@@ -91,7 +91,7 @@ final class AuthoringFlowUITests: XCTestCase {
         app.terminate()
         app.launch()
         tap(app.buttons["account.entry"])
-        XCTAssertTrue(element(app, containing: "サーバーの版, fixture").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, containing: "サーバーの版、fixture").waitForExistence(timeout: 10))
         capture(app, "04-settings")
     }
 

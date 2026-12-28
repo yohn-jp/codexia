@@ -6,6 +6,10 @@ on:
         description: Run only Editor Simulator tests (no app test or IPA)
         type: boolean
         default: false
+      only_testing:
+        description: Run one app UI test by name, only in the app Simulator lane
+        type: string
+        required: false
       screenshots:
         description: Publish the app Simulator screenshots as an artifact
         type: boolean
@@ -31,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(inputs.editor_only && '["editor-simulator"]' || '["state-model","editor-simulator","app-simulator"]') }}
+        lane: ${{ fromJSON(inputs.only_testing && '["app-simulator"]' || inputs.editor_only && '["editor-simulator"]' || '["state-model","editor-simulator","app-simulator"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -99,8 +103,10 @@ jobs:
         run: xcrun simctl bootstatus "$EDITOR_SIMULATOR_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane != 'state-model' }}
-        timeout-minutes: 15
+        # The app lane launches the app once per test; a slow hosted Simulator needs more than the editor lane.
+        timeout-minutes: ${{ matrix.lane == 'app-simulator' && 25 || 15 }}
         env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
           SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
           TEST_RUNNER_CODEXIA_SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
         run: |
@@ -125,7 +131,11 @@ jobs:
               plistlib.dump(run, file)
           PY
           fi
-          xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
+          selection=()
+          if [ -n "$ONLY_TESTING" ]; then
+            selection=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$ONLY_TESTING")
+          fi
+          xcodebuild -xctestrun "$NATIVE_TEST_RUN" ${selection[@]+"${selection[@]}"} \
             -destination "platform=iOS Simulator,id=$EDITOR_SIMULATOR_ID" \
             -parallel-testing-enabled NO -collect-test-diagnostics never \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 300 \
@@ -168,7 +178,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-ipa:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.editor_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.editor_only && !inputs.only_testing }}
     name: Native unsigned IPA
     runs-on: xcode-27
     timeout-minutes: 40
