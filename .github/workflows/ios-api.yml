@@ -10,7 +10,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: source
+        uses: $/.github/actions/generate-swift-api
   api:
+    needs: generate
     name: Native API (${{ matrix.lane }})
     runs-on: xcode-27
     timeout-minutes: 45
@@ -41,37 +53,10 @@ jobs:
             xcodebuild -version
             swift --version
           } > "$RUNNER_TEMP/ios-api-evidence/identity.txt"
-      - name: Resolve locked Swift dependencies
-        if: matrix.lane == 'macos-contract'
-        env:
-          CODEXIA_GIT_READ_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          helper=$(mktemp "$RUNNER_TEMP/codexia-swift-credential.XXXXXX")
-          trap 'rm -f "$helper"' EXIT
-          cat > "$helper" <<'EOF'
-          #!/bin/sh
-          [ "$1" = get ] || exit 0
-          protocol=
-          host=
-          while IFS='=' read -r key value && [ -n "$key" ]; do
-            case "$key" in
-              protocol) protocol=$value ;;
-              host) host=$value ;;
-            esac
-          done
-          if [ "$protocol" = https ] && [ "$host" = github.com ]; then
-            printf 'username=x-access-token\npassword=%s\n' "$CODEXIA_GIT_READ_TOKEN"
-          fi
-          EOF
-          chmod 700 "$helper"
-          GIT_CONFIG_COUNT=2 \
-            GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='' \
-            GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!\"$helper\"" \
-            swift package --package-path ios/CodexiaTransport --force-resolved-versions resolve
-      - uses: $/.github/actions/generate-swift-api
+      - uses: actions/download-artifact@v8.0.2
         with:
-          check: ${{ matrix.lane == 'macos-contract' }}
+          artifact-ids: ${{ needs.generate.outputs.artifact }}
+          merge-multiple: true
       - name: Record generated OpenAPI digest
         run: shasum -a 256 packages/http-contract/openapi/codexia.openapi.yaml >> "$RUNNER_TEMP/ios-api-evidence/identity.txt"
       - name: Run Swift contract tests

@@ -1,25 +1,28 @@
 name: Generate native API client
 description: Build the SwiftPM sources from the checked-out TypeSpec contract
-inputs:
-  check:
-    description: Repeat generation and compare the complete Swift source trees
-    default: 'false'
+outputs:
+  artifact-id:
+    description: Generated sources for this run
+    value: ${{ steps.upload.outputs.artifact-id }}
 runs:
   using: composite
   steps:
-    - uses: ./.github/actions/setup-node-pnpm
-    - uses: actions/setup-python@v7.1.0
+    - uses: $/.github/actions/setup-node-pnpm
+    - uses: actions/cache@v6.1.0
       with:
-        python-version: '3.13'
+        path: ios/CodexiaTransport/.build
+        key: ios-generator-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ios/swift-linux-toolchain.json', 'ios/CodexiaTransport/Package.swift', 'ios/CodexiaTransport/Package.resolved') }}
     - shell: bash
-      env:
-        CHECK: ${{ inputs.check }}
       run: |
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
         pnpm --filter @codexia/http-contract install --frozen-lockfile
-        bash scripts/shared/python-env.sh create python3 "$RUNNER_TEMP/codexia-ios-yaml" PyYAML==6.0.3
-        export PATH="$RUNNER_TEMP/codexia-ios-yaml/bin:$PATH"
-        if [[ "$CHECK" == true ]]; then
-          ios/CodexiaTransport/generate.sh --check
-        else
-          ios/CodexiaTransport/generate.sh
-        fi
+        bash scripts/ios/verify-linux-swift.sh --generate-only
+    - id: upload
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: swift-api-${{ github.sha }}-${{ github.run_attempt }}
+        path: |
+          ios/CodexiaTransport/Sources/CodexiaAPI/Generated/
+          packages/http-contract/openapi/codexia.openapi.yaml
+        if-no-files-found: error
+        retention-days: 14

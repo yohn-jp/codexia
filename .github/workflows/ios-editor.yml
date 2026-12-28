@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Verification scope (only full tests every lane and builds the unsigned IPA)
+        description: Verification scope (full runs all tests, full-ipa also archives)
         type: choice
         default: build-only
         options:
@@ -13,16 +13,18 @@ on:
           - screenshots
           - editor-only
           - full
+          - ipa
+          - full-ipa
       only_testing:
         description: Run one app UI test by name (mode app-ui only)
         type: string
         required: false
       api_origin:
-        description: Approved public HTTPS API origin for the unsigned app (mode full only)
+        description: Approved public HTTPS API origin for the unsigned app (mode ipa or full-ipa)
         type: string
         required: false
       oauth_client_id:
-        description: Registered public iOS OAuth client ID (mode full only)
+        description: Registered public iOS OAuth client ID (mode ipa or full-ipa)
         type: string
         required: false
 permissions:
@@ -31,14 +33,12 @@ concurrency:
   group: ios-editor-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  editor:
-    name: Native iOS (${{ matrix.lane }})
-    runs-on: xcode-27
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: ${{ fromJSON(inputs.mode == 'full' && '["state-model","editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact-id }}
+      variant: ${{ steps.configuration.outputs.variant }}
     steps:
       - name: Reject inputs that the mode does not use
         env:
@@ -50,10 +50,52 @@ jobs:
             echo 'only_testing requires mode app-ui' >&2
             exit 1
           fi
-          if [ -n "$PUBLIC_CONFIGURATION" ] && [ "$MODE" != full ]; then
-            echo 'api_origin and oauth_client_id require mode full' >&2
+          if [ -n "$PUBLIC_CONFIGURATION" ] && [ "$MODE" != ipa ] && [ "$MODE" != full-ipa ]; then
+            echo 'api_origin and oauth_client_id require mode ipa or full-ipa' >&2
             exit 1
           fi
+      - name: Validate public build configuration
+        id: configuration
+        env:
+          API_ORIGIN: ${{ inputs.api_origin }}
+          OAUTH_CLIENT_ID: ${{ inputs.oauth_client_id }}
+        run: |
+          python3 - <<'PY'
+          from os import environ
+          from urllib.parse import urlsplit
+
+          origin = environ.get("API_ORIGIN", "")
+          client = environ.get("OAUTH_CLIENT_ID", "")
+          if bool(origin) != bool(client):
+              raise SystemExit("Supply both the HTTPS API origin and public OAuth client ID.")
+          if origin:
+              parts = urlsplit(origin)
+              if (len(origin) > 512 or not origin.isascii() or any(c.isspace() for c in origin)
+                  or parts.scheme != "https" or not parts.hostname or parts.username is not None
+                  or parts.password is not None or parts.path not in ("", "/")
+                  or parts.query or parts.fragment or "?" in origin or "#" in origin):
+                  raise SystemExit("The API origin must be an exact HTTPS origin.")
+              if not client.isascii() or not (1 <= len(client) <= 128) or any(not 33 <= ord(c) <= 126 for c in client):
+                  raise SystemExit("The public OAuth client ID is invalid.")
+          with open(environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print("variant=" + ("configured" if origin else "unconfigured-proof"), file=out)
+          PY
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: source
+        uses: $/.github/actions/generate-swift-api
+  editor:
+    needs: generate
+    if: inputs.mode != 'ipa'
+    name: Native iOS (${{ matrix.lane }})
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(startsWith(inputs.mode, 'full') && '["state-model","editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
+    steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -67,7 +109,10 @@ jobs:
           xcodebuild -version | grep -E '^Xcode 27\.'
           xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^27(\.|$)'
           swift --version
-      - uses: $/.github/actions/generate-swift-api
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.generate.outputs.artifact }}
+          merge-multiple: true
       - name: Test state model
         if: ${{ matrix.lane == 'state-model' }}
         working-directory: ios/CodexiaEditor
@@ -78,7 +123,6 @@ jobs:
         env:
           COMMAND: ${{ inputs.mode == 'build-only' && 'build' || inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
-          # The generate-swift-api action above has already done it.
           CODEXIA_IOS_API_GENERATED: 1
           ONLY_TESTING: ${{ inputs.only_testing }}
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
@@ -137,7 +181,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-ipa:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
+    needs: generate
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'ipa' || inputs.mode == 'full-ipa') }}
     name: Native unsigned IPA
     runs-on: xcode-27
     timeout-minutes: 40
@@ -155,33 +200,10 @@ jobs:
           xcodebuild -version | grep -E '^Xcode 27\.'
           xcrun --sdk iphoneos --show-sdk-version | grep -E '^27(\.|$)'
           swift --version
-      - name: Validate public build configuration
-        id: configuration
-        env:
-          API_ORIGIN: ${{ inputs.api_origin }}
-          OAUTH_CLIENT_ID: ${{ inputs.oauth_client_id }}
-        run: |
-          python3 - <<'PY'
-          from os import environ
-          from urllib.parse import urlsplit
-
-          origin = environ.get("API_ORIGIN", "")
-          client = environ.get("OAUTH_CLIENT_ID", "")
-          if bool(origin) != bool(client):
-              raise SystemExit("Supply both the HTTPS API origin and public OAuth client ID.")
-          if origin:
-              parts = urlsplit(origin)
-              if (len(origin) > 512 or not origin.isascii() or any(c.isspace() for c in origin)
-                  or parts.scheme != "https" or not parts.hostname or parts.username is not None
-                  or parts.password is not None or parts.path not in ("", "/")
-                  or parts.query or parts.fragment or "?" in origin or "#" in origin):
-                  raise SystemExit("The API origin must be an exact HTTPS origin.")
-              if not client.isascii() or not (1 <= len(client) <= 128) or any(not 33 <= ord(c) <= 126 for c in client):
-                  raise SystemExit("The public OAuth client ID is invalid.")
-          with open(environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              print("variant=" + ("configured" if origin else "unconfigured-proof"), file=out)
-          PY
-      - uses: $/.github/actions/generate-swift-api
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.generate.outputs.artifact }}
+          merge-multiple: true
       - name: Archive native app for iPhone
         env:
           API_ORIGIN: ${{ inputs.api_origin }}
@@ -209,7 +231,7 @@ jobs:
       - name: Retain unsigned native archive evidence
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: codexia-native-unsigned-${{ steps.configuration.outputs.variant }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: codexia-native-unsigned-${{ needs.generate.outputs.variant }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/codexia-native-ipa
           if-no-files-found: error
           retention-days: 14

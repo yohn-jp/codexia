@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${1:-}" in ""|--wait-for-workspace) ;; *) exit 2 ;; esac
+case "${1:-}" in ""|--wait-for-workspace|--generate-only) ;; *) exit 2 ;; esac
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]]
 toolchain=scripts/ios/swift-linux-toolchain.json
 version=$(jq -er .version "$toolchain")
@@ -34,6 +34,13 @@ grep -Fxq 'Target: x86_64-unknown-linux-gnu' <<< "$swift_version"
 if [[ "${1:-}" == --wait-for-workspace ]]; then
   IFS= read -r permission
   [[ "$permission" == workspace-ready ]]
+fi
+
+if [[ "${1:-}" == --generate-only ]]; then
+  wait "$yaml_pid"
+  PATH="$work/yaml/bin:$PATH" ios/CodexiaTransport/generate.sh --check
+  git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved
+  exit 0
 fi
 
 # Editor's locked dependency graph can resolve before generated API sources exist.

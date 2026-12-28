@@ -43,7 +43,7 @@ STATEMENT: >>>
 - **検証対象と同じcommit**からSwiftUI executable/IPAをbuildする。source revision、Xcode/Swift toolchain、dependency lock/resolution、architecture、bundle ID、entitlement、build結果、archive構造、artifact digest、保持条件を記録する。
 - 新しいcheckoutからbuildするときは、[Swift client生成script](https://github.com/yohn-jp/codexia/blob/main/ios/CodexiaTransport/generate.sh)でclientを生成してからbuildする。local buildの前提条件は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, native client生成の前提]に従う。Webと同じTypeSpec由来のOpenAPIから生成したSwift OpenAPI client DTOを使い、依存とcompiler/toolchainの互換性を検証する。iOS用API schemaを分岐させず、credentialを埋め込まない。
 - Apple Account credential、署名証明書、provisioning profile、OAuth refresh token、Opaque AT、利用者の原稿をrepository、GitHub Actions artifact、配布する未署名binaryに含めない。
-- 未署名SwiftUI IPAのbuildには[iOS native workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml)の `mode=full` を使う。起動は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件]に従う。構成済みbuildでは、承認済み公開HTTPS API originの`api_origin`と登録済み公開OAuth client IDの`oauth_client_id`を両方指定する。両入力を空にした場合は未構成の証明用archiveを生成し、片方だけを指定した場合は失敗する。workflowはupload前にnative packaging scriptでarchiveの構成と内容を検証する。
+- 未署名SwiftUI IPAのbuildには[iOS native workflow](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml)の `mode=ipa` を使う。全試験も同時に実行するときは `mode=full-ipa` を使う。起動は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件]に従う。構成済みbuildでは、承認済み公開HTTPS API originの`api_origin`と登録済み公開OAuth client IDの`oauth_client_id`を両方指定する。両入力を空にした場合は未構成の証明用archiveを生成し、片方だけを指定した場合は失敗する。workflowはupload前にnative packaging scriptでarchiveの構成と内容を検証する。
 <<<
 
 [[/SECTION]]
