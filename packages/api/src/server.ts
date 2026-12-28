@@ -445,6 +445,9 @@ function createApiServer(
             throw error;
           }
         }
+        // reply.send() may still be awaiting asynchronous onSend authorization.
+        // Returning the reply prevents Fastify's async handler from sending undefined in parallel.
+        return reply;
       },
     });
   };
