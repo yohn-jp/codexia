@@ -4098,79 +4098,99 @@ describe('Codexia HTTP boundary', () => {
     assert.ok((await request) instanceof Error, 'the forcibly closed in-flight request must terminate');
   });
 
-  it('answers a module request whose body arrives after shutdown cancelled it', { timeout: 15_000 }, async t => {
-    const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-cancel-'));
-    const cacheDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-cancel-cache-'));
-    tempDirs.push(staticDir, cacheDir);
-    const manifest: ModuleManifest = {
-      id: 'mcp',
-      version: '0.1.0',
-      contractVersion: 1,
-      dependencies: [],
-      provides: [],
-      requires: [],
-      statePaths: [],
-      locality: 'local',
-    };
-    const definition: ModuleDefinition = {
-      manifest,
-      actions: [],
-      ui: [],
-      http: [
-        {
-          id: 'echo',
-          path: 'echo',
-          methods: ['POST'],
-          access: 'owner',
-          effect: 'read',
-          async handle() {
-            assert.fail('a cancelled request must not reach the module');
-          },
-        },
-      ],
-      async dispose() {},
-    };
-    const runtime = new ModuleRuntime({
-      manifests: [withHttpDescriptors(manifest, definition)],
-      enabled: ['mcp'],
-      cacheDirectory: cacheDir,
-      loaders: { mcp: async () => definition },
-    });
-    const { store } = makeSnapshotStore();
-    let markAdmitted!: () => void;
-    const admitted = new Promise<void>(done => {
-      markAdmitted = done;
-    });
-    const listProjectsPage = store.listProjectsPage.bind(store);
-    store.listProjectsPage = async (...args) => {
-      const page = await listProjectsPage(...args);
-      setImmediate(markAdmitted);
-      return page;
-    };
-    const apiServer = await startCustomApi(store, staticDir, { runtime });
-    let closing: Promise<void> | undefined;
-    t.after(async () => {
-      await (closing ?? apiServer.close()).catch(() => undefined);
-    });
-    const request = httpRequest(`${apiServer.base}/api/projects/project-1/modules/mcp/echo`, {
-      agent: false,
-      method: 'POST',
-      headers: { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' },
-    });
-    const status = new Promise<number | undefined>((done, reject) => {
-      request.once('response', response => {
-        response.resume();
-        done(response.statusCode);
+  for (const phase of ['body upload', 'module execution'] as const) {
+    it(`answers 499 when shutdown cancels a module request during ${phase}`, { timeout: 15_000 }, async t => {
+      const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-cancel-'));
+      const cacheDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-cancel-cache-'));
+      tempDirs.push(staticDir, cacheDir);
+      const manifest: ModuleManifest = {
+        id: 'mcp',
+        version: '0.1.0',
+        contractVersion: 1,
+        dependencies: [],
+        provides: [],
+        requires: [],
+        statePaths: [],
+        locality: 'local',
+      };
+      let markEntered!: () => void;
+      const entered = new Promise<void>(done => {
+        markEntered = done;
       });
-      request.once('error', reject);
+      let release!: () => void;
+      const released = new Promise<void>(done => {
+        release = done;
+      });
+      const definition: ModuleDefinition = {
+        manifest,
+        actions: [],
+        ui: [],
+        http: [
+          {
+            id: 'echo',
+            path: 'echo',
+            methods: ['POST'],
+            access: 'owner',
+            effect: 'read',
+            async handle() {
+              assert.equal(phase, 'module execution', 'a request cancelled during upload must not reach the module');
+              markEntered();
+              await released;
+              return new Response('{}');
+            },
+          },
+        ],
+        async dispose() {},
+      };
+      const runtime = new ModuleRuntime({
+        manifests: [withHttpDescriptors(manifest, definition)],
+        enabled: ['mcp'],
+        cacheDirectory: cacheDir,
+        loaders: { mcp: async () => definition },
+      });
+      const { store } = makeSnapshotStore();
+      let markAdmitted!: () => void;
+      const admitted = new Promise<void>(done => {
+        markAdmitted = done;
+      });
+      const listProjectsPage = store.listProjectsPage.bind(store);
+      store.listProjectsPage = async (...args) => {
+        const page = await listProjectsPage(...args);
+        setImmediate(markAdmitted);
+        return page;
+      };
+      const apiServer = await startCustomApi(store, staticDir, { runtime });
+      let closing: Promise<void> | undefined;
+      t.after(async () => {
+        await (closing ?? apiServer.close()).catch(() => undefined);
+      });
+      const request = httpRequest(`${apiServer.base}/api/projects/project-1/modules/mcp/echo`, {
+        agent: false,
+        method: 'POST',
+        headers: { Authorization: signedRequests.mcpHeaders().Authorization, 'Content-Type': 'application/json' },
+      });
+      const status = new Promise<number | undefined>((done, reject) => {
+        request.once('response', response => {
+          response.resume();
+          done(response.statusCode);
+        });
+        request.once('error', reject);
+      });
+      if (phase === 'body upload') {
+        request.write('{');
+        await admitted;
+        closing = apiServer.close();
+        request.end('}');
+      } else {
+        request.end('{}');
+        await entered;
+        closing = apiServer.close();
+        release();
+      }
+      assert.equal(await status, 499);
+      await closing;
     });
-    request.write('{');
-    await admitted;
-    closing = apiServer.close();
-    request.end('}');
-    assert.equal(await status, 499);
-    await closing;
-  });
+  }
 
   it('stores scratch text and bounded attachments only through Core proposal/checkpoint operations', async t => {
     const staticDir = await mkdtemp(resolve(tmpdir(), 'codexia-api-scratch-'));
