@@ -351,7 +351,10 @@ function publishingRuntime(cacheDirectory: string, observed: PublishingObservati
   });
 }
 
-function actionBoundaryRuntime(cacheDirectory: string): ModuleRuntime {
+function actionBoundaryRuntime(
+  cacheDirectory: string,
+  onLinkedRead?: (stage: 'before' | 'after') => void,
+): ModuleRuntime {
   const schema: ValueSchema = {
     parse(value) {
       return value;
@@ -449,7 +452,9 @@ function actionBoundaryRuntime(cacheDirectory: string): ModuleRuntime {
           let linkedProjectError: string | null = null;
           if (input.linkedProjectId) {
             try {
+              onLinkedRead?.('before');
               await context.linkedReader(input.linkedProjectId);
+              onLinkedRead?.('after');
             } catch (error) {
               linkedProjectError = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'unknown';
             }
@@ -2402,6 +2407,11 @@ describe('Codexia HTTP boundary', () => {
     const missingAssignedId = '00000000-0000-4000-8000-000000000003';
     const unassignedId = '00000000-0000-4000-8000-000000000002';
     let onlineChecks = 0;
+    const allAssigned = ['project-1', missingAssignedId, firstAssignedId];
+    let currentAssignments = allAssigned;
+    let revokeOnLinkedRead: 'before' | 'after' | undefined;
+    let revokeOnList = false;
+    let revokeOnQueue = false;
     const oauthMcp = {
       issuer,
       audience: mcpResource,
@@ -2409,7 +2419,7 @@ describe('Codexia HTTP boundary', () => {
       ownerClientIds: ['codexia-ios'],
       projectIdsFor: async clientId =>
         ({
-          'codexia-mcp-client': ['project-1', missingAssignedId, firstAssignedId],
+          'codexia-mcp-client': currentAssignments,
           'single-project-client': [firstAssignedId],
         })[clientId],
       introspectAccessToken: async token => {
@@ -2422,6 +2432,17 @@ describe('Codexia HTTP boundary', () => {
     const firstAssignedProject = { id: firstAssignedId, title: 'Previous MCP project', version: 1, updatedAt: '2026-10-17T00:00:00.000Z' };
     const unassignedProject = { id: unassignedId, title: 'Other disposable project', version: 1 };
     const persistence = admissionPersistence(storeFixture.store, [firstAssignedProject, unassignedProject, assignedProject]);
+    storeFixture.store.reviewQueue = async () => {
+      if (revokeOnQueue) currentAssignments = ['project-1'];
+      return { items: [], unresolvedCount: 0 };
+    };
+    const fixtureReader = storeFixture.store.reader.bind(storeFixture.store);
+    let linkedReaders = 0;
+    storeFixture.store.reader = async (id, pinned) => {
+      const reader = await fixtureReader(id, pinned);
+      if (id === firstAssignedId) linkedReaders += 1;
+      return { ...reader, snapshot: { ...reader.snapshot, projectId: id } };
+    };
     // Simulate both assigned works falling outside the most recent global page.
     Object.assign(storeFixture.store, {
       listProjectsPage: async (limit = 100, after?: { updatedAt: string; id: string }, ids?: readonly string[]) => {
@@ -2443,13 +2464,16 @@ describe('Codexia HTTP boundary', () => {
             left.updatedAt === right.updatedAt ? (left.id < right.id ? -1 : 1) : left.updatedAt > right.updatedAt ? -1 : 1,
           );
         const projects = eligible.slice(0, limit);
+        if (revokeOnList) currentAssignments = ['project-1'];
         const last = projects.at(-1);
         return { projects, nextCursor: eligible.length > limit && last ? { updatedAt: last.updatedAt, id: last.id } : null };
       },
     });
     const api = await startCustomApi(storeFixture.store, staticDir, {
       persistence,
-      runtime: actionBoundaryRuntime(staticDir),
+      runtime: actionBoundaryRuntime(staticDir, stage => {
+        if (stage === revokeOnLinkedRead) currentAssignments = ['project-1'];
+      }),
       corsAllowedOrigins: ['https://mcp-client.example.test'],
       oauthOwner: {
         issuer,
@@ -2607,6 +2631,22 @@ describe('Codexia HTTP boundary', () => {
         'nested core project enumeration observes the same client assignment',
       );
     }
+    revokeOnList = true;
+    const revokedNestedList = await send('/api/projects/project-1/actions/core.projects.list', readToken, {
+      method: 'POST',
+      body: JSON.stringify({ input: {} }),
+    });
+    assert.equal(revokedNestedList.status, 404, 'revocation while listing must not disclose an old assignment');
+    currentAssignments = allAssigned;
+    const revokedDirectList = await send('/api/projects', readToken);
+    assert.equal(revokedDirectList.status, 404, 'direct enumeration must not disclose an old assignment');
+    revokeOnList = false;
+    currentAssignments = allAssigned;
+    revokeOnQueue = true;
+    const revokedQueue = await send('/api/review-queue', readToken);
+    assert.equal(revokedQueue.status, 404, 'a count derived from a revoked assignment must not be returned');
+    revokeOnQueue = false;
+    currentAssignments = allAssigned;
     const unassignedProjectRead = await send(`/api/projects/${unassignedId}/snapshot?projection=editor`, readToken);
     assert.equal(unassignedProjectRead.status, 404);
     assert.equal(((await unassignedProjectRead.json()) as { code: string }).code, 'PROJECT_NOT_FOUND');
@@ -2706,6 +2746,34 @@ describe('Codexia HTTP boundary', () => {
       'PROJECT_NOT_FOUND',
       "nested linked readers remain bound to this MCP client's parent project assignment",
     );
+    for (const stage of ['before', 'after'] as const) {
+      currentAssignments = allAssigned;
+      revokeOnLinkedRead = stage;
+      const previousReads = linkedReaders;
+      const revoked = await send('/api/projects/project-1/modules/mcp/compute', computeToken, {
+        method: 'POST',
+        body: JSON.stringify({ operation, linkedProjectId: firstAssignedId }),
+      });
+      if (stage === 'before') {
+        assert.equal(revoked.status, 200);
+        assert.equal(((await revoked.json()) as { linkedProjectError: string }).linkedProjectError, 'PROJECT_NOT_FOUND');
+        assert.equal(linkedReaders, previousReads, 'revocation before linked access must prevent the read');
+      } else {
+        assert.equal(linkedReaders, previousReads + 1);
+        assert.equal(revoked.status, 404, 'revocation after linked access must reject the result');
+      }
+    }
+    revokeOnLinkedRead = undefined;
+    const stillAssigned = await send('/api/projects/project-1/actions/core.projects.list', readToken, {
+      method: 'POST',
+      body: JSON.stringify({ input: {} }),
+    });
+    assert.equal(stillAssigned.status, 200);
+    const stillAssignedResult = (await stillAssigned.json()) as ActionResult;
+    assert.equal(stillAssignedResult.ok, true);
+    if (stillAssignedResult.ok)
+      assert.deepEqual((stillAssignedResult.data as { projects: Array<{ id: string }> }).projects.map(({ id }) => id), ['project-1']);
+    currentAssignments = allAssigned;
     const readCannotUseComputeModuleRoute = await send('/api/projects/project-1/modules/mcp/compute', readToken, {
       method: 'POST',
       body: JSON.stringify({ operation }),

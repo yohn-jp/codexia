@@ -173,6 +173,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         withCoauthorGrant,
         admittedMcpClient,
         boundSnapshot !== undefined,
+        requireCurrentMcpAssignment,
       );
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;

@@ -18,7 +18,7 @@ import { z } from 'zod/v4';
 import { createNativeKnowledgeActions } from '../native-knowledge-actions.js';
 import { actionFailure } from './action-result.js';
 import { invokeNativeChange } from './coauthor-action.js';
-import type { WithCoauthorGrant } from './handler-context.js';
+import type { AdmittedRequest, WithCoauthorGrant } from './handler-context.js';
 import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import { discloseProposalStatus, type ReceiptReader } from './receipt-read.js';
@@ -284,6 +284,7 @@ export type CoreActionBuilder = (
   receiptReader?: ReceiptReader,
   /** The caller named the snapshot to read, rather than taking the current one. */
   pinnedRead?: boolean,
+  requireCurrentMcpAssignment?: AdmittedRequest['requireCurrentMcpAssignment'],
 ) => Array<{ module: 'core'; action: ModuleAction }>;
 
 export function createCoreActionBuilder(deps: {
@@ -303,6 +304,7 @@ export function createCoreActionBuilder(deps: {
     withCoauthorGrant?: WithCoauthorGrant,
     receiptReader?: ReceiptReader,
     pinnedRead = false,
+    requireCurrentMcpAssignment?: AdmittedRequest['requireCurrentMcpAssignment'],
   ): Array<{ module: 'core'; action: ModuleAction }> => {
     const jsonSchema: ValueSchema = {
       parse(value: unknown): unknown {
@@ -655,6 +657,7 @@ export function createCoreActionBuilder(deps: {
         module: 'core',
         action: make('core.projects.list', emptyInput, async () => {
           // An assigned client sees every assignment; an unrestricted caller keeps the bounded first page.
+          if (allowedProjectIds) await requireCurrentMcpAssignment?.(allowedProjectIds);
           let page = await access.listVisibleProjectsPage(200, undefined, allowedProjectIds);
           const projects = [...page.projects];
           while (allowedProjectIds && page.nextCursor) {

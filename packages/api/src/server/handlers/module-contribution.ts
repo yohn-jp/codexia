@@ -112,6 +112,8 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         resolvePublishingAuthor,
         withCoauthorGrant,
         admittedMcpClient,
+        false,
+        requireCurrentMcpAssignment,
       );
       if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
         const { clientId, userId } = admittedMcpClient;
