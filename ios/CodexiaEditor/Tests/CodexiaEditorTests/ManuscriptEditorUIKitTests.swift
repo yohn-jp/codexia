@@ -1,5 +1,6 @@
 #if canImport(UIKit) && canImport(SwiftUI)
 import XCTest
+import Combine
 import SwiftUI
 import UIKit
 import QuartzCore
@@ -120,6 +121,16 @@ final class ManuscriptEditorUIKitTests: XCTestCase {
             continuation?.resume(returning: result)
             continuation = nil
         }
+    }
+
+    func testAttachingWithoutCandidatesPublishesNothing() {
+        let completion = WorkCompletionController()
+        let state = EditorState(documentID: "document", text: "")
+        var publications = 0
+        let observation = completion.objectWillChange.sink { publications += 1 }
+        defer { observation.cancel() }
+        completion.attach(UITextView(), ManuscriptEditor.Coordinator(state: .constant(state)))
+        XCTAssertEqual(publications, 0)
     }
 
     func testWorkCompletionRefusesMarkedAndChangedText() async {
