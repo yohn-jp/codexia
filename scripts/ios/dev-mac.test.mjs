@@ -61,6 +61,7 @@ async function fixture(t) {
   for (const directory of [bin, 'scripts/ios', 'ios/CodexiaTransport', path.dirname(lockPath), 'artifacts'])
     await mkdir(path.resolve(root, directory), { recursive: true });
   await cp(source, script);
+  await cp(path.join(path.dirname(source), 'xctestrun-captures.py'), path.join(root, 'scripts/ios/xctestrun-captures.py'));
   await writeFile(path.join(root, lockPath), '{}\n');
   await writeFile(
     path.join(root, 'ios/CodexiaTransport/generate.sh'),
@@ -174,6 +175,7 @@ test('each command selects its own tests and leaves a running device alone', asy
   assert.deepEqual(selection(screenshot), ['-only-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppScreenshots']);
   assert.match(screenshot.log, /^screenshots=1$/mu);
   assert.doesNotMatch(screenshot.log, /AttachmentLifetime/u);
+  assert.match(screenshot.log, /PreferredScreenCaptureFormat<\/key><string>screenshots</u);
   assert.deepEqual(
     simctl(screenshot).map(call => call[2]),
     ['bootstatus'],
@@ -217,8 +219,12 @@ test('failures keep their exit status and collect what is available', async t =>
   assert.equal(stuck.code, 124, stuck.output);
 
   const unstopped = await run(['smoke'], { FAKE_SHUTDOWN_EXIT: '1' });
-  assert.equal(unstopped.code, 0, unstopped.output);
-  assert.match(unstopped.status, /^shutdown=failed DEVICE-1$/mu);
+  assert.equal(unstopped.code, 1, unstopped.output);
+  assert.match(unstopped.status, /^result=failed\nstage=shutdown\nexit=1\nshutdown=failed DEVICE-1$/mu);
+
+  const both = await run(['smoke'], { FAKE_TEST_EXIT: '65', FAKE_SHUTDOWN_EXIT: '1' });
+  assert.equal(both.code, 65, both.output);
+  assert.match(both.status, /^result=failed\nstage=test\nexit=65\nshutdown=failed DEVICE-1$/mu);
 
   const empty = await run(['smoke'], { FAKE_TESTS: '0' });
   assert.equal(empty.code, 1);

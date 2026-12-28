@@ -16,8 +16,16 @@ require() {
 
 check() {
   require swiftc
-  local sources=()
-  mapfile -d '' sources < <(find ios \( -name .build -o -name Generated \) -prune -o -type f -name '*.swift' -print0)
+  local sources=() listing
+  # A file, not a process substitution: a failed enumeration must fail the check.
+  listing=$(mktemp)
+  find ios \( -name .build -o -name Generated \) -prune -o -type f -name '*.swift' -print0 >"$listing" || {
+    rm -f "$listing"
+    echo 'dev-linux: could not enumerate the Swift sources under ios/' >&2
+    exit 1
+  }
+  mapfile -d '' sources <"$listing"
+  rm -f "$listing"
   [[ ${#sources[@]} -gt 0 ]] || { echo 'dev-linux: no Swift sources under ios/' >&2; exit 1; }
   # One file per invocation so that script entrypoints with a hashbang parse as main files.
   local source status=0
@@ -102,11 +110,13 @@ run_tests() {
   require swift
   lock_worktree
   ensure_generated
-  local package scratch
+  local package scratch worktree
+  # An external scratch is shared between worktrees, so each gets its own tree in it.
+  worktree=$(printf %s "$PWD" | sha256sum | cut -c1-16)
   for package in CodexiaTransport CodexiaEditor CodexiaAppCore; do
     # One scratch per package: a shared tree can run another package's test bundle.
     scratch="ios/$package/.build"
-    if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then scratch="$CODEXIA_IOS_SCRATCH/$package"; fi
+    if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then scratch="$CODEXIA_IOS_SCRATCH/$worktree/$package"; fi
     swift test --package-path "ios/$package" --scratch-path "$scratch" --force-resolved-versions \
       ${CODEXIA_IOS_JOBS:+--jobs "$CODEXIA_IOS_JOBS"}
   done

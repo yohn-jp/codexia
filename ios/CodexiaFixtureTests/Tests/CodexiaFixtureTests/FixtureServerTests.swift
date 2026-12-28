@@ -153,6 +153,27 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
     #expect(rejected.status == .rejected)
 }
 
+@Test func manuscriptsProposalsAndKnowledgeStayInTheirWork() async throws {
+    let client = try transport().strictClient
+    let other = FixtureServer.secondProjectID
+    let missing = "404 NOT_FOUND"
+    #expect(await rejection {
+        _ = try await client.persistence_document_get(.init(path: .init(projectId: other, documentId: scene)))
+    } == missing)
+    #expect(await rejection {
+        _ = try await client.persistence_document_revisions_get(.init(path: .init(projectId: other, documentId: scene)))
+    } == missing)
+    #expect(try await client.persistence_review_feed_get(.init(path: .init(projectId: other)))
+        .ok.body.json.items.isEmpty)
+    #expect(await rejection {
+        _ = try await client.persistence_changeset_get(.init(path: .init(projectId: other, changeSetId: changeSetID)))
+    } == missing)
+    #expect(try await client.persistence_nodes_get(.init(path: .init(projectId: other))).ok.body.json.nodes.isEmpty)
+    #expect(await rejection {
+        _ = try await client.persistence_node_get(.init(path: .init(projectId: other, nodeId: heroID)))
+    } == missing)
+}
+
 @Test func scenarioArgumentFailsOnAnUnknownValue() throws {
     #expect(try FixtureScenario(arguments: ["app", "--codexia-fixture-api"]) == .normal)
     for scenario in FixtureScenario.allCases {
@@ -229,6 +250,7 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
         answered.withLock { $0 = true }
         return outcome
     }
+    defer { pending.cancel() }
     try await gate.waitUntilHeld()
     // Reads answer while the save is held, and the server already has the text.
     #expect(try await load(api.strictClient).revision!.markdown.hasPrefix("追記。"))
@@ -248,11 +270,13 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
     await #expect(throws: FixtureGate.NotHeld.self) { try await gate.waitUntilHeld() }
 
     let waiting = Task { try await gate.waitUntilHeld() }
+    defer { waiting.cancel() }
     waiting.cancel()
     await #expect(throws: CancellationError.self) { try await waiting.value }
 
     let mutation = try save(original.id, original.markdown, insert: "追記。")
     let pending = Task { try await mutation.submit(using: api.client) }
+    defer { pending.cancel() }
     try await gate.waitUntilHeld()
     pending.cancel()
     _ = await pending.result

@@ -43,11 +43,12 @@ final class DeepLinkStateTests: XCTestCase {
         XCTAssertEqual(state.handle(.operationsSettled, session: session), .nothing)
     }
 
-    func testFailedProtectionWaitsForAnExplicitRetry() throws {
+    func testFailedProtectionWaitsForTheLinkToBeReceivedAgain() throws {
         let request = try requestID(state.handle(.received(projectID: "a"), session: session))
         XCTAssertEqual(finish(request, .failed), .hold(.protectionFailed))
         XCTAssertEqual(state.handle(.operationsSettled, session: session), .nothing)
-        let retry = try requestID(state.handle(.evaluate, session: session))
+        XCTAssertEqual(state.handle(.evaluate, session: session), .nothing)
+        let retry = try requestID(state.handle(.received(projectID: "a"), session: session))
         XCTAssertEqual(finish(retry), .navigate(projectID: "a"))
     }
 
@@ -61,6 +62,23 @@ final class DeepLinkStateTests: XCTestCase {
         let stale = try requestID(state.handle(.received(projectID: "b"), session: session))
         let next = DeepLinkState.Session.active(SessionScope(ownerID: "owner-a"))
         XCTAssertEqual(state.handle(.protectionFinished(requestID: stale, .protected, busy: false), session: next), .nothing)
+    }
+
+    func testReprotectionDoesNotAcceptAnEarlierAnswer() throws {
+        let first = try requestID(state.handle(.received(projectID: "a"), session: session))
+        XCTAssertEqual(finish(first, busy: true), .hold(.busy))
+        let second = try requestID(state.handle(.operationsSettled, session: session))
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual(finish(first), .nothing)
+        XCTAssertEqual(finish(second), .navigate(projectID: "a"))
+    }
+
+    func testPendingLinkOfAnEarlierSignInIsDropped() throws {
+        let request = try requestID(state.handle(.received(projectID: "a"), session: session))
+        XCTAssertEqual(finish(request, busy: true), .hold(.busy))
+        let next = DeepLinkState.Session.active(SessionScope(ownerID: "owner-a"))
+        XCTAssertEqual(state.handle(.operationsSettled, session: next), .nothing)
+        XCTAssertEqual(state.handle(.evaluate, session: session), .nothing)
     }
 
     private func finish(_ request: UUID, _ protection: DeepLinkState.Protection = .protected,

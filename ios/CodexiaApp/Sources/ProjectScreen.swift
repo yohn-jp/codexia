@@ -229,7 +229,7 @@ final class ProjectContentsModel: ObservableObject {
         openingScene = true
         defer { openingScene = false }
         do {
-            await account.waitForSave(projectID: projectID, documentID: scene.id)
+            try await account.waitForSave(projectID: projectID, documentID: scene.id)
             let prepared = try await account.prepareCoordinator(projectID: projectID)
             guard try await account.settlePendingRestore(prepared, documentID: scene.id) else {
                 message = "履歴の復元結果を確認できません。接続を確認して原稿を開き直してください。"

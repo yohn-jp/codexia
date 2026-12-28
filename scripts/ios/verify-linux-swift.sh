@@ -51,4 +51,6 @@ swift test --package-path ios/CodexiaTransport --scratch-path "$scratch" --force
 swift test --package-path ios/CodexiaEditor --scratch-path "$scratch" --force-resolved-versions --jobs 4
 # A scratch tree shared with another root package can run that package's test bundle instead.
 swift test --package-path ios/CodexiaAppCore --scratch-path "$scratch-appcore" --force-resolved-versions --jobs 4
+# The Debug fixture that the Simulator tests run against.
+CODEXIA_IOS_SCRATCH="$scratch-fixture" CODEXIA_IOS_JOBS=4 bash scripts/ios/test-fixture.sh
 git diff --exit-code HEAD -- ios/CodexiaTransport/Package.resolved ios/CodexiaEditor/Package.resolved ios/CodexiaAppCore/Package.resolved

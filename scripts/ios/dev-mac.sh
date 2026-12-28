@@ -12,7 +12,8 @@
 #
 # Images are retained for screenshot, and otherwise only for failed tests.
 #
-# Exit status: that of the failing tool, 1 for a failed check, 2 for usage, 124 on timeout, 130/143 when interrupted.
+# Exit status: that of the failing tool, 1 for a failed check or for a Simulator this run started and could not
+# stop, 2 for usage, 124 on timeout, 130/143 when interrupted.
 # Kept compatible with the bash 3.2 that ships with macOS.
 set -euo pipefail
 
@@ -182,6 +183,8 @@ finish() {
     if ! run 120 simulator.log xcrun simctl shutdown "$device"; then
       shutdown_failed=1
       echo "CODEXIA_IOS: could not shut down $device" >&2
+      # A simulator left running fails the run; an earlier failure keeps its own status.
+      if [[ $code -eq 0 ]]; then code=1 failed_stage=shutdown; fi
     fi
   fi
   if [[ $interrupted -eq 1 ]]; then
@@ -309,27 +312,10 @@ case "$command" in
     if [[ -n "$only" ]]; then test_args+=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only"); fi
     ;;
 esac
-if [[ "$command" != screenshot ]]; then
-  # Keeps Xcode's automatic captures of failed tests only.
-  python3 -I - "${test_runs[0]}" <<'PY'
-import plistlib, sys
-with open(sys.argv[1], "rb") as file:
-    description = plistlib.load(file)
-
-def retain(node):
-    if isinstance(node, dict):
-        if "TestBundlePath" in node:
-            node["SystemAttachmentLifetime"] = node["UserAttachmentLifetime"] = "deleteOnSuccess"
-        node = list(node.values())
-    if isinstance(node, list):
-        for value in node:
-            retain(value)
-
-retain(description)
-with open(sys.argv[1], "wb") as file:
-    plistlib.dump(description, file)
-PY
-fi
+# Only a requested capture and a failed test keep images.
+attachments=discard-on-success
+[[ "$command" != screenshot ]] || attachments=keep
+python3 -I "$root/scripts/ios/xctestrun-captures.py" "${test_runs[0]}" "$attachments"
 testing=1
 run "$test_limit" test.log xcodebuild "${test_args[@]}" test-without-building
 

@@ -328,8 +328,10 @@ final class AccountSession: ObservableObject {
     /// The whole restore is in flight from its first step: opening the manuscript waits for it.
     func restore(projectID: String, documentID: String, sourceRevisionID: String,
                  sourceText: String) async throws -> SaveDisposition {
-        try await tracked(projectID: projectID, documentID: documentID) {
+        guard let session = lifetime.scope else { throw OAuthError.signInRequired }
+        return try await tracked(session: session, projectID: projectID, documentID: documentID) {
             let prepared = try await self.prepareCoordinator(projectID: projectID)
+            guard prepared.scope == session else { throw OAuthError.signInRequired }
             let head = try await self.loadDocument(projectID: projectID, documentID: documentID)
             return try await self.withPreparedCoordinator(prepared) { coordinator in
                 try await coordinator.restore(documentID: documentID, sourceRevisionID: sourceRevisionID,
@@ -351,16 +353,17 @@ final class AccountSession: ObservableObject {
 
     /// Opening a manuscript waits for its save in flight. Otherwise the new editor would restore
     /// the old base revision and could no longer protect later input once the receipt arrives.
-    func waitForSave(projectID: String, documentID: String) async {
-        guard let session = lifetime.scope else { return }
-        await updates.wait(for: DocumentScope(session: session, projectID: projectID, documentID: documentID))
+    func waitForSave(projectID: String, documentID: String) async throws {
+        guard let session = lifetime.scope else { throw OAuthError.signInRequired }
+        try await updates.wait(for: DocumentScope(session: session, projectID: projectID, documentID: documentID),
+                               isCurrent: { self.lifetime.scope == session })
     }
 
     private func tracked(
         _ prepared: PreparedProjectSession, documentID: String,
         _ operation: @escaping @Sendable (JournalSaveCoordinator) async -> SaveDisposition
     ) async -> SaveDisposition {
-        let result = await tracked(projectID: prepared.projectID, documentID: documentID) {
+        let result = await tracked(session: prepared.scope, projectID: prepared.projectID, documentID: documentID) {
             try await self.withPreparedCoordinator(prepared) { await operation($0) }
         }
         return (try? result.get()) ?? .atRisk
@@ -368,11 +371,10 @@ final class AccountSession: ObservableObject {
 
     /// Queues one update of a manuscript. It runs only for the session that asked for it.
     private func tracked(
-        projectID: String, documentID: String,
+        session: SessionScope, projectID: String, documentID: String,
         _ operation: @escaping @MainActor () async throws -> SaveDisposition
     ) async -> Result<SaveDisposition, any Error> {
-        guard let session = lifetime.scope else { return .failure(OAuthError.signInRequired) }
-        return await updates.run(
+        await updates.run(
             DocumentScope(session: session, projectID: projectID, documentID: documentID),
             isCurrent: { self.lifetime.scope == session },
             operation: operation)

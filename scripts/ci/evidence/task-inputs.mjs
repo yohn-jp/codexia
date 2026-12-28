@@ -123,8 +123,8 @@ export function taskUsesPostgresFixture(task) {
   return task.startsWith('unit-') || task.startsWith('browser-') || Object.hasOwn(CONFORMANCE_TASKS, task) || task === 'db-contract';
 }
 const SWIFT_LINUX_TOOLCHAIN_PATH = 'scripts/ios/swift-linux-toolchain.json';
-const swiftTestPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaTransport)\/Tests\//u;
-const swiftDependencyPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaTransport)\/Package\.(?:swift|resolved)$/u;
+const swiftTestPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/Tests\//u;
+const swiftDependencyPath = /^ios\/(?:CodexiaAppCore|CodexiaEditor|CodexiaFixtureTests|CodexiaTransport)\/Package\.(?:swift|resolved)$/u;
 
 export function taskGroup(task) {
   const groups = Object.keys(VERIFICATION_GROUPS).filter(group => VERIFICATION_GROUPS[group].includes(task));

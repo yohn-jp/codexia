@@ -11,7 +11,10 @@ fi
 
 # 毎回同じ場所へコピーし、SwiftPMの差分ビルドを効かせる。
 work=$root/ios/CodexiaFixtureTests/.build
-if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then work=$CODEXIA_IOS_SCRATCH/CodexiaFixtureTests; fi
+if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then
+  # 外部の作業場所はworktree間で共有されるため、worktreeごとに分ける。
+  work=$CODEXIA_IOS_SCRATCH/$(printf %s "$root" | sha256sum | cut -c1-16)/CodexiaFixtureTests
+fi
 stage=$work/package
 
 rm -rf "$stage"

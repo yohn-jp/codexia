@@ -213,7 +213,12 @@ actor FixtureServer: ClientTransport {
             return segments[index + 1]
         }
         let documentID = segment(after: "documents")
-        let projectDocuments = documents.filter { $0.projectId == segment(after: "projects") }
+        let project = segment(after: "projects")
+        // Manuscripts, proposals and knowledge are reachable only through the work that owns them.
+        let projectDocuments = documents.filter { $0.projectId == project }
+        let owned = projectDocuments.contains { $0.id == documentID }
+        let proposal = changeSet.flatMap { $0.projectId == project ? $0 : nil }
+        let projectNodes = nodes.filter { $0.projectId == project }
 
         if scenario == .offline || scenario == .sessionExpired {
             if Self.writes.contains(operationID) { cutOff = true }
@@ -238,7 +243,7 @@ actor FixtureServer: ClientTransport {
         case "persistence_documents_get":
             return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments))
         case "persistence_document_get":
-            guard let document = documents.first(where: { $0.id == documentID }) else { return notFound() }
+            guard let document = projectDocuments.first(where: { $0.id == documentID }) else { return notFound() }
             let wanted = query["revision"] ?? document.headRevisionId
             guard let revision = revisions[documentID]?.first(where: { $0.id == wanted }) else { return notFound() }
             return try json(Schema.PersistenceDocumentGetResponse(document: document, revision: .init(
@@ -247,7 +252,7 @@ actor FixtureServer: ClientTransport {
                 sha256: revision.sha256, authorId: revision.authorId, createdAt: revision.createdAt)))
         case "persistence_document_patch":
             let reply: (HTTPResponse, HTTPBody?)
-            do { reply = try patch(documentID, payload) }
+            do { reply = owned ? try patch(documentID, payload) : notFound() }
             catch {
                 if scenario == .slowNetwork { await gate.abandon() }
                 throw error
@@ -258,10 +263,12 @@ actor FixtureServer: ClientTransport {
             return reply
         case "persistence_document_restore_post":
             let restore = try JSONDecoder().decode(Schema.PersistenceDocumentRestoreRequest.self, from: payload)
+            guard owned else { return notFound() }
             guard let list = revisions[documentID], list.first?.id == restore.baseRevisionId,
                   let source = list.first(where: { $0.id == restore.sourceRevisionId }) else { return conflict() }
             return try json(commit(documentID, markdown: source.markdown))
         case "persistence_document_revisions_get":
+            guard owned else { return notFound() }
             return try json(Schema.DocumentRevisionPageResponse(revisions: (revisions[documentID] ?? []).map {
                 .init(id: $0.id, projectId: $0.projectId, documentId: $0.documentId,
                       parentRevisionId: $0.parentRevisionId, preview: String($0.markdown.prefix(80)),
@@ -277,34 +284,34 @@ actor FixtureServer: ClientTransport {
         case "project_modules_get":
             return try json([Schema.DesktopModuleResponseItem]())
         case "persistence_review_feed_get":
-            guard let changeSet else { return try json(Schema.DesktopReviewFeedBody(items: [])) }
-            let state: Schema.DesktopNativeReviewFeedItem.statePayload = switch changeSet.status {
+            guard let proposal else { return try json(Schema.DesktopReviewFeedBody(items: [])) }
+            let state: Schema.DesktopNativeReviewFeedItem.statePayload = switch proposal.status {
             case .proposed: .proposed
             case .approved: .approved
             case .applied: .applied
             case .rejected: .rejected
             }
             return try json(Schema.DesktopReviewFeedBody(items: [.init(value2: .init(
-                kind: .native_hyphen_change_hyphen_set, id: changeSet.id, projectId: Self.projectID,
+                kind: .native_hyphen_change_hyphen_set, id: proposal.id, projectId: proposal.projectId,
                 createdAt: Self.date, state: state, approvalModel: .whole_hyphen_change_hyphen_set,
-                applicationModel: .transaction, changeSet: changeSet))]))
+                applicationModel: .transaction, changeSet: proposal))]))
         case "persistence_changeset_get":
-            guard let changeSet else { return notFound() }
-            return try json(Schema.PersistenceChangeSetDesktopResponseBody(changeSet: changeSet))
+            guard let proposal else { return notFound() }
+            return try json(Schema.PersistenceChangeSetDesktopResponseBody(changeSet: proposal))
         case "persistence_changeset_approve_post":
-            guard var updated = changeSet else { return notFound() }
+            guard var updated = proposal else { return notFound() }
             updated.status = .approved
             updated.version += 1
             changeSet = updated
             return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: updated))
         case "persistence_changeset_reject_post":
-            guard var updated = changeSet else { return notFound() }
+            guard var updated = proposal else { return notFound() }
             updated.status = .rejected
             updated.version += 1
             changeSet = updated
             return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: updated))
         case "persistence_changeset_apply_post":
-            guard var updated = changeSet else { return notFound() }
+            guard var updated = proposal else { return notFound() }
             updated.status = .applied
             updated.version += 1
             changeSet = updated
@@ -317,16 +324,16 @@ actor FixtureServer: ClientTransport {
         case "persistence_nodes_get":
             let text = query["q"] ?? ""
             return try json(Schema.DesktopPersistenceNodeListBody(
-                nodes: nodes.filter { text.isEmpty || ($0.name ?? "").contains(text) }, projectVersion: 1))
+                nodes: projectNodes.filter { text.isEmpty || ($0.name ?? "").contains(text) }, projectVersion: 1))
         case "persistence_node_get":
             let id = segment(after: "nodes")
-            guard let node = nodes.first(where: { $0.id == id }) else { return notFound() }
+            guard let node = projectNodes.first(where: { $0.id == id }) else { return notFound() }
             return try json(Schema.PersistenceNodeBody(
                 node: node,
                 aliases: id == Self.heroID ? [.init(surface: "みお")] : [],
                 relations: [.init(sourceId: Self.heroID, targetId: Self.placeID, _type: "暮らしている")]))
         case "persistence_node_evidence_get":
-            guard nodes.contains(where: { $0.id == segment(after: "nodes") }) else { return notFound() }
+            guard projectNodes.contains(where: { $0.id == segment(after: "nodes") }) else { return notFound() }
             return try json(Schema.NodeEvidenceListBody(evidence: [.init(quote: "澪は窓を開けて")]))
         default:
             return notFound()

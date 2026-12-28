@@ -7,25 +7,49 @@ import OpenAPIRuntime
 import XCTest
 @testable import CodexiaAppCore
 
-/// Holds every request until the test answers it.
+/// Holds every request until the test answers it. No wait outlives its cancellation or its limit.
 private actor HeldTransport: ClientTransport {
     private(set) var keys: [String] = []
     private var held: CheckedContinuation<(HTTPResponse, HTTPBody?), any Error>?
-    private var arrival: CheckedContinuation<Void, Never>?
+    private var arrival: CheckedContinuation<Void, any Error>?
+
+    struct NoRequest: Error {}
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String)
         async throws -> (HTTPResponse, HTTPBody?) {
         keys.append(request.headerFields[HTTPField.Name("Idempotency-Key")!] ?? "")
-        return try await withCheckedThrowingContinuation {
-            held = $0
-            arrival?.resume()
-            arrival = nil
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(HTTPResponse, HTTPBody?), any Error>) in
+                guard !Task.isCancelled else { return continuation.resume(throwing: CancellationError()) }
+                held = continuation
+                arrival?.resume()
+                arrival = nil
+            }
+        } onCancel: {
+            Task { await self.fail(CancellationError()) }
         }
     }
 
-    func waitForRequest() async {
+    func waitForRequest(limit: Duration = .seconds(30)) async throws {
         if held != nil { return }
-        await withCheckedContinuation { arrival = $0 }
+        let deadline = Task {
+            try await Task.sleep(for: limit)
+            giveUp(NoRequest())
+        }
+        defer { deadline.cancel() }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                guard !Task.isCancelled else { return continuation.resume(throwing: CancellationError()) }
+                arrival = continuation
+            }
+        } onCancel: {
+            Task { await self.giveUp(CancellationError()) }
+        }
+    }
+
+    private func giveUp(_ error: any Error) {
+        arrival?.resume(throwing: error)
+        arrival = nil
     }
 
     /// Answers the held save with the receipt of the protected record.
@@ -46,8 +70,10 @@ private actor HeldTransport: ClientTransport {
         held = nil
     }
 
-    func disconnect() {
-        held?.resume(throwing: URLError(.notConnectedToInternet))
+    func disconnect() { fail(URLError(.notConnectedToInternet)) }
+
+    private func fail(_ error: any Error) {
+        held?.resume(throwing: error)
         held = nil
     }
 }
@@ -60,7 +86,11 @@ final class ReopenDuringSaveTests: XCTestCase {
     private let queue = DocumentUpdateQueue()
     private let session = SessionScope(ownerID: "author")
 
-    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+    override func tearDown() async throws {
+        // A test that failed midway must not leave its save suspended.
+        await transport.disconnect()
+        try? FileManager.default.removeItem(at: root)
+    }
 
     private func scope(_ documentID: String = "document", session: SessionScope? = nil) -> DocumentScope {
         DocumentScope(session: session ?? self.session, projectID: "project", documentID: documentID)
@@ -98,7 +128,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         await withCheckedContinuation { started in
             reopening = Task { @MainActor in
                 started.resume()
-                await queue.wait(for: scope)
+                try await queue.wait(for: scope, isCurrent: { true })
                 try Task.checkCancellation()
                 return try await coordinator.records(documentID: "document", includeLocalBaseline: true)
             }
@@ -111,7 +141,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         var first = EditorState(documentID: "document", text: "R0")
         let sent = try await append("の追記", to: &first, using: coordinator, baseRevisionID: "r0", baseText: "R0")
         let saving = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
         XCTAssertTrue(first.canLeave)
 
         let reopening = await startReopen(coordinator)
@@ -129,7 +159,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         XCTAssertEqual(stored.map(\.baseRevisionID), ["r1"])
 
         let next = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
         try await transport.commit(added, revision: "r2")
         guard case .success(.saved) = await next.value else { return XCTFail("R2 must be confirmed") }
         let remaining = try await coordinator.records(documentID: "document")
@@ -144,7 +174,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         var editor = EditorState(documentID: "document", text: "R0")
         _ = try await append("の追記", to: &editor, using: coordinator, baseRevisionID: "r0", baseText: "R0")
         let saving = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
         let reopening = await startReopen(coordinator)
         await transport.disconnect()
         let records = try await reopening.value
@@ -164,11 +194,11 @@ final class ReopenDuringSaveTests: XCTestCase {
         var editor = EditorState(documentID: "document", text: "R0")
         let sent = try await append("の追記", to: &editor, using: coordinator, baseRevisionID: "r0", baseText: "R0")
         let saving = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
 
         // Either wait would never return here if it shared the held update.
-        await queue.wait(for: scope("other"))
-        await queue.wait(for: scope(session: SessionScope(ownerID: "author")))
+        try await queue.wait(for: scope("other"), isCurrent: { true })
+        try await queue.wait(for: scope(session: SessionScope(ownerID: "author")), isCurrent: { true })
 
         try await transport.commit(sent, revision: "r1")
         _ = await saving.value
@@ -179,7 +209,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         var editor = EditorState(documentID: "document", text: "R0")
         let sent = try await append("の追記", to: &editor, using: coordinator, baseRevisionID: "r0", baseText: "R0")
         let saving = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
 
         var current = true
         var started = false
@@ -204,12 +234,40 @@ final class ReopenDuringSaveTests: XCTestCase {
         XCTAssertFalse(started)
     }
 
+    func testEndedSessionIsNotAcceptedAndItsWaitingReopenFails() async throws {
+        let coordinator = try coordinator()
+        var editor = EditorState(documentID: "document", text: "R0")
+        let sent = try await append("の追記", to: &editor, using: coordinator, baseRevisionID: "r0", baseText: "R0")
+        let saving = startSave(coordinator)
+        try await transport.waitForRequest()
+
+        var current = true
+        let (queue, scope) = (queue, scope())
+        var reopening: Task<Void, any Error>?
+        await withCheckedContinuation { started in
+            reopening = Task { @MainActor in
+                started.resume()
+                try await queue.wait(for: scope, isCurrent: { current })
+            }
+        }
+        current = false
+        // Refused without waiting behind the save in flight.
+        let refused = await queue.run(scope, isCurrent: { current }) { .nothingToSave }
+        guard case .failure(OAuthError.signInRequired) = refused else { return XCTFail("\(refused)") }
+        try await transport.commit(sent, revision: "r1")
+        _ = await saving.value
+        do {
+            try await reopening!.value
+            XCTFail("The reopen belongs to the ended session")
+        } catch OAuthError.signInRequired {}
+    }
+
     func testCancellingTheReopenDoesNotCancelTheSentSave() async throws {
         let coordinator = try coordinator()
         var editor = EditorState(documentID: "document", text: "R0")
         let sent = try await append("の追記", to: &editor, using: coordinator, baseRevisionID: "r0", baseText: "R0")
         let saving = startSave(coordinator)
-        await transport.waitForRequest()
+        try await transport.waitForRequest()
         let reopening = await startReopen(coordinator)
         reopening.cancel()
         try await transport.commit(sent, revision: "r1")

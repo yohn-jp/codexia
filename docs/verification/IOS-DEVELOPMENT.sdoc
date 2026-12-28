@@ -51,9 +51,9 @@ STATEMENT: >>>
 | `CODEXIA_IOS_QUERY_TIMEOUT` | XcodeやSimulatorへの短い問い合わせの上限秒数（120） |
 | `CODEXIA_IOS_API_GENERATED` | 呼出し元が直前にSwift API clientを生成した場合だけ`1`（未指定なら生成する） |
 
-保存先の`status.txt`に結果、失敗した段階、終了コードを、`environment.txt`にcommit SHA、未commit変更の有無、Xcode、SDK、端末、DerivedDataの場所を記録する。起動したSimulatorを停止できなかった場合は`status.txt`に`shutdown=failed`を残す。段階ごとの所要時間は`timings.txt`、ログと`.xcresult`は同じディレクトリ、書き出した画像は`screenshots/`に置く。終了コードは、失敗したtoolの値、条件の不成立が1、引数の誤りが2、時間超過が124、中断が130または143である。失敗や中断の場合も回収できる添付を書き出すが、部分結果として扱う。
+保存先の`status.txt`に結果、失敗した段階、終了コードを、`environment.txt`にcommit SHA、未commit変更の有無、Xcode、SDK、端末、DerivedDataの場所を記録する。起動したSimulatorを停止できなかった場合は`status.txt`に`shutdown=failed`を残し、ほかに失敗がなくても実行を失敗にする（先に失敗していた場合はその終了コードを保つ）。段階ごとの所要時間は`timings.txt`、ログと`.xcresult`は同じディレクトリ、書き出した画像は`screenshots/`に置く。画像を保持するのは`screenshot`と失敗した試験だけで、画面の録画はしない。終了コードは、失敗したtoolの値、条件の不成立と停止できないSimulatorが1、引数の誤りが2、時間超過が124、中断が130または143である。失敗や中断の場合も回収できる添付を書き出すが、部分結果として扱う。
 
-Linuxの`pnpm ios:test`と`pnpm ios:fixture`では、次の環境変数を省略できる。`CODEXIA_IOS_SCRATCH`はSwiftPMのscratchを置くディレクトリ（省略時は各packageの`.build`）、`CODEXIA_IOS_JOBS`はSwiftPMの並列数（省略時はSwiftPMの既定値）を指定する。
+Linuxの`pnpm ios:test`と`pnpm ios:fixture`では、次の環境変数を省略できる。`CODEXIA_IOS_SCRATCH`はSwiftPMのscratchを置くディレクトリ（省略時は各packageの`.build`。指定した場合もworktreeごとの下位ディレクトリに分ける）、`CODEXIA_IOS_JOBS`はSwiftPMの並列数（省略時はSwiftPMの既定値）を指定する。
 
 **Swift API clientの生成。** 1回の実行で生成は1回とし、生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`dev-mac.sh`は固定版PyYAMLの専用環境を自分で用意して生成し、利用者のPythonに入っているPyYAMLは使わない。workflowは`generate-swift-api` actionで生成し、`CODEXIA_IOS_API_GENERATED=1`で二度目の生成を省く。`dev-linux.sh`は、契約、生成器、tool、生成物が前回と同じなら生成物を再利用する。生成するときは`dev-mac.sh`と同じく固定版PyYAMLの専用環境を自分で用意する。
 
