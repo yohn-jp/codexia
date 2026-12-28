@@ -76,6 +76,30 @@ test('the verifier accepts only the real engine holder that is an ancestor, on e
   }
 });
 
+test('the verifier rejects an ancestor with an open descriptor when another process owns the flock', async () => {
+  const dir = state();
+  const lock = hostLockFile(dir);
+  const fd = fs.openSync(lock, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW);
+  try {
+    const probe = `
+import fcntl, os, subprocess, sys
+verifier, lock, purported_holder = sys.argv[1:]
+with open(lock, "rb") as foreign_fd:
+    fcntl.flock(foreign_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    sys.exit(subprocess.run([sys.executable, "-I", verifier, lock, purported_holder]).returncode)
+`;
+    const result = await run('python3', ['-I', '-c', probe, verifier, lock, String(process.pid)]);
+    assert.equal(result.code, 1);
+    assert.match(result.err, /The host lock is not held/u);
+    // A shared lock on the ancestor's own descriptor is not an exclusive deployment lock.
+    assert.equal(spawnSync('flock', ['--shared', '--nonblock', '3'], { stdio: ['ignore', 'ignore', 'pipe', fd] }).status, 0);
+    assert.equal((await run('python3', ['-I', verifier, lock, String(process.pid)])).code, 1);
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('with-host-lock.sh runs under the engine lock without a second lock, and takes the lock itself otherwise', async () => {
   const dir = state();
   try {

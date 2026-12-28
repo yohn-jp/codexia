@@ -9,7 +9,7 @@ tasks verify the declared holder instead of acquiring again. Exit 0 only when AL
   - the lock is an owner-only regular file (not a symlink) owned by the caller (or the caller is root, as the package guard is);
   - the engine process is an ancestor of this process (it really is the caller);
   - the engine holds a descriptor on exactly this file;
-  - the kernel reports an exclusive FLOCK on this inode.
+  - the kernel reports an exclusive FLOCK on that exact open file description.
 Anything else exits 1; this never relaxes the lock, it only refuses to deadlock against its own caller.
 """
 import os
@@ -67,7 +67,7 @@ def main(argv):
             # file description retained by this verified ancestor, not a global guess.
             try:
                 with open(f"/proc/{holder}/fdinfo/{name}", encoding="utf-8") as fdinfo:
-                    if any(line.startswith("lock:") and "FLOCK" in line and "WRITE" in line and needle in line
+                    if any(line.startswith("lock:") and line.split()[2:5] == ["FLOCK", "ADVISORY", "WRITE"] and needle in line.split()
                            for line in fdinfo):
                         held_via_fdinfo = True
             except OSError:
@@ -76,9 +76,7 @@ def main(argv):
         fail("The declared lock holder cannot be inspected")
     if not found:
         fail("The declared holder does not hold the host lock descriptor")
-    with open("/proc/locks", encoding="utf-8") as locks:
-        visible_in_proc_locks = any("FLOCK" in line and "WRITE" in line and needle in line for line in locks)
-    if not (held_via_fdinfo or visible_in_proc_locks):
+    if not held_via_fdinfo:
         fail("The host lock is not held")
     print("host lock held by the common engine")
 

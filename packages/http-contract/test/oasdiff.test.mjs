@@ -29,6 +29,21 @@ test('oasdiff uses the immutable approved SHA from a pull request event', t => {
   );
 });
 
+test('oasdiff merge queue uses the immutable merge group base SHA and fails closed without it', t => {
+  const eventDirectory = mkdtempSync(path.join(os.tmpdir(), 'codexia-oasdiff-merge-group-'));
+  t.after(() => rmSync(eventDirectory, { recursive: true, force: true }));
+  const eventPath = path.join(eventDirectory, 'event.json');
+  const baseSha = '79e401bea8aab899ca571079711d591ed16907db';
+  const env = { GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: eventPath };
+  writeFileSync(eventPath, JSON.stringify({ merge_group: { base_sha: baseSha, head_sha: 'a'.repeat(40) } }));
+  assert.equal(selectBaseReference(env), baseSha);
+  for (const invalid of [undefined, 'main', '0'.repeat(40)]) {
+    writeFileSync(eventPath, JSON.stringify({ merge_group: { base_sha: invalid } }));
+    assert.throws(() => selectBaseReference(env), /invalid merge group base SHA/u);
+  }
+  assert.throws(() => selectBaseReference({ GITHUB_EVENT_NAME: 'merge_group' }), /missing GITHUB_EVENT_PATH/u);
+});
+
 test('oasdiff push runs use the immutable before SHA', t => {
   const eventDirectory = mkdtempSync(path.join(os.tmpdir(), 'codexia-oasdiff-push-event-'));
   t.after(() => rmSync(eventDirectory, { recursive: true, force: true }));
