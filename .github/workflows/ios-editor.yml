@@ -110,26 +110,27 @@ jobs:
           TEST_RUNNER_CODEXIA_SCREENSHOTS: ${{ inputs.screenshots && '1' || '0' }}
         run: |
           test -f "$NATIVE_TEST_RUN"
-          if [ "$SCREENSHOTS" != 1 ]; then
-            # Without a request the result bundle must hold no images, including Xcode's automatic captures.
-            python3 - "$NATIVE_TEST_RUN" <<'PY'
-          import plistlib, sys
+          # Xcode records a video of every UI test by default; that load stalls the hosted runner.
+          # Without a request the result bundle must hold no images, including Xcode's automatic captures.
+          python3 - "$NATIVE_TEST_RUN" <<'PY'
+          import os, plistlib, sys
           with open(sys.argv[1], "rb") as file:
               run = plistlib.load(file)
-          def discard(node):
+          def configure(node):
               if isinstance(node, dict):
                   if "TestBundlePath" in node:
-                      node["SystemAttachmentLifetime"] = node["UserAttachmentLifetime"] = "keepNever"
+                      node["PreferredScreenCaptureFormat"] = "screenshots"
+                      if os.environ["SCREENSHOTS"] != "1":
+                          node["SystemAttachmentLifetime"] = node["UserAttachmentLifetime"] = "keepNever"
                   for value in node.values():
-                      discard(value)
+                      configure(value)
               elif isinstance(node, list):
                   for value in node:
-                      discard(value)
-          discard(run)
+                      configure(value)
+          configure(run)
           with open(sys.argv[1], "wb") as file:
               plistlib.dump(run, file)
           PY
-          fi
           selection=()
           if [ -n "$ONLY_TESTING" ]; then
             selection=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$ONLY_TESTING")
