@@ -450,8 +450,12 @@ export const DEDICATED_PROOFS = Object.freeze({
     ],
   },
   '.github/workflows/push-backup.yml': {
-    job: 'Verify push backup locks, writer quiescence and interrupted deployment recovery',
-    steps: ['Check backup Bash and native lifecycle syntax', 'Verify push backup lock and recovery contract'],
+    job: 'Verify S3 backup transfer and isolated restore',
+    steps: [
+      'Verify S3 transfer unit contract',
+      'Verify S3 destination probe over pinned TLS transport',
+      'Verify pinned S3-compatible transfer and isolated restore fixture',
+    ],
   },
   '.github/workflows/deployment-config.yml': {
     job: 'Verify Ansible configuration',

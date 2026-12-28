@@ -416,7 +416,7 @@ test('standalone main model job reuses only the successful Verify PR caller life
   await assert.rejects(verifyReusableDedicatedProof(args), /Required proof step/);
 });
 
-test('push backup reuse requires exact pre-merge lock and recovery proof', async () => {
+test('push backup reuse requires exact pre-merge S3 transfer and restore proof', async () => {
   const workflowPath = '.github/workflows/push-backup.yml';
   const { state, args, job } = dedicatedFixture(workflowPath, ['deploy/backup/backup.sh']);
   const receipt = await verifyReusableDedicatedProof(args);
@@ -1029,7 +1029,7 @@ test('dedicated proof refuses every single malformed workflow, job and step for 
     ],
     [
       'duplicate step',
-      'Missing or duplicate proof step: Check backup Bash and native lifecycle syntax',
+      'Missing or duplicate proof step: Verify S3 transfer unit contract',
       () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']),
       ({ job }) => {
         job.steps.push({ ...job.steps[0] });
@@ -1037,7 +1037,7 @@ test('dedicated proof refuses every single malformed workflow, job and step for 
     ],
     [
       'no steps',
-      'Missing or duplicate proof step: Check backup Bash and native lifecycle syntax',
+      'Missing or duplicate proof step: Verify S3 transfer unit contract',
       () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']),
       ({ job }) => {
         delete job.steps;
@@ -1045,7 +1045,7 @@ test('dedicated proof refuses every single malformed workflow, job and step for 
     ],
     [
       'step failed',
-      'Required proof step did not succeed: Check backup Bash and native lifecycle syntax',
+      'Required proof step did not succeed: Verify S3 transfer unit contract',
       () => dedicatedFixture(workflow, ['deploy/backup/backup.sh']),
       ({ job }) => {
         job.steps[0].conclusion = 'failure';

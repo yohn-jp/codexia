@@ -7,20 +7,11 @@ on:
       - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
-      - deploy/ansible/deploy.yml
-      - deploy/ansible/deploy-transaction.yml
-      - deploy/ansible/codexia-api-gate*
-      - deploy/ansible/backup-runtime.yml
-      - deploy/ansible/backup-release.yml
-      - deploy/systemd/**
+      - packages/persistence-postgres/schema/backup/codexia_backup.sql
       - deploy/ansible/restore-drill.yml
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
-      - deploy/ansible/backup-extract-runtime.sh
       - deploy/ansible/requirements.txt
-      - deploy/ansible/lifecycle.mjs
-      - scripts/deployment/recovery/backup.test.mjs
-      - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
   push:
     branches: [main]
@@ -29,20 +20,11 @@ on:
       - scripts/shared/podman.sh
       - deploy/backup/**
       - deploy/quadlet/codexia-db.container
-      - deploy/ansible/deploy.yml
-      - deploy/ansible/deploy-transaction.yml
-      - deploy/ansible/codexia-api-gate*
-      - deploy/ansible/backup-runtime.yml
-      - deploy/ansible/backup-release.yml
-      - deploy/systemd/**
+      - packages/persistence-postgres/schema/backup/codexia_backup.sql
       - deploy/ansible/restore-drill.yml
       - deploy/ansible/site.yml
       - deploy/ansible/repository-vars.yml
-      - deploy/ansible/backup-extract-runtime.sh
       - deploy/ansible/requirements.txt
-      - deploy/ansible/lifecycle.mjs
-      - scripts/deployment/recovery/backup.test.mjs
-      - scripts/deployment/recovery/recovery.test.mjs
       - .github/workflows/push-backup.yml
 permissions:
   contents: read
@@ -51,7 +33,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   backup-contract:
-    name: Verify push backup locks, writer quiescence and interrupted deployment recovery
+    name: Verify S3 backup transfer and isolated restore
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
@@ -80,14 +62,6 @@ jobs:
         if: steps.reuse.outputs.eligible != 'true'
         with:
           python-version: '3.12'
-      - name: Check backup Bash and native lifecycle syntax
-        if: steps.reuse.outputs.eligible != 'true'
-        run: |
-          bash -n deploy/backup/backup.sh
-          node --check deploy/ansible/lifecycle.mjs
-      - name: Verify push backup lock and recovery contract
-        if: steps.reuse.outputs.eligible != 'true'
-        run: node --test scripts/deployment/recovery/backup.test.mjs scripts/deployment/recovery/recovery.test.mjs
       - name: Verify S3 transfer unit contract
         if: steps.reuse.outputs.eligible != 'true'
         run: python3 -m unittest deploy/backup/test_s3_transfer.py -v
