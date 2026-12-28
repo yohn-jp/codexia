@@ -331,6 +331,21 @@ test('drag detaches and returns to the original dock without committing a cancel
   await expect(source).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.getByRole('tab')).toHaveText(['Outline', 'Inspector']);
   expect(await saved()).not.toBe(committed);
+  // Dragging an inactive tab must not give it the offset of the tab that was on screen.
+  await page.addStyleTag({
+    content: '.st-workspace { height: 650px; } [data-testid="fixture-outline"], [data-testid="fixture-inspector"] { min-height: 1200px; }',
+  });
+  await docked.locator('.st-workspace-panel-body').evaluate(el => {
+    el.scrollTop = 96;
+  });
+  await start(inactive);
+  await away();
+  await page.mouse.up();
+  const floatingOutline = page.locator('[data-floating-panel="outline"] .st-workspace-float-content');
+  await expect(floatingOutline).toBeVisible();
+  // The former restore ran a frame after the placement committed.
+  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  expect(await floatingOutline.evaluate(el => el.scrollTop)).toBe(0);
 });
 
 // Purpose: an unfinished split resize is not saved, while releasing it persists even before another timer fires.
@@ -1037,11 +1052,17 @@ test('desktop workspace presets, arbitrary docking, panel visibility and layout 
   await expect(editor).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
+  // The frame that scrolls the manuscript is recreated when the panel returns; the offset must follow it.
+  const body = workspace.locator('[data-workspace-panel="editor"] .st-workspace-panel-body');
+  const scrollTop = () => body.evaluate(element => element.scrollTop);
+  await replaceManuscript(page, `${'行\n'.repeat(40)}${draft}`);
+  await body.evaluate(element => element.scrollTo(0, 200));
   await openPanelMenu(page);
   await toolbar.getByRole('button', { name: '原稿を隠す', exact: true }).click();
   await expect(workspace.locator('[data-workspace-panel="editor"]')).toHaveCount(0);
   await toolbar.getByRole('button', { name: '原稿を表示', exact: true }).click();
-  await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
+  await expect.poll(scrollTop).toBe(200);
+  await replaceManuscript(page, draft);
   const savedCustomLayout = await readWorkspace(page);
   expect(savedCustomLayout.preset).toBe('custom');
   expect(savedCustomLayout.hiddenPanelIds).not.toContain('editor');

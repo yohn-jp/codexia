@@ -144,22 +144,36 @@ function moveContainer(target: HTMLElement, container: HTMLElement): void {
   else target.append(container);
 }
 
+// The frame owns the scroll offset, so preserved content loses it when it moves to another frame.
+const preservedScroll = new WeakMap<HTMLElement, { key: string | undefined; left: number; top: number }>();
+
 function PreservedPanelSlot({
   container,
   parkingRef,
+  scrollKey,
 }: {
   container: HTMLElement;
   parkingRef?: RefObject<HTMLDivElement | null>;
+  scrollKey?: string;
 }): ReactNode {
   const hostRef = useRef<HTMLDivElement>(null);
+  const scrollKeyRef = useRef(scrollKey);
+  useLayoutEffect(() => {
+    scrollKeyRef.current = scrollKey;
+  }, [scrollKey]);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
+    const frameBody = host.closest<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
     container.hidden = false;
     container.inert = false;
     container.removeAttribute('aria-hidden');
     moveContainer(host, container);
+    const saved = preservedScroll.get(container);
+    if (saved && saved.key === scrollKeyRef.current) frameBody?.scrollTo(saved.left, saved.top);
     return () => {
+      // Read before the content is hidden: an empty frame has no offset.
+      if (frameBody) preservedScroll.set(container, { key: scrollKeyRef.current, left: frameBody.scrollLeft, top: frameBody.scrollTop });
       container.hidden = true;
       container.inert = true;
       container.setAttribute('aria-hidden', 'true');
@@ -176,7 +190,8 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
         このパネルは現在利用できません。「レイアウト」で配置編集を開始してパネルを閉じるか、機能を再度有効にしてください。
       </p>
     );
-  if (panel.preserveContainer) return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} />;
+  if (panel.preserveContainer)
+    return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} scrollKey={panel.scrollKey} />;
   return null; // RetainedPanel mounts the content once and registers its stable container.
 }
 
@@ -1197,8 +1212,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
       : (frame.closest<HTMLElement>('.st-workspace-stack') ?? frame).getBoundingClientRect();
     // A full-workspace tab group still needs both a return target and somewhere to float.
     if (home && root.type !== 'split') home = { left: home.left, top: home.top, width: home.width, height: Math.min(52, home.height) };
-    const body = frame.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-    const previousScroll = body ? ([body.scrollLeft, body.scrollTop] as const) : undefined;
     if (down && (!tab || tab.getAttribute('aria-selected') === 'true')) down.preventDefault();
     const controller = beginPanelDrag(
       input,
@@ -1240,8 +1253,6 @@ export function Workspace({ scope, mode, panels, onActivePanelChange, beforeLayo
             if (!allowed || !currentWorkspace()) return;
             const next = displayedFrame(workspaceRef.current, panelId);
             if (!next) return;
-            const nextBody = next.querySelector<HTMLElement>('.st-workspace-panel-body,.st-workspace-float-content');
-            if (previousScroll && nextBody) nextBody.scrollTo(...previousScroll);
             // A delayed draft guard must not take focus back from a newer keyboard or pointer destination.
             if (!ownedFocus || (document.activeElement !== document.body && document.activeElement !== focusAtDrop)) return;
             if (!down) {
