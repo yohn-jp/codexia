@@ -45,9 +45,9 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
             let loaded = try await load()
             value = loaded
             failure = nil
-        } catch is CancellationError {
-            return
         } catch {
+            // A cancelled read can also end as a network error.
+            guard !Task.isCancelled else { return }
             failure = failureMessage(error)
         }
     }

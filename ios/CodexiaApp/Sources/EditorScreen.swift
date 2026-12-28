@@ -392,14 +392,19 @@ struct ProductEditorScreen: View {
 #endif
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(model.saveMessage)
-                            .font(.caption)
-                            .accessibilityIdentifier("save.status")
+                        if !model.saveMessage.isEmpty {
+                            Text(model.saveMessage)
+                                .font(.caption)
+                                .accessibilityIdentifier("save.status")
+                        }
                         HStack {
                             Button("サーバーへ保存") { Task { await model.save() } }
                                 .disabled(model.saveIsInFlight || model.state.isComposing || !model.state.hasLocalEdits || model.pendingState == .conflict)
-                            Button("保存結果を照合") { Task { await model.reconcile() } }
-                                .disabled(model.saveIsInFlight || model.state.isComposing || !model.canReconcile)
+                            if model.canReconcile {
+                                Button("保存結果を照合") { Task { await model.reconcile() } }
+                                    .disabled(model.saveIsInFlight || model.state.isComposing)
+                            }
+                            if model.saveIsInFlight { ProgressView() }
                             if model.pendingState == .conflict {
                                 Button("競合を確認") { showingConflict = true }
                             }
@@ -407,6 +412,7 @@ struct ProductEditorScreen: View {
                     }
                     .padding(.horizontal)
                     .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.bar)
                 }
             }

@@ -25,7 +25,10 @@ public final class OAuthPresentation: NSObject, ASWebAuthenticationPresentationC
                     [weak self] callback, error in
                     Task { @MainActor in
                         if let callback, error == nil { self?.finish(.success(callback), for: id) }
-                        else { self?.finish(.failure(error ?? OAuthError.invalidCallback), for: id) }
+                        // Closing the system sheet is the author's choice, not a failure.
+                        else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                            self?.finish(.failure(CancellationError()), for: id)
+                        } else { self?.finish(.failure(error ?? OAuthError.invalidCallback), for: id) }
                     }
                 }
                 next.presentationContextProvider = self

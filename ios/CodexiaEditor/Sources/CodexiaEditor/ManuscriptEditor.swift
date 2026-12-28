@@ -30,6 +30,7 @@ public struct ManuscriptEditor: UIViewRepresentable {
         view.font = UIFont.preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.accessibilityLabel = "原稿本文"
+        view.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         view.alwaysBounceVertical = true
         view.keyboardDismissMode = .interactive
         return view

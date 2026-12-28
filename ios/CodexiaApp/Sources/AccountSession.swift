@@ -82,6 +82,8 @@ final class AccountSession: ObservableObject {
 
     func restoreSession() async {
         guard let session else { return }
+        // A retry shows that it is running.
+        status = .checking
         do {
             let subject = try await session.subject()
             authenticated(subject)
@@ -128,10 +130,12 @@ final class AccountSession: ObservableObject {
         projects = []
         projectNextCursor = nil
         projectLoadMessage = nil
+        var priorSessionNotice: String?
+        defer { if let priorSessionNotice { accountNotice = priorSessionNotice } }
         do {
             if requiresReauthentication {
                 lifetime.beginClosing()
-                _ = try await oauth.signOut()
+                priorSessionNotice = revocationNotice(try await oauth.signOut())
                 coordinators.removeAll()
                 lifetime.end()
                 lifetime.endClosing()
@@ -181,25 +185,22 @@ final class AccountSession: ObservableObject {
             coordinators.removeAll()
             lifetime.end()
             status = .signedOut
-            if case .unconfirmed = revocation {
-                accountNotice = "サインアウトしました。サーバー側のtoken失効は確認できませんでした。"
-            } else {
-                accountNotice = nil
-            }
+            accountNotice = revocationNotice(revocation)
         } catch {
             status = .reauthenticationRequired
             accountNotice = "セッションを安全に終了できませんでした。未送信の下書きは保持されています。"
         }
     }
 
+    private func revocationNotice(_ result: NativeOAuthSession.Revocation) -> String? {
+        guard case .unconfirmed = result else { return nil }
+        return "以前のセッションの認証情報をサーバー側で失効できたか確認できませんでした。"
+    }
+
     func loadProjects(continuing: Bool = false) async {
         guard status.isSignedIn, let scope = lifetime.scope, !isLoadingProjects else { return }
         let cursor = continuing ? projectNextCursor : nil
         guard !continuing || cursor != nil else { return }
-        if !continuing {
-            projects = []
-            projectNextCursor = nil
-        }
         isLoadingProjects = true
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
@@ -212,8 +213,10 @@ final class AccountSession: ObservableObject {
                 return try await client.projects_list_get(.init(query: .init(limit: 100, cursor: cursor))).ok.body.json
             }
             guard sameSession() else { return }
-            var seen = Set(projects.map(\.id))
-            projects.append(contentsOf: page.projects.filter { seen.insert($0.id).inserted })
+            // A new read replaces the list only once it has answered.
+            let kept = continuing ? projects : []
+            var seen = Set(kept.map(\.id))
+            projects = kept + page.projects.filter { seen.insert($0.id).inserted }
             projectNextCursor = page.nextCursor
             projectLoadMessage = projects.isEmpty ? "作品はまだありません。" : nil
         } catch {

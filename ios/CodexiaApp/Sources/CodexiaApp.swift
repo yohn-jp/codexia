@@ -78,6 +78,18 @@ private struct LibraryView: View {
         }
         .onOpenURL { url in account.receive(url) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            // A pushed screen has no other way to sign in again.
+            if account.status == .reauthenticationRequired, !path.isEmpty {
+                HStack {
+                    Text("再認証が必要です").font(.callout)
+                    Spacer()
+                    Button("再認証") { Task { await account.signIn() } }
+                }
+                .padding()
+                .background(.regularMaterial)
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
             if let notice = account.accountNotice {
                 HStack {
                     Text(notice).font(.callout)
@@ -154,6 +166,8 @@ private struct LibraryView: View {
                     }
                     if let message = account.projectLoadMessage {
                         Text(message).foregroundStyle(.secondary)
+                        Button("再読み込み") { Task { await account.loadProjects() } }
+                            .disabled(account.isLoadingProjects)
                     }
                     ForEach(account.projects, id: \.id) { project in
                         NavigationLink(value: project.id) {
@@ -176,8 +190,11 @@ private struct LibraryView: View {
             case .unavailable(let message):
                 Section("接続できません") {
                     Text(message)
-                    Button("再試行") { Task { await account.restoreSession() } }
-                        .accessibilityIdentifier("account.retry")
+                    // Without a configured server there is nothing to retry.
+                    if account.serverOrigin != nil {
+                        Button("再試行") { Task { await account.restoreSession() } }
+                            .accessibilityIdentifier("account.retry")
+                    }
                 }
             }
         }
