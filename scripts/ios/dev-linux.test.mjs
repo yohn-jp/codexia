@@ -39,6 +39,10 @@ function fixture(t) {
   stub('swiftc', String.raw`[[ "$1" == --version ]] && exit 0; printf "%s\n" "$@" >>trace; exit "${'$'}{PARSE_STATUS:-0}"`);
   stub('pnpm', 'echo pnpm');
   stub('python3', 'echo python');
+  write(
+    'scripts/shared/python-env.sh',
+    String.raw`echo "python-env $4" >>trace; mkdir -p "$3/bin"; printf '#!/bin/bash\necho python\n' | tee "$3/bin/python" >"$3/bin/python3"; chmod +x "$3/bin/python" "$3/bin/python3"`,
+  );
   mkdirSync(path.join(root, 'scripts/ios'), { recursive: true });
   copyFileSync(new URL('dev-linux.sh', import.meta.url), path.join(root, 'scripts/ios/dev-linux.sh'));
   const run = (command, env = {}) => {
@@ -72,8 +76,9 @@ test('test reuses generated API only while inputs and outputs are unchanged', t 
   };
   const first = run('test');
   assert.ok(generated(first));
+  assert.equal(first.trace[0], 'python-env PyYAML==6.0.3');
   assert.deepEqual(
-    first.trace.slice(1).map(line => line.split(' ')[3]),
+    first.trace.slice(2).map(line => line.split(' ')[3]),
     ['ios/CodexiaTransport', 'ios/CodexiaEditor', 'ios/CodexiaAppCore'],
   );
   assert.ok(!generated(run('test')));

@@ -63,7 +63,19 @@ output_digest() {
     find "$sources" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 }
 
+# generate.sh imports PyYAML: only the pinned environment is used, whatever python3 already has.
+use_pinned_yaml() {
+  local env="$PWD/ios/CodexiaTransport/.build/pyyaml-6.0.3"
+  unset PYTHONPATH PYTHONHOME
+  if ! "$env/bin/python" -c 'import sys, yaml; sys.exit(yaml.__version__ != "6.0.3")' >/dev/null 2>&1; then
+    rm -rf "$env"
+    bash scripts/shared/python-env.sh create python3 "$env" PyYAML==6.0.3
+  fi
+  PATH="$env/bin:$PATH"
+}
+
 ensure_generated() {
+  use_pinned_yaml
   local stamp=ios/CodexiaTransport/.build/codexia-generated.stamp inputs outputs
   inputs=$(input_digest) || inputs=
   outputs=$(output_digest) || outputs=
