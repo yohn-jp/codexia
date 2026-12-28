@@ -30,14 +30,15 @@ public struct APITransport: ClientTransport {
         )
     }
 
-    init(origin: URL, accessToken: AccessToken?, transport: any ClientTransport) throws {
+    /// Replaces the network layer while keeping this type's origin, path and header policy.
+    public init(origin: URL, accessToken: AccessToken?, transport: any ClientTransport) throws {
         self.origin = try canonicalOrigin(origin)
         self.accessToken = accessToken
         self.transport = transport
     }
 
     public var client: Client {
-        Client(serverURL: origin, configuration: .init(dateTranscoder: APIDates()), transport: self)
+        Client(serverURL: origin, configuration: apiConfiguration, transport: self)
     }
 
     public func send(
@@ -155,6 +156,8 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
         completionHandler(.cancelAuthenticationChallenge, nil)
     }
 }
+
+let apiConfiguration = Configuration(dateTranscoder: APIDates())
 
 private struct APIDates: DateTranscoder {
     private let wholeSeconds: ISO8601DateTranscoder = .iso8601

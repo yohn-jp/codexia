@@ -130,13 +130,19 @@ public actor NativeOAuthSession {
             throw OAuthError.signInRequired
         }
         var verified = try makeGrant(response)
-        let identity = try await resolveSession(accessToken: verified.accessToken)
-        verified.subject = identity.ownerId
-        verified.authorScope = identity.authorScope
-        if let grant, grant.subject != verified.subject { throw OAuthError.invalidToken }
+        // The server has consumed the previous refresh token. Keep its replacement before the
+        // session lookup can fail, so that a lost connection does not lose the credential.
         if let rotated = response.refresh_token {
             guard validBearer(rotated) else { throw OAuthError.invalidToken }
             try keychain.write(rotated)
+        }
+        let identity = try await resolveSession(accessToken: verified.accessToken)
+        verified.subject = identity.ownerId
+        verified.authorScope = identity.authorScope
+        if let grant, grant.subject != verified.subject {
+            self.grant = nil
+            try keychain.delete()
+            throw OAuthError.signInRequired
         }
         grant = verified
         return verified

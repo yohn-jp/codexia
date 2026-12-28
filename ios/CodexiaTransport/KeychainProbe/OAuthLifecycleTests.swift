@@ -40,6 +40,27 @@ import Testing
     await #expect(throws: OAuthError.signInRequired) { try await restored.subject() }
 }
 
+@Test func rotatedRefreshTokenSurvivesAFailedSessionLookup() async throws {
+    let origin = try #require(URL(string: "https://oauth-\(UUID().uuidString.lowercased()).example.test"))
+    let config = try OAuthConfiguration(origin: origin, clientID: "registered-ios")
+    let fixture = OAuthLifecycleFixture(config: config)
+    let session = LifecycleProtocol.install(fixture)
+    let keychain = RefreshKeychain(configuration: config)
+    defer {
+        session.invalidateAndCancel()
+        LifecycleProtocol.remove(fixture)
+        try? keychain.delete()
+    }
+
+    _ = try await NativeOAuthSession(configuration: config, session: session).signIn { try fixture.authorize($0) }
+    let restored = NativeOAuthSession(configuration: config, session: session)
+    fixture.failNextSessionLookup()
+    await #expect(throws: (any Error).self) { try await restored.subject() }
+    #expect(try keychain.read() == "fixture.refresh.rotated")
+    #expect(try await restored.subject() == "fixture-owner")
+    #expect(fixture.refreshCount == 2)
+}
+
 private final class OAuthLifecycleFixture: Sendable {
     enum Failure: Error { case unexpectedRequest }
     private struct State {
@@ -47,6 +68,7 @@ private final class OAuthLifecycleFixture: Sendable {
         var refreshCount = 0
         var issuedAccessToken: String?
         var revokedTokenKinds: [String] = []
+        var failSessionLookup = false
     }
 
     let config: OAuthConfiguration
@@ -56,6 +78,8 @@ private final class OAuthLifecycleFixture: Sendable {
     init(config: OAuthConfiguration) { self.config = config }
     var refreshCount: Int { state.withLock { $0.refreshCount } }
     var revokedTokenKinds: [String] { state.withLock { $0.revokedTokenKinds } }
+
+    func failNextSessionLookup() { state.withLock { $0.failSessionLookup = true } }
 
     func authorize(_ url: URL) throws -> URL {
         guard url.path == config.authorizationEndpoint.path,
@@ -105,7 +129,8 @@ private final class OAuthLifecycleFixture: Sendable {
                     }
                     refresh = "fixture.refresh.initial"
                 case "refresh_token":
-                    guard fields["refresh_token"] == "fixture.refresh.initial" else { throw Failure.unexpectedRequest }
+                    guard fields["refresh_token"] == (state.refreshCount == 0 ? "fixture.refresh.initial" : "fixture.refresh.rotated")
+                    else { throw Failure.unexpectedRequest }
                     state.refreshCount += 1
                     refresh = "fixture.refresh.rotated"
                 default:
@@ -116,6 +141,10 @@ private final class OAuthLifecycleFixture: Sendable {
                 return try json(["access_token": access, "refresh_token": refresh, "token_type": "Bearer",
                                  "scope": scope, "expires_in": 300])
             case ("GET", config.origin.appending(path: "api/session").path):
+                if state.failSessionLookup {
+                    state.failSessionLookup = false
+                    throw URLError(.networkConnectionLost)
+                }
                 guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(state.issuedAccessToken ?? "")" else { throw Failure.unexpectedRequest }
                 return try json(["authenticated": true, "ownerId": "fixture-owner", "authorScope": "owner"])
             case ("POST", config.revocationEndpoint.path):

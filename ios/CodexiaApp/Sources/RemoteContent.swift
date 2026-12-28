@@ -1,0 +1,69 @@
+import CodexiaTransport
+import SwiftUI
+
+/// Loading, failure with retry and pull-to-refresh for one server read.
+struct RemoteContent<Value: Sendable, Content: View>: View {
+    private let load: @MainActor () async throws -> Value
+    private let content: (Value) -> Content
+    @State private var value: Value?
+    @State private var failure: String?
+
+    init(load: @escaping @MainActor () async throws -> Value,
+         @ViewBuilder content: @escaping (Value) -> Content) {
+        self.load = load
+        self.content = content
+    }
+
+    var body: some View {
+        Group {
+            if let value {
+                content(value)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let failure {
+                            Text(failure).font(.callout).padding().frame(maxWidth: .infinity).background(.regularMaterial)
+                        }
+                    }
+            } else if let failure {
+                ContentUnavailableView {
+                    Label("読み込めません", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("再試行") { Task { await reload() } }
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task { await reload() }
+        .refreshable { await reload() }
+    }
+
+    private func reload() async {
+        do {
+            let loaded = try await load()
+            value = loaded
+            failure = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            failure = failureMessage(error)
+        }
+    }
+}
+
+/// What the author can do about a failed request.
+func failureMessage(_ error: any Error) -> String {
+    if error is OAuthError { return "セッションの再認証が必要です。" }
+    guard let failure = error as? APIFailure else {
+        return "サーバーの応答を確認できません。接続を確認して再試行してください。"
+    }
+    switch failure.status {
+    case 401: return "セッションの再認証が必要です。"
+    case 403: return "このアカウントには許可されていません。"
+    case 404: return "対象が見つかりません。一覧を読み直してください。"
+    case 409, 412: return "サーバー側の内容が更新されています。読み直してから操作してください。"
+    default: return "サーバーが要求を処理できませんでした（HTTP \(failure.status)）。"
+    }
+}

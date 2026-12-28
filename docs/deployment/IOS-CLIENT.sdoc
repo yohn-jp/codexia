@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 2f3bbc9ee43e148e572e503f15505635
 STATEMENT: >>>
-本書はiOSアプリのビルド、署名、端末への配布と実機検証を扱う。SwiftUIは採用済みの設計目標であり、提供と配布の再開は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]に従う。開発凍結中の手動実行と受入の延期は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]に従い、実行証拠はCIとPRに記録する。
+本書はiOSアプリのビルド、署名、端末への配布と実機検証を扱う。SwiftUIは採用済みの設計目標であり、提供と配布の再開は[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN-製品システム境界, 製品・システム境界]に従う。配布凍結中の手動実行と受入の延期は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]に従い、実行証拠はCIとPRに記録する。
 <<<
 
 [[SECTION]]

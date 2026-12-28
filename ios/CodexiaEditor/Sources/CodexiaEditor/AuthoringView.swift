@@ -1,9 +1,9 @@
 #if canImport(UIKit) && canImport(SwiftUI)
 import SwiftUI
 
-public typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
+typealias EditorProtectionHandler = @Sendable (EditorState.Snapshot) async throws -> Void
 
-private enum ReferenceScreen: String, CaseIterable, Identifiable {
+enum ReferenceScreen: String, CaseIterable, Identifiable {
     case reading, history, review, knowledge, settings
     var id: String { rawValue }
     var title: String {
@@ -24,12 +24,13 @@ private enum ReferenceScreen: String, CaseIterable, Identifiable {
 }
 
 /// An editor surface that delegates durable protection to its host before leaving.
-public struct AuthoringView: View {
+struct AuthoringView: View {
     @Binding private var state: EditorState
     private let onLeave: () -> Void
     private let onProtect: EditorProtectionHandler?
     private let readingDictionary: ReadingDictionary
     private let latestReading: () -> Int
+    private let referenceContent: ((ReferenceScreen) -> AnyView)?
     @State private var showingProtectionNotice = false
     @State private var reference: ReferenceScreen?
     @StateObject private var completion = WorkCompletionController()
@@ -37,21 +38,23 @@ public struct AuthoringView: View {
     @State private var protectionAlertTitle = "原稿はまだ保護されていません"
     @State private var protectionAlertMessage = "保存機能はまだ利用できません。この画面を離れると入力内容が失われる可能性があります。"
 
-    public init(
+    init(
         state: Binding<EditorState>,
         onLeave: @escaping () -> Void,
         onProtect: EditorProtectionHandler? = nil,
         readingDictionary: ReadingDictionary = .disabled,
-        latestReading: @escaping () -> Int = { 0 }
+        latestReading: @escaping () -> Int = { 0 },
+        referenceContent: ((ReferenceScreen) -> AnyView)? = nil
     ) {
         self._state = state
         self.onLeave = onLeave
         self.onProtect = onProtect
         self.readingDictionary = readingDictionary
         self.latestReading = latestReading
+        self.referenceContent = referenceContent
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 0) {
             Text(protectionStatus)
                 .font(.caption)
@@ -82,7 +85,7 @@ public struct AuthoringView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu("参照") {
-                    ForEach(ReferenceScreen.allCases) { screen in
+                    ForEach(referenceContent == nil ? [.reading] : ReferenceScreen.allCases) { screen in
                         Button(screen.title) { reference = screen }
                             .accessibilityIdentifier(screen.uxControlID ?? "reference.\(screen.rawValue)")
                     }
@@ -116,17 +119,18 @@ public struct AuthoringView: View {
         .accessibilityIdentifier("screen.writing")
         .sheet(item: $reference) { screen in
             NavigationStack {
-                ScrollView {
-                    if screen == .reading {
-                        Text(state.text).frame(maxWidth: .infinity, alignment: .leading).padding()
+                Group {
+                    if screen != .reading, let referenceContent {
+                        referenceContent(screen)
                     } else {
-                        Text("この画面はまだ接続されていません。原稿には変更を加えません。")
-                            .frame(maxWidth: .infinity, alignment: .leading).padding()
+                        ScrollView {
+                            Text(state.text).frame(maxWidth: .infinity, alignment: .leading).padding()
+                        }
+                        .navigationTitle(screen.title)
                     }
                 }
                 .accessibilityIdentifier("screen.\(screen.rawValue)")
-                .navigationTitle(screen.title)
-                .toolbar { Button("閉じる") { reference = nil } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("閉じる") { reference = nil } } }
             }
         }
         .alert(protectionAlertTitle, isPresented: $showingProtectionNotice) {

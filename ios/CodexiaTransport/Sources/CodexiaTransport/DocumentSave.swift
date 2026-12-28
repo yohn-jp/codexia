@@ -10,9 +10,12 @@ import OpenAPIRuntime
 public struct DocumentSave: Sendable {
     private let input: Operations.persistence_document_patch.Input
     public let operationID: String
+    /// Set when the mutation restores a past revision through the restore route.
+    private let restoreSourceRevisionID: String?
 
     public init(projectID: String, documentID: String, operationID: String,
-                clientID: String, body: Components.Schemas.SaveDocumentRequest) throws {
+                clientID: String, body: Components.Schemas.SaveDocumentRequest,
+                restoreSourceRevisionID: String? = nil) throws {
         guard !operationID.isEmpty, operationID.utf8.count <= 200,
               !clientID.isEmpty, clientID.utf8.count <= 128,
               [operationID, clientID].allSatisfy({ $0.utf8.allSatisfy { (0x21...0x7e).contains($0) } }),
@@ -20,6 +23,7 @@ public struct DocumentSave: Sendable {
             throw APITransportError.invalidHeader
         }
         self.operationID = operationID
+        self.restoreSourceRevisionID = restoreSourceRevisionID
         self.input = .init(
             path: .init(projectId: projectID, documentId: documentID),
             headers: .init(Idempotency_hyphen_Key: operationID, X_hyphen_Client_hyphen_Id: clientID),
@@ -53,6 +57,9 @@ public struct DocumentSave: Sendable {
     public func submit(using client: any APIProtocol) async throws -> Outcome {
         try Task.checkCancellation()
         do {
+            if let restoreSourceRevisionID {
+                return try await restore(restoreSourceRevisionID, using: client)
+            }
             switch try await client.persistence_document_patch(input) {
             case .ok(let ok):
                 let receipt = try ok.body.json
@@ -93,7 +100,8 @@ public struct DocumentSave: Sendable {
         } catch {
             let clientError = error as? ClientError
             if let status = clientError?.response?.status.code {
-                return status == 200 ? .unknown(.invalidReceipt) : classify(status)
+                if status == 200 { return .unknown(.invalidReceipt) }
+                return restoreSourceRevisionID == nil ? classify(status) : .unknown(.serverStatus(status))
             }
             let cause = clientError?.underlyingError ?? error
             if let failure = cause as? APITransportError { throw failure }
@@ -108,6 +116,28 @@ public struct DocumentSave: Sendable {
                 }
             }
             return .unknown(.responseLost)
+        }
+    }
+
+    private func restore(_ sourceRevisionID: String, using client: any APIProtocol) async throws -> Outcome {
+        let body: Components.Schemas.SaveDocumentRequest
+        switch input.body { case .json(let value): body = value }
+        switch try await client.persistence_document_restore_post(.init(
+            path: .init(projectId: input.path.projectId, documentId: input.path.documentId),
+            headers: .init(Idempotency_hyphen_Key: operationID),
+            body: .json(.init(baseRevisionId: body.baseRevisionId, sourceRevisionId: sourceRevisionID))
+        )) {
+        case .ok(let ok):
+            let receipt = try ok.body.json
+            return matches(receipt) ? .committed(receipt) : .unknown(.invalidReceipt)
+        case .conflict: return .conflict(nil)
+        case .badRequest: return .rejected(status: 400)
+        case .notFound: return .rejected(status: 404)
+        case .unsupportedMediaType: return .rejected(status: 415)
+        case .unauthorized: return .unauthorized
+        case .serviceUnavailable: return classify(503)
+        // Only a documented refusal ends a restore; a proxy's bare status leaves its result unknown.
+        case .undocumented(let status, _): return .unknown(.serverStatus(status))
         }
     }
 
