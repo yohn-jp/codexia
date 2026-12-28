@@ -1430,7 +1430,10 @@ test('the public protocol is observed enabled only when the product Application 
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
   // A changed path contract stays enabled, so the approved run converges it instead of closing it.
-  assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), 'public /previous-path'] }), true);
+  const previous = overrides.map(item => item.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')).sort();
+  assert.equal(protocolObserved({ publicPathOverrides: previous }), true);
+  assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), 'public /previous-path'].sort() }), false);
+  assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), overrides[1]].sort() }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [] }), false);
   assert.equal(protocolObserved({ publicPathOverrides: overrides.slice(1) }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides, 'public /api/projects'] }), false);

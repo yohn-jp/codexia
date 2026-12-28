@@ -2155,9 +2155,14 @@ test('public protocol: only a converged runtime may take the approved transition
     drifted.deps.ui.approve = async request => request.id !== 'owner-registered';
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
     const world = drifted.readWorld();
-    world.edge = { ...world.edge, ingressConverged: false };
+    world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
     fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(world));
-    drifted.deps.ui.approve = async () => assert.fail('an unconverged ingress must not reach any other approval');
+    drifted.deps.protocol = { enabled: () => true, paths: () => ['/mcp', '/.well-known/oauth-protected-resource/mcp'] };
+    const approvals = [];
+    drifted.deps.ui.approve = async request => {
+      approvals.push(request);
+      return true;
+    };
     let applies = false;
     drifted.deps.infrastructure = {
       prepare: async () => {},
@@ -2168,7 +2173,8 @@ test('public protocol: only a converged runtime may take the approved transition
     drifted.deps.engine = {
       ...drifted.deps.engine,
       importObservedResources: async () => ({ status: 'NOOP' }),
-      changeInfrastructure: async (_lock, _config, { allow }) => {
+      changeInfrastructure: async (_lock, _config, { allow, confirm }) => {
+        assert.ok(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }));
         assert.deepEqual(allow.update, [
           'cloudflare_zero_trust_access_application.product',
           'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
@@ -2182,6 +2188,11 @@ test('public protocol: only a converged runtime may take the approved transition
       },
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
+    assert.deepEqual(
+      approvals.map(request => request.id),
+      ['public-protocol'],
+    );
+    assert.ok(approvals[0].impact.includes('公開path: /.well-known/oauth-protected-resource/mcp'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
     applies = true;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));

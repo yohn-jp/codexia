@@ -305,12 +305,14 @@ function assertPolicyIds(policies, expected) {
   }
 }
 
-/**
- * Whether the product Application publishes the protocol paths: as many public overrides as the contract declares.
- * A partial set is not a publication; a full set with other paths is one of an earlier contract.
- */
-export const publishedOverrides = (observed, declared) =>
-  observed?.length === declared.length && observed.every(override => override.startsWith('public '));
+// Both observers sort the overrides. Only the RFC 9728 metadata path changed since bootstrap-v0.6.2.
+export function publishedOverrides(observed, declared) {
+  if (isDeepStrictEqual(observed, declared)) return true;
+  const metadata = 'public /.well-known/oauth-protected-resource/mcp';
+  if (!declared.includes(metadata)) return false;
+  const previous = declared.map(item => (item === metadata ? 'public /.well-known/oauth-protected-resource/api' : item)).sort();
+  return isDeepStrictEqual(observed, previous);
+}
 
 /** Cloudflare accepts a Worker version before its reads and the served screen show it: at most 30 seconds. */
 export const PROPAGATION = Object.freeze({ attempts: 6, intervalMs: 5_000 });

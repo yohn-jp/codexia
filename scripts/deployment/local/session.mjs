@@ -800,6 +800,12 @@ export async function migratePublicProtocol({ deps, target, command, retired, re
 const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
 const PROTOCOL_SETTLE_DEADLINE_MS = 5 * 60_000;
 
+const publicProtocolImpact = protocol => [
+  '次のパスは Cloudflare Access のログインを通らずに届く。認証は Codexia の OAuth が行う',
+  ...protocol.paths().map(item => `公開path: ${item}`),
+  'ほかのパスは Access とアプリ認可のまま。ワイルドカードBypassと製品全体のAccess解除は行わない',
+];
+
 /**
  * Open the canonical MCP/OAuth paths with the same OpenTofu transaction and lock as other Cloudflare changes. The single
  * approval names the public paths and the saved Plan; declining leaves them closed and is not a failure. Callers offer it
@@ -820,11 +826,7 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
         onApproved,
         title: '外部 MCP の公開（任意。公開しなくても執筆は始められます）',
         question: '次のパスをインターネットに公開しますか？',
-        impact: [
-          '次のパスは Cloudflare Access のログインを通らずに届く。認証は Codexia の OAuth が行う',
-          ...deps.protocol.paths().map(item => `公開path: ${item}`),
-          'ほかのパスは Access とアプリ認可のまま。ワイルドカードBypassと製品全体のAccess解除は行わない',
-        ],
+        impact: publicProtocolImpact(deps.protocol),
       },
     });
   } catch (error) {
@@ -1133,7 +1135,14 @@ export async function runLocalBootstrap({ command, deps }) {
             limitUpdates: { ...PROTOCOL_ATTRIBUTES, [TUNNEL_CONFIG]: ['config'] },
             approval: {
               // What bypasses Access on a published installation is never auto-approved.
-              ...(observed.edge?.publicProtocolEnabled ? { id: 'public-protocol' } : {}),
+              ...(observed.edge?.publicProtocolEnabled
+                ? {
+                    id: 'public-protocol',
+                    title: '外部 MCP の公開経路の更新（OpenTofu apply）',
+                    question: '公開経路を次のパスに揃えますか？',
+                    impact: publicProtocolImpact(deps.protocol),
+                  }
+                : {}),
               onApproved: () => {
                 changeStarted = true;
               },
