@@ -59,6 +59,13 @@
       "identity": { "match": "domain", "value": "var.product_hostname", "require": { "type": "self_hosted" } },
       "preserve": ["id", "aud"]
     },
+    "cloudflare_zero_trust_access_application.native": {
+      "importId": "accounts/<account_id>/<app_id>",
+      "identity": { "match": "name", "value": "Codexia <repository_id> native-api", "require": { "type": "self_hosted", "tag": "codexia-<repository_id>", "destinations": "public-protocol-paths[standalone]", "onlyPolicy": "app-scoped Everyone Bypass" } },
+      "preserve": ["id", "aud"],
+      "optional": "var.public_protocol_enabled",
+      "transitionDelete": "State再構築で承認した公開経路の閉鎖"
+    },
     "cloudflare_zero_trust_access_application.probe": {
       "importId": "accounts/<account_id>/<app_id>",
       "identity": { "match": "domain", "value": "var.product_hostname + identity-probes[*].path", "require": { "type": "self_hosted" } },

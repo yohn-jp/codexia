@@ -780,8 +780,9 @@ async function checkAdoption(t, deployed) {
     'cloudflare_worker.frontend': 'worker',
     'cloudflare_zero_trust_access_application.public_protocol["mcp"]': 'old-app',
     'cloudflare_zero_trust_access_policy.public_protocol[0]': 'old-policy',
+    'cloudflare_zero_trust_access_application.native[0]': 'native-app',
   };
-  const retired = Object.keys(existing).filter(address => address.includes('.public_protocol['));
+  const retired = Object.keys(existing).filter(address => address.includes('.public_protocol[') || address.includes('.native['));
   f.seams.localHostObserver = (...args) => ({
     observe: async options => {
       const observed = await createHost(...args).observe(options);
@@ -877,6 +878,7 @@ async function checkAdoption(t, deployed) {
       assert.throws(() => options.imports(options.observation, { serial: 7, resources: [] }), /空ではない/u);
       assert.equal(options.variables.retired_public_protocol_applications, '["mcp"]');
       assert.equal(options.variables.retired_public_protocol_policy, 'true');
+      assert.equal(options.variables.public_protocol_enabled, 'true', 'Native app can be imported before the approved closure');
       calls.push('import');
       return { status: 'IMPORTED' };
     };
@@ -1426,9 +1428,13 @@ test('the public protocol is observed enabled only when the product Application 
   const overrides = Object.values(
     JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
   )
+    .filter(item => !item.standalone)
     .map(item => `public ${item.path}`)
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
+  const old = overrides.filter(value => !['public /api/projects', 'public /api/projects/*/modules'].includes(value));
+  assert.equal(protocolObserved({ publicPathOverrides: old }), true);
+  assert.equal(protocolObserved({ publicPathOverrides: [...old, 'public /api/projects'].sort() }), false);
   // A changed path contract stays enabled, so the approved run converges it instead of closing it.
   const previous = overrides.map(item => item.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')).sort();
   assert.equal(protocolObserved({ publicPathOverrides: previous }), true);

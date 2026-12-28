@@ -97,6 +97,8 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "codexia" {
     ingress = local.ingress_rules
   }
 
+  depends_on = [cloudflare_zero_trust_access_application.native]
+
   lifecycle {
     # 識別プローブは全経路がAccess必須でingressに載る。経路の欠落やAUDなしの規則は許さない。
     precondition {

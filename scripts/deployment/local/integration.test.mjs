@@ -1319,7 +1319,7 @@ function existingCloudflareWorld() {
     { id: 'app-product', domain: ADOPT.product, type: 'self_hosted' },
     { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
     ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
-    ...Object.keys(publics).map(key => ({
+    ...Object.keys(publics).filter(key => !publics[key].native).map(key => ({
       id: `app-public-${key}`,
       domain: `${ADOPT.product}${publics[key].path}`,
       type: 'self_hosted',
@@ -2190,6 +2190,15 @@ test('public protocol: only a converged runtime may take the approved transition
       return true;
     };
     let applies = false;
+    let awaits = 0;
+    drifted.deps.wait = async () => {
+      awaits++;
+      if (applies) {
+        const reflected = drifted.readWorld();
+        reflected.edge.ingressConverged = true;
+        fs.writeFileSync(path.join(drifted.dir, 'world.json'), JSON.stringify(reflected));
+      }
+    };
     drifted.deps.infrastructure = {
       prepare: async () => {},
       variables: {},
@@ -2205,15 +2214,10 @@ test('public protocol: only a converged runtime may take the approved transition
           'cloudflare_zero_trust_access_application.product',
           'cloudflare_zero_trust_tunnel_cloudflared_config.codexia',
         ]);
-        if (applies)
-          fs.writeFileSync(
-            path.join(drifted.dir, 'world.json'),
-            JSON.stringify(drifted.readWorld(), (k, v) => k === 'ingressConverged' || v),
-          );
         return { status: 'APPLIED' };
       },
     };
-    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.UNKNOWN, drifted.notices.join('\n'));
     assert.deepEqual(
       approvals.map(request => request.id),
       ['public-protocol'],
@@ -2221,7 +2225,9 @@ test('public protocol: only a converged runtime may take the approved transition
     assert.ok(approvals[0].impact.includes('公開path: /.well-known/oauth-protected-resource/mcp'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
     applies = true;
+    awaits = 0;
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.OK, drifted.notices.join('\n'));
+    assert.equal(awaits, 1);
   } finally {
     drifted.cleanup();
   }

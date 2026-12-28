@@ -98,5 +98,59 @@
     "name": "Codexia OAuth UI static assets",
     "path": "/oauth/assets/*",
     "tunnelPath": null
+  },
+  "native_session": {
+    "name": "Codexia native session",
+    "path": "/api/session",
+    "tunnelPath": "^/api/session$",
+    "native": true,
+    "standalone": true
+  },
+  "native_projects": {
+    "name": "Codexia native projects",
+    "path": "/api/projects",
+    "tunnelPath": "^/api/projects$",
+    "native": true
+  },
+  "native_project_events": {
+    "name": "Codexia native project events",
+    "path": "/api/projects/events",
+    "tunnelPath": "^/api/projects/events$",
+    "native": true,
+    "standalone": true
+  },
+  "native_project_modules": {
+    "name": "Codexia native project modules",
+    "path": "/api/projects/*/modules",
+    "tunnelPath": "^/api/projects/[^/]+/modules$",
+    "native": true
+  },
+  "native_project_search": {
+    "name": "Codexia native project search",
+    "path": "/api/projects/*/search",
+    "tunnelPath": "^/api/projects/[^/]+/search$",
+    "native": true,
+    "standalone": true
+  },
+  "native_project_action": {
+    "name": "Codexia native project action",
+    "path": "/api/projects/*/actions/*",
+    "tunnelPath": "^/api/projects/[^/]+/actions/[^/]+$",
+    "native": true,
+    "standalone": true
+  },
+  "native_persistence": {
+    "name": "Codexia native persistence",
+    "path": "/api/v1/persistence/*",
+    "tunnelPath": "^/api/v1/persistence/.+$",
+    "native": true,
+    "standalone": true
+  },
+  "native_browser_version": {
+    "name": "Codexia native browser version",
+    "path": "/api/browser/version",
+    "tunnelPath": "^/api/browser/version$",
+    "native": true,
+    "standalone": true
   }
 }

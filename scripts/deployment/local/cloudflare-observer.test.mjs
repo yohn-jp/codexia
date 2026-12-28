@@ -45,7 +45,7 @@ function world(overrides = {}) {
   ];
   for (const key of Object.keys(probes))
     apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
-  for (const key of Object.keys(publics))
+  for (const key of Object.keys(publics).filter(key => !publics[key].native))
     apps.push({
       id: `app-public-${key}`,
       domain: `${PRODUCT}${publics[key].path}`,
@@ -100,6 +100,7 @@ function fakeApi(data, { status = {}, network = new Set(), pageSize } = {}) {
     if (p === `/accounts/${ACCOUNT}/access/tags`) return pageOf(data.tags);
     if (p === `/accounts/${ACCOUNT}/access/policies`) return pageOf(data.policies);
     if (p === `/accounts/${ACCOUNT}/access/apps`) return pageOf(data.apps);
+    if (p === `/accounts/${ACCOUNT}/access/apps/11111111-1111-4111-8111-111111111111/policies`) return pageOf(data.nativePolicies ?? []);
     if (p === `/accounts/${ACCOUNT}/workers/workers`) return pageOf(data.workers);
     if (p === `/accounts/${ACCOUNT}/access/service_tokens`) return pageOf(data.tokens);
     if (p === `/zones/${ZONE}/workers/routes`) {
@@ -159,7 +160,7 @@ describe('observation of a complete, correctly owned world', () => {
     assert.equal(observation.existing['cloudflare_zero_trust_access_application.product'], 'app-product');
     assert.equal(observation.existing['cloudflare_zero_trust_access_application.probe["backend"]'], 'app-probe-backend');
     assert.equal(observation.existing['cloudflare_workers_route.codexia["codexia.example.com/*"]'], 'route-0');
-    assert.deepEqual(observation.absent, []);
+    assert.deepEqual(observation.absent, ['cloudflare_zero_trust_access_application.native[0]']);
     assert.equal(Object.values(observation.existing).includes(AUTHOR), false);
   });
 
@@ -258,7 +259,7 @@ describe('absence is reported only from a complete, consistent observation', () 
     };
     const observation = await observer({ fetch }).observe(target);
     assert.ok(peak >= 8, `expected the inventories to overlap, peak concurrency was ${peak}`);
-    assert.deepEqual(observation.absent, []);
+    assert.deepEqual(observation.absent, ['cloudflare_zero_trust_access_application.native[0]']);
   });
 
   test('with several failures the error is the first in the fixed read order, whatever finishes first', async () => {
@@ -431,6 +432,24 @@ describe('service tokens, optional resources and contract binding', () => {
     );
     await assert.rejects(observer(fakeApi(world())).observe({ accountId: 'not-hex', zoneId: ZONE }), /hexadecimal|32-character/u);
   });
+});
+
+test('recognizes only the exact owned Native Access application and its scoped policy', async () => {
+  const data = world();
+  const domains = Object.values(readJson('public-protocol-paths')).filter(item => item.standalone).map(item => PRODUCT + item.path).sort();
+  const app = { id: '11111111-1111-4111-8111-111111111111', domain: domains[0], type: 'self_hosted',
+    aud: 'a'.repeat(64), name: `Codexia ${REPO} native-api`, tags: [`codexia-${REPO}`],
+    destinations: domains.map(uri => ({ type: 'public', uri })) };
+  data.apps.push(app);
+  data.nativePolicies = [{ name: 'Native API', decision: 'bypass', precedence: 1, include: [{ everyone: {} }] }];
+  const observation = await observer(fakeApi(data)).observe(target);
+  assert.equal(observation.existing['cloudflare_zero_trust_access_application.native[0]'], app.id);
+  assert.ok(plannedImports({ observation, state: null }).some(item => item.address === 'cloudflare_zero_trust_access_application.native[0]'));
+  app.destinations[0].uri = PRODUCT + '/api/*';
+  await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
+  app.destinations[0].uri = domains[0];
+  data.nativePolicies[0].include = [{ email: { email: 'foreign@example.test' } }];
+  await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
 });
 
 describe('Worker routes follow the Worker first version (Cloudflare refuses a route to a Worker that has no version)', () => {

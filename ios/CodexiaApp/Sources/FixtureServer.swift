@@ -229,7 +229,7 @@ actor FixtureServer: ClientTransport {
         }
 
         switch operationID {
-        case "api_version_get":
+        case "api_version_get", "api_browser_version_get":
             return try json(Schema.VersionResponse(
                 name: .codexia, version: "fixture", contractVersion: 1, profile: .full, auth: [],
                 runtime: .init(), modules: .init()))

@@ -1347,7 +1347,7 @@ async function verifyCloudflareConfiguration() {
   const changes = json.resource_changes.filter(c => c.mode === 'managed');
   const base = a => a.replace(/\[[^\]]*\]$/, '');
   const expected =
-    1 + 1 + 2 + 1 + 3 + (1 + Object.keys(probes).length + 1) + 2 + 1 + (uiRoutes.routes.length + uiRoutes.originRoutes.length);
+    1 + 1 + 2 + 1 + 3 + (1 + Object.keys(probes).length + 1 + 1) + 2 + 1 + (uiRoutes.routes.length + uiRoutes.originRoutes.length);
   check(
     'hcl.plan-creates-exactly-the-declared-resources',
     changes.length === expected && changes.every(c => c.change.actions.join() === 'create'),
@@ -1387,7 +1387,10 @@ async function verifyCloudflareConfiguration() {
     'boundary.shared-policy-only-associated',
     policies.every(c => c.change.after.name.startsWith(`Codexia`) && c.change.after.id === undefined) &&
       changes
-        .filter(c => c.type === 'cloudflare_zero_trust_access_application' && !c.address.includes('management'))
+        .filter(
+          c =>
+            c.type === 'cloudflare_zero_trust_access_application' && !c.address.includes('management') && !c.address.includes('.native['),
+        )
         .every(c => JSON.stringify(c.change.after.policies).includes(variables.author_policy_id)),
     'the shared author policy appears only inside application policy links; no policy resource uses its id or a shared name',
   );
@@ -1397,10 +1400,55 @@ async function verifyCloudflareConfiguration() {
     JSON.stringify(product.destinations?.[0]?.overrides?.map(o => `${o.behavior} ${o.path_pattern}`).sort()) ===
       JSON.stringify(
         Object.values(protocols)
+          .filter(p => !p.standalone)
           .map(p => `public ${p.path}`)
           .sort(),
       ),
-    'the public protocol paths appear only as public overrides of the product application',
+    'only parent protocol paths appear as product public overrides',
+  );
+  const native = changes.find(c => c.address === 'cloudflare_zero_trust_access_application.native[0]').change.after;
+  const nativePaths = Object.values(protocols).filter(p => p.standalone);
+  check(
+    'boundary.native-application-only-admits-declared-paths',
+    native.type === 'self_hosted' &&
+      native.app_launcher_visible === false &&
+      native.tags?.includes(`codexia-${variables.repository_id}`) &&
+      native.destinations?.every(d => d.type === 'public' && !d.overrides?.length) &&
+      JSON.stringify(native.destinations?.map(d => d.uri).sort()) ===
+        JSON.stringify(nativePaths.map(p => `${variables.product_hostname}${p.path}`).sort()) &&
+      native.policies?.length === 1 &&
+      native.policies[0].name === 'Native API' &&
+      native.policies[0].decision === 'bypass' &&
+      native.policies[0].precedence === 1 &&
+      native.policies[0].include?.length === 1 &&
+      Object.keys(native.policies[0].include[0]).filter(key => native.policies[0].include[0][key] != null).join() === 'everyone' &&
+      !native.policies[0].require?.length &&
+      !native.policies[0].exclude?.length,
+    'the dedicated native application has exactly the six declared destinations and a single application-owned Everyone Bypass',
+  );
+  const ingress = changes.find(c => c.address === 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia').change.after.config.ingress;
+  check(
+    'boundary.tunnel-public-rules-match-protocol-contract',
+    JSON.stringify(
+      ingress
+        .filter(rule => rule.hostname === variables.product_hostname && rule.origin_request?.access == null)
+        .map(rule => rule.path)
+        .sort(),
+    ) ===
+      JSON.stringify(
+        Object.values(protocols)
+          .filter(p => p.tunnelPath !== null)
+          .map(p => p.tunnelPath)
+          .sort(),
+      ) &&
+      Object.values(probes).every(probe =>
+        ingress.some(rule => rule.path === probe.tunnelPath && rule.origin_request?.access?.required === true),
+      ) &&
+      ingress.some(
+        rule => rule.hostname === variables.product_hostname && rule.path == null && rule.origin_request?.access?.required === true,
+      ) &&
+      ingress.some(rule => rule.hostname === variables.management_hostname && rule.origin_request?.access?.required === true),
+    'only declared protocol ingress bypasses Access; probe, product catch-all and management remain Access-required',
   );
   const worker = changes.find(c => c.type === 'cloudflare_worker').change.after;
   check(
@@ -1445,6 +1493,8 @@ async function verifyCloudflareConfiguration() {
   const need = [
     ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_tunnel_cloudflared.codexia'],
     ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.product'],
+    ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.native'],
+    ['cloudflare_zero_trust_access_application.native', 'cloudflare_zero_trust_access_application.product'],
     ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.probe'],
     ['cloudflare_zero_trust_tunnel_cloudflared_config.codexia', 'cloudflare_zero_trust_access_application.management'],
     ['cloudflare_zero_trust_access_application.probe', 'cloudflare_zero_trust_access_policy.probe'],

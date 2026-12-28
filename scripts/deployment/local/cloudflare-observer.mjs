@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stateResourceIds } from '../engine/tofu.mjs';
+import { assertNativeAccess, nativeAccessAddress, nativeAccessName, nativeDestinations } from '../../release/frontend/initial-publication.mjs';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const TIMEOUT_MS = 20_000;
@@ -303,10 +304,20 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
         appsFor(management, 'management application'),
         'management application',
       );
+      const nativeDomains = nativeDestinations(product, publicPaths);
+      const native = apps.filter(app => app.name === nativeAccessName(repo) ||
+        [app.domain, ...(app.self_hosted_domains ?? []), ...(app.destinations ?? []).map(item => item.uri)].some(domain => nativeDomains.includes(domain)));
+      for (const app of native) {
+        try {
+          const appPolicies = await client.list('Native Access policies', `${account}/access/apps/${app.id}/policies`);
+          assertNativeAccess(app, appPolicies, product, repo, publicPaths);
+        } catch { fail('AMBIGUOUS', 'Native Access application is not proven to belong to this deployment'); }
+      }
+      decide(nativeAccessAddress, native.map(app => ({ id: app.id })), 'native API application');
       // Per-path public-protocol resources of an earlier deployment are observed so that the migration can delete them.
       // Deleting needs proven ownership: besides the domain, the declared name, the repository tag and the dedicated policy.
       const bypass = existing['cloudflare_zero_trust_access_policy.public_protocol[0]'];
-      for (const key of Object.keys(publicPaths)) {
+      for (const key of Object.keys(publicPaths).filter(key => !publicPaths[key].native)) {
         const address = `cloudflare_zero_trust_access_application.public_protocol["${key}"]`;
         const domain = `${product}${publicPaths[key].path}`;
         const matches = appsFor(domain, address);

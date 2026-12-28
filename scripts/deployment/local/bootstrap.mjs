@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { createDeploymentEdge, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
+import { createDeploymentEdge, nativeAccessAddress, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -211,7 +211,6 @@ export { retiredProtocolResources };
 export function protocolObserved(observation) {
   return publishedOverrides(
     observation.publicPathOverrides,
-    protocolPaths().map(item => `public ${item}`),
   );
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -930,7 +929,7 @@ export async function buildDeps(
    * what an approved plan set out to create may have appeared.
    */
   const assertSameResources = (recorded, observed, created) => {
-    const retired = new Set(retiredProtocolResources({ existing: recorded }));
+    const retired = new Set([...retiredProtocolResources({ existing: recorded }), nativeAccessAddress]);
     for (const [address, id] of Object.entries(recorded))
       if (!(retired.has(address) && observed[address] === undefined) && !replacedBy(created, address, observed[address]))
         assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');

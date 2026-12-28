@@ -305,13 +305,39 @@ function assertPolicyIds(policies, expected) {
   }
 }
 
-// Both observers sort the overrides. Only the RFC 9728 metadata path changed since bootstrap-v0.6.2.
-export function publishedOverrides(observed, declared) {
-  if (isDeepStrictEqual(observed, declared)) return true;
+// Access's path destinations inherit subpaths, while overrides are exact unless wildcarded.
+// Keep the two parent exceptions and separate the non-overlapping Native destinations.
+export const parentProtocolOverrides = (paths = protocols) =>
+  Object.values(paths).filter(item => !item.standalone).map(item => `public ${item.path}`).sort();
+export const nativeAccessName = repositoryId => `Codexia ${repositoryId} native-api`;
+export const nativeAccessAddress = 'cloudflare_zero_trust_access_application.native[0]';
+export const nativeDestinations = (host, paths = protocols) => Object.values(paths).filter(item => item.standalone).map(item => host + item.path).sort();
+
+export function assertNativeAccess(app, policies, host, repositoryId, paths = protocols) {
+  const expected = nativeDestinations(host, paths);
+  const actual = (app.destinations ?? []).map(item => {
+    assert.ok(item.type === 'public' && !item.overrides?.length, 'Native Access destination is not a public URI');
+    return item.uri;
+  }).sort();
+  assert.ok(app.type === 'self_hosted' && uuid.test(app.id) && /^[a-f0-9]{64}$/u.test(app.aud) &&
+    app.name === nativeAccessName(repositoryId) && expected.includes(app.domain) && isDeepStrictEqual(app.tags, [`codexia-${repositoryId}`]),
+  'Native Access application identity is not owned by this deployment');
+  assert.deepEqual(actual, expected, 'Native Access application destinations differ from the reviewed topology');
+  if (app.self_hosted_domains?.length) assert.deepEqual([...app.self_hosted_domains].sort(), expected);
+  assertPolicyIds(policies, [['bypass']]);
+  const [policy] = policies;
+  assert.ok(policy.name === 'Native API' && !policy.require?.length && !policy.exclude?.length, 'Native Access policy is not the dedicated application policy');
+  assert.deepEqual(policy.include, [{ everyone: {} }], 'Native Access policy is not the exact approved policy');
+}
+
+// Only exact previous published sets are recognized. A partial or foreign set is never accepted.
+export function publishedOverrides(observed, declared = parentProtocolOverrides()) {
   const metadata = 'public /.well-known/oauth-protected-resource/mcp';
-  if (!declared.includes(metadata)) return false;
-  const previous = declared.map(item => (item === metadata ? 'public /.well-known/oauth-protected-resource/api' : item)).sort();
-  return isDeepStrictEqual(observed, previous);
+  const priorMetadata = values => values.map(item => item === metadata ? 'public /.well-known/oauth-protected-resource/api' : item).sort();
+  const candidates = [declared];
+  if (isDeepStrictEqual(declared, parentProtocolOverrides())) candidates.push(parentProtocolOverrides(Object.fromEntries(Object.entries(protocols).filter(([, item]) => !item.native))));
+  return candidates.some(candidate => isDeepStrictEqual(observed, candidate) ||
+    (candidate.includes(metadata) && isDeepStrictEqual(observed, priorMetadata(candidate))));
 }
 
 /** Cloudflare accepts a Worker version before its reads and the served screen show it: at most 30 seconds. */
@@ -625,7 +651,7 @@ export function createDeploymentEdge({
     const canonicalProtocols = Object.keys(protocols)
       .sort()
       .map(key => protocols[key]);
-    const publicOverrides = canonicalProtocols.map(item => `public ${item.path}`).sort();
+    const publicOverrides = parentProtocolOverrides();
     const expectedPaths = ['', ...identityPaths];
     const expectedOverrides = publicProtocolEnabled ? publicOverrides : [];
     let observedPublicProtocol = publicProtocolEnabled;
@@ -714,13 +740,24 @@ export function createDeploymentEdge({
         ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri),
       ].some(domain => typeof domain === 'string' && (allowsHostname(domain, host) || allowsHostname(domain, managementHost))),
     );
+    const nativeApps = relevantApps.filter(app => app.name === nativeAccessName(repositoryId));
+    assert.ok(nativeApps.length <= 1, 'Multiple Native Access applications');
+    const nativeApp = nativeApps[0];
+    let nativePolicies;
+    if (nativeApp) {
+      const policies = await list('Native Access policies', `${accountPath}/access/apps/${nativeApp.id}/policies`);
+      assertNativeAccess(nativeApp, policies, host, repositoryId);
+      nativePolicies = policies;
+      assert.ok(publicProtocolEnabled || settlingPublicProtocol, 'Native Access application exists while publication is disabled');
+    }
+    const protectedApps = relevantApps.filter(app => app !== nativeApp);
     assert.deepEqual(
-      relevantApps.map(app => app.domain).sort(),
+      protectedApps.map(app => app.domain).sort(),
       [...expectedPaths.map(path => host + path), managementHost].sort(),
       'Cloudflare Access application paths differ from the reviewed topology',
     );
     const relevantPolicies = await Promise.all(
-      relevantApps.map(async app => {
+      protectedApps.map(async app => {
         const domains = [
           ...(app.self_hosted_domains ?? []),
           ...(app.destinations ?? []).filter(destination => destination.type === 'public').map(destination => destination.uri),
@@ -771,8 +808,8 @@ export function createDeploymentEdge({
       }),
     );
     const audits = Object.fromEntries(relevantPolicies.map(({ path, app }) => [path ?? managementHost, app.aud]));
-    const expectedIngress = enabled => [
-      ...(enabled ? canonicalProtocols.filter(entry => entry.tunnelPath).map(entry => [entry.tunnelPath, null]) : []),
+    const expectedIngress = (enabled, includeNative = true) => [
+      ...(enabled ? canonicalProtocols.filter(entry => entry.tunnelPath && (includeNative || !entry.native)).map(entry => [entry.tunnelPath, null]) : []),
       ...Object.values(identities).map(({ path, tunnelPath }) => [tunnelPath, [audits[path], audits['']].sort()]),
       [null, [audits['']]],
     ];
@@ -793,8 +830,10 @@ export function createDeploymentEdge({
     );
     // Reviewed HCL moves the Tunnel ingress (for example its origin service or Access audience). Only that drift, which the
     // approved OpenTofu run converges, is reported as unconverged to a read-only world observation; every acting caller stays strict.
-    const assertIngress = enabled => {
-      const expected = expectedIngress(enabled);
+    const assertIngress = (enabled, includeNative = true, oldMetadata = false) => {
+      const expected = expectedIngress(enabled, includeNative).map(([path, aud]) => [
+        oldMetadata && path === protocols.protected_resource_metadata.tunnelPath ? path.replace(/mcp\$$/u, 'api$') : path, aud,
+      ]);
       assert.ok(ingress.length === expected.length + 2, 'Cloudflare Tunnel ingress list differs from the reviewed topology');
       for (const [index, [path, aud]] of expected.entries()) {
         const item = ingress[index];
@@ -837,17 +876,33 @@ export function createDeploymentEdge({
         'Cloudflare Tunnel must end with an unconditional 404',
       );
     };
-    let ingressConverged = true;
-    let observedTunnelProtocol = observedPublicProtocol;
-    if (stalePublicPaths) ingressConverged = false;
+    let ingressConverged = !stalePublicPaths && Boolean(nativeApp) === observedPublicProtocol;
+    if (!ingressConverged && !tolerateStaleIngress && !settlingPublicProtocol) throw new Error('Native Access application or public paths differ from the reviewed topology');
+    // During propagation the observer may see any *whole* canonical snapshot (closed, old public, new public).
+    // Never treat an arbitrary partial/foreign ingress as a settling snapshot.
+    let tunnelStage = observedPublicProtocol ? 2 : 0;
     try {
       assertIngress(observedPublicProtocol);
     } catch (error) {
       if (!(error instanceof assert.AssertionError)) throw error;
-      if (settlingPublicProtocol && !stalePublicPaths) {
-        // Only the exact other canonical ingress is an in-flight reflection, not arbitrary HCL-repairable drift.
-        assertIngress(!observedPublicProtocol);
-        observedTunnelProtocol = !observedPublicProtocol;
+      if (settlingPublicProtocol) {
+        try {
+          assertIngress(true);
+          tunnelStage = 2;
+        } catch {
+          try {
+            assertIngress(true, false);
+            tunnelStage = 1;
+          } catch {
+            try {
+              assertIngress(true, false, true);
+              tunnelStage = 1;
+            } catch {
+              assertIngress(false);
+              tunnelStage = 0;
+            }
+          }
+        }
       } else if (!tolerateStaleIngress && !stalePublicPaths) throw error;
       ingressConverged = false;
     }
@@ -858,6 +913,7 @@ export function createDeploymentEdge({
       workerId,
       workerRoutes: routePlan,
       access: relevantPolicies.sort((a, b) => a.app.domain.localeCompare(b.app.domain)),
+      ...(nativeApp ? { nativeAccess: { app: nativeApp, policies: nativePolicies } } : {}),
       tunnel: tunnel.config,
     };
     const topologyDigest = value =>
@@ -869,10 +925,11 @@ export function createDeploymentEdge({
     // Both removed fields have already been independently checked against the entire canonical old/new contract.
     const protocolReflection = settlingPublicProtocol
       ? {
-          access: observedPublicProtocol,
-          tunnel: observedTunnelProtocol,
+          progress: [observedPublicProtocol ? (stalePublicPaths ? 1 : 2) : 0, nativeApp ? 1 : 0, tunnelStage],
+          nativeIdentity: nativeApp ? topologyDigest(topology.nativeAccess) : null,
           retained: topologyDigest({
             ...topology,
+            nativeAccess: undefined,
             access: topology.access.map(item => {
               if (item.app.domain !== host) return item;
               const { updated_at: _updated, destinations, ...app } = item.app;
@@ -883,7 +940,7 @@ export function createDeploymentEdge({
             }),
             tunnel: {
               ...topology.tunnel,
-              ingress: ingress.slice(observedTunnelProtocol ? canonicalProtocols.filter(item => item.tunnelPath).length : 0),
+              ingress: ingress.slice(tunnelStage === 0 ? 0 : canonicalProtocols.filter(item => item.tunnelPath && (tunnelStage === 2 || !item.native)).length),
             },
           }),
         }
@@ -992,9 +1049,9 @@ export function createDeploymentEdge({
       first &&
       last &&
       first.retained === last.retained &&
-      ((!first.access && last.access) || (!first.tunnel && last.tunnel)) &&
-      !(first.access && !last.access) &&
-      !(first.tunnel && !last.tunnel) &&
+      first.progress.every((stage, index) => stage <= last.progress[index]) &&
+      first.progress.some((stage, index) => stage < last.progress[index]) &&
+      (first.nativeIdentity === null || first.nativeIdentity === last.nativeIdentity) &&
       isDeepStrictEqual(ingress.deployment, after.deployment) &&
       ingress.scriptPresent === after.scriptPresent;
     if (!reflected)

@@ -189,7 +189,43 @@ assert.deepEqual(publicEndpointPaths, {
   oauth_login_page: '/oauth/login',
   oauth_consent_page: '/oauth/consent',
   oauth_static_assets: '/oauth/assets/*',
+  native_session: '/api/session',
+  native_projects: '/api/projects',
+  native_project_events: '/api/projects/events',
+  native_project_modules: '/api/projects/*/modules',
+  native_project_search: '/api/projects/*/search',
+  native_project_action: '/api/projects/*/actions/*',
+  native_persistence: '/api/v1/persistence/*',
+  native_browser_version: '/api/browser/version',
 });
+const nativePaths = Object.entries(publicProtocolPaths).filter(([, endpoint]) => endpoint.native);
+assert.equal(nativePaths.length, 8);
+assert.deepEqual(
+  nativePaths.filter(([, endpoint]) => !endpoint.standalone).map(([key]) => key),
+  ['native_projects', 'native_project_modules'],
+  'project collection and module discovery remain exact parent exceptions, not prefix Access apps',
+);
+assert.equal(Object.values(publicProtocolPaths).filter(endpoint => !endpoint.standalone).length, 22);
+assert.equal(nativePaths.filter(([, endpoint]) => endpoint.standalone).length, 6);
+assert.ok(Object.values(publicProtocolPaths).filter(endpoint => endpoint.standalone).every(endpoint => endpoint.native));
+const protectedPaths = [
+  '/desktop',
+  '/console',
+  '/api/projects/project-id/local-inference',
+  '/api/projects/project-id/modules/mcp/streamable',
+  '/api/projects/project-id/modules/assistant/inference',
+  '/api/projects/project-id/actions',
+  '/api/auth/codexia/owner-security/mcp-clients',
+  ...Object.values(identityProbes).map(probe => probe.path),
+];
+for (const protectedPath of protectedPaths) {
+  assert.ok(
+    Object.values(publicProtocolPaths)
+      .filter(endpoint => endpoint.tunnelPath !== null)
+      .every(endpoint => !new RegExp(endpoint.tunnelPath, 'u').test(protectedPath)),
+    `${protectedPath} must remain outside every bypass Tunnel rule`,
+  );
+}
 // The HTTP contract owns the MCP route; the public contract may only publish a route it declares.
 assert.ok(
   (await read('packages/http-contract/src/routes-core.tsp')).includes(`@route("${publicProtocolPaths.mcp.path}")`),
@@ -205,8 +241,14 @@ for (const endpoint of Object.values(publicProtocolPaths)) {
       `${endpoint.path} must be an exact Tunnel ingress match`,
     );
     const matcher = new RegExp(endpoint.tunnelPath, 'u');
-    assert.ok(matcher.test(endpoint.path), `${endpoint.path} must match its Tunnel rule`);
-    assert.ok(!matcher.test(`${endpoint.path}/unexpected`), `${endpoint.path} must not admit nested routes`);
+    const example = endpoint.path.replaceAll('*', 'example');
+    assert.ok(matcher.test(example), `${endpoint.path} must match its Tunnel rule`);
+    if (endpoint.path === publicProtocolPaths.native_persistence.path) {
+      assert.ok(matcher.test('/api/v1/persistence/projects/example/documents'), 'the native Persistence subtree is intentional');
+      assert.ok(!matcher.test('/api/v1/persistence'), 'the persistence prefix must not admit its parent');
+    } else {
+      assert.ok(!matcher.test(`${example}/unexpected`), `${endpoint.path} must not admit nested routes`);
+    }
   }
 }
 assert.deepEqual(
