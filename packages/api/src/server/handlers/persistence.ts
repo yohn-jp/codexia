@@ -70,7 +70,9 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
       context.reply.hijack();
       await pipeline(archive.createReadStream(), context.response, { signal: sendSignal });
     } catch (error) {
-      if (context.signal.aborted) return;
+      // An unsent response must still be answered; a handler that sends nothing would hold the reply open.
+      if (context.signal.aborted)
+        return context.reply.sent ? undefined : context.reject(499, 'ACTION_CANCELLED', 'Export request was cancelled');
       if (generationDeadline.aborted && !context.reply.sent)
         return context.reject(503, 'OPEN_WORK_EXPORT_TIMEOUT', 'The export could not be completed before its generation deadline');
       if (error instanceof WorkArchiveError && !context.reply.sent) return context.reject(error.status, error.code, error.message);

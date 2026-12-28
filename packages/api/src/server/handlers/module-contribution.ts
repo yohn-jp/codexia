@@ -50,7 +50,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       signal,
       parsedBody,
     }) => {
-      if (signal.aborted) return;
+      if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Module request was cancelled');
       const { moduleId, contributionId, effect } = contribution;
       const relativePath = contribution.relativePath
         .split('/')
