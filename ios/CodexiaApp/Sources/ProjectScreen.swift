@@ -208,7 +208,8 @@ final class ProjectContentsModel: ObservableObject {
     @Published private(set) var chapters: [ProjectChapter] = []
     @Published private(set) var message: String?
     @Published private(set) var editorCanLeave = true
-    @Published private(set) var isLoading = false
+    @Published private var activeLoadID: UUID?
+    var isLoading: Bool { activeLoadID != nil }
     @Published private(set) var openingSceneID: String?
     private let projectID: String
     private let account: AccountSession
@@ -220,12 +221,14 @@ final class ProjectContentsModel: ObservableObject {
     }
 
     func load() async {
-        guard !isLoading, !Task.isCancelled else { return }
-        isLoading = true
-        defer { isLoading = false }
+        guard !Task.isCancelled else { return }
+        let id = UUID()
+        activeLoadID = id
+        defer { if activeLoadID == id { activeLoadID = nil } }
+        var isCurrent: Bool { activeLoadID == id && !Task.isCancelled }
         do {
             let documents = try await account.loadProjectDocuments(projectID: projectID)
-            try Task.checkCancellation()
+            guard isCurrent else { return }
             let sceneDocs = documents.filter { $0.kind == "scene" }
             let documentByID = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0) })
             let grouped = Dictionary(grouping: sceneDocs) { $0.parentId ?? "root" }
@@ -248,10 +251,10 @@ final class ProjectContentsModel: ObservableObject {
         } catch is CancellationError {
             return
         } catch OAuthError.signInRequired {
-            guard !Task.isCancelled else { return }
+            guard isCurrent else { return }
             message = "再認証が必要です。未保護の入力は端末に保存されていません。"
         } catch {
-            guard !Task.isCancelled else { return }
+            guard isCurrent else { return }
             message = "構成を読み込めませんでした。再試行してください。"
         }
     }
