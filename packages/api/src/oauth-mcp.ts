@@ -1,5 +1,6 @@
-import { MCP_CLIENT_SCOPES, MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { MCP_OAUTH_SCOPES } from '@codexia/contracts';
 import { type EventStreamAuthorization, oauthGrantId } from './auth-credentials.js';
+import { hasValidMcpScopes } from './oauth-mcp-scopes.js';
 import {
   createOAuthAccessTokenVerifier,
   type OAuthAccessTokenClaims,
@@ -34,7 +35,6 @@ export interface OAuthMcpPrincipal {
 export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
   const ownerClientIds = new Set(options.ownerClientIds ?? []);
   if (!options.ownerSubject.trim()) throw new Error('OAuth MCP owner subject must be configured');
-  const validScopes = new Set<string>(MCP_CLIENT_SCOPES);
   const notAllowed = () =>
     new OAuthAuthenticationError(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'OAuth client is not registered for MCP access');
   async function assignedProjects(clientId: string): Promise<readonly string[]> {
@@ -60,7 +60,7 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
           'Authenticated identity is not configured for MCP API access',
         );
       }
-      if (claims.scopes.some(scope => !validScopes.has(scope)) || !OAUTH_MCP_SCOPES.some(scope => claims.scopes.includes(scope))) {
+      if (!hasValidMcpScopes(claims.scopes)) {
         throw new OAuthAuthenticationError(403, 'OAUTH_MCP_SCOPE_INVALID', 'Access token must grant only explicit MCP operation scopes');
       }
       return {

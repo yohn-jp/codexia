@@ -1,4 +1,5 @@
-import { CODEXIA_OWNER_SCOPE, MCP_CLIENT_SCOPES, MCP_OAUTH_SCOPES } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { hasValidMcpScopes } from '../oauth-mcp-scopes.js';
 import { CONFIDENTIAL_TOKEN_AUTH_METHODS, OWNER_PUBLIC_SCOPES } from './oauth-provider.js';
 
 export interface BetterAuthClientRegistry {
@@ -27,7 +28,6 @@ function stringList(value: unknown): string[] {
 
 /** A provider registration that Better Auth created from an owner-permitted client metadata document. */
 export function isApprovedMcpClientRecord(client: Record<string, unknown>): boolean {
-  const scopes = stringList(client.scopes);
   return (
     client.disabled === false &&
     client.clientDiscoveryId === 'cimd' &&
@@ -38,8 +38,8 @@ export function isApprovedMcpClientRecord(client: Record<string, unknown>): bool
     stringList(client.grantTypes).includes('authorization_code') &&
     stringList(client.grantTypes).includes('refresh_token') &&
     stringList(client.responseTypes).includes('code') &&
-    scopes.some(scope => (MCP_OAUTH_SCOPES as readonly string[]).includes(scope)) &&
-    scopes.every(scope => (MCP_CLIENT_SCOPES as readonly string[]).includes(scope))
+    Array.isArray(client.scopes) &&
+    hasValidMcpScopes(client.scopes)
   );
 }
 
