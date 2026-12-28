@@ -81,8 +81,15 @@ final class AuthoringFlowUITests: XCTestCase {
         wait(app.buttons["fixture.release-held"], "isEnabled == %@", NSNumber(value: true))
     }
 
+    /// Hands the link to the running app. `XCUIApplication.open` relaunches it, which would drop the
+    /// state that these tests are about.
     private func open(_ app: XCUIApplication, projectLink id: String) throws {
-        app.open(try XCTUnwrap(URL(string: "codexia://project/\(id)")))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "codexia://project/\(id)")))
+        // The system may ask before it hands the link over, in the Simulator's own language.
+        let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+            .matching(NSPredicate(format: "label IN %@", ["Open", "開く"])).firstMatch
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
     }
 
     /// Short check of the regular path: launch, work, manuscript.
