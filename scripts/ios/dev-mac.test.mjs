@@ -66,6 +66,14 @@ async function fixture(t) {
     await writeFile(path.join(bin, name), content);
     await chmod(path.join(bin, name), 0o755);
   }
+  // generate.sh needs PyYAML; the stub stands in for it, and the installer for the pinned environment.
+  await mkdir(path.join(root, 'artifacts/python'));
+  await writeFile(path.join(root, 'artifacts/python/yaml.py'), '');
+  await mkdir(path.join(root, 'scripts/shared'));
+  await writeFile(
+    path.join(root, 'scripts/shared/python-env.sh'),
+    'echo "python-env|$4" >>"$FAKE_CALLS"; mkdir -p "$3/bin"; ln -s "$(command -v python3)" "$3/bin/python"\n',
+  );
   await writeFile(path.join(root, '.gitignore'), 'artifacts/\n');
   const git = (...args) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@invalid', ...args], { cwd: root });
   git('init', '-q');
@@ -77,7 +85,7 @@ async function fixture(t) {
     await rm(calls, { force: true });
     const out = path.join(root, `artifacts/run ${++runs}`);
     const child = spawn('bash', [script, ...args], {
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, FAKE_CALLS: calls, CODEXIA_IOS_OUTPUT: out, ...env },
+      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, PYTHONPATH: path.join(root, 'artifacts/python'), FAKE_CALLS: calls, CODEXIA_IOS_OUTPUT: out, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 15_000,
       killSignal: 'SIGKILL',
@@ -198,4 +206,12 @@ test('a timeout or an interrupt stops the test, marks the run and stops the devi
   assert.equal(stopped.code, 143, stopped.output);
   assert.match(stopped.status, /^result=interrupted \(partial results\)$/mu);
   assert.equal(simctl(stopped).at(-1)[2], 'shutdown');
+});
+
+test('installs the pinned PyYAML when python3 cannot import it', async t => {
+  const { root, run } = await fixture(t);
+  await writeFile(path.join(root, 'artifacts/python/yaml.py'), 'raise ImportError\n');
+  const result = await run(['build']);
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.log, /python-env\|PyYAML==6\.0\.3/);
 });

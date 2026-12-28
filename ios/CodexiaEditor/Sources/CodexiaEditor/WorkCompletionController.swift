@@ -165,8 +165,9 @@ final class WorkCompletionController: ObservableObject {
     func cancel() {
         requestGeneration += 1
         pending = nil
-        offer = nil
-        notice = nil
+        // A @Published write publishes even without a change, and `attach` runs inside a view update.
+        if offer != nil { offer = nil }
+        if notice != nil { notice = nil }
     }
 
     /// Invalidates pending computation as well as displayed results. Returning to the old text or selection cannot revive it.
