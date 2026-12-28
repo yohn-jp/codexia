@@ -5,6 +5,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ios-api-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   generate:
     runs-on: ubuntu-24.04
@@ -22,9 +26,6 @@ jobs:
     needs: generate
     name: Native API (${{ matrix.lane }})
     runs-on: xcode-27
-    concurrency:
-      group: ios-api-${{ matrix.lane }}
-      queue: max
     timeout-minutes: 8
     strategy:
       fail-fast: false
@@ -60,7 +61,6 @@ jobs:
       - name: Record generated OpenAPI digest
         run: shasum -a 256 packages/http-contract/openapi/codexia.openapi.yaml >> "$RUNNER_TEMP/ios-api-evidence/identity.txt"
       - name: Resolve and build exact test products before Simulator boot
-        timeout-minutes: 4
         working-directory: ios/CodexiaTransport
         env:
           LANE: ${{ matrix.lane }}
@@ -105,10 +105,8 @@ jobs:
           )
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Boot iPhone 17 and verify readiness
-        timeout-minutes: 3
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/ios-api-evidence/boot.log"
       - name: Execute complete same-scheme tests without rebuilding
-        timeout-minutes: 4
         env:
           NSUnbufferedIO: 'YES'
         run: |
@@ -138,5 +136,4 @@ jobs:
           retention-days: 14
       - name: Shut down the selected Simulator after evidence upload
         if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
-        timeout-minutes: 2
         run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"

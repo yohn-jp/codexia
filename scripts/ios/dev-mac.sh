@@ -47,9 +47,12 @@ selection=(-skip-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppScreensho
 [[ -z $only ]] || selection=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only")
 attachments=discard-on-success
 [[ $command != screenshot ]] || attachments=keep
+# Times of the wait before the first test. The runner's own log timestamps can lag on a loaded host.
+echo "dev-mac: $(date -u +%T) prepare test run"
 python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
-# Unbuffered, so that the saved log keeps real timestamps and its last lines when a limit stops it.
+echo "dev-mac: $(date -u +%T) start xcodebuild"
+# Unbuffered, so that the saved log keeps its last lines when the run is stopped.
 NSUnbufferedIO=YES xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
   "${selection[@]}" \

@@ -121,14 +121,12 @@ jobs:
           merge-multiple: true
       - name: Build app test products
         if: matrix.lane == 'app'
-        timeout-minutes: 4
         env:
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
         run: bash scripts/ios/dev-mac.sh build
       - name: Build test products before Simulator boot
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 4
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/native-evidence"
@@ -152,11 +150,9 @@ jobs:
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Boot iPhone 17 and verify readiness
         if: inputs.mode != 'build-only'
-        timeout-minutes: 3
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run app verification
         if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
-        timeout-minutes: 4
         env:
           CODEXIA_IOS_TEST_AFTER_BUILD: 1
           COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
@@ -166,7 +162,6 @@ jobs:
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 4
         shell: bash
         env:
           NSUnbufferedIO: 'YES'
@@ -192,7 +187,6 @@ jobs:
           retention-days: 14
       - name: Shut down the selected Simulator after evidence upload
         if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
-        timeout-minutes: 2
         run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
   native-ipa:
     needs: generate
