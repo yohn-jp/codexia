@@ -9,6 +9,7 @@ export PATH="$scratch/bin:$PATH"
 mkdir -p "$scratch/bin" "$HOME/.config/"{containers/systemd,codexia-auth} \
   "$HOME/.local/"{share/containers/storage,state/codexia-deploy}
 touch "$HOME/.local/state/codexia-deploy/host.lock"
+chmod 0600 "$HOME/.local/state/codexia-deploy/host.lock"
 
 writer_digest="sha256:$(printf 'a%.0s' {1..64})"
 writer_image="ghcr.io/yohn-jp/codexia-backend@$writer_digest"
@@ -143,3 +144,10 @@ expect_denial env TEST_EXTRA_WRITER=true bash ./preflight-writer-observe.sh
 expect_denial env TEST_CONNECTOR_UNIT=inactive bash ./preflight-writer-observe.sh
 expect_denial env TEST_CONNECTOR_READY=503 bash ./preflight-writer-observe.sh
 expect_denial env TEST_GATE_STATE=closed bash ./preflight-writer-observe.sh
+
+# The common engine observes while it holds the lock itself: a second flock conflicts, the verified holder is accepted.
+exec 8<>"$HOME/.local/state/codexia-deploy/host.lock"
+flock --exclusive --nonblock 8
+expect_denial bash ./preflight-writer-observe.sh
+CODEXIA_HOST_LOCK_HOLDER_PID="$$" CODEXIA_HOST_LOCK_VERIFIER="$PWD/host-lock-held.py" \
+  bash ./preflight-writer-observe.sh >/dev/null || { echo 'The declared engine lock holder was rejected' >&2; exit 1; }

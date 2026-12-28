@@ -9,7 +9,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { createDeploymentEdge, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
-import { acquireHostLock, currentHostLock, removalStarted, withHostLock } from '../engine/lock.mjs';
+import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
 import { ansibleRunner, initialFrontendPublisher, lifecyclePort, normalFrontendPublisher } from '../engine/ports.mjs';
 import { runDeployment } from '../engine/run.mjs';
 import {
@@ -791,6 +791,7 @@ export async function buildDeps(
         candidateImage: candidate.image,
         priorImage,
         held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+        lockHolderPid: hostLockHeldHere() ? process.pid : null,
         onProgress,
       });
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };

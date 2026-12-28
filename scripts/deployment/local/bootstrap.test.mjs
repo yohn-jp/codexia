@@ -1664,6 +1664,7 @@ test('preliminary host observation skips native schema planning without weakenin
   const candidateFingerprint = `sha256:${'b'.repeat(64)}`;
   const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
+  const holders = [];
   f.seams.localHostObserver = () => ({
     observe: async () => ({
       host: {
@@ -1681,7 +1682,8 @@ test('preliminary host observation skips native schema planning without weakenin
       authSchemaQuery: 'select 1',
     }),
   });
-  f.seams.planSchema = async () => {
+  f.seams.planSchema = async ({ lockHolderPid }) => {
+    holders.push(lockHolderPid);
     planCount += 1;
     return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: `sha256:${'c'.repeat(64)}` };
   };
@@ -1700,6 +1702,12 @@ test('preliminary host observation skips native schema planning without weakenin
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
       assert.equal(reviewed.host.database.schemaPlan.digest, `sha256:${'c'.repeat(64)}`);
+      // Inside an engine transaction this process owns the host lock: the planner is told to verify it, not to re-lock.
+      const stateDirectory = path.join(f.home, '.local/state/codexia-deploy');
+      fs.mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+      fs.closeSync(fs.openSync(path.join(stateDirectory, 'host.lock'), 'a', 0o600));
+      await withHostLock(stateDirectory, () => deps.ports.observe());
+      assert.deepEqual(holders, [null, process.pid]);
     } finally {
       await deps.dispose();
     }

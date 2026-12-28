@@ -10,7 +10,14 @@ lock="$HOME/.local/state/codexia-deploy/host.lock"
 [[ -f "$lock" && ! -L "$lock" && -d "$HOME/.local/share/containers/storage" ]] ||
   deny 'Writer observation requires the existing rootless runtime and deployment lock'
 exec 9<"$lock"
-flock --shared --nonblock 9 || deny 'A deployment or backup is holding the host lock'
+if [[ -n "${CODEXIA_HOST_LOCK_HOLDER_PID:-}" ]]; then
+  # The common engine already holds the lock; verify that holder instead of conflicting with it through a second flock.
+  [[ "${CODEXIA_HOST_LOCK_VERIFIER:-}" == /* ]] &&
+    python3 "$CODEXIA_HOST_LOCK_VERIFIER" "$lock" "$CODEXIA_HOST_LOCK_HOLDER_PID" >/dev/null ||
+    deny 'The common engine host lock is not held as declared'
+else
+  flock --shared --nonblock 9 || deny 'A deployment or backup is holding the host lock'
+fi
 
 node <<'NODE'
 const { execFileSync } = require('node:child_process');
