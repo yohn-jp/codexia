@@ -55,7 +55,7 @@ STATEMENT: >>>
 
 Linuxの`pnpm ios:test`と`pnpm ios:fixture`では、次の環境変数を省略できる。`CODEXIA_IOS_SCRATCH`はSwiftPMのscratchを置くディレクトリ（省略時は各packageの`.build`）、`CODEXIA_IOS_JOBS`はSwiftPMの並列数（省略時はSwiftPMの既定値）を指定する。
 
-**Swift API clientの生成。** 1回の実行で生成は1回とし、生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`dev-mac.sh`は固定版PyYAMLの専用環境を自分で用意して生成し、利用者のPythonに入っているPyYAMLは使わない。workflowは`generate-swift-api` actionで生成し、`CODEXIA_IOS_API_GENERATED=1`で二度目の生成を省く。`dev-linux.sh`は、契約、生成器、tool、生成物が前回と同じなら生成物を再利用する。固定版PyYAMLは用意も検査もしないため、実行者が`python3`で使えるようにする。
+**Swift API clientの生成。** 1回の実行で生成は1回とし、生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`dev-mac.sh`は固定版PyYAMLの専用環境を自分で用意して生成し、利用者のPythonに入っているPyYAMLは使わない。workflowは`generate-swift-api` actionで生成し、`CODEXIA_IOS_API_GENERATED=1`で二度目の生成を省く。`dev-linux.sh`は、契約、生成器、tool、生成物が前回と同じなら生成物を再利用する。生成するときは`dev-mac.sh`と同じく固定版PyYAMLの専用環境を自分で用意する。
 
 LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせる。クラウド開発環境では、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発環境]の共通入口`bash scripts/dev/exec.sh`を通して`pnpm`を実行する。この入口と`scripts/dev/setup.sh`はLinux専用であり、Macでは使わない。
 
