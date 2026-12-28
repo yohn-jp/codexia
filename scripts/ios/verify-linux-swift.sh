@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-case "${1:-}" in ""|--wait-for-workspace|--generate-only) ;; *) exit 2 ;; esac
+wait_for_workspace=false
+if [[ ${1:-} == --wait-for-workspace ]]; then wait_for_workspace=true; shift; fi
+[[ $# == 0 || ( $# == 1 && $1 == --generate-only ) ]] || exit 2
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]]
 toolchain=scripts/ios/swift-linux-toolchain.json
 version=$(jq -er .version "$toolchain")
@@ -31,7 +33,7 @@ grep -Fxq 'Target: x86_64-unknown-linux-gnu' <<< "$swift_version"
 
 # G5 checks an exact, clean checkout. Only the private toolchain and Python
 # environment above may be prepared before the group runner releases it.
-if [[ "${1:-}" == --wait-for-workspace ]]; then
+if "$wait_for_workspace"; then
   IFS= read -r permission
   [[ "$permission" == workspace-ready ]]
 fi

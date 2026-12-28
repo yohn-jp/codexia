@@ -15,8 +15,9 @@ runs:
     - shell: bash
       run: |
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-        pnpm --filter @codexia/http-contract install --frozen-lockfile
-        bash scripts/ios/verify-linux-swift.sh --generate-only
+        # Install JS dependencies while the pinned Swift toolchain is fetched and verified.
+        { pnpm --filter @codexia/http-contract install --frozen-lockfile >&2 && echo workspace-ready; } |
+          bash scripts/ios/verify-linux-swift.sh --wait-for-workspace --generate-only
     - id: upload
       uses: actions/upload-artifact@v7.0.2
       with:
