@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the native app incrementally on a Mac and runs selected UI tests. No signing, IPA or distribution.
-# Usage: bash scripts/ios/dev-mac.sh build|smoke|screenshot|ui
+# Usage: bash scripts/ios/dev-mac.sh build|smoke|screenshot|ui [test name]
 #
 # Environment (all optional):
 #   CODEXIA_IOS_OUTPUT         result directory of this run (default: artifacts/ios/<UTC time>-<command>-<pid>)
@@ -12,12 +12,15 @@
 # Kept compatible with the bash 3.2 that ships with macOS.
 set -euo pipefail
 
-usage() { echo 'Usage: bash scripts/ios/dev-mac.sh build|smoke|screenshot|ui' >&2; exit 2; }
+usage() { echo 'Usage: bash scripts/ios/dev-mac.sh build|smoke|screenshot|ui [test name]' >&2; exit 2; }
 die() { echo "CODEXIA_IOS: $*" >&2; exit 1; }
 
-[[ $# -eq 1 ]] || usage
+[[ $# -eq 1 || $# -eq 2 ]] || usage
 command=$1
 case "$command" in build|smoke|screenshot|ui) ;; *) usage ;; esac
+# Only ui takes the name of a single AuthoringFlowUITests method.
+only=${2:-}
+[[ $# -eq 1 || ( "$command" == ui && "$only" =~ ^[A-Za-z0-9_]+$ ) ]] || usage
 
 build_limit=${CODEXIA_IOS_BUILD_TIMEOUT:-1500}
 boot_limit=${CODEXIA_IOS_BOOT_TIMEOUT:-600}
@@ -205,7 +208,7 @@ sha=$(git rev-parse HEAD)
 dirty=no
 if [[ -n "$(git status --porcelain)" ]]; then dirty=yes; fi
 {
-  echo "command=$command"
+  echo "command=$command${only:+ $only}"
   echo "sha=$sha"
   echo "uncommitted_changes=$dirty"
   echo "xcode=${xcode//$'\n'/ }"
@@ -260,6 +263,9 @@ case "$command" in
   screenshot)
     test_args+=(-only-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppScreenshots)
     export TEST_RUNNER_CODEXIA_SCREENSHOTS=1
+    ;;
+  ui)
+    if [[ -n "$only" ]]; then test_args+=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only"); fi
     ;;
 esac
 testing=1
