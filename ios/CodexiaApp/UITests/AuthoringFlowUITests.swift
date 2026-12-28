@@ -288,20 +288,22 @@ final class AuthoringFlowUITests: XCTestCase {
         expect(line)
         capture(app, "13-reading-dark")
 
-        // Reader zoom shares the text with scrolling and selection.
-        let size = app.buttons["reader.size"]
+        // Zoom shares the text with scrolling and selection. The navigation bar button exposes no
+        // value, so the size is read from the reset button.
+        tap(app.buttons["reader.size"])
+        let size = app.buttons["標準に戻す"]
         expect(size)
-        line.doubleTap()
-        wait(size, "value == %@", "140%")
-        line.doubleTap()
         wait(size, "value == %@", "100%")
         app.scrollViews.firstMatch.pinch(withScale: 1.5, velocity: 1)
         wait(size, "value != %@", "100%")
         tap(size)
-        tap(app.buttons["標準に戻す"])
         wait(size, "value == %@", "100%")
         tap(app.buttons["大きくする"])
         wait(size, "value == %@", "110%")
+        // A double tap and a long press stay with the system's text selection.
+        line.doubleTap()
+        tap(element(app, containing: "コピー"))
+        XCTAssertEqual(size.value as? String, "110%")
         line.press(forDuration: 1.2)
         tap(element(app, containing: "コピー"))
         XCTAssertEqual(size.value as? String, "110%")

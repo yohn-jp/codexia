@@ -44,9 +44,6 @@ public struct ManuscriptReader: View {
                 .updating($pinch) { value, scale, _ in scale = value.magnification }
                 .onEnded { percent = adjustedPercent($0.magnification) }
         )
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            percent = percent == 100 ? 140 : 100
-        })
         .overlay(alignment: .top) {
             if pinch != 1 && !showsControls {
                 Text("\(displayedPercent)%")
@@ -65,7 +62,6 @@ public struct ManuscriptReader: View {
                     showsControls.toggle()
                 }
                 .accessibilityIdentifier("reader.size")
-                .accessibilityValue("\(displayedPercent)%")
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
