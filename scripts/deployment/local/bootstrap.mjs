@@ -205,11 +205,11 @@ const protocolPaths = () =>
 export { retiredProtocolResources };
 /**
  * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
- * a full set of public overrides. A set from an earlier path contract stays enabled, so the approved run converges it
+ * the current or previous set of public overrides. The previous set stays enabled, so the approved run converges it
  * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  return publishedOverrides(observation.publicPathOverrides, protocolPaths());
+  return publishedOverrides(observation.publicPathOverrides, protocolPaths().map(item => `public ${item}`));
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 

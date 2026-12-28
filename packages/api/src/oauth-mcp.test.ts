@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { createOAuthMcpAuthenticator } from './oauth-mcp.js';
 
 const issuer = 'https://api.codexia.example/api/auth';
-const audience = 'https://api.codexia.example/api';
+const audience = 'https://api.codexia.example/mcp';
 const now = Math.floor(Date.now() / 1000);
 const replies = new Map<string, Record<string, unknown>>();
 
@@ -150,11 +150,12 @@ test('MCP admission rejects an inactive token and fails closed on introspection 
   });
 });
 
-test('MCP admission requires the strict access-token type, authorization party, and API audience', async () => {
+test('MCP admission requires the strict access-token type, authorization party, and MCP audience', async () => {
   const instance = authenticator();
   for (const invalid of [
     token({}, 'JWT'),
-    token({ aud: 'https://other.example/api' }),
+    token({ aud: 'https://api.codexia.example/api' }),
+    token({ aud: 'https://other.example/mcp' }),
     token({ iss: 'https://other.example/api/auth' }),
     token({ exp: now - 20 }),
   ]) {
