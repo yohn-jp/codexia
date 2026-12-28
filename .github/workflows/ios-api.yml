@@ -26,7 +26,7 @@ jobs:
       group: ios-api-${{ matrix.lane }}
       queue: max
     # The step limits below stop a hang first, so that the upload still runs.
-    timeout-minutes: 25
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +61,7 @@ jobs:
       - name: Record generated OpenAPI digest
         run: shasum -a 256 packages/http-contract/openapi/codexia.openapi.yaml >> "$RUNNER_TEMP/ios-api-evidence/identity.txt"
       - name: Resolve and build exact test products before Simulator boot
-        timeout-minutes: 8
+        timeout-minutes: 6
         working-directory: ios/CodexiaTransport
         env:
           LANE: ${{ matrix.lane }}
@@ -106,7 +106,7 @@ jobs:
           )
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Boot iPhone 17 and verify readiness
-        timeout-minutes: 5
+        timeout-minutes: 4
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/ios-api-evidence/boot.log"
       - name: Execute complete same-scheme tests without rebuilding
         timeout-minutes: 8

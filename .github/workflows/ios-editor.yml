@@ -98,7 +98,7 @@ jobs:
       queue: max
     # The step limits below stop a hang first, so that the upload still runs. A job timeout cancels
     # the job and skips it.
-    timeout-minutes: 35
+    timeout-minutes: ${{ inputs.mode == 'build-only' && 8 || matrix.lane == 'app' && 25 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -123,14 +123,14 @@ jobs:
           merge-multiple: true
       - name: Build app test products
         if: matrix.lane == 'app'
-        timeout-minutes: 6
+        timeout-minutes: 5
         env:
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
           CODEXIA_IOS_API_GENERATED: 1
         run: bash scripts/ios/dev-mac.sh build
       - name: Build test products before Simulator boot
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 8
+        timeout-minutes: 6
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/native-evidence"
@@ -154,11 +154,11 @@ jobs:
           echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
       - name: Boot iPhone 17 and verify readiness
         if: inputs.mode != 'build-only'
-        timeout-minutes: 5
+        timeout-minutes: 4
         run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/native-evidence/simulator-boot.log"
       - name: Run app verification
         if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
-        timeout-minutes: 20
+        timeout-minutes: 15
         env:
           CODEXIA_IOS_TEST_AFTER_BUILD: 1
           COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
@@ -168,7 +168,7 @@ jobs:
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Run Simulator tests without rebuilding
         if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 12
+        timeout-minutes: 8
         shell: bash
         run: |
           test -f "$NATIVE_TEST_RUN"
