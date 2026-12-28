@@ -1037,11 +1037,17 @@ test('desktop workspace presets, arbitrary docking, panel visibility and layout 
   await expect(editor).toHaveText(draft);
   await expectDraft(page, fixture.scene.document.id, draft);
 
+  // The frame that scrolls the manuscript is recreated when the panel returns; the offset must follow it.
+  const body = workspace.locator('[data-workspace-panel="editor"] .st-workspace-panel-body');
+  const scrollTop = () => body.evaluate(element => element.scrollTop);
+  await replaceManuscript(page, `${'行\n'.repeat(40)}${draft}`);
+  await body.evaluate(element => element.scrollTo(0, 200));
   await openPanelMenu(page);
   await toolbar.getByRole('button', { name: '原稿を隠す', exact: true }).click();
   await expect(workspace.locator('[data-workspace-panel="editor"]')).toHaveCount(0);
   await toolbar.getByRole('button', { name: '原稿を表示', exact: true }).click();
-  await expect(workspace.locator('[data-workspace-panel="editor"] .cm-content')).toHaveText(draft);
+  await expect.poll(scrollTop).toBe(200);
+  await replaceManuscript(page, draft);
   const savedCustomLayout = await readWorkspace(page);
   expect(savedCustomLayout.preset).toBe('custom');
   expect(savedCustomLayout.hiddenPanelIds).not.toContain('editor');

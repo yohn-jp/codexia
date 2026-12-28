@@ -134,6 +134,8 @@ export function PersistenceWorkspace({
   }, [projectId]);
   const [documentId, setDocumentId] = useState('');
   const [evidenceJump, setEvidenceJump] = useState<EvidenceJump>();
+  // Counts documents opened in place of another, so a scroll offset of an earlier visit is not reused.
+  const [manuscriptVisit, setManuscriptVisit] = useState(0);
   // The open document as the coordinator projects it. The coordinator's session is the only writer; text typed
   // since the last projection is read with `coordinator.readSession()`.
   // Typed text and the evidence that follows it are read by the components that show them (`useActiveText`).
@@ -454,6 +456,7 @@ export function PersistenceWorkspace({
           textSelectionRef.current = null;
           // A reload of the open document keeps the result the author was just told.
           setNotice('');
+          setManuscriptVisit(visit => visit + 1);
         }
         documentEvidence.documentOpened(
           { projectId: openedProjectId, documentId: openedDocumentId, revisionId: revision.id },
@@ -1068,6 +1071,7 @@ export function PersistenceWorkspace({
       destination: manuscriptDestination,
       preserveContainer: editorPortalContainer ?? undefined,
       preserveParkingRef: editorPortalParkingRef,
+      scrollKey: String(manuscriptVisit),
       render: () => editor,
     },
     {

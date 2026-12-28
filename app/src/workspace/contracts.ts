@@ -14,6 +14,8 @@ export interface WorkspacePanel {
   /** Reparent this stable portal container into the panel's active slot. */
   preserveContainer?: HTMLElement;
   preserveParkingRef?: RefObject<HTMLDivElement | null>;
+  /** Identifies what a preserved panel shows. Its scroll offset follows a move only while this is unchanged. */
+  scrollKey?: string;
   render(): ReactNode;
 }
 
