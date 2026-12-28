@@ -220,10 +220,12 @@ final class ProjectContentsModel: ObservableObject {
     }
 
     func load() async {
+        guard !isLoading, !Task.isCancelled else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             let documents = try await account.loadProjectDocuments(projectID: projectID)
+            try Task.checkCancellation()
             let sceneDocs = documents.filter { $0.kind == "scene" }
             let documentByID = Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0) })
             let grouped = Dictionary(grouping: sceneDocs) { $0.parentId ?? "root" }
@@ -246,6 +248,7 @@ final class ProjectContentsModel: ObservableObject {
         } catch is CancellationError {
             return
         } catch OAuthError.signInRequired {
+            guard !Task.isCancelled else { return }
             message = "再認証が必要です。未保護の入力は端末に保存されていません。"
         } catch {
             guard !Task.isCancelled else { return }
