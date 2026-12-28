@@ -10,6 +10,19 @@ final class AuthoringFlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Keeps the screen at the point of failure with the result bundle.
+    override func record(_ issue: XCTIssue) {
+        keep(XCUIScreen.main.screenshot(), "failure")
+        super.record(issue)
+    }
+
+    private func keep(_ screenshot: XCUIScreenshot, _ name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func launch(_ arguments: [String] = ["--codexia-fixture-api"]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += arguments + ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
@@ -35,9 +48,9 @@ final class AuthoringFlowUITests: XCTestCase {
         return editor
     }
 
-    private func wait(_ element: XCUIElement, _ format: String, _ argument: String) {
+    private func wait(_ element: XCUIElement, _ format: String, _ argument: Any) {
         let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: format, argument), object: element)
+            predicate: NSPredicate(format: format, argumentArray: [argument]), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 15), .completed, "\(element)")
     }
 
@@ -52,15 +65,147 @@ final class AuthoringFlowUITests: XCTestCase {
     private func capture(_ app: XCUIApplication, _ name: String) {
         // Images are recorded only for a run that requested them.
         guard ProcessInfo.processInfo.environment["CODEXIA_SCREENSHOTS"] == "1" else { return }
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        keep(app.screenshot(), name)
     }
 
     private func back(_ app: XCUIApplication) {
         tap(app.navigationBars.buttons.element(boundBy: 0))
     }
+
+    private func expect(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element)", file: file, line: line)
+    }
+
+    /// The button is enabled only while the fixture holds a save response.
+    private func waitUntilResponseIsHeld(_ app: XCUIApplication) {
+        wait(app.buttons["fixture.release-held"], "isEnabled == %@", NSNumber(value: true))
+    }
+
+    /// Hands the link to the running app. `XCUIApplication.open` relaunches it, which would drop the
+    /// state that these tests are about.
+    private func open(_ app: XCUIApplication, projectLink id: String) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "codexia://project/\(id)")))
+        // The system may ask before it hands the link over, in the Simulator's own language.
+        let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+            .matching(NSPredicate(format: "label IN %@", ["Open", "開く"])).firstMatch
+        if confirm.waitForExistence(timeout: 5) { confirm.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+    }
+
+    /// Short check of the regular path: launch, work, manuscript.
+    func testAppSmoke() {
+        let app = launch()
+        expect(app.buttons[project])
+        capture(app, "smoke-01-library")
+        openProject(app)
+        capture(app, "smoke-02-outline")
+        tap(app.buttons[story])
+        let editor = app.textViews["原稿本文"]
+        expect(editor)
+        wait(editor, "value CONTAINS %@", "澪は窓を開けて")
+        capture(app, "smoke-03-writing")
+    }
+
+    /// One image per main screen. Each launch opens its screen directly, so the paths between
+    /// screens are verified by the other tests, not here.
+    func testAppScreenshots() {
+        let screens: [(String, (XCUIApplication) -> XCUIElement)] = [
+            ("library", { $0.buttons[self.project] }),
+            ("outline", { $0.buttons[self.story] }),
+            ("writing", { $0.textViews["原稿本文"] }),
+            ("history", { self.revisions($0).firstMatch }),
+            ("review", { $0.buttons["review.77777777-7777-4777-8777-777777777777"] }),
+            ("knowledge", { $0.buttons["knowledge.88888888-8888-4888-8888-888888888888"] }),
+            ("settings", { self.element($0, containing: "サーバーの版、fixture") }),
+            ("reading", { self.element($0, containing: "澪は窓を開けて") }),
+        ]
+        for (screen, content) in screens {
+            let app = launch(["--codexia-fixture-api", "--initial-screen", screen])
+            expect(content(app))
+            capture(app, "screen-\(screen)")
+        }
+    }
+
+    /// #2059: a manuscript reopened while its save is unanswered waits for it, and later input stays protected.
+    func testReopenWaitsForDelayedSaveAndKeepsLaterInput() {
+        let app = launch(["--codexia-fixture-api", "--fixture-scenario", "slow-network"])
+        let editor = openEditor(app, scene: story)
+        editor.tap()
+        editor.typeText("FirstProof")
+        waitUntilResponseIsHeld(app)
+
+        tap(app.buttons["戻る"])
+        tap(app.buttons[story])
+        XCTAssertFalse(editor.waitForExistence(timeout: 3), "保存の応答前に原稿が開いた")
+        tap(app.buttons["fixture.release-held"])
+        expect(editor)
+        wait(editor, "value CONTAINS %@", "FirstProof")
+
+        editor.tap()
+        editor.typeText("SecondProof")
+        waitUntilResponseIsHeld(app)
+        tap(app.buttons["戻る"])
+        tap(app.buttons["fixture.release-held"])
+        tap(app.buttons[story])
+        expect(editor)
+        wait(editor, "value CONTAINS %@", "SecondProof")
+        wait(editor, "value CONTAINS %@", "FirstProof")
+    }
+
+    /// #1723: links opened one after another end on the latest one. The fixture cannot order a link
+    /// against a suspended protection; that interleaving is not verified here.
+    func testSuccessiveDeepLinksEndOnTheLatestWork() throws {
+        let app = launch()
+        expect(app.buttons[project])
+        let otherStory = app.buttons["scene.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"]
+        try open(app, projectLink: "22222222-2222-4222-8222-222222222222")
+        expect(app.navigationBars["岬の郵便局"])
+        expect(otherStory)
+        try open(app, projectLink: String(project.dropFirst("project.".count)))
+        expect(app.navigationBars["霧の港の灯台守"])
+        expect(app.buttons[story])
+        XCTAssertFalse(otherStory.exists)
+    }
+
+    /// #1723: a link never discards input that could not be protected.
+    func testDeepLinkKeepsUnprotectedText() throws {
+        let app = launch(["--codexia-fixture-api", "--codexia-fixture-unprotectable"])
+        let editor = openEditor(app, scene: story)
+        editor.tap()
+        editor.typeText("SceneProof")
+
+        try open(app, projectLink: "22222222-2222-4222-8222-222222222222")
+        expect(element(app, containing: "画面を切り替える前に、最新の入力を端末へ保護できませんでした"))
+        XCTAssertTrue((editor.value as? String ?? "").contains("SceneProof"))
+    }
+
+    /// #1723: a link received after sign-out is dropped. The fixture cannot sign in as another
+    /// author, so replacing one session with another is not verified here.
+    func testDeepLinkAfterSignOutOpensNothing() throws {
+        let app = launch()
+        expect(app.buttons[project])
+        tap(app.buttons["account.entry"])
+        tap(app.buttons["account.signOut"])
+        tap(app.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier != %@", "サインアウト", "account.signOut")).firstMatch)
+        expect(app.buttons["account.signIn"])
+
+        try open(app, projectLink: String(project.dropFirst("project.".count)))
+        XCTAssertFalse(app.buttons[story].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["account.signIn"].exists)
+    }
+
+    // IME reconversion, selection and Undo are verified by hand: inserting text from a test does not
+    // go through the input method, so it is not evidence. With the Japanese romaji keyboard on a
+    // Simulator or device (`--codexia-fixture-api`), open the scene 「灯台の朝」 and:
+    //  1. Type "kiri" and pick 「霧」. Expected: the protection status says the input is unprotected
+    //     while composing, 「参照」 is disabled, and the committed text is exactly 「霧」.
+    //  2. Select the committed 「霧」, choose reconversion from the keyboard candidates and pick 「桐」.
+    //     Expected: only the selection is replaced; the surrounding text does not change.
+    //  3. Undo with a three-finger swipe to the left. Expected: 「霧」 returns with no leftover
+    //     composition; redo restores 「桐」.
+    //  4. While composing, tap 「戻る」. Expected: the unconfirmed-input notice appears and the
+    //     composition is not lost.
 
     func testSignedOutShellOffersSystemAccountEntry() {
         let app = launch([])
@@ -91,7 +236,7 @@ final class AuthoringFlowUITests: XCTestCase {
         app.terminate()
         app.launch()
         tap(app.buttons["account.entry"])
-        XCTAssertTrue(element(app, containing: "サーバーの版, fixture").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, containing: "サーバーの版、fixture").waitForExistence(timeout: 10))
         capture(app, "04-settings")
     }
 

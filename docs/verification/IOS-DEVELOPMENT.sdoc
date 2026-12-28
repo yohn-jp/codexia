@@ -1,0 +1,132 @@
+[DOCUMENT]
+MID: 111037b6980c4987bd590de476b95ddd
+TITLE: iOSの開発検証と開発用Macの運用手順
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: 798192c91f894567bc75d249e6c3c498
+STATEMENT: >>>
+**種別: 運用手順。** 対象読者は、Native iOSを変更して検証する開発者とエージェントである。検証段階の定義と各段階で主張できる範囲は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-verification-levels, iOSの検証段階]、Native iOS workflowの利用条件は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]が所有する。本書の手順は署名、実機配布、正式受入を扱わない。機材の購入、契約、外部公開、self-hosted runnerの登録も対象外とする。
+<<<
+
+[[SECTION]]
+MID: 20d2b2a908e54da7b5faf7b918fb80f2
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT-commands
+TITLE: 検証段階ごとのコマンド
+
+[TEXT]
+MID: 2b0b10840dc64c35a28e9c430982ca29
+STATEMENT: >>>
+コマンドはリポジトリルートで実行する。`pnpm ios:*`は`package.json`の定義であり、Linux用は`scripts/ios/dev-linux.sh`、Mac用は`scripts/ios/dev-mac.sh`を呼ぶ。workflowの`mode`は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]が所有する。
+
+| 段階 | 実行環境 | コマンド | 内容 |
+| --- | --- | --- | --- |
+| L1 | Linux | `pnpm ios:check` | Swiftの構文検査と、`CodexiaAppCore`の直接importの境界確認。型検査ではない |
+| L1 | Linux | `pnpm ios:test` | Transport、Editor、AppCoreの順に、固定した依存でSwiftPM試験を実行 |
+| L1 | Linux | `pnpm ios:fixture` | FixtureServerと生成型の契約試験 |
+| L2 | Mac | `pnpm ios:build` | アプリとUI試験の成果物をビルド。Simulatorは起動せず、IPAは作らない |
+| L3 | Mac | `pnpm ios:smoke` | `AuthoringFlowUITests/testAppSmoke`を実行 |
+| L3 | Mac | `pnpm ios:screenshot` | `AuthoringFlowUITests/testAppScreenshots`を実行し画面を保存 |
+| L3 | Mac | `bash scripts/ios/dev-mac.sh ui` | App UI試験の全件（8画面の撮影を除く）を実行 |
+| L3 | Mac | `bash scripts/ios/dev-mac.sh ui <試験名>` | `AuthoringFlowUITests`の試験を1件実行 |
+
+`pnpm ios:build`、`pnpm ios:smoke`、`pnpm ios:screenshot`は、`scripts/ios/dev-mac.sh`の`build`、`smoke`、`screenshot`に対応する。どれも`xcodebuild`を呼び、失敗したtoolの終了コードをそのまま返す。試験が1件も実行されない、またはすべてskipされた場合、試験の成果物が1つに定まらない場合、ビルドが追跡中の`Package.resolved`を変える場合は失敗する。実行の上限時間はworkflowのstep、または呼出し元が定める。
+
+次の環境変数は省略できる。
+
+| 環境変数 | 指定する値（省略時） |
+| --- | --- |
+| `CODEXIA_IOS_OUTPUT` | 今回の実行の保存先（`artifacts/ios/`の下の実行ごとのディレクトリ） |
+| `CODEXIA_IOS_DEVICE_ID` | 使うiOS 27のiPhone SimulatorのUDID（一覧の先頭） |
+| `CODEXIA_IOS_API_GENERATED` | 呼出し元が直前にSwift API clientを生成した場合だけ`1` |
+
+保存先には`.xcresult`と、`screenshot`では書き出した画像の`screenshots/`を置く。画像を保持するのは`screenshot`と失敗した試験だけで、画面の録画はしない。
+
+**Swift API clientの生成。** 生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`scripts/ios/generate-api.sh`が固定版PyYAMLの専用環境で、実行のたびに生成する。workflowは`generate-swift-api` actionで生成する。
+
+LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせる。クラウド開発環境では、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発環境]の共通入口`bash scripts/dev/exec.sh`を通して`pnpm`を実行する。この入口と`scripts/dev/setup.sh`はLinux専用であり、Macでは使わない。
+
+画像の保持と、一部の試験だけを実行した結果の扱いは、[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]に従う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 3212983788b4483ba0e22089a7117529
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT-setup
+TITLE: Macの初回準備
+
+[TEXT]
+MID: 271f45adf5b843388899d3c2be763d0c
+STATEMENT: >>>
+手元のMac、または開発専用のMac miniを使う。ローカルでの利用を基本とする。
+
+1. Xcode 27とiOS 27のiPhone Simulator runtimeを導入し、初回起動の構成を完了する。`xcodebuild -version`と`xcrun simctl list devices available`で確認する。
+2. `.node-version`の版のNode.jsと、`package.json`の`packageManager`が指定するpnpmを導入する。
+3. `python3`を用意する。生成用の固定環境は`generate-api.sh`が作る。初回は取得のための通信が必要になる。
+4. checkoutで`pnpm install --frozen-lockfile`を実行する。
+5. `pnpm ios:build`、`pnpm ios:smoke`の順に実行し、結果が保存先に残ることを確認する。
+
+依存の解決は追跡中の`Package.resolved`に従う。解決結果が変わる場合は検証を止め、依存更新として別に扱う。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ec40f138609f4aa2baca4f5c0eb3f77c
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT-remote
+TITLE: 専用Macを遠隔で使う場合
+
+[TEXT]
+MID: 73a818e8c2474e1393581ca45dc52d45
+STATEMENT: >>>
+**ビルドは任意コードの実行である。** Package plugin、build script、試験は実行ユーザーの権限で動く。差分を確認した信頼済みの変更だけを実行し、外部からの未確認の変更は実行しない。このMacには署名鍵、provisioning profile、Apple Accountの資格情報、本番の接続情報と資格情報、実際の原稿を置かない。
+
+| 項目 | 条件 |
+| --- | --- |
+| 接続経路 | LANまたは認証済みVPNの内側で、公開鍵認証のSSHを使う。パスワード認証は無効にし、インターネットへ直接公開しない |
+| ユーザー | 検証専用の非管理者アカウントを使う。個人の作業アカウントと共有しない |
+| 作業領域 | 検証専用アカウントの下に、変更ごとのcheckoutを作る |
+| 許可するコマンド | 対象commitの取得、初回準備の4、本書のL2・L3のコマンド、結果の回収、後始末。管理者権限を要する操作は、遠隔の検証と分けて機器の管理者が行う |
+| 実行期限 | 接続全体の上限時間を開始前に決め、超えた場合は自分が開始した実行を中断する |
+| 排他 | Simulatorを使う実行は1台のMacで同時に1件とする。開始時に`mkdir "$HOME/codexia-ios.lock"`が成功した場合だけ進め、終了時に削除する |
+| 結果の回収 | 終了コードと`CODEXIA_IOS_OUTPUT`のディレクトリをSSH経由で回収する。公開の場所へ置かない |
+| 消去 | 結果を回収した後、その変更のcheckoutを削除する。DerivedDataや保存先をcheckoutの外に指定した場合は、それも削除する |
+
+SSHのsessionだけでSimulatorのUI試験が動くことは前提にしない。初回にL3を実行して確認し、動かない場合は検証専用アカウントでログインした画面sessionから実行する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: c72902d771514b98a6d9ef48e377a164
+UID: DOC-VERIFICATION-IOS-DEVELOPMENT-recovery
+TITLE: 失敗からの復旧
+
+[TEXT]
+MID: 7fdce5899ddb4314938b7564ba926fd8
+STATEMENT: >>>
+どの場合も、先に残っている結果と終了コードを保存する。失敗した実行の出力は、再実行の成功で上書きしない。
+
+**接続の失敗。** 実行が始まったか分からない場合は、再接続して、自分が開始したプロセス、排他用ディレクトリ、結果ディレクトリを確認する。実行中なら重ねて開始しない。
+
+**中断と時間超過。** 自分が開始した`xcodebuild`などのプロセスが終了したことを確認する。自分で起動したSimulatorは、対象のUDIDを指定して`xcrun simctl shutdown <UDID>`で停止する。他の利用者のSimulatorは停止しない。実行中のプロセスがないことを確認してから、排他用ディレクトリを削除し、保存先を新しくして最初から実行する。
+
+**キャッシュの破損。** 次の順に、解消した時点で止める。
+
+1. 生成APIの不足や不整合が原因なら、生成物の`ios/CodexiaTransport/Sources/CodexiaAPI/Generated/`を削除し、Linuxは`pnpm ios:test`、Macは`pnpm ios:build`を実行して作り直す。
+2. ビルド成果物が原因なら、そのcheckoutが使ったDerivedDataだけを削除し、`pnpm ios:build`を実行する。場所は`artifacts/ios/derived-data`である。
+3. SwiftPMの解決や取得が原因なら、対象packageの`.build`を削除して再実行する。`Package.resolved`は削除も更新もしない。
+4. Simulatorの状態が原因なら、検証用の端末をUDIDで指定して`xcrun simctl erase <UDID>`を実行する。
+5. 解消しなければ、変更ごとのcheckoutを作り直す。
+
+同じ失敗が繰り返す場合は、原因を推測で断定せず、ログと結果bundleを添えて記録する。
+<<<
+
+[[/SECTION]]

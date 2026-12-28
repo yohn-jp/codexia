@@ -78,6 +78,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | SwiftUIの実装と責務 | [iOS SwiftUIアーキテクチャ](architecture/IOS-SWIFTUI-ARCHITECTURE.sdoc) — 画面構成、エディター、API接続、下書きの復旧 |
 | iOSネイティブ執筆 | [iOS執筆](design/MOBILE-AUTHORING.sdoc) — 執筆・読書中の操作と原稿保護 |
 | iOSネイティブの操作規則 | [ネイティブ操作](architecture/MOBILE-INTERACTION-UX.sdoc) |
+| 開発中の検証と開発用Mac | [iOSの開発検証](verification/IOS-DEVELOPMENT.sdoc) — Linux・Macのコマンド、準備、遠隔利用、復旧 |
 | ビルド・署名・実機検証 | [iOS配布・検証](deployment/IOS-CLIENT.sdoc) — 未署名IPAと個人端末での受入 |
 
 ## 配備から更新と復旧まで

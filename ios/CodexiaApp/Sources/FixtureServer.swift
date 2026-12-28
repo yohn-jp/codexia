@@ -1,20 +1,134 @@
 #if DEBUG
 import CodexiaAPI
+import CodexiaEditor
 #if canImport(CryptoKit)
 import CryptoKit
 #else
 import Crypto
 #endif
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HTTPTypes
 import OpenAPIRuntime
 
 private typealias Schema = Components.Schemas
 
+/// `--fixture-scenario <name>`, read only together with `--codexia-fixture-api`.
+enum FixtureScenario: String, CaseIterable, Sendable {
+    case normal
+    /// No work, manuscript, proposal or knowledge.
+    case empty
+    /// A save is committed, but its response is held until `FixtureControl.releaseHeldRequests()`.
+    case slowNetwork = "slow-network"
+    /// Reads answer until the first write; that write and every later request find no connection.
+    case offline
+    /// Another device commits just before the first save.
+    case saveConflict = "save-conflict"
+    /// Reads answer until the first write; that write and every later request get 401.
+    case sessionExpired = "session-expired"
+    case largeManuscript = "large-manuscript"
+    /// One proposal waits for review, as in `normal`.
+    case pendingReview = "pending-review"
+
+    struct Unknown: Error, Equatable { let value: String }
+
+    init(arguments: [String]) throws {
+        guard let flag = arguments.firstIndex(of: "--fixture-scenario") else {
+            self = .normal
+            return
+        }
+        let value = arguments.indices.contains(flag + 1) ? arguments[flag + 1] : ""
+        guard let scenario = Self(rawValue: value) else { throw Unknown(value: value) }
+        self = scenario
+    }
+}
+
+/// Holds responses until a test lets them go. No wait outlives its cancellation or a save that never arrives.
+actor FixtureGate {
+    /// The save ended without its response being held.
+    struct NotHeld: Error {}
+
+    private var held: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private var observers: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    private var missed = false
+
+    func hold() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    abandon()
+                    return
+                }
+                held[id] = continuation
+                missed = false
+                observers.values.forEach { $0.resume() }
+                observers = [:]
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    /// Returns once a response is held. Throws `NotHeld` when the save ended without one.
+    func waitUntilHeld() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                } else if !held.isEmpty {
+                    continuation.resume()
+                } else if missed {
+                    missed = false
+                    continuation.resume(throwing: NotHeld())
+                } else {
+                    observers[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    /// A save finished unheld: whoever waits for it, now or next, is told.
+    func abandon() {
+        missed = observers.isEmpty
+        observers.values.forEach { $0.resume(throwing: NotHeld()) }
+        observers = [:]
+    }
+
+    func release() {
+        held.values.forEach { $0.resume() }
+        held = [:]
+    }
+
+    private func cancel(_ id: UUID) {
+        held.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        observers.removeValue(forKey: id)?.resume(throwing: CancellationError())
+    }
+}
+
+enum FixtureControl {
+    static let gate = FixtureGate()
+
+    /// Returns once a save response is held; only then does a release have something to answer.
+    static func waitForHeldRequest() async throws { try await gate.waitUntilHeld() }
+
+    static func releaseHeldRequests() async { await gate.release() }
+}
+
 /// Answers the operations the screens call, with values built from the generated types.
 actor FixtureServer: ClientTransport {
     static let projectID = "11111111-1111-4111-8111-111111111111"
     static let sceneID = "33333333-3333-4333-8333-333333333333"
+    /// A second work with its own manuscript, so that switching works can be told apart.
+    static let secondProjectID = "22222222-2222-4222-8222-222222222222"
+    private static let secondProjectChapterID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    private static let secondProjectSceneID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     private static let secondSceneID = "44444444-4444-4444-8444-444444444444"
     private static let volumeID = "55555555-5555-4555-8555-555555555555"
     private static let chapterID = "66666666-6666-4666-8666-666666666666"
@@ -23,15 +137,33 @@ actor FixtureServer: ClientTransport {
     private static let placeID = "99999999-9999-4999-8999-999999999999"
     private static let date = Date(timeIntervalSince1970: 1_798_000_000)
 
+    private static let writes: Set = [
+        "persistence_document_patch", "persistence_document_restore_post", "persistence_changeset_approve_post",
+        "persistence_changeset_reject_post", "persistence_changeset_apply_post",
+    ]
+
+    private let scenario: FixtureScenario
+    private let gate: FixtureGate
+    private let nodes: [Schema.KnowledgeNodeBody]
+    private var cutOff = false
+    private var remoteCommitted = false
     private var documents: [Schema.PersistenceDocument] = []
     private var revisions: [String: [Schema.PersistenceDocumentRevision]] = [:]
-    private var changeSet: Schema.PersistenceChangeSetDesktopBody
+    private var changeSet: Schema.PersistenceChangeSetDesktopBody?
 
-    init() {
-        let scenes: [(String, String, String)] = [
+    init(scenario: FixtureScenario = .normal, gate: FixtureGate = FixtureControl.gate) {
+        self.scenario = scenario
+        self.gate = gate
+        guard scenario != .empty else {
+            nodes = []
+            return
+        }
+        nodes = Self.sampleNodes
+        var scenes: [(String, String, String)] = [
             (Self.sceneID, "灯台の朝", "　夜明けの｜灯台《とうだい》は、まだ薄い霧に包まれていた。\n　澪は窓を開けて、潮の匂いを確かめた。\n"),
             (Self.secondSceneID, "手紙", "原稿のコピー 🌙"),
         ]
+        if scenario == .largeManuscript { scenes[0].2 += manuscriptFixture(characterCount: 100_000) }
         documents = [
             Self.document(Self.volumeID, parent: nil, kind: "volume", title: "第一巻", order: "a", head: nil),
             Self.document(Self.chapterID, parent: Self.volumeID, kind: "chapter", title: "第一章　霧の港", order: "a", head: nil),
@@ -42,6 +174,15 @@ actor FixtureServer: ClientTransport {
             documents.append(Self.document(scene.0, parent: Self.chapterID, kind: "scene",
                                            title: scene.1, order: "a\(index)", head: revision.id))
         }
+        let other = Self.revision(Self.secondProjectSceneID, project: Self.secondProjectID, parent: nil,
+                                  markdown: "　岬の郵便局は、朝の七時に開く。\n")
+        revisions[Self.secondProjectSceneID] = [other]
+        documents += [
+            Self.document(Self.secondProjectChapterID, project: Self.secondProjectID, parent: nil,
+                          kind: "chapter", title: "序章　岬", order: "a", head: nil),
+            Self.document(Self.secondProjectSceneID, project: Self.secondProjectID, parent: Self.secondProjectChapterID,
+                          kind: "scene", title: "開局の朝", order: "a", head: other.id),
+        ]
         let original = "潮の匂い"
         let body = scenes[0].2
         let offset = Int32(body[..<body.range(of: original)!.lowerBound].utf16.count)
@@ -72,6 +213,20 @@ actor FixtureServer: ClientTransport {
             return segments[index + 1]
         }
         let documentID = segment(after: "documents")
+        let project = segment(after: "projects")
+        // Manuscripts, proposals and knowledge are reachable only through the work that owns them.
+        let projectDocuments = documents.filter { $0.projectId == project }
+        let owned = projectDocuments.contains { $0.id == documentID }
+        let proposal = changeSet.flatMap { $0.projectId == project ? $0 : nil }
+        let projectNodes = nodes.filter { $0.projectId == project }
+
+        if scenario == .offline || scenario == .sessionExpired {
+            if Self.writes.contains(operationID) { cutOff = true }
+            if cutOff {
+                if scenario == .offline { throw URLError(.notConnectedToInternet) }
+                return failure(.unauthorized, "UNAUTHORIZED")
+            }
+        }
 
         switch operationID {
         case "api_version_get":
@@ -79,14 +234,16 @@ actor FixtureServer: ClientTransport {
                 name: .codexia, version: "fixture", contractVersion: 1, profile: .full, auth: [],
                 runtime: .init(), modules: .init()))
         case "projects_list_get":
-            return try json(Schema.ProjectPageResponse(projects: [
+            return try json(Schema.ProjectPageResponse(projects: scenario == .empty ? [] : [
                 .init(id: Self.projectID, title: "霧の港の灯台守", settings: .init(), version: 1,
+                      createdAt: Self.date, updatedAt: Self.date),
+                .init(id: Self.secondProjectID, title: "岬の郵便局", settings: .init(), version: 1,
                       createdAt: Self.date, updatedAt: Self.date),
             ]))
         case "persistence_documents_get":
-            return try json(Schema.PersistenceDocumentListResponse(documents: documents))
+            return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments))
         case "persistence_document_get":
-            guard let document = documents.first(where: { $0.id == documentID }) else { return notFound() }
+            guard let document = projectDocuments.first(where: { $0.id == documentID }) else { return notFound() }
             let wanted = query["revision"] ?? document.headRevisionId
             guard let revision = revisions[documentID]?.first(where: { $0.id == wanted }) else { return notFound() }
             return try json(Schema.PersistenceDocumentGetResponse(document: document, revision: .init(
@@ -94,15 +251,24 @@ actor FixtureServer: ClientTransport {
                 parentRevisionId: revision.parentRevisionId, markdown: revision.markdown,
                 sha256: revision.sha256, authorId: revision.authorId, createdAt: revision.createdAt)))
         case "persistence_document_patch":
-            let save = try JSONDecoder().decode(Schema.SaveDocumentRequest.self, from: payload)
-            guard let head = revisions[documentID]?.first, head.id == save.baseRevisionId else { return conflict() }
-            return try json(commit(documentID, markdown: Self.applying(save.changes, to: head.markdown)))
+            let reply: (HTTPResponse, HTTPBody?)
+            do { reply = owned ? try patch(documentID, payload) : notFound() }
+            catch {
+                if scenario == .slowNetwork { await gate.abandon() }
+                throw error
+            }
+            if scenario == .slowNetwork {
+                if reply.0.status == .ok { try await gate.hold() } else { await gate.abandon() }
+            }
+            return reply
         case "persistence_document_restore_post":
             let restore = try JSONDecoder().decode(Schema.PersistenceDocumentRestoreRequest.self, from: payload)
+            guard owned else { return notFound() }
             guard let list = revisions[documentID], list.first?.id == restore.baseRevisionId,
                   let source = list.first(where: { $0.id == restore.sourceRevisionId }) else { return conflict() }
             return try json(commit(documentID, markdown: source.markdown))
         case "persistence_document_revisions_get":
+            guard owned else { return notFound() }
             return try json(Schema.DocumentRevisionPageResponse(revisions: (revisions[documentID] ?? []).map {
                 .init(id: $0.id, projectId: $0.projectId, documentId: $0.documentId,
                       parentRevisionId: $0.parentRevisionId, preview: String($0.markdown.prefix(80)),
@@ -110,7 +276,7 @@ actor FixtureServer: ClientTransport {
             }))
         case "project_search_get":
             let text = query["q"] ?? ""
-            return try json(Schema.ProjectSearchBody(query: text, results: documents.compactMap { document in
+            return try json(Schema.ProjectSearchBody(query: text, results: projectDocuments.compactMap { document in
                 guard let markdown = revisions[document.id]?.first?.markdown,
                       markdown.contains(text) || document.title.contains(text) else { return nil }
                 return .init(id: document.id, _type: .scene, name: document.title, snippet: String(markdown.prefix(60)))
@@ -118,61 +284,82 @@ actor FixtureServer: ClientTransport {
         case "project_modules_get":
             return try json([Schema.DesktopModuleResponseItem]())
         case "persistence_review_feed_get":
-            let state: Schema.DesktopNativeReviewFeedItem.statePayload = switch changeSet.status {
+            guard let proposal else { return try json(Schema.DesktopReviewFeedBody(items: [])) }
+            let state: Schema.DesktopNativeReviewFeedItem.statePayload = switch proposal.status {
             case .proposed: .proposed
             case .approved: .approved
             case .applied: .applied
             case .rejected: .rejected
             }
             return try json(Schema.DesktopReviewFeedBody(items: [.init(value2: .init(
-                kind: .native_hyphen_change_hyphen_set, id: changeSet.id, projectId: Self.projectID,
+                kind: .native_hyphen_change_hyphen_set, id: proposal.id, projectId: proposal.projectId,
                 createdAt: Self.date, state: state, approvalModel: .whole_hyphen_change_hyphen_set,
-                applicationModel: .transaction, changeSet: changeSet))]))
+                applicationModel: .transaction, changeSet: proposal))]))
         case "persistence_changeset_get":
-            return try json(Schema.PersistenceChangeSetDesktopResponseBody(changeSet: changeSet))
+            guard let proposal else { return notFound() }
+            return try json(Schema.PersistenceChangeSetDesktopResponseBody(changeSet: proposal))
         case "persistence_changeset_approve_post":
-            changeSet.status = .approved
-            changeSet.version += 1
-            return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: changeSet))
+            guard var updated = proposal else { return notFound() }
+            updated.status = .approved
+            updated.version += 1
+            changeSet = updated
+            return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: updated))
         case "persistence_changeset_reject_post":
-            changeSet.status = .rejected
-            changeSet.version += 1
-            return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: changeSet))
+            guard var updated = proposal else { return notFound() }
+            updated.status = .rejected
+            updated.version += 1
+            changeSet = updated
+            return try json(Schema.PersistenceChangeSetDesktopApprovalBody(changeSet: updated))
         case "persistence_changeset_apply_post":
-            changeSet.status = .applied
-            changeSet.version += 1
-            if let command = changeSet.operations.first?.value4?.command,
+            guard var updated = proposal else { return notFound() }
+            updated.status = .applied
+            updated.version += 1
+            changeSet = updated
+            if let command = updated.operations.first?.value4?.command,
                let head = revisions[command.documentId]?.first {
                 _ = commit(command.documentId, markdown: Self.applying(command.changes, to: head.markdown))
             }
             return try json(Schema.PersistenceChangeSetDesktopApplicationBody(
-                changeSet: changeSet, results: [], replayed: false))
+                changeSet: updated, results: [], replayed: false))
         case "persistence_nodes_get":
             let text = query["q"] ?? ""
             return try json(Schema.DesktopPersistenceNodeListBody(
-                nodes: Self.nodes.filter { text.isEmpty || ($0.name ?? "").contains(text) }, projectVersion: 1))
+                nodes: projectNodes.filter { text.isEmpty || ($0.name ?? "").contains(text) }, projectVersion: 1))
         case "persistence_node_get":
             let id = segment(after: "nodes")
-            guard let node = Self.nodes.first(where: { $0.id == id }) else { return notFound() }
+            guard let node = projectNodes.first(where: { $0.id == id }) else { return notFound() }
             return try json(Schema.PersistenceNodeBody(
                 node: node,
                 aliases: id == Self.heroID ? [.init(surface: "みお")] : [],
                 relations: [.init(sourceId: Self.heroID, targetId: Self.placeID, _type: "暮らしている")]))
         case "persistence_node_evidence_get":
+            guard projectNodes.contains(where: { $0.id == segment(after: "nodes") }) else { return notFound() }
             return try json(Schema.NodeEvidenceListBody(evidence: [.init(quote: "澪は窓を開けて")]))
         default:
             return notFound()
         }
     }
 
-    private static let nodes: [Components.Schemas.KnowledgeNodeBody] = [
+    private static let sampleNodes: [Components.Schemas.KnowledgeNodeBody] = [
         .init(id: heroID, projectId: projectID, _type: "character", name: "澪", status: .confirmed),
         .init(id: placeID, projectId: projectID, _type: "place", name: "灯台", status: .proposed),
     ]
 
+    private func patch(_ documentID: String, _ payload: Data) throws -> (HTTPResponse, HTTPBody?) {
+        let save = try JSONDecoder().decode(Components.Schemas.SaveDocumentRequest.self, from: payload)
+        if scenario == .saveConflict, !remoteCommitted, let head = revisions[documentID]?.first {
+            remoteCommitted = true
+            _ = commit(documentID, markdown: head.markdown + "　別の端末で書き足した一行。\n")
+        }
+        guard let head = revisions[documentID]?.first else { return notFound() }
+        guard head.id == save.baseRevisionId else { return try saveConflict(documentID, head: head) }
+        return try json(commit(documentID, markdown: Self.applying(save.changes, to: head.markdown)))
+    }
+
     private func commit(_ documentID: String, markdown: String) -> Components.Schemas.SaveDocumentResponse {
         let index = documents.firstIndex { $0.id == documentID }!
-        let revision = Self.revision(documentID, parent: documents[index].headRevisionId, markdown: markdown)
+        let revision = Self.revision(documentID, project: documents[index].projectId,
+                                     parent: documents[index].headRevisionId, markdown: markdown)
         revisions[documentID, default: []].insert(revision, at: 0)
         documents[index].headRevisionId = revision.id
         documents[index].version += 1
@@ -187,15 +374,15 @@ actor FixtureServer: ClientTransport {
         return String(decoding: units, as: UTF16.self)
     }
 
-    private static func document(_ id: String, parent: String?, kind: String, title: String,
+    private static func document(_ id: String, project: String = projectID, parent: String?, kind: String, title: String,
                                  order: String, head: String?) -> Components.Schemas.PersistenceDocument {
-        .init(id: id, projectId: projectID, parentId: parent, kind: kind, title: title, orderKey: order,
+        .init(id: id, projectId: project, parentId: parent, kind: kind, title: title, orderKey: order,
               headRevisionId: head, version: 1, createdAt: date, updatedAt: date)
     }
 
-    private static func revision(_ documentID: String, parent: String?, markdown: String)
+    private static func revision(_ documentID: String, project: String = projectID, parent: String?, markdown: String)
         -> Components.Schemas.PersistenceDocumentRevision {
-        .init(id: UUID().uuidString.lowercased(), projectId: projectID, documentId: documentID,
+        .init(id: UUID().uuidString.lowercased(), projectId: project, documentId: documentID,
               parentRevisionId: parent, markdown: markdown, sha256: sha256(markdown),
               authorId: "owner", createdAt: date)
     }
@@ -204,10 +391,23 @@ actor FixtureServer: ClientTransport {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func json(_ value: some Encodable) throws -> (HTTPResponse, HTTPBody?) {
+    private func saveConflict(_ documentID: String, head: Components.Schemas.PersistenceDocumentRevision) throws
+        -> (HTTPResponse, HTTPBody?) {
+        let document = documents.first { $0.id == documentID }!
+        return try json(Schema.SaveConflictResponse(
+            code: .PERSISTENCE_CONFLICT, error: "fixture",
+            current: .init(document: document, revision: .init(
+                id: head.id, projectId: head.projectId, documentId: head.documentId,
+                parentRevisionId: head.parentRevisionId, markdown: head.markdown,
+                sha256: head.sha256, authorId: head.authorId, createdAt: head.createdAt))),
+            status: .conflict)
+    }
+
+    private func json(_ value: some Encodable, status: HTTPResponse.Status = .ok) throws
+        -> (HTTPResponse, HTTPBody?) {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        return (.init(status: .ok, headerFields: [.contentType: "application/json"]),
+        return (.init(status: status, headerFields: [.contentType: "application/json"]),
                 HTTPBody(try encoder.encode(value)))
     }
 

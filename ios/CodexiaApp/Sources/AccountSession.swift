@@ -1,5 +1,7 @@
 import AuthenticationServices
 import CodexiaAPI
+import CodexiaAppCore
+import CodexiaEditor
 import CodexiaTransport
 import SwiftUI
 import UIKit
@@ -42,13 +44,9 @@ final class AccountSession: ObservableObject {
     private let session: (any AuthorSession)?
     private let journal: ProtectedDraftJournal?
     private var coordinators: [String: JournalSaveCoordinator] = [:]
-    private var activeSessionOperations = 0
-    private var closingSession = false
-    private var pendingDeepLink: NativeDeepLink?
-    private var deepLinkWaiting = false
-    private var savesInFlight: [String: Task<Result<SaveDisposition, any Error>, Never>] = [:]
-    private var authenticatedSubject: String?
-    private var sessionGeneration: UInt64 = 0
+    private var lifetime = SessionLifetime()
+    private var deepLink = DeepLinkState()
+    private let updates = DocumentUpdateQueue()
     private var activeEditorGuard: (id: UUID, protect: @MainActor () async throws -> Void)?
 
     init() {
@@ -86,21 +84,23 @@ final class AccountSession: ObservableObject {
         guard let session else { return }
         do {
             let subject = try await session.subject()
-            authenticatedSubject = subject
+            authenticated(subject)
             status = .signedIn(subject: subject)
             await loadProjects()
             await resolvePendingDeepLink()
-        } catch OAuthError.signInRequired {
-            dropDeepLink()
-            status = .signedOut
         } catch {
+            guard !SessionLifetime.requiresSignIn(after: error) else {
+                dropDeepLink()
+                status = .signedOut
+                return
+            }
             // Signing in again would revoke the stored grant; a lost connection only needs a retry.
             status = .unavailable("セッションを確認できませんでした。接続を確認して再試行してください。")
         }
     }
 
     func signIn() async {
-        guard activeSessionOperations == 0, !closingSession else {
+        guard lifetime.activeOperations == 0, !lifetime.isClosing else {
             accountNotice = "処理中のAPI操作が完了してから再認証してください。"
             return
         }
@@ -117,7 +117,7 @@ final class AccountSession: ObservableObject {
                 accountNotice = "再認証前に、最新の入力を端末へ保護できませんでした。"
                 return
             }
-            guard activeSessionOperations == 0 else {
+            guard lifetime.activeOperations == 0 else {
                 accountNotice = "保護またはAPI操作が完了してから再認証してください。"
                 return
             }
@@ -130,26 +130,25 @@ final class AccountSession: ObservableObject {
         projectLoadMessage = nil
         do {
             if requiresReauthentication {
-                closingSession = true
+                lifetime.beginClosing()
                 _ = try await oauth.signOut()
                 coordinators.removeAll()
-                authenticatedSubject = nil
-                sessionGeneration &+= 1
-                closingSession = false
+                lifetime.end()
+                lifetime.endClosing()
             }
             let subject = try await oauth.signIn(presentation: OAuthPresentation(anchor: anchor))
-            authenticatedSubject = subject
+            authenticated(subject)
             status = .signedIn(subject: subject)
             await loadProjects()
             await resolvePendingDeepLink()
         } catch is CancellationError {
-            closingSession = false
+            lifetime.endClosing()
             status = .signedOut
         } catch OAuthError.authorizationDenied {
-            closingSession = false
+            lifetime.endClosing()
             status = .signedOut
         } catch {
-            closingSession = false
+            lifetime.endClosing()
             status = .unavailable("認証を完了できませんでした。接続を確認してもう一度お試しください。")
         }
     }
@@ -157,7 +156,7 @@ final class AccountSession: ObservableObject {
     /// Logout never deletes a local draft. A caller must run the authoring
     /// coordinator's draft-protection guard before reaching this method.
     func signOut() async {
-        guard activeSessionOperations == 0, !closingSession else {
+        guard lifetime.activeOperations == 0, !lifetime.isClosing else {
             accountNotice = "処理中の保護またはAPI操作が終わるまでサインアウトできません。"
             return
         }
@@ -166,13 +165,13 @@ final class AccountSession: ObservableObject {
             accountNotice = "サインアウト前に、最新の入力を端末へ保護できませんでした。"
             return
         }
-        guard activeSessionOperations == 0 else {
+        guard lifetime.activeOperations == 0 else {
             accountNotice = "保護またはAPI操作が終わるまでサインアウトできません。"
             return
         }
         guard let session else { status = .signedOut; return }
-        closingSession = true
-        defer { closingSession = false }
+        lifetime.beginClosing()
+        defer { lifetime.endClosing() }
         dropDeepLink()
         do {
             let revocation = try await session.signOut()
@@ -180,8 +179,7 @@ final class AccountSession: ObservableObject {
             projectNextCursor = nil
             projectLoadMessage = nil
             coordinators.removeAll()
-            authenticatedSubject = nil
-            sessionGeneration &+= 1
+            lifetime.end()
             status = .signedOut
             if case .unconfirmed = revocation {
                 accountNotice = "サインアウトしました。サーバー側のtoken失効は確認できませんでした。"
@@ -195,10 +193,9 @@ final class AccountSession: ObservableObject {
     }
 
     func loadProjects(continuing: Bool = false) async {
-        guard status.isSignedIn, let subject = authenticatedSubject, !isLoadingProjects else { return }
+        guard status.isSignedIn, let scope = lifetime.scope, !isLoadingProjects else { return }
         let cursor = continuing ? projectNextCursor : nil
         guard !continuing || cursor != nil else { return }
-        let generation = sessionGeneration
         if !continuing {
             projects = []
             projectNextCursor = nil
@@ -207,7 +204,7 @@ final class AccountSession: ObservableObject {
         projectLoadMessage = nil
         defer { isLoadingProjects = false }
         func sameSession() -> Bool {
-            status.isSignedIn && authenticatedSubject == subject && sessionGeneration == generation
+            status.isSignedIn && lifetime.scope == scope
         }
         do {
             let page = try await read { client in
@@ -235,7 +232,7 @@ final class AccountSession: ObservableObject {
             return try await withTransport { try await operation($0.strictClient) }
         } catch {
             let cause = APIFailure.unwrap(error)
-            if (cause as? APIFailure)?.status == 401 { status = .reauthenticationRequired }
+            if SessionLifetime.requiresSignIn(after: cause) { status = .reauthenticationRequired }
             throw cause
         }
     }
@@ -297,12 +294,11 @@ final class AccountSession: ObservableObject {
 
     func prepareCoordinator(projectID: String) async throws -> PreparedProjectSession {
         try await withCoordinator(projectID: projectID) { coordinator in
-            guard let authorID = authenticatedSubject, let config else { throw OAuthError.signInRequired }
+            guard let scope = lifetime.scope, let config else { throw OAuthError.signInRequired }
             return PreparedProjectSession(
                 projectID: projectID,
-                authorID: authorID,
+                scope: scope,
                 apiOrigin: config.origin,
-                generation: sessionGeneration,
                 coordinator: coordinator
             )
         }
@@ -332,8 +328,10 @@ final class AccountSession: ObservableObject {
     /// The whole restore is in flight from its first step: opening the manuscript waits for it.
     func restore(projectID: String, documentID: String, sourceRevisionID: String,
                  sourceText: String) async throws -> SaveDisposition {
-        try await tracked(projectID: projectID, documentID: documentID) {
+        guard let session = lifetime.scope else { throw OAuthError.signInRequired }
+        return try await tracked(session: session, projectID: projectID, documentID: documentID) {
             let prepared = try await self.prepareCoordinator(projectID: projectID)
+            guard prepared.scope == session else { throw OAuthError.signInRequired }
             let head = try await self.loadDocument(projectID: projectID, documentID: documentID)
             return try await self.withPreparedCoordinator(prepared) { coordinator in
                 try await coordinator.restore(documentID: documentID, sourceRevisionID: sourceRevisionID,
@@ -355,47 +353,31 @@ final class AccountSession: ObservableObject {
 
     /// Opening a manuscript waits for its save in flight. Otherwise the new editor would restore
     /// the old base revision and could no longer protect later input once the receipt arrives.
-    func waitForSave(projectID: String, documentID: String) async {
-        while let pending = savesInFlight["\(projectID)/\(documentID)"] {
-            _ = await pending.value
-            await Task.yield()
-        }
+    func waitForSave(projectID: String, documentID: String) async throws {
+        guard let session = lifetime.scope else { throw OAuthError.signInRequired }
+        try await updates.wait(for: DocumentScope(session: session, projectID: projectID, documentID: documentID),
+                               isCurrent: { self.lifetime.scope == session })
     }
 
     private func tracked(
         _ prepared: PreparedProjectSession, documentID: String,
         _ operation: @escaping @Sendable (JournalSaveCoordinator) async -> SaveDisposition
     ) async -> SaveDisposition {
-        let result = await tracked(projectID: prepared.projectID, documentID: documentID) {
+        let result = await tracked(session: prepared.scope, projectID: prepared.projectID, documentID: documentID) {
             try await self.withPreparedCoordinator(prepared) { await operation($0) }
         }
         return (try? result.get()) ?? .atRisk
     }
 
-    /// Queues one update of a manuscript behind the one in flight. It is registered before anything
-    /// suspends, so `waitForSave` covers it, and it runs only for the session that asked for it.
+    /// Queues one update of a manuscript. It runs only for the session that asked for it.
     private func tracked(
-        projectID: String, documentID: String,
+        session: SessionScope, projectID: String, documentID: String,
         _ operation: @escaping @MainActor () async throws -> SaveDisposition
     ) async -> Result<SaveDisposition, any Error> {
-        let key = "\(projectID)/\(documentID)"
-        let generation = sessionGeneration
-        let subject = authenticatedSubject
-        let previous = savesInFlight[key]
-        let task = Task { @MainActor () -> Result<SaveDisposition, any Error> in
-            _ = await previous?.value
-            do {
-                guard sessionGeneration == generation, authenticatedSubject == subject else {
-                    throw OAuthError.signInRequired
-                }
-                return .success(try await operation())
-            } catch { return .failure(error) }
-        }
-        savesInFlight[key] = task
-        let result = await task.value
-        // A later update may already be queued; only the last one clears the entry.
-        if savesInFlight[key] == task { savesInFlight[key] = nil }
-        return result
+        await updates.run(
+            DocumentScope(session: session, projectID: projectID, documentID: documentID),
+            isCurrent: { self.lifetime.scope == session },
+            operation: operation)
     }
 
     func conflictHead(_ prepared: PreparedProjectSession, documentID: String) async throws -> LoadedSceneDocument {
@@ -413,12 +395,11 @@ final class AccountSession: ObservableObject {
     }
 
     private func withTransport<T>(_ operation: (APITransport) async throws -> T) async throws -> T {
-        guard let session, let config, !closingSession else { throw OAuthError.sessionBusy }
-        activeSessionOperations += 1
+        guard let session, let config, lifetime.beginOperation() else { throw OAuthError.sessionBusy }
         defer { endSessionOperation() }
         do {
             let subject = try await session.subject()
-            authenticatedSubject = subject
+            authenticated(subject)
             let transport = try session.makeTransport()
             guard transport.origin == config.origin else { throw APITransportError.invalidOrigin }
             return try await operation(transport)
@@ -429,8 +410,7 @@ final class AccountSession: ObservableObject {
     }
 
     private func withCoordinator<T>(projectID: String, operation: (JournalSaveCoordinator) async throws -> T) async throws -> T {
-        guard let session, let config, let journal, !closingSession else { throw OAuthError.sessionBusy }
-        activeSessionOperations += 1
+        guard let session, let config, let journal, lifetime.beginOperation() else { throw OAuthError.sessionBusy }
         defer { endSessionOperation() }
         let subject: String
         do { subject = try await session.subject() }
@@ -459,60 +439,81 @@ final class AccountSession: ObservableObject {
     }
 
     private func withPreparedCoordinator<T>(_ prepared: PreparedProjectSession, operation: (JournalSaveCoordinator) async throws -> T) async throws -> T {
-        guard !closingSession, let config,
-              prepared.generation == sessionGeneration,
-              prepared.authorID == authenticatedSubject,
-              prepared.apiOrigin == config.origin else {
+        guard let config,
+              prepared.scope == lifetime.scope,
+              prepared.apiOrigin == config.origin,
+              lifetime.beginOperation() else {
             throw OAuthError.signInRequired
         }
-        activeSessionOperations += 1
         defer { endSessionOperation() }
         return try await operation(prepared.coordinator)
     }
 
+    private func authenticated(_ subject: String) {
+        // A link held for one account is never followed by another.
+        if lifetime.authenticate(subject) { dropDeepLink() }
+    }
+
     private func endSessionOperation() {
-        activeSessionOperations -= 1
-        guard activeSessionOperations == 0, deepLinkWaiting else { return }
-        deepLinkWaiting = false
-        Task { await resolvePendingDeepLink() }
+        guard lifetime.endOperation() else { return }
+        let effect = deepLink.handle(.operationsSettled, session: deepLinkSession)
+        guard effect != .nothing else { return }
+        Task { await follow(effect) }
     }
 
     func receive(_ url: URL) {
         // OAuth callback handling belongs exclusively to ASWebAuthenticationSession.
         // App links are accepted only for a project UUID and never carry identity.
         guard let link = NativeDeepLink(url: url) else { return }
-        // A link belongs to the current session. `.checking` is the launch that restores it.
-        guard !closingSession, status.isSignedIn || status == .checking else { return }
-        pendingDeepLink = link
-        guard status.isSignedIn else { return }
-        Task { await resolvePendingDeepLink() }
+        let effect = deepLink.handle(.received(projectID: link.projectID), session: deepLinkSession)
+        guard effect != .nothing else { return }
+        Task { await follow(effect) }
     }
 
     func resolvePendingDeepLink() async {
-        guard status.isSignedIn, !closingSession, let link = pendingDeepLink else { return }
-        let generation = sessionGeneration
-        do { try await activeEditorGuard?.protect() }
-        catch {
-            accountNotice = "画面を切り替える前に、最新の入力を端末へ保護できませんでした。"
+        await follow(deepLink.handle(.evaluate, session: deepLinkSession))
+    }
+
+    private var deepLinkSession: DeepLinkState.Session {
+        // A link belongs to the current session. `.checking` is the launch that restores it.
+        if lifetime.isClosing { return .closed }
+        if status == .checking { return .restoring }
+        guard status.isSignedIn, let scope = lifetime.scope else { return .closed }
+        return .active(scope)
+    }
+
+    private func follow(_ effect: DeepLinkState.Effect) async {
+        switch effect {
+        case .nothing:
             return
-        }
-        // Protection suspends: the session may have ended and a newer link may have arrived.
-        guard status.isSignedIn, !closingSession, sessionGeneration == generation,
-              pendingDeepLink == link else { return }
-        guard activeSessionOperations == 0 else {
-            deepLinkWaiting = true
+        case .protect(let requestID):
+            let protection: DeepLinkState.Protection
+            do {
+                try await activeEditorGuard?.protect()
+                protection = .protected
+            } catch ProductAPIError.compositionInProgress {
+                protection = .composing
+            } catch {
+                protection = .failed
+            }
+            await follow(deepLink.handle(
+                .protectionFinished(requestID: requestID, protection, busy: lifetime.activeOperations > 0),
+                session: deepLinkSession))
+        case .hold(.busy):
             accountNotice = "保護または保存の処理が終わり次第、作品を切り替えます。"
-            return
+        case .hold(.composing):
+            accountNotice = "入力中の変換を確定すると、作品を切り替えます。"
+        case .hold(.protectionFailed):
+            accountNotice = "画面を切り替える前に、最新の入力を端末へ保護できませんでした。リンクをもう一度開いてください。"
+        case .navigate(let projectID):
+            accountNotice = nil
+            pendingProjectID = projectID
         }
-        pendingDeepLink = nil
-        accountNotice = nil
-        pendingProjectID = link.projectID
     }
 
     private func dropDeepLink() {
-        pendingDeepLink = nil
+        _ = deepLink.handle(.discard, session: deepLinkSession)
         pendingProjectID = nil
-        deepLinkWaiting = false
     }
 
     func registerActiveEditorGuard(_ protect: @escaping @MainActor () async throws -> Void) -> UUID {
@@ -536,7 +537,7 @@ final class AccountSession: ObservableObject {
             accountNotice = "サインアウト前に、最新の入力を端末へ保護できませんでした。"
             return
         }
-        guard activeSessionOperations == 0 else {
+        guard lifetime.activeOperations == 0 else {
             accountNotice = "保護または保存の処理が終わるまでサインアウトできません。"
             return
         }
@@ -564,9 +565,9 @@ struct LoadedSceneDocument: Sendable, Hashable, Identifiable {
 
 struct PreparedProjectSession: Sendable {
     let projectID: String
-    let authorID: String
+    /// The sign-in that prepared it; combine with a document ID into a `DocumentScope`.
+    let scope: SessionScope
     let apiOrigin: URL
-    let generation: UInt64
     let coordinator: JournalSaveCoordinator
 }
 
