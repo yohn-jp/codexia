@@ -57,6 +57,7 @@ const BLOCKER = {
   'incomplete-state-evidence': '観測の証跡が不足しています',
   'incompatible-ordinary-update': '通常更新では扱えない変更を含みます',
   'missing-preservation-evidence': '保全（バックアップ）の証跡がありません',
+  'missing-backup-destination': '更新前バックアップの保存先が未設定です',
   'missing-or-expired-window': '承認ウィンドウがありません、または期限切れです',
   'unverified-installed-backend-publication': '稼働中 Backend の公開元を署名済み Release で確認できません',
   'stale-backend-candidate': '認定 Backend が古くなっています',

@@ -1119,6 +1119,14 @@ export async function runLocalBootstrap({ command, deps }) {
         // A protected restore has its own admission; it is never redirected to removal.
         if (!observed.probeRepair && !deps.recoverRestored)
           stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
+        if (first.plan.blockers.includes('missing-backup-destination'))
+          throw new NeedsAction(
+            'BACKUP_DESTINATION_REQUIRED',
+            `Backend の更新には更新前バックアップが必要ですが、保存先が未設定です。${
+              changeStarted ? '承認済みの先行変更は適用済みで、更新は開始していません' : '何も変更していません'
+            }`,
+            'sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup の後、Console でバックアップの保存先を確定して run を再実行',
+          );
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
