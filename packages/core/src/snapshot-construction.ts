@@ -68,13 +68,25 @@ function projectSnapshotFiles({
   };
   const addInline = (
     key: string,
-    content: string,
+    source: () => string,
     { encoding = 'utf8', documentId, metadata }: { encoding?: 'utf8' | 'base64'; documentId?: string; metadata?: boolean } = {},
   ) => {
+    // Serialized and hashed on first use: a proposal is validated under the project lock and reads only the files it names.
+    let content: string | undefined;
+    let revision: string | undefined;
+    const read = () => {
+      content ??= source();
+      return content;
+    };
     add(key, {
-      content,
+      get content() {
+        return read();
+      },
       encoding,
-      revision: hash(Buffer.from(content, encoding)),
+      get revision() {
+        revision ??= hash(Buffer.from(read(), encoding));
+        return revision;
+      },
       ...(documentId ? { documentId } : {}),
       ...(metadata ? { metadata: true } : {}),
     });
@@ -119,7 +131,7 @@ function projectSnapshotFiles({
         order: document.orderKey,
         ...(document.kind === 'scene' ? { manuscript: manuscriptPath } : {}),
       };
-      addInline(metadataPath, YAML.stringify(projectedMetadata), { documentId: document.id, metadata: true });
+      addInline(metadataPath, () => YAML.stringify(projectedMetadata), { documentId: document.id, metadata: true });
     } else if (logicalId !== document.id) {
       // Preserve explicitly mapped identities for documents with no metadata file.
       logicalDocumentIds[document.id] = logicalId;
@@ -144,7 +156,7 @@ function projectSnapshotFiles({
     }
     const content = record.value.content;
     if (typeof content !== 'string') fail(422, 'invalid_artifact', 'Artifact body must be text');
-    addInline(record.key, content, { encoding: record.value.encoding === 'base64' ? 'base64' : 'utf8' });
+    addInline(record.key, () => content, { encoding: record.value.encoding === 'base64' ? 'base64' : 'utf8' });
   }
   const documentMappings = documents
     .filter(document => document.kind === 'scene')
