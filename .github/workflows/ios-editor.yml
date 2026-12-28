@@ -34,8 +34,7 @@ jobs:
   editor:
     name: Native iOS (${{ matrix.lane }})
     runs-on: xcode-27
-    # The app lane builds and tests in one step.
-    timeout-minutes: ${{ matrix.lane == 'app' && 75 || 45 }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -75,8 +74,7 @@ jobs:
         run: swift test --force-resolved-versions --jobs 4
       - name: Run app verification
         if: ${{ matrix.lane == 'app' }}
-        # A backstop only: the script bounds each stage itself and then exports partial results.
-        timeout-minutes: 65
+        timeout-minutes: 40
         env:
           COMMAND: ${{ inputs.mode == 'build-only' && 'build' || inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Debug fixture (FixtureServer.swift) を生成Clientで検査する。LinuxとmacOSで実行できる。
-# 生成APIの鮮度判定と同時実行の排他は呼び出し元の dev-linux.sh (pnpm ios:fixture) が担う。
+# 生成APIは呼び出し元 (pnpm ios:fixture と verify-linux-swift.sh) が用意する。
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -11,10 +11,7 @@ fi
 
 # 毎回同じ場所へコピーし、SwiftPMの差分ビルドを効かせる。
 work=$root/ios/CodexiaFixtureTests/.build
-if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then
-  # 外部の作業場所はworktree間で共有されるため、worktreeごとに分ける。
-  work=$CODEXIA_IOS_SCRATCH/$(printf %s "$root" | sha256sum | cut -c1-16)/CodexiaFixtureTests
-fi
+if [[ -n ${CODEXIA_IOS_SCRATCH:-} ]]; then work=$CODEXIA_IOS_SCRATCH/CodexiaFixtureTests; fi
 stage=$work/package
 
 rm -rf "$stage"
