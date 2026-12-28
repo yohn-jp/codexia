@@ -27,6 +27,7 @@ import {
   assertEvidenceRevisions,
   assertKnowledgeRevision,
   assertStaticallyApplicable,
+  isVersionIndependentMetadataWrite,
   validateApplyPreconditions,
 } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
@@ -281,7 +282,12 @@ export class ModuleProposals {
       };
       for (const operation of proposal.operations) {
         assertCurrentOperation(operation);
-        if (advanced) await validateApplyPreconditions(transaction, projectId, manifest, proposal, operation);
+        if (advanced) {
+          await validateApplyPreconditions(transaction, projectId, manifest, proposal, operation);
+          if (!operation.writes.every(write => isVersionIndependentMetadataWrite(manifest, write))) {
+            fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
+          }
+        }
         await assertStaticallyApplicable(transaction, projectId, manifest, operation, hierarchyMappings);
         assertKnowledgeRevision(manifest, operation);
         assertEvidenceRevisions(manifest, proposal, operation);

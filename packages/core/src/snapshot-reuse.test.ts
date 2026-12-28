@@ -112,7 +112,7 @@ test('current reads reuse the durable snapshot, concurrent cold builders agree, 
   const store = new CoreStore({ persistence: instrumented.persistence });
   const concurrent = await Promise.all([store.readTreeSnapshot(project.id), store.readTreeSnapshot(project.id)]);
   assert.deepEqual(concurrent[0], concurrent[1]);
-  assert.equal(instrumented.counts.snapshotMisses, 2);
+  assert.equal(instrumented.counts.snapshotMisses, 3);
   const durable = await persistence.read(reader =>
     reader.getModuleRecord(
       project.id as ProjectId,
@@ -1159,4 +1159,49 @@ test('concurrent reads of an unsaved version construct it once, and a failed con
   constructions = 0;
   await shared.reader(project.id);
   assert.equal(constructions, 0);
+});
+
+test('a delayed initial snapshot miss reuses the version already persisted by another reader', { timeout: 15_000 }, async () => {
+  const project = await createProject();
+  let reached!: () => void;
+  let resume!: () => void;
+  const initialReadFinished = new Promise<void>(resolve => {
+    reached = resolve;
+  });
+  const release = new Promise<void>(resolve => {
+    resume = resolve;
+  });
+  const counted = countSnapshotReads(persistence, async () => {});
+  let delay = true;
+  const delayed = new Proxy(counted.persistence, {
+    get(target, key) {
+      if (key !== 'read') {
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+      return async <T>(work: (reader: PersistenceReader) => Promise<T>) => {
+        const shouldDelay = delay;
+        delay = false;
+        const value = await target.read(work);
+        if (shouldDelay) {
+          reached();
+          await release;
+        }
+        return value;
+      };
+    },
+  });
+  const store = new CoreStore({ persistence: delayed });
+  const late = store.readTreeSnapshot(project.id);
+  try {
+    await initialReadFinished;
+    const first = await store.readTreeSnapshot(project.id);
+    const constructions = counted.counts.listDocuments;
+    resume();
+    assert.deepEqual(await late, first);
+    assert.equal(counted.counts.listDocuments, constructions);
+  } finally {
+    resume();
+    await late;
+  }
 });
