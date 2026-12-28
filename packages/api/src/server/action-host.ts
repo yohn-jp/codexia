@@ -17,7 +17,7 @@ import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
 import type { CoreActionBuilder } from './core-actions.js';
-import type { WithCoauthorGrant } from './handler-context.js';
+import type { AdmittedRequest, WithCoauthorGrant } from './handler-context.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import type { ReceiptReader } from './receipt-read.js';
@@ -95,6 +95,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     withCoauthorGrant?: WithCoauthorGrant,
     receiptReader?: ReceiptReader,
     pinnedRead = false,
+    requireCurrentMcpAssignment?: AdmittedRequest['requireCurrentMcpAssignment'],
   ): ApiActionHost => {
     const host: ApiActionHost = {
       projectId,
@@ -126,6 +127,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
               withCoauthorGrant,
               receiptReader,
               pinnedRead,
+              requireCurrentMcpAssignment,
             ),
       propose: async (operations: ChangeOperation[], evidence?: ProposalEvidence[], proposalId?: string, proposalSignal?: AbortSignal) => {
         if (access === 'public') throw httpFailure(403, 'PUBLIC_PROPOSAL_DENIED', 'Public module requests cannot propose changes');
@@ -307,6 +309,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       };
       host.linkedReader = async (linkedProjectId: string) => {
         assertAssignedProject(linkedProjectId, allowedProjectIds);
+        await requireCurrentMcpAssignment?.([linkedProjectId]);
         if (!(await findAuthorizedProject(linkedProjectId, allowedProjectIds)))
           throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Linked project was not found');
         return freshReader(linkedProjectId);

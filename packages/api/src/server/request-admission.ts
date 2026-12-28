@@ -312,11 +312,16 @@ export function createRequestAdmission(dependencies: {
               });
             })
         : undefined;
-    const requireCurrentMcpAssignment = async (): Promise<void> => {
+    const referencedProjects = new Set(resolvedProjectId ? [resolvedProjectId] : []);
+    const requireCurrentMcpAssignment = async (projectIds: readonly string[] = []): Promise<void> => {
       if (!admittedMcpClient || !authenticateOAuthMcp) return;
       try {
         const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId);
-        if (resolvedProjectId) assertAssignedProject(resolvedProjectId, assigned);
+        for (const id of referencedProjects) assertAssignedProject(id, assigned);
+        if (!resolvedProjectId && projectIds.some(id => !assigned.includes(id)))
+          throw httpFailure(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'MCP client assignment changed during the request');
+        for (const id of projectIds) assertAssignedProject(id, assigned);
+        for (const id of projectIds) referencedProjects.add(id);
       } catch (error) {
         if (!(error instanceof OAuthAuthenticationError)) throw error;
         rejectOAuth(error);

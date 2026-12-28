@@ -3,7 +3,7 @@ import type { EventStreamAuthorization } from '../../auth-credentials.js';
 import type { FastifyHttpContributionRoute } from '../../http-contributions.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
-import { httpFailure } from '../http-support.js';
+import { httpFailure, isRecord } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
 import { createWebRequest, serveModuleResponse } from '../web-bridge.js';
 
@@ -112,7 +112,11 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         resolvePublishingAuthor,
         withCoauthorGrant,
         admittedMcpClient,
+        false,
+        requireCurrentMcpAssignment,
       );
+      // The SDK may return a streaming Response before the tool has completed.
+      if (mcpStreamableRoute && admittedMcpClient) host.authorizeResult = requireCurrentMcpAssignment;
       if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
         const { clientId, userId } = admittedMcpClient;
         host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
@@ -133,7 +137,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         host,
         localInference,
       );
-      await requireCurrentMcpAssignment();
+      if (!(host.authorizeResult && isRecord(parsedBody) && parsedBody.method === 'tools/call')) await requireCurrentMcpAssignment();
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       reply.hijack();
       await serveModuleResponse(result, response, signal);

@@ -86,12 +86,23 @@ function apiError(error: unknown) {
 export function guarded<TArgs>(handler: (args: TArgs, ctx: ServerContext) => Promise<ToolResponse>) {
   return async (args: TArgs, ctx: ServerContext) =>
     toolCancellation.run(ctx.mcpReq.signal, async () => {
+      let result: ToolResponse;
       try {
-        return await handler(args, ctx);
+        result = await handler(args, ctx);
       } catch (error) {
         if (ctx.mcpReq.signal.aborted) throw error;
+        result = apiError(error);
+      }
+      const authorizeResult = ctx.http?.authInfo?.extra?.authorizeResult as (() => Promise<void>) | undefined;
+      try {
+        await authorizeResult?.();
+      } catch (error) {
+        if (ctx.mcpReq.signal.aborted) throw error;
+        if (isRecord(error) && typeof error.code === 'string' && typeof error.message === 'string')
+          return errorResult(error.code, error.message);
         return apiError(error);
       }
+      return result;
     });
 }
 

@@ -43,7 +43,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     return store.writingStatsSnapshot(projectId, selected.pinned);
   };
   return {
-    projects_list_get: async ({ query, reply, admittedMcpClient, json }) => {
+    projects_list_get: async ({ query, reply, admittedMcpClient, requireCurrentMcpAssignment, json }) => {
       const { limit = projectListLimit } = reply.request.query as { limit?: number };
       let cursor: ProjectPageCursor | undefined;
       try {
@@ -53,6 +53,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       }
 
       const page = await access.listVisibleProjectsPage(limit, cursor, admittedMcpClient?.projectIds);
+      await requireCurrentMcpAssignment(admittedMcpClient?.projectIds);
       json(200, { projects: page.projects, nextCursor: page.nextCursor ? encodeProjectPageCursor(page.nextCursor) : null });
       return;
     },
@@ -63,11 +64,12 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(201, project);
       return;
     },
-    review_queue_get: async ({ canReviewPrivateChangeSets, admittedMcpClient, json }) => {
+    review_queue_get: async ({ canReviewPrivateChangeSets, admittedMcpClient, requireCurrentMcpAssignment, json }) => {
       if (!store.reviewQueue)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const projectIds = admittedMcpClient ? [...admittedMcpClient.projectIds] : null;
       const queue = await store.reviewQueue(projectIds, { excludePrivateProposals: !canReviewPrivateChangeSets });
+      await requireCurrentMcpAssignment(projectIds ?? undefined);
       json(200, {
         ...queue,
         items: queue.items.map(item => ({
