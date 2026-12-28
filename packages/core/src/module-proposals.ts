@@ -228,23 +228,6 @@ export class ModuleProposals {
       return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
     });
   }
-  /** The last proposal registration of each project that is still in progress. */
-  private readonly registering = new Map<string, Promise<unknown>>();
-
-  /**
-   * One project's proposals register in turn. Validations running side by side share one thread, so each
-   * would stay open across more saves, and their registrations would queue on the project lock ahead of them.
-   */
-  private inTurn<T>(projectId: string, work: () => Promise<T>): Promise<T> {
-    const turn = (this.registering.get(projectId) ?? Promise.resolve()).then(work, work);
-    this.registering.set(projectId, turn);
-    const release = () => {
-      if (this.registering.get(projectId) === turn) this.registering.delete(projectId);
-    };
-    turn.then(release, release);
-    return turn;
-  }
-
   async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
     try {
       assertPersistedProposal(input);
@@ -259,10 +242,6 @@ export class ModuleProposals {
 
     if (coauthor && (proposal.source !== 'mcp' || !canApplyCoauthorProposal(proposal.operations)))
       fail(403, 'proposal_scope_mismatch', 'Coauthor grant permits only admitted project writing operations');
-    return this.inTurn(projectId, () => this.register(projectId, proposal, coauthor));
-  }
-
-  private async register(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
     // Validation reads the whole project, so it runs on a read snapshot and the author's saves do not wait
     // for it. A coauthor proposal applies in the same transaction and validates under the lock.
     const validatedVersion = coauthor
