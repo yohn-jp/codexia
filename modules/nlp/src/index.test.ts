@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ModuleContext } from '@codexia/contracts';
 import { createModule, readCanonicalSnapshotEntities } from './index.js';
+import { splitIntoSentenceOffsets, splitIntoSentences } from './sentenceSplit.js';
 import { MAX_TOKEN_COUNT_TEXTS } from './tokenCount.js';
 
 test('saveSynonymGroup rejects more words than the existing NLP list bound', async () => {
@@ -47,4 +48,24 @@ test('a native scene body is named by its scene title', async () => {
   );
 
   assert.equal(entities.find(entity => entity.filePath === path)?.name, '出港の朝');
+});
+
+test('sentence splitting preserves UTF-16 ranges across nested dialogue, unmatched closing brackets and newlines', () => {
+  const text = '最初。彼は「中。『入れ子。』続き。」終わり。」次。\n\n😀。';
+  const expected = ['最初。', '彼は', '「中。『入れ子。』続き。」', '終わり。」', '次。', '', '😀。', ''];
+  const sentences = splitIntoSentences(text);
+  assert.deepEqual(sentences, expected);
+  assert.deepEqual(
+    splitIntoSentenceOffsets(text).map(({ start, end }) => [start, end]),
+    [
+      [0, 3],
+      [3, 5],
+      [5, 18],
+      [18, 23],
+      [23, 25],
+      [26, 26],
+      [27, 30],
+      [30, 30],
+    ],
+  );
 });

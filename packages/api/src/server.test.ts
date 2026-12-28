@@ -2416,16 +2416,22 @@ describe('Codexia HTTP boundary', () => {
     let revokeOnLinkedRead: 'before' | 'after' | undefined;
     let revokeOnList = false;
     let revokeOnQueue = false;
+    let readsUntilWithdrawal: number | undefined;
     const oauthMcp = {
       issuer,
       audience: mcpResource,
       ownerSubject: 'owner-subject',
       ownerClientIds: ['codexia-ios'],
-      projectIdsFor: async clientId =>
-        ({
+      projectIdsFor: async clientId => {
+        if (readsUntilWithdrawal !== undefined && --readsUntilWithdrawal === 0) {
+          currentAssignments = ['project-1'];
+          readsUntilWithdrawal = undefined;
+        }
+        return {
           'codexia-mcp-client': currentAssignments,
           'single-project-client': [firstAssignedId],
-        })[clientId],
+        }[clientId];
+      },
       introspectAccessToken: async token => {
         onlineChecks += 1;
         return introspection.get(token) ?? { active: false };
@@ -2650,6 +2656,27 @@ describe('Codexia HTTP boundary', () => {
     const revokedQueue = await send('/api/review-queue', readToken);
     assert.equal(revokedQueue.status, 403, 'a count derived from a revoked assignment must not be returned');
     revokeOnQueue = false;
+    for (const path of ['/api/projects', '/api/review-queue']) {
+      currentAssignments = allAssigned;
+      // Initial admission and the handler's explicit check pass; removal occurs at the final delivery check.
+      readsUntilWithdrawal = 3;
+      const withdrawn = await send(path, readToken);
+      assert.equal(readsUntilWithdrawal, undefined);
+      assert.equal(withdrawn.status, 403);
+      assert.equal((await withdrawn.text()).includes(firstAssignedId), false);
+    }
+    currentAssignments = allAssigned;
+    const readScene = storeFixture.store.readSceneSnapshot.bind(storeFixture.store);
+    storeFixture.store.readSceneSnapshot = async (...args) => {
+      const result = await readScene(...args);
+      currentAssignments = [firstAssignedId];
+      return result;
+    };
+    const revokedScene = await send('/api/projects/project-1/scenes/scene-one', readToken);
+    assert.equal(revokedScene.status, 404);
+    assert.equal((await revokedScene.text()).includes('A harbor at night.'), false);
+    storeFixture.store.readSceneSnapshot = readScene;
+    currentAssignments = allAssigned;
     for (const modern of [false, true]) {
       currentAssignments = allAssigned;
       revokeOnList = true;
@@ -2837,6 +2864,21 @@ describe('Codexia HTTP boundary', () => {
     });
     assert.equal(readCannotPropose.status, 403);
     assert.equal(((await readCannotPropose.json()) as { code: string }).code, 'OAUTH_MCP_SCOPE_REQUIRED');
+    const getProposal = storeFixture.store.getProposal!.bind(storeFixture.store);
+    const proposedBefore = storeFixture.proposed.length;
+    storeFixture.store.getProposal = async (...args) => {
+      const existing = await getProposal(...args);
+      currentAssignments = [firstAssignedId];
+      return existing;
+    };
+    const revokedProposal = await send('/api/projects/project-1/proposals', proposeToken, {
+      method: 'POST',
+      body: JSON.stringify({ id: 'revoked-proposal', snapshot: SNAPSHOT, operations: [operation] }),
+    });
+    assert.equal(revokedProposal.status, 404);
+    assert.equal(storeFixture.proposed.length, proposedBefore);
+    storeFixture.store.getProposal = getProposal;
+    currentAssignments = allAssigned;
     const proposal = await send('/api/projects/project-1/proposals', proposeToken, {
       method: 'POST',
       body: JSON.stringify({ snapshot: SNAPSHOT, operations: [operation] }),

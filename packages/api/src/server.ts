@@ -415,6 +415,13 @@ function createApiServer(
         }
         requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
       },
+      onSend: async (request, reply, payload) => {
+        // Every ordinary successful MCP HTTP response must still be authorized at delivery.
+        // Hijacked MCP transports use their own guarded result boundary.
+        const admitted = requestAdmission.routeContexts.get(request);
+        if (admitted?.admittedMcpClient && reply.statusCode < 400) await admitted.requireCurrentMcpAssignment();
+        return payload;
+      },
       handler: async (request, reply) => {
         const admitted = requestAdmission.routeContexts.get(request);
         if (!admitted) throw new Error('The request was not admitted before its handler ran');
@@ -438,6 +445,9 @@ function createApiServer(
             throw error;
           }
         }
+        // reply.send() may still be awaiting asynchronous onSend authorization.
+        // Returning the reply prevents Fastify's async handler from sending undefined in parallel.
+        return reply;
       },
     });
   };
