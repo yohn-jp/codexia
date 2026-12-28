@@ -71,7 +71,11 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
     let version = try await client.api_version_get().ok.body.json
     #expect(version.version == "fixture")
     let projects = try await client.projects_list_get().ok.body.json.projects
-    #expect(projects.map(\.id) == [project])
+    #expect(projects.map(\.id) == [project, FixtureServer.secondProjectID])
+    let others = try await client.persistence_documents_get(.init(
+        path: .init(projectId: FixtureServer.secondProjectID))).ok.body.json.documents
+    #expect(others.map(\.title) == ["序章　岬", "開局の朝"])
+    #expect(others.allSatisfy { $0.projectId == FixtureServer.secondProjectID })
     let documents = try await client.persistence_documents_get(.init(path: .init(projectId: project)))
         .ok.body.json.documents
     #expect(documents.count == 4)

@@ -125,6 +125,10 @@ enum FixtureControl {
 actor FixtureServer: ClientTransport {
     static let projectID = "11111111-1111-4111-8111-111111111111"
     static let sceneID = "33333333-3333-4333-8333-333333333333"
+    /// A second work with its own manuscript, so that switching works can be told apart.
+    static let secondProjectID = "22222222-2222-4222-8222-222222222222"
+    private static let secondProjectChapterID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    private static let secondProjectSceneID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
     private static let secondSceneID = "44444444-4444-4444-8444-444444444444"
     private static let volumeID = "55555555-5555-4555-8555-555555555555"
     private static let chapterID = "66666666-6666-4666-8666-666666666666"
@@ -170,6 +174,15 @@ actor FixtureServer: ClientTransport {
             documents.append(Self.document(scene.0, parent: Self.chapterID, kind: "scene",
                                            title: scene.1, order: "a\(index)", head: revision.id))
         }
+        let other = Self.revision(Self.secondProjectSceneID, project: Self.secondProjectID, parent: nil,
+                                  markdown: "　岬の郵便局は、朝の七時に開く。\n")
+        revisions[Self.secondProjectSceneID] = [other]
+        documents += [
+            Self.document(Self.secondProjectChapterID, project: Self.secondProjectID, parent: nil,
+                          kind: "chapter", title: "序章　岬", order: "a", head: nil),
+            Self.document(Self.secondProjectSceneID, project: Self.secondProjectID, parent: Self.secondProjectChapterID,
+                          kind: "scene", title: "開局の朝", order: "a", head: other.id),
+        ]
         let original = "潮の匂い"
         let body = scenes[0].2
         let offset = Int32(body[..<body.range(of: original)!.lowerBound].utf16.count)
@@ -200,6 +213,7 @@ actor FixtureServer: ClientTransport {
             return segments[index + 1]
         }
         let documentID = segment(after: "documents")
+        let projectDocuments = documents.filter { $0.projectId == segment(after: "projects") }
 
         if scenario == .offline || scenario == .sessionExpired {
             if Self.writes.contains(operationID) { cutOff = true }
@@ -218,9 +232,11 @@ actor FixtureServer: ClientTransport {
             return try json(Schema.ProjectPageResponse(projects: scenario == .empty ? [] : [
                 .init(id: Self.projectID, title: "霧の港の灯台守", settings: .init(), version: 1,
                       createdAt: Self.date, updatedAt: Self.date),
+                .init(id: Self.secondProjectID, title: "岬の郵便局", settings: .init(), version: 1,
+                      createdAt: Self.date, updatedAt: Self.date),
             ]))
         case "persistence_documents_get":
-            return try json(Schema.PersistenceDocumentListResponse(documents: documents))
+            return try json(Schema.PersistenceDocumentListResponse(documents: projectDocuments))
         case "persistence_document_get":
             guard let document = documents.first(where: { $0.id == documentID }) else { return notFound() }
             let wanted = query["revision"] ?? document.headRevisionId
@@ -253,7 +269,7 @@ actor FixtureServer: ClientTransport {
             }))
         case "project_search_get":
             let text = query["q"] ?? ""
-            return try json(Schema.ProjectSearchBody(query: text, results: documents.compactMap { document in
+            return try json(Schema.ProjectSearchBody(query: text, results: projectDocuments.compactMap { document in
                 guard let markdown = revisions[document.id]?.first?.markdown,
                       markdown.contains(text) || document.title.contains(text) else { return nil }
                 return .init(id: document.id, _type: .scene, name: document.title, snippet: String(markdown.prefix(60)))
@@ -335,7 +351,8 @@ actor FixtureServer: ClientTransport {
 
     private func commit(_ documentID: String, markdown: String) -> Components.Schemas.SaveDocumentResponse {
         let index = documents.firstIndex { $0.id == documentID }!
-        let revision = Self.revision(documentID, parent: documents[index].headRevisionId, markdown: markdown)
+        let revision = Self.revision(documentID, project: documents[index].projectId,
+                                     parent: documents[index].headRevisionId, markdown: markdown)
         revisions[documentID, default: []].insert(revision, at: 0)
         documents[index].headRevisionId = revision.id
         documents[index].version += 1
@@ -350,15 +367,15 @@ actor FixtureServer: ClientTransport {
         return String(decoding: units, as: UTF16.self)
     }
 
-    private static func document(_ id: String, parent: String?, kind: String, title: String,
+    private static func document(_ id: String, project: String = projectID, parent: String?, kind: String, title: String,
                                  order: String, head: String?) -> Components.Schemas.PersistenceDocument {
-        .init(id: id, projectId: projectID, parentId: parent, kind: kind, title: title, orderKey: order,
+        .init(id: id, projectId: project, parentId: parent, kind: kind, title: title, orderKey: order,
               headRevisionId: head, version: 1, createdAt: date, updatedAt: date)
     }
 
-    private static func revision(_ documentID: String, parent: String?, markdown: String)
+    private static func revision(_ documentID: String, project: String = projectID, parent: String?, markdown: String)
         -> Components.Schemas.PersistenceDocumentRevision {
-        .init(id: UUID().uuidString.lowercased(), projectId: projectID, documentId: documentID,
+        .init(id: UUID().uuidString.lowercased(), projectId: project, documentId: documentID,
               parentRevisionId: parent, markdown: markdown, sha256: sha256(markdown),
               authorId: "owner", createdAt: date)
     }

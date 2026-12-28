@@ -76,6 +76,11 @@ final class AuthoringFlowUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "\(element)", file: file, line: line)
     }
 
+    /// The button is enabled only while the fixture holds a save response.
+    private func waitUntilResponseIsHeld(_ app: XCUIApplication) {
+        wait(app.buttons["fixture.release-held"], "isEnabled == %@", NSNumber(value: true))
+    }
+
     private func open(_ app: XCUIApplication, projectLink id: String) throws {
         app.open(try XCTUnwrap(URL(string: "codexia://project/\(id)")))
     }
@@ -84,14 +89,14 @@ final class AuthoringFlowUITests: XCTestCase {
     func testAppSmoke() {
         let app = launch()
         expect(app.buttons[project])
-        keep(app.screenshot(), "smoke-01-library")
+        capture(app, "smoke-01-library")
         openProject(app)
-        keep(app.screenshot(), "smoke-02-outline")
+        capture(app, "smoke-02-outline")
         tap(app.buttons[story])
         let editor = app.textViews["原稿本文"]
         expect(editor)
         wait(editor, "value CONTAINS %@", "澪は窓を開けて")
-        keep(app.screenshot(), "smoke-03-writing")
+        capture(app, "smoke-03-writing")
     }
 
     /// One image per main screen. Each launch opens its screen directly, so the paths between
@@ -110,7 +115,7 @@ final class AuthoringFlowUITests: XCTestCase {
         for (screen, content) in screens {
             let app = launch(["--codexia-fixture-api", "--initial-screen", screen])
             expect(content(app))
-            keep(app.screenshot(), "screen-\(screen)")
+            capture(app, "screen-\(screen)")
         }
     }
 
@@ -120,8 +125,7 @@ final class AuthoringFlowUITests: XCTestCase {
         let editor = openEditor(app, scene: story)
         editor.tap()
         editor.typeText("FirstProof")
-        // With local edits, the button is disabled only while a save is in flight.
-        wait(app.buttons["サーバーへ保存"], "isEnabled == %@", NSNumber(value: false))
+        waitUntilResponseIsHeld(app)
 
         tap(app.buttons["戻る"])
         tap(app.buttons[story])
@@ -132,7 +136,7 @@ final class AuthoringFlowUITests: XCTestCase {
 
         editor.tap()
         editor.typeText("SecondProof")
-        wait(app.buttons["サーバーへ保存"], "isEnabled == %@", NSNumber(value: false))
+        waitUntilResponseIsHeld(app)
         tap(app.buttons["戻る"])
         tap(app.buttons["fixture.release-held"])
         tap(app.buttons[story])
@@ -146,10 +150,14 @@ final class AuthoringFlowUITests: XCTestCase {
     func testSuccessiveDeepLinksEndOnTheLatestWork() throws {
         let app = launch()
         expect(app.buttons[project])
+        let otherStory = app.buttons["scene.bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"]
         try open(app, projectLink: "22222222-2222-4222-8222-222222222222")
-        expect(app.navigationBars["作品"])
+        expect(app.navigationBars["岬の郵便局"])
+        expect(otherStory)
         try open(app, projectLink: String(project.dropFirst("project.".count)))
         expect(app.navigationBars["霧の港の灯台守"])
+        expect(app.buttons[story])
+        XCTAssertFalse(otherStory.exists)
     }
 
     /// #1723: a link never discards input that could not be protected.
