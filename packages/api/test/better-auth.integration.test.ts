@@ -195,9 +195,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   // RFC 9728 3.3: the resource must be the URL the client connects to, or clients discard the metadata.
   const challenged = await apiRequest(`${origin}/mcp`, { method: 'POST' });
   assert.equal(challenged.status, 401);
-  const challenge = challenged.headers.get('www-authenticate') ?? '';
-  const metadataUrl = /resource_metadata="([^"]+)"/u.exec(challenge)?.[1];
-  const requestedScopes = /(?:^|, )scope="([^"]+)"/u.exec(challenge)?.[1];
+  const discoveryChallenge = challenged.headers.get('www-authenticate') ?? '';
+  const metadataUrl = /resource_metadata="([^"]+)"/u.exec(discoveryChallenge)?.[1];
+  const requestedScopes = /(?:^|, )scope="([^"]+)"/u.exec(discoveryChallenge)?.[1];
   assert.ok(requestedScopes);
   assert.equal(metadataUrl, `${origin}/.well-known/oauth-protected-resource/mcp`);
   const resourceMetadata = (await (await apiRequest(metadataUrl)).json()) as { resource: string; scopes_supported: string[] };
