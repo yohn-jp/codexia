@@ -173,7 +173,7 @@ function PanelContent({ panel }: { panel?: WorkspacePanel }): ReactNode {
   if (!panel)
     return (
       <p className={`${styles.unavailable} st-workspace-unavailable`}>
-        このパネルは現在利用できません。パネル一覧から閉じるか、機能を再度有効にしてください。
+        このパネルは現在利用できません。「レイアウト」で配置編集を開始してパネルを閉じるか、機能を再度有効にしてください。
       </p>
     );
   if (panel.preserveContainer) return <PreservedPanelSlot container={panel.preserveContainer} parkingRef={panel.preserveParkingRef} />;

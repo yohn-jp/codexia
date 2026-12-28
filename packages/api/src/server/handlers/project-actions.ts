@@ -235,7 +235,6 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
             };
           }
         }
-        await requireCurrentMcpAssignment();
         // Core actions answer here without the runtime, so this route is their client boundary.
         json(200, discloseResult(result, coreAction.effect, host));
         return;
@@ -272,7 +271,6 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       }
       const outcome = await settledInvocation;
       if (outcome.kind === 'error') throw outcome.error;
-      await requireCurrentMcpAssignment();
       if (domainJobId) response.setHeader('X-Codexia-Job-Id', domainJobId);
       json(200, outcome.result);
       return;

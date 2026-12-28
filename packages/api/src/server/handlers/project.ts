@@ -126,7 +126,15 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await store.observe(projectId));
       return;
     },
-    project_proposals_create_post: async ({ parsedBody, signal, projectId, isBearer, json }) => {
+    project_proposals_create_post: async ({
+      parsedBody,
+      signal,
+      projectId,
+      isBearer,
+      json,
+      requireCurrentMcpAssignment,
+      withCoauthorGrant,
+    }) => {
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
         throw httpFailure(400, 'INVALID_PROPOSAL', 'A proposal snapshot and at least one operation are required');
@@ -153,7 +161,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         source,
         ...(Array.isArray(body.evidence) ? { evidence: body.evidence as ProposalEvidence[] } : {}),
       };
-      const stored = await store.propose(projectId, proposal);
+      const register = async () => {
+        await requireCurrentMcpAssignment();
+        if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
+        return store.propose(projectId, proposal);
+      };
+      // A raw proposal remains a proposal even in coauthor mode; share the credential mutation lock, not its grant.
+      const stored = isBearer && withCoauthorGrant ? await withCoauthorGrant(register) : await register();
       if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
       json(201, stored);
       return;
