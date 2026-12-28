@@ -78,7 +78,7 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/update-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=update-2)
 
-移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、受領印を確認できるまで候補を適用しない。
+移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、受領印を確認できるまで候補を適用しない。
 
 以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run（明示省略時は省略の記録）を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。再開と前進移行は通常の更新経路で行い、残余の再planと承認（バックアップ省略の再承認を含む）を要求して、適用と起動確認が済むまでwriter停止と公開閉鎖を維持する。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epoch・persistence format の変更は引き続き通常更新の対象外である。
 

@@ -345,6 +345,7 @@ case "$*" in
   *State.Health.Status*codexia-db*) echo ${dbHealth} ;;
   *State.Health.Status*) echo healthy ;;
   *update-identity.json*) printf '%s\\n' '${JSON.stringify(identity)}' ;;
+  *secret*inspect*) printf '%064d\\n' 0 ;;
 esac
 `,
   );
@@ -430,6 +431,37 @@ test('an update swaps the certified helpers under the host lock and a failed one
       // The committed release keeps the admitted certificate as the next update's evidence; a rollback keeps the prior record.
       const record = JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'));
       assert.deepEqual(record.certificate, failing ? undefined : { image: target.candidate.record.image, identity });
+    });
+  }
+});
+
+test('an explicitly omitted backup skips backup admission but keeps the certified helper transaction', () => {
+  for (const destination of ['absent', 'active']) {
+    withUpdateFixture((target, installed) => {
+      writeFileSync(
+        path.join(target.mockBin, 'psql'),
+        `#!/bin/sh
+case "$(cat)" in
+  *to_regnamespace*) echo '${destination === 'absent' ? 'f' : 't'}';;
+  *active_revision*) echo t;;
+  *) exit 1;;
+esac
+`,
+        { mode: 0o700 },
+      );
+      const deploy = runUpdate(target, {
+        config: { backupOmissionApproved: true },
+        env: { CODEXIA_TEST_DEPLOY_CHECK_FAIL: 'true' },
+      });
+      assert.equal(deploy.status, destination === 'absent' ? 0 : 1, deploy.stderr);
+      const calls = readFileSync(target.logFile, 'utf8');
+      assert.doesNotMatch(calls, /helper .* codexia-backup-control deploy-/u);
+      for (const name of runtimeHelpers) {
+        assert.equal(installed(name), helperScript(destination === 'absent' ? 'candidate' : 'prior'));
+      }
+      const record = JSON.parse(readFileSync(path.join(target.stateDir, 'deployed-release.json'), 'utf8'));
+      assert.equal(record.backupOmitted, destination === 'absent' ? true : undefined);
+      assert.equal(record.backupRunId, undefined);
     });
   }
 });

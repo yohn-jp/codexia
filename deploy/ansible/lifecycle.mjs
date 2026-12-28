@@ -181,11 +181,11 @@ async function restoreHelpersOrClose() {
   }
 }
 // Admission of the backup staging already runs the candidate's helpers; a refusal restores the prior ones.
-async function admitHelpers(staged) {
+async function admitHelpers(staged, backupOmitted = false) {
   try {
     activateHelpers(staged);
     requireState(
-      (await command(backupControl, ['deploy-check'], { inheritLock: true })).ok,
+      backupOmitted || (await command(backupControl, ['deploy-check'], { inheritLock: true })).ok,
       'Off-VM backup admission failed; candidate was not applied',
       OFF_VM_BACKUP,
     );
@@ -1391,6 +1391,21 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     !hadUnit || runtimeHelpers.every(name => regular(installedHelper(name), false)),
     'The installed runtime helpers of the existing release are missing or irregular',
   );
+  const backupOmitted = cfg.backupOmissionApproved === true;
+  if (backupOmitted) {
+    requireState(hadUnit, 'Backup omission is only allowed for an existing release');
+    if (held) requireState(held.raw.backupOmitted === true, 'Held update has different backup admission');
+    else {
+      const schema = await readAdminSql("SELECT to_regnamespace('codexia_backup') IS NOT NULL;");
+      requireState(['t', 'f'].includes(schema), 'Backup destination observation is unknown');
+      requireState(
+        schema === 'f'
+          ? !exists(backupDropin)
+          : (await readAdminSql('SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;')) === 'f',
+        'Backup destination is configured or unknown; backup omission refused',
+      );
+    }
+  }
   const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
   // Admission completes only after owner approval, prior-release binding,
   // Better Auth verification and candidate snapshot checks. This is the
@@ -1427,7 +1442,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         gateHeldForActivation: false,
       });
       fsyncDirectory(state);
-      await admitHelpers(staged);
+      await admitHelpers(staged, backupOmitted);
       cleanJournal();
       fsyncDirectory(state);
     }
@@ -1436,21 +1451,6 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     checkpoint('reapply');
     console.log((apiLinkCreated || stale ? 'REPAIRED ' : 'UNCHANGED ') + cfg.image);
     return;
-  }
-  const backupOmitted = cfg.backupOmissionApproved === true;
-  if (backupOmitted) {
-    requireState(hadUnit, 'Backup omission is only allowed for an existing release');
-    if (held) requireState(held.raw.backupOmitted === true, 'Held update has different backup admission');
-    else {
-      const schema = await readAdminSql("SELECT to_regnamespace('codexia_backup') IS NOT NULL;");
-      requireState(['t', 'f'].includes(schema), 'Backup destination observation is unknown');
-      requireState(
-        schema === 'f'
-          ? !exists(backupDropin)
-          : (await readAdminSql('SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;')) === 'f',
-        'Backup destination is configured or unknown; backup omission refused',
-      );
-    }
   }
   const s = {
     hadUnit,
@@ -1498,7 +1498,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     fsyncDirectory(state);
   }
   // The journal is durable, so an interruption from here restores the prior helpers. A refusal changes no service.
-  if (hadUnit && !held) await admitHelpers(staged);
+  if (hadUnit && !held) await admitHelpers(staged, backupOmitted);
   checkpoint('backup_admission');
   if (s.backupPendingId && !held) {
     const start = await command(

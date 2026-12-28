@@ -144,11 +144,16 @@ async function plan(ctx, candidateImage, priorImage, held) {
   return JSON.parse(result.stdout.trim().split('\n').at(-1));
 }
 
-async function schemaVars(ctx, label, plan, { digest = plan.digest, held } = {}) {
+async function schemaVars(ctx, label, plan, { digest = plan.digest, held, omitBackup = false } = {}) {
   const file = join(ctx.tmp, `schema-vars-${label}.yml`);
   const expected = { planDigest: digest, from: plan.from, target: plan.target, steps: plan.steps, stepsDigest: plan.stepsDigest };
   const base = `codexia_database_schema_change_approved: ${plan.steps > 0}\ncodexia_expected_schema_change: ${JSON.stringify(expected)}\n`;
-  await writeFile(file, base + (held ? `codexia_expected_held_schema_change: ${JSON.stringify(held)}\n` : ''));
+  await writeFile(
+    file,
+    base +
+      (omitBackup ? 'codexia_backup_omission_approved: true\n' : '') +
+      (held ? `codexia_expected_held_schema_change: ${JSON.stringify(held)}\n` : ''),
+  );
   return file;
 }
 
@@ -215,7 +220,25 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(interruptedPlan.steps, 1);
   // The interrupted certification consumes the first value.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.certification_fault');
-  const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan);
+  const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
+  // The real locked lifecycle must reject an exception when the destination is active or unknowable.
+  const revision = await db(ctx, 'SELECT active_revision FROM codexia_backup.state WHERE singleton');
+  assert.match(revision, /^[1-9][0-9]*$/u);
+  await expectDeployFailure(ctx, 'schema-interrupted', { stage: 'deploy-schema-omit-configured', varsFile: interruptedFile });
+  await assertHealthy(ctx, update);
+  await fileMissing(ctx, journalFile(ctx));
+  const unknownBackup = join(stateDir(ctx), 'unknown-backup');
+  await ctx.rootless('mkdir', ['-p', unknownBackup]);
+  await install(ctx, 'fault-psql', '#!/bin/sh\nexit 1\n', join(unknownBackup, 'psql'), '0755');
+  await expectDeployFailure(ctx, 'schema-interrupted', {
+    stage: 'deploy-schema-omit-unknown',
+    varsFile: interruptedFile,
+    faultPath: unknownBackup,
+  });
+  await assertHealthy(ctx, update);
+  await fileMissing(ctx, journalFile(ctx));
+  // Fixture-only observation setup: no active destination, not a failed backup.
+  await db(ctx, 'UPDATE codexia_backup.state SET active_revision = NULL WHERE singleton');
   await expectDeployFailure(ctx, 'schema-interrupted', {
     stage: 'deploy-schema-interrupted-certification',
     message: /Deployment transaction failed during approved schema maintenance/u,
@@ -231,11 +254,13 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(intent.phase, 'pending');
   await assertHold(ctx);
   assert.equal(intent.schemaChange.stepsDigest, interruptedPlan.stepsDigest);
+  assert.equal(intent.backupOmitted, true);
+  assert.equal(intent.backupRunId, undefined);
   const held = {
     from: intent.schemaChange.from,
     target: intent.schemaChange.target,
     prior: update,
-    backupRunId: intent.backupRunId,
+    backupOmitted: true,
   };
   const { target: fingerprint, stepsDigest, image: heldImage } = intent.schemaChange;
   const interruptedRecord = { fingerprint, stepsDigest, image: heldImage };
@@ -243,7 +268,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const residual = await plan(ctx, interrupted, update, interruptedRecord);
   assert.equal(residual.from, intent.schemaChange.from);
   assert.equal(residual.steps, 0);
-  const stale = await schemaVars(ctx, 'interrupted-stale', residual, { digest: `sha256:${'0'.repeat(64)}`, held });
+  const stale = await schemaVars(ctx, 'interrupted-stale', residual, { digest: `sha256:${'0'.repeat(64)}`, held, omitBackup: true });
   await expectDeployFailure(ctx, 'schema-interrupted', { stage: 'deploy-schema-interrupted-stale', varsFile: stale });
   assert.equal(await gate(ctx), 'closed');
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).schemaChange.image, interrupted);
@@ -260,7 +285,10 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const journalTmp = `${journalFile(ctx)}.tmp`;
   const releaseTmp = `${releaseFile(ctx)}.tmp`;
   await ctx.rootless('touch', [journalTmp, releaseTmp]);
-  const resume = await schemaVars(ctx, 'interrupted-resume', replacementPlan, { held });
+  const unapproved = await schemaVars(ctx, 'interrupted-resume-without-approval', replacementPlan, { held });
+  await expectDeployFailure(ctx, 'schema-resumed', { stage: 'deploy-schema-omission-not-reapproved', varsFile: unapproved });
+  await assertHold(ctx);
+  const resume = await schemaVars(ctx, 'interrupted-resume', replacementPlan, { held, omitBackup: true });
   await ctx.runDeploy('schema-resumed', { stage: 'deploy-schema-interrupted-resumed', varsFile: resume });
   for (const path of [journalFile(ctx), journalTmp, releaseTmp]) await fileMissing(ctx, path);
   await assertHealthy(ctx, replacement);
@@ -268,10 +296,14 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   assert.equal(await db(ctx, "SELECT to_regclass('public.lifecycle_schema_probe_d') IS NOT NULL"), 't');
   assert.equal(await db(ctx, schemaBindingQuery), `codexia-schema:${replacementPlan.target}`);
   assert.equal(await db(ctx, sentinelQuery), 'preserved');
+  const omittedRelease = await jsonRootless(ctx, releaseFile(ctx));
+  assert.equal(omittedRelease.backupOmitted, true);
+  assert.equal(omittedRelease.backupRunId, undefined);
+  await db(ctx, `UPDATE codexia_backup.state SET active_revision = ${revision} WHERE singleton`);
   await ctx.setState(
     'schema_change_held_resume',
     'PASS',
-    'interrupted certification, wrong-digest rejection, forward resume by a corrected release',
+    'explicit backup omission, configured/unknown rejection, interrupted certification and reapproved forward resume',
   );
 
   await ctx.setState('schema_change_failure_hold', 'IN_PROGRESS');

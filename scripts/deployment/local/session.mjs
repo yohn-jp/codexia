@@ -608,7 +608,12 @@ export async function convergeCloudflareWith({
         const approved = await ui.approve({
           id: approval?.id ?? 'cloudflare-change',
           title: approval?.title ?? 'Cloudflare資源の宣言的収束（OpenTofu apply）',
-          binding: { target, planDigest: digest, authorPolicy },
+          binding: {
+            target,
+            planDigest: digest,
+            authorPolicy,
+            ...(approval?.deploymentPlanDigest ? { deploymentPlanDigest: approval.deploymentPlanDigest } : {}),
+          },
           question: approval?.question ?? 'この変更を Cloudflare に適用してよいですか？',
           impact: [
             ...(approval?.impact ?? []),
@@ -1119,14 +1124,6 @@ export async function runLocalBootstrap({ command, deps }) {
         // A protected restore has its own admission; it is never redirected to removal.
         if (!observed.probeRepair && !deps.recoverRestored)
           stopIfUnresumable({ plan: first.plan, host: observed.host, image: release.admission.certificate.image });
-        if (first.plan.blockers.includes('missing-backup-destination'))
-          throw new NeedsAction(
-            'BACKUP_DESTINATION_REQUIRED',
-            `Backend の更新には更新前バックアップが必要ですが、保存先が未設定です。${
-              changeStarted ? '承認済みの先行変更は適用済みで、更新は開始していません' : '何も変更していません'
-            }`,
-            'sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup の後、Console でバックアップの保存先を確定して run を再実行',
-          );
         if (observed.host.database?.ownerGrant === 'expired')
           throw new NeedsAction(
             'OWNER_GRANT_EXPIRED',
@@ -1134,24 +1131,11 @@ export async function runLocalBootstrap({ command, deps }) {
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
         if (
-          first.plan.requiredApprovals.includes('backup-omission') &&
-          first.plan.blockers.some(code => !['approval-required', 'unconverged-tunnel-ingress'].includes(code))
+          first.plan.blockers.includes('missing-backup-destination') ||
+          (first.plan.requiredApprovals.includes('backup-omission') &&
+            first.plan.blockers.some(code => !['approval-required', 'unconverged-tunnel-ingress'].includes(code)))
         )
           throw new NeedsAction('BACKUP_OMISSION_BLOCKED', 'バックアップなし更新の計画を確認できません', '阻害要因を解消して再実行');
-        // An exceptional update must be explicitly approved before changing the normal public routes.
-        if (
-          command === 'run' &&
-          first.plan.requiredApprovals.includes('backup-omission') &&
-          first.plan.blockers.includes('unconverged-tunnel-ingress') &&
-          !(await ui.approve({
-            id: 'r8-without-backup-edge',
-            title: 'バックアップなし更新の公開経路準備',
-            binding: stablePlanDigest(first.plan),
-            question: '復元点を作成できない更新に先立ち、公開経路の変更へ進んでよいですか？',
-            details: ['保存先を設定する場合は拒否して終了してください。'],
-          }))
-        )
-          throw new NeedsAction('NOT_APPROVED', 'バックアップなし更新は承認されませんでした', '保存先を設定して再実行');
         // Tunnel drift converges by the same Plan, approval and apply as the installation. A refused or ineffective apply stops below.
         if (command === 'run' && !deps.recoverRestored && first.plan.blockers.includes('unconverged-tunnel-ingress')) {
           await convergeCloudflare({
@@ -1168,6 +1152,17 @@ export async function runLocalBootstrap({ command, deps }) {
                     title: '外部 MCP の公開経路の更新（OpenTofu apply）',
                     question: '公開経路を次のパスに揃えますか？',
                     impact: publicProtocolImpact(deps.protocol),
+                  }
+                : {}),
+              ...(first.plan.requiredApprovals.includes('backup-omission')
+                ? {
+                    id: 'r8-without-backup-edge',
+                    deploymentPlanDigest: stablePlanDigest(first.plan),
+                    question: '復元点を作成しない更新に先立ち、この公開経路を変更してよいですか？',
+                    impact: [
+                      ...(observed.edge?.publicProtocolEnabled ? publicProtocolImpact(deps.protocol) : []),
+                      'バックアップなし更新を予定しています。保存先を設定する場合は拒否し、終了してください。',
+                    ],
                   }
                 : {}),
               onApproved: () => {
