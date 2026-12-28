@@ -715,7 +715,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'Story scene list action through MCP',
   );
-  assert.deepEqual(new Set(actionSceneList.data.map(entity => entity.id)), new Set([hierarchy.sceneId]));
+  assert.deepEqual(new Set(actionSceneList.data.entities.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   const legacySceneList = success(
     await http.client.callTool({
       name: 'list_entities',
@@ -725,6 +725,17 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
   assert.deepEqual(new Set(legacySceneList.data.entities.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   assert.equal(legacySceneList.snapshot.projectVersion, actionSceneList.snapshot.projectVersion);
+  assert.deepEqual(actionSceneList.data, legacySceneList.data);
+  assert.equal(Object.hasOwn(actionSceneList.data.entities[0], 'raw'), false);
+  const detailedSceneList = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'story.entities.list', input: { type: 'scene', page: { limit: 1, detail: true } } },
+    }),
+    'Story detail page through MCP',
+  );
+  assert.equal(detailedSceneList.data.total, 1);
+  assert.ok(detailedSceneList.data.entities[0].raw);
 
   const described = success(
     await http.client.callTool({ name: 'discover_actions', arguments: { action_id: 'story.entities.update' } }),

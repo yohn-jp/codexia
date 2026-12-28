@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { entityName } from './context.js';
 import {
   actionResult,
   byteLength,
@@ -11,7 +10,6 @@ import {
   isRecord,
   MAX_TOOL_INPUT_BYTES,
   operationIdSchema,
-  outputResult,
   requireSameSnapshot,
 } from './shared.js';
 
@@ -39,24 +37,14 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
         'List project entities as id, type, name and revision. Page with next_offset; use get_entity or detail for full attributes',
       inputSchema: z.strictObject({
         type: z.string().optional().describe('Only this entity type, for example character, scene or location'),
+        tag: z.string().optional().describe('Only entities with this tag'),
         offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
         limit: z.number().int().min(1).max(500).default(100).describe('Maximum entities in this page'),
         detail: z.boolean().default(false).describe('Return full entities instead of summaries'),
       }),
     },
-    guarded(async ({ type, offset, limit, detail }) => {
-      const result = await baseClient.invoke('story.entities.list', { type });
-      if (!result.ok) return actionResult(result);
-      if (!Array.isArray(result.data)) return errorResult('INVALID_RESPONSE', 'Entity list response is invalid');
-      const page = result.data.slice(offset, offset + limit);
-      const entities = detail
-        ? page
-        : page.filter(isRecord).map(entity => ({ id: entity.id, type: entity.type, name: entityName(entity), revision: entity.revision }));
-      const next = offset + page.length;
-      return outputResult(
-        { total: result.data.length, entities, ...(next < result.data.length ? { next_offset: next } : {}) },
-        result.snapshot,
-      );
+    guarded(async ({ type, tag, offset, limit, detail }) => {
+      return invoke(baseClient, 'story.entities.list', { type, tag, page: { offset, limit, detail } });
     }),
   );
 
