@@ -29,7 +29,13 @@ import { createAutoApprover, createGrantApprover, createTerminalApprover, create
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
 import { loadCfApproval, prepareCfRuntime } from './cf-runtime.mjs';
-import { createCloudflareObserver, loadContract, plannedImports, retiredProtocolResources } from './cloudflare-observer.mjs';
+import {
+  closingPublicResources,
+  createCloudflareObserver,
+  loadContract,
+  plannedImports,
+  retiredProtocolResources,
+} from './cloudflare-observer.mjs';
 import {
   CF_READ_SCOPES,
   CF_TOKEN_PROVISION_SCOPE,
@@ -209,10 +215,7 @@ export { retiredProtocolResources };
  * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  return publishedOverrides(
-    observation.publicPathOverrides,
-    protocolPaths().map(item => `public ${item}`),
-  );
+  return publishedOverrides(observation.publicPathOverrides);
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -930,7 +933,7 @@ export async function buildDeps(
    * what an approved plan set out to create may have appeared.
    */
   const assertSameResources = (recorded, observed, created) => {
-    const retired = new Set(retiredProtocolResources({ existing: recorded }));
+    const retired = new Set(closingPublicResources({ existing: recorded }, true));
     for (const [address, id] of Object.entries(recorded))
       if (!(retired.has(address) && observed[address] === undefined) && !replacedBy(created, address, observed[address]))
         assert.equal(observed[address], id, '記録した対象と Cloudflare 資源の観測結果が変わりました');

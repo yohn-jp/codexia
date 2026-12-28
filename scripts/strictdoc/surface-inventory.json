@@ -259,6 +259,46 @@
     },
     {
       "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/browser/version",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/projects",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/projects/*/actions/*",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/projects/*/modules",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/projects/*/search",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/projects/events",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/session",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
+      "id": "cloudflareAccess.protocol:/api/v1/persistence/*",
+      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
+    },
+    {
+      "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/mcp",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },

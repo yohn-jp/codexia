@@ -47,17 +47,37 @@ resource "cloudflare_zero_trust_access_application" "product" {
   destinations = [{
     type = "public"
     uri  = var.product_hostname
-    overrides = length(local.protocol_paths) > 0 ? [
-      for key in sort(keys(local.protocol_paths)) : { behavior = "public", path_pattern = local.protocol_paths[key].path }
+    overrides = length(local.parent_protocol_paths) > 0 ? [
+      for key in sort(keys(local.parent_protocol_paths)) : { behavior = "public", path_pattern = local.parent_protocol_paths[key].path }
     ] : null
   }]
 
   lifecycle {
     precondition {
-      condition     = length(local.protocol_paths) <= 25
+      condition     = length(local.parent_protocol_paths) <= 25
       error_message = "A destination accepts at most 25 public path overrides."
     }
   }
+}
+
+# Native業務経路はアプリ認可を要求する公開入口。親の公開パス上書きに収まらない経路だけをまとめる。
+# 親の公開許可を先に確定し、途中中断でも次回の観測で既存の公開遷移を再開する。
+resource "cloudflare_zero_trust_access_application" "native" {
+  count                = var.public_protocol_enabled ? 1 : 0
+  account_id           = var.account_id
+  name                 = "Codexia ${var.repository_id} native-api"
+  type                 = "self_hosted"
+  domain               = "${var.product_hostname}${local.native_protocol_paths[sort(keys(local.native_protocol_paths))[0]].path}"
+  app_launcher_visible = false
+  tags                 = [cloudflare_zero_trust_access_tag.codexia.name]
+  destinations         = [for key in sort(keys(local.native_protocol_paths)) : { type = "public", uri = "${var.product_hostname}${local.native_protocol_paths[key].path}" }]
+  policies = [{
+    name       = "Native API"
+    decision   = "bypass"
+    include    = [{ everyone = {} }]
+    precedence = 1
+  }]
+  depends_on = [cloudflare_zero_trust_access_application.product]
 }
 
 # 識別プローブ経路。専用probe policy → 共有author policyの順。

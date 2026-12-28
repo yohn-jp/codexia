@@ -140,6 +140,7 @@ export function describeResource(address, names = {}) {
     'cloudflare_zero_trust_access_policy.probe': `Codexia ${id} identity-probe`,
     'cloudflare_zero_trust_access_policy.ssh': `Codexia SSH (${id})`,
     'cloudflare_zero_trust_access_policy.public_protocol': `Codexia ${id} public-protocol`,
+    'cloudflare_zero_trust_access_application.native': `Codexia ${id} native-api`,
     'cloudflare_zero_trust_access_application.product': `Codexia（${text(names.productHostname)}）`,
     'cloudflare_zero_trust_access_application.probe': `Codexia 疎通確認${byKey}`,
     'cloudflare_zero_trust_access_application.management': `Codexia management SSH（${text(names.managementHostname)}）`,

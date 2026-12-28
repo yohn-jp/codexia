@@ -54,7 +54,7 @@ struct SettingsScreen: View {
         .navigationTitle("設定")
         .task(id: account.status) {
             guard account.status.isSignedIn else { return }
-            serverVersion = try? await account.read { try await $0.api_version_get().ok.body.json.version }
+            serverVersion = try? await account.read { try await $0.api_browser_version_get().ok.body.json.version }
         }
         .confirmationDialog("サインアウトしますか？", isPresented: $showingSignOutConfirmation, titleVisibility: .visible) {
             Button("サインアウト", role: .destructive) {

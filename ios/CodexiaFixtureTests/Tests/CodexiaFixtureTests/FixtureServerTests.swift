@@ -68,7 +68,7 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
 
 @Test func readOperationsDecodeAsTheGeneratedTypes() async throws {
     let client = try transport().strictClient
-    let version = try await client.api_version_get().ok.body.json
+    let version = try await client.api_browser_version_get().ok.body.json
     #expect(version.version == "fixture")
     let projects = try await client.projects_list_get().ok.body.json.projects
     #expect(projects.map(\.id) == [project, FixtureServer.secondProjectID])

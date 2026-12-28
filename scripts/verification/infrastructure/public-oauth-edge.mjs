@@ -3,13 +3,28 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MCP_CLIENT_SCOPES } from '../../../packages/contracts/src/oauth-metadata.ts';
+import { IDENTITY_PROBE_PATHS } from './identity-probe-client.mjs';
 
 // The MCP and discovery paths come from the public contract, so a path change cannot leave this probe behind.
 const PUBLIC_PATHS = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8'));
 const PROTECTED_RESOURCE_PATH = PUBLIC_PATHS.protected_resource_metadata.path;
 const AS_METADATA_PATH = PUBLIC_PATHS.authorization_server_metadata.path;
 const MCP_PATH = PUBLIC_PATHS.mcp.path;
-const PROTECTED_API_PATH = '/api/projects';
+const PROTECTED_API_PATH = PUBLIC_PATHS.native_projects.path;
+const SENTINEL_PROJECT = '00000000-0000-4000-8000-000000000000';
+const VERSION_PATH = PUBLIC_PATHS.native_browser_version.path;
+const NATIVE_API_PROBES = Object.entries(PUBLIC_PATHS)
+  .filter(([, route]) => route.nativeAccess && route.path !== VERSION_PATH)
+  .map(([key, route]) => ({
+    path:
+      key === 'native_persistence'
+        ? route.path.replace('*', 'status')
+        : route.path.replace('*', SENTINEL_PROJECT).replace('*', 'edge-probe'),
+    method: key === 'native_project_action' ? 'POST' : 'GET',
+  }));
+// A syntactically valid sentinel UUID is sufficient: these protected paths must be rejected before reaching Codexia.
+const PROJECT_BOUNDARY = `${PROTECTED_API_PATH}/${SENTINEL_PROJECT}`;
+const PROJECT_MCP_PATH = `${PROJECT_BOUNDARY}/modules/mcp/streamable`;
 const PROTECTED_UI_PATH = '/desktop';
 const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
 const AUTH_SESSION_PATH = PUBLIC_PATHS.auth_session.path;
@@ -175,38 +190,66 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   }
   await mcp.body?.cancel().catch(() => undefined);
 
-  const dataApi = await request(PROTECTED_API_PATH);
-  if (![401, 403].includes(dataApi.status) || dataApi.headers.has('location') || dataApi.headers.get('cf-mitigated') === 'challenge') {
-    await dataApi.body?.cancel().catch(() => undefined);
-    throw new Error(`${PROTECTED_API_PATH} was not denied by API authentication without a token (${evidence(dataApi)}).`);
+  async function requireApiDenial({ path, method }) {
+    const response = await request(path, { method });
+    // An anonymous request must reach Codexia's API admission, not an Access challenge or an unrelated edge denial.
+    if (response.status !== 401 || response.headers.has('location') || response.headers.get('cf-mitigated') === 'challenge') {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`${path} was not denied by API authentication without a token (${evidence(response)}).`);
+    }
+    const denial = await readJson(response, path);
+    if (denial?.code !== 'UNAUTHORIZED' || typeof denial.error !== 'string' || !denial.error.trim()) {
+      throw new Error(`${path} did not return the Codexia API authentication error (${evidence(response)}).`);
+    }
+    return response.status;
   }
-  await dataApi.body?.cancel().catch(() => undefined);
 
-  const ui = await request(PROTECTED_UI_PATH, { accept: 'text/html' });
-  if (![301, 302, 303, 307, 308, 401, 403].includes(ui.status) || ui.headers.get('cf-mitigated') === 'challenge') {
-    await ui.body?.cancel().catch(() => undefined);
-    throw new Error(`${PROTECTED_UI_PATH} did not remain behind the static UI Access boundary (${evidence(ui)}).`);
-  }
-  const location = ui.headers.get('location');
-  if ([301, 302, 303, 307, 308].includes(ui.status)) {
-    let target;
-    try {
-      target = new URL(location ?? '', origin);
-    } catch {
-      throw new Error(`${PROTECTED_UI_PATH} redirected to an invalid destination.`);
+  const [protectedApiUnauthorizedStatus, version] = await Promise.all([
+    requireApiDenial(NATIVE_API_PROBES.find(probe => probe.path === PROTECTED_API_PATH)),
+    readPublicJson(VERSION_PATH),
+    ...NATIVE_API_PROBES.filter(probe => probe.path !== PROTECTED_API_PATH).map(requireApiDenial),
+  ]);
+  if (version?.name !== 'codexia' || typeof version.version !== 'string' || !version.version)
+    throw new Error(`${VERSION_PATH} did not return the Codexia version identity.`);
+
+  async function requireAccessBoundary(path, { method = 'GET', label = 'Access boundary' } = {}) {
+    const response = await request(path, { method, accept: 'text/html' });
+    const redirect = [301, 302, 303, 307, 308].includes(response.status);
+    let denied =
+      [401, 403].includes(response.status) && !(response.headers.get('content-type') ?? '').toLowerCase().includes('application/json');
+    if (redirect) {
+      try {
+        const target = new URL(response.headers.get('location') ?? '', origin);
+        denied =
+          target.protocol === 'https:' &&
+          (target.origin === origin.origin || target.hostname.endsWith('.cloudflareaccess.com')) &&
+          /^\/cdn-cgi\/access\/login(?:\/|$)/u.test(target.pathname);
+      } catch {
+        denied = false;
+      }
     }
-    if (target.hostname !== origin.hostname && !target.hostname.endsWith('.cloudflareaccess.com')) {
-      throw new Error(`${PROTECTED_UI_PATH} redirected outside the Access login boundary.`);
+    await response.body?.cancel().catch(() => undefined);
+    if (!denied || response.headers.get('cf-mitigated') === 'challenge') {
+      throw new Error(`${path} did not remain behind the ${label} (${evidence(response)}).`);
     }
+    return response.status;
   }
-  await ui.body?.cancel().catch(() => undefined);
+
+  const [uiAccessBoundaryStatus] = await Promise.all([
+    requireAccessBoundary(PROTECTED_UI_PATH, { label: 'static UI Access boundary' }),
+    requireAccessBoundary('/api/console/backups/status'),
+    requireAccessBoundary(IDENTITY_PROBE_PATHS.backend),
+    requireAccessBoundary(`${PROJECT_BOUNDARY}/local-inference`),
+    requireAccessBoundary(PROJECT_MCP_PATH),
+    requireAccessBoundary(PROJECT_MCP_PATH, { method: 'POST' }),
+  ]);
 
   return {
     resource: resource.resource,
     issuer: authorizationServer.issuer,
     mcpUnauthorizedStatus: mcp.status,
-    protectedApiUnauthorizedStatus: dataApi.status,
-    uiAccessBoundaryStatus: ui.status,
+    protectedApiUnauthorizedStatus,
+    uiAccessBoundaryStatus,
     oauthLoginStatus: oauthLogin.status,
     oauthConsentStatus: oauthConsent.status,
     oauthStaticAssetCount: oauthLogin.assets + oauthConsent.assets,

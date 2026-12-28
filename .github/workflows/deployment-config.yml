@@ -124,5 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           export TOFU_BIN="$RUNNER_TEMP/opentofu-supply/bin/tofu" TF_CLI_CONFIG_FILE="$RUNNER_TEMP/opentofu-supply/cli.tfrc"
-          node scripts/verification/infrastructure/state-backend-acceptance.mjs > "$RUNNER_TEMP/state-backend-report.json"
-          node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const c of r.results) console.log(c.status.padEnd(9), c.id); console.log(JSON.stringify(r.summary), JSON.stringify(r.versions))" "$RUNNER_TEMP/state-backend-report.json"
+          status=0
+          node scripts/verification/infrastructure/state-backend-acceptance.mjs > "$RUNNER_TEMP/state-backend-report.json" || status=$?
+          node -e "const r = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); for (const c of r.results) console.log(c.status.padEnd(9), c.id, c.status === 'VERIFIED' ? '' : c.evidence); console.log(JSON.stringify(r.summary), JSON.stringify(r.versions))" "$RUNNER_TEMP/state-backend-report.json"
+          exit "$status"

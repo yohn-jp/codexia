@@ -241,39 +241,59 @@ function fixture(pinnedPublicProtocol = false) {
       }
       if (path === `${accountPath}/workers/domains`) return apiResponse([]);
       if (path === `${accountPath}/access/apps`) {
-        const publicNow = state.accessPublic || (state.reflectDuringObservation && ++state.accessReads > 1);
-        return apiResponse(
-          apps.map(app =>
-            app.domain === state.overrideHost
+        const read = ++state.accessReads;
+        const publicNow = state.accessPublic || (state.reflectDuringObservation && read > 1);
+        const parentPaths = protocolPaths.filter(item => item.nativeAccess !== 'standalone');
+        const nativeDestinations = protocolPaths
+          .filter(item => item.nativeAccess === 'standalone')
+          .map(item => ({
+            type: 'public',
+            uri: hostname + item.path,
+          }));
+        const observedApps = apps.map(app =>
+          app.domain === state.overrideHost
+            ? {
+                ...app,
+                destinations: [{ type: 'public', uri: app.domain, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }],
+              }
+            : app.domain === hostname
               ? {
                   ...app,
-                  destinations: [{ type: 'public', uri: app.domain, overrides: [{ behavior: 'public', path_pattern: '/mcp' }] }],
+                  destinations: [
+                    {
+                      type: 'public',
+                      uri: hostname,
+                      ...(publicNow
+                        ? {
+                            overrides: parentPaths.map(({ path }) => ({
+                              behavior: 'public',
+                              path_pattern: state.previousMetadataPath
+                                ? path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')
+                                : path,
+                            })),
+                          }
+                        : {}),
+                    },
+                  ],
                 }
-              : app.domain === hostname
-                ? {
-                    ...app,
-                    destinations: [
-                      {
-                        type: 'public',
-                        uri: hostname,
-                        ...(publicNow
-                          ? {
-                              overrides: protocolPaths.map(({ path }) => ({
-                                behavior: 'public',
-                                path_pattern: state.previousMetadataPath
-                                  ? path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')
-                                  : path,
-                              })),
-                            }
-                          : {}),
-                      },
-                    ],
-                  }
-                : app,
-          ),
+              : app,
         );
+        if (publicNow) {
+          observedApps.push({
+            id: '20000000-0000-4000-8000-000000000004',
+            name: 'Codexia 10 native-api',
+            domain: nativeDestinations[0].uri,
+            aud: '4'.repeat(64),
+            type: 'self_hosted',
+            tags: ['codexia-10'],
+            destinations: nativeDestinations,
+          });
+        }
+        return apiResponse(observedApps);
       }
       if (path.endsWith('/policies')) {
+        if (path === `${accountPath}/access/apps/20000000-0000-4000-8000-000000000004/policies`)
+          return apiResponse([{ name: 'Native API', decision: 'bypass', precedence: 1, include: [{ everyone: {} }] }]);
         const index = apps.findIndex(app => path === `${accountPath}/access/apps/${app.id}/policies`);
         assert.ok(index >= 0);
         const include = value => ({ service_token_tag: { key: 'codexia-scope', value } });
@@ -292,6 +312,8 @@ function fixture(pinnedPublicProtocol = false) {
         return apiResponse(index ? [service, allow] : [allow]);
       }
       if (path === `${accountPath}/cfd_tunnel/${tunnelId}/configurations`) {
+        const read = ++state.tunnelReads;
+        const publicNow = state.tunnelPublic || (state.reflectDuringObservation && read > 1);
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
           hostname: state.foreignIngressHost && index === 0 ? 'other.example.com' : hostname,
           path,
@@ -311,7 +333,7 @@ function fixture(pinnedPublicProtocol = false) {
               }),
           config: {
             ingress: [
-              ...(state.tunnelPublic || (state.reflectDuringObservation && ++state.tunnelReads > 1)
+              ...(publicNow
                 ? protocolPaths
                     .filter(item => item.tunnelPath)
                     .map(item => ({
@@ -362,7 +384,10 @@ test('settling a public protocol recognizes only complete old/new observations a
   inventory.state.tunnelPublic = true;
   // The preceding independent inventory still reported old, the GET already reflects new.
   assert.equal((await inventory.client.observeLifecycle(request)).publicProtocolEnabled, true);
-  await assert.rejects(inventory.client.observeLifecycle({ backendExpected: true }), /public path overrides/u);
+  await assert.rejects(
+    inventory.client.observeLifecycle({ backendExpected: true }),
+    /public path overrides|Native Access application exists/u,
+  );
   const changing = fixture(false);
   changing.state.reflectDuringObservation = true;
   // The two edge snapshots straddle the exact old-to-new protocol transition.

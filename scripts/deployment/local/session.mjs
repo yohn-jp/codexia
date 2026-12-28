@@ -3,12 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { nativeAccessAddress } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
+import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
@@ -509,12 +510,13 @@ export async function convergeCloudflareWith({
     const assertApproved = existing => {
       // Only approved resources are ever deleted: a retired one that was recreated or appeared after the approval stops.
       if (approvedIds)
-        for (const address of retiredProtocolResources({ existing }))
+        for (const address of closingPublicResources({ existing }, Boolean(adoption)))
           assert.equal(existing[address], approvedIds[address], '承認していない削除対象がCloudflareにあります');
       if (!adoption) return;
       // A rebuild may resume after part of it was applied: what was approved must still be there, except what it deletes.
+      const closing = new Set(closingPublicResources({ existing: adoption.existing }, true));
       for (const [address, id] of Object.entries(adoption.existing)) {
-        if (existing[address] === undefined && retiredProtocolResources({ existing: { [address]: id } }).length) continue;
+        if (existing[address] === undefined && closing.has(address)) continue;
         if (replacedBy(creations, address, existing[address])) continue;
         assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
       }
@@ -530,7 +532,11 @@ export async function convergeCloudflareWith({
     assertApproved(seen.existing);
     if (adoption) await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     const imported = await engine.importObservedResources(lock, config, {
-      variables: retired.length ? { ...infrastructure.variables, ...retiredImportVariables(retired) } : infrastructure.variables,
+      variables: {
+        ...infrastructure.variables,
+        ...(retired.length ? retiredImportVariables(retired) : {}),
+        ...(adoption && seen.existing[nativeAccessAddress] ? { public_protocol_enabled: 'true' } : {}),
+      },
       approvedTarget: target,
       observation: seen,
       imports: (observation, state) => {
@@ -568,7 +574,7 @@ export async function convergeCloudflareWith({
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
-    const obsolete = retiredProtocolResources(observation);
+    const obsolete = closingPublicResources(observation, Boolean(adoption));
     const replace =
       (await infrastructure.reconcileProbeRotation?.({
         lock,
@@ -806,9 +812,9 @@ const PROTOCOL_SETTLE_MS = Object.freeze([5_000, 10_000, 20_000, 40_000, 60_000,
 const PROTOCOL_SETTLE_DEADLINE_MS = 5 * 60_000;
 
 const publicProtocolImpact = protocol => [
-  '次のパスは Cloudflare Access のログインを通らずに届く。認証は Codexia の OAuth が行う',
+  '次の限定経路は Cloudflare Access のログインを通らずに届く。業務APIの認証・認可は Codexia が行う',
   ...protocol.paths().map(item => `公開path: ${item}`),
-  'ほかのパスは Access とアプリ認可のまま。ワイルドカードBypassと製品全体のAccess解除は行わない',
+  'ほかのパスは Access とアプリ認可のまま。製品全体のAccess解除は行わない',
 ];
 
 /**
@@ -829,16 +835,21 @@ export async function enablePublicProtocol({ deps, target, onApproved }) {
       approval: {
         id: 'public-protocol',
         onApproved,
-        title: '外部 MCP の公開（任意。公開しなくても執筆は始められます）',
+        title: '外部 MCP・Native API の公開（任意。公開しなくてもDesktopで執筆できます）',
         question: '次のパスをインターネットに公開しますか？',
         impact: publicProtocolImpact(deps.protocol),
       },
     });
   } catch (error) {
     if (error?.code !== 'NOT_APPROVED') throw error;
-    ui.notice('外部 MCP は公開していません（変更なし）');
+    ui.notice('外部 MCP・Native API は公開していません（変更なし）');
     return false;
   }
+  return awaitPublicProtocolConvergence(deps);
+}
+
+async function awaitPublicProtocolConvergence(deps) {
+  const { ui } = deps;
   // The edge is re-observed with the same desired value: ingress, Access applications and the Worker/Backend boundary must agree.
   // Cloudflare reflects an applied change with a delay, so the observation is repeated a bounded number of times.
   const wait = deps.wait ?? delay;
@@ -1149,7 +1160,7 @@ export async function runLocalBootstrap({ command, deps }) {
               ...(observed.edge?.publicProtocolEnabled
                 ? {
                     id: 'public-protocol',
-                    title: '外部 MCP の公開経路の更新（OpenTofu apply）',
+                    title: '外部 MCP・Native API の公開経路の更新（OpenTofu apply）',
                     question: '公開経路を次のパスに揃えますか？',
                     impact: publicProtocolImpact(deps.protocol),
                   }
@@ -1170,7 +1181,7 @@ export async function runLocalBootstrap({ command, deps }) {
               },
             },
           });
-          observed = await deps.observeWorld();
+          observed = observed.edge?.publicProtocolEnabled ? await awaitPublicProtocolConvergence(deps) : await deps.observeWorld();
           first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         }
         // The host observer verifies an already published recovery against the live writer and the same protected operation.
