@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 798192c91f894567bc75d249e6c3c498
 STATEMENT: >>>
-**種別: 運用手順。** 対象読者は、Native iOSを変更して検証する開発者とエージェントである。検証段階の定義と各段階で主張できる範囲は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-verification-levels, iOSの検証段階]、Native iOS workflowの凍結は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]が所有する。本書の手順は署名、実機配布、正式受入を扱わない。機材の購入、契約、外部公開、self-hosted runnerの登録も対象外とする。
+**種別: 運用手順。** 対象読者は、Native iOSを変更して検証する開発者とエージェントである。検証段階の定義と各段階で主張できる範囲は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-verification-levels, iOSの検証段階]、Native iOS workflowの利用条件は[LINK: DOC-VERIFICATION-CI-CD-admission-and-ownership, CIの実行条件と責務]が所有する。本書の手順は署名、実機配布、正式受入を扱わない。機材の購入、契約、外部公開、self-hosted runnerの登録も対象外とする。
 <<<
 
 [[SECTION]]
