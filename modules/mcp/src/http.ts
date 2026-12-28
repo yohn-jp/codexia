@@ -38,7 +38,9 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
       const authorizeResult = context.authorizeResult?.bind(context);
       return handler.fetch(
         request,
-        principal || authorizeResult ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal, authorizeResult } } } : undefined,
+        principal || authorizeResult
+          ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal, authorizeResult } } }
+          : undefined,
       );
     },
   };
