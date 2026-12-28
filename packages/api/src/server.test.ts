@@ -2680,8 +2680,7 @@ describe('Codexia HTTP boundary', () => {
       });
       assert.equal(response.status, 200);
       const body = await response.text();
-      const frame = body.split('
-').find(line => line.startsWith('data: '));
+      const frame = body.split('\n').find(line => line.startsWith('data: '));
       const payload = JSON.parse(frame ? frame.slice(6) : body) as { result?: { isError?: boolean } };
       assert.equal(payload.result?.isError, true, 'the completed SDK tool result must reject the revoked assignment');
       assert.equal(body.includes(firstAssignedId), false, 'SSE or JSON must not contain the revoked project');
