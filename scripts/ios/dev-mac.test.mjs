@@ -85,7 +85,14 @@ async function fixture(t) {
     await rm(calls, { force: true });
     const out = path.join(root, `artifacts/run ${++runs}`);
     const child = spawn('bash', [script, ...args], {
-      env: { PATH: `${bin}:${process.env.PATH}`, HOME: root, PYTHONPATH: path.join(root, 'artifacts/python'), FAKE_CALLS: calls, CODEXIA_IOS_OUTPUT: out, ...env },
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        HOME: root,
+        PYTHONPATH: path.join(root, 'artifacts/python'),
+        FAKE_CALLS: calls,
+        CODEXIA_IOS_OUTPUT: out,
+        ...env,
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: 15_000,
       killSignal: 'SIGKILL',
@@ -164,7 +171,12 @@ test('each command selects its own tests and leaves a running device alone', asy
   const single = await run(['ui', 'testAppSmoke']);
   assert.equal(single.code, 0, single.output);
   assert.deepEqual(selection(single), ['-only-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppSmoke']);
-  for (const args of [['ui', 'Other/testAppSmoke'], ['ui', ''], ['smoke', 'testAppSmoke']]) assert.equal((await run(args)).code, 2);
+  for (const args of [
+    ['ui', 'Other/testAppSmoke'],
+    ['ui', ''],
+    ['smoke', 'testAppSmoke'],
+  ])
+    assert.equal((await run(args)).code, 2);
 });
 
 test('failures keep their exit status and collect what is available', async t => {
