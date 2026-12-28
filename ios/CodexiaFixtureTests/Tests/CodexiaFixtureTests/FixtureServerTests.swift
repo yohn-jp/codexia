@@ -225,10 +225,31 @@ private func committed(_ outcome: DocumentSave.Outcome) throws -> Schema.SaveDoc
         answered.withLock { $0 = true }
         return outcome
     }
-    await gate.waitUntilHeld()
+    try await gate.waitUntilHeld()
     // Reads answer while the save is held, and the server already has the text.
     #expect(try await load(api.strictClient).revision!.markdown.hasPrefix("追記。"))
     #expect(!answered.withLock { $0 })
     await gate.release()
     _ = try committed(try await pending.value)
+}
+
+@Test(.timeLimit(.minutes(1))) func gateWaitsEndOnAnUnheldSaveOrCancellation() async throws {
+    let gate = FixtureGate()
+    let api = try transport(.slowNetwork, gate: gate)
+    let original = try await load(api.strictClient).revision!
+
+    // A refused save is never held.
+    _ = try await save("00000000-0000-4000-8000-000000000000", original.markdown, insert: "追記。")
+        .submit(using: api.client)
+    await #expect(throws: FixtureGate.NotHeld.self) { try await gate.waitUntilHeld() }
+
+    let waiting = Task { try await gate.waitUntilHeld() }
+    waiting.cancel()
+    await #expect(throws: CancellationError.self) { try await waiting.value }
+
+    let mutation = try save(original.id, original.markdown, insert: "追記。")
+    let pending = Task { try await mutation.submit(using: api.client) }
+    try await gate.waitUntilHeld()
+    pending.cancel()
+    _ = await pending.result
 }
