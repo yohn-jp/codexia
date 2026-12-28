@@ -176,7 +176,7 @@ flowchart TD
 | JavaScript/TypeScriptまたはanalyzer rule入力 | 解析対象source閉包に応じたCodeQLと品質検査 | 無関係なnative/docs-only入力に対するCodeQL実行 |
 | 追加・改名・削除・未知・diff欠落の入力 | 閉包を証明するまでの保守的な安全範囲・全検証 | 未検証のskipや無条件成功 |
 
-native-only PRの受付はreview済みの `ios/CodexiaTransport/`、`ios/CodexiaApp/`、`ios/CodexiaEditor/` のSwift/Xcode/configuration入力と、専用の `ios-api.yml` / `ios-editor.yml` workflowに限定する。正確なPR diffには `unit-root` と正本の `coverage` 証明を適用する。native buildとsimulator受入はnative workflowが引き続き所有する。共有OpenAPI入力では影響する契約taskを維持し、lockfileや未知入力では該当する保守的な検証範囲を維持する。
+native-only PRの受付はreview済みの `ios/CodexiaTransport/`、`ios/CodexiaApp/`、`ios/CodexiaEditor/`、`ios/CodexiaAppCore/` のSwift/Xcode/configuration入力と、専用の `ios-api.yml` / `ios-editor.yml` workflowに限定する。正確なPR diffには `unit-root` と正本の `coverage` 証明を適用する。native buildとsimulator受入はnative workflowが引き続き所有する。共有OpenAPI入力では影響する契約taskを維持し、lockfileや未知入力では該当する保守的な検証範囲を維持する。
 
 **Native iOSの開発と配布凍結。** Native iOSの実装と手動検証は行う。製品化と配布（署名、実機配布、App Store対応）は凍結を継続する。自動native Xcode CI（state model、editor/app Simulator、API契約とtransport/Keychain Simulator、native SwiftUIのunsigned IPA）は、通常CIの負荷を増やさないため停止したままとする。[Native iOS](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-editor.yml) と [Native iOS API](https://github.com/yohn-jp/codexia/blob/main/.github/workflows/ios-api.yml) は `workflow_dispatch` からのみ実行する。Desktop/Backendと共有API契約の検証は継続する。native受入証拠は免除ではなく延期であり、凍結中にiOSのrelease準備完了を主張しない。
 

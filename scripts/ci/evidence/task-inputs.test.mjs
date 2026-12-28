@@ -422,7 +422,8 @@ test('Swift tool acquisition overlaps G5, workspace writes and Go remain ordered
       ],
     );
     assert.deepEqual(results[1].invocations, [taskInvocation('swift-linux')]);
-    if (mode !== 'swift') assert.equal(await readFile(path.join(state, 'tested'), 'utf8'), 'ios/CodexiaTransport\nios/CodexiaEditor\n');
+    if (mode !== 'swift')
+      assert.equal(await readFile(path.join(state, 'tested'), 'utf8'), 'ios/CodexiaTransport\nios/CodexiaEditor\nios/CodexiaAppCore\n');
     assert.equal(await git(root, 'status', '--porcelain'), '');
   }
   // Standalone verification never reads stdin. A CI process losing its parent fails closed.
