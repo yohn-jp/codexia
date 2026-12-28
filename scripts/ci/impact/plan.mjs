@@ -307,7 +307,14 @@ function isBiomeInput(file) {
 }
 // Reviewed Native inputs keep Apple acceptance in the dedicated workflows.
 // SwiftPM inputs also select the Linux task below. Unknown inputs fail closed.
-export const NATIVE_IOS_WORKFLOW_INPUTS = Object.freeze(['.github/workflows/ios-api.yml', '.github/workflows/ios-editor.yml']);
+const NATIVE_IOS_WORKFLOW_INPUTS = new Set([
+  '.github/workflows/ios-api.yml',
+  '.github/workflows/ios-editor.yml',
+  '.github/actions/generate-swift-api/action.yml',
+  'scripts/ios/boot-ci-simulator.sh',
+  'scripts/ios/app-inventory.py',
+  'scripts/ios/dev-mac.sh',
+]);
 const NATIVE_IOS_ROOTS = Object.freeze([
   'ios/CodexiaTransport/',
   'ios/CodexiaApp/',
@@ -322,7 +329,7 @@ const NATIVE_IOS_GENERATOR_INPUTS = new Set([
   'ios/CodexiaTransport/openapi-generator-config.yaml',
 ]);
 export function isNativeIosOwnedInput(file) {
-  if (NATIVE_IOS_WORKFLOW_INPUTS.includes(file) || file === '.github/actions/generate-swift-api/action.yml') return true;
+  if (NATIVE_IOS_WORKFLOW_INPUTS.has(file)) return true;
   if (!NATIVE_IOS_ROOTS.some(root => file.startsWith(root))) return false;
   return (
     /\.(?:swift|entitlements|pbxproj|xcscheme|plist|xcconfig)$/u.test(file) ||

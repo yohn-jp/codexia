@@ -972,6 +972,10 @@ test('native Swift-only PR inputs select owner contract without unrelated Deskto
   const owned = [
     '.github/workflows/ios-api.yml',
     '.github/workflows/ios-editor.yml',
+    '.github/actions/generate-swift-api/action.yml',
+    'scripts/ios/app-inventory.py',
+    'scripts/ios/boot-ci-simulator.sh',
+    'scripts/ios/dev-mac.sh',
     'ios/CodexiaTransport/.gitignore',
     'ios/CodexiaTransport/Package.swift',
     'ios/CodexiaTransport/Package.resolved',
