@@ -152,6 +152,11 @@ test('each command selects its own tests and leaves a running device alone', asy
   const ui = await run(['ui']);
   assert.equal(ui.code, 0, ui.output);
   assert.deepEqual(selection(ui), []);
+
+  const single = await run(['ui', 'testAppSmoke']);
+  assert.equal(single.code, 0, single.output);
+  assert.deepEqual(selection(single), ['-only-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppSmoke']);
+  for (const args of [['ui', 'Other/testAppSmoke'], ['ui', ''], ['smoke', 'testAppSmoke']]) assert.equal((await run(args)).code, 2);
 });
 
 test('failures keep their exit status and collect what is available', async t => {
