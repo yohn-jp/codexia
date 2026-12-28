@@ -87,6 +87,7 @@ export interface ActionHostContext {
   allowedEffects?: readonly ActionDescriptor['effect'][];
   /** Set by the host for an admitted MCP client; see ModuleActionContext.eventPrincipal. */
   eventPrincipal?: ModuleActionContext['eventPrincipal'];
+  authorizeResult?: ModuleActionContext['authorizeResult'];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
@@ -1075,6 +1076,7 @@ export class ModuleRuntime {
       reader: host.reader,
       signal,
       ...(servesClient && host.eventPrincipal ? { eventPrincipal: host.eventPrincipal } : {}),
+      ...(servesClient && host.authorizeResult ? { authorizeResult: host.authorizeResult } : {}),
       ...this.ownModuleRecordPorts(moduleId, effect, inheritedEffect, host, signal, publicContribution),
       ...(progressSink
         ? {

@@ -19,6 +19,7 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
+import { createMcpHttpContribution } from '@codexia/module-mcp';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
@@ -410,10 +411,11 @@ function actionBoundaryRuntime(
       {
         id: 'streamable',
         path: 'streamable',
-        methods: ['GET'],
+        methods: ['GET', 'POST'],
         access: 'owner',
         effect: 'propose',
-        async handle(_request, context) {
+        async handle(request, context) {
+          if (request.method === 'POST') return createMcpHttpContribution({ strict: false }).handle(request, context);
           return new Response(
             new ReadableStream({
               start(controller) {
@@ -2639,13 +2641,52 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(revokedNestedList.status, 404, 'revocation while listing must not disclose an old assignment');
     currentAssignments = allAssigned;
     const revokedDirectList = await send('/api/projects', readToken);
-    assert.equal(revokedDirectList.status, 404, 'direct enumeration must not disclose an old assignment');
+    assert.equal(revokedDirectList.status, 403, 'direct enumeration must not disclose an old assignment');
     revokeOnList = false;
     currentAssignments = allAssigned;
     revokeOnQueue = true;
     const revokedQueue = await send('/api/review-queue', readToken);
-    assert.equal(revokedQueue.status, 404, 'a count derived from a revoked assignment must not be returned');
+    assert.equal(revokedQueue.status, 403, 'a count derived from a revoked assignment must not be returned');
     revokeOnQueue = false;
+    for (const modern of [false, true]) {
+      currentAssignments = allAssigned;
+      revokeOnList = true;
+      const response = await send('/mcp?projectId=project-1', readToken, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json, text/event-stream',
+          ...(modern
+            ? { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'list_projects' }
+            : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'list_projects',
+            arguments: {},
+            ...(modern
+              ? {
+                  _meta: {
+                    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                    'io.modelcontextprotocol/clientInfo': { name: 'assignment-test', version: '1.0.0' },
+                    'io.modelcontextprotocol/clientCapabilities': {},
+                  },
+                }
+              : {}),
+          },
+        }),
+      });
+      assert.equal(response.status, 200);
+      const body = await response.text();
+      const frame = body.split('
+').find(line => line.startsWith('data: '));
+      const payload = JSON.parse(frame ? frame.slice(6) : body) as { result?: { isError?: boolean } };
+      assert.equal(payload.result?.isError, true, 'the completed SDK tool result must reject the revoked assignment');
+      assert.equal(body.includes(firstAssignedId), false, 'SSE or JSON must not contain the revoked project');
+    }
+    revokeOnList = false;
     currentAssignments = allAssigned;
     const unassignedProjectRead = await send(`/api/projects/${unassignedId}/snapshot?projection=editor`, readToken);
     assert.equal(unassignedProjectRead.status, 404);

@@ -318,6 +318,8 @@ export function createRequestAdmission(dependencies: {
       try {
         const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId);
         for (const id of referencedProjects) assertAssignedProject(id, assigned);
+        if (!resolvedProjectId && projectIds.some(id => !assigned.includes(id)))
+          throw httpFailure(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'MCP client assignment changed during the request');
         for (const id of projectIds) assertAssignedProject(id, assigned);
         for (const id of projectIds) referencedProjects.add(id);
       } catch (error) {

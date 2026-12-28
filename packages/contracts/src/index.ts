@@ -393,6 +393,8 @@ export interface ModuleActionContext {
   describeActionInput?(actionId: string): Promise<object | undefined>;
   /** The authorized MCP subscriber of this request; null when its token may not read. */
   eventPrincipal?(): Promise<string | null>;
+  /** Revalidate the request before an MCP tool sends its completed result. */
+  authorizeResult?(): Promise<void>;
   /** Explicit read-only composition with another project of this owner. */
   linkedReader(projectId: string): Promise<SnapshotReader>;
   signal: AbortSignal;

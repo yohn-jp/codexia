@@ -35,7 +35,11 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
       const handler = handlerFor(context, options.strict ?? isMcpStrict((options.now ?? Date.now)()), relay, options.events);
       // Events takes its subscriber from the host's admission; no token is passed on or stored.
       const principal = context.eventPrincipal?.bind(context);
-      return handler.fetch(request, principal ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal } } } : undefined);
+      const authorizeResult = context.authorizeResult?.bind(context);
+      return handler.fetch(
+        request,
+        principal || authorizeResult ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal, authorizeResult } } } : undefined,
+      );
     },
   };
 }
