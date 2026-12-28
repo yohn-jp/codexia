@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { extname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { classifyEdgeFailure } from '../../deployment/preflight/edge-failure.mjs';
@@ -311,6 +312,19 @@ function assertPolicyIds(policies, expected) {
 export const publishedOverrides = (observed, declared) =>
   observed?.length === declared.length && observed.every(override => override.startsWith('public '));
 
+/** Cloudflare accepts a Worker version before its reads and the served screen show it: at most 30 seconds. */
+export const PROPAGATION = Object.freeze({ attempts: 6, intervalMs: 5_000 });
+
+/** Observe again, never changing anything, while `settled` says the approved previous state is still read. */
+export async function observeUntil(observe, settled, wait = delay) {
+  // Every observation is judged, the last one included: a conflicting state read at the bound must still stop.
+  for (let attempt = 1; ; attempt += 1) {
+    const value = await observe();
+    if (settled(value) || attempt === PROPAGATION.attempts) return value;
+    await wait(PROPAGATION.intervalMs);
+  }
+}
+
 export function createDeploymentEdge({
   origin,
   accountId,
@@ -328,6 +342,7 @@ export function createDeploymentEdge({
   accessEnv = process.env,
   fetchImpl = fetch,
   uploadInitialVersion = runInitialWorkerUpload,
+  wait,
 }) {
   const target = parseOrigin(origin);
   const managementHost = parseOrigin(`https://${sshHostname}`).hostname;
@@ -528,10 +543,20 @@ export function createDeploymentEdge({
     } catch {
       // Observe the deployment even when Cloudflare did not return a usable reply.
     }
-    const after = await observeDeployment();
-    assert.ok(after.versionId === toVersionId, 'Cloudflare did not confirm the requested Worker version at 100%');
+    // The promotion is sent once; only its observation is repeated, and only while the version it replaces is read.
+    const after = await observeUntil(
+      () => observeDeployment({ allowAbsent: true }),
+      current => (current?.versionId ?? null) !== fromVersionId,
+      wait,
+    );
+    assert.ok(after?.versionId === toVersionId, 'Cloudflare did not confirm the requested Worker version at 100%');
     await assertBoundary(true);
     return after;
+  }
+
+  // A later read may still show the replaced version; any third version is a conflicting change.
+  function assertPromoted(current, fromVersionId, toVersionId, message) {
+    assert.ok([fromVersionId, toVersionId].includes(current.deployment?.versionId ?? null), message);
   }
 
   // The R5 controller has already admitted a certified fresh installation.
@@ -555,7 +580,7 @@ export function createDeploymentEdge({
         'Canonical ingress changed during owner enrollment publication',
       );
       if (!after) assert.deepEqual(current.deployment, observed.deployment, 'Approved Worker deployment changed before publication');
-      else assert.equal(current.deployment?.versionId, toVersionId, 'Owner enrollment Worker version changed after publication');
+      else assertPromoted(current, fromVersionId, toVersionId, 'Owner enrollment Worker version changed after publication');
     });
   }
 
@@ -580,7 +605,7 @@ export function createDeploymentEdge({
         'Canonical ingress changed during Frontend publication',
       );
       if (!after) assert.deepEqual(current.deployment, observed.deployment, 'Approved Worker deployment changed before publication');
-      else assert.equal(current.deployment?.versionId, toVersionId, 'Frontend Worker version changed after publication');
+      else assertPromoted(current, fromVersionId, toVersionId, 'Frontend Worker version changed after publication');
     });
   }
 

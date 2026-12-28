@@ -1360,7 +1360,7 @@ test('the publication port obtains its write credential only after read-only obs
           frontendState: live ? 'running' : 'absent',
           frontend: live,
           frontendArtifactDigest: liveDigest,
-          deployment: live ? { versionId: 'live' } : null,
+          deployment: live ? { versionId: 'candidate' } : null,
         }),
         stage: async () => ({ versionId: 'candidate' }),
         deployForOwnerEnrollment: async () => {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { buildComponentReleaseRecord } from '../../release/components/record-model.mjs';
+import { observeUntil } from '../../release/frontend/initial-publication.mjs';
 import { assertInitialFrontendReady, initialFrontendNeedsPublication } from './admission.mjs';
 
 export function initialFrontendRelease(candidate, context) {
@@ -36,11 +38,13 @@ export async function publishInitialFrontend({
   recordRelease,
   assets,
   ensureWorkerRoutes,
+  wait,
 }) {
   let observed = observedBefore;
   const release = initialFrontendRelease(candidate, context);
   const needsPublication = initialFrontendNeedsPublication(observed, candidate.identity, candidate.artifactDigest);
   await assertCurrentSource();
+  let stagedVersionId;
   if (needsPublication) {
     const artifactDigest = `sha256:${candidate.artifactDigest}`;
     const staged = await edge.stage({
@@ -55,11 +59,30 @@ export async function publishInitialFrontend({
       await ensureWorkerRoutes();
       observed = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
     }
+    stagedVersionId = staged.versionId;
     await edge.deployForOwnerEnrollment({ observed, staged, artifactDigest });
   }
-  const after = await edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
-  assert.equal(after.ingressDigest, observed.ingressDigest, 'Canonical ingress changed during frontend publication');
+  // The deployment was accepted above. While reads still show the approved previous state, nothing is sent again and
+  // nothing is recorded. A third Worker version stops here; a third screen identity ends the wait and is refused below.
+  const previousVersionId = observed.deployment?.versionId ?? null;
+  const previousFrontend = observed.frontend ?? null;
+  const promoted = after => {
+    assert.equal(after.ingressDigest, observed.ingressDigest, 'Canonical ingress changed during frontend publication');
+    if (!needsPublication) return true;
+    const versionId = after.deployment?.versionId ?? null;
+    assert.ok(versionId === previousVersionId || versionId === stagedVersionId, 'Frontend Worker version changed after publication');
+    const frontend = after.frontend ?? null;
+    if (isDeepStrictEqual(frontend, candidate.identity)) return versionId === stagedVersionId;
+    return frontend !== null && !isDeepStrictEqual(frontend, previousFrontend);
+  };
+  const after = await observeUntil(() => edge.observeLifecycle({ backendExpected: false, ownerSetup: true }), promoted, wait);
   assertInitialFrontendReady(after, candidate.identity, candidate.artifactDigest);
+  // The bound may end the wait on the previous state: only the promoted version is ever recorded.
+  assert.equal(
+    after.deployment?.versionId ?? null,
+    needsPublication ? stagedVersionId : previousVersionId,
+    'Cloudflare did not show the published Frontend Worker version',
+  );
   await assertCurrentSource();
   await recordRelease(release);
   return { deployed: needsPublication, releaseTag: release.tag };
