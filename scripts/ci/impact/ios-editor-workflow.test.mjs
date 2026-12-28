@@ -81,6 +81,11 @@ test('each mode selects exactly its jobs and steps', () => {
   for (const [mode, expected] of Object.entries(MODES)) assert.deepEqual(selection(mode), expected, mode);
 });
 
+test('the app lane does not generate the API a second time', () => {
+  const app = editor.steps.find(step => step.name === 'Run app verification');
+  assert.equal(app.env.CODEXIA_IOS_API_GENERATED, 1);
+});
+
 test('inputs that the selected mode does not use are rejected', () => {
   const guard = editor.steps[0];
   const status = (MODE, ONLY_TESTING = '', PUBLIC_CONFIGURATION = '') =>

@@ -80,9 +80,9 @@ jobs:
         env:
           COMMAND: ${{ inputs.mode == 'build-only' && 'build' || inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
           CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
+          # The generate-swift-api action above has already done it.
+          CODEXIA_IOS_API_GENERATED: 1
           ONLY_TESTING: ${{ inputs.only_testing }}
-          # The app is launched once per test; a slow hosted Simulator needs more than the script default.
-          CODEXIA_IOS_TEST_TIMEOUT: 1500
         run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
       - name: Select Simulator
         if: ${{ matrix.lane == 'editor-simulator' }}
@@ -133,7 +133,7 @@ jobs:
         if: ${{ !cancelled() && matrix.lane != 'state-model' }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: ios-simulator-${{ matrix.lane }}-${{ inputs.mode }}-${{ github.event.pull_request.head.sha || github.sha }}-attempt-${{ github.run_attempt }}
+          name: ios-simulator-${{ matrix.lane }}-${{ inputs.mode }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-evidence/
           if-no-files-found: error
           retention-days: 14
