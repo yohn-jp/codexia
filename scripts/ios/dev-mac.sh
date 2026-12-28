@@ -16,11 +16,14 @@ out=${CODEXIA_IOS_OUTPUT:-artifacts/ios/$command-$(date -u +%Y%m%dT%H%M%SZ)}
 derived=artifacts/ios/derived-data
 mkdir -p "$out"
 rm -f "$derived"/Build/Products/*.xctestrun
+lock=ios/CodexiaApp/CodexiaApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+cp "$lock" "$out/Package.resolved"
 
 xcodebuild -project ios/CodexiaApp/CodexiaApp.xcodeproj -scheme CodexiaAppUI \
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64 -derivedDataPath "$derived" \
   -onlyUsePackageVersionsFromResolvedFile -parallel-testing-enabled NO \
   -resultBundlePath "$out/build.xcresult" build-for-testing
+cmp "$lock" "$out/Package.resolved" || { echo 'dev-mac: the build changed the SwiftPM lock' >&2; exit 1; }
 [[ $command != build ]] || exit 0
 
 device=${CODEXIA_IOS_DEVICE_ID:-$(xcrun simctl list devices available -j | python3 -c \
@@ -32,16 +35,20 @@ case $command in
   screenshot) only=testAppScreenshots; export TEST_RUNNER_CODEXIA_SCREENSHOTS=1 ;;
 esac
 runs=("$derived"/Build/Products/*.xctestrun)
+[[ ${#runs[@]} -eq 1 && -f ${runs[0]} ]] || { echo "dev-mac: expected exactly one xctestrun in $derived/Build/Products" >&2; exit 1; }
+# The eight screen captures run only when asked for.
+selection=(-skip-testing:CodexiaAppUITests/AuthoringFlowUITests/testAppScreenshots)
+[[ -z $only ]] || selection=("-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only")
 attachments=discard-on-success
 [[ $command != screenshot ]] || attachments=keep
 python3 -I scripts/ios/xctestrun-captures.py "${runs[0]}" "$attachments"
 
 xcodebuild -xctestrun "${runs[0]}" -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -collect-test-diagnostics never \
-  ${only:+"-only-testing:CodexiaAppUITests/AuthoringFlowUITests/$only"} \
+  "${selection[@]}" \
   -resultBundlePath "$out/tests.xcresult" test-without-building
-# xcodebuild succeeds when the selection matches nothing.
+# xcodebuild succeeds when the selection matches nothing or every test skips.
 xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" |
-  python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["totalTestCount"] else "no test was executed")'
+  python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["totalTestCount"] > s.get("skippedTests", 0) else "no test was executed")'
 [[ $command != screenshot ]] ||
   xcrun xcresulttool export attachments --path "$out/tests.xcresult" --output-path "$out/screenshots"

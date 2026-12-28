@@ -27,16 +27,16 @@ STATEMENT: >>>
 
 | 段階 | 実行環境 | コマンド | 内容 |
 | --- | --- | --- | --- |
-| L1 | Linux | `pnpm ios:check` | Swiftの構文検査。型検査ではない |
+| L1 | Linux | `pnpm ios:check` | Swiftの構文検査と、`CodexiaAppCore`の直接importの境界確認。型検査ではない |
 | L1 | Linux | `pnpm ios:test` | Transport、Editor、AppCoreの順に、固定した依存でSwiftPM試験を実行 |
 | L1 | Linux | `pnpm ios:fixture` | FixtureServerと生成型の契約試験 |
 | L2 | Mac | `pnpm ios:build` | アプリとUI試験の成果物をビルド。Simulatorは起動せず、IPAは作らない |
 | L3 | Mac | `pnpm ios:smoke` | `AuthoringFlowUITests/testAppSmoke`を実行 |
 | L3 | Mac | `pnpm ios:screenshot` | `AuthoringFlowUITests/testAppScreenshots`を実行し画面を保存 |
-| L3 | Mac | `bash scripts/ios/dev-mac.sh ui` | App UI試験の全件を実行 |
+| L3 | Mac | `bash scripts/ios/dev-mac.sh ui` | App UI試験の全件（8画面の撮影を除く）を実行 |
 | L3 | Mac | `bash scripts/ios/dev-mac.sh ui <試験名>` | `AuthoringFlowUITests`の試験を1件実行 |
 
-`pnpm ios:build`、`pnpm ios:smoke`、`pnpm ios:screenshot`は、`scripts/ios/dev-mac.sh`の`build`、`smoke`、`screenshot`に対応する。どれも`xcodebuild`を呼び、失敗したtoolの終了コードをそのまま返す。指定した試験が1件も実行されない場合は失敗する。実行の上限時間はworkflowのstep、または呼出し元が定める。
+`pnpm ios:build`、`pnpm ios:smoke`、`pnpm ios:screenshot`は、`scripts/ios/dev-mac.sh`の`build`、`smoke`、`screenshot`に対応する。どれも`xcodebuild`を呼び、失敗したtoolの終了コードをそのまま返す。試験が1件も実行されない、またはすべてskipされた場合、試験の成果物が1つに定まらない場合、ビルドが追跡中の`Package.resolved`を変える場合は失敗する。実行の上限時間はworkflowのstep、または呼出し元が定める。
 
 次の環境変数は省略できる。
 
@@ -48,7 +48,7 @@ STATEMENT: >>>
 
 保存先には`.xcresult`と、`screenshot`では書き出した画像の`screenshots/`を置く。画像を保持するのは`screenshot`と失敗した試験だけで、画面の録画はしない。
 
-**Swift API clientの生成。** 生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`scripts/ios/generate-api.sh`が固定版PyYAMLの専用環境で生成し、生成物が入力より新しい場合は再生成しない。workflowは`generate-swift-api` actionで生成する。
+**Swift API clientの生成。** 生成の前提（PyYAMLの固定版を含む）は[LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-5-api-client-and-oauth, APIクライアントとOAuth]に従う。`scripts/ios/generate-api.sh`が固定版PyYAMLの専用環境で、実行のたびに生成する。workflowは`generate-swift-api` actionで生成する。
 
 LinuxでのSwiftの版は`scripts/ios/swift-linux-toolchain.json`に合わせる。クラウド開発環境では、[LINK: DOC-VERIFICATION-CLOUD-DEVELOPMENT, クラウド開発環境]の共通入口`bash scripts/dev/exec.sh`を通して`pnpm`を実行する。この入口と`scripts/dev/setup.sh`はLinux専用であり、Macでは使わない。
 

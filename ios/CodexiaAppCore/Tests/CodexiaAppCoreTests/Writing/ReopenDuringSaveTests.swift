@@ -112,6 +112,19 @@ final class ReopenDuringSaveTests: XCTestCase {
         return record
     }
 
+    /// The value of a task that waits on a save. A wait that never ends fails the test instead of hanging it.
+    private func bounded<Value: Sendable, Failure: Error>(_ task: Task<Value, Failure>,
+        file: StaticString = #filePath, line: UInt = #line) async throws -> Value {
+        let finished = expectation(description: "the wait ends")
+        var outcome: Result<Value, Failure>?
+        Task { @MainActor in
+            outcome = await task.result
+            finished.fulfill()
+        }
+        await fulfillment(of: [finished], timeout: 30)
+        return try XCTUnwrap(outcome, "the wait did not end", file: file, line: line).get()
+    }
+
     private func startSave(_ coordinator: JournalSaveCoordinator) -> Task<Result<SaveDisposition, any Error>, Never> {
         let (queue, scope) = (queue, scope())
         let saving = Task { @MainActor in
@@ -146,8 +159,8 @@ final class ReopenDuringSaveTests: XCTestCase {
 
         let reopening = await startReopen(coordinator)
         try await transport.commit(sent, revision: "r1")
-        let records = try await reopening.value
-        guard case .success(.saved) = await saving.value else { return XCTFail("R1 must be confirmed") }
+        let records = try await bounded(reopening)
+        guard case .success(.saved) = try await bounded(saving) else { return XCTFail("R1 must be confirmed") }
 
         // The receipt left nothing to adopt, so the editor starts from the confirmed R1.
         XCTAssertNil(DraftRecovery(records: records, loadedRevisionID: "r1", loadedText: sent.text))
@@ -161,7 +174,7 @@ final class ReopenDuringSaveTests: XCTestCase {
         let next = startSave(coordinator)
         try await transport.waitForRequest()
         try await transport.commit(added, revision: "r2")
-        guard case .success(.saved) = await next.value else { return XCTFail("R2 must be confirmed") }
+        guard case .success(.saved) = try await bounded(next) else { return XCTFail("R2 must be confirmed") }
         let remaining = try await coordinator.records(documentID: "document")
         XCTAssertTrue(remaining.isEmpty)
         XCTAssertTrue(second.canLeave)
@@ -177,8 +190,8 @@ final class ReopenDuringSaveTests: XCTestCase {
         try await transport.waitForRequest()
         let reopening = await startReopen(coordinator)
         await transport.disconnect()
-        let records = try await reopening.value
-        _ = await saving.value
+        let records = try await bounded(reopening)
+        _ = try await bounded(saving)
 
         let draft = try XCTUnwrap(DraftRecovery(records: records, loadedRevisionID: "r0", loadedText: "R0"))
         XCTAssertEqual(draft.editor.text, "R0の追記")
@@ -197,11 +210,13 @@ final class ReopenDuringSaveTests: XCTestCase {
         try await transport.waitForRequest()
 
         // Either wait would never return here if it shared the held update.
-        try await queue.wait(for: scope("other"), isCurrent: { true })
-        try await queue.wait(for: scope(session: SessionScope(ownerID: "author")), isCurrent: { true })
+        let (queue, others) = (queue, [scope("other"), scope(session: SessionScope(ownerID: "author"))])
+        try await bounded(Task { @MainActor in
+            for other in others { try await queue.wait(for: other, isCurrent: { true }) }
+        })
 
         try await transport.commit(sent, revision: "r1")
-        _ = await saving.value
+        _ = try await bounded(saving)
     }
 
     func testQueuedUpdateDoesNotStartAfterItsSessionEnded() async throws {
@@ -226,9 +241,9 @@ final class ReopenDuringSaveTests: XCTestCase {
         }
         current = false
         try await transport.commit(sent, revision: "r1")
-        _ = await saving.value
+        _ = try await bounded(saving)
 
-        guard case .failure(OAuthError.signInRequired) = await queued!.value else {
+        guard case .failure(OAuthError.signInRequired) = try await bounded(queued!) else {
             return XCTFail("The update belongs to the ended session")
         }
         XCTAssertFalse(started)
@@ -255,9 +270,9 @@ final class ReopenDuringSaveTests: XCTestCase {
         let refused = await queue.run(scope, isCurrent: { current }) { .nothingToSave }
         guard case .failure(OAuthError.signInRequired) = refused else { return XCTFail("\(refused)") }
         try await transport.commit(sent, revision: "r1")
-        _ = await saving.value
+        _ = try await bounded(saving)
         do {
-            try await reopening!.value
+            try await bounded(reopening!)
             XCTFail("The reopen belongs to the ended session")
         } catch OAuthError.signInRequired {}
     }
@@ -272,9 +287,9 @@ final class ReopenDuringSaveTests: XCTestCase {
         reopening.cancel()
         try await transport.commit(sent, revision: "r1")
 
-        guard case .success(.saved) = await saving.value else { return XCTFail("The sent save must complete") }
+        guard case .success(.saved) = try await bounded(saving) else { return XCTFail("The sent save must complete") }
         do {
-            _ = try await reopening.value
+            _ = try await bounded(reopening)
             XCTFail("A cancelled open must not adopt anything")
         } catch is CancellationError {}
         let keys = await transport.keys

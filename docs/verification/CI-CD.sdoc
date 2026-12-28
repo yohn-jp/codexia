@@ -188,10 +188,10 @@ app SimulatorのUI試験は、Debug buildだけに含むアプリ内の検証用
 | --- | --- |
 | `build-only`（既定） | アプリのビルドだけ |
 | `app-smoke` | アプリのsmoke試験だけ |
-| `app-ui` | App UI試験の全件 |
+| `app-ui` | App UI試験の全件（8画面の撮影を除く） |
 | `screenshots` | 画面撮影だけ |
 | `editor-only` | Editor Simulator試験だけ |
-| `full` | state-model、Editor Simulator、app Simulatorの全件とunsigned IPA |
+| `full` | state-model、Editor Simulator、app Simulatorの全件（8画面の撮影を除く）とunsigned IPA |
 
 IPAは `full` だけが生成し、他の `mode` は公開build設定を必要としない。`app-ui` だけは `only_testing` で試験を1件に絞れる。選択した `mode` が使わない入力は拒否する。app laneのビルドと試験は、開発端末と同じ `scripts/ios/dev-mac.sh` で実行する。コマンド、環境変数、Swift API clientの生成は[LINK: DOC-VERIFICATION-IOS-DEVELOPMENT-commands, 検証段階ごとのコマンド]に従う。
 
