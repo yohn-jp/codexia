@@ -1030,8 +1030,22 @@ test('stale proposal cannot overwrite a newer canonical body', async () => {
   assert.equal((await core.readScene(p.id, 's1')).text, 'A');
 });
 test('a metadata update stays proposable after unrelated saves and is refused only when its own target changed', async () => {
-  const p = await hierarchy(),
-    reader = await core.reader(p.id),
+  const p = await hierarchy();
+  await createHierarchy(p.id, {
+    kind: 'scene',
+    id: 's2',
+    title: 'Second',
+    volumeId: 'v1',
+    chapterId: 'c1',
+    manuscriptBody: 'Second',
+  });
+  const otherBody = 'manuscript/v1/c1/s2.md';
+  const settingsPath = 'meta/scriptorium/modules/semantic/settings.json';
+  await accept(p.id, {
+    ...operation((await core.observe(p.id)).snapshot, settingsPath, '{"schemaVersion":1,"rerankerEnabled":false}'),
+    effect: 'project-settings',
+  });
+  const reader = await core.reader(p.id),
     path = 'plot/volumes/v1/chapters/c1/scenes/s1.yaml',
     body = 'manuscript/v1/c1/s1.md',
     scene = present(await reader.read(path)),
@@ -1047,6 +1061,19 @@ test('a metadata update stays proposable after unrelated saves and is refused on
   const current = (await core.observe(p.id)).snapshot;
   assert.ok(current.projectVersion > reader.snapshot.projectVersion);
 
+  for (const candidate of [
+    operation(reader.snapshot, otherBody, 'A disguised manuscript update', present(await reader.read(otherBody)).revision),
+    operation(
+      reader.snapshot,
+      settingsPath,
+      '{"schemaVersion":1,"rerankerEnabled":true}',
+      present(await reader.read(settingsPath)).revision,
+    ),
+    update(YAML.stringify({ ...YAML.parse(scene.content), order: '9999999999' })),
+    update(YAML.stringify({ ...YAML.parse(scene.content), manuscript: 'manuscript/renamed.md' })),
+  ]) {
+    await assert.rejects(propose(candidate), { code: 'project_version_conflict' });
+  }
   await accept(p.id, first, reader.snapshot);
   assert.equal(present(await (await core.reader(p.id)).read(path)).content.includes('summary: first'), true);
   assert.equal((await core.readScene(p.id, 's1')).text, 'Saved by the author');
@@ -1077,6 +1104,27 @@ function duringValidation(during: () => Promise<unknown>): CoreStore {
     }),
   });
 }
+test('a failed validation outside the lock is not the answer of the registration', async () => {
+  const p = await project(),
+    reader = await core.reader(p.id),
+    proposal: ChangeProposal = {
+      id: randomUUID(),
+      snapshot: reader.snapshot,
+      operations: [operation(reader.snapshot, 'bible/a.yaml', 'A')],
+      source: 'mcp',
+    };
+  const failing = new CoreStore({
+    persistence: new Proxy(persistence, {
+      get(target, key) {
+        if (key === 'read') return () => Promise.reject(new Error('read failed'));
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }),
+  });
+  assert.deepEqual(await failing.propose(p.id, proposal), proposal);
+  assert.equal((await core.getProposal(p.id, proposal.id))?.proposal.id, proposal.id);
+});
 test('proposal validation does not hold up saves, and registration validates again once the version moved', {
   timeout: 30_000,
 }, async () => {
@@ -1405,6 +1453,38 @@ test('writing statistics read only the manuscript revisions that changed since a
   const edited = await reusing.writingStatsSnapshot(p.id);
   assert.equal(reads.loaded, 1);
   assert.deepEqual(edited, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+  const head = present(await persistence.read(reader => reader.getDocument(p.id, scene.id)));
+  const { changeSet } = await core.proposeManuscriptRestore(
+    p.id,
+    { documentId: scene.id, baseRevisionId: present(head.headRevisionId), sourceRevisionId: present(scene.headRevisionId) },
+    { actorId: 'author', idempotencyKey: randomUUID(), origin: 'external-agent', snapshot: (await core.observe(p.id)).snapshot },
+  );
+  await applyNativeChangeSet(
+    await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+    ),
+  );
+  const restored = await reusing.writingStatsSnapshot(p.id);
+  assert.deepEqual(restored, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+  assert.equal(restored.stats.totalCharCount, added.stats.totalCharCount);
+
+  await createHierarchy(p.id, { kind: 'chapter', id: 'c2', title: 'Second chapter', volumeId: 'v1' });
+  const chapter = present(
+    (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Second chapter'),
+  );
+  const moving = present(await persistence.read(reader => reader.getDocument(p.id, scene.id)));
+  await persistence.transaction(tx =>
+    tx.updateDocument({ projectId: p.id, documentId: scene.id, parentId: chapter.id, expectedVersion: moving.version }),
+  );
+  reads.loaded = 0;
+  const moved = await reusing.writingStatsSnapshot(p.id);
+  assert.equal(reads.loaded, 0);
+  assert.deepEqual(moved, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
+  await applyNativeChangeSet(await approveDelete(p.id, { kind: 'chapter', id: 'c2', volumeId: 'v1' }));
+  reads.loaded = 0;
+  const deleted = await reusing.writingStatsSnapshot(p.id);
+  assert.equal(reads.loaded, 0);
+  assert.deepEqual(deleted, await new CoreStore({ persistence }).writingStatsSnapshot(p.id));
 });
 
 test('literal search reads bodies only for the places that title matches leave open', async () => {

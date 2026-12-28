@@ -27,6 +27,7 @@ import {
   assertEvidenceRevisions,
   assertKnowledgeRevision,
   assertStaticallyApplicable,
+  isVersionIndependentMetadataWrite,
   validateApplyPreconditions,
 } from './apply-operation.js';
 import { fail, pid, RETIRED_NLP_FEATURE_SETTINGS_PATH, RETIRED_PROJECT_SETTINGS_PATH } from './core-primitives.js';
@@ -243,12 +244,15 @@ export class ModuleProposals {
     if (coauthor && (proposal.source !== 'mcp' || !canApplyCoauthorProposal(proposal.operations)))
       fail(403, 'proposal_scope_mismatch', 'Coauthor grant permits only admitted project writing operations');
     // Validation reads the whole project, so it runs on a read snapshot and the author's saves do not wait
-    // for it. A coauthor proposal applies in the same transaction and validates under the lock.
+    // for it. It only spares that work under the lock: the registration below answers every refusal, after
+    // the identity check. A coauthor proposal applies in the same transaction and validates there.
     const validatedVersion = coauthor
       ? undefined
-      : await this.persistence.read(async reader =>
-          (await this.proposalStatus(reader, projectId, proposal.id)) ? undefined : this.validateProposal(reader, projectId, proposal),
-        );
+      : await this.persistence
+          .read(async reader =>
+            (await this.proposalStatus(reader, projectId, proposal.id)) ? undefined : this.validateProposal(reader, projectId, proposal),
+          )
+          .catch(() => undefined);
     return this.persistence.transaction(async transaction => {
       coauthor?.assertActive();
       // Serialize the identity check with proposal registration so concurrent first submissions
@@ -344,7 +348,12 @@ export class ModuleProposals {
     };
     for (const operation of proposal.operations) {
       assertCurrentOperation(operation);
-      if (advanced) await validateApplyPreconditions(reader, projectId, manifest, proposal, operation);
+      if (advanced) {
+        await validateApplyPreconditions(reader, projectId, manifest, proposal, operation);
+        if (!operation.writes.every(write => isVersionIndependentMetadataWrite(manifest, write))) {
+          fail(409, 'project_version_conflict', 'Project version changed; observe the project again and regenerate the proposal');
+        }
+      }
       await assertStaticallyApplicable(reader, projectId, manifest, operation, hierarchyMappings);
       assertKnowledgeRevision(manifest, operation);
       assertEvidenceRevisions(manifest, proposal, operation);

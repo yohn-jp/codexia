@@ -1,4 +1,5 @@
 import { type ChangeOperation, type ChangeProposal, type HierarchyKind, nextOrderKey, snapshotScopeRevision } from '@codexia/contracts';
+import { isStoryMetadataPath } from '@codexia/contracts/story-notes';
 import {
   type Document,
   type DocumentId,
@@ -150,6 +151,23 @@ function readHierarchyMetadata(path: string, content: string) {
     }
   }
   return { data, manuscriptPath };
+}
+
+/** An existing metadata replacement must not write a manuscript or change hierarchy identity, order or body mapping. */
+export function isVersionIndependentMetadataWrite(manifest: Manifest, write: ChangeOperation['writes'][number]): boolean {
+  const file = snapshotFile(manifest, write.path);
+  if (!file || write.revision === null || write.content === null || (file.documentId && !file.metadata)) return false;
+  if (!isHierarchyMetadataPath(write.path)) return isStoryMetadataPath(write.path);
+  const document = manifest.documents.find(candidate => candidate.id === file.documentId);
+  if (!document || 'revisionId' in file) return false;
+  const previous = readHierarchyMetadata(write.path, file.content);
+  const next = readHierarchyMetadata(write.path, write.content);
+  return (
+    String(next.data.order ?? document.orderKey) === document.orderKey &&
+    (typeof next.data.id === 'string' ? next.data.id : document.id) ===
+      (typeof previous.data.id === 'string' ? previous.data.id : document.id) &&
+    next.manuscriptPath === previous.manuscriptPath
+  );
 }
 
 /** Retained mappings reserve their old hierarchy path even under imported UUIDs. */

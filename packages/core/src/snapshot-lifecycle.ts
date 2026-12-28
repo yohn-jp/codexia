@@ -99,6 +99,9 @@ export class SnapshotLifecycle {
     const constructed = await this.persistence.read(async reader => {
       const project = await reader.getProject(pid(projectId));
       if (project?.version !== projectVersion) return undefined;
+      // Another request may have persisted after the initial miss but before this build started.
+      // Resolve again so pinned/current reads keep their respective compatibility rules.
+      if (await reader.getModuleRecord(pid(projectId), SNAPSHOT_MODULE, `snapshot:${projectVersion}`)) return undefined;
       return constructCurrentManifest(reader, projectId, project);
     });
     return constructed && this.persistManifest(constructed);
