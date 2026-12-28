@@ -209,7 +209,10 @@ export { retiredProtocolResources };
  * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
  */
 export function protocolObserved(observation) {
-  return publishedOverrides(observation.publicPathOverrides, protocolPaths().map(item => `public ${item}`));
+  return publishedOverrides(
+    observation.publicPathOverrides,
+    protocolPaths().map(item => `public ${item}`),
+  );
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 

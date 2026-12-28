@@ -2188,7 +2188,10 @@ test('public protocol: only a converged runtime may take the approved transition
       },
     };
     assert.equal(await runLocalBootstrap({ command: 'run', deps: drifted.deps }), EXIT.NEEDS_ACTION, drifted.notices.join('\n'));
-    assert.deepEqual(approvals.map(request => request.id), ['public-protocol']);
+    assert.deepEqual(
+      approvals.map(request => request.id),
+      ['public-protocol'],
+    );
     assert.ok(approvals[0].impact.includes('公開path: /.well-known/oauth-protected-resource/mcp'));
     assert.ok(!drifted.notices.some(line => /変更なし: 収束済み/u.test(line)));
     applies = true;
