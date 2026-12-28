@@ -141,7 +141,7 @@ sudo apt install -y --only-upgrade codexia-bootstrap
 sudo codexia-bootstrap run
 ```
 
-Backend を切り替える更新には、更新前バックアップの保存先が必要です。`sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup` を実行し（[バックアップの構成](../../../docs/deployment/BACKUP-CONSOLE-OPERATIONS.sdoc)）、Console で保存先を確定してください。未設定の場合、`run` は通常更新の公開経路と画面を変更する前に停止します。別に承認する旧構成の資源撤去などの先行操作は、この対象外です。
+Backend を切り替える更新には、原則として更新前バックアップの保存先が必要です。`sudo -u codexia -H /usr/bin/codexia-bootstrap enable-backup` を実行し（[バックアップの構成](../../../docs/deployment/BACKUP-CONSOLE-OPERATIONS.sdoc)）、Console で保存先を確定してください。未設定と確認できた場合のみ、`run` で復元点を作成しない更新を明示承認できます（自動承認不可）。拒否すると通常更新の公開経路と画面を変更する前に停止します。設定済み保存先の障害や確認不能時には省略できません。別に承認する旧構成の資源撤去などの先行操作は、この対象外です。
 
 `run` は同梱の認定セットと稼働中の Backend・Frontend を比べ、違う成果物だけを配備します。画面だけが違う場合、Backend は切り替えず、DB も変更しません。稼働中の Backend の認定は、配備時に保存した配備記録と自動で照合します。
 

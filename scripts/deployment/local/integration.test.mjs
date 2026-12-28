@@ -87,6 +87,32 @@ test('R8 updates only the independently changed certified components and converg
   }
 });
 
+test('R8 without a backup destination requires explicit approval before any product change', async () => {
+  const s = scenario('r8');
+  try {
+    const world = s.readWorld();
+    world.host.backupDestination = false;
+    fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
+    const approvals = [];
+    let approved = false;
+    s.deps.ui.approve = async request => {
+      approvals.push(request.id);
+      return approved;
+    };
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION);
+    assert.deepEqual(approvals, ['r8-without-backup']);
+    assert.equal(s.uploads.length, 0);
+    assert.equal(s.calls().length, 0);
+    approved = true;
+    assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK, s.notices.join('\n'));
+    assert.equal(s.calls()[0].vars.codexia_backup_omission_approved, true);
+    assert.equal(s.uploads.length, 1);
+    assert.deepEqual(approvals, ['r8-without-backup', 'r8-without-backup']);
+  } finally {
+    s.cleanup();
+  }
+});
+
 test('R8 refuses an immutable identity conflict before asking approval or applying work', async () => {
   for (const conflict of ['backend', 'frontend']) {
     const s = scenario('r8');

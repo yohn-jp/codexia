@@ -473,6 +473,7 @@
           'authSettingsDigest': codexia_auth_settings_sha256,
           'schemaChange': codexia_expected_schema_change | default(none),
           'heldSchemaChange': codexia_expected_held_schema_change | default(none),
+          'backupOmissionApproved': codexia_backup_omission_approved | default(false) | bool,
           'firstActivation': codexia_expected_first_activation | default(none),
           'recoveryActivation': codexia_expected_recovery_activation | default(none),
           'adoptionActivation': codexia_expected_adopt_activation | default(none),

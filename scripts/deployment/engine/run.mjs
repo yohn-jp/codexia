@@ -587,6 +587,12 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
           if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
           const held = fresh.host.backend?.state === 'held' ? (fresh.host.transaction?.schemaChange ?? null) : null;
           const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : held ? held.priorImage : '';
+          const backupOmissionApproved = input.approved.plan.requiredApprovals.includes('backup-omission');
+          assert.equal(
+            fresh.plan.requiredApprovals.includes('backup-omission'),
+            backupOmissionApproved,
+            'Backup admission changed after approval',
+          );
           await withPrivateDirectory('codexia-certificate-', async directory => {
             const certificateFile = path.join(directory, 'certificate.json');
             fs.writeFileSync(certificateFile, JSON.stringify(admitted.certificate), { mode: 0o600, flag: 'wx' });
@@ -603,6 +609,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
                 schemaPlan: fresh.host.database?.schemaPlan ?? null,
                 heldSchemaChange: held,
                 schemaChangeApproved: fresh.plan.requiredApprovals.includes('database-schema-change'),
+                backupOmissionApproved,
                 approvedAuthSettings,
               }),
               null,

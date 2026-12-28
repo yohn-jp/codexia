@@ -311,9 +311,14 @@ def read_schema_fingerprint():
 
 def backup_destination_active():
     # A Backend update starts its pre-change backup only with the destination the Owner activated in the Console.
-    if sql("codexia", "SELECT to_regclass('codexia_backup.state') IS NOT NULL;") != "t":
+    schema = sql("codexia", "SELECT to_regnamespace('codexia_backup') IS NOT NULL;")
+    require(schema in ("t", "f"))
+    if schema == "f":
+        require(metadata(Path.home() / ".config/containers/systemd/codexia-api.container.d/10-backup-console.conf") is None)
         return False
-    return sql("codexia", "SELECT EXISTS (SELECT FROM codexia_backup.state WHERE active_revision IS NOT NULL);") == "t"
+    active = sql("codexia", "SELECT active_revision IS NOT NULL FROM codexia_backup.state WHERE singleton;")
+    require(active in ("t", "f"))
+    return active == "t"
 
 
 def read_auth_schema_fingerprint(auth_query):
@@ -498,10 +503,12 @@ def observe_transaction(state_dir):
             attachment = data["backupAttach"]
             require(data["phase"] == "pending" and data["hadUnit"] and data["releasePresent"]
                     and not data["apiLinkCreated"] and not data["gateHeldForActivation"]
-                    and not any(key in data for key in ("backupRunId", "schemaChange",
+                    and not any(key in data for key in ("backupRunId", "backupOmitted", "schemaChange",
                                                         "recoveryOperationId", "recoveryEvidenceSha256"))
                     and isinstance(attachment, dict) and type(attachment.get("wasInstalled")) is bool
                     and isinstance(attachment.get("digest"), str) and re.fullmatch(RAW_HASH, attachment["digest"]))
+        require("backupOmitted" not in data or
+                (data["backupOmitted"] is True and data["hadUnit"] and "backupRunId" not in data))
         result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
         change = data.get("schemaChange")
         if change is not None:
@@ -512,14 +519,16 @@ def observe_transaction(state_dir):
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
                     and re.fullmatch(full_image_pattern(), change.get("image", ""))
                     and re.fullmatch(r"sha256:" + RAW_HASH, change.get("stepsDigest", ""))
-                    and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", "")))
+                    and (data.get("backupOmitted") is True or
+                         re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", ""))))
             snapshot = private_text(state_dir / "rollback-api.container").splitlines()
             images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
             require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
             result["schemaChange"] = {"from": change["from"], "target": change["target"],
                                       "stepsDigest": change["stepsDigest"],
                                       "image": change["image"], "priorImage": images[0],
-                                      "backupRunId": data["backupRunId"]}
+                                      **({"backupOmitted": True} if data.get("backupOmitted") is True else
+                                         {"backupRunId": data["backupRunId"]})}
         return result
     # An orphan temporary journal is not proof of a clean slot. Rollback copies left by an interruption around the
     # journal are only classified and cleared by the lifecycle under the host lock, and only for an existing release;

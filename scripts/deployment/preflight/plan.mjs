@@ -209,7 +209,8 @@ export function createDeploymentPlan({
       new Set(evidenceBlockers).size === evidenceBlockers.length,
     'Invalid external evidence blockers',
   );
-  const blockers = [...evidenceBlockers].sort();
+  const backupOmission = candidateRoute === 'R8' && evidenceBlockers.includes('missing-backup-destination');
+  const blockers = evidenceBlockers.filter(reason => !backupOmission || reason !== 'missing-backup-destination').sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
   // All positive paths need a pinned host and edge observation; the adapter
   // represents verified absence by hashing the observation, not by null.
@@ -249,6 +250,7 @@ export function createDeploymentPlan({
   // The pre-change backup of a schema change is made and verified (encrypted, off-VM admission) by the update transaction
   // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
+  if (backupOmission) requiredApprovals.push('backup-omission');
   if (schemaChange) requiredApprovals.push('database-schema-change');
   if (candidateRoute === 'R8' && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {

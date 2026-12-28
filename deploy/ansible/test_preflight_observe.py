@@ -686,6 +686,14 @@ class TransactionTests(unittest.TestCase):
                 "stepsDigest": "sha256:" + "f" * 64,
                 "image": data["schemaChange"]["image"], "priorImage": prior,
                 "backupRunId": "00000000-0000-4000-8000-000000000001"})
+            omitted = {k: v for k, v in data.items() if k != "backupRunId"}
+            omitted["backupOmitted"] = True
+            (directory / "deploy-transaction.json").write_text(json.dumps(omitted))
+            self.assertIs(observer.observe_transaction(directory)["schemaChange"]["backupOmitted"], True)
+            omitted["backupRunId"] = data["backupRunId"]
+            (directory / "deploy-transaction.json").write_text(json.dumps(omitted))
+            with self.assertRaises(ValueError):
+                observer.observe_transaction(directory)
             # A held journal that does not record its steps is refused and left exactly as it is; nothing is inferred.
             unrecorded = {**data, "schemaChange": {k: v for k, v in data["schemaChange"].items() if k != "stepsDigest"}}
             (directory / "deploy-transaction.json").write_text(json.dumps(unrecorded))

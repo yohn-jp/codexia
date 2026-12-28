@@ -18,7 +18,7 @@ STATEMENT: >>>
 
 **種別: 正本・規範的設計。** 通常互換更新R8はVMローカルを先行完成させる。運用者が認定済みmain成果物の候補を選択・承認し、共通Preflight・互換性検査・host lock・backup・公開gate・rollbackを実行する。将来のActions起動アダプターでも処理を再実装しない。
 
-[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が通常更新と初回activation・非互換停止・復旧の経路選択、共通排他、保守状態を所有する。本書は通常の互換更新に限定する。純新規のR4〜R6には事前バックアップを要求しない。ACTIVE後の運用受入を済ませ、R8のBackend更新時はConsoleで確定した通常バックアップ設定と同じVM内実行主体を使用する。GitHubへバックアップ設定・復号鍵を渡さない。
+[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE, 本番Deploymentライフサイクル] が通常更新と初回activation・非互換停止・復旧の経路選択、共通排他、保守状態を所有する。本書は通常の互換更新に限定する。純新規のR4〜R6には事前バックアップを要求しない。ACTIVE後の運用受入を済ませ、R8のBackend更新時はConsoleで確定した通常バックアップ設定と同じVM内実行主体を使用する。GitHubへバックアップ設定・復号鍵を渡さない。保存先が未設定と実観測できた場合に限り、運用者は当該R8の計画に拘束されたバックアップ省略を明示承認できる。自動承認の対象外とし、通常の公開経路変更前に承認する。host lock下で未設定を再観測し、設定済みのバックアップの失敗・不明を省略に置換しない。省略時は既存journalと配備記録にその事実を記録し、復元点がないことを明示する。
 
 [LINK: DOC-VERIFICATION-CI-CD, CI/CD 規範]、[LINK: DOC-DEPLOYMENT-PUSH-DEPLOYMENT, Push deployment]、[LINK: DOC-DEPLOYMENT-IAC, IaC]、[LINK: DOC-DEPLOYMENT-BACKUP, Backup]、[LINK: DOC-ARCHITECTURE-SYSTEM-DESIGN, システム基本設計] を補完し、独立した release authority を追加しない。
 <<<
@@ -78,9 +78,9 @@ STATEMENT: >>>
 
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/update-2.mmd) · [Architecture Atlas](https://yohn-jp.github.io/codexia/architecture/?diagram=update-2)
 
-移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、受領印を確認できるまで候補を適用しない。
+移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、受領印を確認できるまで候補を適用しない。
 
-以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。再開と前進移行は通常の更新経路で行い、残余の再planと承認を要求して、適用と起動確認が済むまでwriter停止と公開閉鎖を維持する。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epoch・persistence format の変更は引き続き通常更新の対象外である。
+以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run（明示省略時は省略の記録）を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。再開と前進移行は通常の更新経路で行い、残余の再planと承認（バックアップ省略の再承認を含む）を要求して、適用と起動確認が済むまでwriter停止と公開閉鎖を維持する。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。API epoch・persistence format の変更は引き続き通常更新の対象外である。
 
 runner や SSH が途中で消えた場合は、`~/.local/state/codexia-deploy` の durable transaction intent / release record / 実稼働 digest を再観測する。推測で新たな更新を開始しない。旧版 health と identity を確認できない間は製品公開ゲートを閉鎖し、管理接続は維持して明示的な復旧判断を待つ。journal の作成前や完了後の清掃中に中断して rollback 用の複製だけが残った場合、既存 release があるときに限り、host lock 下で現行 release・稼働 identity・Auth 設定の検証後に、現行の unit・release record の先頭一致、またはコミット済み release の previousImage に一致し、かつ複製の unit と release record が相互に整合して保持済みの Auth 設定と照合できるものに限り、自身の複製と証明して削除する。証明できない内容は未知の状態として停止を維持する。
 <<<
