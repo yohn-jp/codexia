@@ -100,7 +100,7 @@ MID: 01351ec8ef3d31c60189ad7f06e894ca
 STATEMENT: >>>
 TypeSpec compiler、決定論的なOpenAPI artifact検査、Redocly lint、Fastify schema・route検査、oasdiffは、既存のHTTP契約taskで実行する。共有contractを変更した場合は、既存の責務に従って影響を受ける下流clientの検査を選択する。Repository Audit Pages workflowは、自身がcheckoutしたSHAに対応する静的API参照を検証して公開する。
 
-候補OpenAPIをeventの不変base commitと比較する。pull requestでは `pull_request.base.sha`、pushでは `before` を使う。過去のbaseでは承認済みOpenAPI blobを読む。sourceしかないbaseでは、そのSHAを別checkoutし、固定toolchainでbuildする。baseを取得できない場合は比較を失敗させる。生成結果の不一致、無効なcontract、拒否されたschema変換、error重大度の破壊的変更があればcontract taskを失敗させる。Verify certifierは引き続きtask実行を選択source、plan、run attempt、不変artifactに結び付ける。
+候補OpenAPIをeventの不変base commitと比較する。pull requestでは `pull_request.base.sha`、merge groupでは `merge_group.base_sha`、pushでは `before` を使う。過去のbaseでは承認済みOpenAPI blobを読む。sourceしかないbaseでは、そのSHAを別checkoutし、固定toolchainでbuildする。baseを取得できない場合は比較を失敗させる。生成結果の不一致、無効なcontract、拒否されたschema変換、error重大度の破壊的変更があればcontract taskを失敗させる。Verify certifierは引き続きtask実行を選択source、plan、run attempt、不変artifactに結び付ける。
 <<<
 
 [[/SECTION]]
