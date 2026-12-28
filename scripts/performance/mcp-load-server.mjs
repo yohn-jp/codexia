@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { withOAuthGrantMutationLock } from '../../packages/api/dist/better-auth/mutation-lock.js';
 import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { createHostDatabasePool, createPostgresPersistence } from '../../packages/persistence-postgres/dist/index.js';
@@ -51,7 +52,13 @@ const server = createServer({
     cacheDirectory,
   },
   staticDir: resolve('app/dist'),
-  betterAuth: { issuer, audience: resource },
+  // Production serializes every MCP mutation on this lock (better-auth.ts withCoauthorGrant). Without it, parallel
+  // proposals queue on the project row and overstate how long author saves wait. The fixture client holds no grant.
+  betterAuth: {
+    issuer,
+    audience: resource,
+    withCoauthorGrant: async (_clientId, _projectId, action) => withOAuthGrantMutationLock(issuer, () => action(undefined)),
+  },
   oauthOwner: { ...verifier, requiredScopes: ['codexia:api'], allowedClientIds: ['mcp-load-owner'] },
   oauthMcp: {
     ...verifier,
