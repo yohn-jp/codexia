@@ -165,6 +165,28 @@ Core／Fullの構成とAPI schema／認可の検証、CI証拠の所有、exact-
 [[/SECTION]]
 
 [[SECTION]]
+MID: fc47e882ec634977938cc88bc0ac4c49
+UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-verification-levels
+TITLE: iOSの検証段階
+
+[TEXT]
+MID: 23795fa9c49345d3a5e5c6d13f3d5cb7
+STATEMENT: >>>
+開発中の検証と正式な受入を次の4段階に分ける。下の段階の成功は、上の段階の証拠にならない。実行できない段階は未検証と記録する。実行手順は[LINK: DOC-VERIFICATION-IOS-DEVELOPMENT, iOSの開発検証と開発用Macの運用手順]に従う。
+
+| 段階 | 対象 | 確認できること | 確認できないこと |
+| --- | --- | --- | --- |
+| L1 Linux | 構文、直接importの境界、platformに依存しないSwiftPM試験、Fixtureの契約試験 | 下書き保護、セッション遷移などの共有ロジックと生成契約 | SwiftUI／UIKitの型検査と動作 |
+| L2 Mac build | 固定したXcode／SDKでのアプリとUI試験のビルド | compileとlink | 画面と操作の動作 |
+| L3 Simulator | 検証用APIに対する画面操作と画面撮影 | Simulator上の画面遷移と表示 | 実サーバーの認証、認可、永続化、実機のIMEと性能 |
+| L4 正式受入 | clean exact-source、隔離した実API／OAuth／PostgreSQL、実機iPhone | 本書の受入条件と[LINK: DOC-DEPLOYMENT-IOS-CLIENT-acceptance-gates, iOS配布の受入条件] | 本番への配備やReleaseの認可 |
+
+L1からL3は開発中の反復に使う。L3のプログラムによる文字挿入を、IMEの変換・再変換・選択・Undoの合格としない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 81e98ff84e7ab17620593137b26a38e6
 UID: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE-8-explicit-non-goals
 TITLE: 8. 明示的な対象外
