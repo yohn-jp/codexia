@@ -3,13 +3,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { nativeAccessAddress } from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run.mjs';
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { r4PublicationUnmet } from '../preflight/observe.mjs';
 import { approvalDigest } from './approvals.mjs';
-import { retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
-import { nativeAccessAddress } from '../../release/frontend/initial-publication.mjs';
+import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
 import { environmentExit } from './environment.mjs';
 import {
@@ -510,12 +510,13 @@ export async function convergeCloudflareWith({
     const assertApproved = existing => {
       // Only approved resources are ever deleted: a retired one that was recreated or appeared after the approval stops.
       if (approvedIds)
-        for (const address of retiredProtocolResources({ existing }))
+        for (const address of closingPublicResources({ existing }, Boolean(adoption)))
           assert.equal(existing[address], approvedIds[address], '承認していない削除対象がCloudflareにあります');
       if (!adoption) return;
       // A rebuild may resume after part of it was applied: what was approved must still be there, except what it deletes.
+      const closing = new Set(closingPublicResources({ existing: adoption.existing }, true));
       for (const [address, id] of Object.entries(adoption.existing)) {
-        if (existing[address] === undefined && (address === nativeAccessAddress || retiredProtocolResources({ existing: { [address]: id } }).length)) continue;
+        if (existing[address] === undefined && closing.has(address)) continue;
         if (replacedBy(creations, address, existing[address])) continue;
         assert.equal(existing[address], id, '承認した資源とCloudflareの観測が一致しません');
       }
@@ -531,7 +532,11 @@ export async function convergeCloudflareWith({
     assertApproved(seen.existing);
     if (adoption) await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     const imported = await engine.importObservedResources(lock, config, {
-      variables: { ...infrastructure.variables, ...(retired.length ? retiredImportVariables(retired) : {}), ...(adoption && seen.existing[nativeAccessAddress] ? { public_protocol_enabled: 'true' } : {}) },
+      variables: {
+        ...infrastructure.variables,
+        ...(retired.length ? retiredImportVariables(retired) : {}),
+        ...(adoption && seen.existing[nativeAccessAddress] ? { public_protocol_enabled: 'true' } : {}),
+      },
       approvedTarget: target,
       observation: seen,
       imports: (observation, state) => {
@@ -569,7 +574,7 @@ export async function convergeCloudflareWith({
       await observer.assertTunnelConnectors(target.accountId, adoption.tunnel);
     }
     const rotate = adoption ? [deps.probeTokenAddress] : deps.allow.rotate;
-    const obsolete = [...retiredProtocolResources(observation), ...(adoption && observation.existing[nativeAccessAddress] ? [nativeAccessAddress] : [])];
+    const obsolete = closingPublicResources(observation, Boolean(adoption));
     const replace =
       (await infrastructure.reconcileProbeRotation?.({
         lock,

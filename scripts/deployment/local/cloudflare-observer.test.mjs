@@ -45,7 +45,7 @@ function world(overrides = {}) {
   ];
   for (const key of Object.keys(probes))
     apps.push({ id: `app-probe-${key}`, domain: `${PRODUCT}${probes[key].path}`, type: 'self_hosted' });
-  for (const key of Object.keys(publics).filter(key => !publics[key].native))
+  for (const key of Object.keys(publics).filter(key => !publics[key].nativeAccess))
     apps.push({
       id: `app-public-${key}`,
       domain: `${PRODUCT}${publics[key].path}`,
@@ -436,16 +436,27 @@ describe('service tokens, optional resources and contract binding', () => {
 
 test('recognizes only the exact owned Native Access application and its scoped policy', async () => {
   const data = world();
-  const domains = Object.values(readJson('public-protocol-paths')).filter(item => item.standalone).map(item => PRODUCT + item.path).sort();
-  const app = { id: '11111111-1111-4111-8111-111111111111', domain: domains[0], type: 'self_hosted',
-    aud: 'a'.repeat(64), name: `Codexia ${REPO} native-api`, tags: [`codexia-${REPO}`],
-    destinations: domains.map(uri => ({ type: 'public', uri })) };
+  const domains = Object.values(readJson('public-protocol-paths'))
+    .filter(item => item.nativeAccess === 'standalone')
+    .map(item => PRODUCT + item.path)
+    .sort();
+  const app = {
+    id: '11111111-1111-4111-8111-111111111111',
+    domain: domains[0],
+    type: 'self_hosted',
+    aud: 'a'.repeat(64),
+    name: `Codexia ${REPO} native-api`,
+    tags: [`codexia-${REPO}`],
+    destinations: domains.map(uri => ({ type: 'public', uri })),
+  };
   data.apps.push(app);
   data.nativePolicies = [{ name: 'Native API', decision: 'bypass', precedence: 1, include: [{ everyone: {} }] }];
   const observation = await observer(fakeApi(data)).observe(target);
   assert.equal(observation.existing['cloudflare_zero_trust_access_application.native[0]'], app.id);
-  assert.ok(plannedImports({ observation, state: null }).some(item => item.address === 'cloudflare_zero_trust_access_application.native[0]'));
-  app.destinations[0].uri = PRODUCT + '/api/*';
+  assert.ok(
+    plannedImports({ observation, state: null }).some(item => item.address === 'cloudflare_zero_trust_access_application.native[0]'),
+  );
+  app.destinations[0].uri = `${PRODUCT}/api/*`;
   await assert.rejects(observer(fakeApi(data)).observe(target), error => error.code === 'AMBIGUOUS');
   app.destinations[0].uri = domains[0];
   data.nativePolicies[0].include = [{ email: { email: 'foreign@example.test' } }];

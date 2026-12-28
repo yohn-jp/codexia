@@ -24,9 +24,9 @@ locals {
 
   access_tag_name = "codexia-${var.repository_id}"
 
-  protocol_paths = { for key, route in local.public_protocols : key => route if var.public_protocol_enabled }
-  parent_protocol_paths = { for key, route in local.protocol_paths : key => route if !contains(keys(route), "standalone") }
-  native_protocol_paths = { for key, route in local.protocol_paths : key => route if contains(keys(route), "standalone") }
+  protocol_paths        = { for key, route in local.public_protocols : key => merge({ nativeAccess = "parent" }, route) if var.public_protocol_enabled }
+  parent_protocol_paths = { for key, route in local.protocol_paths : key => route if route.nativeAccess != "standalone" }
+  native_protocol_paths = { for key, route in local.protocol_paths : key => route if route.nativeAccess == "standalone" }
 
   # Workerへ向けるrouteと、Workerを通さず原点（Tunnel）へ直接向けるrouteの二種。
   worker_route_scripts = merge(

@@ -44,7 +44,7 @@ TITLE: 製品Applicationの公開パス上書き
 [TEXT]
 MID: 7c1e5b0a9d2f4e6a8b3c5d7e9f102b42
 STATEMENT: >>>
-公開プロトコルとNative APIのAccess例外は `public-protocol-paths.json` を正本とする。有効時は `standalone` でないpathを製品Applicationのpublic destinationの `overrides`（22件）として宣言し、`standalone` の6経路だけを単一の専用Native Access applicationにまとめる。専用applicationは自身のEveryone Bypass policyのみを持つ。無効時は上書きと専用applicationを持たない。パスごとのApplicationや共有Bypass policyは作らない。
+公開プロトコルとNative APIのAccess例外は `public-protocol-paths.json` を正本とする。有効時は `nativeAccess: "standalone"` でないpathを製品Applicationのpublic destinationの `overrides`（22件）として宣言し、`nativeAccess: "standalone"` の6経路だけを単一の専用Native Access applicationにまとめる。専用applicationは自身のEveryone Bypass policyのみを持つ。無効時は上書きと専用applicationを持たない。パスごとのApplicationや共有Bypass policyは作らない。
 
 **認可境界。** 一致した要求はAccessの認証とpolicy評価を受けない。`path_pattern` はsubpathと末尾スラッシュを暗黙に含まないため、公開範囲は契約に列挙したpathと `*` を明示したpatternに限る。上書きは製品Application以外に置かない。Native専用applicationのURIが暗黙にsubpathに一致しても、対応する厳密なTunnel path regex以外は既存catch-allのauthor AUDを要求する。業務APIはCodexiaのCookieまたはOAuth認可を要求し、既存の匿名version aliasは例外とする。製品Applicationのdomain、共有author Allow policy、AUD、識別プローブと管理SSHのApplicationは変更しない。FastifyのSession・scope・object認可と、Tunnelのcatch-all ruleが必須とするauthor AUDは維持する。
 
@@ -80,7 +80,7 @@ OAuthとMCPの公開経路は、Passkeyを優先するBetter Authランタイム
 
 公開は [LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides, 公開パス上書き] だけで表現する。OAuthのlogin pageとconsent pageは専用Vite entryを使用し、HTMLとhash付きassetを `/oauth/assets/*` 配下に置く。上書きの対象はこの2つのpageとasset prefixだけとする。一般の `/assets/*`、Desktop UI route、その他すべての静的コンテンツには製品Applicationの認証を適用する。廃止済みの `/mobile/` routeにはAccessの例外も互換aliasも設けない。source reviewやmetadataだけを根拠にremote end-to-end OAuth受入済みと主張しない。
 
-共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeが許可済みprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。
+共有WAFとrate-limit ruleはzone ownerが管理する。対話型challengeが許可済みprotocol pathに影響する場合、zone ruleのownerは、ほかのpredicateとすべてのrate controlを維持する限定的なmethod/path例外を審査する。hostname全体、`/api/*`、`/api/auth/*`、公開routeへの全requestを除外してはならない。Native APIも同じ扱いとし、Accessの例外だけでは非対話クライアントの到達を保証しない。必要なmethod/pathの限定例外はzone ownerが別途承認し、対象の外部ネットワークからJSON応答と保護経路の拒否を確認する。Bootstrapは共有WAFを変更しない。
 
 レビュー対象のdiffは、製品Applicationの公開パス上書き、Native専用application、対応するTunnel ingressと同一の観測・承認契約だけに絞る。
 切り戻しは、上書きと公開pathのingress ruleを同じ承認済みapplyで取り除き、[LINK: DOC-DEPLOYMENT-ACCESS-POLICY-MIGRATION-public-path-overrides, 中間状態の保証] に従う。

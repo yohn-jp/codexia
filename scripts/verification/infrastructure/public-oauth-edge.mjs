@@ -11,13 +11,19 @@ const PROTECTED_RESOURCE_PATH = PUBLIC_PATHS.protected_resource_metadata.path;
 const AS_METADATA_PATH = PUBLIC_PATHS.authorization_server_metadata.path;
 const MCP_PATH = PUBLIC_PATHS.mcp.path;
 const PROTECTED_API_PATH = PUBLIC_PATHS.native_projects.path;
-const NATIVE_API_PROBES = [
-  PROTECTED_API_PATH,
-  PUBLIC_PATHS.native_session.path,
-  PUBLIC_PATHS.native_persistence.path.replace('*', 'status'),
-];
-// A syntactically valid sentinel UUID is sufficient: these paths must be rejected before reaching Codexia.
-const PROJECT_BOUNDARY = `${PROTECTED_API_PATH}/00000000-0000-4000-8000-000000000000`;
+const SENTINEL_PROJECT = '00000000-0000-4000-8000-000000000000';
+const VERSION_PATH = PUBLIC_PATHS.native_browser_version.path;
+const NATIVE_API_PROBES = Object.entries(PUBLIC_PATHS)
+  .filter(([, route]) => route.nativeAccess && route.path !== VERSION_PATH)
+  .map(([key, route]) => ({
+    path:
+      key === 'native_persistence'
+        ? route.path.replace('*', 'status')
+        : route.path.replace('*', SENTINEL_PROJECT).replace('*', 'edge-probe'),
+    method: key === 'native_project_action' ? 'POST' : 'GET',
+  }));
+// A syntactically valid sentinel UUID is sufficient: these protected paths must be rejected before reaching Codexia.
+const PROJECT_BOUNDARY = `${PROTECTED_API_PATH}/${SENTINEL_PROJECT}`;
 const PROJECT_MCP_PATH = `${PROJECT_BOUNDARY}/modules/mcp/streamable`;
 const PROTECTED_UI_PATH = '/desktop';
 const AUTH_METHODS_PATH = '/api/auth/codexia/auth-methods';
@@ -184,8 +190,8 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   }
   await mcp.body?.cancel().catch(() => undefined);
 
-  async function requireApiDenial(path) {
-    const response = await request(path);
+  async function requireApiDenial({ path, method }) {
+    const response = await request(path, { method });
     // An anonymous request must reach Codexia's API admission, not an Access challenge or an unrelated edge denial.
     if (response.status !== 401 || response.headers.has('location') || response.headers.get('cf-mitigated') === 'challenge') {
       await response.body?.cancel().catch(() => undefined);
@@ -198,7 +204,22 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     return response.status;
   }
 
-  const [protectedApiUnauthorizedStatus] = await Promise.all(NATIVE_API_PROBES.map(requireApiDenial));
+  const [protectedApiUnauthorizedStatus, version] = await Promise.all([
+    requireApiDenial(NATIVE_API_PROBES.find(probe => probe.path === PROTECTED_API_PATH)),
+    readPublicJson(VERSION_PATH),
+    ...NATIVE_API_PROBES.filter(probe => probe.path !== PROTECTED_API_PATH).map(requireApiDenial),
+  ]);
+  if (
+    version?.name !== 'codexia' ||
+    typeof version.version !== 'string' ||
+    !version.version ||
+    !Number.isInteger(version.contractVersion) ||
+    !['core', 'full'].includes(version.profile) ||
+    !Array.isArray(version.auth) ||
+    !version.runtime ||
+    !Array.isArray(version.modules)
+  )
+    throw new Error(`${VERSION_PATH} did not return the Codexia version identity.`);
 
   async function requireAccessBoundary(path, { method = 'GET', label = 'Access boundary' } = {}) {
     const response = await request(path, { method, accept: 'text/html' });

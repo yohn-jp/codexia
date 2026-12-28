@@ -6,7 +6,17 @@ const origin = 'https://api.codexia.example';
 const projectBoundary = '/api/projects/00000000-0000-4000-8000-000000000000';
 const projectMcpPath = `${projectBoundary}/modules/mcp/streamable`;
 const protectedPaths = ['/api/console/backups/status', '/api/version', `${projectBoundary}/local-inference`, projectMcpPath];
-const nativeApiPaths = ['/api/projects', '/api/session', '/api/v1/persistence/status'];
+const actionProbe = `${projectBoundary}/actions/edge-probe`;
+const versionPath = '/api/browser/version';
+const nativeApiPaths = [
+  '/api/projects',
+  '/api/session',
+  '/api/projects/events',
+  `${projectBoundary}/modules`,
+  `${projectBoundary}/search`,
+  actionProbe,
+  '/api/v1/persistence/status',
+];
 const resourceUrl = `${origin}/.well-known/oauth-protected-resource/mcp`;
 const resourceMetadata = {
   resource: `${origin}/mcp`,
@@ -40,7 +50,9 @@ function fixtureFetch(overrides = {}) {
     calls.push({ url, init });
     assert.equal(url.origin, origin);
     assert.ok(
-      url.pathname === projectMcpPath ? ['GET', 'POST'].includes(init.method) : init.method === (url.pathname === '/mcp' ? 'POST' : 'GET'),
+      url.pathname === projectMcpPath
+        ? ['GET', 'POST'].includes(init.method)
+        : init.method === (['/mcp', actionProbe].includes(url.pathname) ? 'POST' : 'GET'),
     );
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'manual');
@@ -74,8 +86,14 @@ function fixtureFetch(overrides = {}) {
         return response({ error: 'UNAUTHORIZED' }, 401, {
           'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="offline_access mcp:read mcp:compute mcp:propose"`,
         });
+      case versionPath:
+        return response({ name: 'codexia', version: '0.0.0', contractVersion: 1, profile: 'core', auth: [], runtime: {}, modules: [] });
       case '/api/projects':
       case '/api/session':
+      case '/api/projects/events':
+      case `${projectBoundary}/modules`:
+      case `${projectBoundary}/search`:
+      case actionProbe:
       case '/api/v1/persistence/status':
         return response({ code: 'UNAUTHORIZED', error: 'Authentication required' }, 401, { 'www-authenticate': 'Bearer realm="codexia"' });
       case '/desktop':
@@ -120,6 +138,7 @@ test('[TEST-EXT-001-001] public OAuth edge probe checks protocol metadata, MCP c
         '/oauth/assets/consent.js',
         '/mcp',
         ...nativeApiPaths,
+        versionPath,
         '/desktop',
         ...protectedPaths,
       ].map(path => origin + path),
@@ -219,6 +238,8 @@ test('native access separation does not turn protected management, identity, inf
     const { fetchImpl } = fixtureFetch({ [path]: () => response({ code: 'UNAUTHORIZED', error: 'Authentication required' }, 401) });
     await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl }), /did not remain behind the Access boundary/u);
   }
+  const { fetchImpl: unrelatedVersion } = fixtureFetch({ [versionPath]: () => response({ version: '0.0.0' }) });
+  await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: unrelatedVersion }), /did not return the Codexia version identity/u);
   for (const path of nativeApiPaths) {
     const { fetchImpl } = fixtureFetch({
       [path]: () => response(null, 302, { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/example' }),

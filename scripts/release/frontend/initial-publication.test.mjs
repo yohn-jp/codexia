@@ -83,13 +83,6 @@ function fixture(pinnedPublicProtocol = false) {
     previousMetadataPath: false,
     tunnelPublic: false,
     reflectDuringObservation: false,
-    legacyAccess: false,
-    legacyTunnel: false,
-    reflectNativeDuringObservation: false,
-    omitNativeApplication: false,
-    partialNativePaths: false,
-    foreignNativeDestination: false,
-    changeNativeIdentityDuringReflection: false,
     accessReads: 0,
     tunnelReads: 0,
     dnsReads: 0,
@@ -250,16 +243,13 @@ function fixture(pinnedPublicProtocol = false) {
       if (path === `${accountPath}/access/apps`) {
         const read = ++state.accessReads;
         const publicNow = state.accessPublic || (state.reflectDuringObservation && read > 1);
-        const nativeNow = !state.legacyAccess || (state.reflectNativeDuringObservation && read > 1);
-        const parentPaths = protocolPaths.filter(item => !item.standalone && (nativeNow || !item.native));
-        if (state.partialNativePaths) parentPaths.pop();
+        const parentPaths = protocolPaths.filter(item => item.nativeAccess !== 'standalone');
         const nativeDestinations = protocolPaths
-          .filter(item => item.standalone)
+          .filter(item => item.nativeAccess === 'standalone')
           .map(item => ({
             type: 'public',
             uri: hostname + item.path,
           }));
-        if (state.foreignNativeDestination) nativeDestinations.push({ type: 'public', uri: hostname + '/api/projects/*' });
         const observedApps = apps.map(app =>
           app.domain === state.overrideHost
             ? {
@@ -288,12 +278,12 @@ function fixture(pinnedPublicProtocol = false) {
                 }
               : app,
         );
-        if (publicNow && nativeNow && !state.omitNativeApplication) {
+        if (publicNow) {
           observedApps.push({
             id: '20000000-0000-4000-8000-000000000004',
             name: 'Codexia 10 native-api',
             domain: nativeDestinations[0].uri,
-            aud: (state.changeNativeIdentityDuringReflection && read > 1 ? '5' : '4').repeat(64),
+            aud: '4'.repeat(64),
             type: 'self_hosted',
             tags: ['codexia-10'],
             destinations: nativeDestinations,
@@ -324,7 +314,6 @@ function fixture(pinnedPublicProtocol = false) {
       if (path === `${accountPath}/cfd_tunnel/${tunnelId}/configurations`) {
         const read = ++state.tunnelReads;
         const publicNow = state.tunnelPublic || (state.reflectDuringObservation && read > 1);
-        const nativeNow = !state.legacyTunnel || (state.reflectNativeDuringObservation && read > 1);
         const ingress = ['^/api/version$', '^/desktop/update-identity\\.json$', undefined].map((path, index) => ({
           hostname: state.foreignIngressHost && index === 0 ? 'other.example.com' : hostname,
           path,
@@ -346,7 +335,7 @@ function fixture(pinnedPublicProtocol = false) {
             ingress: [
               ...(publicNow
                 ? protocolPaths
-                    .filter(item => item.tunnelPath && (nativeNow || !item.native))
+                    .filter(item => item.tunnelPath)
                     .map(item => ({
                       hostname,
                       path: item.tunnelPath,
@@ -421,49 +410,6 @@ test('settling a public protocol recognizes only complete old/new observations a
   converged.state.overrideHost = null;
   converged.state.bypassPublicationGate = true;
   await assert.rejects(converged.client.observeLifecycle(request), /Tunnel ingress/u);
-});
-
-test('settling Native publication recognizes progress from the old active contract and retries to a stable topology', async () => {
-  const request = { backendExpected: true, settlingPublicProtocol: true };
-  const { client, state, writes } = fixture(true);
-  Object.assign(state, { accessPublic: true, tunnelPublic: true, legacyAccess: true, legacyTunnel: true });
-  const old = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
-  assert.equal(old.publicProtocolEnabled, true);
-  assert.equal(old.ingressConverged, false);
-  await assert.rejects(client.observeLifecycle({ backendExpected: true }), /public path overrides|Native Access/u);
-
-  // The two observations of an already-public topology straddle 20/17 -> 22+Native/25.
-  Object.assign(state, { reflectNativeDuringObservation: true, accessReads: 0, tunnelReads: 0 });
-  const pending = await client.observeLifecycle(request);
-  assert.equal(pending.publicProtocolEnabled, true);
-  assert.equal(pending.ingressConverged, false, 'a changing observation is not convergence evidence');
-  assert.equal((await client.observeLifecycle(request)).ingressConverged, true, 'the stable retry converges');
-
-  // A prior run stopped after changing the parent application but before creating the Native app and Tunnel rules.
-  Object.assign(state, { reflectNativeDuringObservation: false, legacyAccess: false, omitNativeApplication: true, legacyTunnel: true });
-  const interrupted = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
-  assert.equal(interrupted.publicProtocolEnabled, true);
-  assert.equal(interrupted.ingressConverged, false);
-  Object.assign(state, { omitNativeApplication: false, legacyTunnel: false });
-  assert.equal((await client.observeLifecycle(request)).ingressConverged, true, 'the completed retry converges');
-
-  state.partialNativePaths = true;
-  await assert.rejects(client.observeLifecycle(request), /public path overrides/u);
-  state.partialNativePaths = false;
-  state.foreignNativeDestination = true;
-  await assert.rejects(client.observeLifecycle(request), /Native Access application destinations/u);
-  state.foreignNativeDestination = false;
-
-  // A foreign change cannot ride on the permitted monotonic Native progress.
-  Object.assign(state, {
-    legacyTunnel: true,
-    reflectNativeDuringObservation: true,
-    changeNativeIdentityDuringReflection: true,
-    accessReads: 0,
-    tunnelReads: 0,
-  });
-  await assert.rejects(client.observeLifecycle(request), /Ingress changed during observation/u);
-  assert.deepEqual(writes, []);
 });
 
 test('a publication of an earlier path contract is observed as published and unconverged, never accepted for acting', async () => {

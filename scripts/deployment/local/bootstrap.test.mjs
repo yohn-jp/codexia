@@ -1428,13 +1428,10 @@ test('the public protocol is observed enabled only when the product Application 
   const overrides = Object.values(
     JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
   )
-    .filter(item => !item.standalone)
+    .filter(item => item.nativeAccess !== 'standalone')
     .map(item => `public ${item.path}`)
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
-  const old = overrides.filter(value => !['public /api/projects', 'public /api/projects/*/modules'].includes(value));
-  assert.equal(protocolObserved({ publicPathOverrides: old }), true);
-  assert.equal(protocolObserved({ publicPathOverrides: [...old, 'public /api/projects'].sort() }), false);
   // A changed path contract stays enabled, so the approved run converges it instead of closing it.
   const previous = overrides.map(item => item.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')).sort();
   assert.equal(protocolObserved({ publicPathOverrides: previous }), true);

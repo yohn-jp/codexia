@@ -1319,14 +1319,16 @@ function existingCloudflareWorld() {
     { id: 'app-product', domain: ADOPT.product, type: 'self_hosted' },
     { id: 'app-management', domain: ADOPT.management, type: 'self_hosted' },
     ...Object.keys(probes).map(key => ({ id: `app-probe-${key}`, domain: `${ADOPT.product}${probes[key].path}`, type: 'self_hosted' })),
-    ...Object.keys(publics).filter(key => !publics[key].native).map(key => ({
-      id: `app-public-${key}`,
-      domain: `${ADOPT.product}${publics[key].path}`,
-      type: 'self_hosted',
-      name: publics[key].name,
-      tags: [`codexia-${ADOPT.repo}`],
-      policies: [{ id: 'pol-public' }],
-    })),
+    ...Object.keys(publics)
+      .filter(key => !publics[key].nativeAccess)
+      .map(key => ({
+        id: `app-public-${key}`,
+        domain: `${ADOPT.product}${publics[key].path}`,
+        type: 'self_hosted',
+        name: publics[key].name,
+        tags: [`codexia-${ADOPT.repo}`],
+        policies: [{ id: 'pol-public' }],
+      })),
   ];
   const routes = [
     ...ui.routes.map(item => ({ script: 'codexia-frontend', pattern: `${ADOPT.product}${item}` })),

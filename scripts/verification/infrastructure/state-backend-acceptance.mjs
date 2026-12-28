@@ -1400,14 +1400,14 @@ async function verifyCloudflareConfiguration() {
     JSON.stringify(product.destinations?.[0]?.overrides?.map(o => `${o.behavior} ${o.path_pattern}`).sort()) ===
       JSON.stringify(
         Object.values(protocols)
-          .filter(p => !p.standalone)
+          .filter(p => p.nativeAccess !== 'standalone')
           .map(p => `public ${p.path}`)
           .sort(),
       ),
     'only parent protocol paths appear as product public overrides',
   );
   const native = changes.find(c => c.address === 'cloudflare_zero_trust_access_application.native[0]').change.after;
-  const nativePaths = Object.values(protocols).filter(p => p.standalone);
+  const nativePaths = Object.values(protocols).filter(p => p.nativeAccess === 'standalone');
   check(
     'boundary.native-application-only-admits-declared-paths',
     native.type === 'self_hosted' &&
@@ -1421,7 +1421,9 @@ async function verifyCloudflareConfiguration() {
       native.policies[0].decision === 'bypass' &&
       native.policies[0].precedence === 1 &&
       native.policies[0].include?.length === 1 &&
-      Object.keys(native.policies[0].include[0]).filter(key => native.policies[0].include[0][key] != null).join() === 'everyone' &&
+      Object.keys(native.policies[0].include[0])
+        .filter(key => native.policies[0].include[0][key] != null)
+        .join() === 'everyone' &&
       !native.policies[0].require?.length &&
       !native.policies[0].exclude?.length,
     'the dedicated native application has exactly the six declared destinations and a single application-owned Everyone Bypass',

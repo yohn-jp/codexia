@@ -198,16 +198,16 @@ assert.deepEqual(publicEndpointPaths, {
   native_persistence: '/api/v1/persistence/*',
   native_browser_version: '/api/browser/version',
 });
-const nativePaths = Object.entries(publicProtocolPaths).filter(([, endpoint]) => endpoint.native);
+const nativePaths = Object.entries(publicProtocolPaths).filter(([, endpoint]) => endpoint.nativeAccess);
 assert.equal(nativePaths.length, 8);
 assert.deepEqual(
-  nativePaths.filter(([, endpoint]) => !endpoint.standalone).map(([key]) => key),
+  nativePaths.filter(([, endpoint]) => endpoint.nativeAccess !== 'standalone').map(([key]) => key),
   ['native_projects', 'native_project_modules'],
   'project collection and module discovery remain exact parent exceptions, not prefix Access apps',
 );
-assert.equal(Object.values(publicProtocolPaths).filter(endpoint => !endpoint.standalone).length, 22);
-assert.equal(nativePaths.filter(([, endpoint]) => endpoint.standalone).length, 6);
-assert.ok(Object.values(publicProtocolPaths).filter(endpoint => endpoint.standalone).every(endpoint => endpoint.native));
+assert.equal(Object.values(publicProtocolPaths).filter(endpoint => endpoint.nativeAccess !== 'standalone').length, 22);
+assert.equal(nativePaths.filter(([, endpoint]) => endpoint.nativeAccess === 'standalone').length, 6);
+assert.ok(nativePaths.every(([, endpoint]) => ['parent', 'standalone'].includes(endpoint.nativeAccess)));
 const protectedPaths = [
   '/desktop',
   '/console',
