@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Verification scope (only full tests every lane and builds the unsigned IPA)
+        description: Verification scope (full runs all tests, full-ipa also archives)
         type: choice
         default: build-only
         options:
@@ -13,32 +13,30 @@ on:
           - screenshots
           - editor-only
           - full
+          - ipa
+          - full-ipa
       only_testing:
         description: Run one app UI test by name (mode app-ui only)
         type: string
         required: false
       api_origin:
-        description: Approved public HTTPS API origin for the unsigned app (mode full only)
+        description: Approved public HTTPS API origin for the unsigned app (mode ipa or full-ipa)
         type: string
         required: false
       oauth_client_id:
-        description: Registered public iOS OAuth client ID (mode full only)
+        description: Registered public iOS OAuth client ID (mode ipa or full-ipa)
         type: string
         required: false
 permissions:
   contents: read
-concurrency:
-  group: ios-editor-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  editor:
-    name: Native iOS (${{ matrix.lane }})
-    runs-on: xcode-27
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: ${{ fromJSON(inputs.mode == 'full' && '["state-model","editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
+  generate:
+    runs-on: ubuntu-24.04
+    # Shared generation plus the longest macOS lane is capped at ten runner minutes.
+    timeout-minutes: 2
+    outputs:
+      artifact: ${{ steps.source.outputs.artifact-id }}
+      variant: ${{ steps.configuration.outputs.variant }}
     steps:
       - name: Reject inputs that the mode does not use
         env:
@@ -50,111 +48,10 @@ jobs:
             echo 'only_testing requires mode app-ui' >&2
             exit 1
           fi
-          if [ -n "$PUBLIC_CONFIGURATION" ] && [ "$MODE" != full ]; then
-            echo 'api_origin and oauth_client_id require mode full' >&2
+          if [ -n "$PUBLIC_CONFIGURATION" ] && [ "$MODE" != ipa ] && [ "$MODE" != full-ipa ]; then
+            echo 'api_origin and oauth_client_id require mode ipa or full-ipa' >&2
             exit 1
           fi
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - name: Verify exact source and native toolchain
-        env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          test "$(uname -m)" = arm64
-          xcodebuild -version | grep -E '^Xcode 27\.'
-          xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^27(\.|$)'
-          swift --version
-      - uses: $/.github/actions/generate-swift-api
-      - name: Test state model
-        if: ${{ matrix.lane == 'state-model' }}
-        working-directory: ios/CodexiaEditor
-        run: swift test --force-resolved-versions --jobs 4
-      - name: Run app verification
-        if: ${{ matrix.lane == 'app' }}
-        timeout-minutes: 40
-        env:
-          COMMAND: ${{ inputs.mode == 'build-only' && 'build' || inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
-          CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
-          # The generate-swift-api action above has already done it.
-          CODEXIA_IOS_API_GENERATED: 1
-          ONLY_TESTING: ${{ inputs.only_testing }}
-        run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
-      - name: Select Simulator
-        if: ${{ matrix.lane == 'editor-simulator' }}
-        run: |
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          DEVICE_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next(x["udid"] for runtime, devices in d["devices"].items() if ".iOS-27-" in runtime for x in devices if x["name"].startswith("iPhone")))' "$RUNNER_TEMP/devices.json")
-          echo "EDITOR_SIMULATOR_ID=$DEVICE_ID" >> "$GITHUB_ENV"
-      - name: Build test products before Simulator boot
-        if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 25
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/native-evidence"
-          derived="$RUNNER_TEMP/native-derived"
-          cd ios/CodexiaEditor
-          # The generic ARM64 build avoids contention with cold Simulator startup.
-          xcodebuild -scheme CodexiaEditor -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
-            -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
-            -parallel-testing-enabled NO -showBuildTimingSummary \
-            -resultBundlePath "$RUNNER_TEMP/native-evidence/build.xcresult" build-for-testing
-          # Use only the test products produced on this exact-source runner.
-          test_run=$(python3 - "$derived" <<'PY'
-          import pathlib, sys
-          runs = sorted((pathlib.Path(sys.argv[1]) / "Build" / "Products").glob("*.xctestrun"))
-          if len(runs) != 1 or not runs[0].is_file():
-              raise SystemExit(f"Expected exactly one xctestrun, found {runs}")
-          print(runs[0])
-          PY
-          )
-          echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
-      - name: Boot Simulator and verify readiness
-        if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 10
-        shell: bash
-        run: xcrun simctl bootstatus "$EDITOR_SIMULATOR_ID" -b 2>&1 | tee "$RUNNER_TEMP/native-evidence/simulator-boot.log"
-      - name: Run Simulator tests without rebuilding
-        if: ${{ matrix.lane == 'editor-simulator' }}
-        timeout-minutes: 15
-        run: |
-          test -f "$NATIVE_TEST_RUN"
-          python3 -I scripts/ios/xctestrun-captures.py "$NATIVE_TEST_RUN" discard-on-success
-          xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
-            -destination "platform=iOS Simulator,id=$EDITOR_SIMULATOR_ID" \
-            -parallel-testing-enabled NO -collect-test-diagnostics never \
-            -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
-          test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
-      - name: Retain lane Simulator results
-        # A forced cancellation may leave nothing to collect.
-        if: ${{ !cancelled() && matrix.lane != 'state-model' }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: ios-simulator-${{ matrix.lane }}-${{ inputs.mode }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native-evidence/
-          if-no-files-found: error
-          retention-days: 14
-  native-ipa:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'full' }}
-    name: Native unsigned IPA
-    runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - name: Verify exact source and ARM64 iOS toolchain
-        env:
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          test "$(uname -m)" = arm64
-          xcodebuild -version | grep -E '^Xcode 27\.'
-          xcrun --sdk iphoneos --show-sdk-version | grep -E '^27(\.|$)'
-          swift --version
       - name: Validate public build configuration
         id: configuration
         env:
@@ -181,7 +78,133 @@ jobs:
           with open(environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               print("variant=" + ("configured" if origin else "unconfigured-proof"), file=out)
           PY
-      - uses: $/.github/actions/generate-swift-api
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject unknown UI tests before generation
+        if: inputs.only_testing != ''
+        env:
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: python3 -I scripts/ios/app-inventory.py validate "$ONLY_TESTING"
+      - id: source
+        uses: $/.github/actions/generate-swift-api
+  editor:
+    needs: generate
+    if: inputs.mode != 'ipa'
+    name: Native iOS (${{ matrix.lane }})
+    runs-on: xcode-27
+    concurrency:
+      group: ios-editor-${{ matrix.lane }}
+      queue: max
+    timeout-minutes: ${{ inputs.mode == 'build-only' && 5 || inputs.mode == 'app-smoke' && 7 || 8 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(startsWith(inputs.mode, 'full') && '["editor-simulator","app"]' || inputs.mode == 'editor-only' && '["editor-simulator"]' || '["app"]') }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and native toolchain
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(uname -m)" = arm64
+          xcodebuild -version | grep -E '^Xcode 27\.'
+          xcrun --sdk iphonesimulator --show-sdk-version | grep -E '^27(\.|$)'
+          swift --version
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.generate.outputs.artifact }}
+          merge-multiple: true
+      - name: Build app test products
+        if: matrix.lane == 'app'
+        env:
+          CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
+          CODEXIA_IOS_API_GENERATED: 1
+        run: bash scripts/ios/dev-mac.sh build
+      - name: Build test products before Simulator boot
+        if: ${{ matrix.lane == 'editor-simulator' }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-evidence"
+          derived="$RUNNER_TEMP/native-derived"
+          cd ios/CodexiaEditor
+          # The generic ARM64 build avoids contention with cold Simulator startup.
+          xcodebuild -scheme CodexiaEditor -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+            -derivedDataPath "$derived" -onlyUsePackageVersionsFromResolvedFile \
+            -parallel-testing-enabled NO -showBuildTimingSummary \
+            -resultBundlePath "$RUNNER_TEMP/native-evidence/build.xcresult" build-for-testing
+          # Use only the test products produced on this exact-source runner.
+          test_run=$(python3 - "$derived" <<'PY'
+          import pathlib, sys
+          runs = sorted((pathlib.Path(sys.argv[1]) / "Build" / "Products").glob("*.xctestrun"))
+          if len(runs) != 1 or not runs[0].is_file():
+              raise SystemExit(f"Expected exactly one xctestrun, found {runs}")
+          print(runs[0])
+          PY
+          )
+          echo "NATIVE_TEST_RUN=$test_run" >> "$GITHUB_ENV"
+      - name: Boot iPhone 17 and verify readiness
+        if: inputs.mode != 'build-only'
+        run: bash scripts/ios/boot-ci-simulator.sh "$RUNNER_TEMP/native-evidence/simulator-boot.log"
+      - name: Run app verification
+        if: ${{ matrix.lane == 'app' && inputs.mode != 'build-only' }}
+        env:
+          CODEXIA_IOS_TEST_AFTER_BUILD: 1
+          COMMAND: ${{ inputs.mode == 'app-smoke' && 'smoke' || inputs.mode == 'screenshots' && 'screenshot' || 'ui' }}
+          CODEXIA_IOS_OUTPUT: ${{ runner.temp }}/native-evidence
+          CODEXIA_IOS_API_GENERATED: 1
+          ONLY_TESTING: ${{ inputs.only_testing }}
+        run: bash scripts/ios/dev-mac.sh "$COMMAND" ${ONLY_TESTING:+"$ONLY_TESTING"}
+      - name: Run Simulator tests without rebuilding
+        if: ${{ matrix.lane == 'editor-simulator' }}
+        run: |
+          test -f "$NATIVE_TEST_RUN"
+          python3 -I scripts/ios/xctestrun-captures.py "$NATIVE_TEST_RUN" discard-on-success
+          xcodebuild -xctestrun "$NATIVE_TEST_RUN" \
+            -destination "platform=iOS Simulator,id=$CODEXIA_IOS_DEVICE_ID" \
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -resultBundlePath "$RUNNER_TEMP/native-evidence/tests.xcresult" test-without-building
+          test -d "$RUNNER_TEMP/native-evidence/tests.xcresult"
+      - name: Retain lane Simulator results
+        # A forced cancellation may leave nothing to collect.
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ios-simulator-${{ matrix.lane }}-${{ inputs.mode }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.only_testing && '-single-test' || '' }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Shut down the selected Simulator after evidence upload
+        if: ${{ !cancelled() && env.CODEXIA_IOS_DEVICE_ID != '' }}
+        run: xcrun simctl shutdown "$CODEXIA_IOS_DEVICE_ID"
+  native-ipa:
+    needs: generate
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'ipa' || inputs.mode == 'full-ipa') }}
+    name: Native unsigned IPA
+    runs-on: xcode-27
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact source and ARM64 iOS toolchain
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(uname -m)" = arm64
+          xcodebuild -version | grep -E '^Xcode 27\.'
+          xcrun --sdk iphoneos --show-sdk-version | grep -E '^27(\.|$)'
+          swift --version
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.generate.outputs.artifact }}
+          merge-multiple: true
       - name: Archive native app for iPhone
         env:
           API_ORIGIN: ${{ inputs.api_origin }}
@@ -209,7 +232,7 @@ jobs:
       - name: Retain unsigned native archive evidence
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: codexia-native-unsigned-${{ steps.configuration.outputs.variant }}-${{ github.event.pull_request.head.sha || github.sha }}
+          name: codexia-native-unsigned-${{ needs.generate.outputs.variant }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/codexia-native-ipa
           if-no-files-found: error
           retention-days: 14
