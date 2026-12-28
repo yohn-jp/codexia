@@ -14,32 +14,11 @@ struct ReadingScreen: View {
             try await account.waitForSave(projectID: projectID, documentID: documentID)
             return try await account.loadDocument(projectID: projectID, documentID: documentID)
         } content: { document in
-            ManuscriptText(text: document.text)
+            ManuscriptReader(text: document.text)
                 .navigationTitle(document.title)
         }
         .accessibilityIdentifier("screen.reading")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct ManuscriptText: View {
-    let text: String
-
-    var body: some View {
-        ScrollView {
-            // Lines are laid out lazily so that a long manuscript opens promptly.
-            LazyVStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
-                    Text(verbatim: line.isEmpty ? " " : line)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .fontDesign(.serif)
-            .padding()
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
-        }
     }
 }
 
@@ -153,7 +132,7 @@ private struct RevisionScreen: View {
             guard let markdown = body.revision?.markdown else { throw ProductAPIError.unexpectedResponse }
             return markdown
         } content: { markdown in
-            ManuscriptText(text: markdown).onAppear { text = markdown; loaded = true }
+            ManuscriptReader(text: markdown).onAppear { text = markdown; loaded = true }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if restoring {

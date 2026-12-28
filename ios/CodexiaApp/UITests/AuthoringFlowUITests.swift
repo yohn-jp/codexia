@@ -116,6 +116,26 @@ final class AuthoringFlowUITests: XCTestCase {
         capture(app, "smoke-03-writing")
     }
 
+    func testReaderSizeFromSceneMenu() {
+        let app = launch()
+        openProject(app)
+        tap(app.buttons[story.replacingOccurrences(of: "scene.", with: "scene.actions.")])
+        tap(app.buttons["読む"])
+        let line = element(app, containing: "澪は窓を開けて")
+        expect(line)
+        let size = app.buttons["reader.size"]
+        tap(size)
+        tap(app.buttons["大きくする"])
+        wait(size, "value == %@", "110%")
+        tap(app.buttons["標準に戻す"])
+        wait(size, "value == %@", "100%")
+        line.doubleTap()
+        wait(size, "value == %@", "140%")
+        line.doubleTap()
+        wait(size, "value == %@", "100%")
+        expect(line)
+    }
+
     /// One image per main screen. Each launch opens its screen directly, so the paths between
     /// screens are verified by the other tests, not here.
     func testAppScreenshots() {
