@@ -2,8 +2,8 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { MCP_CLIENT_SCOPES } from '../../../packages/contracts/src/oauth-metadata.ts';
 
-const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:compute', 'mcp:propose']);
 // The MCP and discovery paths come from the public contract, so a path change cannot leave this probe behind.
 const PUBLIC_PATHS = JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8'));
 const PROTECTED_RESOURCE_PATH = PUBLIC_PATHS.protected_resource_metadata.path;
@@ -139,8 +139,8 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
     resource.authorization_servers.length !== 1 ||
     resource.authorization_servers[0] !== expectedIssuer ||
     !Array.isArray(resource.scopes_supported) ||
-    resource.scopes_supported.length !== MCP_SCOPES.length ||
-    !MCP_SCOPES.every(scope => resource.scopes_supported.includes(scope)) ||
+    resource.scopes_supported.length !== MCP_CLIENT_SCOPES.length ||
+    !MCP_CLIENT_SCOPES.every(scope => resource.scopes_supported.includes(scope)) ||
     JSON.stringify(resource.bearer_methods_supported) !== JSON.stringify(['header'])
   ) {
     throw new Error(`${PROTECTED_RESOURCE_PATH} does not publish the public MCP resource, issuer and limited MCP scopes.`);
@@ -162,10 +162,15 @@ export async function probePublicOAuthEdge({ origin: inputOrigin, fetchImpl = fe
   const oauthLogin = await readPublicOAuthPage(OAUTH_LOGIN_PATH);
   const oauthConsent = await readPublicOAuthPage(OAUTH_CONSENT_PATH);
 
-  const mcp = await request(MCP_PATH, { accept: 'application/json, text/event-stream' });
+  const mcp = await request(MCP_PATH, { accept: 'application/json, text/event-stream', method: 'POST' });
   requireStatus(mcp, 401, MCP_PATH);
   const challenge = mcp.headers.get('www-authenticate') ?? '';
-  if (!challenge.includes(`resource_metadata="${protectedResourceUrl}"`)) {
+  const requestedScopes = /(?:^|, )scope="([^"]+)"/u.exec(challenge)?.[1]?.split(' ');
+  if (
+    !challenge.includes(`resource_metadata="${protectedResourceUrl}"`) ||
+    requestedScopes?.length !== MCP_CLIENT_SCOPES.length ||
+    !MCP_CLIENT_SCOPES.every(scope => requestedScopes.includes(scope))
+  ) {
     throw new Error(`${MCP_PATH} did not return the expected OAuth protected-resource challenge (${evidence(mcp)}).`);
   }
   await mcp.body?.cancel().catch(() => undefined);

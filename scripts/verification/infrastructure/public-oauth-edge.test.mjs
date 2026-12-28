@@ -7,7 +7,7 @@ const resourceUrl = `${origin}/.well-known/oauth-protected-resource/mcp`;
 const resourceMetadata = {
   resource: `${origin}/mcp`,
   authorization_servers: [`${origin}/api/auth`],
-  scopes_supported: ['mcp:read', 'mcp:compute', 'mcp:propose'],
+  scopes_supported: ['offline_access', 'mcp:read', 'mcp:compute', 'mcp:propose'],
   bearer_methods_supported: ['header'],
 };
 const authorizationServer = {
@@ -35,7 +35,7 @@ function fixtureFetch(overrides = {}) {
     const url = new URL(input);
     calls.push({ url, init });
     assert.equal(url.origin, origin);
-    assert.equal(init.method, 'GET');
+    assert.equal(init.method, url.pathname === '/mcp' ? 'POST' : 'GET');
     assert.equal(init.credentials, 'omit');
     assert.equal(init.redirect, 'manual');
     const headers = new Headers(init.headers);
@@ -66,7 +66,7 @@ function fixtureFetch(overrides = {}) {
         return new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
       case '/mcp':
         return response({ error: 'UNAUTHORIZED' }, 401, {
-          'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="mcp:read mcp:compute mcp:propose"`,
+          'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="offline_access mcp:read mcp:compute mcp:propose"`,
         });
       case '/api/projects':
         return response({ error: 'UNAUTHORIZED' }, 401);
@@ -132,6 +132,14 @@ test('public OAuth probe rejects incorrect resource metadata and missing MCP bea
     '/.well-known/oauth-protected-resource/mcp': () => response({ ...resourceMetadata, resource: `${origin}/` }),
   });
   await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: wrongResource }), /public MCP resource/u);
+
+  const { fetchImpl: missingRefreshScope } = fixtureFetch({
+    '/mcp': () =>
+      response({ error: 'unauthorized' }, 401, {
+        'www-authenticate': `Bearer resource_metadata="${resourceUrl}", scope="mcp:read mcp:compute mcp:propose"`,
+      }),
+  });
+  await assert.rejects(probePublicOAuthEdge({ origin, fetchImpl: missingRefreshScope }), /expected OAuth protected-resource challenge/u);
 
   const { fetchImpl: missingChallenge } = fixtureFetch({
     '/mcp': () => response({ error: 'unauthorized' }, 401),
