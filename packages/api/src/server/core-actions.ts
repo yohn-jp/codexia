@@ -29,18 +29,23 @@ const emptyObject = declaredInput(z.strictObject({}, { error: 'This action accep
 const emptyInput: ValueSchema = { parse: value => emptyObject.parse(value ?? {}), toJSONSchema: emptyObject.toJSONSchema };
 
 const boundedId = (message: string, max: number) => z.string({ error: message }).min(1, message).max(max, message);
-const revisionId = (message: string) =>
-  z.string({ error: message }).refine(isPostgresRevisionId, message).describe('Canonical PostgreSQL revision ID');
+// Documents and revisions share the UUID form; only the description tells a caller which one to send.
+const canonicalUuid = (message: string) => z.string({ error: message }).refine(isPostgresRevisionId, message);
+const documentUuid = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL document ID');
+const revisionId = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL revision ID');
 const proposalInput = declaredInput(z.object({ proposalId: boundedId('proposalId is required', 128) }));
 const sceneInput = declaredInput(z.object({ sceneId: boundedId('sceneId is required', 256) }));
 const manuscriptMessage = 'manuscriptId and an optional sceneId are required';
-const manuscriptSnapshotsInput = declaredInput(
-  z.object({ manuscriptId: boundedId(manuscriptMessage, 256), sceneId: boundedId(manuscriptMessage, 256).optional() }),
-);
+// History resolves by sceneId when given: a manuscript ID from scene context is not a document ID.
+const manuscriptTarget = (message: string) => ({
+  manuscriptId: boundedId(message, 256).describe('Manuscript ID from scene context, or a canonical PostgreSQL document ID'),
+  sceneId: boundedId(message, 256)
+    .optional()
+    .describe('Scene ID; required when manuscriptId is a scene context manuscript ID, as returned by the snapshot list'),
+});
+const manuscriptSnapshotsInput = declaredInput(z.object(manuscriptTarget(manuscriptMessage)));
 const snapshotMessage = 'manuscriptId and a canonical PostgreSQL revision ID are required';
-const manuscriptSnapshotInput = declaredInput(
-  z.object({ manuscriptId: boundedId(snapshotMessage, 256), snapshotId: revisionId(snapshotMessage) }),
-);
+const manuscriptSnapshotInput = declaredInput(z.object({ ...manuscriptTarget(snapshotMessage), snapshotId: revisionId(snapshotMessage) }));
 const queryMessage = `query must contain 1 to ${LITERAL_SEARCH_QUERY_MAX_LENGTH} characters`;
 const limitMessage = 'limit must be an integer from 1 to 100';
 const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
@@ -202,7 +207,7 @@ const hierarchyUpdateInput = declaredInput(
 
 const noteMessage = 'A note change requires a projectVersion, idempotencyKey and canonical document IDs';
 const noteCommon = { projectVersion: z.int().min(1), idempotencyKey: idempotencyKey(noteMessage) };
-const noteId = revisionId(noteMessage);
+const noteId = documentUuid(noteMessage);
 const noteChangeInput = declaredInput(
   z.discriminatedUnion('operation', [
     z.strictObject({ operation: z.literal('create'), ...noteCommon, parentId: noteId.nullable(), title: z.string(), markdown: z.string() }),
@@ -222,7 +227,7 @@ const restoreKey = 'A native restore requires an idempotencyKey of 1 to 200 char
 const restoreInput = declaredInput(
   nativeCommand(
     z.object({
-      documentId: revisionId(restoreMessage),
+      documentId: documentUuid(restoreMessage),
       baseRevisionId: revisionId(restoreMessage),
       sourceRevisionId: revisionId(restoreMessage),
       idempotencyKey: idempotencyKey(restoreKey),
@@ -240,7 +245,7 @@ const restoreInput = declaredInput(
 const saveMessage = 'A native save requires canonical documentId, baseRevisionId, sorted UTF-16 text changes and idempotencyKey';
 const saveInput = declaredInput(
   z.strictObject({
-    documentId: revisionId(saveMessage),
+    documentId: documentUuid(saveMessage),
     baseRevisionId: revisionId(saveMessage),
     changes: z
       .array(
@@ -265,7 +270,7 @@ const documentResolveInput = declaredInput(
         return { path: path as string };
       }),
       z
-        .object({ documentId: revisionId('A canonical document identifier is required'), path: z.never().optional() })
+        .object({ documentId: documentUuid('A canonical document identifier is required'), path: z.never().optional() })
         .transform(({ documentId }) => ({ documentId })),
     ],
     { error: documentMessage },
@@ -543,12 +548,12 @@ export function createCoreActionBuilder(deps: {
           async (context, input) => {
             if (!store.readManuscriptSnapshot)
               throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-            const parsed = input as { manuscriptId: string; snapshotId: string };
+            const parsed = input as { manuscriptId: string; sceneId?: string; snapshotId: string };
             const result = await store.readManuscriptSnapshot(
               projectId,
               parsed.snapshotId,
               parsed.manuscriptId,
-              undefined,
+              parsed.sceneId,
               context.reader.snapshot,
             );
             if (!result)
