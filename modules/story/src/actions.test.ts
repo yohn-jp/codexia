@@ -15,6 +15,7 @@ import type {
   SnapshotReader,
 } from '@codexia/contracts';
 import { orderKeyAt } from '@codexia/contracts';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import YAML from 'yaml';
 import { createStoryActions } from './actions.js';
 import type { StoryVolumeTree } from './domain/graph.js';
@@ -187,6 +188,27 @@ test('Story entity pages preserve name order and filters and return summaries by
   };
   await invalid({ page: {} });
   await invalid({ limit: 501 });
+});
+
+test('reading every Story entity pages past 500 and restarts from the first page when the project changes', async () => {
+  const characters = (prefix: string) =>
+    new Map(
+      Array.from({ length: 501 }, (_, index) => {
+        const id = `${prefix}-${String(index).padStart(3, '0')}`;
+        return [`bible/characters/${id}/profile.yaml`, yaml({ id, name: id, type: 'character' })];
+      }),
+    );
+  const before = makeReader(characters('old'), 'repo-entity-walk');
+  const after = { ...makeReader(characters('new'), 'repo-entity-walk'), snapshot: { ...before.snapshot, projectVersion: 12 } };
+  const offsets: number[] = [];
+  const result = await readAllStoryEntities(input => {
+    offsets.push(input.offset);
+    return actionById('story.entities.list').invoke(input, makeActionContext(offsets.length === 1 ? before : after));
+  });
+  assert.ok(result.ok);
+  assert.deepEqual(offsets, [0, 500, 0, 500]);
+  assert.equal(result.data.length, 501);
+  assert.ok((result.data as { id: string }[]).every(entity => entity.id.startsWith('new-')));
 });
 
 test('Story actions reject the retired snake_case input names instead of dropping them', async () => {

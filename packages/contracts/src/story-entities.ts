@@ -1,8 +1,18 @@
+import { z } from 'zod/v4';
 import { type ActionResult, snapshotKey } from './index.js';
 
 /** Largest page story.entities.list returns. */
 export const STORY_ENTITY_PAGE_LIMIT = 500;
 const SNAPSHOT_ATTEMPTS = 3;
+
+/** Input of story.entities.list, shared by the Story action and the named list_entities MCP tool. */
+export const storyEntityListShape = {
+  type: z.string().optional().describe('Only this entity type, for example character, scene or location'),
+  tag: z.string().optional().describe('Only entities with this tag'),
+  offset: z.int().min(0).default(0).describe('next_offset from the preceding page; restart at 0 if projectVersion changed'),
+  limit: z.int().min(1).max(STORY_ENTITY_PAGE_LIMIT).default(100).describe('Maximum entities in this page'),
+  detail: z.boolean().default(false).describe('Return full entities instead of id, type, name and revision'),
+};
 
 export interface StoryEntityPage<T = unknown> {
   total: number;
