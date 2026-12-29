@@ -2,6 +2,7 @@ import {
   isHierarchyKind,
   isPublishingRecordKey,
   MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
+  NATIVE_CHANGE_SET_LIMITS,
   type NativeChangeSetReference,
   nextOrderKey,
   type OwnModuleRecordProposal,
@@ -43,7 +44,13 @@ import type { SnapshotLifecycle } from './snapshot-lifecycle.js';
 
 export type CreateHierarchyInput =
   | { kind: 'volume'; id: string; title: string }
-  | { kind: 'chapter'; id: string; title: string; volumeId: string }
+  | {
+      kind: 'chapter';
+      id: string;
+      title: string;
+      volumeId: string;
+      scenes?: readonly { id: string; title: string; manuscriptBody: string }[];
+    }
   | { kind: 'scene'; id: string; title: string; volumeId: string; chapterId: string; manuscriptBody?: string };
 export type HierarchyTarget =
   | { kind: 'volume'; id: string }
@@ -293,6 +300,26 @@ export class NativeChangeSets {
       fail(400, 'invalid_hierarchy_operation', 'A path-safe identity and title are required');
     }
     assertDocumentTitle(input.title);
+    const scenes = input.kind === 'chapter' ? (input.scenes ?? []) : [];
+    if (scenes.length >= NATIVE_CHANGE_SET_LIMITS.operations)
+      fail(413, 'hierarchy_create_too_large', 'Too many documents in one hierarchy ChangeSet');
+    const ids = new Set([input.id]);
+    for (const scene of scenes) {
+      if (
+        !scene ||
+        typeof scene.id !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,128}$/u.test(scene.id) ||
+        ids.has(scene.id) ||
+        typeof scene.title !== 'string' ||
+        !scene.title.trim() ||
+        typeof scene.manuscriptBody !== 'string' ||
+        /\p{Surrogate}/u.test(scene.manuscriptBody)
+      ) {
+        fail(400, 'invalid_hierarchy_operation', 'A unique path-safe scene identity, title and well-formed manuscript are required');
+      }
+      ids.add(scene.id);
+      assertDocumentTitle(scene.title);
+    }
     assertHierarchyOptions(projectVersion, actorId, idempotencyKey);
     const projectId = pid(project);
     const requestDigest = hash(canonicalJson({ actorId, origin, input, ...coauthorRequestIdentity(coauthor) }));
@@ -332,33 +359,62 @@ export class NativeChangeSets {
         const orderKey = nextOrderKey(
           documents.filter(document => document.kind === input.kind && document.parentId === parentId).map(document => document.orderKey),
         );
+        const operations: (Extract<ChangeSetOperation, { type: 'document.create' }> & { command: { documentId: DocumentId } })[] = [
+          {
+            type: 'document.create',
+            hierarchy,
+            command: {
+              projectId,
+              documentId,
+              parentId,
+              kind: input.kind,
+              title: input.title,
+              orderKey,
+              appendToEnd: true,
+              markdown: input.kind === 'scene' ? (input.manuscriptBody ?? '') : '',
+              authorId: actorId,
+              idempotencyKey: `hierarchy-create:${hash(idempotencyKey)}`,
+            },
+          },
+        ];
+        if (hierarchy.kind === 'chapter') {
+          const chapter = { documentId, lookupId: hierarchy.logicalId };
+          for (const [index, scene] of scenes.entries()) {
+            const child: HierarchyDocumentCreate = { kind: 'scene', logicalId: scene.id, volume: hierarchy.volume, chapter };
+            operations.push({
+              type: 'document.create',
+              hierarchy: child,
+              command: {
+                projectId,
+                documentId: stableId(projectId, hierarchyDocumentPaths(child).metadataPath),
+                parentId: documentId,
+                kind: 'scene',
+                title: scene.title,
+                orderKey: orderKeyAt(index + 1),
+                appendToEnd: true,
+                markdown: scene.manuscriptBody,
+                authorId: actorId,
+                idempotencyKey: `hierarchy-create:${hash(idempotencyKey)}:${index + 1}`,
+              },
+            });
+          }
+        }
+        if (
+          scenes.length &&
+          (documents.length + operations.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT ||
+            Buffer.byteLength(JSON.stringify(operations), 'utf8') > NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes)
+        )
+          fail(413, 'hierarchy_create_too_large', 'Hierarchy ChangeSet exceeds the existing document or operation bound');
         const proposed = await tx.createChangeSet({
           projectId,
           authorId: actorId,
           idempotencyKey,
-          operations: [
-            {
-              type: 'document.create',
-              hierarchy,
-              command: {
-                projectId,
-                documentId,
-                parentId,
-                kind: input.kind,
-                title: input.title,
-                orderKey,
-                appendToEnd: true,
-                markdown: input.kind === 'scene' ? (input.manuscriptBody ?? '') : '',
-                authorId: actorId,
-                idempotencyKey: `hierarchy-create:${hash(idempotencyKey)}`,
-              },
-            },
-          ],
+          operations,
           readSet: [],
-          writeSet: [
-            { resource: 'document', id: documentId },
-            { resource: 'module_record', id: JSON.stringify([PATHS, documentId]) },
-          ],
+          writeSet: operations.flatMap(({ command }) => [
+            { resource: 'document' as const, id: command.documentId },
+            { resource: 'module_record' as const, id: JSON.stringify([PATHS, command.documentId]) },
+          ]),
           provenance: {
             source: HIERARCHY_CREATE_SOURCE,
             actorId,

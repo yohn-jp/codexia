@@ -81,7 +81,7 @@ private struct OperationSummary {
     let title: String
     let fields: [(String, String)]
 
-    init(_ operation: Components.Schemas.PersistenceChangeSetDesktopOperation) {
+    init(_ operation: Components.Schemas.PersistenceChangeSetDesktopOperation, parents: [String: String] = [:]) {
         let object = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(operation))) as? [String: Any]
         let type = object?["type"] as? String ?? ""
         title = Self.titles[type] ?? type
@@ -89,7 +89,21 @@ private struct OperationSummary {
         let internalKeys: Set = ["projectId", "authorId", "idempotencyKey", "clientId", "actorId", "resultingSha256", "changes"]
         fields = command.filter { !internalKeys.contains($0.key) && !($0.value is NSNull) }
             .sorted { $0.key < $1.key }
-            .map { key, value in (key, Self.text(value)) }
+            .map { key, value in
+                let display = key == "parentId" ? (parents[Self.text(value)] ?? Self.text(value)) : Self.text(value)
+                return (key, display)
+            }
+    }
+
+    static func createdTitles(_ operations: [Components.Schemas.PersistenceChangeSetDesktopOperation]) -> [String: String] {
+        operations.reduce(into: [:]) { titles, operation in
+            guard let object = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(operation))) as? [String: Any],
+                  object["type"] as? String == "document.create",
+                  let command = object["command"] as? [String: Any],
+                  let id = command["documentId"] as? String,
+                  let title = command["title"] as? String else { return }
+            titles[id] = title
+        }
     }
 
     private static func text(_ value: Any) -> String {
@@ -144,13 +158,17 @@ private struct ChangeSetScreen: View {
         RemoteContent {
             try await load()
         } content: { detail in
+            let titles = OperationSummary.createdTitles(detail.changeSet.operations)
             List {
                 Section {
                     LabeledContent("状態", value: stateLabel(detail.changeSet.status))
                     LabeledContent("提案元", value: detail.changeSet.provenance.source)
+                    if let actorID = detail.changeSet.provenance.actorId {
+                        LabeledContent("提案主体", value: actorID)
+                    }
                 }
                 ForEach(Array(detail.changeSet.operations.enumerated()), id: \.offset) { index, operation in
-                    let summary = OperationSummary(operation)
+                    let summary = OperationSummary(operation, parents: titles)
                     Section(summary.title) {
                         ForEach(Array((detail.hunks[index] ?? []).enumerated()), id: \.offset) { _, hunk in
                             VStack(alignment: .leading, spacing: 8) {
