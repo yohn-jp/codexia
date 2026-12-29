@@ -499,6 +499,8 @@ export const HIERARCHY_CREATE_SOURCE = 'native-hierarchy-create';
 export const NOTE_CHANGESET_SOURCE = 'native-note-change';
 export const CORE_DOCUMENT_PATHS = 'core.document-paths';
 export const PUBLISHING_CHANGESET_SOURCE = 'publishing.native';
+/** One versioned vocabulary record saved or removed for the author. */
+export const VOCABULARY_CHANGESET_SOURCE = 'native-vocabulary-change';
 
 interface HierarchyParentReference {
   readonly documentId: DocumentId;

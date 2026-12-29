@@ -6,6 +6,7 @@ import {
   parsePublishingShareGrantIndex,
 } from '@codexia/contracts';
 import { factReviewBatchInput } from '@codexia/contracts/fact-review';
+import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
 import {
   type ChangeSetOperation,
   type ChangeSetReadSetEntry,
@@ -19,6 +20,7 @@ import {
   type KnowledgeMergeChangeCommand,
   type ProjectId,
   PUBLISHING_CHANGESET_SOURCE,
+  VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
 import { isLiveKnowledgeAlias, isLiveKnowledgeRelation } from './knowledge-merge/conflicts.js';
 import { generatedSourceNameAlias, type planKnowledgeMerge } from './knowledge-merge.js';
@@ -216,6 +218,22 @@ export function validateChangeSetOperations(
     }
     if (digest(normalized) !== digest(value)) throw validationError('Publishing record is not normalized');
   }
+  if (provenance.source === VOCABULARY_CHANGESET_SOURCE) {
+    const observation = readSet[0];
+    if (
+      operations.length !== 1 ||
+      first?.type !== 'module.record.save' ||
+      first.command.moduleId !== VOCABULARY_MODULE ||
+      !vocabularyRecord.safeParse(first.command.value).success ||
+      !provenance.actorId?.trim() ||
+      readSet.length !== 1 ||
+      observation?.resource !== 'module_record' ||
+      observation.id !== JSON.stringify([VOCABULARY_MODULE, first.command.key]) ||
+      observation.expectedVersion !== first.command.expectedVersion
+    ) {
+      throw validationError('Vocabulary ChangeSets require one versioned vocabulary record update');
+    }
+  }
   for (const operation of operations) {
     if (operation.type === 'document.create' && operation.hierarchy !== undefined && provenance.source !== HIERARCHY_CREATE_SOURCE) {
       throw validationError('Hierarchy documents require a native hierarchy ChangeSet');
@@ -239,6 +257,13 @@ export function validateChangeSetOperations(
       provenance.source !== PUBLISHING_CHANGESET_SOURCE
     ) {
       throw validationError('Protected Publishing records require a Publishing ChangeSet');
+    }
+    if (
+      operation.type === 'module.record.save' &&
+      operation.command.moduleId === VOCABULARY_MODULE &&
+      provenance.source !== VOCABULARY_CHANGESET_SOURCE
+    ) {
+      throw validationError('Vocabulary records require a vocabulary ChangeSet');
     }
     if (operation.command.projectId !== projectId) throw validationError('All ChangeSet operations must use its project scope');
   }

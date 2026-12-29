@@ -104,11 +104,13 @@ function apply(view: EditorView, lineFrom: number, edit: MarkupEdit): void {
 interface MarkupCommandsProps {
   view: () => EditorView | null;
   onRegisterTerm?: (text: string) => void;
+  /** Keep the current selection in the work's vocabulary; the host reads it from the editor. */
+  onSaveExpression?: () => void;
 }
 
 /** 選択範囲の書式操作は、既存の書式バーと操作欄で同じ `run` を使う。 */
 export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsProps>(function MarkupCommands(
-  { view: readView, onRegisterTerm },
+  { view: readView, onRegisterTerm, onSaveExpression },
   ref,
 ) {
   const titleId = useId();
@@ -331,6 +333,20 @@ export const MarkupCommands = forwardRef<MarkupCommandsHandle, MarkupCommandsPro
             }}
           >
             用語登録
+          </button>
+        )}
+        {onSaveExpression && menu && menu.doc.sliceString(menu.from, menu.to).trim() !== '' && (
+          <button
+            type="button"
+            className={styles.menuItem}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => {
+              const valid = usable(menu);
+              close();
+              if (valid) onSaveExpression();
+            }}
+          >
+            語彙庫
           </button>
         )}
       </div>

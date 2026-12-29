@@ -47,6 +47,7 @@ import {
   type WritingStats,
 } from './read-model.js';
 import { SnapshotLifecycle } from './snapshot-lifecycle.js';
+import { listVocabulary, proposeVocabularyChange, type VocabularyChange, type VocabularyOptions } from './vocabulary.js';
 
 export interface CoreStoreOptions {
   persistence: Persistence;
@@ -225,6 +226,14 @@ export class CoreStore implements MutationCoordinator {
     options: ProposeManuscriptRestoreOptions,
   ): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeManuscriptSave(project, input, options);
+  }
+
+  async proposeVocabularyChange(project: string, change: VocabularyChange, options: VocabularyOptions): Promise<ChangeSetResult> {
+    return proposeVocabularyChange(this.persistence, project, change, options);
+  }
+
+  async listVocabulary(project: string, page: { offset: number; limit: number }) {
+    return listVocabulary(this.persistence, project, page);
   }
 
   async listManuscriptSnapshots(

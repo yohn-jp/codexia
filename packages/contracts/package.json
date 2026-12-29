@@ -33,6 +33,10 @@
     "./text-hash": {
       "types": "./dist/text-hash.d.ts",
       "import": "./dist/text-hash.js"
+    },
+    "./vocabulary": {
+      "types": "./dist/vocabulary.d.ts",
+      "import": "./dist/vocabulary.js"
     }
   },
   "scripts": {

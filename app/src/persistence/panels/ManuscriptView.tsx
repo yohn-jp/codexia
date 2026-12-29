@@ -35,6 +35,7 @@ export function ManuscriptView({
   moduleSnapshot,
   onTermNavigate,
   onRegisterTerm,
+  onSaveExpression,
   onCursorPositionChange,
   writingContinue,
   consumeWritingContinue,
@@ -62,6 +63,7 @@ export function ManuscriptView({
   moduleSnapshot: Parameters<typeof snapshotKey>[0] | null;
   onTermNavigate: (path: string) => void;
   onRegisterTerm: (text: string) => void;
+  onSaveExpression: () => void;
   onCursorPositionChange: (documentId: string, read: () => ManuscriptCaret) => void;
   writingContinue: ContinueRequest | undefined;
   consumeWritingContinue: (position: ManuscriptPosition) => boolean;
@@ -90,6 +92,7 @@ export function ManuscriptView({
           termResolutionKey={moduleSnapshot ? snapshotKey(moduleSnapshot) : ''}
           onTermNavigate={onTermNavigate}
           onRegisterTerm={onRegisterTerm}
+          onSaveExpression={onSaveExpression}
           onCursorPositionChange={read => onCursorPositionChange(active.document.id, read)}
           requestedPosition={
             !reading &&

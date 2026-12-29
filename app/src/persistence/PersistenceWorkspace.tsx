@@ -65,6 +65,7 @@ import { type EvidenceJump, ManuscriptView } from './panels/ManuscriptView';
 import { type OutlinePanelHandle, OutlinePanelSection } from './panels/OutlinePanelSection';
 import { RevisionConfirmationDialog } from './panels/RevisionConfirmationDialog';
 import { RevisionHistoryPanel } from './panels/RevisionHistoryPanel';
+import { VocabularyPanel } from './panels/VocabularyPanel';
 import { PROFILE_DESCRIPTION, profileLabel } from './profile-label';
 import type { WorkspaceEvidence } from './saved-evidence';
 import { navigationBlockMessage } from './saveMessages';
@@ -88,6 +89,7 @@ import { useOutline } from './useOutline';
 import { useProjectLibrary } from './useProjectLibrary';
 import { useReadingDictionary } from './useReadingDictionary';
 import { useRevisionHistory } from './useRevisionHistory';
+import { useVocabulary, vocabularyDraft } from './useVocabulary';
 import { useWorkCreation } from './useWorkCreation';
 import { useWorkTransfer } from './useWorkTransfer';
 
@@ -604,6 +606,23 @@ export function PersistenceWorkspace({
     }
   }
 
+  const vocabulary = useVocabulary(projectId, refreshAfterNativeApply);
+
+  function openVocabulary(): void {
+    const current = coordinator.readSession();
+    const selection = editorRef.current?.getSelection();
+    if (!current || !selection?.text.trim()) return;
+    vocabulary.start(
+      vocabularyDraft(selection, {
+        documentId: current.document.id,
+        revisionId: current.revision.id,
+        title: current.document.title,
+        unsaved: saveProjection.dirty || hasConflict || current.markdown !== current.revision.markdown,
+      }),
+    );
+    requestPanel({ id: 'vocabulary' });
+  }
+
   async function linkKnowledge(anchorId: string, status: 'proposed' | 'confirmed'): Promise<void> {
     if (!selectedNode) return;
     const linked = await documentEvidence.linkMention(anchorId, selectedNode.id, status);
@@ -961,6 +980,7 @@ export function PersistenceWorkspace({
             moduleSnapshot={moduleSnapshot}
             onTermNavigate={handleTermNavigate}
             onRegisterTerm={openTermCandidate}
+            onSaveExpression={openVocabulary}
             onCursorPositionChange={reportCursorPosition}
             writingContinue={writingContinue}
             consumeWritingContinue={consumeWritingContinue}
@@ -1141,6 +1161,19 @@ export function PersistenceWorkspace({
       if (!documentsById.has(documentId) || !moduleSnapshot) throw new Error('この作品の文書が見つかりません。');
       return api.resolveDocumentPath(projectId, documentId, moduleSnapshot);
     },
+  });
+  panels.push({
+    id: 'vocabulary',
+    title: '語彙庫',
+    render: () => (
+      <VocabularyPanel
+        idPrefix={uniqueElementId}
+        projectId={project ? projectId : ''}
+        manuscriptRevision={active?.revision.id ?? ''}
+        vocabulary={vocabulary}
+        onOpen={path => void navigateReference(path)}
+      />
+    ),
   });
   const assistantPanel = modulePanels.find(panel => panel.id === 'module:assistant.context');
   panels.push(

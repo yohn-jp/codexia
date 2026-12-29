@@ -1,3 +1,4 @@
+import { VOCABULARY_MODULE } from '@codexia/contracts/vocabulary';
 import {
   type ChangeSet,
   type ChangeSetOperation,
@@ -72,6 +73,7 @@ function mergeWriteCount(changeSet: ChangeSet, resource: ChangeSet['writeSet'][n
 
 function sourceLabel(source: string): string {
   if (source === 'native-knowledge-service') return '知識機能';
+  if (source === 'native-vocabulary-change') return '語彙庫';
   if (source.startsWith('story.')) return '物語支援';
   if (source.startsWith('speaker.')) return '話者支援';
   if (source.startsWith('search.')) return '検索支援';
@@ -85,6 +87,18 @@ type OperationDescriptor<O extends ChangeSetOperation> = {
   target(operation: O): string;
   fields(operation: O): ReviewField[];
 };
+
+/** The author reviews the words of a vocabulary proposal, not its stored form. */
+function vocabularyFields(value: unknown): { label: string; value: unknown }[] {
+  const entry = value as { removed?: boolean; expression?: string; rating?: string; memo?: string; source?: unknown };
+  if (entry.removed) return [{ label: '語彙庫', value: 'この表現を解除' }];
+  return [
+    { label: '表現', value: entry.expression },
+    ...(entry.rating ? [{ label: '評価', value: entry.rating === 'like' ? '好き' : '避けたい' }] : []),
+    ...(entry.memo ? [{ label: 'メモ', value: entry.memo }] : []),
+    { label: '出典', value: entry.source ? '原稿の版と範囲あり' : 'なし' },
+  ];
+}
 
 const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescriptor<Extract<ChangeSetOperation, { type: T }>> } = {
   'document.update': {
@@ -107,6 +121,7 @@ const operationDescriptors: { [T in ChangeSetOperation['type']]: OperationDescri
     label: 'モジュール記録を更新',
     target: operation => `${operation.command.moduleId} · ${operation.command.key}`,
     fields: operation => {
+      if (operation.command.moduleId === VOCABULARY_MODULE) return vocabularyFields(operation.command.value);
       return [
         { label: 'モジュール', value: operation.command.moduleId },
         { label: '記録キー', value: operation.command.key },

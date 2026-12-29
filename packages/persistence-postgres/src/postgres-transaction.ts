@@ -88,6 +88,7 @@ import {
   type UpdateDocumentCommand,
   type UpdatedDocument,
   type UpdateProjectCommand,
+  VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
 import type { PoolClient, QueryResult } from 'pg';
 import {
@@ -1980,7 +1981,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.lockProject(command.projectId);
     assertNonEmpty(command.authorId, 'ChangeSet author id');
     assertNonEmpty(command.idempotencyKey, 'ChangeSet idempotency key');
-    const scopedModuleRecord = command.provenance.source === PUBLISHING_CHANGESET_SOURCE;
+    const scopedModuleRecord =
+      command.provenance.source === PUBLISHING_CHANGESET_SOURCE || command.provenance.source === VOCABULARY_CHANGESET_SOURCE;
     if (scopedModuleRecord && command.authorId !== command.provenance.actorId) {
       throw validationError('Scoped ChangeSet author and proposal actor must match');
     }

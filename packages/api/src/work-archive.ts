@@ -10,6 +10,7 @@ import {
   parsePublishingEpisodesRecord,
 } from '@codexia/contracts';
 import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
+import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
 import {
   ASSERTION_STATUSES,
   type AssertionId,
@@ -436,6 +437,9 @@ function validateGraph(archive: WorkArchive): void {
         });
       if (!targetsHeld) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid fact review record');
     }
+    if (record.moduleId === VOCABULARY_MODULE && !vocabularyRecord.safeParse(record.value).success) {
+      fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid vocabulary record');
+    }
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }
@@ -758,6 +762,22 @@ function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string 
   return { id, hash };
 }
 
+/**
+ * A vocabulary source follows its Revision into the new work. A range of an earlier Revision or of a removed document
+ * has no body here, so it is marked instead of being re-anchored.
+ */
+function importedVocabulary(
+  value: JsonObject,
+  archivedRevisions: ReadonlyMap<string, string>,
+  newRevisions: ReadonlyMap<string, RevisionId>,
+): JsonObject {
+  const entry = vocabularyRecord.parse(value);
+  if ('removed' in entry || !entry.source) return value;
+  const { documentId, revisionId } = entry.source;
+  const imported = archivedRevisions.get(documentId) === revisionId ? newRevisions.get(documentId) : undefined;
+  return { ...value, source: imported ? { ...entry.source, revisionId: imported } : { ...entry.source, excluded: true } };
+}
+
 /** Always import into a new, deterministically idempotent project; no overwrite route exists. */
 function documentsInImportOrder(documents: WorkArchive['documents']): WorkArchive['documents'] {
   const documentById = new Map(documents.map(document => [document.id, document]));
@@ -934,6 +954,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           evidenceId: link.evidenceId as EvidenceId,
           role: link.role,
         });
+      const archivedRevisions = new Map(archive.documents.map(({ id, revisionId }) => [id, revisionId]));
       for (const record of archive.moduleRecords) {
         const value = { ...record.value } as JsonObject;
         if (record.moduleId === 'core.knowledge-merge') {
@@ -945,7 +966,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           projectId: project.id,
           moduleId: record.moduleId,
           key: record.key,
-          value,
+          value: record.moduleId === VOCABULARY_MODULE ? importedVocabulary(value, archivedRevisions, newRevisionByDocument) : value,
           expectedVersion: null,
         });
       }
