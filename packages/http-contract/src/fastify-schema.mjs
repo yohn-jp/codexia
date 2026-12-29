@@ -297,13 +297,17 @@ function operationAdmission(operation, parameters, status, method, location) {
   const admission = operation['x-codexia-admission'];
   const invalid = () => fail(`missing or invalid admission declaration at ${location}`);
   if (!isRecord(admission)) return invalid();
-  const { kind, mcp, exactOrigin, reauth, ...unknown } = admission;
+  const { kind, mcp, member, exactOrigin, reauth, ...unknown } = admission;
   if (
     Object.keys(unknown).length > 0 ||
     !['api', 'persistence', 'public', 'mcp', 'mcp-module', 'auth', 'backup', 'setup', 'share'].includes(kind)
   )
     return invalid();
   if (kind === 'api' ? !['deny', 'read', 'propose', 'descriptor'].includes(mcp) : mcp !== undefined) return invalid();
+  // What an additional user needs; an operation without it is closed to them.
+  const requirements = ['read', 'write', 'propose', 'approve', 'publish', 'manage', 'filtered', 'create', 'read-then-effect'];
+  if (member !== undefined && (!['api', 'persistence', 'mcp', 'mcp-module'].includes(kind) || !requirements.includes(member)))
+    return invalid();
   if (mcp === 'descriptor' && !parameters.some(parameter => parameter.in === 'path' && parameter.name === 'actionId')) return invalid();
   if (exactOrigin !== undefined && (kind !== 'auth' || exactOrigin !== true)) return invalid();
   if (kind === 'backup') {

@@ -6,7 +6,7 @@ import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
 import { listMcpClientGrants } from './mcp-clients.js';
-import { MEMBER_PERMISSIONS, type MemberAccessStore, type MemberPermission, permittedProjectIds } from './member-access.js';
+import { MEMBER_PERMISSIONS, type MemberAccessStore, mayCoauthor, permittedProjectIds } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Additional users (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc). Better Auth owns identities, sessions and
@@ -517,7 +517,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
         const readable = new Set(held ? permittedProjectIds(held) : []);
         const projectIds = [...new Set(body.projectIds)].sort();
         const coauthorProjectIds = [...new Set(body.coauthorProjectIds ?? [])].sort();
-        const coauthorable = (id: string) => (['write', 'approve'] as MemberPermission[]).every(p => held?.projects.get(id)?.has(p));
+        const coauthorable = (id: string) => Boolean(held && mayCoauthor(held, id));
         if (projectIds.some(id => !readable.has(id)) || coauthorProjectIds.some(id => !projectIds.includes(id) || !coauthorable(id)))
           reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
         await adapter.transaction(async transaction => {

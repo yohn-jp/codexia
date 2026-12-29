@@ -1,6 +1,5 @@
 import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContext, SnapshotId } from '@codexia/contracts';
 import { discloseResult } from '@codexia/module-runtime';
-import { withMemberMutationLock } from '../../better-auth/mutation-lock.js';
 import type { JobHistoryStore } from '../../job-history-store.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
@@ -77,6 +76,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       canReviewPrivateChangeSets,
       admittedMcpClient,
       member,
+      commit,
       allowedProjectIds,
       mcpAllowedEffects,
       requireMcpEffect,
@@ -183,7 +183,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         // An accepted job outlives the request's member lock, so its proposal takes the lock and reads the assignment again.
         host.propose = (...proposal) =>
           domainJobId
-            ? withMemberMutationLock(member.userId, async () => {
+            ? commit(async () => {
                 await authorizeActionProposal();
                 return propose(...proposal);
               })

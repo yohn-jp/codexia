@@ -66,7 +66,7 @@ TITLE: 認可の適用
 [TEXT]
 MID: c76aac5933afd4817c0c460b29e5e4e0
 STATEMENT: >>>
-Fastifyの受付は、contractのoperation IDごとの要求権限を既定拒否で判定する。分類していないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。handlerが使う権限、作品の範囲、公開の可否は、読み直した値から導く。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
+Fastifyの受付は、TypeSpecの `x-codexia-admission` が `member` に宣言する要求権限を既定拒否で判定する。宣言のないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。handlerが使う権限、作品の範囲、公開の可否は、読み直した値から導く。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
 
 停止は、アプリのDBでの拒否とstreamの切断を先に行う。続いて利用者単位、SSO callback、OAuth grantの順にロックを取り、資格を失効する。同意と委譲の取消も、SSO callbackとOAuth grantのロックを取る。tokenの発行はcallbackを待たない。この順序を逆にする経路を追加しない。SSO callbackは専用の列で直列化し、IdPの遅延がOwnerのPasskeyとtokenの要求を待たせないようにする。
 <<<

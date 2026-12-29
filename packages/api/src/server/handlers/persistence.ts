@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { pipeline } from 'node:stream/promises';
 import type { Persistence } from '@codexia/persistence-contracts';
 import type { httpContract } from '../../http-contract.js';
+import { httpContractAdmission } from '../../http-contract.js';
 import { generateOpenWorkZip, OPEN_WORK_EXPORT_GENERATE_MS, OPEN_WORK_EXPORT_SEND_MS, WorkArchiveError } from '../../open-work-export.js';
 import { handlePersistenceOperation } from '../../persistence-routes.js';
 import type { AdmitRequest, Handler } from '../handler-context.js';
@@ -60,8 +61,7 @@ export function createPersistenceHandlers(deps: PersistenceHandlerDependencies) 
             context.query,
             'persistence',
             generateSignal,
-            undefined,
-            'persistence_project_open_export_get',
+            httpContractAdmission('persistence_project_open_export_get'),
           );
           await fresh.requireAuthorSession();
           return findAuthorizedProject(projectId, undefined, generateSignal);

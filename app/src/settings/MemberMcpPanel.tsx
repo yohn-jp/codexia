@@ -1,3 +1,4 @@
+import { COAUTHOR_PERMISSIONS } from '@codexia/contracts';
 import { useId, useRef, useState } from 'react';
 import { api } from '../api';
 import { useSessionMember } from '../session-access';
@@ -139,7 +140,7 @@ export function MemberMcpButton() {
                     />{' '}
                     {titleOf(projectId)}
                   </label>
-                  {permissions.includes('write') && permissions.includes('approve') && (
+                  {COAUTHOR_PERMISSIONS.every(permission => permissions.includes(permission)) && (
                     <label className={styles.meta}>
                       <CheckInput
                         type="checkbox"

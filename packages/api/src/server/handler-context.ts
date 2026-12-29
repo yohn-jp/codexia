@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ActionDescriptor, LocalInference } from '@codexia/contracts';
+import type { ActionDescriptor, ChangeOperation, LocalInference } from '@codexia/contracts';
 import type { CoauthorGrant } from '@codexia/core';
 import type { ActionHostContext, ModuleRuntime } from '@codexia/module-runtime';
 import type { FastifyReply } from 'fastify';
@@ -23,12 +23,17 @@ export type RuntimeHttpHost = ModuleRuntime & {
   ) => Promise<Response>;
 };
 
+/** What an admitted request derives from the account's assignment. */
+export type AssignmentView = Pick<
+  AdmittedRequest,
+  'member' | 'allowedProjectIds' | 'canReviewPrivateChangeSets' | 'mcpAllowedEffects' | 'resolvePublishingAuthor'
+>;
+
 /** Identity, authorization closures and cancellation produced by one successful admission. */
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
-export type WithCoauthorGrant = <T>(
-  /** `mayManage` is false for an additional user who may not change the work's settings. */
-  action: (grant: CoauthorGrant | undefined, mayManage: boolean) => Promise<T>,
-) => Promise<T>;
+/** Whether the account behind a co-authoring client may apply these operations itself. */
+export type MayApply = (operations: readonly ChangeOperation[]) => boolean;
+export type WithCoauthorGrant = <T>(action: (grant: CoauthorGrant | undefined, mayApply: MayApply) => Promise<T>) => Promise<T>;
 
 export interface AdmittedRequest {
   /** Set for an additional user; the owner is unrestricted and has none. */
@@ -36,9 +41,6 @@ export interface AdmittedRequest {
   /** Projects this principal may read; undefined for the owner. */
   allowedProjectIds: readonly string[] | undefined;
   /** Re-reads the assignment, re-authorizes the operation and returns what the handler derives from it. */
-  recheckMember: () => Promise<
-    Pick<AdmittedRequest, 'member' | 'allowedProjectIds' | 'canReviewPrivateChangeSets' | 'mcpAllowedEffects' | 'resolvePublishingAuthor'>
-  >;
   projectId: string;
   isAuthor: boolean;
   ownerId: string | undefined;
@@ -52,6 +54,8 @@ export interface AdmittedRequest {
   requireCurrentMcpAssignment: (projectIds?: readonly string[]) => Promise<void>;
   requireAuthorSession: () => Promise<string>;
   authorizeActionProposal: () => Promise<void>;
+  /** Runs a change on a check of the account as it is then, ordered against changes of the account. */
+  commit: <T>(change: (view: AssignmentView) => Promise<T>) => Promise<T>;
   resolveNativeProposalActor: (() => Promise<string>) | undefined;
   resolvePublishingAuthor: (() => Promise<string>) | undefined;
   withCoauthorGrant?: WithCoauthorGrant;
@@ -66,8 +70,6 @@ export type AdmitRequest = (
   policy: AdmissionPolicy,
   deadline?: AbortSignal,
   declared?: ContractAdmission,
-  /** Contract operation; members are admitted to classified operations only. */
-  operationId?: string,
 ) => Promise<AdmittedRequest>;
 
 export type Admission = AdmittedRequest & {

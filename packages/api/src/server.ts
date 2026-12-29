@@ -19,7 +19,6 @@ import { WebSocketServer } from 'ws';
 import { resolveBetterAuthOidcSettings } from './auth-mode.js';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
-import { withMemberMutationLock } from './better-auth/mutation-lock.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
 import { readCodexiaEnvironment } from './environment.js';
 import { type EventStreamClock, EventStreams } from './event-streams.js';
@@ -34,7 +33,7 @@ import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
 import { createActionHostFactory } from './server/action-host.js';
 import { createCoreActionBuilder } from './server/core-actions.js';
-import type { AdmissionPolicy, Handler, RuntimeHttpHost, SendJson } from './server/handler-context.js';
+import type { AdmissionPolicy, AssignmentView, Handler, RuntimeHttpHost, SendJson } from './server/handler-context.js';
 import { createAuthHandlers } from './server/handlers/auth.js';
 import { createContributionInvoker } from './server/handlers/module-contribution.js';
 import { createPersistenceHandlers } from './server/handlers/persistence.js';
@@ -411,16 +410,7 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         requestAdmission.checkPathParams(params);
-        const admitted = await requestAdmission.admit(
-          input,
-          response,
-          params,
-          query,
-          policy,
-          undefined,
-          contract?.admission,
-          contract?.operationId,
-        );
+        const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
@@ -443,10 +433,10 @@ function createApiServer(
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
-        const run = (current?: Awaited<ReturnType<typeof admitted.recheckMember>>) =>
+        const run = async (view?: AssignmentView) =>
           handler({
             ...admitted,
-            ...current,
+            ...view,
             request: request.raw,
             response: reply.raw,
             reply,
@@ -458,9 +448,8 @@ function createApiServer(
         // order. MCP clients change only through `withCoauthorGrant`, which takes the same member lock itself.
         const mutation = policy !== 'mcp' && policy !== 'mcp-module' && request.method !== 'GET' && request.method !== 'HEAD';
         try {
-          if (admitted.member && mutation && !admitted.isBearer) {
-            await withMemberMutationLock(admitted.member.userId, async () => run(await admitted.recheckMember()));
-          } else await run();
+          if (mutation && !admitted.isBearer) await admitted.commit(run);
+          else await run();
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
             reply.raw.destroy(error instanceof Error ? error : undefined);

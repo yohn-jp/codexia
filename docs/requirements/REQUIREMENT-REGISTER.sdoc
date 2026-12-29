@@ -596,7 +596,7 @@ UID: REQ-AUTH-006
 TITLE: 招待した追加利用者の認可
 DECISION_STATUS: ACCEPTED
 DESIGN_OWNER: [追加利用者の認可契約](../architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/member-access.ts; packages/api/src/server/member-policy.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/member-access.ts; packages/api/src/server/request-admission.ts; packages/http-contract/src/routes-core.tsp; packages/http-contract/src/routes-persistence.tsp
 VERIFICATION_IDENTIFIERS: packages/api/test/members.integration.test.ts
 STATEMENT: 招待した利用者だけを一度だけ登録し、権限は空から作品・操作単位で割り当て、停止と失効を即時に適用する
 RELATIONS:
@@ -612,7 +612,7 @@ MID: 0dc2d7ef5e710f530a47c0f622a6af26
 UID: OBL-REQ-AUTH-006-O01
 TITLE: REQ-AUTH-006の成立を検証ケースで確認
 DESIGN_REFERENCE: [追加利用者の認可契約](../architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc)
-IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/server/member-policy.ts
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/server/request-admission.ts; packages/http-contract/src/routes-core.tsp; packages/http-contract/src/routes-persistence.tsp
 SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/owner-security/members; routeId=POST /api/auth/codexia/owner-security/members/invite; routeId=POST /api/auth/codexia/owner-security/members/invitation-revoke; routeId=POST /api/auth/codexia/owner-security/members/access; routeId=POST /api/auth/codexia/owner-security/members/status; routeId=POST /api/auth/codexia/owner-security/members/revoke-sessions; routeId=GET /api/auth/codexia/member/mcp-clients; routeId=POST /api/auth/codexia/member/mcp-clients/set; routeId=POST /api/auth/codexia/member/mcp-clients/remove; routeId=POST /api/auth/codexia/invitation/start
 TEST_IDS: TEST-AUTH-006-001
 STATEMENT: >>>

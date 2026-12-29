@@ -1,11 +1,8 @@
 import { createContext, useContext } from 'react';
+import type { ApiSessionMember } from './generated/http/schemas/apiSessionMember.zod';
 
 /** What `/api/session` reports about an additional user. The owner has no such record and is unrestricted. */
-export interface SessionMember {
-  readonly userId: string;
-  readonly createProjects: boolean;
-  readonly projects: readonly { readonly projectId: string; readonly permissions: readonly string[] }[];
-}
+export type SessionMember = ApiSessionMember;
 
 export interface WorkAccess {
   readonly canWrite: boolean;

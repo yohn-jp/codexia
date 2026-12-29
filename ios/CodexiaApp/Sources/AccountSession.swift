@@ -254,7 +254,7 @@ final class AccountSession: ObservableObject {
         case .unknown: return false
         case .owner: return true
         case .member(let member):
-            return member.projects.contains { $0.projectId == projectID && $0.permissions.contains(permission) }
+            return member.projects.contains { $0.projectId == projectID && $0.permissions.contains { $0.rawValue == permission } }
         }
     }
 

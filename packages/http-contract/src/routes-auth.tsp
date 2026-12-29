@@ -419,8 +419,6 @@ op removeMcpClient(@header("Origin") origin: string, @body body: McpClientRemove
   | OwnerSecurityResponse<200, McpClientList>
   | McpClientMutationFailure;
 
-alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
-
 model MemberProjectGrant {
   projectId: McpProjectId;
   @minItems(1) @maxItems(6) permissions: MemberPermission[];

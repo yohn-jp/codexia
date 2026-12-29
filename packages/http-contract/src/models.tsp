@@ -166,6 +166,8 @@ model OAuthConsentContextBody {
   ...Record<unknown>;
 }
 
+alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
+
 /** Present for an additional user only; the owner is unrestricted. */
 model ApiSessionMember {
   userId: string;
@@ -175,7 +177,7 @@ model ApiSessionMember {
 
 model ApiSessionMemberProject {
   projectId: string;
-  permissions: string[];
+  permissions: MemberPermission[];
 }
 
 model ApiSessionBody {

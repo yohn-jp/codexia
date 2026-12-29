@@ -3,7 +3,7 @@ import type { ChangeOperation, ChangeProposal, ProposalEvidence, ProposalStatus,
 import type { CoreStore } from '@codexia/core';
 import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
-import { hasPermission, permittedProjectIds } from '../../member-access.js';
+import { hasPermission, mayApplyOperations, permittedProjectIds } from '../../member-access.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -240,8 +240,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     project_apply_post: async ({ parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession, json }) => {
       const applier = await requireAuthorSession();
       const body = parsedBody;
-      // A settings effect changes the work itself, which `approve` alone does not grant.
-      if (member && (body as ChangeOperation).effect === 'project-settings' && !hasPermission(member, projectId, 'manage'))
+      if (member && !mayApplyOperations(member, projectId, [body as ChangeOperation]))
         throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
       const applied = { proposal: { operations: [body as ChangeOperation] } } as ProposalStatus;
       if (member && !isVisibleProposal(applied, canReviewPrivateChangeSets))

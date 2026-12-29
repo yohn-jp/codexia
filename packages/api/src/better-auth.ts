@@ -35,7 +35,7 @@ import {
   readMcpClientRevision,
 } from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
-import { hasPermission, permittedProjectIds } from './member-access.js';
+import { mayCoauthor, permittedProjectIds } from './member-access.js';
 import { findMemberMcpGrant, isActiveMember, memberManagement } from './members.js';
 import {
   activeOwnerOidcRecord,
@@ -353,10 +353,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         if (userId === undefined || userId === config.ownerSubject) return action(await readCoauthorGrant(adapter, clientId, projectId));
         // A member applies directly only while it may both write and approve that project itself.
         const delegation = await memberDelegation(userId, clientId);
-        const coauthor =
-          delegation?.grant.coauthorProjectIds.includes(projectId) &&
-          hasPermission(delegation.access, projectId, 'write') &&
-          hasPermission(delegation.access, projectId, 'approve');
+        const coauthor = delegation?.grant.coauthorProjectIds.includes(projectId) && mayCoauthor(delegation.access, projectId);
         return action(coauthor ? await readMcpClientRevision(adapter) : undefined);
       });
     },

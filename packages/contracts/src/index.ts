@@ -4,6 +4,8 @@ import { PUBLISHING_EPISODES_KEY } from './publishing-episodes.js';
 import { PUBLISHING_SHARE_GRANTS_KEY } from './publishing-share-grants.js';
 
 export const CONTRACT_VERSION = 1 as const;
+/** An additional user's client applies directly only while the user holds all of these on the work. */
+export const COAUTHOR_PERMISSIONS = ['write', 'approve'] as const;
 export const MAX_JOB_INPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_JOB_OUTPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_PROPOSAL_EVIDENCE_BYTES = 1024 * 1024;

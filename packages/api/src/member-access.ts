@@ -1,3 +1,4 @@
+import { COAUTHOR_PERMISSIONS } from '@codexia/contracts';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
@@ -30,6 +31,16 @@ export interface MemberAccessStore {
 
 export function hasPermission(access: MemberAccess, projectId: string, permission: MemberPermission): boolean {
   return access.active && (access.projects.get(projectId)?.has(permission) ?? false);
+}
+
+/** A settings change changes the work itself, which approving a proposal alone does not grant. */
+export function mayApplyOperations(access: MemberAccess, projectId: string, operations: readonly { readonly effect: string }[]): boolean {
+  return hasPermission(access, projectId, 'manage') || operations.every(({ effect }) => effect !== 'project-settings');
+}
+
+/** A member's client applies directly only while the member may both write and approve that work. */
+export function mayCoauthor(access: MemberAccess, projectId: string): boolean {
+  return COAUTHOR_PERMISSIONS.every(permission => hasPermission(access, projectId, permission));
 }
 
 export function permittedProjectIds(access: MemberAccess, permission: MemberPermission = 'read'): string[] {

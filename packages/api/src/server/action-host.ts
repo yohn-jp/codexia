@@ -18,7 +18,7 @@ import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
 import type { CoreActionBuilder } from './core-actions.js';
-import type { AdmittedRequest, WithCoauthorGrant } from './handler-context.js';
+import type { AdmittedRequest, MayApply, WithCoauthorGrant } from './handler-context.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import type { ReceiptReader } from './receipt-read.js';
@@ -52,11 +52,6 @@ export interface ActionHostDependencies {
   jobHistory: JobHistoryStore;
   publishJobEvent: (event: JobEvent) => void;
   activeDomainJobIds: Set<string>;
-}
-
-/** A settings change applies at once only under `manage`, as it does when applied from review. */
-function appliesDirectly(operations: readonly ChangeOperation[], mayManage: boolean): boolean {
-  return canApplyCoauthorProposal(operations) && (mayManage || operations.every(({ effect }) => effect !== 'project-settings'));
 }
 
 export type ActionHostFactory = ReturnType<typeof createActionHostFactory>;
@@ -153,8 +148,8 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId, grant, creator);
         const proposal =
           source === 'mcp' && withCoauthorGrant
-            ? await withCoauthorGrant((grant, mayManage) => {
-                const included = appliesDirectly(operations, mayManage);
+            ? await withCoauthorGrant((grant, mayApply) => {
+                const included = canApplyCoauthorProposal(operations) && mayApply(operations);
                 if (!grant || !included) return propose();
                 return propose({
                   ...grant,
@@ -173,10 +168,11 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       findProposal: async (proposalId: string) => {
         if (access === 'public') return undefined;
         if (source === 'mcp' && authorizeProposal) await authorizeProposal();
-        const find = async (grant?: CoauthorGrant, mayManage = true) => {
+        const find = async (grant?: CoauthorGrant, mayApply: MayApply = () => true) => {
           const status = await store.getProposal?.(projectId, proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
-          const effectiveGrant = appliesDirectly(status.proposal.operations, mayManage) ? grant : undefined;
+          const { operations } = status.proposal;
+          const effectiveGrant = canApplyCoauthorProposal(operations) && mayApply(operations) ? grant : undefined;
           const author = status.createdBy;
           if (author && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
             throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
