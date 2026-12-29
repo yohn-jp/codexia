@@ -319,8 +319,19 @@ export function createRequestAdmission(dependencies: {
       if (!isAuthor) throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
       return member?.userId ?? 'owner';
     };
+    /** An additional user's session or token must still be in force at the moment of a change. */
+    const revalidateMemberCredential = async (): Promise<void> => {
+      if (!member) return;
+      try {
+        await streamAuthorization?.revalidate?.();
+      } catch (error) {
+        if (error instanceof OAuthAuthenticationError) rejectOAuth(error);
+        throw error;
+      }
+    };
     const authorizeActionProposal = async (): Promise<void> => {
       // Also reached by a background job after the response, when nothing else holds the assignment still.
+      await revalidateMemberCredential();
       if (member) member = await readMember(member.userId);
       requireMcpEffect('propose');
       if (!isAuthor && !isBearer)
@@ -329,7 +340,9 @@ export function createRequestAdmission(dependencies: {
     const resolveNativeProposalActor = hasAuth
       ? async (): Promise<string> => {
           await authorizeActionProposal();
-          return admittedMcpClient?.userId ?? member?.userId ?? 'owner';
+          // An MCP proposal is attributed to its client as well, so another client cannot replay its identity.
+          if (admittedMcpClient) return `mcp:${admittedMcpClient.clientId}:${admittedMcpClient.userId}`;
+          return member?.userId ?? 'owner';
         }
       : undefined;
     const withCoauthorGrant: WithCoauthorGrant | undefined =
@@ -356,17 +369,21 @@ export function createRequestAdmission(dependencies: {
                   if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
                     throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
                   deadline?.throwIfAborted();
-                  if (revision === undefined) return action(undefined);
-                  return action({
-                    subject: current.userId,
-                    clientId: current.clientId,
-                    grantRevision: revision,
-                    assertActive: () => {
-                      deadline?.throwIfAborted();
-                      if (current.authorization.expiresAt <= Date.now())
-                        throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                  const mayManage = !current.member || (member !== undefined && hasPermission(member, resolvedProjectId, 'manage'));
+                  if (revision === undefined) return action(undefined, mayManage);
+                  return action(
+                    {
+                      subject: current.userId,
+                      clientId: current.clientId,
+                      grantRevision: revision,
+                      assertActive: () => {
+                        deadline?.throwIfAborted();
+                        if (current.authorization.expiresAt <= Date.now())
+                          throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                      },
                     },
-                  });
+                    mayManage,
+                  );
                 },
                 admittedMcpClient.userId,
               );
@@ -415,6 +432,7 @@ export function createRequestAdmission(dependencies: {
     });
     /** Re-read inside the member's mutation lock, immediately before the handler changes anything. */
     const recheckMember = async () => {
+      await revalidateMemberCredential();
       if (member) {
         member = await readMember(member.userId);
         assertMemberOperation(member, operationId, resolvedProjectId);

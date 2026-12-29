@@ -177,13 +177,19 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   });
   const context = await runtime.auth.$context;
   const mcpSource = await import(new URL('../../../modules/mcp/src/index.ts', import.meta.url).href);
+  const semanticSource = await import(new URL('../../../modules/semantic/src/index.ts', import.meta.url).href);
+  const settingsManifest = { ...semanticSource.semanticManifest, dependencies: [], requires: [] };
   const moduleCache = await mkdtemp(joinPath(tmpdir(), 'codexia-members-mcp-'));
   const server = createServer({
     profile: 'core',
     runtimeOptions: {
-      manifests: [mcpSource.mcpManifest as never],
-      enabled: ['mcp'],
-      loaders: { mcp: mcpSource.createModule as never },
+      // Only the settings action is exercised, so the search dependencies stay out.
+      manifests: [mcpSource.mcpManifest as never, settingsManifest as never],
+      enabled: ['mcp', 'semantic'],
+      loaders: {
+        mcp: mcpSource.createModule as never,
+        semantic: ((context: never) => ({ ...semanticSource.createModule(context), manifest: settingsManifest })) as never,
+      },
       cacheDirectory: moduleCache,
     },
     store: new CoreStore({ persistence }),
@@ -457,7 +463,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     );
     return authorizeMcp(b, 'mcp:read mcp:propose offline_access');
   };
-  const saveExpression = async (accessToken: string, expression: string) => {
+  const invokeAction = async (accessToken: string, actionId: string, input: object) => {
     const response = await forward(backend, '/mcp', {
       method: 'POST',
       headers: {
@@ -474,10 +480,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
         method: 'tools/call',
         params: {
           name: 'invoke_action',
-          arguments: {
-            action_id: 'core.vocabulary.save',
-            input: { expression, idempotencyKey: randomUUID() },
-          },
+          arguments: { action_id: actionId, input },
           _meta: {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28',
             'io.modelcontextprotocol/clientInfo': { name: 'members-test', version: '1.0.0' },
@@ -489,6 +492,8 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     const text = await response.text();
     return { status: response.status, text };
   };
+  const saveExpression = (accessToken: string, expression: string) =>
+    invokeAction(accessToken, 'core.vocabulary.save', { expression, idempotencyKey: randomUUID() });
   const allChangeSets = async () =>
     (await hostDatabase.query('SELECT status FROM change_set WHERE project_id = $1 ORDER BY created_at, id', [workB.id])).rows.map(
       row => row.status as string,
@@ -504,6 +509,20 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal((await saveExpression(proposing, 'ended with its consent')).status, 401);
   const coauthored = await saveExpression(coauthoring, 'coauthored expression');
   assert.deepEqual(await changeSets(), ['proposed', 'applied'], coauthored.text);
+
+  // A settings change stays a proposal without `manage`, even for a co-authoring client.
+  const settingsStates = async () =>
+    (await new CoreStore({ persistence }).listProposals(workB.id))
+      .filter(status => status.proposal.operations.some(operation => operation.effect === 'project-settings'))
+      .map(status => status.state)
+      .sort();
+  const reranker = await invokeAction(coauthoring, 'semantic.settings.update', { rerankerEnabled: true });
+  assert.deepEqual(await settingsStates(), ['proposed'], reranker.text);
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve', 'manage']), 200);
+  await invokeAction(await delegate([workB.id]), 'semantic.settings.update', { rerankerEnabled: false });
+  assert.deepEqual(await settingsStates(), ['applied', 'proposed']);
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
+  const coauthoringAgain = await delegate([workB.id]);
 
   // The permission is withdrawn after the request was admitted and before it changes anything.
   const withdrawDuringRequest = async (kept: string[], send: () => Promise<{ status: number; text: string }>) => {
@@ -538,7 +557,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     return result;
   };
   const beforeRace = (await changeSets()).length;
-  const raced = await withdrawDuringRequest(['read', 'write', 'approve'], () => saveExpression(coauthoring, 'raced expression'));
+  const raced = await withdrawDuringRequest(['read', 'write', 'approve'], () => saveExpression(coauthoringAgain, 'raced expression'));
   assert.match(raced.text, /MEMBER_OPERATION_DENIED|not permitted|isError/u);
   assert.equal((await changeSets()).length, beforeRace, 'the request admitted before the withdrawal changed nothing');
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
@@ -588,6 +607,41 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal((await (await signIn()).send('/api/session')).status, 401);
   assert.equal((await returned.send('/api/session')).status, 200);
   assert.equal(await userCount(), 5);
+  idp.subject = 'member-b';
+  idp.email = 'member-b@example.test';
+  const b2 = await signIn();
+  await expectStatus(await b2.send('/api/session'), 200);
+
+  // A session ended while a change waits for the member lock stops that change, and a token revocation answers only
+  // once the change under way has finished.
+  const documentCount = async () =>
+    (await hostDatabase.query('SELECT count(*)::int AS count FROM document WHERE project_id = $1', [workB.id])).rows[0].count as number;
+  const beforeSessionRace = await documentCount();
+  const settle = () => new Promise(resolve => setTimeout(resolve, 1000));
+  let ended: Promise<Response> | undefined;
+  let waiting: Promise<Response> | undefined;
+  let revoked_: Promise<Response> | undefined;
+  let answered = false;
+  await withMemberMutationLock(joinedB.userId, async () => {
+    ended = owner.send(`${members}/revoke-sessions`, { body: { userId: joinedB.userId } });
+    await settle();
+    waiting = createDocument(b2, workB.id);
+    revoked_ = forward(backend, `${new URL(runtime.issuer).pathname}/oauth2/revoke`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: MCP_CLIENT_ID, token: 'unknown-token' }).toString(),
+    }).finally(() => {
+      answered = true;
+    });
+    await settle();
+    assert.equal(answered, false);
+  });
+  assert.ok(ended && waiting && revoked_);
+  await expectStatus(await ended, 200);
+  assert.equal((await waiting).status, 401);
+  await revoked_;
+  assert.equal(await documentCount(), beforeSessionRace);
+
   const audited = await hostDatabase.query('SELECT DISTINCT operation FROM codexia_auth.member_audit');
   const operations = new Set(audited.rows.map(row => row.operation));
   for (const operation of ['invitation.create', 'member.join', 'member.sign-in.denied']) assert.ok(operations.has(operation), operation);

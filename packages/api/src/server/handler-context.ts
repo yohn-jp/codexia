@@ -25,7 +25,10 @@ export type RuntimeHttpHost = ModuleRuntime & {
 
 /** Identity, authorization closures and cancellation produced by one successful admission. */
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
-export type WithCoauthorGrant = <T>(action: (grant: CoauthorGrant | undefined) => Promise<T>) => Promise<T>;
+export type WithCoauthorGrant = <T>(
+  /** `mayManage` is false for an additional user who may not change the work's settings. */
+  action: (grant: CoauthorGrant | undefined, mayManage: boolean) => Promise<T>,
+) => Promise<T>;
 
 export interface AdmittedRequest {
   /** Set for an additional user; the owner is unrestricted and has none. */

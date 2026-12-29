@@ -307,7 +307,13 @@ const handlers: Record<string, PersistenceHandler> = {
       limit,
       visible ? undefined : [PUBLISHING_CHANGESET_SOURCE],
     );
-    const items = reviews.filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible));
+    const items = reviews
+      .filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible))
+      .map(item => {
+        if (item.kind !== 'core-proposal') return item;
+        const { createdBy: _creator, ...status } = item.status;
+        return { ...item, status };
+      });
     return { status: 200, body: { items } };
   },
   persistence_changesets_get: async (input, persistence) => {

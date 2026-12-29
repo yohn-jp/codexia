@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { ChangeOperation, ChangeProposal, ProposalEvidence, ProposalStatus, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
-import type { ProjectPageCursor } from '@codexia/persistence-contracts';
+import type { ProjectId, ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
-import { hasPermission } from '../../member-access.js';
+import { hasPermission, permittedProjectIds } from '../../member-access.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -76,16 +76,26 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       if (!store.reviewQueue)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const projectIds = allowedProjectIds ? [...allowedProjectIds] : null;
-      // A member sees unpublished sharing changes only for works it may publish; the cross-work queue omits them.
-      const queue = await store.reviewQueue(projectIds, {
-        excludePrivateProposals: member ? true : !canReviewPrivateChangeSets,
-      });
+      // A member sees unpublished sharing changes only for the works it may publish.
+      const queue = await store.reviewQueue(
+        projectIds,
+        member
+          ? {
+              excludePrivateProposals: true,
+              privateProjectIds: permittedProjectIds(member).filter(id => hasPermission(member, id, 'publish')) as ProjectId[],
+            }
+          : { excludePrivateProposals: !canReviewPrivateChangeSets },
+      );
       await requireCurrentMcpAssignment(admittedMcpClient?.projectIds);
       json(200, {
         ...queue,
         items: queue.items.map(item => ({
           ...item,
-          proposal: discloseProposalStatus(item.proposal, canReviewPrivateChangeSets, admittedMcpClient),
+          proposal: discloseProposalStatus(
+            item.proposal,
+            canReviewPrivateChangeSets || Boolean(member && hasPermission(member, item.projectId, 'publish')),
+            admittedMcpClient,
+          ),
         })),
       });
       return;
@@ -147,6 +157,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       withCoauthorGrant,
       member,
       canReviewPrivateChangeSets,
+      admittedMcpClient,
     }) => {
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
@@ -155,6 +166,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       if ('proposalId' in body) throw httpFailure(400, 'INVALID_PROPOSAL', 'Use id for the proposal identity');
       const requestedId = typeof body.id === 'string' && body.id ? body.id : undefined;
       let source: ChangeProposal['source'] = isBearer ? 'mcp' : 'author';
+      let replaying = false;
       if (requestedId !== undefined) {
         if (!store.getProposal)
           throw httpFailure(503, 'PROPOSAL_IDENTITY_UNAVAILABLE', 'Core cannot verify an existing proposal identity for this retry');
@@ -165,6 +177,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
             throw httpFailure(503, 'PROPOSAL_IDENTITY_INVALID', 'Core returned a mismatched proposal identity');
           // Preserve only Core's immutable source for an existing identity; Core still checks the full original digest below.
           source = existing.proposal.source;
+          replaying = true;
         }
       }
       const proposal: ChangeProposal = {
@@ -179,7 +192,15 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const register = async () => {
         await requireCurrentMcpAssignment();
         if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        return store.propose(projectId, proposal);
+        // The owner may resubmit any registered proposal; everyone else replays only their own.
+        const creator = admittedMcpClient
+          ? { subject: admittedMcpClient.userId, clientId: admittedMcpClient.clientId }
+          : member
+            ? { subject: member.userId }
+            : replaying
+              ? undefined
+              : { subject: 'owner' };
+        return store.propose(projectId, proposal, undefined, creator);
       };
       // A raw proposal remains a proposal even in coauthor mode; share the credential mutation lock, not its grant.
       const stored = isBearer && withCoauthorGrant ? await withCoauthorGrant(register) : await register();

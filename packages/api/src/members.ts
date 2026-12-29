@@ -88,7 +88,7 @@ async function audit(writer: Pick<Adapter, 'create'>, actorId: string, userId: s
 
 function verifiedEmail(claims: Record<string, unknown>): string | undefined {
   const { email, email_verified: verified } = claims;
-  return typeof email === 'string' && (verified === true || verified === 'true') ? email.trim().toLowerCase() : undefined;
+  return typeof email === 'string' && verified === true ? email.trim().toLowerCase() : undefined;
 }
 
 export interface MemberSignInInput {
@@ -425,11 +425,13 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         const { body } = ctx;
         const adapter = ctx.context.adapter;
         await requireMember(adapter, body.userId);
-        await withSessionWithdrawalLock(options.issuer, () =>
-          adapter.transaction(async transaction => {
-            await revokeUserCredentials(transaction, body.userId);
-            await audit(transaction, ownerId, body.userId, 'member.revoke-sessions');
-          }),
+        await withMemberMutationLock(body.userId, () =>
+          withSessionWithdrawalLock(options.issuer, () =>
+            adapter.transaction(async transaction => {
+              await revokeUserCredentials(transaction, body.userId);
+              await audit(transaction, ownerId, body.userId, 'member.revoke-sessions');
+            }),
+          ),
         );
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
         return ctx.json(await summarize(adapter));

@@ -124,6 +124,8 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
             if (!session || new Date(session.expiresAt).getTime() < now()) continue;
           }
           // Read again: a withdrawal and reassignment during the reads above must not pass for an earlier revision.
+          // The assignment may have changed during the scan as well, so it decides again last.
+          if (!(await reachable())?.includes(projectId)) return undefined;
           return (await revisionInForce()) === revision ? revision : undefined;
         }
         if (credentials.length < PAGE_SIZE) break;

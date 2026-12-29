@@ -1232,7 +1232,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     projectIds: readonly ProjectId[] | null,
     moduleId: string,
     limit: number,
-    { excludePrivateProposals }: ProposalReviewQueueOptions = {},
+    { excludePrivateProposals, privateProjectIds }: ProposalReviewQueueOptions = {},
   ): Promise<{
     unresolvedCount: number;
     records: readonly { record: ModuleRecord; projectVersion: number }[];
@@ -1250,17 +1250,17 @@ export class PostgresTransaction implements PersistenceTransaction {
       LEFT JOIN unnest($1::uuid[]) WITH ORDINALITY AS scope(project_id, position) ON p.id = scope.project_id
       WHERE ($1::uuid[] IS NULL OR scope.project_id IS NOT NULL)
         AND m.key LIKE 'proposal:%' AND (m.value->>'state') IS DISTINCT FROM 'applied'
-        AND (cardinality($3::text[]) = 0 OR NOT EXISTS (
+        AND (cardinality($3::text[]) = 0 OR p.id = ANY($4::uuid[]) OR NOT EXISTS (
           SELECT 1
           FROM jsonb_path_query(m.value, '$.proposal.operations[*].writes[*].path') AS write_path(value)
           WHERE write_path.value #>> '{}' = ANY($3::text[])
         ))`;
-    const args = [projectIds, moduleId, excludePrivateProposals ? PRIVATE_PUBLISHING_PATHS : []];
+    const args = [projectIds, moduleId, excludePrivateProposals ? PRIVATE_PUBLISHING_PATHS : [], privateProjectIds ?? []];
     const count = await this.query(`SELECT count(*) AS count ${scope}`, args);
     const unresolvedCount = asNumber(count.rows[0]?.count);
     const page = await this.query(
       `SELECT m.*, p.version AS project_version ${scope}
-      ORDER BY scope.position, p.updated_at DESC, p.id, m.key LIMIT $4`,
+      ORDER BY scope.position, p.updated_at DESC, p.id, m.key LIMIT $5`,
       [...args, limit],
     );
     return {

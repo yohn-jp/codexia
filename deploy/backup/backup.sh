@@ -165,7 +165,8 @@ db_fingerprint(){
     query=(podman exec -i "$1" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia)
   fi
   if [[ "${retained_only:-}" == 1 ]]; then
-    row_filter="CASE WHEN (n.nspname, c.relname) = ('public', 'member') THEN 'WHERE false'
+    # A member without a row is an active one without `create_projects`; only that grant is retained.
+    row_filter="CASE WHEN (n.nspname, c.relname) = ('public', 'member') THEN 'WHERE t.create_projects'
       WHEN n.nspname <> 'codexia_auth' THEN ''
       WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant',
         'member_invitation','member_mcp_grant') THEN 'WHERE false'
@@ -176,6 +177,8 @@ db_fingerprint(){
   fi
   local row_json="CASE WHEN (n.nspname, c.relname) = ('codexia_backup', 'state')
     THEN '(to_jsonb(t) - ''executor_seen_at'')' ELSE 'to_jsonb(t)' END"
+  [[ "${retained_only:-}" != 1 ]] || row_json="CASE WHEN (n.nspname, c.relname) = ('public', 'member')
+    THEN '(to_jsonb(t) - ''active'' - ''updated_at'')' ELSE $row_json END"
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;

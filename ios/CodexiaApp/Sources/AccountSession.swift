@@ -218,8 +218,11 @@ final class AccountSession: ObservableObject {
             status.isSignedIn && lifetime.scope == scope
         }
         // Only decides what the screens offer; the server checks every operation again.
-        if !continuing, let current = try? await read({ try await $0.api_session_get().ok.body.json }), sameSession() {
-            access = current.member.map(Access.member) ?? .owner
+        if !continuing {
+            let current = try? await read({ try await $0.api_session_get().ok.body.json })
+            guard sameSession() else { return }
+            // A failed read offers no permission from an earlier one.
+            access = current.map { $0.member.map(Access.member) ?? .owner } ?? .unknown
         }
         if case .unknown = access, sameSession() {
             accountNotice = "権限を確認できないため、閲覧だけできます。作品一覧を再読み込みしてください。"

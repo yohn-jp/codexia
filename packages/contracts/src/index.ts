@@ -293,6 +293,11 @@ export interface ChangeProposal {
   evidence?: ProposalEvidence[];
 }
 /** Author review state. Unaccepted payload remains in private/browser recovery. */
+export interface ProposalCreator {
+  subject: string;
+  clientId?: string;
+}
+
 export interface ProposalStatus {
   proposal: ChangeProposal;
   /** False when only accepted operations remain, without provisional evidence. */
@@ -305,6 +310,8 @@ export interface ProposalStatus {
   approvedOperationIds: string[];
   /** Durable author scope for each approved operation; retries cannot change the first approver. */
   approvedByOperationId?: Record<string, string>;
+  /** Server-derived account and MCP client that registered the proposal; a retry must come from the same one. */
+  createdBy?: ProposalCreator;
   /** Server-derived identity and exact project versions of an atomically applied MCP batch. */
   coauthor?: { clientId: string; subject: string; grantRevision: number; beforeProjectVersion: number; afterProjectVersion: number };
   applications: ApplyReceipt[];

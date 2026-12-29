@@ -685,6 +685,8 @@ export interface EvidenceLinkPage {
 export interface ProposalReviewQueueOptions {
   /** Omit proposals whose write payload is only visible to an author. */
   excludePrivateProposals?: boolean;
+  /** Works whose private proposals are still listed under `excludePrivateProposals`. */
+  privateProjectIds?: readonly ProjectId[];
 }
 
 export interface OpenWorkExportRows {

@@ -7,6 +7,7 @@ import {
   isModulePreservationArchivePath,
   isPrivatePublishingPath,
   normalizedProposal,
+  type ProposalCreator,
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -233,7 +234,7 @@ export class ModuleProposals {
       return { ...found.status, stale: isStale(found.status, project.version) };
     });
   }
-  async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
+  async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
     try {
       assertPersistedProposal(input);
     } catch (error) {
@@ -262,6 +263,10 @@ export class ModuleProposals {
           Boolean(prior) !== Boolean(coauthor) ||
           (coauthor && (prior?.subject !== coauthor.subject || prior?.clientId !== coauthor.clientId))
         ) {
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
+        }
+        const author = registered.status.createdBy;
+        if (author && creator && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
           fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
         }
         if (proposalDigest(registered.status.proposal) !== proposalDigest(proposal)) {
@@ -304,6 +309,7 @@ export class ModuleProposals {
         applications: [],
         appliedOperationIds: [],
         stale: false,
+        ...(creator ? { createdBy: creator } : {}),
       };
       await transaction.saveModuleRecord({
         projectId: pid(projectId),

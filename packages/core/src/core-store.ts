@@ -8,6 +8,7 @@ import type {
   OwnModuleRecord,
   OwnModuleRecordProposal,
   ProjectObservation,
+  ProposalCreator,
   ProposalStatus,
   SnapshotId,
   SnapshotReader,
@@ -177,8 +178,8 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
-  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal, coauthor);
+  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
+    return this.proposals.propose(projectId, proposal, coauthor, creator);
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {
