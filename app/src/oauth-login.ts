@@ -1,6 +1,5 @@
 import { authMethodsGet } from './generated/auth-methods/client';
 
-
 /** The Better Auth login redirect carries an opaque, signed OAuth authorization request. */
 export function hasSignedOAuthPrompt(search: string): boolean {
   try {

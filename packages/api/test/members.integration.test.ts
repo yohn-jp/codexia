@@ -418,7 +418,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   };
   const joinedA = await sessionOf(a);
   const joinedB = await sessionOf(b);
-    assert.deepEqual([joinedA.createProjects, joinedA.projects], [false, []]);
+  assert.deepEqual([joinedA.createProjects, joinedA.projects], [false, []]);
 
   // Without permissions nothing is listed, reachable by ID, creatable or administrable.
   const projects = '/api/v1/persistence/projects';

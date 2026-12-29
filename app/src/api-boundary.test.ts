@@ -22,7 +22,8 @@ test('audit browser API rejects malformed, empty and incorrectly shaped successf
     globalThis.fetch = async () => response;
     await assert.rejects(api.session(), invalid);
   }
-  globalThis.fetch = async () => Response.json({ authenticated: true, authorScope: 'owner', userId: 'owner-opaque-1', principal: { role: 'owner' }, futureField: true });
+  globalThis.fetch = async () =>
+    Response.json({ authenticated: true, authorScope: 'owner', userId: 'owner-opaque-1', principal: { role: 'owner' }, futureField: true });
   assert.equal((await api.session()).authorScope, 'owner');
   assert.equal((await api.session()).userId, 'owner-opaque-1');
 });

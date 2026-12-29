@@ -315,7 +315,7 @@ export function PersistenceEntry() {
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 パスキーで再認証
               </Button>
-              {authMethods?.oidc && (
+              {Boolean(authMethods?.oidc) && (
                 <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                   IDプロバイダーで再認証
                 </Button>
@@ -397,7 +397,7 @@ export function PersistenceEntry() {
             <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
               {busy ? '認証を開始しています…' : signInLabels.passkey}
             </Button>
-            {authMethods.oidc && (
+            {Boolean(authMethods.oidc) && (
               <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                 {signInLabels.identityProvider}
               </Button>

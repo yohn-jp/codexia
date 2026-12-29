@@ -252,7 +252,7 @@ export function ConsoleEntry() {
                     {busy ? '認証を確認しています…' : signInLabels.passkey}
                   </Button>
                 )}
-                {methods.oidc && (
+                {Boolean(methods.oidc) && (
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
                     {signInLabels.identityProvider}
                   </Button>

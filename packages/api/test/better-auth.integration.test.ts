@@ -559,7 +559,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const apiSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     const apiSessionBody = await apiSession.json();
     assert.equal(apiSession.status, 200, JSON.stringify(apiSessionBody));
-    assert.deepEqual(apiSessionBody, { authenticated: true, userId: fixture.ownerSubject, authorScope: 'owner', principal: { role: 'owner' } });
+    assert.deepEqual(apiSessionBody, {
+      authenticated: true,
+      userId: fixture.ownerSubject,
+      authorScope: 'owner',
+      principal: { role: 'owner' },
+    });
 
     const restartedMetadata = await apiRequest(`${origin}/.well-known/oauth-authorization-server/api/auth`, {
       headers: { accept: 'application/json' },

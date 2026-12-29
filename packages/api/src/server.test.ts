@@ -2241,7 +2241,12 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(blockedCookiePreflight.status, 403);
     const session = await fetch(`${api.base}/api/session`, { headers: browserHeaders(valid) });
     assert.equal(session.status, 200);
-    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner-subject', principal: { role: 'owner' } });
+    assert.deepEqual(await session.json(), {
+      authenticated: true,
+      authorScope: 'owner',
+      userId: 'owner-subject',
+      principal: { role: 'owner' },
+    });
     assert.equal(session.headers.get('access-control-allow-origin'), webOrigin);
 
     const write = await fetch(`${api.base}/api/projects`, {
