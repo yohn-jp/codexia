@@ -10,15 +10,20 @@ export interface SessionMember {
 export interface WorkAccess {
   readonly canWrite: boolean;
   readonly canApprove: boolean;
+  readonly canPublish: boolean;
 }
 
 export const SessionMemberContext = createContext<SessionMember | undefined>(undefined);
 
 /** Only decides what the screen offers; the server checks every operation again. */
 export function workAccess(member: SessionMember | undefined, projectId: string): WorkAccess {
-  if (!member) return { canWrite: true, canApprove: true };
+  if (!member) return { canWrite: true, canApprove: true, canPublish: true };
   const permissions = member.projects.find(project => project.projectId === projectId)?.permissions ?? [];
-  return { canWrite: permissions.includes('write'), canApprove: permissions.includes('approve') };
+  return {
+    canWrite: permissions.includes('write'),
+    canApprove: permissions.includes('approve'),
+    canPublish: permissions.includes('publish'),
+  };
 }
 
 export function useSessionMember(): SessionMember | undefined {

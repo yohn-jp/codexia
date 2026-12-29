@@ -1,5 +1,5 @@
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
-import { useSessionMember } from '../../session-access';
+import { useSessionMember, useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading, fieldStyle } from '../../ui/field.css';
@@ -44,6 +44,7 @@ export function LibraryPanel({
   children?: ReactNode;
 }) {
   const canCreateWork = useSessionMember()?.createProjects ?? true;
+  const { canPublish } = useWorkAccess(project?.id ?? '');
   const management = useRef<HTMLElement>(null);
   const projectSelect = useRef<HTMLSelectElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
@@ -175,7 +176,7 @@ export function LibraryPanel({
             交換用の作品 JSON には、現在の Markdown 本文、構成、知識、根拠、作者データを収録します。離脱用 ZIP には保存済みの Revision
             履歴も含まれます。離脱用 ZIP の取り込みは作品名・目次・現在の原稿だけを新しい作品にします（完全な復元ではありません）。
           </p>
-          {project !== null && (
+          {project !== null && canPublish && (
             <Button
               tone="outline"
               size="control"
@@ -192,7 +193,7 @@ export function LibraryPanel({
               ZIP の受信を中止
             </Button>
           )}
-          {project !== null && (
+          {project !== null && canPublish && (
             <Button
               tone="outline"
               size="control"

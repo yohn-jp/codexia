@@ -17,9 +17,6 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/codexia/owner-security/revoke-consent',
   '/codexia/owner-security/mcp-clients/set',
   '/codexia/owner-security/mcp-clients/remove',
-  '/codexia/owner-security/members/access',
-  '/codexia/owner-security/members/status',
-  '/codexia/owner-security/members/revoke-sessions',
   '/codexia/member/mcp-clients/set',
   '/codexia/member/mcp-clients/remove',
   '/codexia/invitation/start',
@@ -28,7 +25,6 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/revoke-sessions',
   '/revoke-other-sessions',
   '/callback/workspace-oidc',
-  '/sso/callback',
   '/passkey/verify-authentication',
   '/passkey/verify-registration',
   '/sign-in/social',
@@ -52,6 +48,16 @@ async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: 
 }
 
 const memberQueues = new Map<string, Promise<void>>();
+const ssoCallbackQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serializes first sign-in and session creation against each other and against suspension. Acquired after a member lock
+ * and before the OAuth grant lock. A queue of its own, so a slow
+ * identity provider never delays the owner's Passkey or token requests.
+ */
+export function withSsoCallbackLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
+  return withAuthMutationLock(ssoCallbackQueues, issuer, action);
+}
 
 /** Orders one additional user's business mutations against changes of that user's assignment or activation. */
 export function withMemberMutationLock<T>(userId: string, action: () => Promise<T>): Promise<T> {
@@ -61,6 +67,11 @@ export function withMemberMutationLock<T>(userId: string, action: () => Promise<
 /** The sole normal writer orders direct MCP commits with every HTTP credential/permission mutation. */
 export function withOAuthGrantMutationLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
   return withAuthMutationLock(oauthGrantQueues, issuer, action);
+}
+
+/** Holds off sign-in callbacks, then token and session mutations, while sessions and grants are withdrawn. */
+export function withSessionWithdrawalLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
+  return withSsoCallbackLock(issuer, () => withOAuthGrantMutationLock(issuer, action));
 }
 
 interface LockedAuth {
@@ -174,6 +185,7 @@ export function createLockedAuthHandler(
     ) {
       return withOAuthGrantMutationLock(issuer, action);
     }
+    if (serializeOAuthGrants && relativePath.startsWith('/sso/callback')) return withSsoCallbackLock(issuer, action);
     return action();
   };
 }

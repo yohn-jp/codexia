@@ -51,7 +51,7 @@ TITLE: 権限
 [TEXT]
 MID: 0fae58cf8639b527998d577c85d7ece7
 STATEMENT: >>>
-追加直後の権限は空である。Ownerは利用者ごとに、新しい作品を作成する権限と、作品ごとの`read`、`write`、`propose`、`approve`、`publish`、`manage`を割り当てる。作品の割当は`read`を必ず含む。作品を作成した利用者には、同じtransactionでその作品の全権限を付与する。新しいrevisionと操作の記録には、利用者の内部IDを主体として残す。
+追加直後の権限は空である。Ownerは利用者ごとに、新しい作品を作成する権限と、作品ごとの`read`、`write`、`propose`、`approve`、`publish`、`manage`を割り当てる。作品の割当は`read`を必ず含む。作品を作成した利用者には、同じtransactionでその作品の全権限を付与する。下書きメモの保存は本文を適用するため`write`、作品全体のexportは公開用の記録を含むため`publish`を要する。作品の設定を変えるproposalの適用には`manage`も要する。`publish`のない利用者には、公開設定のproposalとChangeSetを示さず、承認も適用もさせない。新しいrevisionと操作の記録には、利用者の内部IDを主体として残す。
 
 利用者はDesktop Webとnative iOSで、Ownerと同じ画面と操作を割当範囲内で使う。Console、認証設定、利用者管理、監査の管理、復旧、module配備はOwner専用である。画面は許可しない操作を提示しないが、認可の根拠はserverの判定だけである。
 <<<
@@ -67,6 +67,8 @@ TITLE: 認可の適用
 MID: c76aac5933afd4817c0c460b29e5e4e0
 STATEMENT: >>>
 Fastifyの受付は、contractのoperation IDごとの要求権限を既定拒否で判定する。分類していないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
+
+停止は、アプリのDBでの拒否とstreamの切断を先に行う。続いて利用者単位、SSO callback、OAuth grantの順にロックを取り、資格を失効する。この順序を逆にする経路を追加しない。SSO callbackは専用の列で直列化し、IdPの遅延がOwnerのPasskeyとtokenの要求を待たせないようにする。
 <<<
 
 [[/SECTION]]
@@ -108,6 +110,21 @@ TITLE: 利用者に提供しないもの
 MID: a74b3fece464c8088ba1f00cf5a41d6c
 STATEMENT: >>>
 ローカル推論の中継とMCP eventの購読はOwnerだけが使う。inboxの既読状態は作品単位であり、同じ作品の利用者間で共有する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: e35fe5b27b5f059a4cdd59011e378d80
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-oidc-profile
+TITLE: 入口の許可とOIDCの適用範囲
+
+[TEXT]
+MID: 86d93a2bbbb38c1257a968abb126f040
+STATEMENT: >>>
+製品hostnameをCloudflare Accessで保護する配備では、追加利用者をAccessの許可policyにも加える。このpolicyは配備の運用者が管理し、Codexiaの招待は変更しない。Accessの通過はCodexiaの権限を与えない。
+
+CodexiaはOIDCのRelying Partyに限る。Authorization Code FlowとPKCE（S256）、`state`、`nonce`、登録済みredirect URIを使い、ID tokenの署名、`iss`、`aud`、期限、`nonce`の検証は`@better-auth/sso`（版はworkspaceのcatalogを正本とし、`nonce`の結合はrepositoryのpatchを含む）に委ねる。OpenID Providerの機能、implicit・hybrid flow、Dynamic Client Registration、front-channelとback-channelのlogout、session managementは適用外とする。適合の証拠は、模擬providerを使うOwner管理OIDCと追加利用者の統合試験に限る。OpenID Foundationの適合認定は受けていない。
 <<<
 
 [[/SECTION]]

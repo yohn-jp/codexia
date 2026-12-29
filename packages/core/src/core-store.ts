@@ -169,8 +169,8 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.reviewQueue(projectIds, options);
   }
 
-  async listAuthorReviews(projectId: string, limit = 50): Promise<AuthorReviewItem[]> {
-    return this.proposals.listAuthorReviews(projectId, limit);
+  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
+    return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
   }
 
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {

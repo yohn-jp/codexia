@@ -4,7 +4,7 @@ import { APIError, createAuthEndpoint, getAuthoritativeSessionFromCtx } from 'be
 import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
-import { withMemberMutationLock } from './better-auth/mutation-lock.js';
+import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
 import { listMcpClientGrants } from './mcp-clients.js';
 import { MEMBER_PERMISSIONS, type MemberAccessStore, type MemberPermission, permittedProjectIds } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
@@ -374,8 +374,8 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         const existing = new Set(await options.existingProjectIds(ids));
         if (ids.some(id => !existing.has(id))) reject('BAD_REQUEST', 'MEMBER_ACCESS_INVALID');
         await withMemberMutationLock(body.userId, async () => {
-          await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
           await access.assign(body.userId, body.createProjects, grants);
+          await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
         });
         // Long-running streams and calls admitted under the earlier assignment stop now.
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
@@ -391,8 +391,13 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         const { body } = ctx;
         const adapter = ctx.context.adapter;
         await requireMember(adapter, body.userId);
-        await withMemberMutationLock(body.userId, async () => {
-          // Order keeps every partial failure denying: the application database denies before and allows after.
+        // Order keeps every partial failure denying: the application database denies before and allows after. The denial
+        // and the stream cut come before the locks, so neither a long request nor a slow provider postpones them.
+        if (!body.active) {
+          await access.setActive(body.userId, false);
+          options.onRevoked({ kind: 'member', memberUserId: body.userId });
+        }
+        const apply = async () => {
           if (!body.active) await access.setActive(body.userId, false);
           await adapter.transaction(async transaction => {
             await transaction.updateMany({
@@ -404,7 +409,8 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
             await audit(transaction, ownerId, body.userId, body.active ? 'member.enable' : 'member.suspend');
           });
           if (body.active) await access.setActive(body.userId, true);
-        });
+        };
+        await withMemberMutationLock(body.userId, () => withSessionWithdrawalLock(options.issuer, apply));
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
         return ctx.json(await summarize(adapter));
       },
@@ -418,10 +424,12 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         const { body } = ctx;
         const adapter = ctx.context.adapter;
         await requireMember(adapter, body.userId);
-        await adapter.transaction(async transaction => {
-          await revokeUserCredentials(transaction, body.userId);
-          await audit(transaction, ownerId, body.userId, 'member.revoke-sessions');
-        });
+        await withSessionWithdrawalLock(options.issuer, () =>
+          adapter.transaction(async transaction => {
+            await revokeUserCredentials(transaction, body.userId);
+            await audit(transaction, ownerId, body.userId, 'member.revoke-sessions');
+          }),
+        );
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
         return ctx.json(await summarize(adapter));
       },

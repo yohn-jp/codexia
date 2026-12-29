@@ -49,7 +49,6 @@ const requirements: Record<MemberRequirement, readonly string[]> = {
     'project_recent_activity_put',
     'project_review_queue_get',
     'project_scene_get',
-    'project_scratch_post',
     'project_search_get',
     'project_snapshot_get',
     'project_status_get',
@@ -59,8 +58,6 @@ const requirements: Record<MemberRequirement, readonly string[]> = {
     'project_mcp_stream_post',
     'project_mcp_stream_delete',
     'persistence_project_get',
-    'persistence_project_archive_get',
-    'persistence_project_open_export_get',
     'persistence_assertion_get',
     'persistence_assertion_evidence_get',
     'persistence_assertion_reviews_get',
@@ -78,6 +75,8 @@ const requirements: Record<MemberRequirement, readonly string[]> = {
     'persistence_review_feed_get',
   ],
   write: [
+    // Stores and applies in one call.
+    'project_scratch_post',
     'persistence_documents_post',
     'persistence_document_patch',
     'persistence_document_delete',
@@ -103,7 +102,8 @@ const requirements: Record<MemberRequirement, readonly string[]> = {
     'persistence_changeset_reject_post',
     'persistence_changeset_apply_post',
   ],
-  publish: [],
+  // A whole-work export carries publishing records.
+  publish: ['persistence_project_archive_get', 'persistence_project_open_export_get'],
   manage: ['persistence_project_patch'],
   'read-then-effect': ['project_action_post'],
 };

@@ -312,6 +312,14 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal(await userCount(), 1);
   idp.emailVerified = true;
 
+  // An ID token for another audience or issuer, or signed by an unknown key, admits nobody.
+  for (const tamper of [{ audienceOverride: 'other-client' }, { issuerOverride: `${idp.issuer}/other` }, { foreignKey: true }]) {
+    Object.assign(idp, tamper);
+    await join(byEmail.token).catch(() => undefined);
+    Object.assign(idp, { audienceOverride: undefined, issuerOverride: undefined, foreignKey: false });
+    assert.equal(await userCount(), 1, JSON.stringify(tamper));
+  }
+
   // The invited subject joins once, and the token cannot admit another identity afterwards.
   const forA = await invite({ subject: 'member-a' });
   idp.subject = 'someone-else';
@@ -392,6 +400,36 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.notEqual((await mcpProjects()).status, 200, 'losing the assignment ends the delegated access');
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write']), 200);
 
+  // Effects that exceed the granted operations are refused, including those reached through a wider route.
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'approve']), 200);
+  const scratch = await b.send(`/api/projects/${workB.id}/scratch`, {
+    body: { text: 'note' },
+    headers: { 'idempotency-key': `member-${randomUUID()}` },
+  });
+  assert.equal(scratch.status, 403);
+  assert.equal((await b.send(`${projects}/${workB.id}/archive`)).status, 403);
+  const { version: projectVersion } = (await persistence.read(reader => reader.getProject(workB.id))) as unknown as { version: number };
+  const hidden = await new CoreStore({ persistence }).proposePublishingSnapshotRecord(
+    workB.id,
+    { projectId: workB.id, projectVersion },
+    { key: 'share-grants', value: { version: 1, grants: [] }, expectedVersion: null, idempotencyKey: randomUUID() },
+    'owner',
+  );
+  const feed = (await expectStatus(await b.send(`${projects}/${workB.id}/review-feed`), 200)) as unknown as { items: { id: string }[] };
+  assert.deepEqual(
+    feed.items.filter(item => item.id === hidden.id),
+    [],
+  );
+  const decided = await b.send(`${projects}/${workB.id}/changesets/${hidden.id}/approve`, { body: { expectedVersion: 1 } });
+  assert.equal(decided.status, 404);
+
+  // Two invitations for one identity, completed at the same time, still produce one user.
+  const twice = [await invite({ subject: 'member-c' }), await invite({ subject: 'member-c' })];
+  idp.subject = 'member-c';
+  idp.email = 'member-c@example.test';
+  await Promise.all(twice.map(({ token: invitation }) => join(invitation)));
+  assert.equal(await userCount(), 4);
+
   // Suspension ends the existing session at once, and signing in again does not revive the account.
   await expectStatus(await owner.send(`${members}/status`, { body: { userId: joinedA.userId, active: false } }), 200);
   assert.equal((await a.send('/api/session')).status, 401);
@@ -399,7 +437,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   idp.email = 'member-a@example.test';
   assert.equal((await (await signIn()).send('/api/session')).status, 401);
   assert.equal((await b.send('/api/session')).status, 200);
-  assert.equal(await userCount(), 3);
+  assert.equal(await userCount(), 4);
   const audited = await hostDatabase.query('SELECT DISTINCT operation FROM codexia_auth.member_audit');
   const operations = new Set(audited.rows.map(row => row.operation));
   for (const operation of ['invitation.create', 'member.join', 'member.sign-in.denied']) assert.ok(operations.has(operation), operation);

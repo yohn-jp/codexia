@@ -12,6 +12,8 @@ async function body(request: IncomingMessage): Promise<string> {
 /** A controllable provider: it echoes the requested nonce unless a scenario overrides it. */
 export async function startOidcProvider() {
   const keys = await generateKeyPair('RS256');
+  /** Signs with a key the provider never publishes. */
+  const unpublished = await generateKeyPair('RS256');
   const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'k', use: 'sig', alg: 'RS256' };
   const codes = new Map<string, { nonce: string; challenge: string }>();
   const idp = {
@@ -20,6 +22,9 @@ export async function startOidcProvider() {
     email: 'owner@example.test',
     emailVerified: true,
     nonceOverride: undefined as string | undefined,
+    audienceOverride: undefined as string | undefined,
+    issuerOverride: undefined as string | undefined,
+    foreignKey: false,
     tokenEndpoint: undefined as string | undefined,
     redirectDiscovery: false,
     close: async () => {},
@@ -65,12 +70,12 @@ export async function startOidcProvider() {
       if (issued?.challenge !== challenge) return json({ error: 'invalid_grant' }, 400);
       const idToken = await new SignJWT({ email: idp.email, email_verified: idp.emailVerified, nonce: idp.nonceOverride ?? issued.nonce })
         .setProtectedHeader({ alg: 'RS256', kid: 'k' })
-        .setIssuer(idp.issuer)
-        .setAudience('managed-client')
+        .setIssuer(idp.issuerOverride ?? idp.issuer)
+        .setAudience(idp.audienceOverride ?? 'managed-client')
         .setSubject(idp.subject)
         .setIssuedAt()
         .setExpirationTime('5m')
-        .sign(keys.privateKey);
+        .sign(idp.foreignKey ? unpublished.privateKey : keys.privateKey);
       json({ access_token: 'upstream', token_type: 'Bearer', expires_in: 300, id_token: idToken });
     } else json({}, 404);
   });

@@ -179,14 +179,14 @@ export class ModuleProposals {
    * a projection only: Core proposals keep per-operation approval/application,
    * while native ChangeSets keep their single transactional receipt.
    */
-  async listAuthorReviews(projectId: string, limit = 50): Promise<AuthorReviewItem[]> {
+  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Author review page size must be between 1 and 200');
     return this.persistence.read(async reader => {
       const project = await reader.getProject(pid(projectId));
       if (!project) fail(404, 'project_not_found', 'Project not found');
       const [proposalQueue, changeSets] = await Promise.all([
         reader.listProposalReviewQueue([pid(projectId)], AUTHORITY, limit),
-        reader.listChangeSets(pid(projectId), limit),
+        reader.listChangeSets(pid(projectId), limit, excludeSources ? { excludeSources } : undefined),
       ]);
       const coreItems: AuthorReviewItem[] = proposalQueue.records
         .filter(({ record }) => record.key.startsWith('proposal:'))
