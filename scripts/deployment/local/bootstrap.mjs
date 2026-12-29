@@ -16,6 +16,7 @@ import {
   publishedOverrides,
   validPublicOverrides,
 } from '../../release/frontend/initial-publication.mjs';
+import { validatePushDeploymentCertificate } from '../admission/validate.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -36,6 +37,9 @@ import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import {
   authResumeCheckpoint,
   backendExpectedByHost,
+  heldChange,
+  installedBackendCertificate,
+  installedBackendMatchesCertificate,
   interruptedEpochStep,
   planFromObservations,
   r4PublicationUnmet,
@@ -829,6 +833,17 @@ export async function buildDeps(
     if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
       let schemaPlan;
       try {
+        const certificate = installedBackendCertificate(observed.host, candidate);
+        if (!installedBackendMatchesCertificate(observed.host, certificate))
+          throw new Error('The installed Backend does not match its certification');
+        // The current candidate is already authenticated by acquireRelease. A protected prior certificate
+        // must bind the observed writer before its image may run with the database administrator credential.
+        if (certificate !== candidate) validatePushDeploymentCertificate(certificate, certificate.verifiedMainSha, target);
+        if (
+          backend.state === 'held' &&
+          (observed.host.transaction?.phase !== 'pending' || heldChange(observed.host.transaction)?.priorImage !== priorImage)
+        )
+          throw new Error('The interrupted Backend does not match its retained operation');
         schemaPlan = await seam.planSchema({
           context: target,
           inventory,
