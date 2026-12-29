@@ -1,8 +1,7 @@
-import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { extractSceneContext, savedScene, sceneContext } from './context.js';
+import { savedScene } from './context.js';
 import {
   actionResult,
   errorResult,
@@ -125,24 +124,22 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const client = baseClient;
       if (!scene_id) {
         if (fix === true) return errorResult('UNAPPROVED', 'Bulk fixes require per-scene review; provide scene_id');
-        const listed = await readAllStoryEntities(input => client.invoke('story.entities.list', input), { type: 'scene' });
-        if (!listed.ok) return actionResult(listed);
+        const saved = await client.invoke('story.scene.context', { allManuscripts: true });
+        if (!saved.ok) return actionResult(saved);
+        if (!isRecord(saved.data) || !Number.isSafeInteger(saved.data.sceneCount) || !Array.isArray(saved.data.manuscripts))
+          return errorResult('INVALID_RESPONSE', 'Saved scene manuscripts are invalid');
         const results: unknown[] = [];
-        for (const scene of listed.data) {
-          if (!isRecord(scene) || typeof scene.id !== 'string') continue;
-          const result = await sceneContext(client, scene.id);
-          if (!result.ok) return actionResult(result);
-          requireSameSnapshot(listed.snapshot, result.snapshot);
-          const context = extractSceneContext(result.data, scene.id);
-          if (context.manuscriptBody === undefined) continue;
-          const lint = await client.invoke('diagnostics.lint', { text: context.manuscriptBody });
+        for (const scene of saved.data.manuscripts) {
+          if (!isRecord(scene) || typeof scene.sceneId !== 'string' || typeof scene.body !== 'string')
+            return errorResult('INVALID_RESPONSE', 'Saved scene manuscript is invalid');
+          const lint = await client.invoke('diagnostics.lint', { text: scene.body });
           if (!lint.ok) return actionResult(lint);
-          requireSameSnapshot(listed.snapshot, lint.snapshot);
+          requireSameSnapshot(saved.snapshot, lint.snapshot);
           if (isRecord(lint.data) && Array.isArray(lint.data.warnings) && lint.data.warnings.length > 0) {
-            results.push({ scene_id: scene.id, ...withoutLintBody(lint.data) });
+            results.push({ scene_id: scene.sceneId, ...withoutLintBody(lint.data) });
           }
         }
-        return outputResult({ scene_count: listed.data.length, results }, listed.snapshot);
+        return outputResult({ scene_count: saved.data.sceneCount, results }, saved.snapshot);
       }
       const { result, context } = await savedScene(client, scene_id);
       if (fix !== true) {

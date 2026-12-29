@@ -511,6 +511,50 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   assert.match(JSON.stringify(missing), /NOT_FOUND/u);
 });
 
+test('bulk manuscript lint reads all saved bodies once, emits only warnings, and never proposes', async () => {
+  let stale = false;
+  const { tools, calls } = setup([], (id, input) => {
+    if (id === 'story.scene.context')
+      return {
+        ok: true,
+        snapshot,
+        data: {
+          sceneCount: 3,
+          manuscripts: [
+            { sceneId: 'a', body: '本文' },
+            { sceneId: 'b', body: '' },
+          ],
+        },
+      };
+    if (id === 'diagnostics.lint') {
+      const warnings = (input as { text: string }).text ? [{ message: '指摘' }] : [];
+      return {
+        ok: true,
+        snapshot: stale ? { ...snapshot, projectVersion: 8 } : snapshot,
+        data: { warnings, fixed: false, body: 'not returned' },
+      };
+    }
+    throw new Error(`Unexpected action ${id}`);
+  });
+  const tool = registered(tools, 'lint_manuscript');
+  const result = await tool.handler({}, sdkContext());
+  assert.deepEqual(calls, [
+    { id: 'story.scene.context', input: { allManuscripts: true } },
+    { id: 'diagnostics.lint', input: { text: '本文' } },
+    { id: 'diagnostics.lint', input: { text: '' } },
+  ]);
+  assert.deepEqual((result as { structuredContent: { data: unknown } }).structuredContent.data, {
+    scene_count: 3,
+    results: [{ scene_id: 'a', warnings: [{ message: '指摘' }], fixed: false }],
+  });
+  assert.match(JSON.stringify(await tool.handler({ fix: true }, sdkContext())), /UNAPPROVED/u);
+  assert.equal(calls.length, 3);
+  stale = true;
+  const mismatch = await tool.handler({}, sdkContext());
+  assert.match(JSON.stringify(mismatch), /STALE_PRECONDITION/u);
+  assert.equal(calls.length, 5);
+});
+
 test('get_writing_context with a purpose is one author package call and stops when Story is disabled', async () => {
   const payload = { purpose: 'revision', parts: [], gaps: [] };
   const enabled = setup([descriptor('story.context.package', 'story', 'read')], () => ({ ok: true, snapshot, data: payload }));

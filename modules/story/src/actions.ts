@@ -319,6 +319,10 @@ function assertNoLegacyInputNames(value: unknown): void {
   }
 }
 
+function compareEntityListOrder(a: StoryEntity, b: StoryEntity): number {
+  return (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja') || a.id.localeCompare(b.id);
+}
+
 function defineStoryAction<T>(
   id: string,
   effect: ModuleAction['effect'],
@@ -1265,7 +1269,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const story = await readStorySnapshot(context.reader);
       const entities = [...story.entities.values()]
         .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
-        .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja') || a.id.localeCompare(b.id));
+        .sort(compareEntityListOrder);
       const page = entities
         .slice(input.offset, input.offset + input.limit)
         .map(entity =>
@@ -1402,21 +1406,35 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const story = await readStorySnapshot(context.reader);
       return [...new Set([...story.entities.values()].flatMap(entity => entity.tags ?? []))].sort((a, b) => a.localeCompare(b));
     }),
-    defineStoryAction('story.scene.context', read, declaredInput(z.looseObject({ sceneId })), async (input, context) => {
-      const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
-      const scene = story.entities.get(input.sceneId);
-      const result = buildSceneContext({ ...story, sceneId: input.sceneId }).data;
-      if (!result || !scene) return null;
-      const manuscript = result.manuscript;
-      return {
-        ...result,
-        sceneRevision: sourceEntityRevision(scene),
-        sceneFileRevision: story.revisions.get(scene.filePath) ?? null,
-        manuscriptPath: manuscript?.filePath ?? (typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : null),
-        manuscriptRevision: manuscript ? sourceEntityRevision(manuscript) : null,
-        manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
-      };
-    }),
+    defineStoryAction(
+      'story.scene.context',
+      read,
+      declaredInput(z.union([z.looseObject({ sceneId }), z.strictObject({ allManuscripts: z.literal(true) })])),
+      async (input, context) => {
+        const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+        if (!('sceneId' in input)) {
+          const scenes = [...story.entities.values()].filter(entity => entity.type === 'scene').sort(compareEntityListOrder);
+          const manuscripts = scenes.flatMap(scene => {
+            if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
+            const body = buildSceneContext({ ...story, sceneId: scene.id }).data?.manuscript?.body;
+            return body === undefined ? [] : [{ sceneId: scene.id, body }];
+          });
+          return { sceneCount: scenes.length, manuscripts };
+        }
+        const scene = story.entities.get(input.sceneId);
+        const result = buildSceneContext({ ...story, sceneId: input.sceneId }).data;
+        if (!result || !scene) return null;
+        const manuscript = result.manuscript;
+        return {
+          ...result,
+          sceneRevision: sourceEntityRevision(scene),
+          sceneFileRevision: story.revisions.get(scene.filePath) ?? null,
+          manuscriptPath: manuscript?.filePath ?? (typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : null),
+          manuscriptRevision: manuscript ? sourceEntityRevision(manuscript) : null,
+          manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
+        };
+      },
+    ),
     defineStoryAction('story.volumes.tree', read, emptyInput, async (_input, context) => {
       const tree = getVolumeTree(await readStorySnapshot(context.reader)).data;
       return { tree, revision: contentRevision(tree) };
