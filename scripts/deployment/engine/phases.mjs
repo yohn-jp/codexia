@@ -7,7 +7,6 @@ export { targetEnvironment };
 // `backend-hold` exists only for an approved API epoch step: it proves the candidate and keeps publication closed, so
 // that the Frontend switches before `backend` publishes the new pair.
 export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
-export const ANSIBLE_STAGES = Object.freeze(['host', 'secrets', 'base']);
 /** Every `codexia_stage` the one `site.yml` accepts (its first assertion); the local inventory and the command builder share this list. */
 export const SITE_STAGES = Object.freeze([
   'inspect',
@@ -34,18 +33,6 @@ export function selectPhases({ changes }) {
   const phases = PHASES.filter(phase => wanted[phase]);
   assert.ok(phases.length > 0, 'No deployment change requested');
   return phases;
-}
-
-/** Ansible stages keep the existing `host → secrets → base` order and are never reordered or interleaved. */
-export function ansibleStages(requested) {
-  const stages = ANSIBLE_STAGES.filter(stage => requested.includes(stage));
-  assert.ok(
-    requested.every(stage => ANSIBLE_STAGES.includes(stage)) &&
-      stages.length === requested.length &&
-      stages.every((stage, index) => stage === requested[index]),
-    'Ansible stages must follow host → secrets → base',
-  );
-  return stages;
 }
 
 /** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */

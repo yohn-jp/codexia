@@ -8,16 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { admitCertifiedDeployment, assertBootstrapRelease } from './admission.mjs';
 import { acquireHostLock, HostLockBusy, hostLockFile, hostLockFree, withHostLock } from './lock.mjs';
-import {
-  ANSIBLE_STAGES,
-  ansibleCommand,
-  ansibleStages,
-  PHASES,
-  reconcileLifecycle,
-  runPhases,
-  StateUnknown,
-  selectPhases,
-} from './phases.mjs';
+import { ansibleCommand, PHASES, reconcileLifecycle, runPhases, StateUnknown, selectPhases } from './phases.mjs';
 import { targetFromEnvironment } from './target.mjs';
 import {
   assertCreatesObservedAbsent,
@@ -192,11 +183,7 @@ test('phases keep the fixed order and at least one change is required', () => {
   assert.deepEqual([...PHASES], ['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
 
-test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
-  assert.deepEqual(ansibleStages(['host', 'secrets', 'base']), [...ANSIBLE_STAGES]);
-  assert.deepEqual(ansibleStages(['secrets', 'base']), ['secrets', 'base']);
-  for (const bad of [['base', 'host'], ['host', 'base', 'secrets'], ['auth-runtime'], ['host', 'host']])
-    assert.throws(() => ansibleStages(bad));
+test('Ansible receives the target without GitHub variables', () => {
   const command = ansibleCommand({ inventory: '/i.yml', stage: 'base', target });
   assert.deepEqual(command.args.slice(-2), ['-e', 'codexia_stage=base']);
   assert.deepEqual(Object.keys(command.env).sort(), [

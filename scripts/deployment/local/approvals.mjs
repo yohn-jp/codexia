@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import { createTerminalPresentation } from './presentation.mjs';
 
 /** Approval ports of the local Bootstrap. An approval is always bound to a digest of exactly what it authorises. */
@@ -149,12 +148,3 @@ export function parseGrants(values = []) {
   }
   return values;
 }
-
-export const hasTerminal = () => {
-  try {
-    fs.closeSync(fs.openSync('/dev/tty', 'r'));
-    return true;
-  } catch {
-    return false;
-  }
-};

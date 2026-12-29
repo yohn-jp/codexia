@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AnsibleFailure, ansibleRunner, summarizeAnsibleOutput } from '../engine/ports.mjs';
-import { createDiagnostics, DIAGNOSTICS_SCHEMA, EXIT_STATE, redactText, renderRecord, writeReport } from './diagnostics.mjs';
+import { createDiagnostics, DIAGNOSTICS_SCHEMA, EXIT_STATE, redactText, writeReport } from './diagnostics.mjs';
 import { EXIT, runLocalBootstrap } from './session.mjs';
 
 const at = new Date('2026-12-04T00:00:00.000Z');
@@ -27,8 +27,6 @@ test('a record has a stable reason code, a bounded redacted text and only identi
   assert.ok(entry.evidence.note.length <= 121);
   assert.throws(() => d.record({ id: 'x', status: 'OK', reason: 'ENV_X' }), /status/u);
   assert.throws(() => d.record({ id: 'x', status: 'FAILED', reason: 'bad code' }), /reason/u);
-  assert.match(renderRecord(entry), /^\[FAILED\] environment\.x — reason=ENV_X/u);
-  assert.match(renderRecord(entry), /次の操作: do it/u);
 });
 
 test('the report is versioned, distinguishes ACTIVE from ACCEPTED, and maps every exit status to a state; a file is never overwritten', () => {

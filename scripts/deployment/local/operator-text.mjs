@@ -112,10 +112,6 @@ export function describeWindow(window, { timeZone } = {}) {
   return [`この承認の有効期間: ${format(window.notBefore)} から ${format(window.notAfter)} まで`];
 }
 
-/** Local time of one instant with its zone name (Device Flow expiry, approval expiry). */
-export const localTime = (value, { timeZone } = {}) =>
-  describeWindow({ notBefore: value, notAfter: value }, { timeZone })[0].split(' から ')[0].replace('この承認の有効期間: ', '');
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Cloudflare resources (UX-18): the IaC address and UUID are secondary to the real name and kind.
 
