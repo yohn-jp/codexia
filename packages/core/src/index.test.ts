@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { ChangeOperation, ChangeProposal, SnapshotId } from '@codexia/contracts';
+import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import { type ChangeSet, type EvidenceId, PersistenceError, type ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
@@ -3097,4 +3098,120 @@ test('proposals cannot take over another hierarchy ID, and reused operation IDs 
   const first = present((await persistence.transaction(tx => tx.listDocuments(p.id))).find(document => document.title === 'Volume'));
   const physical = await update('plot/volumes/v2/volume.yaml', `id: ${first.id}\ntitle: Second\n`, 'metadata');
   await assert.rejects(accept(p.id, physical.change, physical.reader.snapshot), { code: 'hierarchy_id_exists' });
+});
+
+test('vocabulary search includes volume and chapter manuscripts at the selected snapshot', async () => {
+  const p = await project();
+  const results = await persistence.transaction(async tx => {
+    const make = (kind: 'volume' | 'chapter' | 'scene', parentId?: import('@codexia/persistence-contracts').DocumentId) =>
+      tx.createDocument({
+        projectId: p.id,
+        kind,
+        parentId,
+        title: kind,
+        orderKey: '0000000001',
+        markdown: `用例の本文 ${kind}`,
+        authorId: 'author',
+        idempotencyKey: randomUUID(),
+      });
+    const volume = await make('volume');
+    const chapter = await make('chapter', volume.document.id);
+    const scene = await make('scene', chapter.document.id);
+    // A Story mapping may legitimately use a path whose native document ID belongs to a volume.
+    await tx.saveModuleRecord({
+      projectId: p.id,
+      moduleId: 'core.document-paths',
+      key: scene.document.id,
+      value: { manuscriptPath: `documents/${volume.document.id}.md` },
+      expectedVersion: null,
+    });
+    await tx.saveModuleRecord({
+      projectId: p.id,
+      moduleId: 'core.artifacts',
+      key: `documents/${chapter.document.id}.md`,
+      value: { content: '別ファイル衝突', encoding: 'utf8' },
+      expectedVersion: null,
+    });
+    return [volume, chapter, scene];
+  });
+  const { snapshot } = await core.observe(p.id);
+  const found = (await core.searchSnapshot(p.id, '用例', 20, snapshot, 'manuscript')).results;
+  assert.deepEqual(found.map(item => item.filePath).sort(), results.map(item => `documents/${item.document.id}.md`).sort());
+  assert.deepEqual((await core.searchSnapshot(p.id, '別ファイル衝突', 20, snapshot, 'manuscript')).results, []);
+  for (const { document } of results) {
+    const matching = (await core.searchSnapshot(p.id, document.kind, 20, snapshot, 'manuscript')).results;
+    assert.deepEqual(
+      matching.map(item => NATIVE_DOCUMENT_PATH.exec(item.filePath)?.[1]),
+      [document.id],
+    );
+  }
+  // The ordinary search still returns its actual mapped Story file path.
+  const ordinary = (await core.searchSnapshot(p.id, '用例', 20, snapshot)).results;
+  assert.deepEqual(
+    ordinary.map(item => item.filePath),
+    [`documents/${results[0].document.id}.md`],
+  );
+});
+
+test('a vocabulary source stays attached to its immutable revision when the manuscript is edited before application', async () => {
+  const p = await hierarchy();
+  const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene'));
+  const { snapshot } = await core.observe(p.id);
+  const { changeSet } = await core.proposeVocabularyChange(
+    p.id,
+    {
+      operation: 'save',
+      entry: {
+        expression: 'Text',
+        source: { documentId: scene.id, revisionId: present(scene.headRevisionId), fromUtf16: 0, toUtf16: 4, quote: 'Text' },
+      },
+    },
+    { snapshot, actorId: 'author', idempotencyKey: randomUUID() },
+  );
+  const before = present(await persistence.read(reader => reader.getRevision(p.id, scene.id, present(scene.headRevisionId))));
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId: p.id,
+      documentId: scene.id,
+      baseRevisionId: before.id,
+      changes: [{ fromUtf16: 0, toUtf16: 4, insert: 'Edited' }],
+      resultingSha256: createHash('sha256')
+        .update(`Edited${before.markdown.slice(4)}`)
+        .digest('hex'),
+      authorId: 'author',
+      clientId: 'testing',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+  );
+  await applyNativeChangeSet(approved);
+  const entry = present((await core.listVocabulary(p.id, { offset: 0, limit: 10 })).entries[0]);
+  assert.equal(entry.source?.revisionId, before.id);
+  assert.equal(entry.source?.state, 'previous');
+  assert.equal(entry.source?.quote, 'Text');
+});
+
+test('vocabulary source cannot be applied after its document was deleted', async () => {
+  const p = await hierarchy();
+  const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene'));
+  const { snapshot } = await core.observe(p.id);
+  const { changeSet } = await core.proposeVocabularyChange(
+    p.id,
+    {
+      operation: 'save',
+      entry: {
+        expression: 'Text',
+        source: { documentId: scene.id, revisionId: present(scene.headRevisionId), fromUtf16: 0, toUtf16: 4, quote: 'Text' },
+      },
+    },
+    { snapshot, actorId: 'author', idempotencyKey: randomUUID() },
+  );
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+  );
+  await persistence.transaction(tx => tx.deleteDocument({ projectId: p.id, documentId: scene.id, expectedVersion: scene.version }));
+  await assert.rejects(applyNativeChangeSet(approved));
+  assert.equal((await core.listVocabulary(p.id, { offset: 0, limit: 10 })).total, 0);
 });

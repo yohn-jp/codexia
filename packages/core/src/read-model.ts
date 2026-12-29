@@ -420,6 +420,7 @@ export class CoreReadModel {
       index = this.snapshotIndex(manifest);
     const normalizedQuery = query.toLocaleLowerCase();
     const bodyPathOf = (document: Document) => index.pathsByDocumentId.get(document.id)?.bodyPath;
+    const manuscriptOnly = target === 'manuscript';
     const matchesIn = (document: Document, field: 'name' | 'body', text: string): LiteralSearchResult[] => {
       const folded = text.toLocaleLowerCase(),
         match = folded.indexOf(normalizedQuery);
@@ -446,7 +447,8 @@ export class CoreReadModel {
           type: document.kind as LiteralSearchResult['type'],
           name: document.title,
           snippet: text.slice(...codePointRange(text, offset - 48, end + 48)),
-          filePath: bodyPathOf(document) ?? '',
+          // Vocabulary navigation names the native document, not a projected Story file.
+          filePath: manuscriptOnly ? `documents/${document.id}.md` : (bodyPathOf(document) ?? ''),
           score: field === 'name' ? 2 : 1,
           field,
           offset,
@@ -454,7 +456,6 @@ export class CoreReadModel {
         },
       ];
     };
-    const manuscriptOnly = target === 'manuscript';
     const documents = query
       ? manifest.documents.filter(document => !manuscriptOnly || (HIERARCHY_KINDS as readonly string[]).includes(document.kind))
       : [];
@@ -481,10 +482,31 @@ export class CoreReadModel {
         continue;
       }
       const bodies = await this.resolveSnapshotFiles(projectId, files);
+      // The volume/chapter bodies aren't Story files. Use the exact native revisions in the selected snapshot,
+      // not a new read of the documents' current heads.
+      const missing = batch.flatMap((document, position) =>
+        manuscriptOnly && !files[position] && document.headRevisionId && (document.kind === 'volume' || document.kind === 'chapter')
+          ? [{ documentId: document.id, revisionId: document.headRevisionId }]
+          : [],
+      );
+      const native = new Map(
+        (missing.length ? await this.loadSnapshotRevisions(projectId, missing) : []).map(row => [row.documentId, row.revision]),
+      );
+      for (const head of missing) {
+        const revision = native.get(head.documentId);
+        if (
+          !revision ||
+          revision.id !== head.revisionId ||
+          revision.projectId !== projectId ||
+          revision.documentId !== head.documentId ||
+          hash(revision.markdown) !== revision.sha256
+        )
+          fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
+      }
       results.push(
         ...batch.flatMap((document, position) => {
           const entry = bodies[position];
-          return matchesIn(document, 'body', entry ? manuscriptBody(entry.content) : '');
+          return matchesIn(document, 'body', manuscriptBody(entry?.content ?? native.get(document.id)?.markdown ?? ''));
         }),
       );
     }
