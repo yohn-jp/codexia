@@ -1,4 +1,5 @@
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
+import { useCanCreateWork } from '../../session-access';
 import { Button } from '../../ui/Button';
 import * as noticeStyle from '../PersistenceNotice.css';
 
@@ -43,6 +44,7 @@ export function EditorNotices({
   canCreateDocument: boolean;
   openCreation: (kind: 'project' | 'document') => void;
 }) {
+  const canCreateWork = useCanCreateWork();
   return (
     <>
       {Boolean(pageError || libraryError) && (
@@ -71,9 +73,11 @@ export function EditorNotices({
         <section className={`pg-empty ${noticeStyle.empty}`}>
           <h2 className={noticeStyle.emptyHeading}>最初の作品を作成してください</h2>
           <p className={noticeStyle.emptyText}>作品、原稿の版、知識、根拠は保存先へ保存されます。</p>
-          <Button tone="outline" size="control" type="button" onClick={() => openCreation('project')}>
-            最初の作品を作成
-          </Button>
+          {Boolean(canCreateWork) && (
+            <Button tone="outline" size="control" type="button" onClick={() => openCreation('project')}>
+              最初の作品を作成
+            </Button>
+          )}
         </section>
       )}
       {Boolean(openDocumentMissingFromOutline) && (

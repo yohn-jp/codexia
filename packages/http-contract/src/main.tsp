@@ -34,7 +34,7 @@ using TypeSpec.OpenAPI;
 ])
 @server("https://api.codexia.example", "Codexia API")
 @extension("x-codexia-contract-status", "complete")
-@extension("x-codexia-api-epoch", 15)
+@extension("x-codexia-api-epoch", 16)
 @extension("x-codexia-cors", #{
   originPolicy: "same-origin or exact configured HTTPS origin; wildcard origins are forbidden",
   credentials: false,
@@ -71,6 +71,16 @@ using TypeSpec.OpenAPI;
       "POST /api/auth/codexia/owner-security/oidc/remove",
       "POST /api/auth/codexia/owner-security/mcp-clients/set",
       "POST /api/auth/codexia/owner-security/mcp-clients/remove",
+      "GET /api/auth/codexia/owner-security/members",
+      "POST /api/auth/codexia/owner-security/members/invite",
+      "POST /api/auth/codexia/owner-security/members/invitation-revoke",
+      "POST /api/auth/codexia/owner-security/members/access",
+      "POST /api/auth/codexia/owner-security/members/status",
+      "POST /api/auth/codexia/owner-security/members/revoke-sessions",
+      "GET /api/auth/codexia/member/mcp-clients",
+      "POST /api/auth/codexia/member/mcp-clients/set",
+      "POST /api/auth/codexia/member/mcp-clients/remove",
+      "POST /api/auth/codexia/invitation/start",
       "GET /api/auth/codexia/setup/status",
       "POST /api/auth/codexia/setup/authorize",
       "POST /api/auth/codexia/setup/profile",

@@ -74,7 +74,7 @@ TITLE: 製品・システム境界
 [TEXT]
 MID: 34e9b4b3938962e1fe458bd5f83000f5
 STATEMENT: >>>
-- 製品は単一作者の小説執筆・知識管理・提案レビューを提供する。作品本文・構成・Revision・Knowledge・Evidence・ChangeSet・module record の永続正本は **PostgreSQL** のみ。
+- 製品は小説の執筆・知識管理・提案レビューを提供する。配備ごとにOwnerは1人で、Ownerが招待した利用者は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の作品・操作単位の権限内で同じ執筆機能を使う。作品本文・構成・Revision・Knowledge・Evidence・ChangeSet・module record の永続正本は **PostgreSQL** のみ。
 - **サーバー側の復旧正本の集約（初回本番運用受入までの採用済み目標）:** 作品・認証・ユーザー状態・運用記録など、消失すると確定済みのアプリケーション状態を復元できないデータは単一PostgreSQLクラスタだけに永続化する。スキーマとロールで責務を分離し、DB外のアプリケーションファイルを再構築可能な派生物または一時領域に限定する。REQ-DATA-005の完成とDB専用の独立復元を本番運用受入に先行させる。対象は旧データのない正規新規構築であり、旧実装からのデータ変換・移行・互換処理は実装しない。不明または既存データを発見した場合は無変更停止し、保全物を削除しない。詳細は [LINK: DOC-ARCHITECTURE-DATA-MODEL, Data model] と [LINK: DOC-DEPLOYMENT-BACKUP, Backup]。初回R4〜R6の実行時にバックアップ証拠を新たに要求する意味ではない。
 - **データポータビリティ（採用済み目標）:** 作者はCodexiaから離脱しても作品の本文・構成・知識・根拠・保持された履歴を利用できる。ZIPにUTF-8 Markdownと公開仕様のJSONを格納する離脱用エクスポートを [LINK: DOC-AUTHORING-PORTABLE, 作品ポータビリティ契約]（REQ-DATA-006）が所有する。現行JSON交換と運用バックアップを区別する。
 - **採用目標は Desktop Web (React/CodeMirror) とインストール型 iOS (SwiftUI + 必要なUIKit/TextKit 2) の2クライアント。** Mobile Web/PWA、Ionic/Capacitorを用いるモバイル執筆は製品対象から撤去する。両者は画面、UIコンポーネント、ルーティング、クライアントの状態管理を共有しない。**Core/API契約・作者権限・保存とRevisionの意味論のみ共通**。DesktopのIndexedDBとiOSの保護されたローカルdraft journalは未確定の回復領域であり、PostgreSQLの第二正本ではない。ネイティブ詳細は [LINK: DOC-ARCHITECTURE-IOS-SWIFTUI-ARCHITECTURE, iOS SwiftUI]。Native iOSの開発と手動検証は進める。製品化・配布は凍結を継続し、凍結中の提供対象はDesktop Webのみとする。旧Mobile Web/PWAの撤去はNative受入の完了を待たずに行う。製品化・配布の再開とNative受入は別途判断する。

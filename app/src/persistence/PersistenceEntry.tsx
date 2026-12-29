@@ -5,7 +5,8 @@ import { markApiSessionConfirmed } from '../api-transport';
 import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
-import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
+import { type AuthMethodAvailability, fetchAuthMethodAvailability, startOidcSignIn } from '../oauth-login';
+import { type SessionPrincipal, SessionPrincipalContext } from '../session-access';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
@@ -68,6 +69,7 @@ export function PersistenceEntry() {
   const [authMethods, setAuthMethods] = useState<AuthMethodAvailability | null>(null);
   const [authMethodsFailed, setAuthMethodsFailed] = useState(false);
   const [authorScope, setAuthorScope] = useState('owner');
+  const [principal, setPrincipal] = useState<SessionPrincipal>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState<EntryFailure | null>(null);
@@ -110,16 +112,18 @@ export function PersistenceEntry() {
         observed = 'persistence-unavailable';
         throw new Error('保存基盤が利用できません。');
       }
-      if (!session.authorScope || !session.ownerId) {
+      if (!session.authorScope) {
         observed = 'authority';
         throw new Error('このアカウントには原稿編集権限がありません。');
       }
       if (sequence !== inspectSequenceRef.current) return;
-      const scope = session.ownerId;
+      // Drafts, journals and resume positions are kept per person, so an additional user has their own scope.
+      const scope = session.userId;
       if (workspaceScopeRef.current !== null && workspaceScopeRef.current !== scope)
         throw new Error('認証された作者が変わりました。現在の下書きを保護してから再読み込みしてください。');
       workspaceScopeRef.current = scope;
       markApiSessionConfirmed();
+      setPrincipal(session.principal);
       setAuthorScope(scope);
       setSessionBlocked(false);
       setState('database');
@@ -241,7 +245,7 @@ export function PersistenceEntry() {
         await inspect();
       } else {
         const callbackURL = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-        const result = await startUpstreamSignIn(authClient, authMethods?.managedOidc === true, callbackURL);
+        const result = await startOidcSignIn(authClient, callbackURL);
         if (result && typeof result === 'object' && 'error' in result && result.error) {
           throw new Error('IDプロバイダーでのサインインを開始できませんでした。');
         }
@@ -277,13 +281,15 @@ export function PersistenceEntry() {
     return (
       <>
         <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}>
-          <AuthoringScope
-            key={authorScope}
-            authorScope={authorScope}
-            sessionBlocked={sessionBlocked}
-            registerCoordinator={registerCoordinator}
-            onSignOut={() => void signOutOwnerSession()}
-          />
+          <SessionPrincipalContext.Provider value={principal}>
+            <AuthoringScope
+              key={authorScope}
+              authorScope={authorScope}
+              sessionBlocked={sessionBlocked}
+              registerCoordinator={registerCoordinator}
+              onSignOut={() => void signOutOwnerSession()}
+            />
+          </SessionPrincipalContext.Provider>
         </div>
         {Boolean(consoleNavigationError) && (
           <div className={navError} role="alert">
@@ -309,7 +315,7 @@ export function PersistenceEntry() {
               <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
                 パスキーで再認証
               </Button>
-              {Boolean(authMethods?.upstreamOidc || authMethods?.managedOidc) && (
+              {Boolean(authMethods?.oidc) && (
                 <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                   IDプロバイダーで再認証
                 </Button>
@@ -391,7 +397,7 @@ export function PersistenceEntry() {
             <Button type="button" disabled={busy} onClick={() => void startSignIn('passkey')}>
               {busy ? '認証を開始しています…' : signInLabels.passkey}
             </Button>
-            {Boolean(authMethods.upstreamOidc || authMethods.managedOidc) && (
+            {Boolean(authMethods.oidc) && (
               <Button type="button" tone="outline" disabled={busy} onClick={() => void startSignIn('oidc')}>
                 {signInLabels.identityProvider}
               </Button>

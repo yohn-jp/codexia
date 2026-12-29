@@ -64,16 +64,6 @@
     "path": "/api/auth/passkey/verify-authentication",
     "tunnelPath": "^/api/auth/passkey/verify-authentication$"
   },
-  "oidc_sign_in": {
-    "name": "Codexia upstream OIDC sign-in",
-    "path": "/api/auth/sign-in/social",
-    "tunnelPath": "^/api/auth/sign-in/social$"
-  },
-  "oidc_callback": {
-    "name": "Codexia upstream OIDC callback",
-    "path": "/api/auth/callback/workspace-oidc",
-    "tunnelPath": "^/api/auth/callback/workspace-oidc$"
-  },
   "sso_sign_in": {
     "name": "Codexia owner-configured OIDC sign-in",
     "path": "/api/auth/sign-in/sso",

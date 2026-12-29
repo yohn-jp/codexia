@@ -1,6 +1,7 @@
 import { codePointLength, codePointLimitMessage, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, VOCABULARY_MEMO_MAX_LENGTH, type VocabularyEntry } from '@codexia/contracts/vocabulary';
 import { useEffect } from 'react';
+import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextArea, TextInput } from '../../ui/Field';
 import * as style from '../PersistenceKnowledge.css';
@@ -46,6 +47,9 @@ export function VocabularyPanel({
   onOpen: (path: string) => void;
 }) {
   const { draft, setDraft, list, read, examples, search, busy } = vocabulary;
+  // A change here is proposed, approved and applied in one step.
+  const { canPropose, canApprove } = useWorkAccess(projectId);
+  const canChange = canPropose && canApprove;
   useEffect(() => {
     if (projectId) void read(0);
   }, [projectId, manuscriptRevision, read]);
@@ -109,9 +113,11 @@ export function VocabularyPanel({
           <p className={style.note}>
             {draft.source ? `出典: ${draft.source.title}「${draft.source.quote}」` : (draft.sourceNotice ?? '出典なし')}
           </p>
-          <Button type="submit" tone="outline" size="control" disabled={busy || !draft.expression.trim()}>
-            語彙庫に保存
-          </Button>
+          {Boolean(canChange) && (
+            <Button type="submit" tone="outline" size="control" disabled={busy || !draft.expression.trim()}>
+              語彙庫に保存
+            </Button>
+          )}
           <Button
             type="button"
             tone="outline"
@@ -180,9 +186,11 @@ export function VocabularyPanel({
                   原稿を開く
                 </Button>
               )}
-              <Button type="button" tone="outline" size="control" disabled={busy} onClick={() => vocabulary.remove(entry.id)}>
-                解除
-              </Button>
+              {Boolean(canChange) && (
+                <Button type="button" tone="outline" size="control" disabled={busy} onClick={() => vocabulary.remove(entry.id)}>
+                  解除
+                </Button>
+              )}
             </li>
           ))}
         </ul>

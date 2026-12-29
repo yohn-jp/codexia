@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, get as httpGet, request as httpRequest } from 'node:http';
@@ -212,7 +213,7 @@ function makeSnapshotStore() {
       };
     },
     async readManuscriptSnapshot(_projectId: string, snapshotId: string, manuscriptId: string, _sceneId?: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, body: 'A harbor at night.', document } };
+      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, document } };
     },
     async searchSnapshot(_projectId: string, query: string, limit = 20, pinned?: SnapshotId) {
       pinnedReads.push(pinned?.projectVersion);
@@ -783,7 +784,7 @@ it('starts standalone API only with Better Auth and exposes no static session mu
   assert.equal(oldLogin.status, 404);
   assert.equal(oldLogin.headers.get('set-cookie'), null);
   const session = await fetch(`${instance.base}/api/session`, { headers: owner });
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner', principal: { role: 'owner' } });
   const retiredLogout = await fetch(`${instance.base}/api/logout`, { method: 'POST', headers: owner, body: '{}' });
   assert.equal(retiredLogout.status, 404);
   assert.equal(retiredLogout.headers.get('set-cookie'), null);
@@ -886,7 +887,7 @@ it('admits cookie authors on API reads and writes while excluding invalid, cross
     headers: { Cookie: 'codexia_session=owner', 'Sec-Fetch-Site': 'same-origin' },
   });
   assert.equal(session.status, 200);
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner', principal: { role: 'owner' } });
   assert.equal(checks.at(-1)?.write, false, 'session probes verify without requesting a fresh write session');
 
   const write = await fetch(`${api.base}/api/projects`, {
@@ -2240,7 +2241,12 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(blockedCookiePreflight.status, 403);
     const session = await fetch(`${api.base}/api/session`, { headers: browserHeaders(valid) });
     assert.equal(session.status, 200);
-    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner-subject' });
+    assert.deepEqual(await session.json(), {
+      authenticated: true,
+      authorScope: 'owner',
+      userId: 'owner-subject',
+      principal: { role: 'owner' },
+    });
     assert.equal(session.headers.get('access-control-allow-origin'), webOrigin);
 
     const write = await fetch(`${api.base}/api/projects`, {
@@ -4700,7 +4706,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) throw new Error('Native proposal failed');
   const proposed = (result.data as { changeSet: import('@codexia/persistence-contracts').ChangeSet }).changeSet;
-  assert.equal(proposed.authorId, 'owner');
+  assert.equal(proposed.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(proposed.provenance.details.origin, 'external-agent');
   assert.equal(await native.persistence.read(reader => reader.getKnowledgeNode(projectId, nodeId)), undefined);
   const approvalPath = `/api/v1/persistence/projects/${projectId}/changesets/${proposed.id}`;
@@ -4754,7 +4760,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   assert.ok(nestedResult.ok, JSON.stringify(nestedResult));
   if (!nestedResult.ok) throw new Error('Nested proposal failed');
   const nestedChange = (nestedResult.data as { changeSet: import('@codexia/persistence-contracts').ChangeSet }).changeSet;
-  assert.equal(nestedChange.authorId, 'owner');
+  assert.equal(nestedChange.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(nestedChange.provenance.details.origin, 'external-agent');
   assert.equal(nestedChange.status, 'proposed');
 });
@@ -5456,7 +5462,7 @@ it('restores a manuscript revision only through an approved native ChangeSet and
   const { changeSet, replayed } = result.data;
   assert.equal(replayed, false);
   assert.equal(changeSet.status, 'proposed');
-  assert.equal(changeSet.authorId, 'owner');
+  assert.equal(changeSet.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(changeSet.provenance.details.origin, 'external-agent');
   const [operation] = changeSet.operations;
   assert.equal(changeSet.operations.length, 1);
@@ -5561,4 +5567,24 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
   assert.equal(response.status, 200);
   await response.body?.cancel();
   assert.equal(activations, 2, 'only the connected request activates the module and its HTTP contribution');
+});
+
+it('standalone startup rejects retired credentials without connecting to PostgreSQL', () => {
+  const server = new URL('./server.js', import.meta.url);
+  for (const [settings, expectedError] of [
+    [{ CODEXIA_AUTH_MODE: 'token' }, /CODEXIA_AUTH_MODE must be better-auth/u],
+    [{ CODEXIA_AUTH_TOKEN: 'retired-fixture-value' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_BROWSER_AUTH: 'cloudflare-access' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_ISSUER: 'https://idp.example.test' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_CLIENT_ID: 'codexia' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_CLIENT_SECRET: 'retired-fixture-value' }, /Standalone authentication supports only Better Auth settings/u],
+    [{}, /Standalone Better Auth requires AUTH_DATABASE_URL/u],
+  ] as const) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import { start } from "${server.href}"; await start()`], {
+      env: { ...settings },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expectedError);
+  }
 });

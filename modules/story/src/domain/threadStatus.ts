@@ -20,7 +20,7 @@ export function collectSceneTextInputs(input: StoryGraphInput): StorySnapshotRes
     return {
       sceneId: scene.id,
       order: index + 1,
-      text: context?.manuscriptBody ?? '',
+      text: context?.manuscript?.body ?? '',
       characterIds: context?.appears.filter(entity => entity.type === 'character').map(entity => entity.id) ?? [],
       ...(volumeId ? { volumeId } : {}),
     };

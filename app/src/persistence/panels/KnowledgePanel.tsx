@@ -1,6 +1,7 @@
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
 import { type ReactNode, useRef } from 'react';
 import type { PersistenceAnchorView } from '../../api';
+import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading } from '../../ui/field.css';
@@ -78,50 +79,53 @@ export function KnowledgeSection({
   const searchInput = useRef<HTMLInputElement>(null);
   const filtered = Boolean(knowledge.query || knowledge.typeFilter || knowledge.statusFilter);
   const { nodes, nodeId, selectedNode } = knowledge;
+  const { canWrite } = useWorkAccess(projectId);
   const document = active?.document.projectId === selectedNode?.projectId ? active?.document : undefined;
   return (
     <section className={knowledgeStyle.panel}>
       <h2 className={knowledgeStyle.heading}>作品内の知識</h2>
       <details className="pg-knowledge-tools">
         <summary className={knowledgeStyle.summary}>知識候補を追加・根拠に指定</summary>
-        <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
-          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-name`}>
-            知識候補を追加
-          </label>
-          <TextInput
-            id={`${idPrefix}-pg-knowledge-name`}
-            value={knowledge.create.name}
-            onChange={event => knowledge.create.setName(event.target.value)}
-            maxCodePoints={512}
-            required
-            disabled={knowledge.create.pending || knowledge.create.uncertain}
-            placeholder="人物・場所・用語"
-          />
-          <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-type`}>
-            種類
-          </label>
-          <Select
-            className={knowledgeStyle.select}
-            id={`${idPrefix}-pg-knowledge-type`}
-            value={knowledge.create.type}
-            onChange={event => knowledge.create.setType(event.target.value)}
-            disabled={knowledge.create.pending || knowledge.create.uncertain}
-          >
-            <option value="person">人物</option>
-            <option value="place">場所</option>
-            <option value="event">出来事</option>
-            <option value="setting">設定</option>
-            <option value="term">用語</option>
-          </Select>
-          <Button
-            tone="outline"
-            size="control"
-            type="submit"
-            disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
-          >
-            {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : persistenceLabels.saveCandidate}
-          </Button>
-        </form>
+        {Boolean(canWrite) && (
+          <form className={knowledgeStyle.form} data-ux-control="KNO-01.B" onSubmit={event => void knowledge.create.submit(event)}>
+            <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-name`}>
+              知識候補を追加
+            </label>
+            <TextInput
+              id={`${idPrefix}-pg-knowledge-name`}
+              value={knowledge.create.name}
+              onChange={event => knowledge.create.setName(event.target.value)}
+              maxCodePoints={512}
+              required
+              disabled={knowledge.create.pending || knowledge.create.uncertain}
+              placeholder="人物・場所・用語"
+            />
+            <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-type`}>
+              種類
+            </label>
+            <Select
+              className={knowledgeStyle.select}
+              id={`${idPrefix}-pg-knowledge-type`}
+              value={knowledge.create.type}
+              onChange={event => knowledge.create.setType(event.target.value)}
+              disabled={knowledge.create.pending || knowledge.create.uncertain}
+            >
+              <option value="person">人物</option>
+              <option value="place">場所</option>
+              <option value="event">出来事</option>
+              <option value="setting">設定</option>
+              <option value="term">用語</option>
+            </Select>
+            <Button
+              tone="outline"
+              size="control"
+              type="submit"
+              disabled={!project || !knowledge.create.name.trim() || knowledge.create.pending}
+            >
+              {knowledge.create.pending ? '保存中…' : knowledge.create.uncertain ? '保存結果を再確認' : persistenceLabels.saveCandidate}
+            </Button>
+          </form>
+        )}
         <label className={knowledgeStyle.label} htmlFor={`${idPrefix}-pg-knowledge-target`}>
           本文の根拠の知識先
         </label>
@@ -268,7 +272,7 @@ export function KnowledgeSection({
                 <span>{knowledgeStatusLabel(node.status)}</span>
               </small>
             </button>
-            {node.status === 'proposed' && (
+            {canWrite && node.status === 'proposed' && (
               <Button
                 tone="outline"
                 size="control"
@@ -402,6 +406,7 @@ export function EvidenceSection({
   knowledge: Pick<Knowledge, 'select'>;
   linkKnowledge: (anchorId: string, status: 'proposed' | 'confirmed') => Promise<void>;
 }) {
+  const { canWrite } = useWorkAccess(active?.document.projectId ?? '');
   return (
     <section className={knowledgeStyle.panel} aria-busy={documentEvidence.loading}>
       <h2 className={knowledgeStyle.heading}>本文の根拠</h2>
@@ -457,7 +462,7 @@ export function EvidenceSection({
                           候補: {candidate.label}
                         </p>
                       ))}
-                      {anchor.status === 'current' && selectedNode && (
+                      {canWrite && anchor.status === 'current' && selectedNode && (
                         <div className={`pg-link-actions ${linkActions.row}`}>
                           <Button tone="outline" size="inline" type="button" onClick={() => void linkKnowledge(anchor.id, 'proposed')}>
                             候補としてリンク

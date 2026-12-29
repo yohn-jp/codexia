@@ -6,7 +6,7 @@ import type { BetterAuthBootstrapRegistration, BetterAuthRuntimeConfig } from '.
  * - setup-only: owner-setup listener (bootstrap.ownerSetup).
  * - first-owner-enrollment: operator-granted first-owner Passkey (config.passkeyBootstrap) in bootstrap-auth or its grant CLI.
  * - owner-recovery: isolated recovery listener (bootstrap.passkeyRecoveryOwnerId).
- * - bootstrap-oidc: bootstrap listener for the retired legacy OIDC bootstrap, or a bare client-registration bootstrap.
+ * - client-registration: a registration without any grant, authorised by the configured owner's session.
  * - limited-owner: read-only deployment verification and offline migration without an established owner;
  *   Passkey management is bound to the configured owner's fresh session without the owner-security plugin.
  */
@@ -15,7 +15,7 @@ export type AuthRuntimeMode =
   | { readonly kind: 'setup-only' }
   | { readonly kind: 'first-owner-enrollment'; readonly owner: NonNullable<BetterAuthRuntimeConfig['passkeyBootstrap']> }
   | { readonly kind: 'owner-recovery'; readonly ownerId: string }
-  | { readonly kind: 'bootstrap-oidc' }
+  | { readonly kind: 'client-registration' }
   | { readonly kind: 'limited-owner' };
 
 /** Classify the runtime once. Callers already reject the combinations refused here; they are never merged by precedence. */
@@ -29,12 +29,12 @@ export function resolveAuthRuntimeMode(config: BetterAuthRuntimeConfig, bootstra
   if (bootstrap?.ownerSetup) return { kind: 'setup-only' };
   if (config.passkeyBootstrap) return { kind: 'first-owner-enrollment', owner: config.passkeyBootstrap };
   if (bootstrap?.passkeyRecoveryOwnerId) return { kind: 'owner-recovery', ownerId: bootstrap.passkeyRecoveryOwnerId };
-  if (bootstrap) return { kind: 'bootstrap-oidc' };
+  if (bootstrap) return { kind: 'client-registration' };
   if (!config.readOnlyDatabase && config.ownerSubject) return { kind: 'normal-owner', ownerId: config.ownerSubject };
   return { kind: 'limited-owner' };
 }
 
 /** A registration with no setup/enrollment/recovery grant requires the configured owner's session. */
 export function requiresRegistrationSession(mode: AuthRuntimeMode): boolean {
-  return mode.kind === 'normal-owner' || mode.kind === 'bootstrap-oidc' || mode.kind === 'limited-owner';
+  return mode.kind === 'normal-owner' || mode.kind === 'client-registration' || mode.kind === 'limited-owner';
 }

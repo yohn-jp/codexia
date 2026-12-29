@@ -294,6 +294,7 @@ function mountLint(root: HTMLElement, context: BrowserModuleContext, form: Panel
   text.rows = 7;
   const run = form.button('ルールを確認', 'primary');
   const propose = form.button('開いている場面の整形案を作成');
+  propose.dataset.requires = 'propose';
   const status = form.status();
   const results = form.el('div', undefined, 'result');
   const onRun = async () => {

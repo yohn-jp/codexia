@@ -84,6 +84,21 @@
     },
     {
       "kind": "databaseObject",
+      "id": "public.member",
+      "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
+    },
+    {
+      "kind": "databaseObject",
+      "id": "public.project_member",
+      "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
+    },
+    {
+      "kind": "databaseObject",
+      "id": "public.project_member_user_idx",
+      "classification": "UNMAPPED: source-declared object found by bounded SQL scan; detailed obligation mapping remains unassigned in this bounded source inventory"
+    },
+    {
+      "kind": "databaseObject",
       "id": "public.project_operation_audit",
       "classification": "candidate REQ-DATA-005; conformance remains unverified"
     },
@@ -189,11 +204,6 @@
     },
     {
       "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/api/auth/callback/workspace-oidc",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/codexia/auth-methods",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },
@@ -240,11 +250,6 @@
     {
       "kind": "iacResource",
       "id": "cloudflareAccess.protocol:/api/auth/passkey/verify-authentication",
-      "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
-    },
-    {
-      "kind": "iacResource",
-      "id": "cloudflareAccess.protocol:/api/auth/sign-in/social",
       "classification": "REQ-EXT-001 / REQ-OPS-002 candidate; applied Cloudflare state and operator acceptance remain unverified"
     },
     {
@@ -486,6 +491,56 @@
       "kind": "route",
       "id": "POST /api/auth/codexia/owner-security/mcp-clients/remove",
       "classification": "candidate REQ-AUTH-003; MCP permission removal requires exact same-origin Origin and fresh reauthentication; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "GET /api/auth/codexia/owner-security/members",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/invite",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/invitation-revoke",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/access",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/status",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/revoke-sessions",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "GET /api/auth/codexia/member/mcp-clients",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/member/mcp-clients/set",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/member/mcp-clients/remove",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/invitation/start",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
     },
     {
       "kind": "route",

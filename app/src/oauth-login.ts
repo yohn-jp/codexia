@@ -1,7 +1,5 @@
 import { authMethodsGet } from './generated/auth-methods/client';
 
-const UPSTREAM_PROVIDER_ID = 'workspace-oidc';
-
 /** The Better Auth login redirect carries an opaque, signed OAuth authorization request. */
 export function hasSignedOAuthPrompt(search: string): boolean {
   try {
@@ -32,24 +30,21 @@ export function oauthConsentContinuationURL(search: string): string {
   return `/oauth/consent${search}`;
 }
 
-const MANAGED_PROVIDER_KEY = 'codexia-owner-oidc';
+const PROVIDER_KEY = 'codexia-owner-oidc';
 
-interface UpstreamSignInClient {
-  signIn: { social(input: { provider: string; callbackURL: string }): Promise<{ error?: unknown } | unknown> };
+interface OidcSignInClient {
   $fetch(path: string, options: { method: 'POST'; body: { providerId: string; callbackURL: string } }): Promise<unknown>;
 }
 
-/** The owner-activated provider supersedes the legacy operator-configured one; the browser names only the fixed key. */
-export function startUpstreamSignIn(client: UpstreamSignInClient, managed: boolean, callbackURL: string): Promise<unknown> {
-  return managed
-    ? client.$fetch('/sign-in/sso', { method: 'POST', body: { providerId: MANAGED_PROVIDER_KEY, callbackURL } })
-    : client.signIn.social({ provider: UPSTREAM_PROVIDER_ID, callbackURL });
+/** The browser names only the fixed key; the server resolves the owner-activated provider. */
+export function startOidcSignIn(client: OidcSignInClient, callbackURL: string): Promise<unknown> {
+  return client.$fetch('/sign-in/sso', { method: 'POST', body: { providerId: PROVIDER_KEY, callbackURL } });
 }
 
-/** Starts upstream OIDC while preserving Better Auth's signed request across the provider callback. */
-export async function continueOAuthLogin(client: UpstreamSignInClient, authorizationSearch: string, managed = false): Promise<void> {
+/** Starts OIDC while preserving Better Auth's signed request across the provider callback. */
+export async function continueOAuthLogin(client: OidcSignInClient, authorizationSearch: string): Promise<void> {
   // A thrown transport error carries the client library's English text, so it is reported like a refusal.
-  const result = await startUpstreamSignIn(client, managed, oauthLoginCallbackURL(authorizationSearch)).catch(error => ({ error }));
+  const result = await startOidcSignIn(client, oauthLoginCallbackURL(authorizationSearch)).catch(error => ({ error }));
   if (result && typeof result === 'object' && 'error' in result && result.error) {
     throw new Error('サインインを開始できませんでした。IDプロバイダーが利用可能になってから再試行してください。');
   }
@@ -73,8 +68,7 @@ export async function continuePasskeyLogin(
 
 export interface AuthMethodAvailability {
   readonly passkey: true;
-  readonly upstreamOidc: boolean;
-  readonly managedOidc: boolean;
+  readonly oidc: boolean;
 }
 
 /** Reads the server's public sign-in capability without relying on deployment environment assumptions. */
@@ -94,10 +88,31 @@ export async function fetchAuthMethodAvailability(fetcher: typeof fetch = fetch,
     value === null ||
     Array.isArray(value) ||
     (value as Record<string, unknown>).passkey !== true ||
-    typeof (value as Record<string, unknown>).upstreamOidc !== 'boolean' ||
-    typeof (value as Record<string, unknown>).managedOidc !== 'boolean'
+    typeof (value as Record<string, unknown>).oidc !== 'boolean'
   ) {
     throw new Error('Sign-in methods could not be loaded.');
   }
   return value as AuthMethodAvailability;
+}
+
+/** The invitation token travels in the fragment, so it never reaches a server log or a referrer. */
+export function invitationToken(hash: string): string | undefined {
+  const value = new URLSearchParams(hash.replace(/^#/u, '')).get('invitation');
+  return value && /^[A-Za-z0-9_-]{43}$/u.test(value) ? value : undefined;
+}
+
+/** Starts the identity-provider sign-in that the invitation is bound to and returns the provider address. */
+export async function startInvitationSignIn(token: string, fetcher: typeof fetch = fetch): Promise<string> {
+  const response = await fetcher('/api/auth/codexia/invitation/start', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).catch(() => undefined);
+  const body: unknown = response?.ok ? await response.json().catch(() => undefined) : undefined;
+  const url = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined;
+  if (typeof url !== 'string') throw new Error('招待を利用できません。期限切れ、使用済み、または取り消された可能性があります。');
+  return url;
 }

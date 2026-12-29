@@ -16,7 +16,7 @@ export type OwnerSessionCheck = { readonly status: 200; readonly ownerId: string
 
 /** Internal admission result: carries the session lifetime used to bound event streams, never serialized. */
 export type OwnerSessionAdmission =
-  | { readonly status: 200; readonly ownerId: string; readonly sessionId: string; readonly expiresAt: number }
+  | { readonly status: 200; readonly ownerId: string; readonly member: boolean; readonly sessionId: string; readonly expiresAt: number }
   | { readonly status: 401 | 403 };
 
 interface SessionAuth {
@@ -55,10 +55,16 @@ export function createSessionOperations(
     readonly mcpResource: string;
     /** Whether the owner currently permits this MCP client. */
     readonly isMcpClientPermitted?: (adapter: unknown, clientId: string) => Promise<boolean>;
+    readonly isActiveMember?: (userId: string) => Promise<boolean>;
+    readonly hasMcpDelegation?: (userId: string, clientId: string) => Promise<boolean>;
   },
 ) {
   const { ownerSubject, origin, authSecret, audience, mcpResource } = options;
-  async function admitOwnerSession(headers: Headers, policy?: { write: boolean; fresh: boolean }): Promise<OwnerSessionAdmission> {
+  /** `members` additionally admits active members; owner-only callers leave it unset. */
+  async function admitOwnerSession(
+    headers: Headers,
+    policy?: { write: boolean; fresh: boolean; members?: boolean },
+  ): Promise<OwnerSessionAdmission> {
     const requestOrigin = headers.get('origin');
     const fetchSite = headers.get('sec-fetch-site');
     if (
@@ -74,11 +80,16 @@ export function createSessionOperations(
       query: { disableCookieCache: true, disableRefresh: true },
     });
     if (!session) return { status: 401 };
-    if (!ownerSubject || session.user.id !== ownerSubject || (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt)))
+    const member = session.user.id !== ownerSubject;
+    if (
+      !ownerSubject ||
+      (member && !(policy?.members && (await options.isActiveMember?.(session.user.id)))) ||
+      (policy?.fresh && !isOwnerSessionFresh(session.session.createdAt))
+    )
       return { status: 403 };
     const expiresAt = new Date(session.session.expiresAt).getTime();
     if (!session.session.id || !Number.isFinite(expiresAt)) return { status: 401 };
-    return { status: 200, ownerId: session.user.id, sessionId: session.session.id, expiresAt };
+    return { status: 200, ownerId: session.user.id, member, sessionId: session.session.id, expiresAt };
   }
 
   return {
@@ -113,7 +124,9 @@ export function createSessionOperations(
     async getConsentContext(headers: Headers, oauthQuery: string): Promise<OAuthConsentContext> {
       const session = await auth.api.getSession({ headers });
       if (!session) throw new Error('An active Codexia login is required to consent');
-      if (!ownerSubject || session.user.id !== ownerSubject) throw new Error('OAuth consent is limited to the configured owner');
+      const member = session.user.id !== ownerSubject;
+      if (!ownerSubject || (member && !(await options.isActiveMember?.(session.user.id))))
+        throw new Error('OAuth consent is limited to the owner and active members');
       if (!(await verifyOAuthQueryParams(oauthQuery, authSecret))) throw new Error('OAuth consent request signature is invalid or expired');
       const params = new URLSearchParams(oauthQuery);
       const clientId = signedQueryParam(params, 'client_id');
@@ -129,7 +142,11 @@ export function createSessionOperations(
         throw new Error('OAuth consent request includes an unsupported scope');
       const publicClient = await auth.api.getOAuthClientPublicPrelogin({ headers, body: { client_id: clientId, oauth_query: oauthQuery } });
       const context = await auth.$context;
-      if (discovered && !(await options.isMcpClientPermitted?.(context.adapter, clientId)))
+      if (
+        discovered &&
+        (!(await options.isMcpClientPermitted?.(context.adapter, clientId)) ||
+          (member && !(await options.hasMcpDelegation?.(session.user.id, clientId))))
+      )
         throw new Error('OAuth consent requires a permitted MCP client');
       let clientScopes: readonly string[];
       if (discovered) {
@@ -144,7 +161,17 @@ export function createSessionOperations(
           throw new Error('OAuth consent requires an approved CIMD client');
         clientScopes = (client.scopes ?? []).filter(scope => (MCP_CLIENT_SCOPES as readonly string[]).includes(scope));
       } else {
-        const registeredClient = await auth.api.getOAuthClient({ headers, query: { client_id: clientId } });
+        // Managed client records are readable by their owning user only; a member reads the same record directly.
+        const registeredClient = member
+          ? {
+              scope: (
+                await context.adapter.findMany<{ scopes?: string[] }>({
+                  model: 'oauthClient',
+                  where: [{ field: 'clientId', value: clientId }],
+                })
+              )[0]?.scopes?.join(' '),
+            }
+          : await auth.api.getOAuthClient({ headers, query: { client_id: clientId } });
         clientScopes = (registeredClient.scope ?? '').split(/\s+/u).filter(Boolean);
       }
       if (!requestedScopes.every(value => clientScopes.includes(value)))

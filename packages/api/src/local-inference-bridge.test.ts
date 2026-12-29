@@ -56,7 +56,7 @@ test('an expired owner session closes the connection with 1008 and fails the req
     const closed = once(desktop, 'close');
     await assert.rejects(inferOnce(bridges), /authorization expired/u);
     assert.equal((await closed)[0], 1008);
-    assert.equal(bridges.hasProject('project-one'), false);
+    assert.equal(bridges.has('project-one'), false);
   } finally {
     bridges.close();
     await close();
@@ -99,6 +99,19 @@ test('revoking an MCP token aborts only its call and leaves the Desktop connecti
     await assert.rejects(inferOnce(bridges, authorization, aborted.signal), /cancelled/u);
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.deepEqual(sent, [], 'an already aborted request is never sent to the Desktop');
+  } finally {
+    bridges.close();
+    await close();
+  }
+});
+
+test("one user's desktop is never used for another user of the same work", async () => {
+  const bridges = new LocalInferenceBridges();
+  const { close } = await connect(bridges, async () => session);
+  try {
+    assert.ok(bridges.forProject('project-one'));
+    assert.equal(bridges.forProject('project-one', undefined, 'member'), undefined);
+    assert.equal(bridges.has('project-one', 'member'), false);
   } finally {
     bridges.close();
     await close();

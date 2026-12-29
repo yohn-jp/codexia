@@ -10,12 +10,10 @@ export const STATE_PROPOSALS_PATH = `${STORY_STATE_ROOT}/state-proposals.jsonl`;
 export const requiredText = z.string().regex(/\S/u, 'must be a non-empty string');
 export const retryFields = {
   operationId: z.string().nullish().describe('Caller-chosen ID that makes a retry idempotent'),
-  operation_id: z.string().nullish(),
 };
 export const revisionFields = {
   ...retryFields,
-  base_revision: z.string().nullish().describe('Revision returned by the matching read, to reject a stale update'),
-  baseRevision: z.string().nullish(),
+  baseRevision: z.string().nullish().describe('Revision returned by the matching read, to reject a stale update'),
 };
 
 export type StoredStateProposal = {
@@ -153,12 +151,12 @@ export function assertStateProposalFresh(
 }
 
 export function requestedOperationId(input: ObjectValue): string | undefined {
-  const value = input.operationId ?? input.operation_id;
+  const value = input.operationId;
   return value === undefined ? undefined : stringValue(value, 'operationId');
 }
 
-export function assertSourceRevision(input: ObjectValue, current: string, label = 'base_revision'): void {
-  const expected = input.baseRevision ?? input.base_revision;
+export function assertSourceRevision(input: ObjectValue, current: string, label = 'baseRevision'): void {
+  const expected = input.baseRevision;
   if (expected !== undefined && expected !== current) {
     throw Object.assign(new Error(`Stale ${label}: the Story data changed after the selected snapshot`), {
       code: 'operation_precondition_conflict',

@@ -38,6 +38,14 @@ final class AccountSession: ObservableObject {
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
     @Published var pendingProjectID: String?
+    private enum Access {
+        /// Not read yet, or the read failed. Nothing that changes a work is offered.
+        case unknown
+        case owner
+        case member(Components.Schemas.ApiSessionMember)
+    }
+
+    @Published private var access = Access.unknown
 
     private let config: OAuthConfiguration?
     private let oauth: NativeOAuthSession?
@@ -127,6 +135,7 @@ final class AccountSession: ObservableObject {
         // A link held from an unfinished restore never carries over to whoever signs in now.
         dropDeepLink()
         status = .signingIn
+        access = .unknown
         projects = []
         projectNextCursor = nil
         projectLoadMessage = nil
@@ -179,6 +188,7 @@ final class AccountSession: ObservableObject {
         dropDeepLink()
         do {
             let revocation = try await session.signOut()
+            access = .unknown
             projects = []
             projectNextCursor = nil
             projectLoadMessage = nil
@@ -207,6 +217,20 @@ final class AccountSession: ObservableObject {
         func sameSession() -> Bool {
             status.isSignedIn && lifetime.scope == scope
         }
+        // Only decides what the screens offer; the server checks every operation again.
+        if !continuing {
+            let current = try? await read({ try await $0.api_session_get().ok.body.json })
+            guard sameSession() else { return }
+            // A failed read offers no permission from an earlier one.
+            access = switch current?.principal {
+            case .ApiSessionOwner: .owner
+            case .ApiSessionMember(let member): .member(member)
+            case nil: .unknown
+            }
+        }
+        if case .unknown = access, sameSession() {
+            accountNotice = "権限を確認できないため、閲覧だけできます。作品一覧を再読み込みしてください。"
+        }
         do {
             let page = try await read { client in
                 guard sameSession() else { throw OAuthError.signInRequired }
@@ -226,6 +250,15 @@ final class AccountSession: ObservableObject {
                 projectNextCursor = nil
             }
             projectLoadMessage = failureMessage(error)
+        }
+    }
+
+    func allows(_ permission: String, projectID: String) -> Bool {
+        switch access {
+        case .unknown: return false
+        case .owner: return true
+        case .member(let member):
+            return member.projects.contains { $0.projectId == projectID && $0.permissions.contains { $0.rawValue == permission } }
         }
     }
 
@@ -454,7 +487,10 @@ final class AccountSession: ObservableObject {
 
     private func authenticated(_ subject: String) {
         // A link held for one account is never followed by another.
-        if lifetime.authenticate(subject) { dropDeepLink() }
+        if lifetime.authenticate(subject) {
+            dropDeepLink()
+            access = .unknown
+        }
     }
 
     private func endSessionOperation() {

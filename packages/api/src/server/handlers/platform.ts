@@ -2,6 +2,7 @@ import { CONTRACT_VERSION, type ModuleStatus } from '@codexia/contracts';
 import type { Persistence } from '@codexia/persistence-contracts';
 import type { EventStreams } from '../../event-streams.js';
 import type { JobHistoryStore } from '../../job-history-store.js';
+import { type MemberAccessStore, permittedProjectIds } from '../../member-access.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
 import { httpFailure, isHttpFailure, requirePathParam } from '../http-support.js';
 import { type ServerLifecycle, startupMark } from '../lifecycle.js';
@@ -18,6 +19,7 @@ export interface PlatformHandlerDependencies {
   jobHistory: JobHistoryStore;
   projectEventStreams: EventStreams;
   jobEventStreams: EventStreams;
+  memberAccess?: MemberAccessStore;
 }
 
 async function postgresReady(persistence: Persistence | undefined): Promise<boolean> {
@@ -42,6 +44,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
     jobHistory,
     projectEventStreams,
     jobEventStreams,
+    memberAccess,
   } = deps;
   const enabledStatuses = async (): Promise<ModuleStatus[]> => runtime.statuses();
   const activateEnabled = async (): Promise<void> => {
@@ -99,13 +102,21 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
       });
       return;
     },
-    api_session_get: async ({ requireAuthorSession, ownerId, response, json }) => {
-      const authorScope = await requireAuthorSession();
+    api_session_get: async ({ requireAuthorSession, ownerId, member, response, json }) => {
+      await requireAuthorSession();
       response.setHeader('Cache-Control', 'no-store');
       json(200, {
         authenticated: true,
-        ownerId,
-        authorScope,
+        userId: ownerId,
+        // The author scope names the single deployment data set; `principal` says whose authority the user holds.
+        authorScope: 'owner',
+        principal: member
+          ? {
+              role: 'member',
+              createProjects: member.createProjects,
+              projects: [...member.projects].map(([projectId, permissions]) => ({ projectId, permissions: [...permissions] })),
+            }
+          : { role: 'owner' },
       });
       return;
     },
@@ -122,7 +133,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
       projectEventStreams.open(response, 'no-store', undefined, streamAuthorization);
       return;
     },
-    job_events_get: async ({ response, reply, isAuthor, reject, streamAuthorization }) => {
+    job_events_get: async ({ response, reply, isAuthor, member, reject, streamAuthorization }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Job events require an owner identity');
         return;
@@ -133,50 +144,68 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
         return;
       }
       reply.hijack();
-      jobEventStreams.open(response, 'no-cache', ': ok\n\n', streamAuthorization);
+      const userId = member?.userId;
+      jobEventStreams.open(
+        response,
+        'no-cache',
+        ': ok\n\n',
+        streamAuthorization,
+        userId === undefined
+          ? undefined
+          : async jobId => {
+              const current = await memberAccess?.read(userId);
+              return current !== undefined && (await jobHistory.getJob(jobId, permittedProjectIds(current))) !== undefined;
+            },
+      );
       return;
     },
-    jobs_list_get: async ({ isAuthor, json, reject }) => {
+    jobs_list_get: async ({ isAuthor, allowedProjectIds, json, reject }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Job history requires an owner identity');
         return;
       }
       try {
-        json(200, await jobHistory.listJobs());
+        json(200, await jobHistory.listJobs(allowedProjectIds));
       } catch {
         throw httpFailure(503, 'JOB_HISTORY_UNAVAILABLE', 'Job history is temporarily unavailable');
       }
       return;
     },
-    inbox_list_get: async ({ query, isAuthor, json, reject }) => {
+    inbox_list_get: async ({ query, isAuthor, allowedProjectIds, json, reject }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Inbox requires an owner identity');
         return;
       }
       try {
-        json(200, await jobHistory.listInbox({ unreadOnly: query.get('unread') === '1' }));
+        json(
+          200,
+          await jobHistory.listInbox({
+            unreadOnly: query.get('unread') === '1',
+            ...(allowedProjectIds ? { projectIds: allowedProjectIds } : {}),
+          }),
+        );
       } catch {
         throw httpFailure(503, 'JOB_HISTORY_UNAVAILABLE', 'Inbox is temporarily unavailable');
       }
       return;
     },
-    inbox_read_all_post: async ({ requireAuthorSession, json }) => {
+    inbox_read_all_post: async ({ requireAuthorSession, allowedProjectIds, json }) => {
       await requireAuthorSession();
       try {
-        json(200, { marked: await jobHistory.markAllInboxRead() });
+        json(200, { marked: await jobHistory.markAllInboxRead(allowedProjectIds) });
       } catch {
         throw httpFailure(503, 'JOB_HISTORY_UNAVAILABLE', 'Inbox is temporarily unavailable');
       }
       return;
     },
-    job_get: async ({ params, isAuthor, json, reject }) => {
+    job_get: async ({ params, isAuthor, allowedProjectIds, json, reject }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Job history requires an owner identity');
         return;
       }
       const jobId = requirePathParam(params, 'jobId');
       try {
-        const job = await jobHistory.getJob(jobId);
+        const job = await jobHistory.getJob(jobId, allowedProjectIds);
         if (!job) throw httpFailure(404, 'JOB_NOT_FOUND', 'Job was not found');
         json(200, job);
       } catch (error) {
@@ -185,11 +214,11 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
       }
       return;
     },
-    inbox_item_read_post: async ({ params, requireAuthorSession, json }) => {
+    inbox_item_read_post: async ({ params, requireAuthorSession, allowedProjectIds, json }) => {
       await requireAuthorSession();
       const inboxId = requirePathParam(params, 'inboxId');
       try {
-        const item = await jobHistory.markInboxRead(inboxId);
+        const item = await jobHistory.markInboxRead(inboxId, allowedProjectIds);
         if (!item) throw httpFailure(404, 'INBOX_ITEM_NOT_FOUND', 'Inbox item was not found');
         json(200, { item });
       } catch (error) {

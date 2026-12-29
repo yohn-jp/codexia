@@ -209,7 +209,7 @@ test('Scenario adapters map source fingerprints and keep saves and adoption as p
   assert.deepEqual(calls, [
     {
       id: 'story.scenario.save',
-      input: { sceneId: 'scene-1', label: 'Fork', sourceFingerprint: fingerprint, alternatives, operation_id: 'op-1' },
+      input: { sceneId: 'scene-1', label: 'Fork', sourceFingerprint: fingerprint, alternatives, operationId: 'op-1' },
     },
     { id: 'story.scenario.adopt', input: { id: 'scenario-1', alternativeIndex: 1, sourceFingerprint: fingerprint } },
   ]);
@@ -429,7 +429,7 @@ test('create_scene sends only the caller request so a retry asks for the same th
     return { ok: true, snapshot, data: {} };
   });
   await registered(tools, 'create_scene').handler({ chapter_id: 'ch-1', operation_id: 'op-1', slug: 'dawn', title: 'Dawn' }, sdkContext());
-  assert.deepEqual(calls.at(-1)?.input, { type: 'scene', id: 'sc-dawn', title: 'Dawn', chapter: 'ch-1', operation_id: 'op-1' });
+  assert.deepEqual(calls.at(-1)?.input, { type: 'scene', id: 'sc-dawn', title: 'Dawn', chapter: 'ch-1', operationId: 'op-1' });
 });
 
 test('diagnostics omit chart series and timings unless detail is requested', async () => {
@@ -464,7 +464,9 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   const { tools, calls } = setup([], id => {
     if (id === 'story.volumes.tree')
       return { ok: true, snapshot, data: { tree: [{ volume: { id: 'vol-1', raw: { title: '第1巻' } }, chapters: [] }] } };
-    if (id === 'story.entities.list') return { ok: true, snapshot, data: [scene] };
+    if (id === 'story.entities.list') {
+      return { ok: true, snapshot, data: { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] } };
+    }
     if (id === 'story.scene.context')
       return {
         ok: true,
@@ -491,6 +493,7 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   });
   const listed = await content('list_entities', { offset: 0, limit: 10, detail: false });
   assert.deepEqual(listed.data, { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] });
+  assert.deepEqual(calls.at(-1)?.input, { offset: 0, limit: 10, detail: false });
 
   await content('lint_manuscript', { scene_id: 'sc-1', fix: true, base_revision: '"sha256-source"', operation_id: 'fix-1' });
   assert.equal((calls.at(-1)?.input as { baseRevision?: string } | undefined)?.baseRevision, 'file-revision');

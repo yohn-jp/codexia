@@ -12,14 +12,13 @@ expected_profile="${4:-core}"
 container_name="codexia-backend-smoke-${RANDOM}-${RANDOM}"
 database_container="codexia-backend-smoke-db-${RANDOM}-${RANDOM}"
 preflight_container="codexia-backend-smoke-preflight-${RANDOM}-${RANDOM}"
-bootstrap_container="codexia-backend-smoke-auth-bootstrap-${RANDOM}-${RANDOM}"
-oidc_container="codexia-backend-smoke-auth-oidc-${RANDOM}-${RANDOM}"
+auth_peer_container="codexia-backend-smoke-auth-peer-${RANDOM}-${RANDOM}"
 verification_network="codexia-backend-smoke-net-${RANDOM}-${RANDOM}"
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-backend-secrets.XXXXXX")"
 umask 077
 
 cleanup() {
-  "$engine" rm --volumes --force "$container_name" "$preflight_container" "$bootstrap_container" "$oidc_container" "$database_container" >/dev/null 2>&1 || true
+  "$engine" rm --volumes --force "$container_name" "$preflight_container" "$auth_peer_container" "$database_container" >/dev/null 2>&1 || true
   "$engine" network rm "$verification_network" >/dev/null 2>&1 || true
   rm -rf -- "$secret_directory"
 }
@@ -27,7 +26,7 @@ trap cleanup EXIT INT TERM
 
 
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 60 1
-setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
+setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$auth_peer_container"
 initialize_oci_schema "$engine" "$image" "$verification_network" "$database_container"
 
 "$engine" run --detach --name "$container_name" --network "$verification_network" --network-alias codexia-api \
@@ -95,7 +94,7 @@ desktop_status="${desktop_response##*$'\n'}"
 # Materialize two real snapshots with the author API before simulating an older
 # projection epoch on the disposable database. Both must be safe to inspect
 # using the exact dedicated read-only updater role, including a mismatched one.
-projects="$("$engine" exec "$oidc_container" node /fixture/fixture.mjs backend-smoke "$OCI_AUTH_IOS_CLIENT" "$oci_owner_subject" | node --input-type=module -e '
+projects="$(oci_auth_flow backend-smoke | node --input-type=module -e '
   import assert from "node:assert/strict";
   import { readFileSync } from "node:fs";
   const {legacyProject,incompatibleProject} = JSON.parse(readFileSync(0, "utf8"));

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getCurrentAdapter } from '@better-auth/core/context';
@@ -17,7 +17,7 @@ import {
 } from './better-auth/configuration.js';
 import { revokeSessionCredentials } from './better-auth/grants.js';
 import { createLockedAuthHandler, withOAuthGrantMutationLock } from './better-auth/mutation-lock.js';
-import { createLegacyOidcPlugin, createOAuthProviderPlugin, OIDC_PROVIDER_ID } from './better-auth/oauth-provider.js';
+import { createOAuthProviderPlugin } from './better-auth/oauth-provider.js';
 import {
   issuePasskeyBootstrapGrant,
   issuePasskeyOwnerRecoveryGrant,
@@ -26,8 +26,17 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
-import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readCoauthorGrant, readMcpClientProjects } from './mcp-clients.js';
+import {
+  isMcpClientPermitted,
+  listMcpClientGrants,
+  mcpClientManagement,
+  readCoauthorGrant,
+  readMcpClientProjects,
+  readMcpClientRevision,
+} from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
+import { mayCoauthor, permittedProjectIds } from './member-access.js';
+import { findMemberMcpGrant, isActiveMember, memberManagement } from './members.js';
 import {
   activeOwnerOidcRecord,
   createOwnerSsoPlugin,
@@ -45,14 +54,12 @@ export {
   type BetterAuthClientRegistry,
 } from './better-auth/client-registry.js';
 export type { BetterAuthRuntimeConfig } from './better-auth/configuration.js';
-export { OIDC_PROVIDER_ID };
 
 export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';
 
 /** Composition root: validates the configuration, selects the runtime mode once, and wires the maintained plugins. */
 export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstrap?: BetterAuthBootstrapRegistration) {
-  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpResource, clientSecretStorageKey } =
-    resolveRuntimeConfiguration(config);
+  const { publicOrigin, passkeyRpId, issuer, audience, mcpResource, clientSecretStorageKey } = resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
   const credentialRevocationListeners = new Set<(revocation: CredentialRevocation) => void>();
@@ -81,6 +88,19 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     allowInsecureLoopbackForTests: config.allowInsecureLoopbackForTests === true,
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
+    ...(config.memberAccess
+      ? {
+          memberAccess: config.memberAccess,
+          onMemberDenied: async ({ issuer, accountId }) => {
+            // Only identity values reach the audit; never a token, code or claim set.
+            await pool.query(
+              `INSERT INTO codexia_auth.member_audit (id, actor_id, user_id, operation, detail, created_at)
+               VALUES ($1, 'anonymous', NULL, 'member.sign-in.denied', $2, now())`,
+              [randomUUID(), JSON.stringify({ issuer, subject: accountId })],
+            );
+          },
+        }
+      : {}),
   };
   // Cloudflare Tunnel sets this header at the production ingress; an unresolved client IP uses a shared per-path rate limit bucket.
   const ipAddress = { ipAddressHeaders: ['cf-connecting-ip'] };
@@ -93,14 +113,19 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     secret: config.authSecret,
     disabledPaths: ['/oauth2/get-consent', '/oauth2/get-consents', '/oauth2/update-consent', '/oauth2/delete-consent'],
     account: { accountLinking: { enabled: false } },
-    // A serving runtime must not mint a Better Auth session for an old non-owner account,
-    // even if that account was linked before legacy OIDC sign-up was disabled.
+    // A serving runtime mints Better Auth sessions for the configured owner only.
     ...(normalOwnerId
       ? {
           databaseHooks: {
             session: {
               create: {
-                before: async session => (session.userId === normalOwnerId ? { data: session } : false),
+                before: async (session, hookContext) =>
+                  session.userId === normalOwnerId ||
+                  (config.memberAccess &&
+                    hookContext &&
+                    (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), config.memberAccess, session.userId)))
+                    ? { data: session }
+                    : false,
               },
               delete: {
                 before: async (session, hookContext) => {
@@ -138,7 +163,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       before: createPasskeyManagementGuard(mode, config.ownerSubject),
     },
     plugins: [
-      codexiaAuthMethodsPlugin(Boolean(oidcIssuer), Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema), database =>
+      codexiaAuthMethodsPlugin(Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema), database =>
         activeOwnerOidcRecord(database, allowedOrigins),
       ),
       ownerOidcManagement(ownerOidc),
@@ -150,6 +175,20 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         ...(config.existingProjectIds ? { existingProjectIds: config.existingProjectIds } : {}),
         onRevoked: grantId => publishCredentialRevocation({ kind: 'oauth-grant', oauthGrantId: grantId }),
       }),
+      memberManagement({
+        publicOrigin: publicOrigin.origin,
+        issuer,
+        ownerId: normalOwnerId,
+        digestKey: config.authSecret,
+        access: config.memberAccess,
+        ...(config.existingProjectIds ? { existingProjectIds: config.existingProjectIds } : {}),
+        activeProvider: async adapter => {
+          const { signInRef, active } = await readOwnerOidc(adapter, allowedOrigins);
+          return signInRef && active ? { providerId: signInRef, issuer: active.issuer } : undefined;
+        },
+        onRevoked: publishCredentialRevocation,
+        api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
+      }),
       createOwnerSsoPlugin(ownerOidc),
       setupProvisioningSessionPlugin(() => bootstrap?.setupProvisioningOwner?.()),
       ...(normalOwnerId
@@ -157,17 +196,16 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             ownerSecurity({
               origin: publicOrigin.origin,
               ownerId: normalOwnerId,
+              members: config.memberAccess,
               oauthClientIds: async database => [
                 ...config.ownerClientIds,
                 ...(await listMcpClientGrants(database)).map(grant => grant.clientId),
               ],
-              legacyOidcConfigured: Boolean(oidcIssuer),
               managedOidcStatus: async database => (await readOwnerOidc(database, allowedOrigins)).status,
             }),
           ]
         : []),
       createPasskeyPlugin({ mode, config, bootstrap, pool, rpId: passkeyRpId, origin: publicOrigin.origin }),
-      ...(oidc ? [createLegacyOidcPlugin(oidc, bootstrap?.ownerOidcSubject)] : []),
       createOAuthProviderPlugin({
         audience,
         mcpResource,
@@ -197,7 +235,24 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     audience,
     mcpResource,
     isMcpClientPermitted,
+    isActiveMember: userId => activeMember(userId),
+    hasMcpDelegation: async (userId, clientId) => (await findMemberMcpGrant((await auth.$context).adapter, userId, clientId)) !== null,
   });
+  async function activeMember(userId: string): Promise<boolean> {
+    return config.memberAccess ? isActiveMember((await auth.$context).adapter, config.memberAccess, userId) : false;
+  }
+  /** The member's delegation, bounded by its current assignment; undefined when it may not use this client. */
+  async function memberDelegation(userId: string, clientId: string) {
+    const adapter = (await auth.$context).adapter;
+    if (!config.memberAccess || !(await isActiveMember(adapter, config.memberAccess, userId))) return undefined;
+    if ((await readMcpClientProjects(adapter, clientId, mcpResource)) === undefined) return undefined;
+    const grant = await findMemberMcpGrant(adapter, userId, clientId);
+    if (!grant) return undefined;
+    const access = await config.memberAccess.read(userId);
+    if (!access) return undefined;
+    const readable = new Set(permittedProjectIds(access));
+    return { grant, access, projectIds: grant.projectIds.filter(id => readable.has(id)) };
+  }
   return {
     auth,
     pool,
@@ -277,17 +332,34 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       return config.ownerClientIds.includes(clientId);
     },
     /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
-    async mcpClientProjectIds(clientId: string): Promise<readonly string[] | undefined> {
+    async mcpClientProjectIds(clientId: string, userId?: string): Promise<readonly string[] | undefined> {
+      if (userId !== undefined && userId !== config.ownerSubject) return (await memberDelegation(userId, clientId))?.projectIds;
       return readMcpClientProjects((await auth.$context).adapter, clientId, mcpResource);
     },
-    async withCoauthorGrant<T>(clientId: string, projectId: string, action: (revision: number | undefined) => Promise<T>): Promise<T> {
+    isActiveMember: activeMember,
+    async withCoauthorGrant<T>(
+      clientId: string,
+      projectId: string,
+      action: (revision: number | undefined) => Promise<T>,
+      userId?: string,
+    ): Promise<T> {
       return withOAuthGrantMutationLock(issuer, async () => {
-        const revision = await readCoauthorGrant((await auth.$context).adapter, clientId, projectId);
-        return action(revision);
+        const adapter = (await auth.$context).adapter;
+        if (userId === undefined || userId === config.ownerSubject) return action(await readCoauthorGrant(adapter, clientId, projectId));
+        // A member applies directly only while it may both write and approve that project itself.
+        const delegation = await memberDelegation(userId, clientId);
+        const coauthor = delegation?.grant.coauthorProjectIds.includes(projectId) && mayCoauthor(delegation.access, projectId);
+        return action(coauthor ? await readMcpClientRevision(adapter) : undefined);
       });
     },
     mcpEventAccess(ownerSubject: string) {
-      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience: mcpResource, ownerSubject });
+      return createMcpEventAccess({
+        context: () => auth.$context,
+        secretKey: clientSecretStorageKey,
+        audience: mcpResource,
+        ownerSubject,
+        memberProjectIds: async (userId, clientId) => (await memberDelegation(userId, clientId))?.projectIds,
+      });
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({

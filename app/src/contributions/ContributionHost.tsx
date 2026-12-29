@@ -9,10 +9,11 @@ import {
   snapshotKey,
   type UiContribution,
 } from '@codexia/contracts';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
+import { useSessionPrincipal } from '../session-access';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -93,6 +94,36 @@ export function MountedContribution({
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
+  const principal = useSessionPrincipal();
+  const role = principal?.role;
+  const permissions =
+    principal?.role === 'member' ? principal.projects.find(project => project.projectId === projectId)?.permissions.join(' ') : undefined;
+  const scope = useId();
+  // Modules mark a control with the action it calls. For an additional user, only the server's list shows it;
+  // the owner is unrestricted. The server checks every operation again.
+  useLayoutEffect(() => {
+    if (role === 'owner') return;
+    const controller = new AbortController();
+    // A constructed stylesheet, because the content security policy refuses injected style elements.
+    const sheet = new CSSStyleSheet();
+    const show = (actionIds: readonly string[]) => {
+      const allowed = actionIds.map(id => `[data-action="${CSS.escape(id)}"]`).join(',');
+      sheet.replaceSync(
+        `[data-actions-scope="${CSS.escape(scope)}"] [data-action]${allowed && `:not(${allowed})`} { display: none !important; }`,
+      );
+    };
+    show([]);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    if (role === 'member') {
+      api.actionIds(projectId, controller.signal).then(show, () => {
+        if (!controller.signal.aborted) setError('実行できる操作を確認できないため、操作ボタンを表示できません。');
+      });
+    }
+    return () => {
+      controller.abort();
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+    };
+  }, [role, permissions, projectId, scope]);
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
@@ -331,7 +362,7 @@ export function MountedContribution({
         </>
       ) : null}
       {keepAcrossSnapshots || basis !== null ? null : <p>作品の保存済みの版を読み込んでいます。</p>}
-      <div ref={elementRef} data-contribution={item.id} />
+      <div ref={elementRef} data-contribution={item.id} data-actions-scope={scope} />
     </article>
   );
 }

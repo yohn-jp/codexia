@@ -7,7 +7,9 @@ import {
   continuePasskeyLogin,
   fetchAuthMethodAvailability,
   hasSignedOAuthPrompt,
+  invitationToken,
   oauthConsentContinuationURL,
+  startInvitationSignIn,
 } from './oauth-login';
 import { signInLabels } from './sign-in-labels';
 
@@ -19,6 +21,9 @@ export function OAuthLoginPage() {
   const [methodsFailed, setMethodsFailed] = useState(false);
   const session = authClient.useSession();
   const validPrompt = hasSignedOAuthPrompt(window.location.search);
+  const invitation = invitationToken(window.location.hash);
+  // The provider round trip returns here with `error` when the signed-in identity was not admitted.
+  const refused = new URLSearchParams(window.location.search).has('error');
 
   useEffect(() => {
     let active = true;
@@ -39,6 +44,18 @@ export function OAuthLoginPage() {
     window.location.replace(oauthConsentContinuationURL(window.location.search));
   }, [session.data, validPrompt]);
 
+  async function acceptInvitation(): Promise<void> {
+    if (busy || !invitation) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      window.location.assign(await startInvitationSignIn(invitation));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '招待を利用できません。');
+      setBusy(false);
+    }
+  }
+
   async function signInWithPasskey(): Promise<void> {
     if (busy || !validPrompt) return;
     setBusy(true);
@@ -57,11 +74,31 @@ export function OAuthLoginPage() {
     setBusy(true);
     setMessage('');
     try {
-      await continueOAuthLogin(authClient, window.location.search, methods?.managedOidc === true);
+      await continueOAuthLogin(authClient, window.location.search);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'サインインを開始できませんでした。');
       setBusy(false);
     }
+  }
+
+  if (invitation) {
+    return (
+      <main className="pg-entry pg-desktop">
+        <section className="pg-login" aria-labelledby={titleId}>
+          <p className="brand">
+            <img className="brand-mark" src={brandMark} alt="" width="28" height="28" />
+            Codexia
+          </p>
+          <h1 id={titleId}>Codexiaへの招待</h1>
+          <p>招待を受け取った本人のアカウントで、組織またはサービスのIDプロバイダーにサインインしてください。</p>
+          {message ? <p role="alert">{message}</p> : null}
+          <button type="button" disabled={busy} onClick={() => void acceptInvitation()}>
+            {busy ? '認証を開始しています…' : signInLabels.identityProvider}
+          </button>
+          <a href="/">トップへ戻る</a>
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -72,6 +109,7 @@ export function OAuthLoginPage() {
           Codexia
         </p>
         <h1 id={titleId}>Codexiaへサインイン</h1>
+        {refused ? <p role="alert">このアカウントではサインインできません。招待と利用状態を管理者に確認してください。</p> : null}
         {validPrompt ? (
           <p>サインイン後、要求されたCodexia APIアクセスの確認へ進みます。</p>
         ) : (
@@ -89,7 +127,7 @@ export function OAuthLoginPage() {
               <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
                 {busy ? '認証を開始しています…' : signInLabels.passkey}
               </button>
-              {methods.upstreamOidc || methods.managedOidc ? (
+              {methods.oidc ? (
                 <button type="button" className="secondary" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
                   {signInLabels.identityProvider}
                 </button>

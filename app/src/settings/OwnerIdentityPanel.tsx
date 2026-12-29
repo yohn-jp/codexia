@@ -107,7 +107,6 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
     revocationActor.send({ type: 'WITHDRAW', grant: consent });
   }
 
-  const providerStatus = state.status === 'ready' ? state.identity.provider.status : null;
   const clients = state.status === 'ready' ? new Map(state.identity.clients.map(client => [client.clientId, client])) : new Map();
 
   return (
@@ -126,10 +125,6 @@ export function OwnerIdentityPanel({ headingLevel = 3 }: { headingLevel?: 2 | 3 
             設定状態を確認できませんでした。
           </p>
         )}
-        {providerStatus === 'operator-configured-unverified' && (
-          <p className={styles.intro}>運用者による設定があります。所有者との連携はこの画面では未確認です。</p>
-        )}
-        {providerStatus === 'not-configured' && <p className={styles.intro}>運用者設定の外部IDプロバイダーはありません。</p>}
         <OwnerOidcPanel />
       </section>
       <section className={styles.section} aria-labelledby={`${id}-consents`}>

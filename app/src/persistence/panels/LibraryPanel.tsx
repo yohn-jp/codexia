@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
+import { useCanCreateWork, useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading, fieldStyle } from '../../ui/field.css';
@@ -42,6 +43,8 @@ export function LibraryPanel({
   handle?: Ref<LibraryPanelHandle>;
   children?: ReactNode;
 }) {
+  const canCreateWork = useCanCreateWork();
+  const { canPublish } = useWorkAccess(project?.id ?? '');
   const management = useRef<HTMLElement>(null);
   const projectSelect = useRef<HTMLSelectElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
@@ -138,28 +141,30 @@ export function LibraryPanel({
             </Button>
           </>
         )}
-        <details className="pg-library-create" ref={creationDetails}>
-          <summary className={libraryStyle.summary} ref={creationSummary}>
-            作品を作成
-          </summary>
-          <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
-              作品名
-            </label>
-            <TextInput
-              id={`${idPrefix}-pg-project-title`}
-              ref={creationInput}
-              value={projectTitle}
-              onChange={event => setProjectTitle(event.target.value)}
-              maxCodePoints={256}
-              required
-              placeholder="作品名"
-            />
-            <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
-              {persistenceLabels.create}
-            </Button>
-          </form>
-        </details>
+        {Boolean(canCreateWork) && (
+          <details className="pg-library-create" ref={creationDetails}>
+            <summary className={libraryStyle.summary} ref={creationSummary}>
+              作品を作成
+            </summary>
+            <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
+              <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
+                作品名
+              </label>
+              <TextInput
+                id={`${idPrefix}-pg-project-title`}
+                ref={creationInput}
+                value={projectTitle}
+                onChange={event => setProjectTitle(event.target.value)}
+                maxCodePoints={256}
+                required
+                placeholder="作品名"
+              />
+              <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
+                {persistenceLabels.create}
+              </Button>
+            </form>
+          </details>
+        )}
         <details
           ref={transfer.attachDisclosure}
           onToggle={event => {
@@ -171,7 +176,7 @@ export function LibraryPanel({
             交換用の作品 JSON には、現在の Markdown 本文、構成、知識、根拠、作者データを収録します。離脱用 ZIP には保存済みの Revision
             履歴も含まれます。離脱用 ZIP の取り込みは作品名・目次・現在の原稿だけを新しい作品にします（完全な復元ではありません）。
           </p>
-          {project !== null && (
+          {project !== null && canPublish && (
             <Button
               tone="outline"
               size="control"
@@ -188,7 +193,7 @@ export function LibraryPanel({
               ZIP の受信を中止
             </Button>
           )}
-          {project !== null && (
+          {project !== null && canPublish && (
             <Button
               tone="outline"
               size="control"
@@ -200,18 +205,22 @@ export function LibraryPanel({
               選択中の作品をJSONでエクスポート
             </Button>
           )}
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
-            作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
-          </label>
-          <input
-            id={`${idPrefix}-pg-work-import`}
-            className={fieldStyle({ control: 'file' })}
-            data-ux-control="LIB-01.C"
-            type="file"
-            accept=".json,application/json,.zip,application/zip"
-            disabled={transfer.busy || loading}
-            onChange={event => void importPortableWork(event)}
-          />
+          {Boolean(canCreateWork) && (
+            <>
+              <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
+                作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
+              </label>
+              <input
+                id={`${idPrefix}-pg-work-import`}
+                className={fieldStyle({ control: 'file' })}
+                data-ux-control="LIB-01.C"
+                type="file"
+                accept=".json,application/json,.zip,application/zip"
+                disabled={transfer.busy || loading}
+                onChange={event => void importPortableWork(event)}
+              />
+            </>
+          )}
           {Boolean(transfer.busy) && <p role="status">作品データを処理中です。</p>}
           {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
         </details>

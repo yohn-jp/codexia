@@ -4,6 +4,8 @@ import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSes
 import { z } from 'zod';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { httpContract } from './http-contract.js';
+import type { MemberAccessStore } from './member-access.js';
+import { isActiveMember } from './members.js';
 import type { OwnerOidcStatus } from './owner-oidc.js';
 
 const OWNER_FRESH_AGE_MS = 5 * 60 * 1000;
@@ -30,12 +32,13 @@ const freshPaths = new Set([
 interface OwnerSecurityPolicyOptions {
   readonly origin: string;
   readonly ownerId: string;
+  /** Set when additional users are configured; only then may a non-owner session consent. */
+  readonly members?: MemberAccessStore | undefined;
 }
 
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
   /** Owner clients plus the currently permitted MCP clients. */
   readonly oauthClientIds: (database: unknown) => Promise<readonly string[]>;
-  readonly legacyOidcConfigured: boolean;
   readonly managedOidcStatus: (database: unknown) => Promise<OwnerOidcStatus>;
 }
 
@@ -118,12 +121,16 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
     hooks: {
       before: [
         {
-          // Consent is owner-only: a session of any other user never reaches the provider's consent grant.
+          // Consent is limited to the owner and active members; any other session never reaches the provider's grant.
           matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/consent',
           handler: createAuthMiddleware(async ctx => {
             const result = await getAuthoritativeSessionFromCtx(ctx);
             if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
-            if (result.user.id !== options.ownerId) reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
+            if (
+              result.user.id !== options.ownerId &&
+              !(options.members && (await isActiveMember(ctx.context.adapter, options.members, result.user.id)))
+            )
+              reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
           }),
         },
         {
@@ -208,10 +215,7 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
         });
         const registered = new Set(clients.map(({ clientId }) => clientId));
         return ctx.json({
-          provider: {
-            status: options.legacyOidcConfigured ? 'operator-configured-unverified' : 'not-configured',
-            managed: await options.managedOidcStatus(adapter),
-          },
+          provider: await options.managedOidcStatus(adapter),
           clients: clients.map(({ clientId, name, scopes, redirectUris, disabled }) => ({
             clientId,
             name: name ?? clientId,

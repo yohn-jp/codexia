@@ -146,9 +146,8 @@ model OwnerSessionBody {
 
 model AuthMethodsBody {
   passkey: true;
-  upstreamOidc: boolean;
-  /** An owner-activated managed provider accepts sign-in. */
-  managedOidc: boolean;
+  /** The owner-activated OIDC provider accepts sign-in. */
+  oidc: boolean;
   ...Record<never>;
 }
 
@@ -157,20 +156,46 @@ model AuthMethodsResponse {
   @body body: AuthMethodsBody;
 }
 
-// Response details are optional/open where compatibility requires the previous
-// unconstrained JSON object schema. These DTOs record observed wire members.
 model OAuthConsentContextBody {
-  client?: { name?: string; ...Record<unknown>; };
-  requestedScopes?: string[];
-  redirectUri?: string;
-  ...Record<unknown>;
+  client: { name: string; ...Record<never>; };
+  requestedScopes: string[];
+  redirectUri: string;
+  ...Record<never>;
+}
+
+alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
+
+/** Present for an additional user only; the owner is unrestricted. */
+model ApiSessionOwner {
+  role: "owner";
+  ...Record<never>;
+}
+
+model ApiSessionMember {
+  role: "member";
+  createProjects: boolean;
+  projects: ApiSessionMemberProject[];
+  ...Record<never>;
+}
+
+/** Which authority the server confirmed for this user. A client that has not read it holds neither. */
+@oneOf
+union ApiSessionPrincipal {
+  owner: ApiSessionOwner,
+  member: ApiSessionMember,
+}
+
+model ApiSessionMemberProject {
+  projectId: string;
+  permissions: MemberPermission[];
 }
 
 model ApiSessionBody {
-  ownerId: string;
+  userId: string;
   authenticated: true;
   authorScope: string;
-  ...Record<unknown>;
+  principal: ApiSessionPrincipal;
+  ...Record<never>;
 }
 
 model PublicJobBody {
@@ -185,7 +210,7 @@ model PublicJobBody {
   createdAt: utcDateTime;
   updatedAt: utcDateTime;
   finishedAt: utcDateTime | null;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 @minValue(0.0) @maxValue(1.0)
@@ -203,61 +228,58 @@ model InboxItemBody {
   userId: string | null;
   projectKey: string;
   createdAt: utcDateTime;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxListBody {
   items: InboxItemBody[];
   unreadCount: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxReadAllBody {
   marked: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxReadItemBody {
   item: InboxItemBody;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model RecentActivityItemBody {
   sceneId: string;
   sentenceOffset: int32 | null;
   baseRevisionId?: string;
-  pageIndex?: int32 | null;
+  pageIndex: int32 | null;
   deviceType: "desktop" | "mobile";
   updatedAt: utcDateTime;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model RecentActivityBody {
   items: RecentActivityItemBody[];
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
-// Desktop Web wire row schemas are emitted as components for the generated
-// client; the published operations retain their approved legacy envelopes.
 model DesktopModuleResponseItem {
   id: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
   availability: "not-included" | "disabled" | "enabled-idle" | "active";
   version?: string;
   activeJobs: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model DesktopContributionResponseItem {
-  contractVersion?: 1;
-  kind?: "panel" | "editor-adornment" | "context-action";
-  contexts?: ("workspace" | "editor" | "reading")[];
-  multipleInstances?: boolean;
+  contractVersion: 1;
+  kind: "panel" | "editor-adornment" | "context-action";
+  contexts: ("workspace" | "editor" | "reading")[];
+  multipleInstances: boolean;
   id: string;
   module: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
-  slot: "editor" | "dock" | "inspection" | "review" | "settings";
   title: string;
   action: string;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model DesktopJobList is Array<PublicJobBody>;
@@ -265,7 +287,7 @@ model CommitRecord {
   hash: string;
   date: string;
   message: string;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model CommitRecordList is Array<CommitRecord>;
@@ -320,7 +342,6 @@ model ProjectTreeResponse {
 model ProjectSceneBody {
   id?: string;
   title?: string;
-  text?: string;
   revision?: string;
   ...Record<unknown>;
 }
@@ -490,7 +511,7 @@ model PersistenceChangeSetDesktopDocumentCreate {
     orderKey: string;
     appendToEnd?: boolean;
     markdown: string;
-    authorId: string;
+    authorId?: string;
     idempotencyKey: string;
   };
   hierarchy?: PersistenceChangeSetDesktopHierarchy;
@@ -521,8 +542,8 @@ model PersistenceChangeSetDesktopDocumentSave {
     baseRevisionId: string;
     changes: DocumentChange[];
     @pattern("^[0-9a-f]{64}$") resultingSha256: string;
-    authorId: string;
-    clientId: string;
+    authorId?: string;
+    clientId?: string;
     idempotencyKey: string;
   };
 }
@@ -534,7 +555,7 @@ model PersistenceChangeSetDesktopDocumentRestore {
     documentId: string;
     baseRevisionId: string;
     sourceRevisionId: string;
-    authorId: string;
+    authorId?: string;
     idempotencyKey: string;
   };
 }
@@ -615,7 +636,7 @@ model PersistenceChangeSetDesktopKnowledgeMerge {
   type: "knowledge.merge";
   command: {
     projectId: string; sourceId: string; targetId: string; @minValue(1) projectVersion: int32;
-    @pattern("^[0-9a-f]{64}$") previewDigest: string; actorId: string;
+    @pattern("^[0-9a-f]{64}$") previewDigest: string; actorId?: string;
     origin: "author" | "external-agent"; auditId: string; generatedAliasId: string; plan: JsonObject;
   };
 }
@@ -641,7 +662,7 @@ union PersistenceChangeSetDesktopOperation {
 model PersistenceChangeSetDesktopBody {
   id: string;
   projectId: string;
-  authorId: string;
+  authorId?: string;
   status: "proposed" | "approved" | "applied" | "rejected";
   operations: PersistenceChangeSetDesktopOperation[];
   readSet: PersistenceChangeSetDesktopReadEntry[];
@@ -651,10 +672,10 @@ model PersistenceChangeSetDesktopBody {
   idempotencyKey: string;
   createdAt: utcDateTime;
   approvedAt: utcDateTime | null;
-  approvedBy: string | null;
+  approvedBy?: string | null;
   appliedAt: utcDateTime | null;
   rejectedAt: utcDateTime | null;
-  rejectedBy: string | null;
+  rejectedBy?: string | null;
 }
 
 model PersistenceChangeSetDesktopListBody {
@@ -776,6 +797,7 @@ model CoreProposalStatusBody {
   proposal: CoreChangeProposalBody;
   payloadComplete?: boolean;
   originalDigest?: string;
+  createdBy?: { subject: string; clientId?: string; };
   operationIds?: string[];
   state: "proposed" | "partially_approved" | "approved" | "applied";
   approvedOperationIds: string[];
@@ -841,7 +863,7 @@ model ManuscriptSnapshotReadBody {
   manuscriptSnapshot?: {
     id?: string; sceneId?: string; manuscriptId?: string; createdAt?: int64; charCount?: int32;
     source?: "postgres"; label?: string; trigger?: "manual" | "submit" | "idle";
-    body?: string; document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
+    document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
     ...Record<unknown>;
   };
   ...Record<unknown>;
@@ -2017,6 +2039,9 @@ model ProjectAuditEntryBody {
   source: "edit-operation" | "native-change-set" | "owner-operation" | "core-proposal";
   operation: string;
   actorKind: "owner" | "external-agent" | "unknown";
+  /** The actor is an additional user, who is neither of the kinds above. */
+  actorMember?: true;
+  proposer?: { actorId: string; clientId?: string; };
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;

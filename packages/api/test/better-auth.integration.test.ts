@@ -415,16 +415,15 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       },
     });
 
-    const social = await client.signIn.social({
-      provider: 'workspace-oidc',
-      callbackURL: `${loginPage.pathname}${loginPage.search}`,
-      requestSignUp: true,
-      disableRedirect: true,
-    });
-    assert.ok(social.data?.url, `OIDC sign-in failed: ${JSON.stringify(social.error)}`);
-    const upstreamAuthorize = new URL(social.data.url);
-    assert.equal(upstreamAuthorize.searchParams.get('redirect_uri'), `${origin}/api/auth/callback/workspace-oidc`);
-    const upstream = await fetch(social.data.url, { redirect: 'manual' });
+    await fixture.activateOwnerOidc();
+    const signIn = (await client.$fetch('/sign-in/sso', {
+      method: 'POST',
+      body: { providerId: 'codexia-owner-oidc', callbackURL: `${loginPage.pathname}${loginPage.search}`, disableRedirect: true },
+    })) as { data?: { url?: string }; error?: unknown };
+    assert.ok(signIn.data?.url, `OIDC sign-in failed: ${JSON.stringify(signIn.error)}`);
+    const upstreamAuthorize = new URL(signIn.data.url);
+    assert.equal(upstreamAuthorize.searchParams.get('redirect_uri'), `${origin}/api/auth/sso/callback/codexia-owner-oidc`);
+    const upstream = await fetch(signIn.data.url, { redirect: 'manual' });
     const callback = upstream.headers.get('location');
     assert.ok(callback, 'IdP authorization must return to the configured OIDC callback');
     const callbackResponse = await apiRequest(callback, { redirect: 'manual', headers: { cookie: cookieHeader() } });
@@ -507,7 +506,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     );
     const cookieSession = await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader() } });
     assert.equal(cookieSession.status, 200);
-    assert.equal((await cookieSession.json()).ownerId, fixture.ownerSubject);
+    assert.equal((await cookieSession.json()).userId, fixture.ownerSubject);
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader(), authorization: `Bearer ${accessToken}` } })).status,
       403,
@@ -560,7 +559,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const apiSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     const apiSessionBody = await apiSession.json();
     assert.equal(apiSession.status, 200, JSON.stringify(apiSessionBody));
-    assert.deepEqual(apiSessionBody, { authenticated: true, ownerId: fixture.ownerSubject, authorScope: 'owner' });
+    assert.deepEqual(apiSessionBody, {
+      authenticated: true,
+      userId: fixture.ownerSubject,
+      authorScope: 'owner',
+      principal: { role: 'owner' },
+    });
 
     const restartedMetadata = await apiRequest(`${origin}/.well-known/oauth-authorization-server/api/auth`, {
       headers: { accept: 'application/json' },
@@ -628,11 +632,11 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const ownerIdentityResponse = await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: ownerHeaders });
     assert.equal(ownerIdentityResponse.status, 200);
     const ownerIdentity = (await ownerIdentityResponse.json()) as {
-      provider: { status: string };
+      provider: string;
       clients: Array<{ clientId: string; name: string; redirectUris: string[]; disabled: boolean }>;
       consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;
     };
-    assert.equal(ownerIdentity.provider.status, 'operator-configured-unverified');
+    assert.equal(ownerIdentity.provider, 'active');
     assert.ok(ownerIdentity.clients.some(client => client.clientId === fixture.iosClientId));
     assert.ok(ownerIdentity.consents.some(consent => consent.clientId === fixture.iosClientId));
     assert.doesNotMatch(JSON.stringify(ownerIdentity), /clientSecret|sensitive|fixture-introspector-secret/u);

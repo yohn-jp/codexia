@@ -317,7 +317,15 @@ test('Backup Console displays fixture-backed evidence and recovers a lost probe 
 
 type BackupDatabase = ConstructorParameters<typeof BackupConsoleStore>[0];
 
-const realBackupTest = test.extend<{ backup: { origin: string; scope: string; admin: BackupDatabase; executor: BackupConsoleExecutor } }>({
+const realBackupTest = test.extend<{
+  backup: {
+    origin: string;
+    scope: string;
+    admin: BackupDatabase;
+    executor: BackupConsoleExecutor;
+    activateOwnerOidc: () => Promise<void>;
+  };
+}>({
   backup: async ({ context, page }, use) => {
     const databaseUrl = process.env.CODEXIA_E2E_DATABASE_URL;
     if (!databaseUrl) throw new Error('The Backup Console browser test requires a disposable PostgreSQL database');
@@ -386,7 +394,8 @@ const realBackupTest = test.extend<{ backup: { origin: string; scope: string; ad
       });
       expect(draft.status(), await draft.text()).toBe(200);
 
-      await use({ origin, scope, admin, executor });
+      const activateOwnerOidc = fixture.activateOwnerOidc.bind(fixture);
+      await use({ origin, scope, admin, executor, activateOwnerOidc });
     } finally {
       try {
         try {
@@ -532,6 +541,7 @@ realBackupTest(
     await page.getByRole('button', { name: '状態を更新', exact: true }).click();
     expect((await denied).status()).toBe(401);
     await expect(page.getByRole('alert')).toContainText('所有者セッションが失効しました');
+    await backup.activateOwnerOidc();
     await page.getByRole('button', { name: '所有者セッションを再確認', exact: true }).click();
     await expect(page.getByRole('heading', { name: '所有者としてサインイン', exact: true })).toBeVisible();
     await expect(nav).toHaveCount(0);

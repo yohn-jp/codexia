@@ -749,6 +749,7 @@ test('project audit records committed owner changes, deduplicates native revisio
       operation: string;
       actorId: string;
       actorKind: string;
+      proposer?: { actorId: string; clientId?: string };
       beforeVersion: number;
       afterVersion: number;
       targets: unknown;
@@ -828,6 +829,7 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(appliedRows.entries.length, 4);
   assert.equal(appliedRows.entries[0]?.operation, 'document.create');
   assert.equal(appliedRows.entries[0]?.actorKind, 'owner');
+  assert.deepEqual(appliedRows.entries[0]?.proposer, { actorId: 'external-agent' });
   assert.equal(appliedRows.entries[0]?.actorId, 'verified-owner');
   assert.equal(appliedRows.entries[0]?.beforeVersion, p.version + 3);
   assert.equal(appliedRows.entries[0]?.afterVersion, p.version + 4);
@@ -864,7 +866,7 @@ test('project audit records committed owner changes, deduplicates native revisio
     message: 'audit fixture',
   };
   const proposal = { id: randomUUID(), snapshot, source: 'author' as const, operations: [operation] };
-  await core.propose(p.id, proposal);
+  await core.propose(p.id, proposal, undefined, { subject: 'proposer-a', clientId: 'client-x' });
   await core.approve(p.id, { proposalId: proposal.id, operationIds: [operation.id], authorScope: 'verified-owner' });
   const receipt = await core.apply(p.id, operation);
   assert.ok(receipt.appliedAt);
@@ -874,6 +876,7 @@ test('project audit records committed owner changes, deduplicates native revisio
   assert.equal(coreRows.entries[0]?.operation, 'core.proposal.apply');
   assert.equal(coreRows.entries[0]?.actorId, 'verified-owner');
   assert.equal(coreRows.entries[0]?.proposalId, proposal.id);
+  assert.deepEqual(coreRows.entries[0]?.proposer, { actorId: 'proposer-a', clientId: 'client-x' });
   assert.ok(!JSON.stringify(coreRows).includes('private core notes'));
   // An untrusted idempotency key resembling an applied Core operation must not hide a verified owner edit.
   const separate = await handlePersistenceOperation('persistence_documents_post', {
@@ -936,5 +939,6 @@ test('project audit records committed owner changes, deduplicates native revisio
   const historical = legacyRows.entries.find(row => row.proposalId === legacyProposal.id);
   assert.equal(historical?.occurredAt, null);
   assert.equal(historical?.actorKind, 'unknown');
+  assert.equal(historical?.proposer, undefined);
   assert.equal(legacyRows.entries.at(-1)?.id, historical?.id, 'unknown dates use a stable ordering, not mutable module updatedAt');
 });

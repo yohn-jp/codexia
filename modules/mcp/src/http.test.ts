@@ -493,9 +493,8 @@ test('writing context and its metadata-only manifest expose saved-scene provenan
       data: {
         scene: { id: 'scene-one', title },
         sceneRevision: 'scene-rev-1',
-        manuscript: { id: 'manuscript-one' },
+        manuscript: { id: 'manuscript-one', body: savedText },
         manuscriptRevision: 'manuscript-rev-1',
-        manuscriptBody: savedText,
       },
     };
   };

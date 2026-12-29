@@ -17,13 +17,14 @@ INSERT INTO document_revision (project_id, document_id, id, markdown, sha256, au
   VALUES ('${projectId}', '${documentId}', '${revisionId}', 'kept text', repeat('0', 64), 'codexia-fixture-owner');
 UPDATE document SET head_revision_id = '${revisionId}' WHERE id = '${documentId}';
 COMMIT;`;
-const keptDataQuery = `SELECT jsonb_build_array(
-  (SELECT jsonb_agg(jsonb_build_array(id, title) ORDER BY id) FROM project),
-  (SELECT jsonb_agg(jsonb_build_array(id, title, head_revision_id) ORDER BY id) FROM document),
-  (SELECT jsonb_agg(jsonb_build_array(id, markdown, sha256, author_id) ORDER BY id) FROM document_revision),
-  (SELECT jsonb_agg(jsonb_build_array(id, email) ORDER BY id) FROM codexia_auth."user"),
-  (SELECT jsonb_agg(jsonb_build_array("providerId", "accountId", "userId") ORDER BY "accountId") FROM codexia_auth.account),
-  (SELECT jsonb_agg("clientId" ORDER BY "clientId") FROM codexia_auth."oauthClient"))`;
+const keptDataQuery = `SELECT jsonb_build_object(
+  'projects', (SELECT jsonb_agg(jsonb_build_array(id, title) ORDER BY id) FROM project),
+  'documents', (SELECT jsonb_agg(jsonb_build_array(id, title, head_revision_id) ORDER BY id) FROM document),
+  'revisions', (SELECT jsonb_agg(jsonb_build_array(id, markdown, sha256, author_id) ORDER BY id) FROM document_revision),
+  'users', (SELECT jsonb_agg(jsonb_build_array(id, email) ORDER BY id) FROM codexia_auth."user"),
+  'passkeys', (SELECT jsonb_agg(jsonb_build_array(id, "userId", "credentialID", "publicKey") ORDER BY id) FROM codexia_auth.passkey),
+  'clients', (SELECT jsonb_agg("clientId" ORDER BY "clientId") FROM codexia_auth."oauthClient"),
+  'accounts', COALESCE((SELECT jsonb_agg(jsonb_build_array("providerId", "accountId", "userId") ORDER BY "accountId") FROM codexia_auth.account), '[]'::jsonb))`;
 
 const readJSON = async path => JSON.parse(await readFile(path, 'utf8'));
 const output = async result => (await result).stdout.trim();
@@ -542,8 +543,10 @@ export async function runApplicationLifecycle(ctx) {
   await seedDatabaseSentinel(ctx);
   await db(ctx, manuscriptSeed);
   const keptData = await db(ctx, keptDataQuery);
+  // A Passkey-enrolled owner does not need any linked OIDC account.
+  const { accounts, ...requiredData } = JSON.parse(keptData);
   assert.ok(
-    JSON.parse(keptData).every(rows => rows?.length > 0),
+    Array.isArray(accounts) && Object.values(requiredData).every(rows => rows?.length > 0),
     'Manuscript or owner identity is missing before the upgrade',
   );
   // A release with migration steps since the published one needs the operator's approved plan for this upgrade.

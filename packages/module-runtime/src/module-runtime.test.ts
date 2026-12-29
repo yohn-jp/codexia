@@ -366,6 +366,37 @@ test('author-only actions are hidden from and denied to external agents before e
   }
 });
 
+test('publishing writes are listed only for hosts that can attribute them to a publishing author', async () => {
+  const metadata = manifest('story');
+  const action: ModuleAction = {
+    id: 'publish',
+    effect: 'propose',
+    publishingAuthorOnly: true,
+    inputSchema: schema,
+    outputSchema: schema,
+    async invoke(_input, context) {
+      return { ok: true, snapshot: context.reader.snapshot, data: {} };
+    },
+  };
+  const runtime = new ModuleRuntime({
+    manifests: [metadata],
+    enabled: ['story'],
+    cacheDirectory: '/tmp/codexia-runtime-test',
+    loaders: { story: async () => definition(metadata, action) },
+  });
+  try {
+    const host = { ...readContext(), access: 'owner' as const };
+    assert.deepEqual(await runtime.listActions(host), []);
+    const publisher = { ...host, proposeOwnModuleRecord: async () => assert.fail('listing must not propose') };
+    assert.deepEqual(
+      (await runtime.listActions(publisher)).map(({ id }) => id),
+      ['story.publish'],
+    );
+  } finally {
+    await runtime.shutdown();
+  }
+});
+
 test('authenticated action catalogs expose only a cloned module domain job descriptor', async () => {
   const metadata = manifest('speaker');
   const declaration = { type: 'speaker-eval', privateExtra: 'must not escape' };
@@ -2418,6 +2449,11 @@ test('composition contributions validate kind and host contexts independently of
   for (const invalid of [
     null,
     { contractVersion: 2 },
+    { contractVersion: undefined },
+    { kind: undefined },
+    { contexts: undefined },
+    { multipleInstances: undefined },
+    { slot: 'dock' },
     { kind: 'script' },
     { contexts: [] },
     { contexts: ['editor', 'editor'] },
@@ -2435,12 +2471,12 @@ test('composition contributions validate kind and host contexts independently of
             {
               id: 'search.terms',
               module: 'search',
-              slot: 'editor',
               title: 'Terms',
               action: 'lookup',
               contractVersion: 1,
               kind: 'editor-adornment',
               contexts: ['editor', 'reading'],
+              multipleInstances: false,
               ...(invalid ?? {}),
             } as never,
           ],

@@ -2,11 +2,7 @@ import { createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { ownerSetupSchema } from '../owner-setup-store.js';
 
-export function codexiaAuthMethodsPlugin(
-  oidcConfigured: boolean,
-  ownerSetupEnabled: boolean,
-  managedOidcActive: (adapter: unknown) => Promise<unknown>,
-) {
+export function codexiaAuthMethodsPlugin(ownerSetupEnabled: boolean, oidcActive: (adapter: unknown) => Promise<unknown>) {
   return {
     id: 'codexia-auth-methods',
     schema: {
@@ -27,8 +23,7 @@ export function codexiaAuthMethodsPlugin(
       authMethods: createAuthEndpoint('/codexia/auth-methods', { method: 'GET' }, async ctx => {
         return ctx.json({
           passkey: true,
-          upstreamOidc: oidcConfigured,
-          managedOidc: Boolean(await managedOidcActive(ctx.context.adapter)),
+          oidc: Boolean(await oidcActive(ctx.context.adapter)),
         });
       }),
     },

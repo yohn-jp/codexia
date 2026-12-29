@@ -115,7 +115,14 @@ function AuditHistory({
             const { changeSetId, documentId } = entry;
             const operation = auditOperationLabel(entry.operation, labelOperation);
             const subject = auditSubject(entry, documentNames);
-            const actor = entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明';
+            const actor =
+              entry.actorKind === 'owner'
+                ? '作者'
+                : entry.actorMember
+                  ? '利用者'
+                  : entry.actorKind === 'external-agent'
+                    ? '外部AI'
+                    : '主体不明';
             const occurredAt = formatDateTime(entry.occurredAt);
             return (
               <li key={entry.id}>
@@ -159,6 +166,12 @@ function AuditHistory({
                   <details>
                     <summary className={styles.coreNote}>記録の詳細</summary>
                     <p className={styles.coreNote}>実行主体ID: {entry.actorId ?? '記録なし'}</p>
+                    {entry.proposer !== undefined && (
+                      <p className={styles.coreNote}>
+                        提案主体ID: {entry.proposer.actorId}
+                        {entry.proposer.clientId !== undefined && `（クライアント: ${entry.proposer.clientId}）`}
+                      </p>
+                    )}
                     {entry.clientId !== null && <p className={styles.rowTarget}>クライアント: {entry.clientId}</p>}
                     <p className={styles.coreNote}>
                       作品の版: {describeVersion(entry.beforeVersion)} → {describeVersion(entry.afterVersion)}

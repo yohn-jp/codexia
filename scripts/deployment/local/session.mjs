@@ -307,6 +307,16 @@ function stopIfUnresumable(input) {
     );
 }
 
+// The removed operator-configured provider stops the run before any sign-in or Cloudflare change closes its callback.
+function stopIfLegacyOperatorOidc(host) {
+  if (host.topology?.legacyOperatorOidc === true)
+    throw new NeedsAction(
+      'LEGACY_OPERATOR_OIDC',
+      '稼働中の認証設定が、廃止した運用者設定OIDC（CODEXIA_OIDC_ISSUER）を使っています。何も変更していません',
+      '導入済みのreleaseでOwnerのPasskeyを確認し、IdPに <公開origin>/api/auth/sso/callback/codexia-owner-oidc を登録して /console/identity で検証・有効化し、同じOwnerでのログインを確認してから、そのreleaseへPasskeyのみの認証設定を適用して再実行',
+    );
+}
+
 // R5 and R6 approvals expire (the lifecycle contract's approval period); R4 and R8 are not given a window here.
 const WINDOW_FILES = Object.freeze({ R5: 'r5-approval-window.json', R6: 'r6-approval-window.json' });
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -1000,6 +1010,7 @@ export async function runLocalBootstrap({ command, deps }) {
       await deps.configureTarget?.();
       running(deps);
       const assertResumable = host => {
+        stopIfLegacyOperatorOidc(host);
         if (!deps.recoverRestored) stopIfUnresumable({ plan: null, host, image: release.admission.certificate.image });
       };
       // Local, read-only and independent of Cloudflare: a host that cannot be observed stops here, before any external sign-in.

@@ -236,7 +236,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
         name: 'Not directly applied',
         bibleProjectId: mcpProjectId,
         operationId: 'coauthor-settings-test',
-        base_revision: 'missing',
+        baseRevision: 'missing',
       },
     };
     const series = await client.callTool({ name: 'invoke_action', arguments: seriesArgs });

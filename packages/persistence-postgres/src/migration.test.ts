@@ -407,6 +407,11 @@ test('the project audit migration keeps historical edit receipts without inventi
     for (const file of files) await rm(path.join(directory, 'migrations', file));
   };
   const audited = await release(t);
+  await withoutStep(audited, 'project-member', ['project-member.sql', 'project-member.auth.sql']);
+  // The member tables are appended after the audit table.
+  const auditedPublic = path.join(audited, 'public.sql');
+  const [beforeMembers] = (await readFile(auditedPublic, 'utf8')).split('-- Codexia business authorization of additional users');
+  await writeFile(auditedPublic, beforeMembers ?? '');
   await withoutStep(audited, 'mcp-resource-identifier', ['mcp-resource-identifier.auth.sql']);
   const previous = await release(t, audited);
   await withoutStep(previous, 'project-operation-audit', ['project-operation-audit.sql']);

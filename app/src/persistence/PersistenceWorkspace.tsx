@@ -27,6 +27,7 @@ import { workspaceContributions } from '../contributions/catalog';
 import { ProposalReview } from '../contributions/ProposalReview';
 import type { EvidenceRangeRequest, ManuscriptInputHandle } from '../editor/ManuscriptInput';
 import { loadTypographySettings } from '../editor/typography';
+import { useWorkAccess } from '../session-access';
 import { DesktopShell } from '../shells/desktop/DesktopShell';
 import { editorTypographyVars, readerMaxWidth, readerTypographyVars } from '../styles.css';
 import { applyThemeMode, loadThemeMode, persistThemeMode } from '../theme';
@@ -317,7 +318,8 @@ export function PersistenceWorkspace({
   );
   const missingExplicitRouteDocument = Boolean(project && explicitRouteDocumentUnavailable);
   const openDocumentMissingFromOutline = active?.document.projectId === projectId && outlineReadyProject === projectId && !selectedDocument;
-  const canCreateDocument = outlineReadyProject === projectId && !!projectId && documents.length < 999;
+  const { canWrite, canApprove } = useWorkAccess(projectId);
+  const canCreateDocument = canWrite && outlineReadyProject === projectId && !!projectId && documents.length < 999;
   const documentOutline = useMemo(() => buildDocumentOutline(documents), [documents]);
   // Only the open project's list names documents; a list still held for another project names none.
   const documentNames = useMemo(() => documentPlaceNames(documents.filter(item => item.projectId === projectId)), [documents, projectId]);
@@ -901,7 +903,13 @@ export function PersistenceWorkspace({
   const conflictHead =
     active && saveProjection.conflictRevisionId && active.remoteHead?.id === saveProjection.conflictRevisionId ? active.remoteHead : null;
   const editorReadOnly =
-    !hasWriter || Boolean(journalError) || journal === null || restoring || sessionBlocked || saveProjection.protection === 'other-tab';
+    !canWrite ||
+    !hasWriter ||
+    Boolean(journalError) ||
+    journal === null ||
+    restoring ||
+    sessionBlocked ||
+    saveProjection.protection === 'other-tab';
   const editor = (
     <EditorColumn>
       {active && !hasWriter && !sessionBlocked && (
@@ -1203,6 +1211,7 @@ export function PersistenceWorkspace({
           <NativeChangeSetReview
             key={projectId}
             projectId={projectId}
+            canWrite={canApprove}
             showCoreReviews={Boolean(journalError)}
             documentNames={documentNames}
             requestedChangeSetId={nativeReviewRequest?.projectId === projectId ? nativeReviewRequest.changeSetId : undefined}
@@ -1213,6 +1222,7 @@ export function PersistenceWorkspace({
           {journal !== null && (
             <ProposalReview
               projectId={projectId}
+              canWrite={canApprove}
               authorScope={authorScope}
               journal={journal}
               proposals={proposals}

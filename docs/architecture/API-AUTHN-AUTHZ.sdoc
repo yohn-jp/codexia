@@ -64,7 +64,7 @@ STATEMENT: >>>
 - 上流OIDCによってBetter Auth userを認証する。**上流のID tokenやaccess tokenは、Codexia APIのbearer credentialではない。** 設定済みのCodexia API audience向けにBetter Authが発行した下流access tokenだけを`Authorization: Bearer`で提示できる。
 - 下流APIのAccess TokenはOpaqueに統一する。Better Authの `oauthProvider({ disableJwtPlugin: true, storeTokens: "hashed", enforcePerClientResources: true, refreshTokenReuseInterval: 0 })` を用い、JWT Plugin、AT署名鍵/JWKS、RFC 9068検証、JWT互換経路を廃止する。下流OAuthはID Tokenを要求しない。`requireOpenId: false` とし、iOS/MCPのclient scopeから不要なOIDC identity scopeを除く。上流OIDCの署名・issuer・audience・nonce検証は別責務として維持する。
 - 上流OIDC providerを有効にするときは、保守されているBetter Auth OIDC federation pluginでDiscovery、ID tokenの署名、issuer、audience、nonce、時刻を検証する。owner管理OIDCでは、保護されたruntimeが許可するHTTPS originを定め、その範囲内でownerがprovider credentialを登録候補にする。sign-in時にclientが選んだissuerを信頼せず、`alg=none`を受け入れず、Discovery、JWKS、introspectionが利用できない場合に暗黙にfallbackしない。
-- **(`iss`, `sub`)**のような安定したidentity keyを使う。email addressは表示・検証用属性であり、安全で安定した認可の主キーではない。単一author構成では、受け入れたidentityを明示的に設定されたownerに結び付ける。別identityに対する有効なtokenからowner権限を与えない。
+- **(`iss`, `sub`)**のような安定したidentity keyを使う。email addressは表示・検証用属性であり、安全で安定した認可の主キーではない。単一author構成では、受け入れたidentityを明示的に設定されたownerに結び付ける。別identityに対する有効なtokenからowner権限を与えない。招待した追加利用者は別の内部userとし、[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の権限だけを与える。
 - ATは既存の300秒、RTは既存の30日設定を維持する。更新は公式OAuth Provider、RT Rotationを用いる。資格をログ、配信物、IPA、GitHub Secretsに出力しない。`offline_access` は明示同意された継続利用に限定し、Session終了とGrant取消を区別する。
 <<<
 
@@ -109,7 +109,7 @@ project、文書、階層ノード、revision、提案、承認、操作、snaps
 4. 更新処理では、既存のPostgreSQL単位のrevision／version前提条件、冪等性識別子、原子的な書き込み検査を維持する。後から権限や対象範囲が変わった場合、事前に作成されたproposalや古いsnapshotで迂回できてはならない。
 5. 制限付きのMCP／外部agentへの許可を維持する。**認証済みauthor**向けOAuth bearerは、読取り・計算・変更要求のscopeと明示的な作品割当・モードに制限されたMCP bearerと明確に区別する。汎用bearer、Cloudflare assertion、provider scope文字列のいずれも、`approve`、`apply`、author専用job、原稿変更を暗黙に許可しない。
 
-認可はAPI境界で強制し、transaction内でtime-of-check/time-of-useの隙間を閉じる必要がある箇所でも再検証する。controllerに`if (owner)`を散在させて実装しない。現在の単一author domainにpolicy engine（Cerbos/OpenFGA）は必要ない。具体的なproject共有要件が正当化する場合に限り採用する。
+認可はAPI境界で強制し、transaction内でtime-of-check/time-of-useの隙間を閉じる必要がある箇所でも再検証する。controllerに`if (owner)`を散在させて実装しない。作品共有は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の割当表とFastifyの受付で扱い、policy engine（Cerbos/OpenFGA）は採用しない。
 <<<
 
 [[/SECTION]]
@@ -156,7 +156,7 @@ TITLE: Better Auth単体構成におけるowner bearer
 [TEXT]
 MID: c73877561ad08c9825f86d34a10b4867
 STATEMENT: >>>
-Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。`CODEXIA_OIDC_ISSUER`、`CODEXIA_OIDC_CLIENT_ID`、`CODEXIA_OIDC_CLIENT_SECRET`は、上流OIDCを使う場合に限り一組で設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。MCPのresourceは同じoriginの`/mcp`に固定し、設定項目を持たない。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
+Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。上流OIDCは起動入力を持たず、[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, 所有者が管理するOIDC登録と有効化]だけで設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。MCPのresourceは同じoriginの`/mcp`に固定し、設定項目を持たない。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
 
 上流OIDC providerには、`CODEXIA_PUBLIC_ORIGIN`とBetter Authのcallback routeから決まるHTTPS callback URIを完全一致で登録する。callback routeの定義はBetter AuthのAPI設定とルート契約に従い、本書に実行時の観測値を複製しない。
 
@@ -187,7 +187,7 @@ TITLE: 採用済み目標：Passkeyを優先する認証とID管理
 [TEXT]
 MID: 0013eafe84dfacb5d96735eb6ae6d70e
 STATEMENT: >>>
-**規範的な目標。** 既存のAPI protocol、principal、所有、原稿の境界を適用する。対象は独立した単一owner構成に限り、multi-tenant identity、SAML、SCIM、新しい組織role、独立identity serviceは含めない。
+**規範的な目標。** 既存のAPI protocol、principal、所有、原稿の境界を適用する。対象は独立した単一owner構成に限り、multi-tenant identity、SAML、SCIM、新しい組織role、独立identity serviceは含めない。招待した追加利用者は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]が所有する。
 <<<
 
 [[SECTION]]
@@ -218,10 +218,10 @@ STATEMENT: >>>
 | 領域 | 採用する正本／限定的な変更 |
 | --- | --- |
 | Passkey | 公式`@better-auth/passkey` server／client pluginと、保守される`passkey` tableを既存の明示的な`migrate:auth` workflowで追加する。公開認証hostnameから導出したHTTPS originと安定したRP IDを設定する。任意のrequest headerから信頼するRP／originを導出しない。登録と認証ではuser verificationを強制する。 |
-| OIDC federation | 移行完了時に、固定必須の`genericOAuth` providerを保守対象の`@better-auth/sso` OIDC登録・管理経路に置き換える。独立して書き込めるprovider正本を二つ設けない。SAMLや組織provisioningを有効にしない。単一ownerが選ぶproviderは、email domainから推測せず、固定の登録済みprovider IDを使う。 |
+| OIDC federation | 上流OIDCは保守対象の`@better-auth/sso` OIDC登録・管理経路だけを使う。独立して書き込めるprovider正本を二つ設けない。SAMLや組織provisioningを有効にしない。単一ownerが選ぶproviderは、email domainから推測せず、固定の登録済みprovider IDを使う。 |
 | 下流OAuth | `@better-auth/oauth-provider` のOpaque発行・公式Introspection/Revocationと既存registryを利用する。`@better-auth/mcp` を併設しない。JWT Pluginと独自失効台帳は廃止する |
 | Users／accounts | 内部owner user IDと紐付け済みOAuth owner subjectを維持する。identityは正確な`(issuer, sub)` linkとして保存する。email一致、IdP claim単独、client指定owner、`accountLinking.trustedProviders`だけを根拠に所有権を与えない。 |
-| 設定／secret | 目標構成では`CODEXIA_OIDC_*`を必須startup入力としない。公開origin、owner ID、署名／DB secret、下流client ID、API resource、許可する外部IdP originは運用者が明示的に管理する。保守対象pluginのtableを使い、provider recordを制限されたauth schemaに保存する。UI／API応答ではsecretを書き込み専用とし、log、frontend build、telemetry、公開artifactに出力しない。database／backup accessを保護し、credentialをrotationできるようにする。 |
+| 設定／secret | 上流providerのissuerとclient credentialはstartup入力にしない。公開origin、owner ID、署名／DB secret、下流client ID、API resource、許可する外部IdP originは運用者が明示的に管理する。保守対象pluginのtableを使い、provider recordを制限されたauth schemaに保存する。UI／API応答ではsecretを書き込み専用とし、log、frontend build、telemetry、公開artifactに出力しない。database／backup accessを保護し、credentialをrotationできるようにする。 |
 | Schema / lifecycle | 明示的なoffline migration、最小権限 `codexia_auth_runtime` を維持。起動時migration、別DB、第二auth router、fallback、Core schema変更は禁止。owner ID、Passkey、承認済みclient、復旧journalを保持し、旧JWT互換は要求しない |
 
 OIDCの実行時登録では、Better Auth SSOの既定動作を制限する。登録・更新・削除を行えるのは、検証済みの所有者本人だけとし（`providersLimit`、`guardProviderMutation`）、当初は**有効なproviderを最大1件**にする。任意の認証済み利用者には403を返す。`disableImplicitSignUp`を設定し、`resolveUser`も使って、呼出元が`requestSignUp: true`を送っても未知の利用者を拒否する。外部IDを紐付けられるのは、所有者が開始し、短時間のみ有効で一度だけ使え、sessionに束縛された登録transactionと、完全に検証されたIdPの`issuer + sub`がそろう場合に限る。既存の内部owner IDを返し、profileを維持する。他の利用者に紐付いたsubjectと、未承認のissuer変更を拒否し、信頼境界を変えるときは所有者に改めて認証を求める。providerの削除・rotationによって所有者のidentityを暗黙に置き換えてはならない。
@@ -339,8 +339,8 @@ MID: 804b91b0692dadd9b47c04e761dd4f56
 STATEMENT: >>>
 | ID | 必要な証拠 |
 | --- | --- |
-| AUTH-01 | 空の`codexia_auth` schemaで`CODEXIA_OIDC_*`を設定せず、運用者の承認後にPasskey優先owner登録、再起動、sign-in、author API認可が成功すること。公開登録、owner重複、一度使った／期限切れbootstrap challengeが失敗すること。 |
-| AUTH-02 | 既存OIDC owner、project、署名済みtokenがauth-schema migration後も維持されること。Passkey登録が同一内部ownerに紐付くこと。WebAuthn assertionの欠落・偽造・誤RP／origin／challenge／user verificationが失敗し、重複登録と最後の手段の削除が拒否されること。 |
+| AUTH-01 | 空の`codexia_auth` schemaで上流providerを登録せず、運用者の承認後にPasskey優先owner登録、再起動、sign-in、author API認可が成功すること。公開登録、owner重複、一度使った／期限切れbootstrap challengeが失敗すること。 |
+| AUTH-02 | 既存Owner、project、発行済みgrantがauth-schema migration後も維持されること。Passkey登録が同一内部ownerに紐付くこと。WebAuthn assertionの欠落・偽造・誤RP／origin／challenge／user verificationが失敗し、重複登録と最後の手段の削除が拒否されること。 |
 | AUTH-03 | OIDC ownerの登録、rotation、無効化、再有効化が動作すること。未知の`issuer + sub`、偽装email一致、`requestSignUp: true`、非ownerによるSSO登録・変更、未承認／SSRF issuer、Discovery失敗をすべてfail closedとすること。error後も直前まで有効だったproviderとPasskeyが利用できること。 |
 | AUTH-04 | Desktop Web／consoleのCookie Session、Passkey、session／consent失効、再認証、draft保護、focus／keyboardを実browserで検証する。Native SwiftUIのPKCE／OS認証、Keychain rotation、draft保護を物理iPhoneで確認する。 |
 | AUTH-05 | iOS/MCP public-client PKCE、exact redirect、Opaque発行とresource束縛、機密clientの非cache Introspection、AT/RT種別混同拒否、issuer/audience/subject/client/scope/expiry検証、個別AT失効と兄弟AT維持、Consent/Code/AT/RTの原子的取消、同時rotation/reuse、offline grant、DB/authority停止を実PostgreSQLで検証。Desktop CookieのCSRF・即時Session失効、iOSの安定owner IDも検証する |

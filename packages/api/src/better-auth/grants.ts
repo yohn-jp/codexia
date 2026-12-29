@@ -86,8 +86,16 @@ export async function revokeSessionCredentials(adapter: CredentialAdapter, sessi
   }
 }
 
-/** Delete a client's unused codes, access tokens and whole refresh families; one user's, or every user's. */
-export async function revokeClientCredentials(transaction: CredentialAdapter, clientId: string, userId?: string): Promise<void> {
+/**
+ * Delete unused codes, access tokens and whole refresh families: of one client (one user's, or every user's), or of one
+ * user across every client.
+ */
+export async function revokeClientCredentials(
+  transaction: CredentialAdapter,
+  clientId: string | undefined,
+  userId?: string,
+): Promise<void> {
+  if (clientId === undefined && userId === undefined) throw new Error('Credential revocation needs a client or a user');
   // Better Auth 1.7.x stores outstanding authorization codes in its
   // verification model as typed JSON. A code already issued before
   // withdrawal otherwise does not re-check consent at redemption.
@@ -113,7 +121,7 @@ export async function revokeClientCredentials(transaction: CredentialAdapter, cl
         return (
           record?.type === 'authorization_code' &&
           (userId === undefined || record.userId === userId) &&
-          record.query?.client_id === clientId
+          (clientId === undefined || record.query?.client_id === clientId)
         );
       })
       .map(row => row.id);
@@ -123,7 +131,10 @@ export async function revokeClientCredentials(transaction: CredentialAdapter, cl
     after = rows.at(-1)?.id;
     if (rows.length < 100) break;
   }
-  const grantWhere = [{ field: 'clientId', value: clientId }, ...(userId === undefined ? [] : [{ field: 'userId', value: userId }])];
+  const grantWhere = [
+    ...(clientId === undefined ? [] : [{ field: 'clientId', value: clientId }]),
+    ...(userId === undefined ? [] : [{ field: 'userId', value: userId }]),
+  ];
   await transaction.deleteMany({ model: 'oauthAccessToken', where: grantWhere });
   // Delete the full refresh family, including rotated rows with replay
   // responses; a revoked timestamp alone can leave replay state usable.

@@ -7,6 +7,7 @@ import {
   isModulePreservationArchivePath,
   isPrivatePublishingPath,
   normalizedProposal,
+  type ProposalCreator,
   type ProposalStatus,
   type SnapshotId,
 } from '@codexia/contracts';
@@ -179,14 +180,14 @@ export class ModuleProposals {
    * a projection only: Core proposals keep per-operation approval/application,
    * while native ChangeSets keep their single transactional receipt.
    */
-  async listAuthorReviews(projectId: string, limit = 50): Promise<AuthorReviewItem[]> {
+  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Author review page size must be between 1 and 200');
     return this.persistence.read(async reader => {
       const project = await reader.getProject(pid(projectId));
       if (!project) fail(404, 'project_not_found', 'Project not found');
       const [proposalQueue, changeSets] = await Promise.all([
         reader.listProposalReviewQueue([pid(projectId)], AUTHORITY, limit),
-        reader.listChangeSets(pid(projectId), limit),
+        reader.listChangeSets(pid(projectId), limit, excludeSources ? { excludeSources } : undefined),
       ]);
       const coreItems: AuthorReviewItem[] = proposalQueue.records
         .filter(({ record }) => record.key.startsWith('proposal:'))
@@ -233,7 +234,7 @@ export class ModuleProposals {
       return { ...found.status, stale: isStale(found.status, project.version) };
     });
   }
-  async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
+  async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
     try {
       assertPersistedProposal(input);
     } catch (error) {
@@ -262,6 +263,10 @@ export class ModuleProposals {
           Boolean(prior) !== Boolean(coauthor) ||
           (coauthor && (prior?.subject !== coauthor.subject || prior?.clientId !== coauthor.clientId))
         ) {
+          fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
+        }
+        const author = registered.status.createdBy;
+        if (author && creator && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
           fail(409, 'proposal_identity_conflict', 'Proposal identity has a different actor or mode');
         }
         if (proposalDigest(registered.status.proposal) !== proposalDigest(proposal)) {
@@ -304,6 +309,7 @@ export class ModuleProposals {
         applications: [],
         appliedOperationIds: [],
         stale: false,
+        ...(creator ? { createdBy: creator } : {}),
       };
       await transaction.saveModuleRecord({
         projectId: pid(projectId),
@@ -384,8 +390,9 @@ export class ModuleProposals {
     });
   }
 
-  async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
-    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation));
+  /** `appliedBy` is whoever asked for the application; the content stays attributed to the approver. */
+  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
+    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation, undefined, appliedBy));
   }
 
   private async applyIn(
@@ -393,6 +400,7 @@ export class ModuleProposals {
     projectId: string,
     operation: ChangeOperation,
     coauthorProposalId?: string,
+    appliedBy?: string,
   ): Promise<ApplyReceipt> {
     try {
       assertChangeOperation(operation);
@@ -466,7 +474,7 @@ export class ModuleProposals {
       generation: operation.generation,
       projectVersion: after.project.version,
       appliedAt: new Date().toISOString(),
-      appliedBy: authorId,
+      appliedBy: appliedBy ?? authorId,
       operationDigest: digest,
       beforeProjectVersion: manifest.project.version,
       revisions: operation.writes.map(write => ({

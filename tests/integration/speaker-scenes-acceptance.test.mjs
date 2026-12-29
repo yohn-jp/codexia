@@ -118,14 +118,14 @@ test("Speaker scene picker and corpus use Story's canonical scene set in Postgre
   const canonical = successfulData(
     await runtime.invokeAction('story', 'story.entities.list', { type: 'scene' }, host),
     'story.entities.list',
-  );
+  ).entities;
   const canonicalIds = new Set(canonical.map(entity => entity.id));
   assert.deepEqual(canonicalIds, new Set([ids.sceneOne, ids.sceneTwo]));
   assert.ok(
     successfulData(
       await runtime.invokeAction('story', 'story.entities.list', { type: 'character' }, host),
       'story.entities.list characters',
-    ).some(entity => entity.id === 'char-uma'),
+    ).entities.some(entity => entity.id === 'char-uma'),
   );
 
   const speakerScenes = successfulData(await runtime.invokeAction('speaker', 'speaker.scenes.list', {}, host), 'speaker.scenes.list');

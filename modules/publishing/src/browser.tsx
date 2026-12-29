@@ -777,7 +777,12 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Section>
       ) : null}
       <Actions>
-        <Button tone="primary" disabled={readState !== 'ready' || busy} onClick={() => void save()}>
+        <Button
+          data-action="publishing.episodes.propose"
+          tone="primary"
+          disabled={readState !== 'ready' || busy}
+          onClick={() => void save()}
+        >
           {busy ? '保存中…' : 'レビューに保存'}
         </Button>
       </Actions>
@@ -950,7 +955,12 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
           時間です。承認・適用するまで読者は開けません。公開後は作品に保存した本文の更新が閲覧に反映されます。作者用ノートと選択範囲外の本文は公開されません。
         </Help>
         <Actions>
-          <button type="submit" className={part('primary')} disabled={busy || !readerOrigin || !options.some(item => item.id === scopeId)}>
+          <button
+            data-action="publishing.shares.create"
+            type="submit"
+            className={part('primary')}
+            disabled={busy || !readerOrigin || !options.some(item => item.id === scopeId)}
+          >
             {busy ? '準備中…' : 'リンク発行の提案を作成'}
           </button>
         </Actions>
@@ -978,7 +988,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
                   </span>
                   {!share.revokedAt && (
                     <Actions>
-                      <Button disabled={busy} onClick={() => void revoke(share.id)}>
+                      <Button data-action="publishing.shares.revoke" disabled={busy} onClick={() => void revoke(share.id)}>
                         失効の提案を作成
                       </Button>
                     </Actions>
