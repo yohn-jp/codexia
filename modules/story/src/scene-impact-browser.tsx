@@ -56,12 +56,24 @@ export function useSceneImpact(
     };
   }, [target, intent]);
 
+  const lifetime = context.snapshotSignal ?? context.signal;
+  useLayoutEffect(() => {
+    const invalidate = () => {
+      request.current++;
+      setNavigationError('');
+      setState(previous => ({ ...previous, preview: previous.preview.status === 'idle' ? previous.preview : { status: 'stale' } }));
+    };
+    if (lifetime.aborted) invalidate();
+    lifetime.addEventListener('abort', invalidate, { once: true });
+    return () => lifetime.removeEventListener('abort', invalidate);
+  }, [lifetime]);
+
   const preview: Preview =
     state.intent === intent ? state.preview : { status: state.target === target && state.preview.status !== 'idle' ? 'stale' : 'idle' };
   const update = (next: Preview) => setState({ target, intent, preview: next });
   const active = (generation: number) =>
     generation === request.current &&
-    !context.signal.aborted &&
+    !lifetime.aborted &&
     context.snapshot.projectId === projectId &&
     context.snapshot.projectVersion === projectVersion;
   const cancel = () => {
@@ -71,7 +83,7 @@ export function useSceneImpact(
   };
 
   async function load(previous?: ImpactPage) {
-    if (!sceneId || !patch || Object.keys(patch).length === 0) return;
+    if (lifetime.aborted || !sceneId || !patch || Object.keys(patch).length === 0) return;
     const generation = ++request.current;
     update({ status: 'loading' });
     setNavigationError('');
@@ -104,7 +116,7 @@ export function useSceneImpact(
   }
 
   async function open(reference: SceneReference, revisionKind: 'scene' | 'file') {
-    if (!context.navigateDocument) return;
+    if (lifetime.aborted || !context.navigateDocument) return;
     const generation = ++request.current;
     setNavigationError('');
     try {
@@ -126,8 +138,9 @@ export function useSceneImpact(
 
   return {
     preview,
-    enabled: !!sceneId && !!patch && Object.keys(patch).length > 0,
-    blocksProposal: preview.status !== 'idle' && preview.status !== 'ready',
+    basisExpired: lifetime.aborted,
+    enabled: !lifetime.aborted && !!sceneId && !!patch && Object.keys(patch).length > 0,
+    blocksProposal: lifetime.aborted || (preview.status !== 'idle' && preview.status !== 'ready'),
     proposalRevision: preview.status === 'ready' ? preview.impact.source.revision : baseRevision,
     load,
     cancel,
@@ -249,7 +262,9 @@ export function SceneImpactPanel({
         {preview.status !== 'idle' ? <Button onClick={review.cancel}>影響確認を取り消す</Button> : null}
       </Actions>
       {preview.status === 'loading' ? <Notice role="status">変更の影響を調べています。</Notice> : null}
-      {preview.status === 'stale' ? <Notice role="status">入力が変わりました。もう一度影響を確認してください。</Notice> : null}
+      {preview.status === 'stale' ? (
+        <Notice role="status">{review.basisExpired ? changedVersion : '入力が変わりました。もう一度影響を確認してください。'}</Notice>
+      ) : null}
       {preview.status === 'error' ? <Notice role="alert">影響を取得できませんでした。{preview.message}</Notice> : null}
       {review.navigationError ? <Notice role="alert">{review.navigationError}</Notice> : null}
       {impact ? (

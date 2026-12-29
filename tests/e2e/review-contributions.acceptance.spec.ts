@@ -7,7 +7,13 @@ import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
-import { createOAuthWritingFixture, replaceManuscript, useLayoutControl } from './postgres-fixture';
+import {
+  createOAuthWritingFixture,
+  expectServerSaved,
+  openProtectionDetails,
+  replaceManuscript,
+  useLayoutControl,
+} from './postgres-fixture';
 
 const zukanPath = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
 const scenePath = 'plot/volumes/vol-review/chapters/ch-review/scenes/scene-review.yaml';
@@ -539,6 +545,26 @@ test('Story checks registered scene impact before proposing and returns from the
     await sourceDocument.click();
     await expect(editor.locator('.cm-content')).toHaveText(draft);
     expect(await readReviewFiles(project.id, [scenePath, manuscriptPath])).toEqual(baseline);
+    // A committed manuscript revision changes the host basis without discarding touched panel inputs.
+    await page.unroute(`**/api/v1/persistence/projects/${project.id}/documents/*`);
+    await replaceManuscript(page, '保存した新しい本文。');
+    const protection = await openProtectionDetails(page);
+    const save = protection.getByRole('button', { name: /今すぐ保存|作品への保存を再試行|保存結果を確認して再試行/u });
+    await expect
+      .poll(
+        async () =>
+          ((await save.count()) > 0 && (await save.isEnabled())) ||
+          (await page.locator('.pg-save-state').getAttribute('data-state')) === 'saved',
+      )
+      .toBe(true);
+    if ((await save.count()) && (await save.isEnabled())) await save.click();
+    await expectServerSaved(page);
+    if (!(await panel.isVisible())) await page.getByRole('tab', { name: '作中世界の状態', exact: true }).click();
+    await expect(start).toHaveValue('6');
+    await expect(end).toHaveValue('7');
+    await expect(affected).toHaveCount(0);
+    await expect(propose).toBeDisabled();
+    await expect(analyze).toBeDisabled();
   } finally {
     release();
   }
