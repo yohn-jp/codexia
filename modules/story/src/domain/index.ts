@@ -51,6 +51,9 @@ export type {
   ThreadLifecycleWarning,
   ThreadLifecycleWarningCode,
   ThreadMention,
+  ThreadPayoffCandidate,
+  ThreadPayoffImpact,
+  ThreadPayoffReason,
   ThreadSceneTextInput,
 } from './threadLifecycle.js';
 export {
@@ -61,6 +64,7 @@ export {
   findFinalVolumeId,
   findThreadMentionsByEmbedding,
   findThreadMentionsByKeyword,
+  findThreadPayoffImpact,
 } from './threadLifecycle.js';
 export type { ThreadStatusEntry, ThreadStatusLabel } from './threadStatus.js';
 export { collectSceneTextInputs, getThreadStatus } from './threadStatus.js';

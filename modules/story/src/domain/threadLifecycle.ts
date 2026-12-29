@@ -1,4 +1,4 @@
-import { compareDocumentOrder } from './graph.js';
+import { compareDocumentOrder, orderedStoryScenes } from './graph.js';
 import { buildMentionDictionary, findMentions, type MentionDictionary } from './mentionIndex.js';
 import { type StoryEntity, type StoryGraphInput, type StoryLink, type StorySnapshotResult, snapshotResult } from './types.js';
 
@@ -98,14 +98,91 @@ function plantSceneIds(threadId: string, links: readonly StoryLink[]): Set<strin
   return ids;
 }
 
-function payoffSceneIds(threadId: string, links: readonly StoryLink[], resolution?: string): Set<string> {
-  const ids = new Set<string>();
-  if (resolution) ids.add(resolution);
+export type ThreadPayoffReason = 'thread-resolution' | 'thread-payoff' | 'scene-payoff';
+
+function payoffSceneIds(threadId: string, links: readonly StoryLink[], resolution?: string): Map<string, Set<ThreadPayoffReason>> {
+  const ids = new Map<string, Set<ThreadPayoffReason>>();
+  const add = (sceneId: string, reason: ThreadPayoffReason) => ids.set(sceneId, (ids.get(sceneId) ?? new Set()).add(reason));
+  if (resolution) add(resolution, 'thread-resolution');
   for (const link of links) {
-    if (link.from === threadId && link.kind === 'payoff') ids.add(link.to);
-    if (link.to === threadId && link.kind === 'payoff') ids.add(link.from);
+    if (link.from === threadId && link.kind === 'payoff') add(link.to, 'thread-payoff');
+    if (link.to === threadId && link.kind === 'payoff') add(link.from, 'scene-payoff');
   }
   return ids;
+}
+
+export interface ThreadPayoffCandidate {
+  sceneId: string;
+  name?: string;
+  path: string;
+  metadataRevision: string;
+  reasons: ThreadPayoffReason[];
+  /** More than one saved file declares this scene ID. */
+  duplicateId: boolean;
+}
+
+export interface ThreadPayoffImpact {
+  projectVersion: number;
+  thread: { id: string; name?: string; metadataRevision: string };
+  source: { sceneId: string; name?: string; metadataRevision?: string };
+  /** Indirect candidates, in work order. They are not evidence of a fact. */
+  candidates: ThreadPayoffCandidate[];
+  /** Registered payoff IDs that do not name a scene in this snapshot. */
+  missing: Array<{ sceneId: string; reasons: ThreadPayoffReason[] }>;
+}
+
+/** Explicitly registered payoff scenes to revisit when a scene stops presenting a thread. Reads no manuscript text. */
+export function findThreadPayoffImpact(
+  input: StoryGraphInput & {
+    threadId: string;
+    plantSceneId: string;
+    revisions: ReadonlyMap<string, string>;
+    duplicateIds: ReadonlyMap<string, readonly string[]>;
+  },
+): StorySnapshotResult<ThreadPayoffImpact> {
+  const thread = input.entities.get(input.threadId);
+  if (thread?.type !== 'thread') throw new TypeError(`Story thread was not found: ${input.threadId}`);
+  if (!plantSceneIds(thread.id, input.links).has(input.plantSceneId))
+    throw new TypeError(`Scene does not plant this thread: ${input.plantSceneId}`);
+
+  const revisionOf = (entity: StoryEntity) => input.revisions.get(entity.filePath) ?? '';
+  const payoffs = payoffSceneIds(thread.id, input.links, thread.resolution);
+  const order = new Map(orderedStoryScenes(input).map(({ scene }, index) => [scene.id, index]));
+  const scenes: StoryEntity[] = [];
+  const missing: ThreadPayoffImpact['missing'] = [];
+  for (const [sceneId, reasons] of payoffs) {
+    const scene = input.entities.get(sceneId);
+    if (scene?.type === 'scene') scenes.push(scene);
+    else missing.push({ sceneId, reasons: [...reasons] });
+  }
+  // A scene under a missing chapter or volume has no position, but it stays listed after the placed ones.
+  scenes.sort(
+    (a, b) =>
+      (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size) || compareDocumentOrder(a, b, input.documentOrderByEntityId),
+  );
+  const source = input.entities.get(input.plantSceneId);
+  return snapshotResult(input.snapshot, {
+    projectVersion: input.snapshot.projectVersion,
+    thread: { id: thread.id, name: thread.name, metadataRevision: revisionOf(thread) },
+    source: {
+      sceneId: input.plantSceneId,
+      // A missing or non-scene registration can still be removed, but it is never named as a scene.
+      ...(source?.type === 'scene' ? { name: sceneTitle(source), metadataRevision: revisionOf(source) } : {}),
+    },
+    candidates: scenes.map(scene => ({
+      sceneId: scene.id,
+      name: sceneTitle(scene),
+      path: scene.filePath,
+      metadataRevision: revisionOf(scene),
+      reasons: [...(payoffs.get(scene.id) ?? [])],
+      duplicateId: input.duplicateIds.has(scene.id),
+    })),
+    missing,
+  });
+}
+
+function sceneTitle(scene: StoryEntity): string | undefined {
+  return scene.name ?? (typeof scene.raw.title === 'string' ? scene.raw.title : undefined);
 }
 
 export function findThreadMentionsByKeyword(
