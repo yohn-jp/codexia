@@ -172,9 +172,18 @@ function makeSnapshotStore() {
     content: '---\nid: scene-one\n---\n\nA harbor at night.\n',
     revision: 'body-revision',
   };
+  const documentId = '74182b28-459c-4bf1-b9bd-0ec48917ad4e';
+  const revisionId = '11111111-1111-4111-8111-111111111111';
+  const manuscriptDocument = {
+    ...document,
+    fromUtf16: 0,
+    toUtf16: document.content.length,
+    totalUtf16: document.content.length,
+    nextFromUtf16: null,
+  };
   const scene = (sceneId: string) => ({
-    scene: { id: sceneId, title: 'Opening', text: 'A harbor at night.', revision: 'scene-revision' },
-    document,
+    scene: { id: sceneId, title: 'Opening', revision: 'scene-revision' },
+    document: { ...manuscriptDocument, documentId, baseRevisionId: revisionId },
     metadata: { path: 'plot/volumes/v1/chapters/c1/scenes/scene-one.yaml', content: 'id: scene-one\n', revision: 'metadata-revision' },
   });
   const store = Object.assign(makeStore(), {
@@ -195,7 +204,7 @@ function makeSnapshotStore() {
       };
     },
     async resolveSnapshotDocument(_projectId: string, path: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, documentId: path === document.path ? '74182b28-459c-4bf1-b9bd-0ec48917ad4e' : null };
+      return { snapshot: pinned ?? SNAPSHOT, documentId: path === document.path ? documentId : null };
     },
     async readTreeSnapshot(_projectId: string, pinned?: SnapshotId) {
       snapshotReads.push({ kind: 'tree', pinned });
@@ -208,13 +217,17 @@ function makeSnapshotStore() {
     async listManuscriptSnapshots(_projectId: string, manuscriptId: string, sceneId?: string, pinned?: SnapshotId) {
       return {
         snapshot: pinned ?? SNAPSHOT,
-        snapshots: [
-          { id: '11111111-1111-4111-8111-111111111111', manuscriptId, sceneId, createdAt: Date.now(), charCount: 18, source: 'postgres' },
-        ],
+        documentId,
+        headRevisionId: revisionId,
+        nextBefore: null,
+        snapshots: [{ id: revisionId, manuscriptId, sceneId, createdAt: Date.now(), charCount: 18, source: 'postgres' }],
       };
     },
     async readManuscriptSnapshot(_projectId: string, snapshotId: string, manuscriptId: string, _sceneId?: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, document } };
+      return {
+        snapshot: pinned ?? SNAPSHOT,
+        manuscriptSnapshot: { id: snapshotId, manuscriptId, documentId, document: manuscriptDocument },
+      };
     },
     async searchSnapshot(_projectId: string, query: string, limit = 20, pinned?: SnapshotId) {
       pinnedReads.push(pinned?.projectVersion);
