@@ -182,8 +182,7 @@ export class EventStreams {
       }
       // Chained so a restricted stream keeps the order of publication; an unreadable decision delivers nothing.
       stream.delivery = (stream.delivery ?? Promise.resolve()).then(async () => {
-        if (jobId !== undefined && (await accepts(jobId).catch(() => false)) && this.streams.has(response))
-          this.write(response, frame);
+        if (jobId !== undefined && (await accepts(jobId).catch(() => false)) && this.streams.has(response)) this.write(response, frame);
       });
     }
   }

@@ -296,18 +296,17 @@ export function createRequestAdmission(dependencies: {
     const effectPermission = (effect: ActionDescriptor['effect']): MemberPermission => (effect === 'propose' ? 'propose' : 'read');
     const canReviewPrivateChangeSets = isAuthor && holds('publish');
     const hasAuth = isAuthor || isBearer;
+    // Without a selected work there is nothing to check yet: the handler restricts results to the assignment.
+    const holdsEffect = (effect: ActionDescriptor['effect']): boolean => !resolvedProjectId || holds(effectPermission(effect));
     const effects = ['read', 'compute', 'propose'] as const;
     const mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined =
       admittedMcpClient || member
         ? effects.filter(
-            effect =>
-              (!admittedMcpClient || admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect])) &&
-              holds(effectPermission(effect)),
+            effect => (!admittedMcpClient || admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect])) && holdsEffect(effect),
           )
         : undefined;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
-      if (!holds(effectPermission(effect)))
-        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
+      if (!holdsEffect(effect)) throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
       if (!admittedMcpClient) return;
       const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
       if (admittedMcpClient.scopes.includes(requiredScope)) return;
@@ -340,29 +339,34 @@ export function createRequestAdmission(dependencies: {
     const withCoauthorGrant: WithCoauthorGrant | undefined =
       admittedMcpClient && authenticateOAuthMcp && betterAuth.withCoauthorGrant
         ? async action =>
-            betterAuth.withCoauthorGrant(admittedMcpClient.clientId, resolvedProjectId, async revision => {
-              // Re-check the actual bearer in the same lock as revocation and grant mutations.
-              // Even a request already admitted when the mode changed cannot inherit the new grant.
-              const current = await authenticateOAuthMcp
-                .verify(bearer)
-                .then(claims => authenticateOAuthMcp.authorize(claims))
-                .catch(rejectOAuth);
-              assertAssignedProject(resolvedProjectId, current.projectIds);
-              if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
-                throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
-              deadline?.throwIfAborted();
-              if (revision === undefined) return action(undefined);
-              return action({
-                subject: current.userId,
-                clientId: current.clientId,
-                grantRevision: revision,
-                assertActive: () => {
-                  deadline?.throwIfAborted();
-                  if (current.authorization.expiresAt <= Date.now())
-                    throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
-                },
-              });
-            }, admittedMcpClient.userId)
+            betterAuth.withCoauthorGrant(
+              admittedMcpClient.clientId,
+              resolvedProjectId,
+              async revision => {
+                // Re-check the actual bearer in the same lock as revocation and grant mutations.
+                // Even a request already admitted when the mode changed cannot inherit the new grant.
+                const current = await authenticateOAuthMcp
+                  .verify(bearer)
+                  .then(claims => authenticateOAuthMcp.authorize(claims))
+                  .catch(rejectOAuth);
+                assertAssignedProject(resolvedProjectId, current.projectIds);
+                if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
+                  throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
+                deadline?.throwIfAborted();
+                if (revision === undefined) return action(undefined);
+                return action({
+                  subject: current.userId,
+                  clientId: current.clientId,
+                  grantRevision: revision,
+                  assertActive: () => {
+                    deadline?.throwIfAborted();
+                    if (current.authorization.expiresAt <= Date.now())
+                      throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                  },
+                });
+              },
+              admittedMcpClient.userId,
+            )
         : undefined;
     const referencedProjects = new Set(resolvedProjectId ? [resolvedProjectId] : []);
     const requireCurrentMcpAssignment = async (projectIds: readonly string[] = []): Promise<void> => {

@@ -1,6 +1,6 @@
-import type { MemberAccessStore } from '../member-access.js';
 import { createHmac } from 'node:crypto';
 import { mcpResourceUrl } from '@codexia/contracts';
+import type { MemberAccessStore } from '../member-access.js';
 import type { SetupRegistration } from '../owner-setup-store.js';
 
 export interface BetterAuthRuntimeConfig {

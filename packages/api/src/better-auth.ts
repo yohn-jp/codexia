@@ -26,7 +26,14 @@ import {
 import { createPasskeyManagementGuard, createPasskeyPlugin } from './better-auth/passkey.js';
 import { resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
-import { isMcpClientPermitted, listMcpClientGrants, mcpClientManagement, readCoauthorGrant, readMcpClientProjects, readMcpClientRevision } from './mcp-clients.js';
+import {
+  isMcpClientPermitted,
+  listMcpClientGrants,
+  mcpClientManagement,
+  readCoauthorGrant,
+  readMcpClientProjects,
+  readMcpClientRevision,
+} from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
 import { hasPermission, permittedProjectIds } from './member-access.js';
 import { findMemberMcpGrant, isActiveMember, memberManagement } from './members.js';
@@ -104,7 +111,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
               create: {
                 before: async (session, hookContext) =>
                   session.userId === normalOwnerId ||
-                  (hookContext && (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), session.userId)))
+                  (config.memberAccess &&
+                    hookContext &&
+                    (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), session.userId)))
                     ? { data: session }
                     : false,
               },
@@ -177,6 +186,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             ownerSecurity({
               origin: publicOrigin.origin,
               ownerId: normalOwnerId,
+              members: Boolean(config.memberAccess),
               oauthClientIds: async database => [
                 ...config.ownerClientIds,
                 ...(await listMcpClientGrants(database)).map(grant => grant.clientId),
@@ -217,7 +227,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     audience,
     mcpResource,
     isMcpClientPermitted,
-    isActiveMember: async userId => isActiveMember((await auth.$context).adapter, userId),
+    isActiveMember: async userId => Boolean(config.memberAccess) && isActiveMember((await auth.$context).adapter, userId),
     hasMcpDelegation: async (userId, clientId) => (await findMemberMcpGrant((await auth.$context).adapter, userId, clientId)) !== null,
   });
   /** The member's delegation, bounded by its current assignment; undefined when it may not use this client. */
@@ -316,7 +326,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       return readMcpClientProjects((await auth.$context).adapter, clientId, mcpResource);
     },
     async isActiveMember(userId: string): Promise<boolean> {
-      return isActiveMember((await auth.$context).adapter, userId);
+      return Boolean(config.memberAccess) && isActiveMember((await auth.$context).adapter, userId);
     },
     async withCoauthorGrant<T>(
       clientId: string,
@@ -326,8 +336,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     ): Promise<T> {
       return withOAuthGrantMutationLock(issuer, async () => {
         const adapter = (await auth.$context).adapter;
-        if (userId === undefined || userId === config.ownerSubject)
-          return action(await readCoauthorGrant(adapter, clientId, projectId));
+        if (userId === undefined || userId === config.ownerSubject) return action(await readCoauthorGrant(adapter, clientId, projectId));
         // A member applies directly only while it may both write and approve that project itself.
         const delegation = await memberDelegation(userId, clientId);
         const coauthor =

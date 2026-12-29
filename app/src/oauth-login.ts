@@ -101,3 +101,25 @@ export async function fetchAuthMethodAvailability(fetcher: typeof fetch = fetch,
   }
   return value as AuthMethodAvailability;
 }
+
+/** The invitation token travels in the fragment, so it never reaches a server log or a referrer. */
+export function invitationToken(hash: string): string | undefined {
+  const value = new URLSearchParams(hash.replace(/^#/u, '')).get('invitation');
+  return value && /^[A-Za-z0-9_-]{43}$/u.test(value) ? value : undefined;
+}
+
+/** Starts the identity-provider sign-in that the invitation is bound to and returns the provider address. */
+export async function startInvitationSignIn(token: string, fetcher: typeof fetch = fetch): Promise<string> {
+  const response = await fetcher('/api/auth/codexia/invitation/start', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).catch(() => undefined);
+  const body: unknown = response?.ok ? await response.json().catch(() => undefined) : undefined;
+  const url = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined;
+  if (typeof url !== 'string') throw new Error('招待を利用できません。期限切れ、使用済み、または取り消された可能性があります。');
+  return url;
+}

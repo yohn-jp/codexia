@@ -5,8 +5,8 @@ import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock } from './better-auth/mutation-lock.js';
-import { MEMBER_PERMISSIONS, type MemberAccessStore, type MemberPermission, permittedProjectIds } from './member-access.js';
 import { listMcpClientGrants } from './mcp-clients.js';
+import { MEMBER_PERMISSIONS, type MemberAccessStore, type MemberPermission, permittedProjectIds } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Additional users (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc). Better Auth owns identities, sessions and
@@ -56,7 +56,9 @@ export interface MemberMcpGrant {
 }
 
 export function memberMcpGrantId(userId: string, clientId: string): string {
-  return createHash('sha256').update(JSON.stringify([userId, clientId])).digest('base64url');
+  return createHash('sha256')
+    .update(JSON.stringify([userId, clientId]))
+    .digest('base64url');
 }
 
 export async function findMember(adapter: unknown, userId: string): Promise<MemberRecord | null> {
@@ -105,7 +107,9 @@ export interface MemberSignInContext {
 }
 
 export function stateDigest(digestKey: string, state: string): string {
-  return createHmac('sha256', digestKey).update(JSON.stringify(['invitation-state', state])).digest('base64url');
+  return createHmac('sha256', digestKey)
+    .update(JSON.stringify(['invitation-state', state]))
+    .digest('base64url');
 }
 
 /**
@@ -210,10 +214,7 @@ const projectGrants = z
   .array(
     z.strictObject({
       projectId: z.string().uuid(),
-      permissions: z
-        .array(z.enum(MEMBER_PERMISSIONS))
-        .min(1)
-        .max(MEMBER_PERMISSIONS.length),
+      permissions: z.array(z.enum(MEMBER_PERMISSIONS)).min(1).max(MEMBER_PERMISSIONS.length),
     }),
   )
   .max(500);

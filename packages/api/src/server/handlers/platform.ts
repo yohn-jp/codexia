@@ -1,8 +1,8 @@
 import { CONTRACT_VERSION, type ModuleStatus } from '@codexia/contracts';
 import type { Persistence } from '@codexia/persistence-contracts';
 import type { EventStreams } from '../../event-streams.js';
-import { type MemberAccessStore, permittedProjectIds } from '../../member-access.js';
 import type { JobHistoryStore } from '../../job-history-store.js';
+import { type MemberAccessStore, permittedProjectIds } from '../../member-access.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
 import { httpFailure, isHttpFailure, requirePathParam } from '../http-support.js';
 import { type ServerLifecycle, startupMark } from '../lifecycle.js';
@@ -113,6 +113,7 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
         ...(member
           ? {
               member: {
+                userId: member.userId,
                 createProjects: member.createProjects,
                 projects: [...member.projects].map(([projectId, permissions]) => ({ projectId, permissions: [...permissions] })),
               },

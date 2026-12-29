@@ -25,7 +25,7 @@ export interface OAuthMcpPrincipal {
   readonly issuer: string;
   readonly userId: string;
   /** The delegating user is not the owner; its own assignment bounds every operation. */
-  readonly member: boolean;
+  readonly member?: true;
   readonly clientId: string;
   /** Project IDs assigned to this registered client; never inferred from subject or token claims. */
   readonly projectIds: readonly string[];
@@ -71,7 +71,7 @@ export function createOAuthMcpAuthenticator(options: OAuthMcpOptions) {
         kind: 'external-mcp',
         issuer: claims.issuer,
         userId: claims.subject,
-        member,
+        ...(member ? { member: true as const } : {}),
         clientId: claims.clientId,
         projectIds,
         scopes: OAUTH_MCP_SCOPES.filter(scope => claims.scopes.includes(scope)),

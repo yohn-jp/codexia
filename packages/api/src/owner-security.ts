@@ -31,6 +31,8 @@ const freshPaths = new Set([
 interface OwnerSecurityPolicyOptions {
   readonly origin: string;
   readonly ownerId: string;
+  /** Set when additional users are configured; only then may a non-owner session consent. */
+  readonly members?: boolean;
 }
 
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
@@ -124,7 +126,7 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
           handler: createAuthMiddleware(async ctx => {
             const result = await getAuthoritativeSessionFromCtx(ctx);
             if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
-            if (result.user.id !== options.ownerId && !(await isActiveMember(ctx.context.adapter, result.user.id)))
+            if (result.user.id !== options.ownerId && !(options.members && (await isActiveMember(ctx.context.adapter, result.user.id))))
               reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
           }),
         },

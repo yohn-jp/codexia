@@ -1,92 +1,14 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { createServer, type IncomingMessage } from 'node:http';
+import { createHmac, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
+import { startOidcProvider } from './fixtures/oidc-provider.js';
 
 const AUTH_SECRET = 'codexia-fixture-auth-secret-at-least-32-bytes-long';
 const ORIGIN = 'http://127.0.0.1:4319';
 const MANAGEMENT = `${ORIGIN}/api/auth/codexia/owner-security/oidc`;
-
-async function body(request: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(Buffer.from(chunk as Buffer));
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-/** A controllable provider: it echoes the requested nonce unless a scenario overrides it. */
-async function startIdp() {
-  const keys = await generateKeyPair('RS256');
-  const jwk = { ...(await exportJWK(keys.publicKey)), kid: 'k', use: 'sig', alg: 'RS256' };
-  const codes = new Map<string, { nonce: string; challenge: string }>();
-  const idp = {
-    issuer: '',
-    subject: 'upstream-owner',
-    nonceOverride: undefined as string | undefined,
-    tokenEndpoint: undefined as string | undefined,
-    redirectDiscovery: false,
-    close: async () => {},
-  };
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url ?? '/', idp.issuer);
-    const json = (value: unknown, status = 200) => {
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(value));
-    };
-    if (url.pathname === '/.well-known/openid-configuration' && idp.redirectDiscovery) {
-      response.writeHead(302, { location: `${idp.issuer}/moved` });
-      response.end();
-    } else if (url.pathname === '/.well-known/openid-configuration' || url.pathname === '/moved') {
-      json({
-        issuer: idp.issuer,
-        authorization_endpoint: `${idp.issuer}/authorize`,
-        token_endpoint: idp.tokenEndpoint ?? `${idp.issuer}/token`,
-        jwks_uri: `${idp.issuer}/jwks`,
-        response_types_supported: ['code'],
-        subject_types_supported: ['public'],
-        id_token_signing_alg_values_supported: ['RS256'],
-        token_endpoint_auth_methods_supported: ['client_secret_post'],
-      });
-    } else if (url.pathname === '/jwks') json({ keys: [jwk] });
-    else if (url.pathname === '/authorize') {
-      const nonce = url.searchParams.get('nonce');
-      const challenge = url.searchParams.get('code_challenge');
-      if (!nonce || !challenge) return json({ error: 'invalid_request' }, 400);
-      const code = randomUUID();
-      codes.set(code, { nonce, challenge });
-      const callback = new URL(url.searchParams.get('redirect_uri') ?? '');
-      callback.searchParams.set('code', code);
-      callback.searchParams.set('state', url.searchParams.get('state') ?? '');
-      response.writeHead(302, { location: callback.toString() });
-      response.end();
-    } else if (url.pathname === '/token') {
-      const form = new URLSearchParams(await body(request));
-      const issued = codes.get(form.get('code') ?? '');
-      const challenge = createHash('sha256')
-        .update(form.get('code_verifier') ?? '')
-        .digest('base64url');
-      if (issued?.challenge !== challenge) return json({ error: 'invalid_grant' }, 400);
-      const idToken = await new SignJWT({ email: 'owner@example.test', email_verified: true, nonce: idp.nonceOverride ?? issued.nonce })
-        .setProtectedHeader({ alg: 'RS256', kid: 'k' })
-        .setIssuer(idp.issuer)
-        .setAudience('managed-client')
-        .setSubject(idp.subject)
-        .setIssuedAt()
-        .setExpirationTime('5m')
-        .sign(keys.privateKey);
-      json({ access_token: 'upstream', token_type: 'Bearer', expires_in: 300, id_token: idToken });
-    } else json({}, 404);
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
-  idp.issuer = `http://127.0.0.1:${address.port}`;
-  idp.close = () => new Promise<void>(resolve => server.close(() => resolve()));
-  return idp;
-}
 
 test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before activation and admits only that identity', {
   skip: !process.env.CODEXIA_AUTH_TEST_DATABASE_URL,
@@ -98,7 +20,7 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
   const reset = new Pool({ connectionString: databaseUrl });
   await reset.query('DROP SCHEMA IF EXISTS codexia_auth CASCADE; CREATE SCHEMA codexia_auth');
   await reset.end();
-  const idp = await startIdp();
+  const idp = await startOidcProvider();
   const ownerId = 'owner-1';
   const runtimes: ReturnType<typeof createBetterAuthRuntime>[] = [];
   /** Each call is a separate process view of the same database and operator secret. */

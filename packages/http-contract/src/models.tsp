@@ -168,6 +168,7 @@ model OAuthConsentContextBody {
 
 /** Present for an additional user only; the owner is unrestricted. */
 model ApiSessionMember {
+  userId: string;
   createProjects: boolean;
   projects: ApiSessionMemberProject[];
 }

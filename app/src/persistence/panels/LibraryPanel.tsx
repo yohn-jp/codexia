@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
+import { useSessionMember } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading, fieldStyle } from '../../ui/field.css';
@@ -42,6 +43,7 @@ export function LibraryPanel({
   handle?: Ref<LibraryPanelHandle>;
   children?: ReactNode;
 }) {
+  const canCreateWork = useSessionMember()?.createProjects ?? true;
   const management = useRef<HTMLElement>(null);
   const projectSelect = useRef<HTMLSelectElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
@@ -138,28 +140,30 @@ export function LibraryPanel({
             </Button>
           </>
         )}
-        <details className="pg-library-create" ref={creationDetails}>
-          <summary className={libraryStyle.summary} ref={creationSummary}>
-            作品を作成
-          </summary>
-          <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
-            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
-              作品名
-            </label>
-            <TextInput
-              id={`${idPrefix}-pg-project-title`}
-              ref={creationInput}
-              value={projectTitle}
-              onChange={event => setProjectTitle(event.target.value)}
-              maxCodePoints={256}
-              required
-              placeholder="作品名"
-            />
-            <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
-              {persistenceLabels.create}
-            </Button>
-          </form>
-        </details>
+        {Boolean(canCreateWork) && (
+          <details className="pg-library-create" ref={creationDetails}>
+            <summary className={libraryStyle.summary} ref={creationSummary}>
+              作品を作成
+            </summary>
+            <form className={libraryStyle.form} data-ux-control="LIB-01.B" onSubmit={event => void createProject(event)}>
+              <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-project-title`}>
+                作品名
+              </label>
+              <TextInput
+                id={`${idPrefix}-pg-project-title`}
+                ref={creationInput}
+                value={projectTitle}
+                onChange={event => setProjectTitle(event.target.value)}
+                maxCodePoints={256}
+                required
+                placeholder="作品名"
+              />
+              <Button tone="outline" size="control" type="submit" disabled={loading || !projectTitle.trim()}>
+                {persistenceLabels.create}
+              </Button>
+            </form>
+          </details>
+        )}
         <details
           ref={transfer.attachDisclosure}
           onToggle={event => {
@@ -200,18 +204,22 @@ export function LibraryPanel({
               選択中の作品をJSONでエクスポート
             </Button>
           )}
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
-            作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
-          </label>
-          <input
-            id={`${idPrefix}-pg-work-import`}
-            className={fieldStyle({ control: 'file' })}
-            data-ux-control="LIB-01.C"
-            type="file"
-            accept=".json,application/json,.zip,application/zip"
-            disabled={transfer.busy || loading}
-            onChange={event => void importPortableWork(event)}
-          />
+          {Boolean(canCreateWork) && (
+            <>
+              <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
+                作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
+              </label>
+              <input
+                id={`${idPrefix}-pg-work-import`}
+                className={fieldStyle({ control: 'file' })}
+                data-ux-control="LIB-01.C"
+                type="file"
+                accept=".json,application/json,.zip,application/zip"
+                disabled={transfer.busy || loading}
+                onChange={event => void importPortableWork(event)}
+              />
+            </>
+          )}
           {Boolean(transfer.busy) && <p role="status">作品データを処理中です。</p>}
           {Boolean(transfer.status) && <p role="status">{transfer.status}</p>}
         </details>

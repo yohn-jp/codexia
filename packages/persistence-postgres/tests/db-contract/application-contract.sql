@@ -63,7 +63,7 @@ VALUES ('11111111-1111-4111-8111-111111111111', 'contract-save-1', 'document.sav
 SELECT tables_are('public', ARRAY[
   'anchor_history', 'assertion', 'assertion_evidence', 'change_set',
   'document', 'document_revision', 'edit_operation', 'knowledge_alias', 'knowledge_node',
-  'knowledge_relation', 'mention_link', 'module_record', 'project', 'project_operation_audit', 'text_anchor'
+  'knowledge_relation', 'member', 'mention_link', 'module_record', 'project', 'project_member', 'project_operation_audit', 'text_anchor'
 ], 'application table set is exact');
 
 SELECT columns_are('public', 'project', ARRAY['id', 'title', 'settings', 'version', 'created_at', 'updated_at']);
@@ -71,6 +71,8 @@ SELECT columns_are('public', 'document', ARRAY['project_id', 'id', 'parent_id', 
 SELECT columns_are('public', 'document_revision', ARRAY['project_id', 'document_id', 'id', 'parent_revision_id', 'markdown', 'sha256', 'author_id', 'created_at']);
 SELECT columns_are('public', 'edit_operation', ARRAY['project_id', 'idempotency_key', 'operation_type', 'document_id', 'base_revision_id', 'new_revision_id', 'request_sha256', 'change_desc', 'client_id', 'response_document', 'created_at', 'audit_actor_id', 'before_project_version', 'after_project_version']);
 SELECT columns_are('public', 'project_operation_audit', ARRAY['project_id', 'id', 'actor_id', 'operation', 'targets', 'before_version', 'after_version', 'created_at']);
+SELECT columns_are('public', 'member', ARRAY['user_id', 'active', 'create_projects', 'updated_at']);
+SELECT columns_are('public', 'project_member', ARRAY['project_id', 'user_id', 'permissions', 'updated_at']);
 SELECT columns_are('public', 'knowledge_node', ARRAY['project_id', 'id', 'type', 'name', 'attributes', 'status', 'version', 'deleted_at', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'knowledge_alias', ARRAY['project_id', 'id', 'node_id', 'surface', 'normalized', 'scope', 'status', 'created_at', 'updated_at']);
 SELECT columns_are('public', 'knowledge_relation', ARRAY['project_id', 'id', 'source_id', 'target_id', 'type', 'attributes', 'validity', 'status', 'version', 'created_at', 'updated_at']);
@@ -97,6 +99,8 @@ SELECT has_pk('public'::name, 'assertion'::name, 'assertion has a primary key');
 SELECT has_pk('public'::name, 'assertion_evidence'::name, 'assertion_evidence has a primary key');
 SELECT has_pk('public'::name, 'change_set'::name, 'change_set has a primary key');
 SELECT has_pk('public'::name, 'module_record'::name, 'module_record has a primary key');
+SELECT has_pk('public'::name, 'member'::name, 'member has a primary key');
+SELECT has_pk('public'::name, 'project_member'::name, 'project_member has a primary key');
 
 SELECT has_fk('public'::name, 'document'::name, 'document is project scoped by foreign keys');
 SELECT has_fk('public'::name, 'document_revision'::name, 'revisions are document and project scoped');
@@ -108,8 +112,11 @@ SELECT has_fk('public'::name, 'text_anchor'::name, 'anchors are document and rev
 SELECT has_fk('public'::name, 'anchor_history'::name, 'anchor history is evidence and revision scoped');
 SELECT has_fk('public'::name, 'mention_link'::name, 'mentions are evidence and node scoped');
 SELECT has_fk('public'::name, 'assertion_evidence'::name, 'assertion evidence is project scoped');
+SELECT has_fk('public'::name, 'project_member'::name, 'assignments reference a member and a project');
 
 SELECT col_has_check('public'::name, 'project'::name, 'title'::name, 'project title is non-empty');
+SELECT col_has_check('public'::name, 'member'::name, 'user_id'::name, 'the owner is never stored as a member');
+SELECT col_has_check('public'::name, 'project_member'::name, 'permissions'::name, 'assignments hold known permissions including read');
 SELECT col_has_check('public'::name, 'project'::name, 'settings'::name, 'project settings are JSON objects');
 SELECT col_has_check('public'::name, 'document'::name, ARRAY['parent_id', 'id']::name[], 'document cannot be its own parent');
 SELECT col_has_check('public'::name, 'document_revision'::name, 'sha256'::name, 'revision hash has SHA-256 shape');
@@ -119,6 +126,7 @@ SELECT col_has_check('public'::name, 'mention_link'::name, 'confidence'::name, '
 SELECT col_has_check('public'::name, 'change_set'::name, 'status'::name, 'ChangeSet state and receipt fields are consistent');
 
 SELECT has_index('public'::name, 'document'::name, 'document_parent_order_idx'::name, 'document parent ordering index exists');
+SELECT has_index('public'::name, 'project_member'::name, 'project_member_user_idx'::name, 'per-user assignment index exists');
 SELECT has_index('public'::name, 'document_revision'::name, 'document_revision_history_idx'::name, 'revision history index exists');
 SELECT has_index('public'::name, 'edit_operation'::name, 'edit_operation_document_idx'::name, 'edit receipt lookup index exists');
 SELECT has_index('public'::name, 'project_operation_audit'::name, 'project_operation_audit_page_idx'::name, 'project audit cursor index exists');
