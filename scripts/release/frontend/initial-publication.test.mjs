@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
 import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
-import { createDeploymentEdge, parentProtocolOverrides, publishedOverrides, runInitialWorkerUpload } from './initial-publication.mjs';
+import { createDeploymentEdge, priorProtocolOfPlan, protocolResourceAddresses, runInitialWorkerUpload } from './initial-publication.mjs';
 
 const origin = 'https://deploy.example.com';
 const accountId = 'a'.repeat(32);
@@ -36,11 +36,61 @@ const apps = [hostname, `${hostname}/api/version`, `${hostname}/desktop/update-i
   aud: String(index).repeat(64),
   type: 'self_hosted',
 }));
-const protocolPaths = Object.entries(
+const protocolEntries = Object.entries(
   JSON.parse(readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
-)
-  .sort(([a], [b]) => a.localeCompare(b))
-  .map(([, value]) => value);
+);
+const orderedPaths = entries => entries.sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
+const protocolPaths = orderedPaths(protocolEntries);
+const priorPaths = orderedPaths([
+  ...protocolEntries,
+  ['oidc_callback', { path: '/api/auth/callback/workspace-oidc', tunnelPath: '^/api/auth/callback/workspace-oidc$' }],
+  ['oidc_sign_in', { path: '/api/auth/sign-in/social', tunnelPath: '^/api/auth/sign-in/social$' }],
+]);
+const legacyPaths = priorPaths
+  .filter(item => !item.nativeAccess)
+  .map(item => ({
+    ...item,
+    path: item.path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api'),
+    tunnelPath: item.path === '/.well-known/oauth-protected-resource/mcp' ? item.tunnelPath.replace(/mcp\$$/u, 'api$') : item.tunnelPath,
+  }));
+const planBefore = paths =>
+  priorProtocolOfPlan({
+    resource_changes: [
+      {
+        address: protocolResourceAddresses.product,
+        change: {
+          before: {
+            destinations: [
+              {
+                overrides: paths
+                  .filter(item => item.nativeAccess !== 'standalone')
+                  .map(item => ({ behavior: 'public', path_pattern: item.path })),
+              },
+            ],
+          },
+        },
+      },
+      {
+        address: protocolResourceAddresses.native,
+        change: {
+          before: { destinations: paths.filter(item => item.nativeAccess === 'standalone').map(item => ({ uri: hostname + item.path })) },
+        },
+      },
+      {
+        address: protocolResourceAddresses.tunnel,
+        change: {
+          before: {
+            config: {
+              ingress: [
+                ...paths.filter(item => item.tunnelPath).map(item => ({ path: item.tunnelPath })),
+                ...Array.from({ length: 5 }, () => ({})),
+              ],
+            },
+          },
+        },
+      },
+    ],
+  });
 const controls = { _headers: 'certified headers', _redirects: 'certified redirects' };
 const controlsSha256 = Object.fromEntries(
   Object.entries(controls).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]),
@@ -53,7 +103,7 @@ const certifiedAssets = () =>
     ]),
   );
 
-function fixture(pinnedPublicProtocol = false) {
+function fixture(pinnedPublicProtocol = false, options = {}) {
   const writes = [];
   const state = {
     preview: false,
@@ -81,6 +131,7 @@ function fixture(pinnedPublicProtocol = false) {
     accessPublic: false,
     // The published path an earlier contract declared for protected resource metadata.
     previousMetadataPath: false,
+    retiredProtocolReads: 0,
     tunnelPublic: false,
     reflectDuringObservation: false,
     accessReads: 0,
@@ -100,6 +151,7 @@ function fixture(pinnedPublicProtocol = false) {
     publicEpoch: 1,
     publicAuth: ['cookie-owner', 'bearer-read-compute-propose'],
   };
+  const pathsFor = read => (state.previousMetadataPath ? legacyPaths : read <= state.retiredProtocolReads ? priorPaths : protocolPaths);
   const apiResponse = result => Response.json({ success: true, errors: [], result });
   const client = createDeploymentEdge({
     origin,
@@ -113,6 +165,8 @@ function fixture(pinnedPublicProtocol = false) {
     sshPolicyId,
     tunnelTeamName: 'codexia-test',
     publicProtocolEnabled: pinnedPublicProtocol,
+    priorProtocol: planBefore([]),
+    ...options,
     readToken: 'read-secret',
     workerToken: 'worker-secret',
     wait: async () => {
@@ -243,8 +297,8 @@ function fixture(pinnedPublicProtocol = false) {
       if (path === `${accountPath}/access/apps`) {
         const read = ++state.accessReads;
         const publicNow = state.accessPublic || (state.reflectDuringObservation && read > 1);
-        const parentPaths = protocolPaths.filter(item => item.nativeAccess !== 'standalone');
-        const nativeDestinations = protocolPaths
+        const parentPaths = pathsFor(read).filter(item => item.nativeAccess !== 'standalone');
+        const nativeDestinations = pathsFor(read)
           .filter(item => item.nativeAccess === 'standalone')
           .map(item => ({
             type: 'public',
@@ -267,9 +321,7 @@ function fixture(pinnedPublicProtocol = false) {
                         ? {
                             overrides: parentPaths.map(({ path }) => ({
                               behavior: 'public',
-                              path_pattern: state.previousMetadataPath
-                                ? path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')
-                                : path,
+                              path_pattern: path,
                             })),
                           }
                         : {}),
@@ -278,7 +330,7 @@ function fixture(pinnedPublicProtocol = false) {
                 }
               : app,
         );
-        if (publicNow) {
+        if (publicNow && nativeDestinations.length) {
           observedApps.push({
             id: '20000000-0000-4000-8000-000000000004',
             name: 'Codexia 10 native-api',
@@ -334,7 +386,7 @@ function fixture(pinnedPublicProtocol = false) {
           config: {
             ingress: [
               ...(publicNow
-                ? protocolPaths
+                ? pathsFor(read)
                     .filter(item => item.tunnelPath)
                     .map(item => ({
                       hostname,
@@ -393,6 +445,12 @@ test('settling a public protocol recognizes only complete old/new observations a
   // The two edge snapshots straddle the exact old-to-new protocol transition.
   const pending = await changing.client.observeLifecycle(request);
   assert.equal(pending.ingressConverged, false);
+  const prior = fixture(true, { priorProtocol: planBefore(priorPaths), ownedProtocolDrift: true });
+  Object.assign(prior.state, { accessPublic: true, tunnelPublic: true, retiredProtocolReads: 1 });
+  // The first GET still returns 0.6.7's complete public topology; the second has dropped the two retired routes.
+  assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, false);
+  assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, true);
+  assert.deepEqual(prior.writes, []);
   const mixed = fixture(false);
   mixed.state.tunnelPublic = true;
   assert.equal((await mixed.client.observeLifecycle(request)).ingressConverged, false);
@@ -413,7 +471,7 @@ test('settling a public protocol recognizes only complete old/new observations a
 });
 
 test('a publication of an earlier path contract is observed as published and unconverged, never accepted for acting', async () => {
-  const { client, state, writes } = fixture(true);
+  const { client, state, writes } = fixture(true, { priorProtocol: planBefore(legacyPaths), ownedProtocolDrift: true });
   Object.assign(state, { accessPublic: true, tunnelPublic: true, previousMetadataPath: true });
   const observed = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
   assert.equal(observed.publicProtocolEnabled, true);
@@ -1131,14 +1189,4 @@ test('engine adapter R5: the verified archive reaches the first-version upload a
     /protected canonical ingress|no ordinary API writer/u,
   );
   assert.deepEqual(running.writes, []);
-});
-
-test('the published set of a release with the retired sign-in paths is recognized, and a partial one is not', () => {
-  const retired = ['public /api/auth/callback/workspace-oidc', 'public /api/auth/sign-in/social'];
-  const prior = [...parentProtocolOverrides(), ...retired].sort();
-  assert.equal(publishedOverrides(prior), true);
-  assert.equal(
-    publishedOverrides(prior.filter(item => item !== retired[0])),
-    false,
-  );
 });

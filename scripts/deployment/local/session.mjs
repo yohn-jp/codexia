@@ -513,6 +513,7 @@ export async function convergeCloudflareWith({
 }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
+  if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(null);
   if (infrastructure.prepared) await infrastructure.prepare();
   else await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const token = await deps.cloudflare.token('infrastructure');
@@ -665,6 +666,7 @@ export async function convergeCloudflareWith({
         if (!approved) return false;
         await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
         approval?.onApproved?.();
+        if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(plan);
         if (adoption) {
           // Recorded before apply, so an interrupted apply can be told apart from a resource made by someone else.
           const planned = (plan.resource_changes ?? []).filter(item => item.change.actions.includes('create'));
@@ -777,9 +779,12 @@ export async function installConnector({ deps, target, adoption, expected, asser
 
 const PRODUCT_APPLICATION = 'cloudflare_zero_trust_access_application.product';
 /** The updates the public-protocol transition needs: the product Application gains the overrides, the Tunnel ingress the paths. */
-export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, TUNNEL_CONFIG]);
+export const PROTOCOL_UPDATES = Object.freeze([PRODUCT_APPLICATION, nativeAccessAddress, TUNNEL_CONFIG]);
 /** The transition may change nothing else on the product Application (`self_hosted_domains` is computed from destinations). */
-export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'] });
+export const PROTOCOL_ATTRIBUTES = Object.freeze({
+  [PRODUCT_APPLICATION]: ['destinations', 'self_hosted_domains'],
+  [nativeAccessAddress]: ['domain', 'destinations', 'self_hosted_domains'],
+});
 /**
  * What an approved ingress convergence on a published installation may change. Updating `config` makes Cloudflare assign a
  * new `version` and `created_at`, which every such plan reports as known only after apply.

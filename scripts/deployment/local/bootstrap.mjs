@@ -6,7 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { createDeploymentEdge, publishedOverrides } from '../../release/frontend/initial-publication.mjs';
+import {
+  createDeploymentEdge,
+  nativeDestinations,
+  priorProtocolOfPlan,
+  protocolResourceAddresses,
+  publicOverridesOf,
+  publishedOverrides,
+  validPublicOverrides,
+} from '../../release/frontend/initial-publication.mjs';
 import { ownerSetupFrontendBindings } from '../bootstrap/admission.mjs';
 import { planLifecycleSchema } from '../engine/host-observation.mjs';
 import { acquireHostLock, currentHostLock, hostLockHeldHere, removalStarted, withHostLock } from '../engine/lock.mjs';
@@ -215,13 +223,35 @@ const protocolPaths = () =>
     .sort();
 
 export { retiredProtocolResources };
-/**
- * Whether the approved public-protocol transition has happened, from the real resources: the product Application carries
- * the current or previous set of public overrides. The previous set stays enabled, so the approved run converges it
- * instead of closing it. A partial set is never read as enabled; it is stopped unless the transition is requested.
- */
-export function protocolObserved(observation) {
-  return publishedOverrides(observation.publicPathOverrides);
+/** Published intent is current live equality or independently bound State, never a guessed older path set. */
+export function protocolObserved(observation, recorded) {
+  const overrides = observation.publicPathOverrides;
+  if (publishedOverrides(overrides)) return true;
+  // An unknown observed path is never proof of enabled publication. Only an independently bound
+  // State's published intent may admit read-only drift for a new, explicitly approved Plan.
+  return Boolean(recorded && validPublicOverrides(overrides) && publicOverridesOf(recorded).length);
+}
+
+export function boundProtocolState(attributes, observation, host, accountId) {
+  const { product, native, tunnel } = protocolResourceAddresses;
+  const app = attributes[product];
+  const connector = attributes[tunnel];
+  assert.ok(
+    app &&
+      connector &&
+      app.id === observation.existing[product] &&
+      app.domain === host &&
+      app.account_id === accountId &&
+      app.aud === observation.productAccessAud &&
+      connector.account_id === accountId &&
+      connector.id === observation.existing[tunnel] &&
+      connector.tunnel_id === observation.existing[tunnel] &&
+      (!observation.existing[native] ||
+        (attributes[native]?.id === observation.existing[native] && attributes[native]?.aud === observation.nativeAccessAud)),
+    '公開経路の旧 State と観測した管理資源の identity が一致しません',
+  );
+  assert.ok(validPublicOverrides(publicOverridesOf(app)), '公開経路の State に不正な上書きがあります');
+  return app;
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -966,9 +996,6 @@ export async function buildDeps(
     const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
     // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
     if (!probeRepairRequested) assertResumable?.(host.host);
-    state.protocolEnabled = protocolObserved(observation);
-    if (settlingPublicProtocol && !state.protocolEnabled && !isDeepStrictEqual(observation.publicPathOverrides, []))
-      throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;
     const tunnel = observation.existing['cloudflare_zero_trust_tunnel_cloudflared.codexia'];
     const preparing = inspectAdoption ? readAdoption(preparingReceipt) : null;
@@ -984,6 +1011,46 @@ export async function buildDeps(
       host.host.transaction === null &&
       (Boolean(receipt) ||
         (!socket && !credentialDirectory && host.host.topology?.storagePresent === false && host.host.database?.state === 'absent'));
+    const livePublished = publishedOverrides(observation.publicPathOverrides);
+    const liveClosed = isDeepStrictEqual(observation.publicPathOverrides, []);
+    const expectedNative = nativeDestinations(state.origin.hostname);
+    const nativeDiffers =
+      observation.nativeAccessPaths !== undefined && !isDeepStrictEqual(observation.nativeAccessPaths, livePublished ? expectedNative : []);
+    const drift = (!livePublished && !liveClosed) || nativeDiffers;
+    const settlingApproved = settlingPublicProtocol && state.priorProtocol !== undefined;
+    let prior;
+    if (
+      (drift || (liveClosed && host.host.backend?.state === 'running')) &&
+      !settlingApproved &&
+      readable &&
+      !rebuilding &&
+      !probeRepairRequested &&
+      observation.existing[protocolResourceAddresses.product]
+    ) {
+      const records = await withObservedState((lock, config) =>
+        readStateAttributes(lock, config, Object.values(protocolResourceAddresses)),
+      );
+      prior = boundProtocolState(records, observation, state.origin.hostname, state.selection.accountId);
+    }
+    const ownedProtocolDrift =
+      prior && publicOverridesOf(prior).length > 0
+        ? {
+            product: { id: prior.id, aud: prior.aud },
+            native: observation.existing[protocolResourceAddresses.native]
+              ? { id: observation.existing[protocolResourceAddresses.native], aud: observation.nativeAccessAud }
+              : null,
+          }
+        : null;
+    if (settlingApproved) {
+      // State can be ahead of the API reads. The accepted Plan, not an arbitrary read, supplies the old shape.
+      if (!livePublished && !isDeepStrictEqual(observation.publicPathOverrides, state.priorProtocol.overrides))
+        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が承認済みPlanの前後と一致しません', '実観測から再実行');
+      state.protocolEnabled = livePublished || state.protocolEnabled || state.protocolRequested;
+    } else {
+      state.protocolEnabled = protocolObserved(observation, prior);
+      if (drift && !state.protocolEnabled && !rebuilding && !probeRepairRequested)
+        throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
+    }
     if (inspectAdoption && probeRepairRequested && rebuilding && receipt)
       throw new NeedsAction(
         'PROBE_ADOPTION_CREDENTIAL',
@@ -1142,6 +1209,8 @@ export async function buildDeps(
       sshPolicyId: observation.existing['cloudflare_zero_trust_access_policy.ssh'],
       tunnelTeamName: state.teamName,
       publicProtocolEnabled: state.protocolEnabled,
+      ownedProtocolDrift,
+      ...(settlingApproved ? { priorProtocol: state.priorProtocol } : {}),
       readToken: await cloudflare.token('observation'),
       accessEnv: {
         CODEXIA_PUBLIC_ORIGIN: state.origin.origin,
@@ -1156,7 +1225,7 @@ export async function buildDeps(
       ownerSetup: host.host.backend?.state === 'setup',
       // Read-only observation: stale ingress is for the approved OpenTofu phase to converge, which runs before any publication.
       tolerateStaleIngress: true,
-      settlingPublicProtocol,
+      settlingPublicProtocol: settlingApproved,
     });
     if (inspectAdoption && probeRepairRequested && readable) {
       const reachable = probeReachability(host.host, observedEdge);
@@ -1660,6 +1729,9 @@ export async function buildDeps(
         state.protocolRequested = true;
       },
       paths: protocolPaths,
+      acceptPlan: plan => {
+        state.priorProtocol = plan ? priorProtocolOfPlan(plan) : undefined;
+      },
     },
     createPlan: input => planFromObservations(input),
     engine: {

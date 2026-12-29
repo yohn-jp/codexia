@@ -342,6 +342,7 @@ test('an existing Tunnel without a readable probe credential still plans R4 when
           ...(workerExists ? { 'cloudflare_worker.frontend': 'worker-existing' } : {}),
         },
         absent: workerExists ? [] : ['cloudflare_worker.frontend'],
+        publicPathOverrides: [],
       }),
     });
     const original = f.seams.createCloudflareSession;
@@ -384,6 +385,7 @@ test('an existing Tunnel with an existing Frontend and no probe credential stops
       target,
       existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing', 'cloudflare_worker.frontend': 'worker-existing' },
       absent: [],
+      publicPathOverrides: [],
     }),
   });
   f.seams.createDeploymentEdge = () => ({ observeDeployment: async () => ({ id: 'd' }) });
@@ -721,6 +723,7 @@ test('新 VM の既存 Frontend は不在と見なさず、plan と未承認 run
         'cloudflare_worker.frontend': 'worker',
       },
       absent: [],
+      publicPathOverrides: [],
     }),
     assertTunnelConnectors: async () => {
       assert.ok(idle, '旧 connector が接続中');
@@ -826,7 +829,7 @@ async function checkAdoption(t, deployed) {
   });
   f.seams.readLocalConnector = async () => ({ tunnelID: tunnel, connectorID: local, connections: [{ isConnected: true }] });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { ...existing }, absent: [] }),
+    observe: async target => ({ target, existing: { ...existing }, absent: [], publicPathOverrides: [] }),
     assertTunnelConnectors: async (_account, id, connector = null) => {
       assert.equal(id, tunnel);
       assert.equal(connected, connector, '別VMの接続');
@@ -1213,6 +1216,9 @@ test('an existing probe supports read-only observation without requesting a publ
       await deps.cloudflare.select();
       deps.rememberProbe({ clientId: 'probe-id', clientSecret: 'probe-secret' });
       assert.equal((await deps.observeWorld()).edge, observedEdge);
+      deps.protocol.acceptPlan({
+        resource_changes: [{ address: 'cloudflare_zero_trust_access_application.product', change: { before: { destinations: [] } } }],
+      });
       assert.equal((await deps.observeWorld({ settlingPublicProtocol: true })).edge, observedEdge);
       assert.deepEqual(settling, [false, true]);
       publicPathOverrides = ['public /api/projects'];
@@ -1234,7 +1240,12 @@ test('the local observation expects a public Backend over a residual API slot wi
     issue: async ({ role }) => ({ role, token: `token-${role}`, expiresOn: new Date(Date.now() + 3_600_000) }),
   });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' },
+      absent: [],
+      publicPathOverrides: [],
+    }),
   });
   const requests = [];
   f.seams.createDeploymentEdge = () => ({
@@ -1299,7 +1310,12 @@ test('the publication port obtains its write credential only after read-only obs
     },
   });
   f.seams.createCloudflareObserver = () => ({
-    observe: async target => ({ target, existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' }, absent: [] }),
+    observe: async target => ({
+      target,
+      existing: { 'cloudflare_zero_trust_tunnel_cloudflared.codexia': 'tunnel-existing' },
+      absent: [],
+      publicPathOverrides: [],
+    }),
   });
   const observed = { backend: { state: 'running' }, deployment: { versionId: 'previous' } };
   let initialEdge = null;
@@ -1426,7 +1442,7 @@ test('a failed final credential removal prevents a successful exit even if sessi
 });
 
 test('the public protocol is observed enabled only when the product Application carries a full set of public overrides', async () => {
-  const { protocolObserved, retiredProtocolResources } = await import('./bootstrap.mjs');
+  const { boundProtocolState, protocolObserved, retiredProtocolResources } = await import('./bootstrap.mjs');
   const overrides = Object.values(
     JSON.parse(fs.readFileSync(new URL('../../../deploy/cloudflare/public-protocol-paths.json', import.meta.url), 'utf8')),
   )
@@ -1435,8 +1451,36 @@ test('the public protocol is observed enabled only when the product Application 
     .sort();
   assert.equal(protocolObserved({ publicPathOverrides: overrides }), true);
   // A changed path contract stays enabled, so the approved run converges it instead of closing it.
-  const previous = overrides.map(item => item.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api')).sort();
-  assert.equal(protocolObserved({ publicPathOverrides: previous }), true);
+  const previous = [...overrides, 'public /api/auth/callback/workspace-oidc', 'public /api/auth/sign-in/social'].sort();
+  assert.equal(protocolObserved({ publicPathOverrides: previous }), false);
+  const product = 'cloudflare_zero_trust_access_application.product';
+  const native = 'cloudflare_zero_trust_access_application.native[0]';
+  const tunnel = 'cloudflare_zero_trust_tunnel_cloudflared_config.codexia';
+  const observation = {
+    publicPathOverrides: previous,
+    existing: { [product]: 'app', [native]: 'native', [tunnel]: 'tunnel' },
+    productAccessAud: 'aud',
+    nativeAccessAud: 'native-aud',
+  };
+  const records = {
+    [product]: {
+      id: 'app',
+      domain: 'example.com',
+      account_id: 'account',
+      aud: 'aud',
+      destinations: [{ overrides: previous.map(value => ({ behavior: 'public', path_pattern: value.slice(7) })) }],
+    },
+    [native]: { id: 'native', aud: 'native-aud' },
+    [tunnel]: { id: 'tunnel', tunnel_id: 'tunnel', account_id: 'account' },
+  };
+  const prior = boundProtocolState(records, observation, 'example.com', 'account');
+  assert.equal(protocolObserved(observation, prior), true);
+  // A remote read can lag even the committed State. It must not change the intended publication.
+  assert.equal(protocolObserved({ publicPathOverrides: [] }, prior), true);
+  assert.throws(
+    () => boundProtocolState({ ...records, [product]: { ...records[product], id: 'foreign' } }, observation, 'example.com', 'account'),
+    /identity/u,
+  );
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), 'public /previous-path'].sort() }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [...overrides.slice(1), overrides[1]].sort() }), false);
   assert.equal(protocolObserved({ publicPathOverrides: [] }), false);

@@ -533,17 +533,20 @@ export async function readSensitiveOutputs(lock, config, { names } = {}) {
   return Object.fromEntries(names.filter(name => all[name] && 'value' in all[name]).map(name => [name, all[name].value]));
 }
 
-/** The attributes the State records for one managed instance, or null. They can carry its Secret: never log or persist them. */
+/** The attributes of the requested managed instances, from one State pull. Never log or persist Secrets. */
 export async function readStateAttributes(lock, config, address) {
   const stdout = await readState(lock, config, ['state', 'pull'], 'State is unreadable (missing database, key or credentials)');
+  const addresses = Array.isArray(address) ? address : [address];
+  const found = {};
   for (const resource of stdout.trim() ? (JSON.parse(stdout).resources ?? []) : []) {
     if (resource.mode !== 'managed') continue;
     for (const instance of resource.instances ?? []) {
       const key = instance.index_key === undefined ? '' : `[${JSON.stringify(instance.index_key)}]`;
-      if (`${resource.type}.${resource.name}${key}` === address) return instance.attributes ?? null;
+      const name = `${resource.type}.${resource.name}${key}`;
+      if (addresses.includes(name)) found[name] = instance.attributes ?? null;
     }
   }
-  return null;
+  return Array.isArray(address) ? found : (found[address] ?? null);
 }
 
 async function readState(lock, config, args, unreadable) {
