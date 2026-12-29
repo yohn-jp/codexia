@@ -21,6 +21,7 @@ async function exportZip(
   fixtures: readonly Fixture[],
   tamper: (files: Map<string, string>) => void = () => {},
   extra: readonly [string, string | Uint8Array<ArrayBuffer>][] = [],
+  projectTitle = '作品名',
 ): Promise<Blob> {
   const files = new Map<string, string>();
   const documents = fixtures.map((fixture, index) => ({
@@ -41,7 +42,7 @@ async function exportZip(
   files.set(`history/documents/${documents[0]?.id}/${id(900)}.md`, '旧版');
   files.set(
     'metadata/project.json',
-    JSON.stringify({ id: work, title: '作品名', version: 3, documents: documents.map(({ path, markdown, ...row }) => row) }),
+    JSON.stringify({ id: work, title: projectTitle, version: 3, documents: documents.map(({ path, markdown, ...row }) => row) }),
   );
   files.set(
     'history/revisions.json',
@@ -132,4 +133,66 @@ test('departure ZIP is rejected when damaged, unsafe or larger than the exchange
   // An entry the import never reads still counts against the expanded size.
   const unlisted = new Uint8Array(128 * 1024 * 1024);
   await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [['unlisted.bin', unlisted]])), /上限/u);
+});
+
+test('departure ZIP rejects conflicting deleted-document catalogs and head references', async () => {
+  for (const mismatch of [
+    { id: id(999) },
+    { deletedAt: null },
+    { deletedAt: '2026-02-01T00:00:00.000Z' },
+    { parentId: id(100) },
+    { kind: 'chapter' },
+    { orderKey: 'wrong' },
+    { headRevisionId: id(201) },
+    { path: `manuscript/2-${id(101)}/index.md` },
+  ]) {
+    const zip = await exportZip(fixtures, files => {
+      const manifest = JSON.parse(files.get('manifest.json') ?? '');
+      Object.assign(manifest.documents[2], mismatch);
+      files.set('manifest.json', JSON.stringify(manifest));
+    });
+    await assert.rejects(readOpenWorkZip(zip), /破損/u, JSON.stringify(mismatch));
+  }
+  const staleHead = await exportZip(fixtures, files => {
+    const path = 'history/revisions.json';
+    const revisions = JSON.parse(files.get(path) ?? '');
+    revisions[2].sha256 = '0'.repeat(64);
+    const body = JSON.stringify(revisions);
+    files.set(path, body);
+    const manifest = JSON.parse(files.get('manifest.json') ?? '');
+    Object.assign(
+      manifest.files.find((file: { path: string }) => file.path === path),
+      {
+        bytes: Buffer.byteLength(body),
+        sha256: createHash('sha256').update(body).digest('hex'),
+      },
+    );
+    files.set('manifest.json', JSON.stringify(manifest));
+  });
+  await assert.rejects(readOpenWorkZip(staleHead), /破損/u);
+});
+
+test('departure ZIP rejects a circular outline and data outside the exchange document bounds', async () => {
+  const cycle = await exportZip([
+    { kind: 'scene', title: '一', markdown: '', parent: 1 },
+    { kind: 'scene', title: '二', markdown: '', parent: 0 },
+  ]);
+  await assert.rejects(readOpenWorkZip(cycle), /破損/u);
+  const boundary = '🌸'.repeat(512);
+  const valid = await readOpenWorkZip(await exportZip([{ kind: 'scene', title: boundary, markdown: '' }], () => {}, [], boundary));
+  assert.equal(valid.project.title, boundary);
+  assert.equal(valid.documents[0]?.title, boundary);
+  for (const title of ['', '　', 'a\0b', `${boundary}🌸`]) {
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title, markdown: '' }])), /破損/u);
+    await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [], title)), /破損/u);
+  }
+  for (const kind of ['', '　', 'a\0b', `${boundary}🌸`]) {
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind, title: '場面', markdown: '' }])), /破損/u);
+  }
+  for (const invalid of [{ markdown: 'a\0b' }, { orderKey: 'a\0b' }]) {
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title: '場面', markdown: '', ...invalid }])), /破損/u);
+  }
+  const excessive = Array.from({ length: 1_000 }, () => ({ kind: 'scene', title: '場面', markdown: '' }));
+  assert.equal((await readOpenWorkZip(await exportZip(excessive.slice(1)))).documents.length, 999);
+  await assert.rejects(readOpenWorkZip(await exportZip(excessive)), /上限/u);
 });

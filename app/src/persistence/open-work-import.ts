@@ -3,7 +3,13 @@
  * existing `codexia-work/v1` exchange payload. It writes nothing: the caller hands the result to the import API once, so a
  * rejected ZIP creates no work. History, deleted documents, settings, Knowledge and Evidence are not carried over.
  */
-import { OPEN_WORK_EXPORT_BYTES, portableOrderKeys } from '@codexia/contracts';
+import {
+  MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
+  OPEN_WORK_EXPORT_BYTES,
+  portableDocumentHierarchyError,
+  portableOrderKeys,
+  portableWorkText,
+} from '@codexia/contracts';
 import { BlobReader, type FileEntry, ZipReader } from '@zip.js/zip.js';
 import { z } from 'zod';
 
@@ -48,6 +54,10 @@ const projectSchema = z.object({
   documents: z.array(z.object({ ...placement, title: z.string() })),
 });
 const revisionsSchema = z.array(z.object({ id: uuid, documentId: uuid, sha256, path: z.string() }));
+
+function validLabel(value: string): boolean {
+  return portableWorkText.safeParse(value).success && Boolean(value.trim()) && !value.includes('\0');
+}
 
 function uniqueBy<T>(values: readonly T[], key: (value: T) => string): Map<string, T> {
   const map = new Map(values.map(value => [key(value), value]));
@@ -126,8 +136,10 @@ async function project(reader: ZipReader<Blob>) {
   if (uniqueBy(manifest.documents, document => document.id).size !== described.size) broken();
 
   const live = manifest.documents.filter(document => document.deletedAt === null);
-  const liveIds = new Set(live.map(document => document.id));
-  uniqueBy(live, document => document.path);
+  if (live.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT) tooLarge();
+  if (!validLabel(metadata.title)) broken();
+  uniqueBy(manifest.documents, document => document.path);
+  if (portableDocumentHierarchyError(new Map(live.map(document => [document.id, document])))) broken();
   const orderKeys = portableOrderKeys(live);
   let markdownBytes = 0;
   const documents: (Omit<(typeof live)[number], 'path' | 'headRevisionId' | 'deletedAt'> & {
@@ -135,32 +147,38 @@ async function project(reader: ZipReader<Blob>) {
     markdown: string;
     revisionId: string;
   })[] = [];
-  for (const document of live) {
+  for (const document of manifest.documents) {
     const detail = described.get(document.id);
     const revision = revisions.get(document.headRevisionId);
     const proof = proofs.get(document.path);
     if (
       !detail ||
-      detail.deletedAt !== null ||
+      detail.deletedAt !== document.deletedAt ||
       detail.parentId !== document.parentId ||
       detail.kind !== document.kind ||
       detail.orderKey !== document.orderKey ||
       detail.headRevisionId !== document.headRevisionId ||
-      (document.parentId !== null && !liveIds.has(document.parentId)) ||
       revision?.documentId !== document.id ||
       revision.path !== document.path ||
-      revision.sha256 !== proof?.sha256
+      !proof ||
+      revision.sha256 !== proof.sha256
     )
       broken();
+    if (document.deletedAt !== null) continue;
+    if (!validLabel(document.kind) || !validLabel(detail.title)) broken();
     markdownBytes += proof.bytes;
     if (markdownBytes > MAX_EXCHANGE_BYTES) exchangeTooLarge();
+    const orderKey = orderKeys.get(document.id) ?? document.orderKey;
+    const markdown = (await read(document.path)).text;
+    // PostgreSQL text cannot represent NUL. Reject only values carried into the exchange.
+    if (orderKey.includes('\0') || markdown.includes('\0')) broken();
     documents.push({
       id: document.id,
       parentId: document.parentId,
       kind: document.kind,
       title: detail.title,
-      orderKey: orderKeys.get(document.id) ?? document.orderKey,
-      markdown: (await read(document.path)).text,
+      orderKey,
+      markdown,
       revisionId: document.headRevisionId,
     });
   }

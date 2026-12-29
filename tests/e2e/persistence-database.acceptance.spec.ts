@@ -1202,13 +1202,24 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   expect(zipResponse.ok()).toBe(true);
   const transfer = page.locator('details').filter({ has: page.locator('summary', { hasText: '作品のエクスポート・インポート' }) });
   await transfer.locator('summary').click();
-  await transfer
-    .locator('input[type="file"]')
-    .setInputFiles({ name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() });
+  const input = transfer.locator('input[type="file"]');
+  let imports = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/persistence/import') imports++;
+  });
+  await input.setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('not a ZIP') });
+  await expect(page.getByRole('alert').filter({ hasText: '離脱用ZIPが破損' })).toBeVisible();
+  expect(imports).toBe(0);
+  const archive = { name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() };
+  await input.setInputFiles(archive);
   await expect(transfer.getByRole('status').filter({ hasText: '新しい作品として離脱用ZIPを取り込みました。' })).toContainText(
     '現在の原稿だけです',
   );
   expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
+  expect(imports).toBe(1);
+  await input.setInputFiles(archive);
+  await expect(transfer.getByRole('status').filter({ hasText: 'この離脱用ZIPは既に取り込み済みです。' })).toBeVisible();
+  expect(imports).toBe(2);
 });
 
 preparedAuthorTest('a delayed import does not override an A-to-B-to-A selection', async ({ page, authorizeAuthor }) => {
