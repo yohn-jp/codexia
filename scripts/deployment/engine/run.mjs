@@ -14,7 +14,7 @@ import {
   planFromObservations,
   r4PublicationReady,
 } from '../preflight/observe.mjs';
-import { assertDeploymentPlanApproval, assertDeploymentPlanBinding } from '../preflight/plan.mjs';
+import { assertDeploymentPlanApproval, assertDeploymentPlanBinding, deferredBackend } from '../preflight/plan.mjs';
 import { admitCertifiedDeployment } from './admission.mjs';
 import { bootstrapAnsibleVariables, deployAnsibleVariables } from './ansible-vars.mjs';
 import { admitBackendActivation, admitBackendAdoption, admitBackendRecovery } from './backend-admission.mjs';
@@ -164,12 +164,14 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
   const granted = request.preflight.approved?.plan?.requiredApprovals ?? [];
   // Granted only by the reviewed plan, which the preflight below binds to the operator's approval.
   const epochUpgrade = granted.includes('api-epoch-upgrade');
-  const admitted = await admitCertifiedDeployment({ ...request.admission, apiEpochUpgradeApproved: epochUpgrade });
+  const frontendOnly = deferredBackend(request.preflight.approved?.plan);
+  const admitted = await admitCertifiedDeployment({ ...request.admission, apiEpochUpgradeApproved: epochUpgrade, frontendOnly });
   const { mode } = admitted;
   const phases = selectPhases({ changes: { ...request.changes, backendHold: epochUpgrade } });
   assert.ok(!phases.includes('host-config') || mode === 'bootstrap', 'Host configuration is only admitted for the bootstrap route');
   assert.ok(!phases.includes('backend') || mode !== 'bootstrap', 'The bootstrap route does not activate the ordinary Backend');
   const { preflight: input } = request;
+  if (frontendOnly) assert.deepEqual(phases, ['frontend'], 'Only the independent Frontend may proceed');
   if (mode === 'bootstrap') {
     const route = input.bootstrapMode ?? 'bootstrap';
     const r5Phase = { 'publish-frontend': 'frontend', 'owner-setup': 'owner-setup', 'prepare-activation': 'prepare-activation' };
@@ -576,6 +578,17 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         ),
       },
       frontend: {
+        // A failed attempt may leave the old UI unchanged. Under the same epoch the backend can then
+        // still use the exact untouched approval. Never proceed on an unknown/changed publication.
+        continueAfterFailure: async () => {
+          if (mode !== 'update' || epochUpgrade || !phases.includes('backend') || !applied.has('frontend')) return false;
+          try {
+            const fresh = await preflight();
+            return fresh.state.F === 'compatible' && fresh.state.B === 'compatible';
+          } catch {
+            return false;
+          }
+        },
         observe: kind => observedPhase('frontend', kind, () => look('frontend')),
         apply: transaction('frontend', ({ lock, fresh }) =>
           ports.publishFrontend({ admitted, lock, unpublished: fresh.host.backend?.state === 'held' }),

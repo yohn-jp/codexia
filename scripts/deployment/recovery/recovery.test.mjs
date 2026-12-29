@@ -201,6 +201,7 @@ case "$*" in
   *State.Health.Status*ImageName*) printf "%s %s\\n" "$CODEXIA_TEST_HEALTH" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
   *State.Running*) printf "%s\\n" "$CODEXIA_TEST_API_RUNNING" ;;
   *ImageName*) printf "%s\\n" "$CODEXIA_TEST_RUNNING_IMAGE" ;;
+  *verify-auth-clients.js*) [ "$CODEXIA_TEST_AUTH_PROOF" != false ] ;;
   *) printf "%s\\n" "$CODEXIA_TEST_HEALTH" ;;
 esac
 `,
@@ -402,6 +403,31 @@ test('recovery restores the prior helpers without depending on the defective can
     } finally {
       rmSync(target.root, { recursive: true, force: true });
     }
+  }
+  const target = fixture();
+  try {
+    installHelpers(target, brokenHelper);
+    snapshotHelpers(target);
+    const journal = path.join(target.stateDir, 'deploy-transaction.json');
+    writeFileSync(
+      journal,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(journal, 'utf8')),
+        backupRunId,
+        schemaChange: { ...schema, image: target.env.CODEXIA_TEST_CANDIDATE_IMAGE },
+      }),
+      { mode: 0o600 },
+    );
+    const result = runRecovery({
+      ...target,
+      env: { ...target.env, CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt, CODEXIA_TEST_AUTH_PROOF: 'false' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /HELD_SCHEMA_CHANGE/u);
+    assert.match(readFileSync(target.logFile, 'utf8'), /verify-auth-clients.js/u);
+    assert.equal(existsSync(journal), true);
+  } finally {
+    rmSync(target.root, { recursive: true, force: true });
   }
 });
 

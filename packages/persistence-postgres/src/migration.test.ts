@@ -111,7 +111,7 @@ async function installed(t: TestContext, directory = schemaDirectory) {
 }
 
 const probeTable = 'CREATE TABLE migration_probe (title text NOT NULL);';
-const declareProbe = (sql: string) => `${sql}\n${probeTable}\n`;
+const declareProbe = (sql: string) => `${sql}\n${probeTable}\nCREATE INDEX migration_probe_title_idx ON migration_probe(title);\n`;
 
 async function declaration(t: TestContext, base: string, change: (sql: string) => string, file = 'public.sql'): Promise<string> {
   const directory = await release(t, base);
@@ -127,6 +127,7 @@ test('the live catalog generates DDL across schemas without a migration file; ap
   const db = await installed(t, first);
   const before = await db.receipt();
   const plan = await db.plan(first, third);
+  assert.notEqual(plan.stepsDigest, (await db.plan(first, second)).stepsDigest);
   assert.deepEqual(plan.steps, ['public', 'codexia_activity']);
   assert.equal(plan.destructive, false);
   assert.equal(await db.receipt(), before);
@@ -179,10 +180,20 @@ test('an interrupted certified release can continue with remaining DDL, but unve
   await db.pool.query('ALTER TABLE public.project ADD COLUMN rogue integer');
   await assert.rejects(db.plan(first, third, held), /Physical schema drift/);
   await db.pool.query('ALTER TABLE public.project DROP COLUMN rogue');
-  await db.pool.query('DROP TABLE public.migration_probe');
+  await db.pool.query("INSERT INTO public.migration_probe(title) VALUES ('preserved')");
+  await db.pool.query('DROP INDEX public.migration_probe_title_idx');
   assert.deepEqual(await db.migrate(first, third, undefined, held), { applied: ['public'] });
-  assert.equal((await db.pool.query("SELECT to_regclass('public.migration_probe') IS NOT NULL AS present")).rows[0].present, true);
+  assert.equal(
+    (await db.pool.query("SELECT to_regclass('public.migration_probe_title_idx') IS NOT NULL AS present")).rows[0].present,
+    true,
+  );
+  assert.equal((await db.pool.query('SELECT title FROM public.migration_probe')).rows[0].title, 'preserved');
   assert.equal(await db.title(), 'kept');
+  // A currently certified data-bearing object cannot be recovered by creating an empty replacement.
+  await db.pool.query('ALTER TABLE public.migration_probe DROP COLUMN title');
+  await assert.rejects(db.plan(third, third), /Physical schema drift/);
+  await db.pool.query('DROP TABLE public.migration_probe');
+  await assert.rejects(db.plan(third, third), /Physical schema drift/);
 });
 
 test('destructive inferred DDL and a failed atomic semantic transform never change the installed database', async t => {

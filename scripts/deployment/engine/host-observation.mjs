@@ -135,6 +135,15 @@ export async function planLifecycleSchema({
     assert.equal(typeof plan.auth, 'boolean', 'The schema plan does not say whether the auth schema changes');
     assert.match(plan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid steps digest');
     assert.equal(typeof plan.destructive, 'boolean', 'The schema plan does not say whether it contains a destructive change');
+    assert.ok(
+      Array.isArray(plan.changes) && plan.changes.every(value => typeof value === 'string') && plan.changes.length === plan.steps,
+      'Schema plan changes must identify the planned operations',
+    );
+    assert.ok(
+      Array.isArray(plan.operations) &&
+        plan.operations.every(item => item && ['schema', 'type', 'operation', 'path'].every(key => typeof item[key] === 'string')),
+      'Schema plan operations must describe the native difference',
+    );
     return {
       digest: plan.digest,
       from: plan.from,
@@ -143,6 +152,8 @@ export async function planLifecycleSchema({
       auth: plan.auth,
       stepsDigest: plan.stepsDigest,
       destructive: plan.destructive,
+      changes: plan.changes,
+      operations: plan.operations.map(({ schema, type, operation, path }) => ({ schema, type, operation, path })),
     };
   } finally {
     await rm(scratch, { recursive: true, force: true });

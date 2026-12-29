@@ -285,7 +285,7 @@ STATEMENT: >>>
 
 **導出と拘束。** Preflightの候補Frontend・Backendは、Admissionが検証した成果物そのものであり、別入力を持たない。したがって成果物を差し替えると承認済み計画と一致せず、副作用なしに拒否される。`deploy` のAnsible変数（image、source、検証済みmain、UI epoch、一時の証明書ファイル、承認フラグ、mode固有の有効化証拠）と `bootstrap` の段階一覧は承認済み証拠から導出し、所有者限定の一時ファイルで渡して終了時に消去する。
 
-**承認の再検証と収束。** 各管理対象の変更前に既存host lock下で、その対象と真の依存先の実観測・認定・同一Plan承認を再検証し、適用後にその対象の実状態を確認する。対象外の独立した差分を前段の変更に混ぜず、不明な対象と依存先だけを止める。観測変更・承認失効では当該Planを再計画する。既存の保護されたFrontendの有界反映待ち（5秒間隔最大5回）、一度だけのWorker昇格、認定artifactと実公開経路の検証を維持する。Backendの `lifecycle.mjs` は自身の同一host lockを保持し、エンジンは入れ子にしない。最終公開前に認定構成・認証/認可・DB保全・単一writer・Frontend/Backend同epochを確認する。独立した読取や準備を全段階の完全一致checkpointで不要に串刺しにせず、既存DB/Backendのjournalと対象固有の実状態から残差を再開する。二重の状態記録は作らない。
+**実装境界。** [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-実行系統と互換性境界, 共通収束契約] を強制する。Frontendは既存の有界反映待ち（5秒間隔最大5回）と一度だけのWorker昇格を維持する。Backendの `lifecycle.mjs` が保持するhost lockは入れ子にしない。
 
 **Admission。** 不一致・欠損・改ざん・未認定は例外で安全停止し、副作用（観測・ロック取得・段階実行）より前に拒否する。mutable tagのBackend参照、認定digestと異なるFrontend archive、Full以外のFrontend、Backendと異なるAPI epoch、認定sourceと異なるFrontend identityを拒否する。`bootstrap` では署名済み製品配備Manifestを必須とし、欠損・検証器なし・認定source/リポジトリと一致しない主張を拒否する。検証済みFrontend archiveのバイト列はAdmission結果に複製として含まれ、公開経路へ渡される直前に認定digestと再照合され、archiveを読み出したファイルに含まれるidentityがAdmission済みidentityと一致しなければ拒否する。Worker versionへアップロードされるのはこのarchiveのファイルだけであり、R5・R8のどちらも直接のasset uploadでそのバイト列を渡す（リポジトリのローカル静的資産やwrangler設定のassets directoryは使わない）。作成したversionは公開制御ファイル（`_headers`・`_redirects`）のdigestが認定archiveと一致することを確認してから昇格する。Backendの認定sourceとFrontendの認定sourceは同一である必要はないが、各成分が保護mainの第一親履歴上にあり、その入力が後続のmainで置換されていないことは、信頼済みCIが判定して署名済み製品配備Manifestへ拘束した証拠で照合する。VM上のGit履歴は使わず、証拠のない組・無関係な組は拒否する。無関係なsourceの組は拒否する。VM上の製品ビルド、未認定成果物へのフォールバック、GitHub APIへの接続を必須としない。
 
@@ -311,7 +311,7 @@ STATEMENT: >>>
 
 **Cloudflare Tokenの権限。** 観測roleは `cloudflare-observer.mjs` の初回観測に必要なRead系グループだけを持ち、Write系で代用しない。infrastructure roleはOpenTofuが管理する資源族に対応するReadとWriteの両グループを持ち、同じTokenでrefresh・再観測を行う。publication roleはWorker公開に必要なWrite系グループだけを持つ。用途別の正確なグループ名とscopeは `scripts/deployment/local/cloudflare-session.mjs` の宣言を参照する。解決は名称とscope（Account/Zone）の完全一致・一意・32桁hexの正規IDを要求し、`is_selectable` は参照しない。不一致・欠落・重複は発行前に `PERMISSION_UNRESOLVED` で止まる。各endpointでの個別権限の成立性は実環境での受入で確認する。
 
-**失敗判定と再開。** 各段階は観測から始め、収束済みならスキップし、実行後に再観測する。結果は `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別し、失敗・未知では当該対象に依存する段階と最終公開へ進まず、無条件に再試行・再作成しない。Lifecycle journalが残る場合は既存のnative recoveryをhost lock下で先に実行し、その後に観測した配備実体が直前または目標のreleaseのどちらかでなければ停止する。
+**失敗判定と再開。** `VERIFIED`・`FAILED`・`UNKNOWN`・`NOT_RUN` を区別する。[LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-排他再開証跡, 共通再開規定] に従い、Lifecycle journalが残る場合は正規recoverをhost lock下で実行する。再観測した実体が直前または目標releaseでなければ停止する。
 
 **本契約の対象外。** ローカルBootstrapのUI・Device Flow・Bootstrap Release署名検証器、実Cloudflare・実VM・製品認証・Podman/systemd/Quadletの実受入は別の所有範囲であり、本契約の成立をこれらの完了とみなさない。
 <<<

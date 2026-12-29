@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { assertBackendImageDigest } from '../../github/repository.mjs';
+import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { selectReleaseSource } from '../../release/components/source-selection.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { assertPushDeploymentAdmission, validatePushDeploymentCertificate } from '../admission/validate.mjs';
@@ -121,6 +123,7 @@ export async function admitCertifiedDeployment({
   deployedUiEpoch,
   schemaChangeApproved = false,
   apiEpochUpgradeApproved = false,
+  frontendOnly = false,
   frontend,
   main,
   git,
@@ -132,13 +135,23 @@ export async function admitCertifiedDeployment({
   let backend;
   if (mode === 'update') {
     assert.ok(installed, 'An update needs the observed installed Backend identity');
-    backend = assertPushDeploymentAdmission(certificate, installed, {
-      expectedMainSha,
-      deployedUiEpoch,
-      context,
-      schemaChangeApproved,
-      apiEpochUpgradeApproved,
-    });
+    if (frontendOnly) {
+      // The unselected candidate Backend must be certified, not admitted to change the live DB.
+      backend = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
+      const current = validateBackendIdentity(installed.identity);
+      assertBackendImageDigest(installed.image, context.repository);
+      assert.ok(
+        current.profile === 'full' && current.apiEpoch === backend.identity.apiEpoch && !apiEpochUpgradeApproved,
+        'Independent Frontend publication requires the same API epoch as the running Backend',
+      );
+    } else
+      backend = assertPushDeploymentAdmission(certificate, installed, {
+        expectedMainSha,
+        deployedUiEpoch,
+        context,
+        schemaChangeApproved,
+        apiEpochUpgradeApproved,
+      });
   } else {
     assert.ok(installed === undefined || installed === null, 'A first, adopted or restored Backend has no installed Backend to compare');
     assert.ok(

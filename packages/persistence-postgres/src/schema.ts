@@ -394,18 +394,23 @@ function requireApprovableSteps(steps: readonly Step[], extraTypes: readonly str
     throw new Error(`pgschema plan contains an operation outside the additive policy: ${(`${unsafe.operation} ${unsafe.type}`).trim()}`);
 }
 
-async function requireZeroDiff(planner: Planner, temporary: string, permitAdditiveDrift = false): Promise<void> {
-  for (const plan of await planAll(planner, applicationSchemas, temporary)) {
-    if (permitAdditiveDrift) {
-      // Missing known objects/columns can be recovered by the candidate declaration; unknown objects or rewrites cannot.
-      try {
-        requireApprovableSteps(plan.steps);
-      } catch (cause) {
-        throw new Error(`Physical schema drift detected in ${plan.schema}`, { cause });
-      }
-    } else if (plan.steps.length > 0) throw new Error(`Physical schema drift detected in ${plan.schema}`);
+/** A missing data-bearing object is data loss, never an automatically repairable catalog difference. */
+function requireRebuildableIndexes(plan: SchemaStepPlan): void {
+  if (plan.steps.some(step => !step.wait && (step.operation !== 'create' || step.type !== 'table.index'))) {
+    throw new Error(`Physical schema drift detected in ${plan.schema}`);
   }
-  const invalid = await planner.client.query('SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1');
+}
+
+async function requireZeroDiff(planner: Planner, temporary: string, permitDerivedIndexDrift = false): Promise<void> {
+  for (const plan of await planAll(planner, applicationSchemas, temporary)) {
+    if (permitDerivedIndexDrift) requireRebuildableIndexes(plan);
+    else if (plan.steps.length > 0) throw new Error(`Physical schema drift detected in ${plan.schema}`);
+  }
+  await requireValidIndexes(planner.client);
+}
+
+async function requireValidIndexes(client: PoolClient): Promise<void> {
+  const invalid = await client.query('SELECT 1 FROM pg_index WHERE NOT indisvalid LIMIT 1');
   if (invalid.rowCount) throw new Error('Physical schema drift detected: invalid index');
 }
 
@@ -513,6 +518,8 @@ export interface PostgresMigration {
   readonly target: string;
   /** The steps the database does not carry yet, in order. */
   readonly steps: readonly string[];
+  /** The native plan's non-secret relational operation identities. */
+  readonly operations: readonly Pick<Step, 'schema' | 'type' | 'operation' | 'path'>[];
   /** Whether a pending step changes the Better Auth schema. */
   readonly auth: boolean;
   readonly destructive: boolean;
@@ -551,6 +558,11 @@ function stepIdentity(steps: readonly MigrationStep[]): readonly unknown[] {
   );
 }
 
+/** Bind the existing commit marker to the physical target as well as its named data transforms. */
+function receiptDigest(fingerprint: string, steps: readonly MigrationStep[], legacy = false): string {
+  return sha256(legacy ? stepIdentity(steps) : [fingerprint, stepIdentity(steps)]);
+}
+
 async function readRelease(installedDirectory: string, directory: string): Promise<MigrationRelease> {
   const [installed, candidate, from, target] = await Promise.all([
     readMigrationSteps(directoryReader(installedDirectory)),
@@ -575,13 +587,13 @@ async function provePhysical(
   declarations: string,
   container: PgschemaContainer | undefined,
   temporary: string,
-  permitAdditiveDrift = false,
+  permitDerivedIndexDrift = false,
 ): Promise<void> {
   await withScratchDatabase(client, database, owner, scratch =>
     requireZeroDiff(
       { client, database, scratch, directory: declarations, ...(owner ? { owner } : {}), ...(container ? { container } : {}) },
       temporary,
-      permitAdditiveDrift,
+      permitDerivedIndexDrift,
     ),
   );
 }
@@ -607,26 +619,33 @@ async function appliedTransforms(
   options: MigrationOptions,
   prove: (declarations: string) => Promise<void>,
 ): Promise<readonly MigrationStep[]> {
-  if (binding.state === 'bound' && binding.fingerprint === release.target) return release.candidate;
   if (binding.state === 'bound' && binding.fingerprint === release.from) {
-    await prove(options.installedDirectory);
+    if (release.from !== release.target) await prove(options.installedDirectory);
     await options.verifyInstalled?.();
     return release.installed;
   }
+  if (binding.state === 'bound' && binding.fingerprint === release.target) return release.candidate;
   if (options.held) {
     const held = options.held;
     if ((await packagedSchemaFingerprint(held.directory)) !== held.fingerprint)
       throw new Error('The interrupted release declarations do not match the journal record');
-    const steps = await readMigrationSteps(directoryReader(held.directory));
-    if (sha256(stepIdentity(steps)) !== held.stepsDigest) throw new Error('Interrupted migration receipt does not match its release');
+    const read = directoryReader(held.directory);
+    const steps = await readMigrationSteps(read);
+    const legacy = (await read('auth-catalog.json')) === undefined;
+    if (receiptDigest(held.fingerprint, steps, legacy) !== held.stepsDigest)
+      throw new Error('Interrupted migration receipt does not match its release');
     if (binding.state === 'bound' && binding.fingerprint === held.fingerprint) {
-      await prove(held.directory);
+      if (held.fingerprint !== release.target) await prove(held.directory);
       await held.verify?.();
       return steps;
     }
-    if (binding.state === 'migrating' && binding.digest === held.stepsDigest) return steps;
+    if (binding.state === 'migrating' && binding.digest === held.stepsDigest) {
+      if (held.fingerprint !== release.target) await prove(held.directory);
+      await held.verify?.();
+      return steps;
+    }
   }
-  if (binding.state === 'migrating' && binding.digest === sha256(stepIdentity(release.candidate))) return release.candidate;
+  if (binding.state === 'migrating' && binding.digest === receiptDigest(release.target, release.candidate)) return release.candidate;
   throw new Error('The database is neither the installed release nor this migration');
 }
 
@@ -714,6 +733,11 @@ async function planMigration(
   if (owner) await requireSingleOwner(client, owner);
   await requireNoForeignObjects(client, true);
   const binding = await readBinding(client);
+  const stepsDigest = receiptDigest(release.target, release.candidate);
+  const targetReceipt =
+    (binding.state === 'bound' && binding.fingerprint === release.target) ||
+    (binding.state === 'migrating' && binding.digest === stepsDigest);
+  if (targetReceipt) await requireValidIndexes(client);
   const applied = await appliedTransforms(binding, release, options, declarations =>
     provePhysical(client, database, owner, declarations, options.pgschemaContainer, temporary, true),
   );
@@ -729,6 +753,18 @@ async function planMigration(
   const structural: MigrationPart[] = [];
   const observations: unknown[] = [];
   const changed: string[] = [];
+  const operations: PlannedMigration['operations'][number][] = [];
+  const record = (plans: readonly SchemaStepPlan[], role?: string) => {
+    // On a certified/committed target this same native plan proves all data-bearing structures still exist.
+    if (targetReceipt) for (const plan of plans) requireRebuildableIndexes(plan);
+    structural.push(...ddlParts(plans, role));
+    changed.push(...plans.filter(plan => plan.steps.length).map(plan => plan.schema));
+    operations.push(
+      ...stepsOf(plans)
+        .filter(step => !step.wait)
+        .map(({ schema, type, operation, path }) => ({ schema, type, operation, path })),
+    );
+  };
   await withScratchDatabase(client, database, owner, async scratch => {
     const plans = await planAll(
       {
@@ -743,8 +779,7 @@ async function planMigration(
       temporary,
     );
     observations.push(...plans.map(plan => [plan.schema, plan.source]));
-    structural.push(...ddlParts(plans, owner));
-    changed.push(...plans.filter(plan => plan.steps.length > 0).map(plan => plan.schema));
+    record(plans, owner);
   });
   if (options.materializeAuth) {
     if (options.pgschemaContainer) throw new Error('Auth maintenance requires the native protected planner');
@@ -759,8 +794,7 @@ async function planMigration(
       await writeFile(path.join(temporary, 'codexia_auth.sql'), authSql);
       const planAuth = async (target: string) => {
         const plan = await planSchema({ client, database: target, scratch: desired, directory: temporary }, 'codexia_auth', temporary);
-        structural.push(...ddlParts([plan], options.authRole));
-        if (plan.steps.length) changed.push(plan.schema);
+        record([plan], options.authRole);
         return plan.source;
       };
       const authParts = semanticParts.filter(part => part.schema === 'codexia_auth');
@@ -807,10 +841,11 @@ async function planMigration(
     target: release.target,
     parts,
     steps: [...pending.map(step => step.name), ...changed],
+    operations,
     auth: parts.some(part => part.schema === 'codexia_auth'),
     destructive,
     digest: sha256([release.from, release.target, observations, parts, destructive]),
-    stepsDigest: sha256(stepIdentity(release.candidate)),
+    stepsDigest,
   };
 }
 

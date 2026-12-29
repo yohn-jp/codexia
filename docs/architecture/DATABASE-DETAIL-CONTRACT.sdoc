@@ -73,16 +73,16 @@ TITLE: 移行・互換性・実行条件
 [TEXT]
 MID: 9c3b0a3b305318572efd232aa19dd79c
 STATEMENT: >>>
-- 所望の物理状態の正本は schema/ 配下の宣言的SQLと認証schemaの既存生成元だけである。固定版 pgschema が初期化・導入済みDBから候補への物理差分算出、DDL生成、依存順、適用、再planを担う。src/schema.ts は既存の呼出し、advisory lock、検証用DBの隔離、明示的データ変換、所有者・未管理objectの判定を統合する。導入済みDBの変更は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 宣言的移行と意味変換] に従う。独自差分エンジンや物理DDLの履歴は持たない。
-- 収束の受領印はfingerprintをpublic schemaのcommentに記録し、全対象schemaの再plan差分ゼロ、実効権限、必要な意味変換の完了が確認できた後に発行する。既存の移行中の印と配備記録は中断の証拠として用い、意味変換の実行と完了証拠を同一transactionで確定する。受領印の一致は物理schemaの一致を意味しない。runtimeは読取りだけで受領印を照合し、一致しなければ起動を拒否する。
-- 物理一致は管理者権限の assertPostgresSchemaConverged が、受領印の一致、全schemaのpgschema plan差分ゼロ、無効indexの不在で証明する。受領印が一致していても、未管理object、列・制約・indexの差異、削除されたobjectはdriftとして停止し、自動修復も採用もしない。
+- 所望状態・識別・収束の分類は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ管理] が所有する。固定版pgschemaの呼出しとDB advisory lockは `src/schema.ts` が統合する。
+- 通常runtimeは受領印を読取りで照合し、不一致では起動を拒否する。管理者検査 `assertPostgresSchemaConverged` は全対象schemaの再planと受領印を照合する。
+- 受領印は物理一致の証明ではない。driftの判定と禁止遷移は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ管理] に従う。
 - plan・検証は対象DBとは別の使い捨てDB（`codexia_plan_*`）で行う。対象DBへ一時schemaを作らない。使い捨てDBは実行ごとに作成し、その実行が作ったものだけを破棄する。DB名は所有・生成・用途の証拠ではないため、既存の同名prefixのDBや異常終了で残ったDBを自動で削除せず、運用者の判断に委ねる。CREATEDB権限は管理者だけが持つ。
 - 初期化は、未収束かつ作品データを持たない状態だけを同一リリースとして再開できる。空のDB（拡張・event trigger・他schema・未管理objectなし）または同一fingerprintで中断した状態で、各schemaをネイティブplanで適用し、収束後に受領印を書く。別リリース、作品データのある未収束、未知objectを含む状態は無変更で拒否する。同時実行はadvisory lockで直列化され、適用は1回だけ行われる。
 - 未管理objectを含むDBの初期化拒否は、他のschemaを作る前に行い、拒否時に物理状態を変えない。バックアップ用スキーマは、関係を1つも持たない管理者所有namespaceだけを初期化（またはその中断再実行）として扱う。初期化の完了は、最後に書く schema comment の完了印（`codexia-backup:initialized`）と state singleton で表し、DDL適用後・singleton作成前の中断は初期化印（`codexia-backup:initializing`）で稼働状態の喪失と区別して再開できる。初期化印のない稼働状態でtableが欠損している場合（全relationの喪失を含む）は、createで再作成せず無変更で停止し、state singletonも黙って再作成しない。
-- 導入済みDBの保守は、実カタログと認定候補の宣言的schemaを比較したpgschema native planに基づく明示承認の収束とする。旧releaseの署名・実schemaと認証状態を確認する。詳細は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。
+- 導入済みDBの保守は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, DB移行承認] に従う。
 - 管理者は NOLOGIN 所有者を `PGOPTIONS=-c role=<owner>` のセッションroleとして使い、pgschemaが作成するobjectの所有者を所有者roleに保つ。所有者が単一であることは適用前に確認し、他roleが所有するobjectは検査できないため拒否する。ACLはpgschema管理外で privileges/application-privileges.sql が収束させる。バックアップ用スキーマは同じネイティブなplan/applyで収束し、宣言SQL内のGRANTはpgschemaが管理する。
-- 通常起動はschema変更を暗黙適用しない。同じ実schemaと意味変換完了が確認された版差ではDDL実行も移行記録の追加も不要とする。
-- Better Authの認証schemaの正本は固定版公式migrationの出力とCodexiaの失効制約である。既存の専用role/schema identityとcatalog fingerprintを保持し、認定artifactの正本から生成した物理形状と実カタログをpgschemaで比較する。通常API起動から暗黙更新しない。
+- 通常API起動にschema変更を含めない。
+- Better Authの認証schemaは [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-convergence, 宣言的スキーマ管理] の正本・専用roleを使う。
 - API epochはTypeSpecの単一宣言（`packages/http-contract/src/main.tsp`）、永続化形式は deploy/update-compatibility.json と [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] に従う。SQLの追加だけを互換宣言にしない。
 <<<
 
@@ -108,7 +108,7 @@ STATEMENT: >>>
 | 実行完了の軽量な受領印 | 全対象スキーマを再計画して差分ゼロを確認し、実効権限と必要な契約を検査した後に限り、収束確認の最終処理として、宣言的DDLのSHA-256識別子を `codexia-schema:<fingerprint>` の形式で public スキーマのコメントに記録する | 物理一致の独立証明、権限、更新の承認 |
 | 他の正本 | Better Authは認証schema生成・認証データ、Ansibleは管理role/資格情報、OpenTofuはインフラ/State Backendを所有する | 認証データのアプリschemaへの混在、State Backendへのpgschema適用 |
 
-**観測は物理状態・受領印・操作intentの組で行う。** 受領印だけで正常、受領印の不在だけで空DB、SQLの空白・コメント変更だけで非互換とは決めない。source SHA/OCI digest・DDL source識別・native plan・実DBの状態・互換性（API epoch/永続化形式）を別々に照合する。通常のAPI起動は受領印の読取り検査だけを行い、DDL実行やpgschema起動を行わない。管理側の公開・更新・採用判断には別途物理収束の証明を要求する。
+**観測は物理状態・受領印・操作intentの組で行う。** source SHA/OCI digest・DDL識別・native plan・実DB・互換性は独立に照合する。
 
 | 分類 | 必要な観測と前提 | 許される次の操作 |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ STATEMENT: >>>
 | 移行後の未公開 | 移行transactionは確定し、受領印の発行または公開が未完了。既存Deployment journal、元の認定release・事前backupまたは承認済み省略記録、閉じた公開gateと停止したwriterが一致 | 旧releaseを起動せず、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または明示restore |
 | 不明・不整合 | 欠落/未知object、物理drift、無効index、権限・identity不一致、未知intent、検証不能、承認失効 | fail-closed。自動追加・削除・採用・旧イメージへの切戻しをしない |
 
-**不変条件:** 未収束DBを公開しない。旧受領印だけでdriftを正常と扱わない。既知の導入済み構造の喪失・未知objectを安全なcreate/dropとして修復しない。初回初期化と既存データ移行を区別し、後者は単一writer・全体transactionの原子性、Revision不変性、権限と監査帰属を維持する。
+**不変条件:** 未収束DBを公開しない。既存のデータ・Revision・権限・監査帰属を保持する。
 <<<
 
 [[/SECTION]]
@@ -133,7 +133,7 @@ TITLE: 宣言的移行と意味変換
 [TEXT]
 MID: 5b0d6f1c9a3e4c57b8f2a1d4e6c70922
 STATEMENT: >>>
-**種別: 採用済み規範的設計。** アプリschemaと認証schemaの完全な宣言は認定releaseの不変成果物で参照できる。PG majorを一致させ、実カタログから候補正本へのpgschema差分を生成する。release識別・API epoch・schema識別は独立し、通常構造DDLの手書き履歴と旧新step一覧の完全prefix照合を廃止する。
+**種別: 採用済み規範的設計。** 旧版・候補の完全宣言は認定releaseの不変成果物から取得する。同一PG majorで実catalog→候補のnative planを生成し、構造DDL履歴と旧新stepのprefix照合を廃止する。
 
 **意味変換。** schemaから推論できないデータ変換だけを既存の最小SQLと明示的な前後条件として保持する。通常構造DDLはpgschemaに委譲する。意味変換の定義は既存の `schema/migrations/steps.json` の累積DDL一覧を、意味変換だけの単一正本へ置換し、順序付きの各要素は不変のid、導入API epoch、破壊性を持つ。SQLの参照と認定・計画への反映はこの定義から導出する。適用判断は宣言された順序、実構造と既存の完了証拠を照合し、適用済みの意味変換を再実行しない。導入epochは定義の属性であり、現在のAPI epochだけで完了とはみなさない。受領印は実状態の証拠であり、この定義を複製しない。既存の完了証拠を再利用し、意味変換と同じtransactionで完了を記録する。新しい台帳や物理DDLの履歴を設けない。
 
@@ -171,9 +171,9 @@ STATEMENT: >>>
 | 中断と再開 | 既存transaction、認定release、事前保全、閉gate・停止writerと実カタログを照合し、完了済み意味変換を再実行せず残差を再計画する。確定済みschemaと変換証拠に一致する候補の確認または修正版への明示承認を行う | 推定した過去stepや受領印の不在で成功としない。確定済み変換を繰り返さず、未知・不一致では既存記録と保全を保持して停止 |
 | 失敗後の切戻し | ロールバックした場合など、旧版の受領印と旧版自身のnative plan差分ゼロ、認証catalogの一致を証明できれば旧サービスへ戻す。移行の確定後の失敗（受領印の発行前後を問わない）は旧版を起動せず公開を閉じ、同じ候補の再開、修正版の認定候補による前進移行、または独立backupからの明示restoreで収束する | 旧Quadletを書き戻したことをDB復元の証拠にしない。逆方向の移行SQLは持たない |
 
-**排他と権限:** Deploymentのhost lockはAPI停止・保全・公開の一連の操作を直列化し、PostgreSQL advisory lockはスキーマ収束処理を直列化する。pgschemaと移行ステップが生成するオブジェクトの所有者は管理されたNOLOGIN role（認証schemaは認証role）、通常APIのroleはDMLのみとし、DDL・所有者へのSET ROLE・資格情報更新を許さない。停止・通信断・プロセス強制終了を含む失敗は、実際のゲート・writer・DB・journalを再観測してから次の遷移を決める。観測不能は成功ではない。
+**排他と権限:** DB advisory lockは移行を直列化する。通常API roleにDDL・所有者へのSET ROLE・資格更新を許さない。host lockと復旧は [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-排他再開証跡, 配備の排他と再開] に従う。
 
-**バックアップは例外ではなく別の所有範囲:** バックアップ用スキーマの所望状態はpgschemaで管理するが、管理用スキーマの初期化中断はその既存初期化印とsingletonから認定する。稼働済みbackup表やsingletonの欠落を自動修復しない。バックアップ用スキーマ、OpenTofu State Backend、オフVM暗号化backupの記録は版間移行ステップに取り込まない。
+**別の所有範囲:** backup用schema・OpenTofu State・オフVM暗号化backupはアプリ移行対象外とする。
 <<<
 
 [[/SECTION]]
@@ -186,25 +186,9 @@ TITLE: 宣言的移行の検証義務と完了判定
 [TEXT]
 MID: a471b5d2517c4803989a15b783ff6206
 STATEMENT: >>>
-**以下は受入基準であって、現行実装の合格記録ではない。** 詳細な物理検証の実行所有者は [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証]、配備状態遷移の検証所有者は [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証]。テスト名、手書きの仕様書、過去HEADの成功、ローカルユニットテストだけでは製品の本番実行経路の受入を代替しない。
+検証の所有正本は [LINK: DOC-ARCHITECTURE-POSTGRES-CONTRACT-VERIFICATION, PostgreSQL契約検証] と [LINK: DOC-VERIFICATION-DEPLOYMENT-LIFECYCLE-VERIFICATION, 配備ライフサイクル検証]。本節は合格記録ではない。代表的な旧認定版の実DBを対象に正規経路で検証し、未検証は未検証として報告する。全歴代組合せの専用試験は作らない。
 
-| 検証の契約 | 必要な独立証拠・失敗時の判定基準 |
-| --- | --- |
-| 正本の一意性 | 通常構造DDLの履歴、旧prefix判定、独立runner/台帳が実行系にない。pgschema native plan、認証schema生成元、明示意味変換だけが所有者となる |
-| 初期化と再実行 | [DB契約検証ツールチェーン](https://github.com/yohn-jp/codexia/blob/main/packages/persistence-postgres/tests/db-contract/toolchain.json) が宣言するPostgreSQL major version、管理されたNOLOGIN所有者、Unix Socket/rootless Podmanを使い、空DBからネイティブ初期化して物理差分ゼロを確認する。中断後は同一初期化intentだけを再開する。未管理object・作品データあり・異なる認定版は書換え前に拒否 |
-| 互換・無変更 | 同一DDLは再planゼロ、DDLの書式/コメントだけの変更は物理DDLを実行せず、正当な受領印更新だけ実施。通常API起動とimage-only更新はDDL無変更 |
-| 意味変換 | 実在する旧schemaから必要な変換だけを適用し、既存権限・監査データ、完了証拠を保持。既に完了した変換は再実行しない |
-| 版間移行 | 実在する旧認定版から候補への生成差分を隔離DBで適用し、差分ゼロ、認証catalog、データとACLを照合。代表的な複数epoch更新を確認し全歴代組合せを試験しない |
-| 承認済み移行 | 対象・候補・実schema・plan/変換digestの一致と明示承認でのみ適用。未知、変更後の承認、未承認の破壊を拒否 |
-| 変更前の失敗 | 誤digest/未承認のplanを拒否し、DBが不変なら旧版を安全復旧してjournalを消せる。復旧不能は成功にせず保護状態を保持 |
-| 移行中の失敗 | SQL失敗とプロセス中断で全体がロールバックし、旧版の物理一致を証明して復旧できる |
-| 確定後の失敗 | 収束認定の失敗と受領印発行後の起動失敗では公開閉・旧版未起動・journal/backup保持を実測し、該当段階から再開できる |
-| 再開 | 完了済み変換を再実行せず実状態から残差を再計画し、同じrunで再開する |
-| restoreと運用状態 | 独立復元で物理カタログ、実データ・Revision、所有者/ACL、認証/バックアップの一致を証明。Backup初期化中断と稼働中の物理欠損を区別 |
-| 並行性・安全境界 | host lock/DB advisory lock、API writerの停止確認、管理者role境界、未管理object、無効index、pgTAP/catalog、保護された公開gateを検証 |
-| コストと単純化 | 管理コード・DDL・テストの行数、独自責務の有無、同一環境の初期化/no-op/版間移行/復元の所要時間を、変更前後で分離して比較する。CI全体の所要時間をDDL実行速度と混同しない |
-
-**完了判定:** 必須ケースはPRの最終HEAD、実際のDBとrootless lifecycleの正規経路を実行し、CI/check・成果物と対象SHAで照合する。省略/未実施/環境要因による中断は「未検証」として残す。安全要件を緩めてgreenにすること、既存実データを用いた本番操作、Release発行、旧migration方式へのfallbackで完了扱いにすることは禁止する。
+単純化の評価は変更前後の管理コード・DDL・独自責務および同条件の初期化/no-op/移行時間を比較し、CI全体の時間と混同しない。
 <<<
 
 [[/SECTION]]
