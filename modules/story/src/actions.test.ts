@@ -710,6 +710,68 @@ test('world-state impact preview separates affected, unverified and unrelated sc
   }
 });
 
+test('world-state impact preview keeps unordered beliefs, effect order and source-only time changes honest', async () => {
+  const scene = (id: string, order: number, day: number, extra: Record<string, unknown>) =>
+    [
+      `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`,
+      yaml({
+        id,
+        type: 'scene',
+        chapter: 'ch-main-1',
+        volume: 'vol-main',
+        order: String(order).padStart(10, '0'),
+        world_time: { earliest: day, latest: day },
+        ...extra,
+      }),
+    ] as const;
+  const event = (kind: string, object: string | null, payload: Record<string, unknown>) => ({
+    sceneId: 'sc-a',
+    kind,
+    subject: 'char-uma',
+    object,
+    payload,
+    status: 'confirmed',
+  });
+  const move = (toLocationId: string) => ({ action: 'move_to', characterId: 'char-uma', toLocationId });
+  const files = fixtureFiles(
+    Object.fromEntries([
+      scene('sc-a', 1, 1, {
+        state_events: [
+          event('knowledge', 'loc-cafe', {}),
+          event('attribute', null, { layer: 'character-belief', predicate: 'life', value: 'dead' }),
+        ],
+        effects: [move('loc-cafe'), move('loc-other')],
+      }),
+      scene('sc-b', 2, 5, { appears: ['char-uma'] }),
+    ]),
+  );
+  const context = makeActionContext(makeReader(files));
+  type Change = { layer: string; predicate: string; certainty: string; after: { status: string } };
+  type Impact = { impact: { source: { changes: Change[] }; affected: Array<{ sceneId: string; changes: Change[] }> } };
+  const preview = async (sceneId: string, patch: Record<string, unknown>) =>
+    (await invoke<Impact>('story.world-state.impact', { sceneId, patch }, context)).data.impact;
+  const summary = (changes: Change[] | undefined) =>
+    changes?.map(change => [change.layer, change.predicate, change.certainty, change.after.status]);
+
+  // Losing the order of a belief is not a confirmed removal, and never creates an objective fact.
+  assert.deepEqual(summary((await preview('sc-a', { world_time: null })).affected[0]?.changes), [
+    ['character-belief', 'knowledge', 'candidate', 'unknown'],
+    ['character-belief', 'life', 'candidate', 'unknown'],
+  ]);
+  // Only the order of two effects changes, yet the later one wins afterwards.
+  const reordered = await preview('sc-a', { effects: [move('loc-other'), move('loc-cafe')] });
+  assert.deepEqual(summary(reordered.affected[0]?.changes), [['narrative-order', 'location', 'candidate', 'confirmed']]);
+  // Moving a scene that registers nothing still changes what that scene itself can see.
+  const earlier = await preview('sc-b', { world_time: { earliest: 0, latest: 0 } });
+  assert.deepEqual(
+    earlier.source.changes.map(change => [change.layer, change.after.status]),
+    [
+      ['character-belief', 'unregistered'],
+      ['character-belief', 'unregistered'],
+    ],
+  );
+});
+
 test('snapshot materialization reads each pinned Story snapshot without proposing writes', async () => {
   const counted = (files: Map<string, string>, projectId: string, projectVersion: number) => {
     const base = makeReader(files, projectId);

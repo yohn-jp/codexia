@@ -60,20 +60,36 @@ function signature(event: SceneStateEvent): string {
   ]);
 }
 
+/** Signatures per scene and subject, in registration order because a later entry in one scene wins. */
+function registrations(events: readonly SceneStateEvent[]) {
+  const result = new Map<string, { subject: string; signatures: string[]; events: SceneStateEvent[] }>();
+  for (const event of events) {
+    // Acquaintances derived from co-occurrence are outside this analysis.
+    if (event.source === 'rule' && event.kind === 'acquaintance') continue;
+    const key = JSON.stringify([event.sceneId, event.subject]);
+    const entry = result.get(key) ?? { subject: event.subject, signatures: [], events: [] };
+    entry.signatures.push(signature(event));
+    entry.events.push(event);
+    result.set(key, entry);
+  }
+  return result;
+}
+
 function changedSubjects(
   before: readonly SceneStateEvent[],
   after: readonly SceneStateEvent[],
   sceneId: string,
   timeChanged: boolean,
 ): Set<string> {
-  const beforeKeys = new Set(before.map(signature));
-  const afterKeys = new Set(after.map(signature));
-  const changed = [
-    ...before.filter(event => !afterKeys.has(signature(event))),
-    ...after.filter(event => !beforeKeys.has(signature(event))),
-    // Moving a scene in time reorders everything it registers, even when the events are identical.
-    ...(timeChanged ? after.filter(event => event.sceneId === sceneId) : []),
-  ];
+  const left = registrations(before);
+  const right = registrations(after);
+  const changed = [...new Set([...left.keys(), ...right.keys()])].flatMap(key => {
+    const from = left.get(key);
+    const to = right.get(key);
+    return JSON.stringify(from?.signatures) === JSON.stringify(to?.signatures) ? [] : [...(from?.events ?? []), ...(to?.events ?? [])];
+  });
+  // Moving a scene in time reorders everything it registers, even when the events are identical.
+  if (timeChanged) changed.push(...[...right.values()].flatMap(entry => entry.events.filter(event => event.sceneId === sceneId)));
   // A replacement also changes the subject of the event it retires.
   const replaced = new Set(changed.map(event => event.replacesEventId).filter(id => id !== undefined));
   return new Set(
@@ -108,23 +124,53 @@ function cell(facts: readonly TemporalFact[], status: ImpactCellStatus): ImpactC
   };
 }
 
+const isBelief = (event: SceneStateEvent) => event.kind === 'knowledge' || event.payload.layer === 'character-belief';
+const factKey = (sceneId: string, subject: string, value: unknown, eventId: string | undefined) =>
+  JSON.stringify([sceneId, subject, value, eventId ?? null]);
+
+/** Identities of registered belief facts; the projection's unresolved list does not say which layer a fact belongs to. */
+function beliefFacts(events: readonly SceneStateEvent[]): Set<string> {
+  return new Set(
+    events.filter(isBelief).map(event => {
+      const value = event.kind === 'attribute' && typeof event.payload.value === 'string' ? event.payload.value : event.object;
+      return factKey(event.sceneId, event.subject, value, event.eventId);
+    }),
+  );
+}
+
 /** Objective cells and character beliefs, keyed by subject and predicate. */
-function cells(projection: Projection, subjects: ReadonlySet<string>) {
+function cells(projection: Projection, subjects: ReadonlySet<string>, believed: ReadonlySet<string>) {
   const result = new Map<string, Pick<ImpactChange, 'subject' | 'predicate' | 'layer'> & { cell: ImpactCell }>();
+  const isBeliefFact = (fact: TemporalFact) => believed.has(factKey(fact.sceneId, fact.subject, fact.value, fact.eventId));
+  const sameCell = (fact: TemporalFact, subject: string, predicate: string) => fact.subject === subject && fact.predicate === predicate;
   for (const { subject, predicate, status, facts } of projection.state) {
     if (!subjects.has(subject)) continue;
-    result.set(JSON.stringify(['objective', subject, predicate]), { subject, predicate, layer: 'objective', cell: cell(facts, status) });
+    let objective: ImpactCellStatus = status;
+    // An unordered belief must not make, or blur, an objective cell.
+    if (status === 'unknown' && !projection.unresolved.some(fact => sameCell(fact, subject, predicate) && !isBeliefFact(fact))) {
+      if (facts.length === 0) continue;
+      objective = new Set(facts.map(fact => fact.value)).size > 1 ? 'conflict' : 'confirmed';
+    }
+    result.set(JSON.stringify(['objective', subject, predicate]), {
+      subject,
+      predicate,
+      layer: 'objective',
+      cell: cell(facts, objective),
+    });
   }
-  const beliefs = new Map<string, TemporalFact[]>();
-  for (const fact of projection.beliefs) {
-    if (!subjects.has(fact.subject)) continue;
+  const beliefs = new Map<string, { subject: string; predicate: string; facts: TemporalFact[]; unordered: boolean }>();
+  const addBelief = (fact: TemporalFact, unordered: boolean) => {
+    if (!subjects.has(fact.subject)) return;
     const key = JSON.stringify(['character-belief', fact.subject, fact.predicate]);
-    beliefs.set(key, [...(beliefs.get(key) ?? []), fact]);
-  }
-  for (const [key, facts] of beliefs) {
-    const [head] = facts;
-    if (head)
-      result.set(key, { subject: head.subject, predicate: head.predicate, layer: 'character-belief', cell: cell(facts, 'confirmed') });
+    const entry = beliefs.get(key) ?? { subject: fact.subject, predicate: fact.predicate, facts: [], unordered: false };
+    if (unordered) entry.unordered = true;
+    else entry.facts.push(fact);
+    beliefs.set(key, entry);
+  };
+  for (const fact of projection.beliefs) addBelief(fact, false);
+  for (const fact of projection.unresolved) if (isBeliefFact(fact)) addBelief(fact, true);
+  for (const [key, { subject, predicate, facts, unordered }] of beliefs) {
+    result.set(key, { subject, predicate, layer: 'character-belief', cell: cell(facts, unordered ? 'unknown' : 'confirmed') });
   }
   return result;
 }
@@ -199,10 +245,12 @@ export function findSceneChangeImpact(input: {
   const subjects = changedSubjects(left.events, right.events, sceneId, timeChanged);
   const ruleEvents = (events: readonly SceneStateEvent[]) => events.filter(event => event.source === 'rule');
   const moved = changedSubjects(ruleEvents(left.events), ruleEvents(right.events), sceneId, false);
+  const believedBefore = beliefFacts(left.events);
+  const believedAfter = beliefFacts(right.events);
   const changesAt = (target: string, from: Projection, to: Projection, named: ReadonlySet<string>) => {
     const derived = new Set([...moved].filter(id => named.has(id)));
     return [
-      ...diff(cells(from, named), cells(to, named)),
+      ...diff(cells(from, named, believedBefore), cells(to, named, believedAfter)),
       ...diff(narrativeCells(before, left, target, derived), narrativeCells(after, right, target, derived)),
     ];
   };
@@ -217,6 +265,10 @@ export function findSceneChangeImpact(input: {
   const affected: SceneChangeImpact['affected'] = [];
   const unverified: SceneChangeImpact['unverified'] = [];
   const coverage = { referencingScenes: 0, unreferencedScenes: 0 };
+  // Moving the source in time changes what it sees, including facts that other scenes register.
+  const sourceSubjects = timeChanged
+    ? new Set([...subjects, ...sceneReferences(requireStoryEntity(after, sceneId), right.byScene.get(sceneId))])
+    : subjects;
   const scenes = [...after.entities.values()]
     .filter(entity => entity.type === 'scene' && entity.id !== sceneId)
     .sort((a, b) => {
@@ -255,7 +307,7 @@ export function findSceneChangeImpact(input: {
     source: {
       ...describe(requireStoryEntity(before, sceneId), left.byScene.get(sceneId)),
       worldTime: { before: sourceBefore.worldTime, after: sourceAfter.worldTime },
-      changes: changesAt(sceneId, sourceBefore, sourceAfter, subjects),
+      changes: changesAt(sceneId, sourceBefore, sourceAfter, sourceSubjects),
     },
     changedSubjects: [...subjects].sort(),
     affected,
