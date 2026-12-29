@@ -851,7 +851,7 @@ export async function buildDeps(
           onProgress,
         });
         // No physical or receipt change: the ordinary no-op path.
-        if (schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
+        if (!held && schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
           return observed;
       } catch (error) {
         if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;

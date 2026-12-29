@@ -366,11 +366,14 @@ SQL
 }
 
 assert_role_state(){
+  local require_schema=true
+  if [[ "${1:-}" == optional-schema ]]; then require_schema=false; fi
   assert_role_security
-  admin_psql <<'SQL'
-DO $codexia_auth_check$
+  admin_psql <<SQL
+DO \$codexia_auth_check\$
 DECLARE
   auth_role_oid oid;
+  auth_schema_owner oid;
   invalid_auth_table_grants integer;
   invalid_auth_sequence_grants integer;
   invalid_schema_create integer;
@@ -381,7 +384,8 @@ DECLARE
 BEGIN
   SELECT oid INTO auth_role_oid FROM pg_authid WHERE rolname='codexia_auth_runtime';
   IF auth_role_oid IS NULL THEN RAISE EXCEPTION 'Auth runtime role is missing'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth' AND nspowner=auth_role_oid) THEN
+  SELECT nspowner INTO auth_schema_owner FROM pg_namespace WHERE nspname='codexia_auth';
+  IF ($require_schema OR FOUND) AND auth_schema_owner IS DISTINCT FROM auth_role_oid THEN
     RAISE EXCEPTION 'Auth schema is missing or has an unexpected owner';
   END IF;
   SELECT count(*) INTO invalid_auth_schema_grants
@@ -403,74 +407,43 @@ BEGIN
   WHERE n.nspname='codexia_auth' AND c.relkind IN ('r','p','v','m','f','S') AND acl.grantee<>auth_role_oid;
   IF invalid_auth_object_grants<>0 THEN RAISE EXCEPTION 'Auth schema objects are granted to another role or PUBLIC'; END IF;
   SELECT count(*) INTO invalid_auth_object_grants
+  FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace,
+       LATERAL aclexplode(a.attacl) acl
+  WHERE n.nspname='codexia_auth' AND a.attnum>0 AND NOT a.attisdropped AND acl.grantee<>auth_role_oid;
+  IF invalid_auth_object_grants<>0 THEN RAISE EXCEPTION 'Auth schema columns are granted to another role or PUBLIC'; END IF;
+  SELECT count(*) INTO invalid_auth_object_grants
   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace,
-       LATERAL aclexplode(p.proacl) acl
+       LATERAL aclexplode(COALESCE(p.proacl, acldefault('f',p.proowner))) acl
   WHERE n.nspname='codexia_auth' AND acl.grantee<>auth_role_oid;
   IF invalid_auth_object_grants<>0 THEN RAISE EXCEPTION 'Auth schema functions are granted to another role or PUBLIC'; END IF;
   SELECT count(*) INTO invalid_auth_table_grants
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
+  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND left(n.nspname, 3) <> 'pg_'
     AND c.relkind IN ('r','p','v','m','f')
-    AND (has_table_privilege('codexia_auth_runtime',c.oid,'SELECT') OR
+    AND (has_any_column_privilege('codexia_auth_runtime',c.oid,'SELECT,INSERT,UPDATE,REFERENCES') OR
+         has_table_privilege('codexia_auth_runtime',c.oid,'SELECT') OR
          has_table_privilege('codexia_auth_runtime',c.oid,'INSERT') OR
          has_table_privilege('codexia_auth_runtime',c.oid,'UPDATE') OR
          has_table_privilege('codexia_auth_runtime',c.oid,'DELETE') OR
          has_table_privilege('codexia_auth_runtime',c.oid,'TRUNCATE') OR
          has_table_privilege('codexia_auth_runtime',c.oid,'REFERENCES') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'TRIGGER'));
+         has_table_privilege('codexia_auth_runtime',c.oid,'TRIGGER') OR
+         has_table_privilege('codexia_auth_runtime',c.oid,'MAINTAIN'));
   IF invalid_auth_table_grants<>0 THEN RAISE EXCEPTION 'Auth runtime role can access tables outside codexia_auth'; END IF;
   SELECT count(*) INTO invalid_auth_sequence_grants
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
+  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND left(n.nspname, 3) <> 'pg_'
     AND c.relkind='S' AND (has_sequence_privilege('codexia_auth_runtime',c.oid,'USAGE') OR
                            has_sequence_privilege('codexia_auth_runtime',c.oid,'SELECT') OR
                            has_sequence_privilege('codexia_auth_runtime',c.oid,'UPDATE'));
   IF invalid_auth_sequence_grants<>0 THEN RAISE EXCEPTION 'Auth runtime role can access sequences outside codexia_auth'; END IF;
   SELECT count(*) INTO invalid_schema_create
   FROM pg_namespace n
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
+  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND left(n.nspname, 3) <> 'pg_'
     AND has_schema_privilege('codexia_auth_runtime',n.oid,'CREATE');
   IF invalid_schema_create<>0 THEN RAISE EXCEPTION 'Auth runtime role can create objects outside codexia_auth'; END IF;
 END
-$codexia_auth_check$;
-SQL
-}
-
-assert_role_permissions(){
-  assert_role_security
-  admin_psql <<'SQL'
-DO $codexia_auth_check$
-DECLARE
-  invalid_auth_table_grants integer;
-  invalid_auth_sequence_grants integer;
-  invalid_schema_create integer;
-BEGIN
-  SELECT count(*) INTO invalid_auth_table_grants
-  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
-    AND c.relkind IN ('r','p','v','m','f')
-    AND (has_table_privilege('codexia_auth_runtime',c.oid,'SELECT') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'INSERT') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'UPDATE') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'DELETE') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'TRUNCATE') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'REFERENCES') OR
-         has_table_privilege('codexia_auth_runtime',c.oid,'TRIGGER'));
-  IF invalid_auth_table_grants<>0 THEN RAISE EXCEPTION 'Auth runtime role can access tables outside codexia_auth'; END IF;
-  SELECT count(*) INTO invalid_auth_sequence_grants
-  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
-    AND c.relkind='S' AND (has_sequence_privilege('codexia_auth_runtime',c.oid,'USAGE') OR
-                           has_sequence_privilege('codexia_auth_runtime',c.oid,'SELECT') OR
-                           has_sequence_privilege('codexia_auth_runtime',c.oid,'UPDATE'));
-  IF invalid_auth_sequence_grants<>0 THEN RAISE EXCEPTION 'Auth runtime role can access sequences outside codexia_auth'; END IF;
-  SELECT count(*) INTO invalid_schema_create
-  FROM pg_namespace n
-  WHERE n.nspname NOT IN ('codexia_auth','information_schema') AND n.nspname NOT LIKE 'pg_%'
-    AND has_schema_privilege('codexia_auth_runtime',n.oid,'CREATE');
-  IF invalid_schema_create<>0 THEN RAISE EXCEPTION 'Auth runtime role can create objects outside codexia_auth'; END IF;
-END
-$codexia_auth_check$;
+\$codexia_auth_check\$;
 SQL
 }
 
@@ -563,12 +536,7 @@ SQL
     printf '%s\n' 'AUTH_RUNTIME_ROLE_VERIFIED'
     ;;
   verify-permissions)
-    assert_role_permissions
-    schema_exists="$(admin_psql <<'SQL'
-SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth');
-SQL
-)"
-    if [[ "$schema_exists" == t ]]; then assert_role_state; fi
+    assert_role_state optional-schema
     printf '%s\n' 'AUTH_RUNTIME_ROLE_PERMISSIONS_VERIFIED'
     ;;
   converge)

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -71,15 +71,35 @@ export async function resolveOasdiffBinary() {
   await mkdir(path.dirname(cacheRoot), { recursive: true });
   const temp = await mkdtemp(path.join(path.dirname(cacheRoot), '.install-'));
   try {
-    const response = await fetch(`${RELEASE}/${asset.file}`);
-    if (!response.ok) fail(`unable to download oasdiff ${VERSION}: HTTP ${response.status}`);
-    const archive = Buffer.from(await response.arrayBuffer());
+    // Node HTTP/2 can reject GitHub release streams. Use the same bounded HTTPS transfer as the dev installers.
+    const download = path.join(temp, asset.file);
+    run('curl', [
+      '--fail',
+      '--silent',
+      '--show-error',
+      '--location',
+      '--proto',
+      '=https',
+      '--proto-redir',
+      '=https',
+      '--http1.1',
+      '--retry',
+      '2',
+      '--connect-timeout',
+      '10',
+      '--max-time',
+      '60',
+      '--output',
+      download,
+      `${RELEASE}/${asset.file}`,
+    ]);
+    const archive = await readFile(download);
     const digest = createHash('sha256').update(archive).digest('hex');
     if (digest !== asset.sha256) fail(`oasdiff ${VERSION} digest mismatch for ${asset.file}`);
 
     const extracted = path.join(temp, 'extracted');
     await mkdir(extracted);
-    // Integrity-bound archive bytes are streamed to tar; no downloaded archive is persisted.
+    // Integrity-bound archive bytes are streamed to tar; the temporary archive is removed below.
     run('tar', ['-xzf', '-', '-C', extracted], archive);
     const extractedBinary = path.join(extracted, asset.binary);
     await stat(extractedBinary);

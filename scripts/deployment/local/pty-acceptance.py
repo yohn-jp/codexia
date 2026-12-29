@@ -5,6 +5,7 @@ This harness only talks to pty-fixture.mjs, which has its own hard guard and rep
 It does not connect to a production VM or modify a host. The optional SSH case uses an ephemeral localhost sshd only.
 """
 import argparse
+import errno
 import json
 import fcntl
 import os
@@ -59,14 +60,32 @@ def pty_run(args, *, cols=80, rows=24, term="xterm-256color", extra_env=None, ac
     approval_refused = False
     deadline = time.monotonic() + timeout
     status = None
-    while time.monotonic() < deadline:
+    eof = False
+    while time.monotonic() < deadline and (status is None or not eof):
+        if status is None:
+            waited, raw_status = os.waitpid(pid, os.WNOHANG)
+            if waited:
+                status = os.waitstatus_to_exitcode(raw_status)
+        if eof:
+            if status is None:
+                time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+            continue
         try:
-            readable, _, _ = select.select([fd], [], [], 0.15)
+            readable, _, _ = select.select([fd], [], [], min(0.15, max(0, deadline - time.monotonic())))
             if readable:
-                chunk = os.read(fd, 65536)
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    # Linux reports EIO when the slave closes, before the child may exit.
+                    chunk = b""
                 if not chunk:
-                    break
+                    eof = True
+                    continue
                 output.extend(chunk)
+                if status is not None:
+                    continue  # Drain final output after reaping, without sending input to an exited child.
                 seen = bytes(output)
                 clear = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", seen)
                 clear_text = clear.decode("utf-8", "replace")
@@ -119,13 +138,16 @@ def pty_run(args, *, cols=80, rows=24, term="xterm-256color", extra_env=None, ac
                 if action == "refuse" and not approval_refused and ("実行してよいですか".encode() in seen or "変更を許可しますか".encode() in seen):
                     os.write(fd, b"\r")  # both Clack and line-mode confirmation default to No
                     approval_refused = True
-            waited, raw_status = os.waitpid(pid, os.WNOHANG)
-            if waited:
-                status = os.waitstatus_to_exitcode(raw_status)
+        except OSError as error:
+            if error.errno != errno.EIO:
                 break
-        except OSError:
-            break
+            # Input may fail after the slave closes; drain any remaining output.
+            continue
 
+    if status is None:
+        waited, raw_status = os.waitpid(pid, os.WNOHANG)
+        if waited:
+            status = os.waitstatus_to_exitcode(raw_status)
     if status is None:
         try:
             os.kill(pid, signal.SIGKILL)
@@ -218,7 +240,8 @@ def run_smoke():
 
     for action, signame in (("term", "SIGTERM"), ("hangup", "SIGHUP")):
         interrupted = pty_run(BASE, action=action)
-        assert interrupted["status"] == 130 and cleanup_ok(interrupted["text"]), f"{signame} cleanup failed"
+        assert interrupted["status"] == 130 and cleanup_ok(interrupted["text"]), (
+            f"{signame} cleanup failed with exit {interrupted['status']}:\n{interrupted['text'][-2000:]}")
         results.append(f"PTY {signame} during candidate selection: cancelled with cleanup")
 
     return results

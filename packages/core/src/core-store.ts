@@ -189,8 +189,13 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.approve(projectId, approval);
   }
 
-  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
-    return this.proposals.apply(projectId, operation, appliedBy);
+  async apply(
+    projectId: string,
+    operation: ChangeOperation,
+    appliedBy?: string,
+    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
+  ): Promise<ApplyReceipt> {
+    return this.proposals.apply(projectId, operation, appliedBy, canReadApplication);
   }
 
   async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {

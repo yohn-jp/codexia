@@ -175,6 +175,66 @@ then
 fi
 grep -Fq '42501:' "$tmp/denied-create-core.log"
 
+# The same deployed permission verifier must also reject effective column grants and non-system schema names.
+verify_permissions() {
+  as_service "$service_home/.local/bin/codexia-auth-runtime-bootstrap" verify-permissions "$service_home/.local/state/codexia-deploy/host.lock"
+}
+admin_psql <<'SQL'
+GRANT USAGE ON SCHEMA public TO codexia_auth_runtime;
+GRANT SELECT(id) ON public.phase_b_adoption_probe TO codexia_auth_runtime;
+SQL
+if verify_permissions > "$tmp/column-acl.log" 2>&1; then
+  echo 'Auth verifier accepted an effective application column grant' >&2
+  exit 1
+fi
+grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/column-acl.log"
+admin_psql <<'SQL'
+REVOKE SELECT(id) ON public.phase_b_adoption_probe FROM codexia_auth_runtime;
+REVOKE USAGE ON SCHEMA public FROM codexia_auth_runtime;
+CREATE SCHEMA pgx_auth_probe;
+CREATE TABLE pgx_auth_probe.probe (id integer);
+GRANT USAGE ON SCHEMA pgx_auth_probe TO codexia_auth_runtime;
+GRANT SELECT ON pgx_auth_probe.probe TO codexia_auth_runtime;
+SQL
+if verify_permissions > "$tmp/namespace-acl.log" 2>&1; then
+  echo 'Auth verifier accepted access to a non-system namespace' >&2
+  exit 1
+fi
+grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/namespace-acl.log"
+admin_psql <<'SQL'
+DROP SCHEMA pgx_auth_probe CASCADE;
+GRANT MAINTAIN ON public.phase_b_adoption_probe TO codexia_auth_runtime;
+SQL
+if verify_permissions > "$tmp/maintain-acl.log" 2>&1; then
+  echo 'Auth verifier accepted application maintenance privileges' >&2
+  exit 1
+fi
+grep -Fq 'Auth runtime role can access tables outside codexia_auth' "$tmp/maintain-acl.log"
+admin_psql <<'SQL'
+REVOKE MAINTAIN ON public.phase_b_adoption_probe FROM codexia_auth_runtime;
+GRANT SELECT(id) ON codexia_auth.acceptance_probe TO codexia;
+SQL
+if verify_permissions > "$tmp/auth-column-acl.log" 2>&1; then
+  echo 'Auth verifier accepted a foreign grant to an auth column' >&2
+  exit 1
+fi
+grep -Fq 'Auth schema columns are granted to another role or PUBLIC' "$tmp/auth-column-acl.log"
+admin_psql <<'SQL'
+REVOKE SELECT(id) ON codexia_auth.acceptance_probe FROM codexia;
+SET ROLE codexia_auth_runtime;
+CREATE FUNCTION codexia_auth.acl_probe() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+RESET ROLE;
+SQL
+if verify_permissions > "$tmp/auth-function-acl.log" 2>&1; then
+  echo 'Auth verifier missed default PUBLIC EXECUTE on an auth function' >&2
+  exit 1
+fi
+grep -Fq 'Auth schema functions are granted to another role or PUBLIC' "$tmp/auth-function-acl.log"
+admin_psql <<'SQL'
+DROP FUNCTION codexia_auth.acl_probe();
+SQL
+verify_permissions
+
 env_output=$(podman run --rm --network codexia-data \
   --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
   --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
