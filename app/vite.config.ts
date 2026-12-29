@@ -105,6 +105,8 @@ export default defineConfig({
     emptyOutDir: true,
     manifest: true,
     cssCodeSplit: false,
+    // The OAuth pages are served with `default-src 'self'`, which blocks inlined data: images.
+    assetsInlineLimit: ui === 'oauth' ? 0 : undefined,
     rollupOptions: {
       input:
         ui === 'oauth'
