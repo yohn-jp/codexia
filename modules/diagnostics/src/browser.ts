@@ -1,4 +1,4 @@
-import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage } from '@codexia/contracts';
+import { type BrowserModuleContext, type BrowserModuleDefinition, codePointLimitMessage, type SnapshotId } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
 
 import type { DiagnosticIssue } from './analysis.js';
@@ -28,6 +28,106 @@ async function invoke(context: BrowserModuleContext, id: string, input: unknown)
   const result = await context.invoke(id, input);
   if (!result.ok) throw new Error(result.error.message);
   return result.data as Data;
+}
+
+function isSnapshot(value: unknown, expected: SnapshotId): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'projectId' in value &&
+    'projectVersion' in value &&
+    value.projectId === expected.projectId &&
+    value.projectVersion === expected.projectVersion
+  );
+}
+
+async function invokeForSnapshot(context: BrowserModuleContext, id: string): Promise<Data> {
+  const result = await context.invoke(id, {});
+  if (!result.ok) throw new Error(result.error.message);
+  if (!isSnapshot(result.snapshot, context.snapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+  return result.data as Data;
+}
+
+type WritingScene = { sceneId: string; charCount: number; pages400: number };
+type WritingChapter = { chapterId: string; charCount: number; pages400: number; scenes: WritingScene[] };
+type WritingVolume = { volumeId: string; charCount: number; pages400: number; chapters: WritingChapter[] };
+type WritingStats = { totalCharCount: number; totalPages400: number; volumes: WritingVolume[] };
+type TreeScene = { id: string; title: string };
+type TreeChapter = { id: string; title: string; scenes: TreeScene[] };
+type TreeVolume = { id: string; title: string; chapters: TreeChapter[] };
+type WritingTree = { snapshot: SnapshotId; tree: { title: string; volumes: TreeVolume[] } };
+
+function renderWritingStats(
+  form: PanelForm,
+  stats: WritingStats,
+  tree: WritingTree['tree'],
+): HTMLElement {
+  const amount = (charCount: number, pages400: number) => `${charCount.toLocaleString('ja-JP')}文字 · 400字換算${pages400.toLocaleString('ja-JP')}頁`;
+  const volumes = form.el('ol', undefined, 'list');
+  for (const [volumeIndex, volume] of stats.volumes.entries()) {
+    const treeVolume = tree.volumes[volumeIndex];
+    const volumeTitle = treeVolume?.id === volume.volumeId ? treeVolume.title : `題名を確認できない文書 (${volume.volumeId})`;
+    const volumeItem = form.el('li', undefined, 'item');
+    volumeItem.append(form.el('strong', `${volumeTitle} · ${amount(volume.charCount, volume.pages400)}`));
+    const chapters = form.el('ol', undefined, 'list');
+    for (const [chapterIndex, chapter] of volume.chapters.entries()) {
+      const treeChapter = treeVolume?.chapters[chapterIndex];
+      const chapterTitle = treeChapter?.id === chapter.chapterId ? treeChapter.title : `題名を確認できない文書 (${chapter.chapterId})`;
+      const chapterItem = form.el('li', undefined, 'item');
+      chapterItem.append(form.el('strong', `${chapterTitle} · ${amount(chapter.charCount, chapter.pages400)}`));
+      const scenes = form.el('ol', undefined, 'list');
+      for (const [sceneIndex, scene] of chapter.scenes.entries()) {
+        const treeScene = treeChapter?.scenes[sceneIndex];
+        const sceneTitle = treeScene?.id === scene.sceneId ? treeScene.title : `題名を確認できない文書 (${scene.sceneId})`;
+        const sceneItem = form.el('li', undefined, 'item');
+        sceneItem.append(form.el('span', `${sceneTitle} · ${amount(scene.charCount, scene.pages400)}`));
+        scenes.append(sceneItem);
+      }
+      chapterItem.append(scenes);
+      chapters.append(chapterItem);
+    }
+    volumeItem.append(chapters);
+    volumes.append(volumeItem);
+  }
+  return form.stack(
+    form.help(`作品「${tree.title}」 · ${amount(stats.totalCharCount, stats.totalPages400)}`),
+    ...(stats.volumes.length > 0 ? [volumes] : []),
+  );
+}
+
+function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
+  const target = form.help(`対象作品: ${context.projectId} · Snapshot ${context.snapshot.projectVersion}`);
+  const read = form.button('集計を取得', 'secondary');
+  read.disabled = context.signal.aborted;
+  const status = form.status();
+  status.textContent = '未取得です。必要なときに集計を取得できます。';
+  const results = form.el('div', undefined, 'stack');
+  let generation = 0;
+  const onRead = async () => {
+    if (context.signal.aborted) return;
+    const current = ++generation;
+    results.replaceChildren();
+    read.textContent = '再取得';
+    status.textContent = '固定Snapshotの集計を取得しています…';
+    try {
+      const [statsData, treeData] = await Promise.all([
+        invokeForSnapshot(context, 'core.writing-stats'),
+        invokeForSnapshot(context, 'core.tree'),
+      ]);
+      if (context.signal.aborted || current !== generation) return;
+      const stats = statsData as unknown as WritingStats;
+      const { snapshot, tree } = treeData as unknown as WritingTree;
+      if (!isSnapshot(snapshot, context.snapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+      results.append(renderWritingStats(form, stats, tree));
+      status.textContent = stats.totalCharCount === 0 ? '空作品です（文字数は0です）。' : '集計を表示しています。';
+    } catch (error) {
+      if (context.signal.aborted || current !== generation) return;
+      results.replaceChildren();
+      status.textContent = failure(error, '作品を確認して、もう一度取得してください。');
+    }
+  };
+  listen(read, 'click', onRead, cleanup);
+  root.append(form.section('作品構成の文字数', target, form.actions(read), status, results));
 }
 
 function failure(error: unknown, retry: string): string {
@@ -119,6 +219,7 @@ function mountAnalysis(root: HTMLElement, context: BrowserModuleContext, form: P
       results,
     ),
   );
+  mountWritingBalance(root, context, form, cleanup);
 }
 
 function mountSceneDiagnostics(root: HTMLElement, context: BrowserModuleContext, form: PanelForm, cleanup: Cleanup): void {
