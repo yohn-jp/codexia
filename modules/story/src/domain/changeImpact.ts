@@ -1,15 +1,18 @@
 import { isRecord, referencedEntityIds } from '../operations.js';
 import { type LoadedStorySnapshot, requireStoryEntity } from '../snapshot.js';
-import { type TemporalFact, temporalIndex, temporalScene, type WorldTime } from './temporal.js';
+import { type TemporalFact, temporalIndex, temporalScene, type UnresolvedFact, type WorldTime } from './temporal.js';
 import type { SceneLocationInfo, StoryEntity, StorySnapshotResult } from './types.js';
 import { snapshotResult } from './types.js';
 import { foldWorldStateUpToOrder, type SceneStateEvent } from './worldState.js';
 
+export type ImpactFact = Pick<TemporalFact, 'value' | 'time' | 'evidence' | 'eventId'>;
 export type ImpactCellStatus = 'confirmed' | 'conflict' | 'unknown' | 'unregistered';
 export interface ImpactCell {
   status: ImpactCellStatus;
   values: Array<string | null>;
-  facts: Array<Pick<TemporalFact, 'value' | 'time' | 'evidence' | 'eventId'>>;
+  facts: ImpactFact[];
+  /** Registrations whose order against the scene is unknown; `values` and `facts` do not include them. */
+  unresolved: ImpactFact[];
 }
 export interface ImpactChange {
   subject: string;
@@ -28,6 +31,8 @@ export interface ImpactScene {
   revision: string;
   narrativeOrder?: number;
 }
+/** An unordered registration from the changed scene that leaves a referencing scene undecided. */
+export type ImpactUnresolved = ImpactFact & Pick<UnresolvedFact, 'subject' | 'predicate' | 'layer'>;
 export type ImpactReason = 'scene-world-time-missing' | 'event-order-undetermined' | 'scene-without-position';
 
 export interface SceneChangeImpact {
@@ -38,7 +43,7 @@ export interface SceneChangeImpact {
   /** Other scenes that reference a changed subject and whose projected state differs, in work order. */
   affected: Array<ImpactScene & { certainty: 'confirmed' | 'candidate'; references: string[]; changes: ImpactChange[] }>;
   /** Scenes that reference a changed subject but cannot be judged from the registered data. */
-  unverified: Array<ImpactScene & { reason: ImpactReason; references: string[] }>;
+  unverified: Array<ImpactScene & { reason: ImpactReason; references: string[]; unresolved: ImpactUnresolved[] }>;
   /** Scenes without an explicit reference are never examined, so their absence proves nothing. */
   coverage: { referencingScenes: number; unreferencedScenes: number };
 }
@@ -116,38 +121,33 @@ function sceneReferences(scene: StoryEntity, info: SceneLocationInfo | undefined
   return ids;
 }
 
-function cell(facts: readonly TemporalFact[], status: ImpactCellStatus): ImpactCell {
+const impactFact = ({ value, time, evidence, eventId }: TemporalFact): ImpactFact => ({
+  value,
+  time,
+  evidence,
+  ...(eventId ? { eventId } : {}),
+});
+
+function cell(facts: readonly TemporalFact[], status: ImpactCellStatus, unresolved: readonly TemporalFact[] = []): ImpactCell {
   return {
     status,
     values: [...new Set(facts.map(fact => fact.value))].sort((a, b) => String(a).localeCompare(String(b))),
-    facts: facts.map(({ value, time, evidence, eventId }) => ({ value, time, evidence, ...(eventId ? { eventId } : {}) })),
+    facts: facts.map(impactFact),
+    unresolved: unresolved.map(impactFact),
   };
 }
 
-const isBelief = (event: SceneStateEvent) => event.kind === 'knowledge' || event.payload.layer === 'character-belief';
-const factKey = (sceneId: string, subject: string, value: unknown, eventId: string | undefined) =>
-  JSON.stringify([sceneId, subject, value, eventId ?? null]);
-
-/** Identities of registered belief facts; the projection's unresolved list does not say which layer a fact belongs to. */
-function beliefFacts(events: readonly SceneStateEvent[]): Set<string> {
-  return new Set(
-    events.filter(isBelief).map(event => {
-      const value = event.kind === 'attribute' && typeof event.payload.value === 'string' ? event.payload.value : event.object;
-      return factKey(event.sceneId, event.subject, value, event.eventId);
-    }),
-  );
-}
-
 /** Objective cells and character beliefs, keyed by subject and predicate. */
-function cells(projection: Projection, subjects: ReadonlySet<string>, believed: ReadonlySet<string>) {
+function cells(projection: Projection, subjects: ReadonlySet<string>) {
   const result = new Map<string, Pick<ImpactChange, 'subject' | 'predicate' | 'layer'> & { cell: ImpactCell }>();
-  const isBeliefFact = (fact: TemporalFact) => believed.has(factKey(fact.sceneId, fact.subject, fact.value, fact.eventId));
-  const sameCell = (fact: TemporalFact, subject: string, predicate: string) => fact.subject === subject && fact.predicate === predicate;
+  const unordered = (layer: UnresolvedFact['layer'], subject: string, predicate: string) =>
+    projection.unresolved.filter(fact => fact.layer === layer && fact.subject === subject && fact.predicate === predicate);
   for (const { subject, predicate, status, facts } of projection.state) {
     if (!subjects.has(subject)) continue;
+    const unresolved = unordered('objective', subject, predicate);
     let objective: ImpactCellStatus = status;
     // An unordered belief must not make, or blur, an objective cell.
-    if (status === 'unknown' && !projection.unresolved.some(fact => sameCell(fact, subject, predicate) && !isBeliefFact(fact))) {
+    if (status === 'unknown' && unresolved.length === 0) {
       if (facts.length === 0) continue;
       objective = new Set(facts.map(fact => fact.value)).size > 1 ? 'conflict' : 'confirmed';
     }
@@ -155,22 +155,21 @@ function cells(projection: Projection, subjects: ReadonlySet<string>, believed: 
       subject,
       predicate,
       layer: 'objective',
-      cell: cell(facts, objective),
+      cell: cell(facts, objective, unresolved),
     });
   }
-  const beliefs = new Map<string, { subject: string; predicate: string; facts: TemporalFact[]; unordered: boolean }>();
-  const addBelief = (fact: TemporalFact, unordered: boolean) => {
-    if (!subjects.has(fact.subject)) return;
-    const key = JSON.stringify(['character-belief', fact.subject, fact.predicate]);
-    const entry = beliefs.get(key) ?? { subject: fact.subject, predicate: fact.predicate, facts: [], unordered: false };
-    if (unordered) entry.unordered = true;
-    else entry.facts.push(fact);
-    beliefs.set(key, entry);
-  };
-  for (const fact of projection.beliefs) addBelief(fact, false);
-  for (const fact of projection.unresolved) if (isBeliefFact(fact)) addBelief(fact, true);
-  for (const [key, { subject, predicate, facts, unordered }] of beliefs) {
-    result.set(key, { subject, predicate, layer: 'character-belief', cell: cell(facts, unordered ? 'unknown' : 'confirmed') });
+  const beliefs = [...projection.beliefs, ...projection.unresolved.filter(fact => fact.layer === 'character-belief')];
+  for (const { subject, predicate } of beliefs) {
+    const key = JSON.stringify(['character-belief', subject, predicate]);
+    if (!subjects.has(subject) || result.has(key)) continue;
+    const facts = projection.beliefs.filter(fact => fact.subject === subject && fact.predicate === predicate);
+    const unresolved = unordered('character-belief', subject, predicate);
+    result.set(key, {
+      subject,
+      predicate,
+      layer: 'character-belief',
+      cell: cell(facts, unresolved.length > 0 ? 'unknown' : 'confirmed', unresolved),
+    });
   }
   return result;
 }
@@ -194,7 +193,7 @@ function narrativeCells(
       subject,
       predicate,
       layer: 'narrative-order',
-      cell: { status: 'confirmed', values: [value], facts: [fact] },
+      cell: { status: 'confirmed', values: [value], facts: [fact], unresolved: [] },
     });
   };
   for (const [subject, state] of Object.entries(world.locations)) add(subject, 'location', state.locationId, state.sinceSceneId);
@@ -205,14 +204,17 @@ function narrativeCells(
 const determinate = (status: ImpactCellStatus) => status === 'confirmed' || status === 'unregistered';
 
 function diff(left: ReturnType<typeof cells>, right: ReturnType<typeof cells>): ImpactChange[] {
-  const absent: ImpactCell = { status: 'unregistered', values: [], facts: [] };
+  const absent: ImpactCell = { status: 'unregistered', values: [], facts: [], unresolved: [] };
+  // What was registered, not where its evidence now sits: a revision or time alone is not a different fact.
+  const content = ({ status, values, unresolved }: ImpactCell) =>
+    JSON.stringify([status, values, unresolved.map(fact => JSON.stringify([fact.evidence.sceneId, fact.value, fact.eventId])).sort()]);
   const changes: ImpactChange[] = [];
   for (const key of [...new Set([...left.keys(), ...right.keys()])].sort()) {
     const head = left.get(key) ?? right.get(key);
     if (!head) continue;
     const from = left.get(key)?.cell ?? absent;
     const to = right.get(key)?.cell ?? absent;
-    if (from.status === to.status && JSON.stringify(from.values) === JSON.stringify(to.values)) continue;
+    if (content(from) === content(to)) continue;
     changes.push({
       subject: head.subject,
       predicate: head.predicate,
@@ -245,12 +247,10 @@ export function findSceneChangeImpact(input: {
   const subjects = changedSubjects(left.events, right.events, sceneId, timeChanged);
   const ruleEvents = (events: readonly SceneStateEvent[]) => events.filter(event => event.source === 'rule');
   const moved = changedSubjects(ruleEvents(left.events), ruleEvents(right.events), sceneId, false);
-  const believedBefore = beliefFacts(left.events);
-  const believedAfter = beliefFacts(right.events);
   const changesAt = (target: string, from: Projection, to: Projection, named: ReadonlySet<string>) => {
     const derived = new Set([...moved].filter(id => named.has(id)));
     return [
-      ...diff(cells(from, named, believedBefore), cells(to, named, believedAfter)),
+      ...diff(cells(from, named), cells(to, named)),
       ...diff(narrativeCells(before, left, target, derived), narrativeCells(after, right, target, derived)),
     ];
   };
@@ -284,7 +284,7 @@ export function findSceneChangeImpact(input: {
     }
     coverage.referencingScenes += 1;
     if (!info) {
-      unverified.push({ ...describe(scene, info), reason: 'scene-without-position', references });
+      unverified.push({ ...describe(scene, info), reason: 'scene-without-position', references, unresolved: [] });
       continue;
     }
     const named = new Set(references);
@@ -296,10 +296,18 @@ export function findSceneChangeImpact(input: {
       affected.push({ ...describe(scene, info), certainty, references, changes });
       continue;
     }
-    const unordered = [...from.unresolved, ...to.unresolved].some(fact => fact.sceneId === sceneId && named.has(fact.subject));
-    if (unordered) {
+    // The saved and the previewed registration can be identical; the previewed one is kept once.
+    const unordered = new Map(
+      [...from.unresolved, ...to.unresolved]
+        .filter(fact => fact.sceneId === sceneId && named.has(fact.subject))
+        .map(fact => {
+          const { subject, predicate, layer, value, eventId } = fact;
+          return [JSON.stringify([layer, subject, predicate, value, eventId]), { subject, predicate, layer, ...impactFact(fact) }];
+        }),
+    );
+    if (unordered.size > 0) {
       const reason = requireStoryEntity(after, scene.id).raw.world_time == null ? 'scene-world-time-missing' : 'event-order-undetermined';
-      unverified.push({ ...describe(scene, info), reason, references });
+      unverified.push({ ...describe(scene, info), reason, references, unresolved: [...unordered.values()] });
     }
   }
   return snapshotResult(after.snapshot, {

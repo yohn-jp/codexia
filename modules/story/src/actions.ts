@@ -269,7 +269,12 @@ const worldStateImpactInput = declaredInput(
       .refine(patch => Object.keys(patch).length > 0, 'patch must change at least one field')
       .describe('Unsaved scene metadata change, in the form story.scene.metadata.update accepts'),
     base_revision: baseRevision.describe('Scene entity revision to reject a stale preview'),
-    offset: z.number().int().min(0).optional().describe('Skip this many affected and unverified scenes'),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe('Skip this many affected and unverified scenes; restart at 0 if projectVersion differs from the first page'),
     limit: z.number().int().min(1).max(200).optional().describe('Scenes returned per list; default 50'),
   }),
 );

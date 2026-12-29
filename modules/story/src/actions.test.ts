@@ -667,8 +667,13 @@ test('world-state impact preview separates affected, unverified and unrelated sc
   // Changing the registered value reaches every later scene; an undecidable order is only a candidate.
   const changed = (await preview({ state_events: [rank('sc-promote', 'Major', 'captain')] })).data.impact;
   assert.deepEqual(
-    changed.affected.map(item => item.sceneId),
-    ['sc-later'],
+    // Scenes without a time cannot order the value, so its change is only a candidate there.
+    changed.affected.map(item => [item.sceneId, item.certainty]),
+    [
+      ['sc-later', 'confirmed'],
+      ['sc-undated', 'candidate'],
+      ['sc-1', 'candidate'],
+    ],
   );
   assert.deepEqual(changed.source.changes[0]?.after.values, ['Major']);
   const vague = (await preview({ world_time: { earliest: 2, latest: 20 } })).data.impact;
@@ -770,6 +775,75 @@ test('world-state impact preview keeps unordered beliefs, effect order and sourc
       ['character-belief', 'unregistered'],
     ],
   );
+});
+
+test('world-state impact preview keeps the layer of unordered facts that share a value without event IDs', async () => {
+  const scene = (id: string, order: number, extra: Record<string, unknown>) =>
+    [
+      `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`,
+      yaml({ id, type: 'scene', chapter: 'ch-main-1', volume: 'vol-main', order: String(order).padStart(10, '0'), ...extra }),
+    ] as const;
+  const rank = (value: string, layer?: string) => ({
+    sceneId: 'sc-a',
+    kind: 'attribute',
+    subject: 'char-uma',
+    object: null,
+    payload: { predicate: 'rank', value, ...(layer ? { layer } : {}) },
+    status: 'confirmed',
+  });
+  const both = (value: string) => [rank(value), rank(value, 'character-belief')];
+  const day = (value: number) => ({ world_time: { earliest: value, latest: value } });
+  const files = fixtureFiles(
+    Object.fromEntries([
+      scene('sc-a', 1, { ...day(1), state_events: both('Captain') }),
+      // Neither referencing scene registers anything of its own.
+      scene('sc-b', 2, { ...day(5), appears: ['char-uma'] }),
+      scene('sc-c', 3, { appears: ['char-uma'] }),
+    ]),
+  );
+  const context = makeActionContext(makeReader(files));
+  type Cell = { status: string; unresolved: Array<{ value: string; evidence: { sceneId: string } }> };
+  type Impact = {
+    impact: {
+      affected: Array<{ sceneId: string; certainty: string; changes: Array<{ layer: string; before: Cell; after: Cell }> }>;
+      unverified: Array<{ sceneId: string; unresolved: Array<{ layer: string; value: string; evidence: { sceneId: string } }> }>;
+    };
+  };
+  const preview = async (patch: Record<string, unknown>) =>
+    (await invoke<Impact>('story.world-state.impact', { sceneId: 'sc-a', patch }, context)).data.impact;
+  const summary = (scene: Awaited<ReturnType<typeof preview>>['affected'][number] | undefined) =>
+    scene?.changes.map(change => [
+      change.layer,
+      change.before.status,
+      change.after.status,
+      change.after.unresolved.map(fact => [fact.value, fact.evidence.sceneId]),
+    ]);
+
+  const undated = (await preview({ world_time: null })).affected;
+  const later = undated.find(item => item.sceneId === 'sc-b');
+  assert.equal(later?.certainty, 'candidate');
+  assert.deepEqual(summary(later), [
+    ['character-belief', 'confirmed', 'unknown', [['Captain', 'sc-a']]],
+    ['objective', 'confirmed', 'unknown', [['Captain', 'sc-a']]],
+  ]);
+
+  // An unchanged but unorderable registration stays listed with its layer.
+  const vague = (await preview({ world_time: { earliest: 2, latest: 20 }, state_events: both('Captain') })).unverified;
+  assert.deepEqual(
+    vague.find(item => item.sceneId === 'sc-c')?.unresolved.map(fact => [fact.layer, fact.value, fact.evidence.sceneId]),
+    [
+      ['objective', 'Captain', 'sc-a'],
+      ['character-belief', 'Captain', 'sc-a'],
+    ],
+  );
+
+  // A scene without a time sees both values as unordered before and after; the change is still a candidate.
+  const renamed = (await preview({ state_events: both('Major') })).affected.find(item => item.sceneId === 'sc-c');
+  assert.equal(renamed?.certainty, 'candidate');
+  assert.deepEqual(summary(renamed), [
+    ['character-belief', 'unknown', 'unknown', [['Major', 'sc-a']]],
+    ['objective', 'unknown', 'unknown', [['Major', 'sc-a']]],
+  ]);
 });
 
 test('snapshot materialization reads each pinned Story snapshot without proposing writes', async () => {

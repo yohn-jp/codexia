@@ -680,7 +680,8 @@ test('Story world-state impact preview over MCP reports affected scenes from Pos
     effect.data.impact.affected.map(scene => [scene.sceneId, scene.certainty, scene.changes.map(change => change.layer)]),
     [
       [ids.later, 'confirmed', ['objective', 'narrative-order']],
-      [ids.undated, 'candidate', ['narrative-order']],
+      // Without a time the removed event could not be ordered; losing it is still a candidate change.
+      [ids.undated, 'candidate', ['objective', 'narrative-order']],
     ],
   );
 });
