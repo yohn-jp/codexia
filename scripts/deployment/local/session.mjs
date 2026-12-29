@@ -1025,6 +1025,15 @@ export async function runLocalBootstrap({ command, deps }) {
         changeStarted = true;
         ui.notice('退避Stateの復旧を実測しました。配備変更は再観測・別承認します');
       }
+      // An interrupted API epoch step continues from the ordinary entry: recovery first, then a new plan and approval.
+      if (
+        command === 'run' &&
+        !deps.recoverRestored &&
+        (await deps.recoverInterruptedUpdate?.({ apiEpoch: release.admission.certificate.identity.apiEpoch }))
+      ) {
+        changeStarted = true;
+        ui.notice('中断した API epoch 更新を復旧しました。公開は停止したまま、再観測して承認を取り直します');
+      }
       // A browser step by the Owner: an interactive run waits here and continues with a new observation.
       const ownerRegistered = async () => {
         if (!(command === 'run' && deps.multiStage)) return false;

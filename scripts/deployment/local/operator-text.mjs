@@ -59,6 +59,7 @@ const BLOCKER = {
   'missing-preservation-evidence': '保全（バックアップ）の証跡がありません',
   'missing-backup-destination': '更新前バックアップの保存先が未設定です',
   'unsupported-api-epoch-change': 'API epoch の差が 1 段階の更新ではないか、稼働中の Frontend が一致しません',
+  'api-epoch-with-auth-settings': 'API epoch の更新と認証設定の変更は同時に行えません。先に認証設定の変更だけを配備してください',
   'missing-or-expired-window': '承認ウィンドウがありません、または期限切れです',
   'unverified-installed-backend-publication': '稼働中 Backend の公開元を署名済み Release で確認できません',
   'stale-backend-candidate': '認定 Backend が古くなっています',

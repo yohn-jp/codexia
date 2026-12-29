@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { selectReleaseSource } from '../../release/components/source-gate.mjs';
-import { backendExpectedByHost, planFromObservations as observeWithContext, r4PublicationReady, r4PublicationUnmet } from './observe.mjs';
+import {
+  backendExpectedByHost,
+  interruptedEpochStep,
+  planFromObservations as observeWithContext,
+  r4PublicationReady,
+  r4PublicationUnmet,
+} from './observe.mjs';
 import { baseQuadletNames, frontendCandidateSourceEligible, parsePreflightRequest } from './run.mjs';
 
 const context = { repository: 'yohn-jp/codexia', owner: 'yohn-jp', repo: 'codexia', repositoryId: 1450072993, ownerId: 405 };
@@ -488,6 +494,12 @@ test('an API epoch step is an R8 update with its own approval and never omits th
   held.host.releaseCertificate = { identity: prior.identity };
   held.host.topology.systemUnits = { ...held.host.topology.systemUnits, gateState: 'closed' };
   held.edge.backend = null;
+  // A staged Auth change is deployed on its own first: a held step cannot compare it against a stopped writer.
+  const settings = structuredClone(f);
+  settings.host.backend.writer.settingsSha256 = `sha256:${h('2')}`;
+  settings.host.database.settingsSha256 = h('3');
+  assert.ok(planFromObservations(settings).plan.blockers.includes('api-epoch-with-auth-settings'));
+
   held.host.transaction = {
     format: 'codexia-deploy-transaction/v2',
     phase: 'pending',
@@ -501,6 +513,12 @@ test('an API epoch step is an R8 update with its own approval and never omits th
       backupRunId: '00000000-0000-4000-8000-000000000001',
     },
   };
+  // Recovery is offered only for this candidate's epoch step, and not once it is held.
+  const interrupted = { transaction: held.host.transaction, backend: { state: 'running' } };
+  assert.equal(interruptedEpochStep(interrupted, 2), true);
+  assert.equal(interruptedEpochStep(interrupted, 3), false);
+  assert.equal(interruptedEpochStep(held.host, 2), false);
+  assert.equal(interruptedEpochStep({ transaction: { phase: 'pending' }, backend: { state: 'running' } }, 2), false);
   for (const served of [1, 2]) {
     held.edge.frontend.apiEpoch = served;
     const resumed = planFromObservations(held).plan;

@@ -364,8 +364,7 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     }
     if (phase === 'backend-hold') {
       if (axisUnknown(state, ['B', 'T', 'F'])) return 'unknown';
-      // The Frontend already serves the candidate epoch, or this candidate is already proven and held for the switch.
-      if (edge?.frontend?.apiEpoch === admitted.backend.identity.apiEpoch) return 'converged';
+      // Only the journal of this exact certified image proves its readiness, whatever epoch the Frontend already serves.
       const held = fresh.host.transaction?.apiEpochUpgrade;
       return fresh.host.backend?.state === 'held' && held?.frontendPending && held.image === admitted.certificate.image
         ? 'converged'
@@ -495,6 +494,16 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     if (verdict === 'unknown') throw new StateUnknown(`${phase} state is unknown`);
     if (verdict === 'converged' && settled === 'converged') throw new ExternalChange();
     const held = fresh.host.backend?.state === 'held' ? heldChange(fresh.host.transaction) : null;
+    // The gate opens only for the candidate the journal proved, beside the certified Frontend as observed now.
+    if (epochUpgrade && phase === 'backend') {
+      assert.ok(frontendPublished(fresh), 'The certified Frontend is not served; publication stays closed');
+      if (held)
+        assert.equal(
+          fresh.host.transaction.apiEpochUpgrade.image,
+          admitted.certificate.image,
+          'The held API epoch step proved another candidate',
+        );
+    }
     const priorImage = fresh.host.backend?.state === 'running' ? fresh.host.backend.writer.image : (fresh.host.backend?.priorImage ?? '');
     const backupOmissionApproved = input.approved.plan.requiredApprovals.includes('backup-omission');
     assert.equal(

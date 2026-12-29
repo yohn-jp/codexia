@@ -63,6 +63,20 @@ const interruptController =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest Bash fault wrapper.
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "${1:-}" == --user && "${2:-}" == stop && -f /home/codexia/.local/state/codexia-deploy/deploy-transaction.json ]] && \\\n   grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
 
+// Kills the lifecycle after the approved steps committed, before any failure handler can run.
+const killAfterCommit =
+  '#!/bin/bash\nif [[ "$*" == *verify-auth-clients.js* ]] && grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\n  exit 1\nfi\nexec /usr/bin/podman "$@"\n';
+// Kills the lifecycle as soon as a held step's candidate has started.
+const killAfterStart =
+  '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "$*" == "--user start codexia-api.service" ]] && grep -q \'"frontendPending":true\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
+
+async function faultBin(ctx, label, program, script) {
+  const directory = join(stateDir(ctx), `fault-bin-${label}`);
+  await ctx.rootless('mkdir', ['-p', directory]);
+  await install(ctx, `fault-${label}`, script, join(directory, program), '0755');
+  return directory;
+}
+
 async function candidate(ctx, key, base, { baseKey, table, historyTable, failed = false, nextEpoch = false } = {}) {
   const context = join(ctx.state.buildContext, key);
   const dockerfile = join(context, 'Dockerfile');
@@ -202,6 +216,14 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
   const held = { prior: baseImage, backupRunId: intent.backupRunId };
   await writeFile(resume, `${approved}codexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
+  await expectDeployFailure(ctx, 'epoch-upgrade', {
+    stage: 'deploy-epoch-resume-killed',
+    varsFile: resume,
+    faultPath: await faultBin(ctx, 'start', 'systemctl', killAfterStart),
+  });
+  assert.equal(await gate(ctx), 'closed');
+  assert.equal((await jsonRootless(ctx, journalFile(ctx))).apiEpochUpgrade.frontendPending, true);
+  // The ordinary invocation recovers the running candidate into the hold and finishes forward.
   await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed', varsFile: resume });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, image);
@@ -242,7 +264,23 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await assertHealthy(ctx, baseImage);
 
   const approvedFile = await schemaVars(ctx, 'approved', approved);
-  await ctx.runDeploy('schema-update', { stage: 'deploy-schema-approved', varsFile: approvedFile });
+  const committedFault = await faultBin(ctx, 'commit', 'podman', killAfterCommit);
+  await expectDeployFailure(ctx, 'schema-update', {
+    stage: 'deploy-schema-killed-after-commit',
+    varsFile: approvedFile,
+    faultPath: committedFault,
+  });
+  assert.equal(await db(ctx, firstAbsent), 'f');
+  await assertHold(ctx);
+  // The installed unit is still the prior one; neither a start nor a reboot may run it on the changed database.
+  await ctx.systemctl(['start', apiService], { allowFailure: true });
+  await assertHold(ctx);
+  const killed = await jsonRootless(ctx, journalFile(ctx));
+  const committed = await plan(ctx, update, baseImage);
+  assert.equal(committed.steps, 0);
+  const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupRunId: killed.backupRunId };
+  const committedResume = await schemaVars(ctx, 'committed-resume', committed, { held: committedHeld });
+  await ctx.runDeploy('schema-update', { stage: 'deploy-schema-approved', varsFile: committedResume });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, update);
   assert.equal(await db(ctx, firstAbsent), 'f');

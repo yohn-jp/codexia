@@ -302,7 +302,8 @@ function ports(s, calls, hooks = {}) {
         if (
           stage === 'deploy' &&
           vars.codexia_api_epoch_upgrade_approved &&
-          vars.codexia_deployed_ui_epoch !== certificate.identity.apiEpoch
+          (vars.codexia_deployed_ui_epoch !== certificate.identity.apiEpoch ||
+            (world.host.transaction && world.host.transaction.apiEpochUpgrade.image !== certificate.image))
         ) {
           // The lifecycle keeps the proven candidate closed until the Frontend of its epoch is served.
           world.host.backend = { state: 'held', priorImage: installedImage };
@@ -477,6 +478,47 @@ test('a failed Frontend switch leaves the epoch step held and unpublished', asyn
     assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked']);
     assert.equal(s.world.host.backend.state, 'held');
     assert.equal(s.world.host.topology.systemUnits.gateState, 'closed');
+  } finally {
+    cleanup();
+  }
+});
+
+test('a corrected release on a switched Frontend is proven and held again before publication opens', async () => {
+  const { s, state, cleanup } = epochStep();
+  try {
+    // An earlier candidate of the same epoch was held and its Frontend published.
+    s.world.host.backend = { state: 'held', priorImage: installedImage };
+    s.world.host.releaseCertificate = { identity: s.installedIdentity };
+    s.world.host.topology.systemUnits = { ...s.world.host.topology.systemUnits, gateState: 'closed' };
+    s.world.host.transaction = {
+      format: 'codexia-deploy-transaction/v2',
+      phase: 'pending',
+      sha256: h('9'),
+      apiEpochUpgrade: {
+        from: 1,
+        to: 2,
+        image: `ghcr.io/yohn-jp/codexia-backend@${digest('9')}`,
+        frontendPending: true,
+        priorImage: installedImage,
+        backupRunId: '00000000-0000-4000-8000-000000000001',
+      },
+    };
+    s.world.edge = { ...s.world.edge, backend: null, frontend: s.frontendIdentity, frontendArtifactDigest: h('9') };
+    const planned = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      now: s.clock(),
+      context: target,
+    });
+    s.approved.plan = planned.plan;
+    s.approved.planSha256 = planned.planSha256;
+    s.approved.approval = { planSha256: planned.planSha256, grants: planned.plan.requiredApprovals };
+    const calls = [];
+    const result = await run(s, state, calls);
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked', 'ansible:deploy:unlocked']);
   } finally {
     cleanup();
   }

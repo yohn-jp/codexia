@@ -25,6 +25,13 @@ export const heldChange = transaction => {
   return retained;
 };
 
+/**
+ * An API epoch step to this candidate epoch that stopped before it was held: lifecycle recovery, which reads the same
+ * journal under the host lock, restores the prior release or holds the step so the ordinary run can continue.
+ */
+export const interruptedEpochStep = (host, apiEpoch) =>
+  host?.transaction?.phase === 'pending' && host.transaction.apiEpochUpgrade?.to === apiEpoch && host.backend?.state !== 'held';
+
 // A public Backend identity is legitimate only where the host observation says an API writer exists: a running
 // writer, or a residual API slot whose database is verified absent. Every entry that reads the edge uses this one rule.
 export const backendExpectedByHost = host =>

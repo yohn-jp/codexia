@@ -24,7 +24,13 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
+import {
+  authResumeCheckpoint,
+  backendExpectedByHost,
+  interruptedEpochStep,
+  planFromObservations,
+  r4PublicationUnmet,
+} from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -1651,6 +1657,12 @@ export async function buildDeps(
       importObservedResources,
       readSensitiveOutputs,
       withPrivateDirectory,
+    },
+    async recoverInterruptedUpdate({ apiEpoch }) {
+      const { host } = await hostObserver({ skipSchemaPlan: true });
+      if (!interruptedEpochStep(host, apiEpoch)) return false;
+      await ports.lifecycle.recover();
+      return true;
     },
     async recoverRetainedState({ command, target, workspace = stateWorkspace, lock: held, assertResumable }) {
       const retained = path.join(workspace, 'errored.tfstate');

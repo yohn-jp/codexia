@@ -215,6 +215,8 @@ export function createDeploymentPlan({
   const backupOmission = candidateRoute === 'R8' && !epochUpgrade && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers.filter(reason => !backupOmission || reason !== 'missing-backup-destination').sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
+  // A held step stops the writer whose settings an Auth change is compared with, so the two are never combined.
+  if (epochUpgrade && observation.changeAxes.includes('auth-settings')) blockers.push('api-epoch-with-auth-settings');
   // All positive paths need a pinned host and edge observation; the adapter
   // represents verified absence by hashing the observation, not by null.
   if (

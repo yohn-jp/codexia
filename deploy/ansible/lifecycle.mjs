@@ -95,6 +95,13 @@ function install(file, destination) {
   requireState(regular(file, false), 'Missing regular deployment snapshot');
   fs.copyFileSync(file, destination);
   fs.chmodSync(destination, 0o600);
+  const fd = fs.openSync(destination, fs.constants.O_RDONLY);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fsyncDirectory(path.dirname(destination));
 }
 // deploy-finish owns the off-VM transfer, whose inner SIGKILL limit is 60 minutes (backup-console-control.ts);
 // the outer limit adds time for that kill and for the control to record the failure before the candidate is refused.
@@ -468,6 +475,14 @@ async function schemaUntouched(change, priorImage) {
   const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
   return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
+// Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.
+async function holdAPI() {
+  fs.mkdirSync(path.dirname(holdDropin), { recursive: true, mode: 0o700 });
+  durableWrite(holdDropin, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
+  fsyncDirectory(path.dirname(holdDropin));
+  fsyncDirectory(quadlet);
+  await mutateSystemctl('--user', 'daemon-reload');
+}
 // A held DDL change keeps the prior unit definition, not a running prior API. The candidate may already have replaced
 // the Quadlet before failing, but it must never be restarted against the changed database. The candidate may also have
 // published its release record; the approved resumption is admitted against the prior one.
@@ -478,11 +493,12 @@ async function parkPriorRelease(priorImage, releasePresent) {
     'Cannot restore the retained prior Quadlet while the schema change is held',
   );
   requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
-  if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) install(snapshot, active);
-  fs.mkdirSync(path.dirname(holdDropin), { recursive: true, mode: 0o700 });
-  durableWrite(holdDropin, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
-  fsyncDirectory(path.dirname(holdDropin));
-  await mutateSystemctl('--user', 'daemon-reload');
+  // The hold precedes the prior definition: the old unit is never installed startable.
+  await holdAPI();
+  if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
+    install(snapshot, active);
+    await mutateSystemctl('--user', 'daemon-reload');
+  }
   requireState(
     !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'The prior API must remain stopped while the schema change is held',
@@ -1450,7 +1466,9 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     'held schema change admission',
   );
   // The certified Frontend is switched between two runs: this one proves the candidate and leaves publication closed.
-  const awaitsFrontend = Boolean(epochUpgrade) && cfg.deployedUiEpoch !== epochUpgrade.to;
+  // A corrected release on a held step is proven and held again; the earlier candidate's readiness is not its own.
+  const awaitsFrontend =
+    Boolean(epochUpgrade) && (cfg.deployedUiEpoch !== epochUpgrade.to || (Boolean(held) && held.raw.apiEpochUpgrade?.image !== cfg.image));
   // Admission completes only after owner approval, prior-release binding,
   // Better Auth verification and candidate snapshot checks. This is the
   // same mutation boundary that the former Bash checkpoint measured.
@@ -1632,6 +1650,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
     // The steps commit together; a failure after that commit keeps everything closed.
     requireState(hadUnit, 'Invalid approved schema change');
+    // The prior unit must not start once the steps can be committed, even if no failure handler gets to run.
+    try {
+      await holdAPI();
+    } catch {
+      return fail('Could not hold the prior API before schema maintenance', 'approved schema maintenance');
+    }
     s.schemaApplying = true;
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
