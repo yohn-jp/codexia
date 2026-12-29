@@ -153,6 +153,9 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
     effect: 'project-settings' as const,
   };
   const batch: ChangeProposal = { id: randomUUID(), snapshot: initial, source: 'mcp', operations: [a, b] };
+  // An ordinary copy registered first is still only a proposal while the coauthor applies the original.
+  const ordinaryCopy: ChangeProposal = { ...batch, id: randomUUID(), source: 'author', operations: [a] };
+  await core.propose(id, ordinaryCopy);
   await core.propose(id, batch, grant);
   const applied = present(await core.getProposal(id, batch.id));
   assert.equal(applied.state, 'applied');
@@ -165,6 +168,21 @@ test('coauthor module proposal applies a new batch atomically and never upgrades
   });
   assert.deepEqual(applied.approvedByOperationId, { [a.id]: 'mcp:client-a:owner', [b.id]: 'mcp:client-a:owner' });
   assert.equal(applied.applications.length, 2);
+  const appliedReceipt = present(applied.applications.find(receipt => receipt.operationId === a.id));
+  const current = (await core.observe(id)).snapshot;
+  await core.approve(id, { proposalId: ordinaryCopy.id, operationIds: [a.id], authorScope: 'owner' });
+  await assert.rejects(
+    core.apply(id, a, 'other-member', status => !status.coauthor),
+    { code: 'proposal_receipt_not_visible' },
+  );
+  assert.deepEqual((await core.getProposal(id, ordinaryCopy.id))?.appliedOperationIds, []);
+  assert.deepEqual(await core.apply(id, a, 'owner', () => true), appliedReceipt);
+  assert.deepEqual(await core.apply(id, a, 'owner', () => true), appliedReceipt);
+  const settledCopy = present(await core.getProposal(id, ordinaryCopy.id));
+  assert.equal(settledCopy.state, 'applied');
+  assert.deepEqual(settledCopy.appliedOperationIds, [a.id]);
+  assert.deepEqual(settledCopy.applications, [], 'coauthor receipt must not be copied into an ordinary proposal');
+  assert.deepEqual((await core.observe(id)).snapshot, current);
   const history = await persistence.read(reader => reader.listProjectAudit(id, 30));
   const entries = history.entries.filter(entry => entry.proposalId === batch.id);
   assert.equal(entries.length, 2);

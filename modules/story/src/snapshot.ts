@@ -1,5 +1,6 @@
 import {
   assertProjectPath,
+  isHierarchyKind,
   isModulePreservationArchivePath,
   type NativeStoryDocument,
   SNAPSHOT_READ_MANY_LIMIT,
@@ -222,7 +223,7 @@ async function readFiles(
 
 function parseNativeStoryEntity(document: NativeStoryDocument): StoryEntity | null {
   const kind = document.kind;
-  if (kind !== 'volume' && kind !== 'chapter' && kind !== 'scene') return null;
+  if (!isHierarchyKind(kind)) return null;
   return entityFromMetadata(document.metadataPath, document.metadata, document.id, kind);
 }
 

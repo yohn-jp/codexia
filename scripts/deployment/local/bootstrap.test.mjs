@@ -1718,6 +1718,7 @@ test('preliminary host observation skips native schema planning without weakenin
   let observedFingerprint = priorFingerprint;
   let certificateMismatch = true;
   let planSteps = 1;
+  let held = false;
   const holders = [];
   const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
   const sourceSha = 'd'.repeat(40);
@@ -1768,10 +1769,21 @@ test('preliminary host observation skips native schema planning without weakenin
         M: 'ready',
         H: 'ready',
         observedAt: new Date().toISOString(),
-        transaction: null,
+        transaction: held
+          ? {
+              phase: 'pending',
+              schemaChange: {
+                from: observedFingerprint,
+                target: candidateFingerprint,
+                image: priorImage,
+                priorImage,
+                stepsDigest: `sha256:${'c'.repeat(64)}`,
+              },
+            }
+          : null,
         topology: {},
         database: { state: 'initialized', authState: 'ready', schemaFingerprint: observedFingerprint },
-        backend: { state: 'running', writer: { image: priorImage, identity: writerIdentity() } },
+        backend: held ? { state: 'held', priorImage } : { state: 'running', writer: { image: priorImage, identity: writerIdentity() } },
         releaseCertificate: installedCertificate(),
       },
       hostPinSha256: 'f'.repeat(64),
@@ -1820,6 +1832,10 @@ test('preliminary host observation skips native schema planning without weakenin
       const same = await deps.ports.observe();
       assert.equal(planCount, 3, 'same release still observes the physical catalog');
       assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      held = true;
+      const remaining = await deps.ports.observe();
+      assert.equal(remaining.host.database.schemaPlan.steps, 0, 'held residual certification must remain actionable');
+      held = false;
       planUnavailable = true;
       const blocked = await deps.ports.observe();
       assert.equal(blocked.host.database.schemaPlan, null);

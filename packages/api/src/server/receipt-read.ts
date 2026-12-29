@@ -1,4 +1,4 @@
-import type { ProposalStatus } from '@codexia/contracts';
+import { type ApplyReceipt, isPrivateProposalApplication, type ProposalStatus } from '@codexia/contracts';
 import type { ChangeSet } from '@codexia/persistence-contracts';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
@@ -12,12 +12,27 @@ export function canReadReceipt(
   return owner || Boolean(reader && identity?.subject === reader.userId && identity.clientId === reader.clientId);
 }
 
+/** The same application authority governs GET disclosure and idempotent apply replay. */
+export function canReadProposalApplication(
+  status: ProposalStatus,
+  owner: boolean,
+  reader?: ReceiptReader,
+  receipt?: ApplyReceipt,
+): boolean {
+  if (status.coauthor) return canReadReceipt(owner, reader, status.coauthor);
+  return owner || receipt === undefined || !isPrivateProposalApplication(status, receipt);
+}
+
 /** Public proposal content and review state remain visible; private application/actor evidence is a separate authority. */
 export function discloseProposalStatus(status: ProposalStatus, owner: boolean, reader?: ReceiptReader): ProposalStatus {
   if (owner) return status;
   // The creator is kept for retry identity and audit, not for other readers of the proposal.
   const { createdBy: _creator, ...recorded } = status;
-  if (!status.coauthor || canReadReceipt(owner, reader, status.coauthor)) return recorded;
+  if (canReadProposalApplication(status, owner, reader))
+    return {
+      ...recorded,
+      applications: recorded.applications.filter(receipt => canReadProposalApplication(status, owner, reader, receipt)),
+    };
   const { coauthor: _coauthor, approvedByOperationId: _approvers, ...visible } = recorded;
   return { ...visible, applications: [] };
 }

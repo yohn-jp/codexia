@@ -7,6 +7,7 @@ import {
   COAUTHOR_EFFECTS,
   type EffectClass,
   isModulePreservationArchivePath,
+  isPrivateProposalApplication,
   isPrivatePublishingPath,
   normalizedProposal,
   type ProposalCreator,
@@ -461,8 +462,15 @@ export class ModuleProposals {
   }
 
   /** `appliedBy` is whoever asked for the application; the content stays attributed to the approver. */
-  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
-    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation, undefined, appliedBy));
+  async apply(
+    projectId: string,
+    operation: ChangeOperation,
+    appliedBy?: string,
+    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
+  ): Promise<ApplyReceipt> {
+    return this.persistence.transaction(transaction =>
+      this.applyIn(transaction, projectId, operation, undefined, appliedBy, canReadApplication),
+    );
   }
 
   private async applyIn(
@@ -471,6 +479,7 @@ export class ModuleProposals {
     operation: ChangeOperation,
     coauthorProposalId?: string,
     appliedBy?: string,
+    canReadApplication?: (status: ProposalStatus, receipt: ApplyReceipt) => boolean,
   ): Promise<ApplyReceipt> {
     try {
       assertChangeOperation(operation);
@@ -509,12 +518,12 @@ export class ModuleProposals {
 
     const applicationFor = (status: ProposalStatus) =>
       status.applications.find(receipt => receipt.operationId === operation.id && receipt.generation === operation.generation);
-    const recordApplication = async (receipt: ApplyReceipt) => {
-      // All exact approved copies describe the same applied operation.
+    const recordApplication = async (receipt: ApplyReceipt, privateReplay = false) => {
+      // Exact approved copies describe the same applied operation, but a private receipt stays with its original proposal.
       for (const { record, status } of approved) {
-        if (applicationFor(status)) continue;
-        status.applications.push(receipt);
-        status.appliedOperationIds.push(operation.id);
+        if (applicationFor(status) || (privateReplay && status.appliedOperationIds.includes(operation.id))) continue;
+        if (!privateReplay) status.applications.push(receipt);
+        if (!status.appliedOperationIds.includes(operation.id)) status.appliedOperationIds.push(operation.id);
         if (status.appliedOperationIds.length === status.proposal.operations.length) status.state = 'applied';
         await transaction.saveModuleRecord({
           projectId: pid(projectId),
@@ -527,7 +536,21 @@ export class ModuleProposals {
       return receipt;
     };
     const replay = approved.map(({ status }) => applicationFor(status)).find(receipt => receipt !== undefined);
-    if (replay) return recordApplication(replay);
+    if (replay) {
+      // The same receipt may be attached to multiple exact approved copies. Check the original authority too, before
+      // recordApplication can expose or copy a receipt hidden from this caller.
+      const applications = approved.flatMap(({ status }) => {
+        const receipt = applicationFor(status);
+        return receipt ? [{ status, receipt }] : [];
+      });
+      if (canReadApplication && applications.some(({ status, receipt }) => !canReadApplication(status, receipt))) {
+        fail(403, 'proposal_receipt_not_visible', 'The existing application receipt is not visible to this account');
+      }
+      return recordApplication(
+        replay,
+        applications.some(({ status, receipt }) => isPrivateProposalApplication(status, receipt)),
+      );
+    }
 
     assertCurrentOperation(operation);
 

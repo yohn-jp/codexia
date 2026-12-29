@@ -31,6 +31,7 @@ struct KnowledgeScreen: View {
     @State private var query = ""
     @State private var message: String?
     @State private var loading = true
+    @State private var readGeneration = 0
 
     init(account: AccountSession, projectID: String) {
         self.account = account
@@ -65,31 +66,44 @@ struct KnowledgeScreen: View {
         .navigationTitle("知識")
         .searchable(text: $query, prompt: "名前で検索")
         .task(id: query) {
+            // Withdraw the previous query and its cursor before the debounce, including an active load-more task.
+            readGeneration += 1
+            let generation = readGeneration
+            nodes = []
+            nextCursor = nil
+            message = nil
+            loading = true
             try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == readGeneration else { return }
             await load(continuing: false)
         }
         .refreshable { await load(continuing: false) }
     }
 
     private func load(continuing: Bool) async {
+        guard !continuing || (!loading && nextCursor != nil) else { return }
+        readGeneration += 1
+        let generation = readGeneration
+        let requestedQuery = query
         loading = true
-        defer { loading = false }
+        defer {
+            if generation == readGeneration { loading = false }
+        }
         let cursor = continuing ? nextCursor : nil
-        let text = query.isEmpty ? nil : query
+        let text = requestedQuery.isEmpty ? nil : requestedQuery
         do {
             let page = try await account.read { client in
                 try await client.persistence_nodes_get(.init(
                     path: .init(projectId: projectID), query: .init(q: text, limit: 50, cursor: cursor)
                 )).ok.body.json
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
             nodes = continuing ? nodes + page.nodes : page.nodes
             nextCursor = page.nextCursor
             message = nodes.isEmpty
                 ? (text == nil ? "登録された知識はありません。" : "一致する知識はありません。") : nil
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == readGeneration, requestedQuery == query else { return }
             message = failureMessage(error)
         }
     }
