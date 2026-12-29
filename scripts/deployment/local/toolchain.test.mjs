@@ -42,6 +42,7 @@ before(() => {
 
   const release = path.join(root, 'release');
   fs.mkdirSync(release);
+  const interruptLock = path.join(root, 'interrupt-lock');
   const tofuSource = path.join(root, 'tofu-source');
   fs.mkdirSync(tofuSource);
   fs.writeFileSync(
@@ -50,7 +51,9 @@ before(() => {
       '#!/bin/sh',
       'case "$1" in',
       `  version) echo "OpenTofu v${TOFU_VERSION}"; exit 0 ;;`,
-      '  providers) printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.30.0"\\n  hashes = [\\n    "' +
+      '  providers) ',
+      `    if [ -f "${interruptLock}" ]; then rm -- "${interruptLock}"; kill -KILL "$PPID"; exit 1; fi`,
+      '    printf \'provider "registry.opentofu.org/cloudflare/cloudflare" {\\n  version     = "5.30.0"\\n  hashes = [\\n    "' +
         H1 +
         '",\\n  ]\\n}\\n\' > .terraform.lock.hcl; exit 0 ;;',
       'esac',
@@ -85,7 +88,7 @@ before(() => {
     path.join(cloudflare, '.terraform.lock.hcl'),
     `provider "${PROVIDER_ADDRESS}" {\n  version     = "${CF_VERSION}"\n  hashes = [\n    "${H1}",\n  ]\n}\n`,
   );
-  fixture = { release, supply, archive, providerZip, tofuSums, cfSums, cosignBinary, fingerprint, gnupg, key };
+  fixture = { release, supply, archive, providerZip, tofuSums, cfSums, cosignBinary, fingerprint, gnupg, key, interruptLock };
   fixture.manifest = manifestFor(fixture);
   writeManifest(supply, fixture.manifest);
 });
@@ -189,6 +192,7 @@ describe('prepareToolchain', () => {
   test('a full, verified fixture is downloaded, mirrored and reports the reviewed tofu version through a real spawn', async () => {
     const dirs = workDirectories('success');
     fs.mkdirSync(dirs.download, { mode: 0o700 });
+    fs.mkdirSync(dirs.output, { mode: 0o700 });
     const net = releaseFetch();
     const result = await prepareToolchain({
       supplyDirectory: fixture.supply,
@@ -224,6 +228,42 @@ describe('prepareToolchain', () => {
     });
     assert.equal(second.calls.length, 0);
     assert.equal(again.report.failed, false);
+  });
+
+  test('interruption during provider lock verification leaves no published toolchain and the next run succeeds', async () => {
+    const dirs = workDirectories('interrupted');
+    fs.mkdirSync(dirs.download, { mode: 0o700 });
+    for (const { name } of downloadPlan(fixture.manifest))
+      fs.copyFileSync(path.join(fixture.release, name), path.join(dirs.download, name));
+    fs.writeFileSync(fixture.interruptLock, '');
+    const child = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { prepareToolchain } from ${JSON.stringify(new URL('./toolchain.mjs', import.meta.url).href)};
+       const [supplyDirectory, downloadDirectory, outputDirectory] = process.argv.slice(1);
+       await prepareToolchain({ supplyDirectory, downloadDirectory, outputDirectory,
+         fetch: () => { throw new Error('Unexpected fixture download'); } });`,
+        fixture.supply,
+        dirs.download,
+        dirs.output,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(child.signal, 'SIGKILL', child.stderr);
+    assert.equal(fs.existsSync(dirs.output), false, 'unverified output must not be published');
+    const net = releaseFetch();
+    const result = await prepareToolchain({
+      supplyDirectory: fixture.supply,
+      downloadDirectory: dirs.download,
+      outputDirectory: dirs.output,
+      fetch: net.fetch,
+    });
+    assert.equal(net.calls.length, 0);
+    assert.equal(result.report.failed, false);
+    assert.equal(fs.statSync(dirs.output).mode & 0o777, 0o700);
+    assert.ok(fs.readFileSync(result.cliConfigFile, 'utf8').includes(`path    = "${result.mirrorDirectory}"`));
   });
 
   test('a digest that differs from the reviewed pin fails closed and leaves no output', async () => {
@@ -299,6 +339,7 @@ describe('prepareToolchain', () => {
       error => error.code === 'TOOLCHAIN_OUTPUT_CONFLICT',
     );
     assert.equal(net.calls.length, 0);
+    assert.equal(fs.readFileSync(path.join(dirs.output, 'unexpected'), 'utf8'), 'x');
   });
 
   test('a shared (non-owner-only) download directory is refused', async () => {

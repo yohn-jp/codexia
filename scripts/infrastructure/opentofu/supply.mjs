@@ -12,7 +12,18 @@
 // the exit code stays 0 only when nothing FAILED, so a partial verification is never presented as complete.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -239,28 +250,44 @@ export function mirror(dir, out, options = {}) {
   const report = verify(dir, { ...options, deferPolicy: true });
   if (report.failed) return report;
   if (existsSync(out) && readdirSync(out).length) throw new Error('mirror output directory must be new or empty');
-  const tofu = manifest.opentofu;
-  const provider = manifest.cloudflareProvider;
-  mkdirSync(path.join(out, 'bin'), { recursive: true });
-  const extract = spawnSync('tar', ['-xzf', path.join(dir, tofu.archive.name), '-C', path.join(out, 'bin'), tofu.archive.binaryPath], {
-    encoding: 'utf8',
-  });
-  const binary = path.join(out, 'bin', tofu.archive.binaryPath);
-  if (extract.status !== 0 || sha256(readFileSync(binary)) !== tofu.archive.binarySha256) {
-    report.add('opentofu.binary.pin', 'FAILED', 'extracted binary differs from the reviewed pin');
+  mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
+  const staging = mkdtempSync(path.join(path.dirname(out), `.${path.basename(out)}-`));
+  let published = false;
+  try {
+    const tofu = manifest.opentofu;
+    const provider = manifest.cloudflareProvider;
+    mkdirSync(path.join(staging, 'bin'), { recursive: true });
+    const extract = spawnSync(
+      'tar',
+      ['-xzf', path.join(dir, tofu.archive.name), '-C', path.join(staging, 'bin'), tofu.archive.binaryPath],
+      {
+        encoding: 'utf8',
+      },
+    );
+    const binary = path.join(staging, 'bin', tofu.archive.binaryPath);
+    if (extract.status !== 0 || sha256(readFileSync(binary)) !== tofu.archive.binarySha256) {
+      report.add('opentofu.binary.pin', 'FAILED', 'extracted binary differs from the reviewed pin');
+      return report;
+    }
+    chmodSync(binary, 0o755);
+    report.add('opentofu.binary.pin', 'VERIFIED', 'extracted tofu binary equals the reviewed pin');
+    const providerDirectory = path.join(staging, 'providers', ...provider.address.split('/'));
+    mkdirSync(providerDirectory, { recursive: true });
+    copyFileSync(path.join(dir, provider.zip.name), path.join(providerDirectory, provider.zip.name));
+    writeFileSync(
+      path.join(staging, 'cli.tfrc'),
+      `provider_installation {\n  filesystem_mirror {\n    path    = "${path.join(out, 'providers')}"\n    include = ["${provider.address}"]\n  }\n  direct {\n    exclude = ["${provider.address}"]\n  }\n}\n`,
+    );
+    lockCheck(report, manifest, binary, path.join(staging, 'providers'), options.supplyDirectory ?? supplyDirectory);
+    enforce(report, options);
+    if (!report.failed) {
+      renameSync(staging, out);
+      published = true;
+    }
     return report;
+  } finally {
+    if (!published) rmSync(staging, { recursive: true, force: true });
   }
-  chmodSync(binary, 0o755);
-  report.add('opentofu.binary.pin', 'VERIFIED', 'extracted tofu binary equals the reviewed pin');
-  const providerDirectory = path.join(out, 'providers', ...provider.address.split('/'));
-  mkdirSync(providerDirectory, { recursive: true });
-  copyFileSync(path.join(dir, provider.zip.name), path.join(providerDirectory, provider.zip.name));
-  writeFileSync(
-    path.join(out, 'cli.tfrc'),
-    `provider_installation {\n  filesystem_mirror {\n    path    = "${path.join(out, 'providers')}"\n    include = ["${provider.address}"]\n  }\n  direct {\n    exclude = ["${provider.address}"]\n  }\n}\n`,
-  );
-  lockCheck(report, manifest, binary, path.join(out, 'providers'), options.supplyDirectory ?? supplyDirectory);
-  return enforce(report, options);
 }
 
 async function fetchRelease(out) {
