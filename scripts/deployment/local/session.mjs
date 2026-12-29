@@ -513,6 +513,7 @@ export async function convergeCloudflareWith({
 }) {
   const { engine, infrastructure, ui } = deps;
   running(deps);
+  if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(null);
   if (infrastructure.prepared) await infrastructure.prepare();
   else await runTask(ui, 'OpenTofu ツールチェーンを準備・検証', () => infrastructure.prepare());
   const token = await deps.cloudflare.token('infrastructure');
@@ -665,6 +666,7 @@ export async function convergeCloudflareWith({
         if (!approved) return false;
         await deps.cloudflare.verifyAuthorPolicy(authorPolicy);
         approval?.onApproved?.();
+        if (allowUpdate.includes(PRODUCT_APPLICATION)) deps.protocol?.acceptPlan?.(plan);
         if (adoption) {
           // Recorded before apply, so an interrupted apply can be told apart from a resource made by someone else.
           const planned = (plan.resource_changes ?? []).filter(item => item.change.actions.includes('create'));
@@ -784,7 +786,11 @@ export const PROTOCOL_ATTRIBUTES = Object.freeze({ [PRODUCT_APPLICATION]: ['dest
  * What an approved ingress convergence on a published installation may change. Updating `config` makes Cloudflare assign a
  * new `version` and `created_at`, which every such plan reports as known only after apply.
  */
-export const INGRESS_ATTRIBUTES = Object.freeze({ ...PROTOCOL_ATTRIBUTES, [TUNNEL_CONFIG]: ['config', 'created_at', 'version'] });
+export const INGRESS_ATTRIBUTES = Object.freeze({
+  ...PROTOCOL_ATTRIBUTES,
+  [nativeAccessAddress]: ['domain', 'destinations', 'self_hosted_domains'],
+  [TUNNEL_CONFIG]: ['config', 'created_at', 'version'],
+});
 // Explicit `false` left in the State by the earlier provider pin is observed as null: a one-time update with no effect, which
 // is all the migration may change on any Application.
 const MIGRATION_APPLICATIONS = Object.freeze([
@@ -1188,8 +1194,8 @@ export async function runLocalBootstrap({ command, deps }) {
           await convergeCloudflare({
             deps,
             target,
-            // A changed public path moves the product Application's overrides together with the Tunnel rules.
-            allowUpdate: PROTOCOL_UPDATES,
+            // A changed public path converges only the owned protocol attributes of the parent, Native and Tunnel.
+            allowUpdate: Object.keys(INGRESS_ATTRIBUTES),
             limitUpdates: INGRESS_ATTRIBUTES,
             approval: {
               // What bypasses Access on a published installation is never auto-approved.

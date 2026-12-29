@@ -10,6 +10,7 @@ import {
   nativeAccessAddress,
   nativeAccessName,
   nativeDestinations,
+  publicOverridesOf,
 } from '../../release/frontend/initial-publication.mjs';
 import { stateResourceIds } from '../engine/tofu.mjs';
 
@@ -323,10 +324,11 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
             nativeDomains.includes(domain),
           ),
       );
+      let nativeAccessPaths = [];
       for (const app of native) {
         try {
           const appPolicies = await client.list('Native Access policies', `${account}/access/apps/${app.id}/policies`);
-          assertNativeAccess(app, appPolicies, product, repo, publicPaths);
+          nativeAccessPaths = assertNativeAccess(app, appPolicies, product, repo, null);
         } catch {
           fail('AMBIGUOUS', 'Native Access application is not proven to belong to this deployment');
         }
@@ -408,13 +410,18 @@ export function createCloudflareObserver({ token, fetch: fetchImpl = globalThis.
       }
       // The first version's existence decides when OpenTofu may declare the Worker routes.
       // The public path overrides actually set on the product application (an empty list while the protocol is disabled).
-      const publicPathOverrides = apps
-        .filter(app => app.domain === product)
-        .flatMap(app => app.destinations ?? [])
-        .flatMap(destination => destination.overrides ?? [])
-        .map(override => `${override.behavior} ${override.path_pattern}`)
-        .sort();
-      return { target: { accountId, zoneId }, existing, absent: absent.sort(), workerNeverDeployed, publicPathOverrides };
+      const productApp = apps.find(app => app.domain === product);
+      const publicPathOverrides = productApp ? publicOverridesOf(productApp) : [];
+      return {
+        target: { accountId, zoneId },
+        existing,
+        absent: absent.sort(),
+        workerNeverDeployed,
+        publicPathOverrides,
+        nativeAccessPaths,
+        productAccessAud: productApp?.aud,
+        nativeAccessAud: native[0]?.aud,
+      };
     },
   };
 }
