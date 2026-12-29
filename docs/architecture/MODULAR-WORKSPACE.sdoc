@@ -265,7 +265,7 @@ TITLE: 6. モジュール機能の登録とライフサイクル
 [TEXT]
 MID: 35a8b5030b88c2d57568367cf568598a
 STATEMENT: >>>
-`ModuleManifest`、`UiContribution`、`BrowserModuleDefinition`、`ModuleRuntime`が共通contribution境界を担う。contribution metadataではversion、kind、対応するworkspace／editor／reading context、複数instanceの可否を宣言する。placement slotはhost側の既定値を提供し、workspace panel identityとlayoutが利用者ごとの配置を決める。
+`ModuleManifest`、`UiContribution`、`BrowserModuleDefinition`、`ModuleRuntime`が共通contribution境界を担う。contribution metadataではversion、kind、対応するworkspace／editor／reading context、複数instanceの可否を必ず宣言し、欠損または未知のfieldを持つ登録はhostが拒否する。配置はcontributionで指定せず、workspace panel identityとlayoutが利用者ごとに決める。
 
 runtimeが有効化とcapabilityを管理する。利用不能または無効なmoduleは、workerを起動せず、非表示の重いbrowser codeも持ち込まない。artifactの依存閉包はprofileが決める。Coreから任意のsearch／NLP／Semanticやmodel assetへ推移的に依存しない。background indexing／jobには明示的な有効化宣言を必要とし、panelを隠すことは処理の許可にならない。
 

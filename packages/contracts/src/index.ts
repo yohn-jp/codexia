@@ -447,7 +447,6 @@ export function isModuleIdentifier(value: unknown): value is string {
 }
 export const MODULE_EFFECTS = ['read', 'propose', 'compute'] as const;
 export type ModuleEffect = (typeof MODULE_EFFECTS)[number];
-export const UI_CONTRIBUTION_SLOTS = ['editor', 'dock', 'inspection', 'review', 'settings'] as const;
 export const UI_CONTRIBUTION_KINDS = ['panel', 'editor-adornment', 'context-action'] as const;
 export const UI_CONTRIBUTION_CONTEXTS = ['workspace', 'editor', 'reading'] as const;
 export interface ModuleAction {
@@ -462,14 +461,12 @@ export interface ModuleAction {
   invoke(input: unknown, context: ModuleActionContext): Promise<ActionResult>;
 }
 export interface UiContribution {
-  /** Versioned composition metadata; absent values retain the original panel semantics. */
-  contractVersion?: 1;
-  kind?: (typeof UI_CONTRIBUTION_KINDS)[number];
-  contexts?: Array<(typeof UI_CONTRIBUTION_CONTEXTS)[number]>;
-  multipleInstances?: boolean;
+  contractVersion: 1;
+  kind: (typeof UI_CONTRIBUTION_KINDS)[number];
+  contexts: Array<(typeof UI_CONTRIBUTION_CONTEXTS)[number]>;
+  multipleInstances: boolean;
   id: string;
   module: ModuleId;
-  slot: (typeof UI_CONTRIBUTION_SLOTS)[number];
   title: string;
   action: string;
 }

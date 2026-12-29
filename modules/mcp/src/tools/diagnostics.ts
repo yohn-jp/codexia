@@ -1,3 +1,4 @@
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -123,9 +124,8 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
       const client = baseClient;
       if (!scene_id) {
         if (fix === true) return errorResult('UNAPPROVED', 'Bulk fixes require per-scene review; provide scene_id');
-        const listed = await client.invoke('story.entities.list', { type: 'scene' });
+        const listed = await readAllStoryEntities(input => client.invoke('story.entities.list', input), { type: 'scene' });
         if (!listed.ok) return actionResult(listed);
-        if (!Array.isArray(listed.data)) return errorResult('INVALID_RESPONSE', 'Scene list response is invalid');
         const results: unknown[] = [];
         for (const scene of listed.data) {
           if (!isRecord(scene) || typeof scene.id !== 'string') continue;

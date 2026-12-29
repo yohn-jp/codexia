@@ -15,6 +15,7 @@ import type {
   SnapshotReader,
 } from '@codexia/contracts';
 import { orderKeyAt } from '@codexia/contracts';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import YAML from 'yaml';
 import { createStoryActions } from './actions.js';
 import type { StoryVolumeTree } from './domain/graph.js';
@@ -134,10 +135,13 @@ test('Story keeps native notes as manuscripts and preserves native and mapped sc
   });
   const context = makeActionContext(reader);
 
-  const scenes = (await invoke<Array<{ id: string }>>('story.entities.list', { type: 'scene' }, context)).data;
+  const scenes = (await invoke<{ entities: Array<{ id: string }> }>('story.entities.list', { type: 'scene', detail: true }, context)).data
+    .entities;
   assert.deepEqual(new Set(scenes.map(entity => entity.id)), new Set(['sc-1', 'sc-2', nativeSceneId]));
 
-  const allEntities = (await invoke<Array<{ id: string; type: string; body?: string }>>('story.entities.list', {}, context)).data;
+  const allEntities = (
+    await invoke<{ entities: Array<{ id: string; type: string; body?: string }> }>('story.entities.list', { detail: true }, context)
+  ).data.entities;
   assert.equal(
     allEntities.some(entity => entity.id === nativeNoteId),
     false,
@@ -150,6 +154,73 @@ test('Story keeps native notes as manuscripts and preserves native and mapped sc
   const snapshot = await readStorySnapshot(reader);
   assert.equal(snapshot.files.get(notePath)?.documentKind, 'note');
   assert.equal(snapshot.files.get(scenePath)?.documentKind, 'scene');
+});
+
+test('Story entity pages preserve name order and filters and return summaries by default', async () => {
+  const context = makeActionContext(makeReader(fixtureFiles(), 'repo-entity-pages'));
+  const list = (input: Record<string, unknown>) => invoke('story.entities.list', input, context);
+  const first = (await list({ type: 'scene', limit: 1 })).data as {
+    total: number;
+    entities: { id: string; name: string; revision: string }[];
+    next_offset: number;
+  };
+  assert.equal(first.total, 2);
+  assert.equal(first.next_offset, 1);
+  assert.equal(first.entities[0]?.id, 'sc-1');
+  assert.equal(first.entities[0]?.name, 'Door');
+  assert.ok(first.entities[0]?.revision);
+  assert.equal(Object.hasOwn(requiredValue(first.entities[0]), 'raw'), false);
+  const second = (await list({ type: 'scene', offset: 1, limit: 1, detail: true })).data as {
+    total: number;
+    entities: { id: string; raw: unknown }[];
+    next_offset?: number;
+  };
+  assert.equal(second.total, 2);
+  assert.equal(second.entities[0]?.id, 'sc-2');
+  assert.ok(second.entities[0]?.raw);
+  assert.equal(second.next_offset, undefined);
+  const tagged = (await list({ tag: 'lead' })).data as { total: number; entities: { id: string }[] };
+  assert.equal(tagged.total, 1);
+  assert.equal(tagged.entities[0]?.id, 'char-uma');
+  const invalid = async (input: Record<string, unknown>) => {
+    const result = await actionById('story.entities.list').invoke(input, context);
+    assert.equal(result.ok ? undefined : result.error.code, 'invalid_input');
+  };
+  await invalid({ page: {} });
+  await invalid({ limit: 501 });
+});
+
+test('reading every Story entity pages past 500 and restarts from the first page when the project changes', async () => {
+  const characters = (prefix: string) =>
+    new Map(
+      Array.from({ length: 501 }, (_, index) => {
+        const id = `${prefix}-${String(index).padStart(3, '0')}`;
+        return [`bible/characters/${id}/profile.yaml`, yaml({ id, name: id, type: 'character' })];
+      }),
+    );
+  const before = makeReader(characters('old'), 'repo-entity-walk');
+  const after = { ...makeReader(characters('new'), 'repo-entity-walk'), snapshot: { ...before.snapshot, projectVersion: 12 } };
+  const offsets: number[] = [];
+  const result = await readAllStoryEntities(input => {
+    offsets.push(input.offset);
+    return actionById('story.entities.list').invoke(input, makeActionContext(offsets.length === 1 ? before : after));
+  });
+  assert.ok(result.ok);
+  assert.deepEqual(offsets, [0, 500, 0, 500]);
+  assert.equal(result.data.length, 501);
+  assert.ok((result.data as { id: string }[]).every(entity => entity.id.startsWith('new-')));
+});
+
+test('Story actions reject the retired snake_case input names instead of dropping them', async () => {
+  const context = makeActionContext(makeReader(fixtureFiles(), 'repo-legacy-input'));
+  for (const [legacy, name] of [
+    ['operation_id', 'operationId'],
+    ['base_revision', 'baseRevision'],
+    ['entity_revision', 'entityRevision'],
+  ] as const) {
+    const result = await actionById('story.zukan-suggestions.approve').invoke({ id: 'z', [legacy]: 'x' }, context);
+    assert.match(result.ok ? '' : result.error.message, new RegExp(`${legacy} is not accepted; use ${name}`, 'u'));
+  }
 });
 
 test('Story consumes the pinned typed native hierarchy while preserving its file adapter metadata', async () => {
@@ -302,7 +373,7 @@ test('scenario save reuses proposal and operation identities for the same operat
     label: 'Replay',
     alternatives,
     sourceFingerprint: comparison.data.sourceFingerprint,
-    operation_id: 'scenario-save-replay-1',
+    operationId: 'scenario-save-replay-1',
   };
 
   const first = await invoke<{ id: string }>('story.scenario.save', input, context);
@@ -310,7 +381,7 @@ test('scenario save reuses proposal and operation identities for the same operat
     'story.scenario.save',
     {
       ...input,
-      operation_id: `story-${input.operation_id}`,
+      operationId: `story-${input.operationId}`,
     },
     context,
   );
@@ -334,7 +405,7 @@ test('scenario save reuses proposal and operation identities for the same operat
     'changed content must remain distinguishable for Core conflict detection',
   );
 
-  const independent = await invoke<{ id: string }>('story.scenario.save', { ...input, operation_id: 'scenario-save-replay-2' }, context);
+  const independent = await invoke<{ id: string }>('story.scenario.save', { ...input, operationId: 'scenario-save-replay-2' }, context);
   assert.notEqual(independent.data.id, first.data.id, 'different operations must not share a scenario identity');
   assert.notEqual(
     requiredValue(proposals[3]).id,
@@ -346,8 +417,12 @@ test('scenario save reuses proposal and operation identities for the same operat
 test('entity reads expose source revision and preserve nested notes and character voice', async () => {
   const reader = makeReader(fixtureFiles());
   const context = makeActionContext(reader);
-  const entities = await invoke<Array<{ id: string; revision: string; raw: Record<string, unknown> }>>('story.entities.list', {}, context);
-  const character = entities.data.find(entity => entity.id === 'char-uma');
+  const entities = await invoke<{ entities: Array<{ id: string; revision: string; raw: Record<string, unknown> }> }>(
+    'story.entities.list',
+    { detail: true },
+    context,
+  );
+  const character = entities.data.entities.find(entity => entity.id === 'char-uma');
   assert.ok(character);
   assert.equal(character.revision.length, 73);
   assert.deepEqual(character.raw.notes, { lead: [{ type: 'paragraph', text: 'Keep the promise' }], sections: [] });
@@ -377,25 +452,21 @@ test('native PostgreSQL manuscript projections are visible to scene context alon
   const reader = makeReader(files);
   const context = makeActionContext(reader);
   const result = await invoke<{
-    manuscript?: { id: string; filePath: string };
-    manuscriptBody?: string;
+    manuscript?: { id: string; filePath: string; body?: string };
     manuscriptPath: string | null;
     manuscriptFileRevision: string | null;
   }>('story.scene.context', { sceneId: id }, context);
   assert.equal(result.data.manuscript?.id, `doc-ms-${id}`);
   assert.equal(result.data.manuscript?.filePath, manuscriptPath);
-  assert.equal(result.data.manuscriptBody, markdown);
+  assert.equal(result.data.manuscript?.body, markdown);
+  assert.equal('manuscriptBody' in result.data, false);
   assert.equal(result.data.manuscriptPath, manuscriptPath);
   assert.equal(result.data.manuscriptFileRevision, revision(markdown));
   assert.deepEqual(result.snapshot, reader.snapshot);
 
-  const legacy = await invoke<{ manuscript?: { id: string }; manuscriptBody?: string }>(
-    'story.scene.context',
-    { sceneId: 'sc-1' },
-    context,
-  );
+  const legacy = await invoke<{ manuscript?: { id: string; body?: string } }>('story.scene.context', { sceneId: 'sc-1' }, context);
   assert.equal(legacy.data.manuscript?.id, 'ms-vol-main-ch-main-1-sc-1');
-  assert.equal(legacy.data.manuscriptBody, 'Uma enters the cafe.\n');
+  assert.equal(legacy.data.manuscript?.body, 'Uma enters the cafe.\n');
 
   const full = await readStorySnapshot(reader);
   assert.equal(full.files.get(manuscriptPath)?.content, markdown);
@@ -431,13 +502,13 @@ test('native scene context preserves Markdown horizontal rules and parses explic
     [ordinaryId, ordinaryMarkdown],
     [unclosedRuleId, unclosedRuleMarkdown],
   ] as const) {
-    const result = await invoke<{ manuscript?: { id: string }; manuscriptBody?: string }>('story.scene.context', { sceneId: id }, context);
+    const result = await invoke<{ manuscript?: { id: string; body?: string } }>('story.scene.context', { sceneId: id }, context);
     assert.equal(result.data.manuscript?.id, `doc-ms-${id}`);
-    assert.equal(result.data.manuscriptBody, markdown);
+    assert.equal(result.data.manuscript?.body, markdown);
     assert.deepEqual(result.snapshot, reader.snapshot);
   }
 
-  const explicit = await invoke<{ manuscript?: { id: string; name?: string; status?: string }; manuscriptBody?: string }>(
+  const explicit = await invoke<{ manuscript?: { id: string; name?: string; status?: string; body?: string } }>(
     'story.scene.context',
     { sceneId: frontmatterId },
     context,
@@ -445,7 +516,7 @@ test('native scene context preserves Markdown horizontal rules and parses explic
   assert.equal(explicit.data.manuscript?.id, `doc-ms-${frontmatterId}`);
   assert.equal(explicit.data.manuscript?.name, 'Explicit title');
   assert.equal(explicit.data.manuscript?.status, 'draft');
-  assert.equal(explicit.data.manuscriptBody, '本文です。');
+  assert.equal(explicit.data.manuscript?.body, '本文です。');
 });
 
 test('a Story proposal edits prose between Markdown rules at the original UTF-16 offsets', async () => {
@@ -705,7 +776,7 @@ test('world-state impact preview separates affected, unverified and unrelated sc
   );
   assert.equal(proposals.length, 0);
   for (const input of [
-    { patch: { world_time: null }, base_revision: '"stale"' },
+    { patch: { world_time: null }, baseRevision: '"stale"' },
     { patch: { state_events: [{ kind: 'attribute', subject: 'char-uma', object: null }] } },
     { patch: { title: 'x' } },
     { patch: {} },
@@ -947,13 +1018,13 @@ test('graph query keeps native documents for manuscript graphs and skips them fo
 test('declared action input is the single source of runtime validation and its JSON Schema', () => {
   const schema = actionById('story.entities.update').inputSchema;
   const published = schema.toJSONSchema?.() as { properties: Record<string, unknown>; required: string[] };
-  assert.deepEqual(published.required, ['id', 'patch', 'base_revision']);
-  assert.throws(() => schema.parse({ id: ' ', patch: {}, base_revision: 'r1' }), /id: must be a non-empty string/u);
-  assert.throws(() => schema.parse({ id: 'char-a', base_revision: 'r1' }), /patch/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), /base_revision/u);
-  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, base_revision: ' ' }), /base_revision: must be a non-empty string/u);
+  assert.deepEqual(published.required, ['id', 'patch', 'baseRevision']);
+  assert.throws(() => schema.parse({ id: ' ', patch: {}, baseRevision: 'r1' }), /id: must be a non-empty string/u);
+  assert.throws(() => schema.parse({ id: 'char-a', baseRevision: 'r1' }), /patch/u);
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {} }), /baseRevision/u);
+  assert.throws(() => schema.parse({ id: 'char-a', patch: {}, baseRevision: ' ' }), /baseRevision: must be a non-empty string/u);
   // Unknown keys still reach the handler.
-  const valid = { id: 'char-a', patch: {}, base_revision: 'r1', operation_id: 'op-1' };
+  const valid = { id: 'char-a', patch: {}, baseRevision: 'r1', operationId: 'op-1' };
   assert.deepEqual(schema.parse(valid), valid);
 });
 
@@ -968,8 +1039,8 @@ test('entity updates validate source revisions and return a reviewable Core prop
     {
       id: 'char-uma',
       patch: { name: 'Uma Kato' },
-      base_revision: entity.revision,
-      operation_id: 'update-uma-1',
+      baseRevision: entity.revision,
+      operationId: 'update-uma-1',
     },
     context,
   );
@@ -978,7 +1049,7 @@ test('entity updates validate source revisions and return a reviewable Core prop
   assert.match(updated.proposals?.[0]?.id ?? '', /^story-proposal-[0-9a-f]{64}$/u);
   // The same operation ID and request returns the registered proposal; a different request is refused.
   const registered = { ...context, findProposal: async () => updated.proposals?.[0] };
-  const request = { id: 'char-uma', base_revision: entity.revision, operation_id: 'update-uma-1' };
+  const request = { id: 'char-uma', baseRevision: entity.revision, operationId: 'update-uma-1' };
   const retried = await invoke('story.entities.update', { ...request, patch: { name: 'Uma Kato' } }, registered);
   assert.deepEqual(retried.data, { replayed: true, proposalId: updated.proposals?.[0]?.id });
   assert.deepEqual(retried.proposals, updated.proposals);
@@ -998,8 +1069,8 @@ test('entity updates validate source revisions and return a reviewable Core prop
     {
       id: 'char-uma',
       patch: { name: 'Stale' },
-      base_revision: 'stale-revision',
-      operation_id: 'update-uma-stale',
+      baseRevision: 'stale-revision',
+      operationId: 'update-uma-stale',
     },
     context,
   );
@@ -1012,17 +1083,17 @@ test('manuscript text keeps its boundary whitespace and is never replaced by ent
   const context = makeActionContext(
     makeReader(fixtureFiles({ 'manuscript/vol-main/ch-main-1/sc-1.md': '---\ntitle: Door\n---\n\n\u3000Uma enters.\n\n' })),
   );
-  const scene = await invoke<{ manuscriptBody?: string; manuscript: { id: string; revision: string } }>(
+  const scene = await invoke<{ manuscript: { id: string; revision: string; body?: string } }>(
     'story.scene.context',
     { sceneId: 'sc-1' },
     context,
   );
-  assert.equal(scene.data.manuscriptBody, '\n\u3000Uma enters.\n\n');
+  assert.equal(scene.data.manuscript.body, '\n\u3000Uma enters.\n\n');
 
   const { id } = scene.data.manuscript;
   const manuscript = (await invoke<{ revision: string }>('story.entities.get', { id }, context)).data;
   const rejected = await actionById('story.entities.update').invoke(
-    { id, patch: { status: 'done' }, base_revision: manuscript.revision },
+    { id, patch: { status: 'done' }, baseRevision: manuscript.revision },
     context,
   );
   assert.equal(rejected.ok, false);
@@ -1044,7 +1115,7 @@ test('Story note writes reject untyped source shapes instead of converting them'
   for (const notes of oldNotes) {
     const create = await actionById('story.entities.create').invoke({ type: 'character', name: 'New person', notes }, context);
     const update = await actionById('story.entities.update').invoke(
-      { id: 'char-uma', patch: { notes }, base_revision: currentEntity.revision },
+      { id: 'char-uma', patch: { notes }, baseRevision: currentEntity.revision },
       context,
     );
     for (const result of [create, update]) {
@@ -1074,8 +1145,8 @@ test('entity relationship proposals pin referenced entity revisions and particip
     {
       id: 'thread-promise',
       patch: { relations: [{ target: 'sc-1', kind: 'planted' }] },
-      base_revision: thread.revision,
-      operation_id: 'plant-promise',
+      baseRevision: thread.revision,
+      operationId: 'plant-promise',
     },
     context,
   );
@@ -1090,8 +1161,8 @@ test('entity relationship proposals pin referenced entity revisions and particip
     {
       id: 'sc-2',
       patch: { relations: [{ target: 'thread-promise', kind: 'advances' }] },
-      base_revision: scene.revision,
-      operation_id: 'advance-promise',
+      baseRevision: scene.revision,
+      operationId: 'advance-promise',
     },
     makeActionContext(makeReader(files), { proposals }),
   );
@@ -1113,7 +1184,7 @@ test('entity relationship proposals pin referenced entity revisions and particip
     {
       id: 'thread-promise',
       patch: { relations: [{ target: 'sc-1', kind: 'advances' }] },
-      operation_id: 'bad-thread-direction',
+      operationId: 'bad-thread-direction',
     },
     makeActionContext(makeReader(files), { proposals }),
   );
@@ -1123,7 +1194,7 @@ test('entity relationship proposals pin referenced entity revisions and particip
     {
       id: 'sc-2',
       patch: { relations: [{ target: 'thread-promise', kind: 'planted' }] },
-      operation_id: 'bad-scene-direction',
+      operationId: 'bad-scene-direction',
     },
     makeActionContext(makeReader(files), { proposals }),
   );
@@ -1190,7 +1261,7 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     {
       id: 'suggestion-1',
       entityRevision: requiredValue(listed.data.suggestions[0]).entityRevision,
-      operation_id: 'approve-suggestion-1',
+      operationId: 'approve-suggestion-1',
     },
     context,
   );
@@ -1230,7 +1301,7 @@ test('Zukan suggestions list by status and approve/reject as snapshot-bound prop
     'story.zukan-suggestions.reject',
     {
       id: 'suggestion-1',
-      operation_id: 'reject-suggestion-1',
+      operationId: 'reject-suggestion-1',
     },
     context,
   );
@@ -1261,7 +1332,7 @@ test('Zukan creation validates manuscript provenance and proposes a stable pendi
     source: 'manuscript',
     kind: null,
     confidence: 'high',
-    operation_id: 'zukan-create-uma',
+    operationId: 'zukan-create-uma',
   };
   const created = await invoke<{ suggestion: Record<string, unknown>; created: boolean; staledPendingCount: number }>(
     'story.zukan-suggestions.create',
@@ -1339,7 +1410,7 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
     source: 'manuscript',
     kind: 'fact',
     confidence: 'high',
-    operation_id: 'logical-zukan-creation-1',
+    operationId: 'logical-zukan-creation-1',
   };
   const first = await invoke<{ suggestion: Record<string, unknown>; created: boolean }>(
     'story.zukan-suggestions.create',
@@ -1404,7 +1475,7 @@ test('Zukan retries across an unrelated snapshot return the stored status withou
   };
   const newIntent = await invoke<{ suggestion: Record<string, unknown>; created: boolean }>(
     'story.zukan-suggestions.create',
-    { ...input, operation_id: 'logical-zukan-creation-2' },
+    { ...input, operationId: 'logical-zukan-creation-2' },
     newIntentContext,
   );
   assert.equal(newIntent.data.created, true);
@@ -1430,7 +1501,7 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
       proposedText: 'Uma visits the station.',
       source: 'manuscript',
       evidence: [{ quote: 'Uma visits the station.', sceneId: 'sc-1' }],
-      operation_id: 'stale-zukan-quote',
+      operationId: 'stale-zukan-quote',
     },
     context,
   );
@@ -1449,7 +1520,7 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
       evidence: [{ quote: 'likes tea' }],
       kind: 'habit',
       confidence: 'high',
-      operation_id: 'sandbox-zukan-uma',
+      operationId: 'sandbox-zukan-uma',
     },
     context,
   );
@@ -1471,7 +1542,7 @@ test('Zukan creation rejects stale manuscript quotes and validates sandbox sourc
       sourceSessionId: 'ds-uma',
       sourceTurnRange: { start: 0, end: 2 },
       evidence: [{ quote: 'likes tea' }],
-      operation_id: 'stale-zukan-range',
+      operationId: 'stale-zukan-range',
     },
     context,
   );
@@ -1508,7 +1579,7 @@ test('manual note edits stale matching pending Zukan rows in the same Story prop
     'story.entities.update',
     {
       id: 'char-uma',
-      base_revision: currentEntity.revision,
+      baseRevision: currentEntity.revision,
       patch: {
         notes: {
           lead: [
@@ -1555,8 +1626,8 @@ test('scene creation inserts by position in one proposal and includes every chan
       position: 2,
       characters: ['char-uma'],
       location: 'loc-cafe',
-      base_revision: tree.revision,
-      operation_id: 'insert-scene-1',
+      baseRevision: tree.revision,
+      operationId: 'insert-scene-1',
     },
     context,
   );
@@ -1670,7 +1741,8 @@ test('NarrativeChangeSet defaults chapter and scene order from projected string 
     actionId === 'core.proposals.get'
       ? { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } }
       : { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
-  const entities = (await invoke<Array<{ id: string; revision: string }>>('story.entities.list', {}, context)).data;
+  const entities = (await invoke<{ entities: Array<{ id: string; revision: string }> }>('story.entities.list', { detail: true }, context))
+    .data.entities;
   const revisionFor = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const changeSet = {
     schemaVersion: 1,
@@ -1785,7 +1857,7 @@ test('series bindings use stable repository identity and preserve unknown settin
   const fileRevision = revision(`${JSON.stringify(settings)}\n`);
   const updated = await invoke(
     'story.series.update',
-    { id: 'series-main', patch: { name: 'Renamed' }, base_revision: fileRevision, operation_id: 'series-update-1' },
+    { id: 'series-main', patch: { name: 'Renamed' }, baseRevision: fileRevision, operationId: 'series-update-1' },
     settingsContext,
   );
   const written = JSON.parse(
@@ -1881,7 +1953,9 @@ test('NarrativeChangeSet preserves all nine source operation kinds in one identi
     actionId === 'core.proposals.get'
       ? { ok: false, snapshot: reader.snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'missing', retryable: false } }
       : { ok: false, snapshot: reader.snapshot, error: { code: 'missing_action', message: 'not wired', retryable: false } };
-  const entities = (await invoke<Array<{ id: string; revision: string; filePath: string }>>('story.entities.list', {}, context)).data;
+  const entities = (
+    await invoke<{ entities: Array<{ id: string; revision: string; filePath: string }> }>('story.entities.list', { detail: true }, context)
+  ).data.entities;
   const rev = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const changeSet = {
     schemaVersion: 1,
@@ -3487,7 +3561,8 @@ test('NarrativeChangeSet enforces canonical character path, relation target shap
     return context;
   };
   const context = makeContext();
-  const entities = (await invoke<Array<{ id: string; revision: string }>>('story.entities.list', {}, context)).data;
+  const entities = (await invoke<{ entities: Array<{ id: string; revision: string }> }>('story.entities.list', { detail: true }, context))
+    .data.entities;
   const rev = (id: string) => requiredValue(entities.find(entity => entity.id === id)).revision;
   const opBase = { evidenceIds: [] as string[], assessment: { confidence: 0.9, risk: 'low' as const } };
   const propose = (id: string, operations: unknown[], ctx = context) =>
@@ -3755,7 +3830,7 @@ test('entity updates through an action and a NarrativeChangeSet share the same d
   // A relation outside the canonical { target, kind } form is refused on every write boundary, never stored.
   const missing = [{ to: 'missing-id', kind: 'related' }];
   const viaAction = await actionById('story.entities.update').invoke(
-    { id: 'char-uma', patch: { relations: missing }, base_revision: uma.revision, operation_id: 'rel-action' },
+    { id: 'char-uma', patch: { relations: missing }, baseRevision: uma.revision, operationId: 'rel-action' },
     context,
   );
   assert.equal(viaAction.ok, false);

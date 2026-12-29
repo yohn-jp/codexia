@@ -308,7 +308,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       }),
     );
     await core.apply(project.id, legacyOperation);
-    assert.equal((await core.readScene(project.id, 's1')).text, 'Legacy full-document proposal');
+    assert.equal((await core.readSceneSnapshot(project.id, 's1')).document.content, 'Legacy full-document proposal');
   } finally {
     await persistence.close();
   }
@@ -720,8 +720,8 @@ test('a positioned scene insert keeps its place in the canonical order after app
       chapter: 'ch-main-1',
       volume: 'vol-main',
       position,
-      base_revision: tree.data.revision,
-      operation_id: `insert-${slug}`,
+      baseRevision: tree.data.revision,
+      operationId: `insert-${slug}`,
     });
     const [proposal] = created.proposals;
     await store.propose(project.id, proposal);

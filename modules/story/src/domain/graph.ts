@@ -18,7 +18,6 @@ export interface StorySceneContext {
   threadsPlanted: StoryEntity[];
   threadsAdvanced: StoryEntity[];
   manuscript?: StoryEntity;
-  manuscriptBody?: string;
 }
 
 export interface EntityAppearance {
@@ -99,17 +98,14 @@ function buildSceneContextData(
   const threadsAdvanced = getLinkedEntitiesData(entities, links, sceneId, 'advances');
 
   let manuscript: StoryEntity | undefined;
-  let manuscriptBody: string | undefined;
   const manuscriptLink = links.find(link => link.from === sceneId && link.kind === 'manuscript');
   if (manuscriptLink) {
     manuscript = entities.get(manuscriptLink.to);
-    manuscriptBody = manuscript?.body;
   } else if (typeof scene.raw.manuscript === 'string') {
     const manuscriptPath = scene.raw.manuscript;
     for (const entity of entities.values()) {
       if (entity.filePath === manuscriptPath) {
         manuscript = entity;
-        manuscriptBody = entity.body;
         break;
       }
     }
@@ -130,7 +126,6 @@ function buildSceneContextData(
     threadsPlanted,
     threadsAdvanced,
     manuscript,
-    manuscriptBody,
   };
 }
 

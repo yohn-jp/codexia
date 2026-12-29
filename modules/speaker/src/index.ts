@@ -18,6 +18,7 @@ import {
   type ValueSchema,
   type WorkerService,
 } from '@codexia/contracts';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import type { StylometricProfile } from '@codexia/module-diagnostics';
 import { removeDialogueBrackets } from '@codexia/module-diagnostics';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
@@ -114,7 +115,7 @@ type SpeakerPublicIdentity = {
 type SceneContextDto = {
   scene: StoryEntity;
   appears?: StoryEntity[];
-  manuscriptBody?: string;
+  manuscript?: StoryEntity;
   manuscriptPath?: string | null;
   manuscriptFileRevision?: string | null;
 };
@@ -251,16 +252,25 @@ async function invokeData(context: ModuleActionContext, actionId: string, input:
   return result.data;
 }
 
+async function listEntities(context: ModuleActionContext, filter: { type?: string }): Promise<unknown[]> {
+  const result = await readAllStoryEntities(input => context.invoke('story.entities.list', input, context.signal), {
+    ...filter,
+    detail: true,
+  });
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code, retryable: result.error.retryable });
+  if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
+    throw Object.assign(new Error('story.entities.list returned a result from a different snapshot'), { code: 'snapshot_mismatch' });
+  return result.data;
+}
+
 async function loadEntities(context: ModuleActionContext): Promise<StoryEntity[]> {
-  const raw = await invokeData(context, 'story.entities.list', {});
-  if (!Array.isArray(raw)) throw new TypeError('Story entity list is not an array');
+  const raw = await listEntities(context, {});
   for (const entity of raw) assertStoryEntity(entity);
   return raw as StoryEntity[];
 }
 
 async function loadSceneEntities(context: ModuleActionContext): Promise<StoryEntity[]> {
-  const raw = await invokeData(context, 'story.entities.list', { type: 'scene' });
-  if (!Array.isArray(raw)) throw new TypeError('Story scene list is not an array');
+  const raw = await listEntities(context, { type: 'scene' });
   for (const entity of raw) {
     assertStoryEntity(entity);
     if (entity.type !== 'scene') throw new TypeError('Story returned a non-scene in its scene list');
@@ -293,7 +303,7 @@ async function loadScene(
   assertStoryEntity(sceneContext.scene);
   if (sceneContext.scene.type !== 'scene' || sceneContext.scene.id !== sceneId)
     throw new TypeError('Story returned an invalid scene context');
-  const text = textOverride ?? sceneContext.manuscriptBody ?? '';
+  const text = textOverride ?? sceneContext.manuscript?.body ?? '';
   if (codePointLength(text) > MAX_SCENE_CHARACTERS)
     throw Object.assign(new Error(`Scene exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
   const candidates = resolveCandidates(sceneContext.scene, sceneContext.appears, entities, text);
@@ -573,7 +583,7 @@ async function loadCorpusScenes(context: ModuleActionContext): Promise<{ entitie
     const raw = await invokeData(context, 'story.scene.context', { sceneId: scene.id });
     if (!raw) continue;
     const sceneContext = raw as SceneContextDto;
-    const text = typeof sceneContext.manuscriptBody === 'string' ? sceneContext.manuscriptBody : '';
+    const text = sceneContext.manuscript?.body ?? '';
     if (!text) continue;
     if (codePointLength(text) > MAX_SCENE_CHARACTERS)
       throw Object.assign(new Error(`Scene ${scene.id} exceeds ${MAX_SCENE_CHARACTERS} characters`), { code: 'scene_too_large' });
@@ -1278,11 +1288,56 @@ export async function createModule(_moduleContext: ModuleContext): Promise<Modul
     manifest,
     actions: makeActions(_moduleContext),
     ui: [
-      { id: 'speaker.attribution', module: 'speaker', slot: 'dock', title: '話者帰属', action: 'speaker.attribute' },
-      { id: 'speaker.review', module: 'speaker', slot: 'review', title: '話者確認キュー', action: 'speaker.review.queue' },
-      { id: 'speaker.dialogue', module: 'speaker', slot: 'inspection', title: 'キャラクター別セリフ', action: 'speaker.dialogue.list' },
-      { id: 'speaker.voice.profiles', module: 'speaker', slot: 'inspection', title: 'キャラクター声紋', action: 'speaker.voice.profiles' },
-      { id: 'speaker.evaluation', module: 'speaker', slot: 'settings', title: '話者評価・モデル', action: 'speaker.evaluation.run' },
+      {
+        id: 'speaker.attribution',
+        module: 'speaker',
+        contractVersion: 1,
+        kind: 'panel',
+        contexts: ['workspace'],
+        multipleInstances: false,
+        title: '話者帰属',
+        action: 'speaker.attribute',
+      },
+      {
+        id: 'speaker.review',
+        module: 'speaker',
+        contractVersion: 1,
+        kind: 'panel',
+        contexts: ['workspace'],
+        multipleInstances: false,
+        title: '話者確認キュー',
+        action: 'speaker.review.queue',
+      },
+      {
+        id: 'speaker.dialogue',
+        module: 'speaker',
+        contractVersion: 1,
+        kind: 'panel',
+        contexts: ['workspace'],
+        multipleInstances: false,
+        title: 'キャラクター別セリフ',
+        action: 'speaker.dialogue.list',
+      },
+      {
+        id: 'speaker.voice.profiles',
+        module: 'speaker',
+        contractVersion: 1,
+        kind: 'panel',
+        contexts: ['workspace'],
+        multipleInstances: false,
+        title: 'キャラクター声紋',
+        action: 'speaker.voice.profiles',
+      },
+      {
+        id: 'speaker.evaluation',
+        module: 'speaker',
+        contractVersion: 1,
+        kind: 'panel',
+        contexts: ['workspace'],
+        multipleInstances: false,
+        title: '話者評価・モデル',
+        action: 'speaker.evaluation.run',
+      },
     ],
     async dispose() {},
   };

@@ -898,8 +898,7 @@ preparedAuthorTest(
     const menu = page.locator('.st-workspace-panel-menu');
     await menu.locator('summary').click();
     for (const item of contributions.filter(
-      (item: { kind?: string; contexts?: string[] }) =>
-        (item.kind ?? 'panel') === 'panel' && (!item.contexts || item.contexts.includes('workspace')),
+      (item: { kind: string; contexts: string[] }) => item.kind === 'panel' && item.contexts.includes('workspace'),
     )) {
       const row = menu.locator('.st-workspace-panel-menu-item').filter({
         has: page.getByText(item.title, { exact: true }),
