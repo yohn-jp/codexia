@@ -53,6 +53,7 @@ const STAGE_TEXT = Object.freeze({
   deploy: 'Backend の配備',
   'owner-setup.yml': 'Owner 登録の準備',
   'prepare-owner-activation.yml': 'Owner 有効化の準備',
+  'follow-backup-release.yml': 'backup 実行主体の追従',
 });
 const stageText = label => STAGE_TEXT[label] ?? '配備処理';
 async function withProgress(deps, update, fn) {
@@ -1377,6 +1378,11 @@ export async function runLocalBootstrap({ command, deps }) {
         if (plan.noOp) {
           if (activation !== 'ACTIVE')
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
+          // A rollout interrupted after its commit leaves the backup executor on the prior release; no plan axis shows it.
+          if (command === 'run' && !deps.recoverRestored)
+            await runTask(ui, 'backup 実行主体のreleaseを確認', update =>
+              withProgress(deps, update, () => deps.followBackupRelease?.({ target })),
+            );
           outcome = 'ACTIVATED';
           if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
             const published = await enablePublicProtocol({

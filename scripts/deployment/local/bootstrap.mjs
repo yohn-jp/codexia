@@ -1309,6 +1309,11 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
+    // Only an opted-in host has a selected executor release; the playbook decides whether it lags or is stopped.
+    async followBackupRelease() {
+      const selected = path.join(serviceHome, '.local/share/codexia-backup/current');
+      if (fs.lstatSync(selected, { throwIfNoEntry: false })) await ports.ansible.playbook('follow-backup-release.yml', { target });
+    },
     enableBackup: () =>
       enableBackup({
         serviceHome,
