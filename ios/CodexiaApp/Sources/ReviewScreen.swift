@@ -163,6 +163,9 @@ private struct ChangeSetScreen: View {
                 Section {
                     LabeledContent("状態", value: stateLabel(detail.changeSet.status))
                     LabeledContent("提案元", value: detail.changeSet.provenance.source)
+                    if let actorID = detail.changeSet.provenance.actorId {
+                        LabeledContent("提案主体", value: actorID)
+                    }
                 }
                 ForEach(Array(detail.changeSet.operations.enumerated()), id: \.offset) { index, operation in
                     let summary = OperationSummary(operation, parents: titles)
