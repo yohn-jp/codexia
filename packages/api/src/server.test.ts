@@ -784,7 +784,7 @@ it('starts standalone API only with Better Auth and exposes no static session mu
   assert.equal(oldLogin.status, 404);
   assert.equal(oldLogin.headers.get('set-cookie'), null);
   const session = await fetch(`${instance.base}/api/session`, { headers: owner });
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner', principal: { role: 'owner' } });
   const retiredLogout = await fetch(`${instance.base}/api/logout`, { method: 'POST', headers: owner, body: '{}' });
   assert.equal(retiredLogout.status, 404);
   assert.equal(retiredLogout.headers.get('set-cookie'), null);
@@ -887,7 +887,7 @@ it('admits cookie authors on API reads and writes while excluding invalid, cross
     headers: { Cookie: 'codexia_session=owner', 'Sec-Fetch-Site': 'same-origin' },
   });
   assert.equal(session.status, 200);
-  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner' });
+  assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner', principal: { role: 'owner' } });
   assert.equal(checks.at(-1)?.write, false, 'session probes verify without requesting a fresh write session');
 
   const write = await fetch(`${api.base}/api/projects`, {
@@ -2241,7 +2241,7 @@ describe('Codexia HTTP boundary', () => {
     assert.equal(blockedCookiePreflight.status, 403);
     const session = await fetch(`${api.base}/api/session`, { headers: browserHeaders(valid) });
     assert.equal(session.status, 200);
-    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', ownerId: 'owner-subject' });
+    assert.deepEqual(await session.json(), { authenticated: true, authorScope: 'owner', userId: 'owner-subject', principal: { role: 'owner' } });
     assert.equal(session.headers.get('access-control-allow-origin'), webOrigin);
 
     const write = await fetch(`${api.base}/api/projects`, {

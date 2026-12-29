@@ -532,6 +532,7 @@ realBackupTest(
     await page.getByRole('button', { name: '状態を更新', exact: true }).click();
     expect((await denied).status()).toBe(401);
     await expect(page.getByRole('alert')).toContainText('所有者セッションが失効しました');
+    await fixture.activateOwnerOidc();
     await page.getByRole('button', { name: '所有者セッションを再確認', exact: true }).click();
     await expect(page.getByRole('heading', { name: '所有者としてサインイン', exact: true })).toBeVisible();
     await expect(nav).toHaveCount(0);

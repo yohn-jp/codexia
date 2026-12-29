@@ -367,14 +367,17 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   const b = (await join(byEmail.token)).client;
   assert.equal(await userCount(), 3);
 
-  const sessionOf = async (client: ReturnType<typeof browser>) =>
-    (await expectStatus(await client.send('/api/session'), 200)) as unknown as {
-      member?: { userId: string; createProjects: boolean; projects: unknown[] };
+  const sessionOf = async (client: ReturnType<typeof browser>) => {
+    const session = (await expectStatus(await client.send('/api/session'), 200)) as unknown as {
+      userId: string;
+      principal: { role: string; createProjects: boolean; projects: unknown[] };
     };
-  const joinedA = (await sessionOf(a)).member;
-  const joinedB = (await sessionOf(b)).member;
-  assert.ok(joinedA && joinedB);
-  assert.deepEqual([joinedA.createProjects, joinedA.projects], [false, []]);
+    assert.equal(session.principal.role, 'member');
+    return { userId: session.userId, ...session.principal };
+  };
+  const joinedA = await sessionOf(a);
+  const joinedB = await sessionOf(b);
+    assert.deepEqual([joinedA.createProjects, joinedA.projects], [false, []]);
 
   // Without permissions nothing is listed, reachable by ID, creatable or administrable.
   const projects = '/api/v1/persistence/projects';

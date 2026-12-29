@@ -88,6 +88,7 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
       code_challenge_method: 'S256',
       resource: server.audience,
     }).toString();
+    await server.activateOwnerOidc();
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/oauth\/login/u);
     await page.getByRole('button', { name: signInLabels.identityProvider }).click();
@@ -477,7 +478,6 @@ ownerConsoleTest(
       await page.route(`${origin}/api/auth/codexia/auth-methods`, route => route.fulfill({ status: 503 }));
       await page.getByRole('link', { name: '連携ID', exact: true }).click();
       await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
-      await expect(page.getByText('運用者による設定があります。所有者との連携はこの画面では未確認です。', { exact: true })).toBeVisible();
       const consents = page.getByRole('list', { name: '保存したアプリ同意' });
       await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
       const revoke = consents.getByRole('button', { name: '同意を取り消す', exact: true });

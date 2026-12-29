@@ -284,7 +284,7 @@ export async function signInAuthorBrowser(
           ? 'discovery'
           : url.pathname === '/api/auth/oauth2/token'
             ? 'token-exchange'
-            : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/social'
+            : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/sso'
               ? 'oauth-api'
               : url.pathname.startsWith('/api/auth/')
                 ? 'auth-api'

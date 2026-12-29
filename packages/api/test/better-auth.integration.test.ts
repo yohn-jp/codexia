@@ -506,7 +506,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     );
     const cookieSession = await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader() } });
     assert.equal(cookieSession.status, 200);
-    assert.equal((await cookieSession.json()).ownerId, fixture.ownerSubject);
+    assert.equal((await cookieSession.json()).userId, fixture.ownerSubject);
     assert.equal(
       (await apiRequest(`${origin}/api/session`, { headers: { cookie: cookieHeader(), authorization: `Bearer ${accessToken}` } })).status,
       403,
@@ -559,7 +559,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const apiSession = await apiRequest(`${origin}/api/session`, { headers: { authorization: `Bearer ${accessToken}` } });
     const apiSessionBody = await apiSession.json();
     assert.equal(apiSession.status, 200, JSON.stringify(apiSessionBody));
-    assert.deepEqual(apiSessionBody, { authenticated: true, ownerId: fixture.ownerSubject, authorScope: 'owner' });
+    assert.deepEqual(apiSessionBody, { authenticated: true, userId: fixture.ownerSubject, authorScope: 'owner', principal: { role: 'owner' } });
 
     const restartedMetadata = await apiRequest(`${origin}/.well-known/oauth-authorization-server/api/auth`, {
       headers: { accept: 'application/json' },

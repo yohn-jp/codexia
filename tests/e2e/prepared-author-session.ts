@@ -21,7 +21,7 @@ async function openPreparedAuthor(
     '/api/auth/oauth2/authorize',
     '/api/auth/oauth2/token',
     '/api/auth/oauth2/consent',
-    '/api/auth/sign-in/social',
+    '/api/auth/sign-in/sso',
   ]);
   let browserOAuthRequests = 0;
   const observe = (request: import('@playwright/test').Request) => {
