@@ -902,14 +902,9 @@ export async function applyPostgresMigration(
         });
       }
     }
-    const binding = await readBinding(client);
-    if (
-      (migration.parts.length || binding.state !== 'bound' || binding.fingerprint !== migration.target) &&
-      options.applicationRole &&
-      owner
-    )
-      await applyPrivileges(client, owner, options.applicationRole);
+    if (options.applicationRole && owner) await applyPrivileges(client, owner, options.applicationRole);
     await options.verify?.();
+    const binding = await readBinding(client);
     if (binding.state !== 'bound' || binding.fingerprint !== migration.target) await setBinding(client, owner, migration.target);
     return { applied: migration.steps };
   });
