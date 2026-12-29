@@ -42,14 +42,16 @@ struct ProjectScreen: View {
         .navigationDestination(item: $section) { section in
             switch section {
             case .knowledge: KnowledgeScreen(account: account, projectID: projectID)
-            case .review: ReviewScreen(account: account, projectID: projectID, allowsActions: true)
+            case .review: ReviewScreen(account: account, projectID: projectID,
+                                       allowsActions: account.allows("approve", projectID: projectID))
             }
         }
         .navigationDestination(item: $reading) { scene in
             ReadingScreen(account: account, projectID: projectID, documentID: scene.id)
         }
         .navigationDestination(item: $history) { scene in
-            HistoryScreen(account: account, projectID: projectID, documentID: scene.id, allowsRestore: true)
+            HistoryScreen(account: account, projectID: projectID, documentID: scene.id,
+                          allowsRestore: account.allows("write", projectID: projectID))
         }
         .navigationDestination(isPresented: Binding(
             get: { selectedEditorRoute != nil },
@@ -107,7 +109,9 @@ struct ProjectScreen: View {
                         .accessibilityIdentifier("scene.actions.\(scene.id)")
                     }
                     .contextMenu {
-                        Button("執筆", systemImage: "square.and.pencil") { open(scene) }
+                        if account.allows("write", projectID: projectID) {
+                            Button("執筆", systemImage: "square.and.pencil") { open(scene) }
+                        }
                         sceneActions(scene)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -182,6 +186,11 @@ struct ProjectScreen: View {
 #endif
 
     private func open(_ scene: ProjectScene) {
+        // Without the write permission a scene opens for reading.
+        guard account.allows("write", projectID: projectID) else {
+            reading = scene
+            return
+        }
         Task { await model.open(scene) { selectedEditorRoute = $0 } }
     }
 

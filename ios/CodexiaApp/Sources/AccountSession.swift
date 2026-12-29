@@ -38,6 +38,8 @@ final class AccountSession: ObservableObject {
     @Published private(set) var isLoadingProjects = false
     @Published private(set) var accountNotice: String?
     @Published var pendingProjectID: String?
+    /// Present for an additional user only; the owner is unrestricted.
+    @Published private(set) var member: Components.Schemas.ApiSessionMember?
 
     private let config: OAuthConfiguration?
     private let oauth: NativeOAuthSession?
@@ -127,6 +129,7 @@ final class AccountSession: ObservableObject {
         // A link held from an unfinished restore never carries over to whoever signs in now.
         dropDeepLink()
         status = .signingIn
+        member = nil
         projects = []
         projectNextCursor = nil
         projectLoadMessage = nil
@@ -179,6 +182,7 @@ final class AccountSession: ObservableObject {
         dropDeepLink()
         do {
             let revocation = try await session.signOut()
+            member = nil
             projects = []
             projectNextCursor = nil
             projectLoadMessage = nil
@@ -207,6 +211,10 @@ final class AccountSession: ObservableObject {
         func sameSession() -> Bool {
             status.isSignedIn && lifetime.scope == scope
         }
+        // Only decides what the screens offer; the server checks every operation again.
+        if !continuing, let current = try? await read({ try await $0.api_session_get().ok.body.json }), sameSession() {
+            member = current.member
+        }
         do {
             let page = try await read { client in
                 guard sameSession() else { throw OAuthError.signInRequired }
@@ -227,6 +235,11 @@ final class AccountSession: ObservableObject {
             }
             projectLoadMessage = failureMessage(error)
         }
+    }
+
+    func allows(_ permission: String, projectID: String) -> Bool {
+        guard let member else { return true }
+        return member.projects.contains { $0.projectId == projectID && $0.permissions.contains(permission) }
     }
 
     /// One author API call. A rejected request throws `APIFailure`; 401 also ends the signed-in state.
