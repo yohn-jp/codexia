@@ -425,6 +425,8 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         const { body } = ctx;
         const adapter = ctx.context.adapter;
         await requireMember(adapter, body.userId);
+        // Streams and running calls end at once; the sessions themselves go after a change already under way.
+        options.onRevoked({ kind: 'member', memberUserId: body.userId });
         await withMemberMutationLock(body.userId, () =>
           withSessionWithdrawalLock(options.issuer, () =>
             adapter.transaction(async transaction => {

@@ -76,13 +76,15 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       if (!store.reviewQueue)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
       const projectIds = allowedProjectIds ? [...allowedProjectIds] : null;
-      // A member sees unpublished sharing changes only for the works it may publish.
+      // A member sees unpublished sharing changes only for the works it may publish, and never through its MCP client.
+      const reviewer = admittedMcpClient ? undefined : member;
+      const publishes = (projectId: string): boolean => Boolean(reviewer && hasPermission(reviewer, projectId, 'publish'));
       const queue = await store.reviewQueue(
         projectIds,
         member
           ? {
               excludePrivateProposals: true,
-              privateProjectIds: permittedProjectIds(member).filter(id => hasPermission(member, id, 'publish')) as ProjectId[],
+              privateProjectIds: (reviewer ? permittedProjectIds(reviewer).filter(publishes) : []) as ProjectId[],
             }
           : { excludePrivateProposals: !canReviewPrivateChangeSets },
       );
@@ -91,11 +93,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         ...queue,
         items: queue.items.map(item => ({
           ...item,
-          proposal: discloseProposalStatus(
-            item.proposal,
-            canReviewPrivateChangeSets || Boolean(member && hasPermission(member, item.projectId, 'publish')),
-            admittedMcpClient,
-          ),
+          proposal: discloseProposalStatus(item.proposal, canReviewPrivateChangeSets || publishes(item.projectId), admittedMcpClient),
         })),
       });
       return;
