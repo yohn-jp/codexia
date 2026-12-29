@@ -375,6 +375,8 @@ ownerConsoleTest(
     await expect(page.getByRole('heading', { name: 'パスキー', exact: true })).toHaveCount(0);
 
     await signInAuthorBrowser(page, authorServer, 'desktop');
+    // Keep the browser's current OAuth-linked session and create a distinct session to revoke.
+    await authorServer.createFreshOwnerSession();
     const consoleEntry = await page.goto(`${origin}/console`);
     expect(consoleEntry?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: consoleLabels.title, exact: true })).toBeVisible();
@@ -383,6 +385,7 @@ ownerConsoleTest(
     const sessions = page.getByRole('list', { name: '有効なセッション' });
     const current = sessions.getByRole('listitem').filter({ hasText: '現在の端末' });
     await expect(current).toBeVisible();
+    await expect(sessions.getByRole('listitem')).toHaveCount(2);
     await expect(current.getByRole('button', { name: /セッションを終了/u })).toHaveCount(0);
 
     const authenticator = await page.context().newCDPSession(page);
@@ -473,6 +476,7 @@ ownerConsoleTest(
       await page.getByRole('button', { name: '他のセッションを終了する', exact: true }).click();
       await expect(sessions.getByRole('listitem')).toHaveCount(1);
       await expect(current).toBeVisible();
+      expect((await fetch(`${origin}/api/session`, { headers: { authorization: `Bearer ${iosGrant.accessToken}` } })).status).toBe(200);
 
       // A verified owner can still manage existing consent when public sign-in discovery is unavailable.
       await page.route(`${origin}/api/auth/codexia/auth-methods`, route => route.fulfill({ status: 503 }));

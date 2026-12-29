@@ -13,7 +13,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
-import { useSessionMember } from '../session-access';
+import { useSessionPrincipal } from '../session-access';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -94,14 +94,15 @@ export function MountedContribution({
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
-  const member = useSessionMember();
-  const permissions = member?.projects.find(project => project.projectId === projectId)?.permissions.join(' ');
-  const restricted = member !== undefined;
+  const principal = useSessionPrincipal();
+  const role = principal?.role;
+  const permissions =
+    principal?.role === 'member' ? principal.projects.find(project => project.projectId === projectId)?.permissions.join(' ') : undefined;
   const scope = useId();
   // Modules mark a control with the action it calls. For an additional user, only the server's list shows it;
   // the owner is unrestricted. The server checks every operation again.
   useLayoutEffect(() => {
-    if (!restricted) return;
+    if (role === 'owner') return;
     const controller = new AbortController();
     // A constructed stylesheet, because the content security policy refuses injected style elements.
     const sheet = new CSSStyleSheet();
@@ -113,14 +114,16 @@ export function MountedContribution({
     };
     show([]);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    api.actionIds(projectId, controller.signal).then(show, () => {
-      if (!controller.signal.aborted) setError('実行できる操作を確認できないため、操作ボタンを表示できません。');
-    });
+    if (role === 'member') {
+      api.actionIds(projectId, controller.signal).then(show, () => {
+        if (!controller.signal.aborted) setError('実行できる操作を確認できないため、操作ボタンを表示できません。');
+      });
+    }
     return () => {
       controller.abort();
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
     };
-  }, [restricted, permissions, projectId, scope]);
+  }, [role, permissions, projectId, scope]);
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
