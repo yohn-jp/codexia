@@ -1,4 +1,5 @@
 import type { DocumentRevision, DocumentRevisionSummary } from '@codexia/persistence-contracts';
+import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { formatDateTime } from '../../ui/date-time';
 import { persistenceLabels } from '../labels';
@@ -38,6 +39,7 @@ export function RevisionHistoryPanel({
   hasConflict: boolean;
   requestRestore: (source: DocumentRevisionSummary) => void;
 }) {
+  const { canWrite } = useWorkAccess(current.projectId);
   return (
     <section className={`pg-revisions ${revisionPanel.section}`} aria-label={persistenceLabels.revisionHistory}>
       <h3>{persistenceLabels.revisionHistory}</h3>
@@ -48,7 +50,7 @@ export function RevisionHistoryPanel({
           </p>
           <pre className={conflict.text}>{revisionPreview(revision.preview)}</pre>
           {revision.id !== current.id && <RevisionDifference previous={revision} current={current} />}
-          {revision.id !== current.id && (
+          {canWrite && revision.id !== current.id && (
             <Button
               tone="outline"
               size="control"

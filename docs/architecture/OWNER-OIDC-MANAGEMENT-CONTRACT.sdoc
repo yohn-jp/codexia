@@ -72,7 +72,7 @@ MID: d0ad1eb6adde81961905075f57f5bf7a
 STATEMENT: >>>
 候補の検証を開始するとき、外部に内容が現れないlink transactionを、開始したOwner session、候補revision、Better AuthのOIDC stateそれぞれの完全一致に結び付ける。callback処理では引き続き権威のあるOwner sessionと対応する検証済みstateを確認する。link transactionの消費と、検証済みの`issuer + sub`の既存Ownerへの紐付けは、同じPostgreSQL transactionで一度だけ行う。保守されたBetter Auth interfaceを使ってこの境界を実証できるまで、管理providerのflowを利用可能にしない。管理APIはlinkされたsubjectについてbrowserからの自己申告を受け入れない。
 
-Better Authの`resolveUser`は、検証済みOIDC account keyとprovider参照の完全一致を比較する。有効providerを使ったsign-inは、設定済みの内部Ownerに記録されたissuerとsubjectに限り受け付ける。候補providerの受付にはOwner enrollment transactionを必要とする。別の既存account、異なるsubject、期限切れsession、置き換え済み候補ではfail closedにする。Ownerのcanonical IDとprofileを維持する。`disableImplicitSignUp`とresolverを組み合わせ、明示的なsignup要求を含むaccount作成を防ぐ。
+Better Authの`resolveUser`は、検証済みOIDC account keyとprovider参照の完全一致を比較する。有効providerを使ったsign-inは、設定済みの内部Ownerに記録されたissuerとsubject、および[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]が受け付ける招待済みの利用者に限る。候補providerの検証はOwnerだけに限る。候補providerの受付にはOwner enrollment transactionを必要とする。別の既存account、異なるsubject、期限切れsession、置き換え済み候補ではfail closedにする。Ownerのcanonical IDとprofileを維持する。`disableImplicitSignUp`とresolverを組み合わせ、明示的なsignup要求を含むaccount作成を防ぐ。
 
 上流OIDCの経路はこの管理providerだけである。運用者設定のprovider（`CODEXIA_OIDC_ISSUER`／`CLIENT_ID`／`CLIENT_SECRET`と`workspace-oidc` callback）は受け付けない。その設定が残る配備は、公開を閉じる前に更新を拒否する。移行は更新前の版で、利用できるPasskeyを確認し、管理providerの正規callbackを外部IdPへ登録し、Consoleで検証・有効化し、同じ内部Owner IDでsign-inできることを確かめてから旧設定を外す。未検証の`issuer + sub`の自動結合、secretの複製、Ownerの再作成はしない。移行は下流OAuth issuer、grant、client allowlistを変更しない。
 

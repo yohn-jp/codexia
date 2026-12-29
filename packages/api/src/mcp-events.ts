@@ -43,6 +43,8 @@ export interface McpEventAccessOptions {
   readonly secretKey: string;
   readonly audience: string;
   readonly ownerSubject: string;
+  /** Works an additional user may currently reach through this client; undefined when it may not use it. */
+  readonly memberProjectIds?: (userId: string, clientId: string) => Promise<readonly string[] | undefined>;
   readonly now?: () => number;
 }
 
@@ -67,7 +69,10 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
    * withdrawal deletes or touches; a subscription bound to it can therefore never be revived.
    */
   async function permitted(userId: string, clientId: string, projectId: string): Promise<string | undefined> {
-    if (userId !== options.ownerSubject) return undefined;
+    const reachable = async () =>
+      userId === options.ownerSubject
+        ? readMcpClientProjects((await options.context()).adapter, clientId, options.audience)
+        : options.memberProjectIds?.(userId, clientId);
     const { adapter } = await options.context();
     const holder: Where[] = [
       { field: 'clientId', value: clientId },
@@ -80,7 +85,7 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
     };
     const revision = await revisionInForce();
     if (!revision) return undefined;
-    if (!(await readMcpClientProjects(adapter, clientId, options.audience))?.includes(projectId)) return undefined;
+    if (!(await reachable())?.includes(projectId)) return undefined;
     for (const model of ['oauthRefreshToken', 'oauthAccessToken']) {
       let after: string | undefined;
       for (;;) {
@@ -119,6 +124,8 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
             if (!session || new Date(session.expiresAt).getTime() < now()) continue;
           }
           // Read again: a withdrawal and reassignment during the reads above must not pass for an earlier revision.
+          // The assignment may have changed during the scan as well, so it decides again last.
+          if (!(await reachable())?.includes(projectId)) return undefined;
           return (await revisionInForce()) === revision ? revision : undefined;
         }
         if (credentials.length < PAGE_SIZE) break;

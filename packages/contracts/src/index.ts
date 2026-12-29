@@ -4,6 +4,8 @@ import { PUBLISHING_EPISODES_KEY } from './publishing-episodes.js';
 import { PUBLISHING_SHARE_GRANTS_KEY } from './publishing-share-grants.js';
 
 export const CONTRACT_VERSION = 1 as const;
+/** An additional user's client applies directly only while the user holds all of these on the work. */
+export const COAUTHOR_PERMISSIONS = ['write', 'approve'] as const;
 export const MAX_JOB_INPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_JOB_OUTPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_PROPOSAL_EVIDENCE_BYTES = 1024 * 1024;
@@ -293,6 +295,11 @@ export interface ChangeProposal {
   evidence?: ProposalEvidence[];
 }
 /** Author review state. Unaccepted payload remains in private/browser recovery. */
+export interface ProposalCreator {
+  subject: string;
+  clientId?: string;
+}
+
 export interface ProposalStatus {
   proposal: ChangeProposal;
   /** False when only accepted operations remain, without provisional evidence. */
@@ -305,6 +312,8 @@ export interface ProposalStatus {
   approvedOperationIds: string[];
   /** Durable author scope for each approved operation; retries cannot change the first approver. */
   approvedByOperationId?: Record<string, string>;
+  /** Server-derived account and MCP client that registered the proposal; a retry must come from the same one. */
+  createdBy?: ProposalCreator;
   /** Server-derived identity and exact project versions of an atomically applied MCP batch. */
   coauthor?: { clientId: string; subject: string; grantRevision: number; beforeProjectVersion: number; afterProjectVersion: number };
   applications: ApplyReceipt[];

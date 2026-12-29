@@ -165,8 +165,11 @@ db_fingerprint(){
     query=(podman exec -i "$1" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d codexia)
   fi
   if [[ "${retained_only:-}" == 1 ]]; then
-    row_filter="CASE WHEN n.nspname <> 'codexia_auth' THEN ''
-      WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant') THEN 'WHERE false'
+    # A member without a row is an active one without `create_projects`; only that grant is retained.
+    row_filter="CASE WHEN (n.nspname, c.relname) = ('public', 'member') THEN 'WHERE t.create_projects'
+      WHEN n.nspname <> 'codexia_auth' THEN ''
+      WHEN c.relname IN ('session','oauthAccessToken','oauthRefreshToken','oauthConsent','mcp_client_grant',
+        'member_invitation','member_mcp_grant') THEN 'WHERE false'
       WHEN c.relname = 'verification' THEN \$f\$WHERE t.value NOT LIKE '{\"type\":\"authorization_code\",%'
         AND t.identifier <> 'codexia:first-owner-passkey:v1'
         AND t.identifier NOT LIKE 'codexia:owner-passkey-recovery:v1:%'\$f\$
@@ -174,6 +177,8 @@ db_fingerprint(){
   fi
   local row_json="CASE WHEN (n.nspname, c.relname) = ('codexia_backup', 'state')
     THEN '(to_jsonb(t) - ''executor_seen_at'')' ELSE 'to_jsonb(t)' END"
+  [[ "${retained_only:-}" != 1 ]] || row_json="CASE WHEN (n.nspname, c.relname) = ('public', 'member')
+    THEN '(to_jsonb(t) - ''active'' - ''updated_at'')' ELSE $row_json END"
   "${query[@]}" <<SQL | sha256sum | cut -d' ' -f1
 SET TIME ZONE 'UTC';
 SET DateStyle TO ISO, YMD;
@@ -446,10 +451,18 @@ converge_restored_database(){
     ' "$has_backup")" || die 'The acquiring release could not converge the restored database'
   [[ "$actual" == "$release_ledger" ]] || die 'Restored schema binding differs from the acquiring release'
 }
-# A restore point predates later sign-outs, revocations and permission removals. None of those credentials or MCP
-# permissions may be published again, so they are removed in one transaction before the API can start.
+# A restore point predates later sign-outs, revocations, permission removals and member suspensions. None of those
+# credentials, invitations, MCP permissions or active members may be published again, so they are withdrawn in one
+# transaction before the API can start. The owner enables the members who should return.
 revocable_counts(){
-  local grants='0'
+  local grants='0' members='0' delegations='0' invitations='0'
+  # A restore point acquired before additional users existed has none of their tables.
+  if [[ "$(admin_psql codexia <<< "SELECT to_regclass('codexia_auth.member') IS NOT NULL;")" == t ]]; then
+    members='(SELECT count(*) FROM codexia_auth.member m LEFT JOIN public.member a ON a.user_id = m.id
+    WHERE a.active IS DISTINCT FROM false)'
+    delegations='(SELECT count(*) FROM codexia_auth.member_mcp_grant)'
+    invitations='(SELECT count(*) FROM codexia_auth.member_invitation WHERE consumed_at IS NULL AND revoked_at IS NULL)'
+  fi
   [[ "$(admin_psql codexia <<< "SELECT to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL;")" != t ]] ||
     grants='(SELECT count(*) FROM codexia_auth.mcp_client_grant)'
   admin_psql codexia <<SQL
@@ -464,7 +477,10 @@ SELECT json_build_object(
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier LIKE 'codexia:owner-passkey-recovery:v1:%'),
   'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
   'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
-  'mcpPermissions', $grants);
+  'mcpPermissions', $grants,
+  'activeMembers', $members,
+  'memberDelegations', $delegations,
+  'pendingInvitations', $invitations);
 SQL
 }
 revoke_restored_credentials(){
@@ -478,6 +494,15 @@ DELETE FROM codexia_auth.verification
   WHERE identifier = 'codexia:first-owner-passkey:v1'
      OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';
 DELETE FROM codexia_auth.session;
+SELECT to_regclass('codexia_auth.member') IS NOT NULL AS has_members
+\gset
+\if :has_members
+DELETE FROM codexia_auth.member_mcp_grant;
+UPDATE codexia_auth.member_invitation SET revoked_at = clock_timestamp(), link_state = NULL
+  WHERE consumed_at IS NULL AND revoked_at IS NULL;
+INSERT INTO public.member (user_id, active) SELECT id, false FROM codexia_auth.member
+  ON CONFLICT (user_id) DO UPDATE SET active = false, updated_at = clock_timestamp();
+\endif
 SELECT 'DELETE FROM codexia_auth.mcp_client_grant' WHERE to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL
 \gexec
 COMMIT;
@@ -498,8 +523,9 @@ require_restored_data(){
 require_current_revocation_record(){
   [[ -z "$revocation" ]] && return 0
   jq -e '(.retainedFingerprint | type == "string" and test("^[a-f0-9]{64}$")) and
-    (.revoked | type == "object" and (keys == ["accessTokens", "authorizationCodes", "consents", "firstOwnerGrants",
-      "mcpPermissions", "ownerRecoveryGrants", "refreshTokens", "sessions"]))' <<< "$revocation" >/dev/null ||
+    (.revoked | type == "object" and (keys == ["accessTokens", "activeMembers", "authorizationCodes", "consents",
+      "firstOwnerGrants", "mcpPermissions", "memberDelegations", "ownerRecoveryGrants", "pendingInvitations",
+      "refreshTokens", "sessions"]))' <<< "$revocation" >/dev/null ||
     die 'Pending restore revocation record is older or incomplete; preserve it for operator review'
 }
 restore_database(){

@@ -17,6 +17,9 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/codexia/owner-security/revoke-consent',
   '/codexia/owner-security/mcp-clients/set',
   '/codexia/owner-security/mcp-clients/remove',
+  '/codexia/member/mcp-clients/set',
+  '/codexia/member/mcp-clients/remove',
+  '/codexia/invitation/start',
   '/sign-out',
   '/revoke-session',
   '/revoke-sessions',
@@ -25,6 +28,30 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/passkey/verify-authentication',
   '/passkey/verify-registration',
   '/sign-in/sso',
+]);
+
+/**
+ * Consent and delegation withdrawals also wait for a sign-in callback, which may resume an authorization and issue a
+ * code. Token issuance does not wait, so a slow identity provider cannot delay the owner's own sign-in.
+ */
+const WITHDRAWAL_PATHS = new Set([
+  '/codexia/owner-security/revoke-consent',
+  '/codexia/owner-security/mcp-clients/set',
+  '/codexia/owner-security/mcp-clients/remove',
+  '/codexia/member/mcp-clients/set',
+  '/codexia/member/mcp-clients/remove',
+]);
+
+/**
+ * Ending a browser session takes the user's member lock first, so that a change which already checked the session
+ * finishes before the withdrawal answers, and a later one sees it gone.
+ */
+const SESSION_END_PATHS = new Set([
+  '/sign-out',
+  '/revoke-session',
+  '/revoke-sessions',
+  '/revoke-other-sessions',
+  '/codexia/owner-security/revoke-consent',
 ]);
 
 async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: string, action: () => Promise<T>): Promise<T> {
@@ -43,9 +70,36 @@ async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: 
   }
 }
 
+const memberQueues = new Map<string, Promise<void>>();
+const ssoCallbackQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serializes first sign-in and session creation against each other and against suspension. Acquired after a member lock
+ * and before the OAuth grant lock. A queue of its own, so a slow
+ * identity provider never delays the owner's Passkey or token requests.
+ */
+export function withSsoCallbackLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
+  return withAuthMutationLock(ssoCallbackQueues, issuer, action);
+}
+
+/** Orders one additional user's business mutations against changes of that user's assignment or activation. */
+export function withMemberMutationLock<T>(userId: string, action: () => Promise<T>): Promise<T> {
+  return withAuthMutationLock(memberQueues, userId, action);
+}
+
+/** Resolves once the member changes queued before this call have finished. */
+export async function settleMemberChanges(): Promise<void> {
+  await Promise.all(memberQueues.values());
+}
+
 /** The sole normal writer orders direct MCP commits with every HTTP credential/permission mutation. */
 export function withOAuthGrantMutationLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
   return withAuthMutationLock(oauthGrantQueues, issuer, action);
+}
+
+/** Holds off sign-in callbacks, then token and session mutations, while sessions and grants are withdrawn. */
+export function withSessionWithdrawalLock<T>(issuer: string, action: () => Promise<T>): Promise<T> {
+  return withSsoCallbackLock(issuer, () => withOAuthGrantMutationLock(issuer, action));
 }
 
 interface LockedAuth {
@@ -157,8 +211,22 @@ export function createLockedAuthHandler(
       serializeOAuthGrants &&
       (OAUTH_GRANT_MUTATION_PATHS.has(relativePath) || (relativePath === '/get-session' && request.method === 'POST'))
     ) {
-      return withOAuthGrantMutationLock(issuer, action);
+      const locked = () =>
+        WITHDRAWAL_PATHS.has(relativePath) ? withSessionWithdrawalLock(issuer, action) : withOAuthGrantMutationLock(issuer, action);
+      if (SESSION_END_PATHS.has(relativePath)) {
+        // An unreadable session owns nothing to wait for; the provider still decides the request.
+        const session = await auth.api
+          .getSession({ headers: request.headers, query: { disableCookieCache: true, disableRefresh: true } })
+          .catch(() => null);
+        return session ? withMemberMutationLock(session.user.id, locked) : locked();
+      }
+      const response = await locked();
+      // A token revocation names no user. It answers only after every member change already under way has finished;
+      // outside the grant lock, because such a change may still be waiting for it.
+      if (relativePath === '/oauth2/revoke') await settleMemberChanges();
+      return response;
     }
+    if (serializeOAuthGrants && relativePath.startsWith('/sso/callback')) return withSsoCallbackLock(issuer, action);
     return action();
   };
 }

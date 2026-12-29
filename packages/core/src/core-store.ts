@@ -8,6 +8,7 @@ import type {
   OwnModuleRecord,
   OwnModuleRecordProposal,
   ProjectObservation,
+  ProposalCreator,
   ProposalStatus,
   SnapshotId,
   SnapshotReader,
@@ -84,7 +85,7 @@ export class CoreStore implements MutationCoordinator {
     const last = projects.at(-1);
     return { projects, nextCursor: hasMore && last ? { updatedAt: last.updatedAt, id: last.id } : null };
   }
-  async createProject(input: { title: string; settings?: JsonObject }, actorId?: string): Promise<Project> {
+  async createProject(input: { title: string; settings?: JsonObject; memberUserId?: string }, actorId?: string): Promise<Project> {
     return this.persistence.transaction(tx => tx.createProject(input), actorId ? { ownerActorId: actorId } : undefined);
   }
 
@@ -169,24 +170,24 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.reviewQueue(projectIds, options);
   }
 
-  async listAuthorReviews(projectId: string, limit = 50): Promise<AuthorReviewItem[]> {
-    return this.proposals.listAuthorReviews(projectId, limit);
+  async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
+    return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
   }
 
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
     return this.proposals.getProposal(projectId, proposalId);
   }
 
-  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {
-    return this.proposals.propose(projectId, proposal, coauthor);
+  async propose(projectId: string, proposal: ChangeProposal, coauthor?: CoauthorGrant, creator?: ProposalCreator): Promise<ChangeProposal> {
+    return this.proposals.propose(projectId, proposal, coauthor, creator);
   }
 
   async approve(projectId: string, approval: Approval): Promise<void> {
     return this.proposals.approve(projectId, approval);
   }
 
-  async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
-    return this.proposals.apply(projectId, operation);
+  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
+    return this.proposals.apply(projectId, operation, appliedBy);
   }
 
   async proposeHierarchyCreate(project: string, input: CreateHierarchyInput, options: ProposeHierarchyOptions): Promise<ChangeSetResult> {

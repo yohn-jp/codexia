@@ -754,6 +754,9 @@ export async function applyNativeChangeSet(
   projectId: ProjectId,
   changeSetId: ChangeSetId,
   expectedVersion: number,
+  appliedBy?: string,
 ): Promise<ChangeSetApplicationResult> {
-  return persistence.transaction(transaction => transaction.applyChangeSet({ projectId, changeSetId, expectedVersion }));
+  return persistence.transaction(transaction =>
+    transaction.applyChangeSet({ projectId, changeSetId, expectedVersion, ...(appliedBy ? { appliedBy } : {}) }),
+  );
 }

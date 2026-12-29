@@ -115,7 +115,14 @@ function AuditHistory({
             const { changeSetId, documentId } = entry;
             const operation = auditOperationLabel(entry.operation, labelOperation);
             const subject = auditSubject(entry, documentNames);
-            const actor = entry.actorKind === 'owner' ? '作者' : entry.actorKind === 'external-agent' ? '外部AI' : '主体不明';
+            const actor =
+              entry.actorKind === 'owner'
+                ? '作者'
+                : entry.actorMember
+                  ? '利用者'
+                  : entry.actorKind === 'external-agent'
+                    ? '外部AI'
+                    : '主体不明';
             const occurredAt = formatDateTime(entry.occurredAt);
             return (
               <li key={entry.id}>

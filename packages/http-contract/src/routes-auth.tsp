@@ -415,3 +415,176 @@ op setMcpClient(@header("Origin") origin: string, @body body: McpClientSetReques
 op removeMcpClient(@header("Origin") origin: string, @body body: McpClientRemoveRequest):
   | OwnerSecurityResponse<200, McpClientList>
   | McpClientMutationFailure;
+
+model MemberProjectGrant {
+  projectId: McpProjectId;
+  @minItems(1) @maxItems(6) permissions: MemberPermission[];
+  ...Record<never>;
+}
+
+model MemberSummary {
+  userId: string;
+  name: string;
+  email: string;
+  issuer: string;
+  subject: string;
+  active: boolean;
+  createProjects: boolean;
+  projects: MemberProjectGrant[];
+}
+
+model MemberInvitationSummary {
+  invitationId: string;
+  issuer: string;
+  email: string | null;
+  subject: string | null;
+  expiresAt: utcDateTime;
+}
+
+model MemberList {
+  members: MemberSummary[];
+  invitations: MemberInvitationSummary[];
+}
+
+/** Exactly one of email or subject names the intended recipient. */
+model MemberInviteRequest {
+  @maxLength(320) email?: string;
+  @minLength(1) @maxLength(255) subject?: string;
+  @minValue(1) @maxValue(720) expiresInHours?: int32;
+  ...Record<never>;
+}
+
+model MemberInvitationCreated {
+  invitationId: string;
+  /** Shown once; the token is stored only as a digest. */
+  url: string;
+  expiresAt: utcDateTime;
+}
+
+model MemberInvitationRevokeRequest {
+  @minLength(1) @maxLength(64) invitationId: string;
+  ...Record<never>;
+}
+
+model MemberAccessRequest {
+  @minLength(1) @maxLength(255) userId: string;
+  createProjects: boolean;
+  @maxItems(500) projects: MemberProjectGrant[];
+  ...Record<never>;
+}
+
+model MemberStatusRequest {
+  @minLength(1) @maxLength(255) userId: string;
+  active: boolean;
+  ...Record<never>;
+}
+
+model MemberSessionsRevokeRequest {
+  @minLength(1) @maxLength(255) userId: string;
+  ...Record<never>;
+}
+
+model MemberMcpDelegation {
+  clientId: string;
+  projectIds: string[];
+  coauthorProjectIds: string[];
+}
+
+model MemberMcpDelegationList {
+  availableClientIds: string[];
+  clients: MemberMcpDelegation[];
+}
+
+model MemberMcpSetRequest {
+  @minLength(1) @maxLength(2048) clientId: string;
+  @minItems(1) @maxItems(200) projectIds: McpProjectId[];
+  @maxItems(200) coauthorProjectIds?: McpProjectId[];
+  ...Record<never>;
+}
+
+model MemberMcpRemoveRequest {
+  @minLength(1) @maxLength(2048) clientId: string;
+  ...Record<never>;
+}
+
+model InvitationStartRequest {
+  @minLength(1) @maxLength(128) token: string;
+  ...Record<never>;
+}
+
+model InvitationStarted {
+  url: string;
+}
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth" })
+@route("/api/auth/codexia/owner-security/members") @get @operationId("members_get")
+op getMembers():
+  | OwnerSecurityResponse<200, MemberList>
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<500, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/members/invite") @post @operationId("members_invite_post")
+op inviteMember(@header("Origin") origin: string, @body body: MemberInviteRequest):
+  | OwnerSecurityResponse<200, MemberInvitationCreated>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/members/invitation-revoke") @post @operationId("members_invitation_revoke_post")
+op revokeMemberInvitation(@header("Origin") origin: string, @body body: MemberInvitationRevokeRequest):
+  | OwnerSecurityResponse<200, MemberList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/members/access") @post @operationId("members_access_post")
+op setMemberAccess(@header("Origin") origin: string, @body body: MemberAccessRequest):
+  | OwnerSecurityResponse<200, MemberList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/members/status") @post @operationId("members_status_post")
+op setMemberStatus(@header("Origin") origin: string, @body body: MemberStatusRequest):
+  | OwnerSecurityResponse<200, MemberList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true, reauth: "fresh" })
+@route("/api/auth/codexia/owner-security/members/revoke-sessions") @post @operationId("members_sessions_revoke_post")
+op revokeMemberSessions(@header("Origin") origin: string, @body body: MemberSessionsRevokeRequest):
+  | OwnerSecurityResponse<200, MemberList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth" })
+@route("/api/auth/codexia/member/mcp-clients") @get @operationId("member_mcp_clients_get")
+op getMemberMcpClients():
+  | OwnerSecurityResponse<200, MemberMcpDelegationList>
+  | OwnerSecurityAdmissionFailure
+  | OwnerSecurityResponse<500, OwnerSecurityError>;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true })
+@route("/api/auth/codexia/member/mcp-clients/set") @post @operationId("member_mcp_clients_set_post")
+op setMemberMcpClient(@header("Origin") origin: string, @body body: MemberMcpSetRequest):
+  | OwnerSecurityResponse<200, MemberMcpDelegationList>
+  | McpClientMutationFailure;
+
+@tag("auth-adapter") @useAuth(OwnerSessionCookie)
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true })
+@route("/api/auth/codexia/member/mcp-clients/remove") @post @operationId("member_mcp_clients_remove_post")
+op removeMemberMcpClient(@header("Origin") origin: string, @body body: MemberMcpRemoveRequest):
+  | OwnerSecurityResponse<200, MemberMcpDelegationList>
+  | McpClientMutationFailure;
+
+/** Unauthenticated: the unguessable token selects an invitation; the verified OIDC identity still has to match it. */
+@tag("auth-adapter")
+@extension("x-codexia-admission", #{ kind: "auth", exactOrigin: true })
+@route("/api/auth/codexia/invitation/start") @post @operationId("member_invitation_start_post")
+op startMemberInvitation(@header("Origin") origin: string, @body body: InvitationStartRequest):
+  | OwnerSecurityResponse<200, InvitationStarted>
+  | McpClientMutationFailure;

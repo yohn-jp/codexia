@@ -6,7 +6,7 @@
 
 **作品を育てるための執筆ワークスペース。**
 
-1人の作者が原稿を書き、構成と資料を整理し、改稿を重ねるためのセルフホスト型アプリケーション。
+作者が原稿を書き、構成と資料を整理し、改稿を重ねるためのセルフホスト型アプリケーション。
 
 [![License: MIT](https://img.shields.io/github/license/yohn-jp/codexia?color=555&labelColor=333)](LICENSE)
 [![開発ポータル](https://img.shields.io/badge/%E9%96%8B%E7%99%BA%E3%83%9D%E3%83%BC%E3%82%BF%E3%83%AB-yohn--jp.github.io%2Fcodexia-555?labelColor=333)](https://yohn-jp.github.io/codexia/)

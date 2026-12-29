@@ -98,6 +98,10 @@ class LocalInferenceConnection {
     return this.session.sessionId;
   }
 
+  get ownerId(): string {
+    return this.session.ownerId;
+  }
+
   infer: LocalInference = async (input, signal, onProgress) => {
     if (this.closed || this.socket.readyState !== WebSocket.OPEN) throw new Error('Desktop inference is disconnected');
     if (!this.ready) throw new Error('Desktop inference connection is not ready');
@@ -302,7 +306,12 @@ class LocalInferenceConnection {
   }
 }
 
-/** Keeps one authenticated Desktop connection per project and binds each capability to that project. */
+const bridgeKey = (projectId: string, memberUserId: string | undefined) => JSON.stringify([projectId, memberUserId ?? null]);
+
+/**
+ * Keeps one authenticated Desktop connection per user and project. A capability reaches only the connection of the
+ * user it is created for, so one user's request never runs on another user's device.
+ */
 export class LocalInferenceBridges {
   private readonly entries = new Map<string, LocalInferenceConnection>();
   private readonly calls = new Set<{ authorization: EventStreamAuthorization; abort(): void }>();
@@ -311,8 +320,9 @@ export class LocalInferenceBridges {
     return this.entries.size >= MAX_ACTIVE_CONNECTIONS;
   }
 
-  hasProject(projectId: string) {
-    return this.entries.has(projectId);
+  /** `memberUserId` is absent for the owner. */
+  has(projectId: string, memberUserId?: string) {
+    return this.entries.has(bridgeKey(projectId, memberUserId));
   }
 
   attach(
@@ -320,16 +330,18 @@ export class LocalInferenceBridges {
     session: LocalInferenceSession,
     socket: WebSocket,
     validateSession: () => Promise<LocalInferenceSession | undefined>,
+    memberUserId?: string,
   ) {
+    const key = bridgeKey(projectId, memberUserId);
     const connection = new LocalInferenceConnection(session, socket, validateSession, () => {
-      if (this.entries.get(projectId) === connection) this.entries.delete(projectId);
+      if (this.entries.get(key) === connection) this.entries.delete(key);
     });
-    this.entries.set(projectId, connection);
+    this.entries.set(key, connection);
   }
 
   /** With an MCP authorization, each call ends when that token expires or its token or grant is revoked. */
-  forProject(projectId: string, authorization?: EventStreamAuthorization): LocalInference | undefined {
-    const connection = this.entries.get(projectId);
+  forProject(projectId: string, authorization?: EventStreamAuthorization, memberUserId?: string): LocalInference | undefined {
+    const connection = this.entries.get(bridgeKey(projectId, memberUserId));
     if (!connection?.isReady) return undefined;
     if (!authorization) return connection.infer;
     return async (input, signal, onProgress) => {
@@ -354,14 +366,22 @@ export class LocalInferenceBridges {
 
   revokeCredential(revocation: CredentialRevocation): void {
     if (revocation.kind === 'session') this.revokeSession(revocation.sessionId);
+    if (revocation.kind === 'member') this.revokeMember(revocation.memberUserId);
     for (const call of this.calls) {
       const { authorization } = call;
       if (
         (revocation.kind === 'oauth-token' && authorization.oauthTokenId === revocation.oauthTokenId) ||
-        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId)
+        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId) ||
+        (revocation.kind === 'member' && authorization.memberUserId === revocation.memberUserId)
       ) {
         call.abort();
       }
+    }
+  }
+
+  private revokeMember(userId: string): void {
+    for (const entry of this.entries.values()) {
+      if (entry.ownerId === userId) entry.close(1008, 'member access changed');
     }
   }
 

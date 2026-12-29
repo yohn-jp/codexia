@@ -833,7 +833,12 @@ function documentsInImportOrder(documents: WorkArchive['documents']): WorkArchiv
   return passBuckets.flat();
 }
 
-export async function importWorkArchive(persistence: Persistence, payload: unknown, authorId: string): Promise<WorkImportResult> {
+export async function importWorkArchive(
+  persistence: Persistence,
+  payload: unknown,
+  authorId: string,
+  memberUserId?: string,
+): Promise<WorkImportResult> {
   if (typeof authorId !== 'string' || !authorId.trim()) fail(403, 'AUTHOR_REQUIRED', 'An authenticated author is required');
   const archive = parseWorkArchive(payload);
   validateImportedStoryNotes(archive);
@@ -863,6 +868,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
         id: target.id,
         title: archive.project.title,
         settings: archive.project.settings as JsonObject,
+        ...(memberUserId ? { memberUserId } : {}),
       });
       creatingProject = false;
       const newRevisionByDocument = new Map<string, RevisionId>();

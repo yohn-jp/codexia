@@ -379,19 +379,34 @@ def assert_published_recovery(state_dir, record, evidence_digest, backend, syste
             writer["ownerBindingSha256"] == record["target"]["ownerBindingSha256"])
 
 
-# The rows backup.sh deletes before a restored database may be published.
+# The rows backup.sh deletes or withdraws before a restored database may be published.
 REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'sessions', (SELECT count(*) FROM codexia_auth.session),
     'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
     'authorizationCodes',
-    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'),
+    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{{"type":"authorization_code",%'),
     'firstOwnerGrants',
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier = 'codexia:first-owner-passkey:v1'),
     'ownerRecoveryGrants',
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier LIKE 'codexia:owner-passkey-recovery:v1:%'),
     'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
     'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
-    'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant));"""
+    'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant),
+    'activeMembers', {activeMembers},
+    'memberDelegations', {memberDelegations},
+    'pendingInvitations', {pendingInvitations});"""
+
+
+def revocable_rows_query():
+    # A database restored from a point before additional users existed has none of their tables.
+    if sql("codexia", "SELECT to_regclass('codexia_auth.member') IS NOT NULL;") != "t":
+        return REVOCABLE_ROWS_QUERY.format(activeMembers=0, memberDelegations=0, pendingInvitations=0)
+    return REVOCABLE_ROWS_QUERY.format(
+        activeMembers="""(SELECT count(*) FROM codexia_auth.member m LEFT JOIN public.member a ON a.user_id = m.id
+    WHERE a.active IS DISTINCT FROM false)""",
+        memberDelegations="(SELECT count(*) FROM codexia_auth.member_mcp_grant)",
+        pendingInvitations="""(SELECT count(*) FROM codexia_auth.member_invitation
+    WHERE consumed_at IS NULL AND revoked_at IS NULL)""")
 
 
 def require_revocation_complete(state_dir, record, observe_live=True):
@@ -413,7 +428,7 @@ def require_revocation_complete(state_dir, record, observe_live=True):
     retained = evidence["retainedFingerprint"]
     require(isinstance(retained, str) and re.fullmatch(RAW_HASH, retained))
     if observe_live:
-        remaining = json_sql("codexia", REVOCABLE_ROWS_QUERY)
+        remaining = json_sql("codexia", revocable_rows_query())
         require(remaining.keys() == evidence["revoked"].keys() and all(count == 0 for count in remaining.values()))
     return retained
 

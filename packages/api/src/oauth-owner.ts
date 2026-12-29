@@ -36,11 +36,12 @@ export function createOAuthOwnerAuthenticator(options: OAuthOwnerOptions) {
   }
   return {
     verify: createOAuthAccessTokenVerifier(options, options.allowInsecureLoopbackForTests),
-    authorize(claims: OAuthAccessTokenClaims): OAuthPrincipal {
+    /** `activeMember` is the caller's current reading for a subject other than the owner. */
+    authorize(claims: OAuthAccessTokenClaims, activeMember = false): OAuthPrincipal {
       if (!options.requiredScopes.every(scope => claims.scopes.includes(scope))) {
         throw new OAuthAuthenticationError(403, 'OAUTH_SCOPE_REQUIRED', 'Access token does not grant the required API scope');
       }
-      if (claims.subject !== options.ownerSubject) {
+      if (claims.subject !== options.ownerSubject && !activeMember) {
         throw new OAuthAuthenticationError(403, 'OAUTH_OWNER_REQUIRED', 'Authenticated identity is not configured as the standalone owner');
       }
       if (options.allowedClientIds && !options.allowedClientIds.includes(claims.clientId)) {

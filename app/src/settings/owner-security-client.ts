@@ -62,7 +62,7 @@ async function readError(response: Response): Promise<OwnerSecurityRequestError>
   return new OwnerSecurityRequestError(response.status, code, message);
 }
 
-function ownerSecurityOptions(fetcher: typeof fetch, signal?: AbortSignal): GeneratedHttpOptions {
+export function ownerSecurityOptions(fetcher: typeof fetch, signal?: AbortSignal): GeneratedHttpOptions {
   return {
     transport: { auth: 'same-origin' },
     async fetcher(input, init) {

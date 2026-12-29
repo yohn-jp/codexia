@@ -47,7 +47,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       signal,
       projectId,
       isBearer,
-      admittedMcpClient,
+      allowedProjectIds,
       mcpAllowedEffects,
       resolveNativeProposalActor,
       json,
@@ -58,7 +58,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           signal,
           isBearer ? 'mcp' : 'author',
           mcpAllowedEffects,
-          admittedMcpClient?.projectIds,
+          allowedProjectIds,
           resolveNativeProposalActor,
         ),
       });
@@ -75,6 +75,9 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       isBearer,
       canReviewPrivateChangeSets,
       admittedMcpClient,
+      member,
+      commit,
+      allowedProjectIds,
       mcpAllowedEffects,
       requireMcpEffect,
       requireCurrentMcpAssignment,
@@ -95,7 +98,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         signal,
         isBearer || requirePathParam(params, 'actionId').startsWith('mcp.') ? 'mcp' : 'author',
         mcpAllowedEffects,
-        admittedMcpClient?.projectIds,
+        allowedProjectIds,
         resolveNativeProposalActor,
       );
       const descriptor = descriptors.find(item => item.id === actionId);
@@ -105,7 +108,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           signal,
           'mcp',
           undefined,
-          admittedMcpClient.projectIds,
+          allowedProjectIds,
           resolveNativeProposalActor,
         );
         const requestedDescriptor = completeDescriptors.find(item => item.id === actionId);
@@ -164,9 +167,9 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           resolveDomainJobStart(id);
         },
         authorizeActionProposal,
-        'owner',
+        member?.userId ?? 'owner',
         mcpAllowedEffects,
-        admittedMcpClient?.projectIds,
+        allowedProjectIds,
         resolveNativeProposalActor,
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
@@ -175,6 +178,17 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         boundSnapshot !== undefined,
         requireCurrentMcpAssignment,
       );
+      if (member && respondAsyncRequested) {
+        const propose = host.propose;
+        // An accepted job outlives the request's member lock, so its proposal takes the lock and reads the assignment again.
+        host.propose = (...proposal) =>
+          domainJobId
+            ? commit(async () => {
+                await authorizeActionProposal();
+                return propose(...proposal);
+              })
+            : propose(...proposal);
+      }
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;
         if (!coreAction) throw httpFailure(404, 'ACTION_NOT_FOUND', `Action ${actionId} is unavailable`);

@@ -3,6 +3,7 @@ import type { Document as PersistenceDocument } from '@codexia/persistence-contr
 import { type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { formatHandoffHint, mergeContinueCandidates } from '../../resume/continueCandidates';
 import type { RecentActivityResumeState } from '../../resume/useRecentActivityResume';
+import { useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { visuallyHidden } from '../../ui/visually-hidden.css';
@@ -97,6 +98,7 @@ export function OutlinePanelSection({
   const openActions = (id: string) => setAction({ projectId, documentId: id });
   const target = action?.projectId === projectId && documents.find(item => item.id === action.documentId && item.projectId === projectId);
   const root = useRef<HTMLElement>(null);
+  const { canWrite } = useWorkAccess(projectId);
   const searchInput = useRef<HTMLInputElement>(null);
   const creationDetails = useRef<HTMLDetailsElement>(null);
   const creationInput = useRef<HTMLInputElement>(null);
@@ -281,7 +283,7 @@ export function OutlinePanelSection({
         collapsedIds={outline.view.collapsedIds}
         onCollapsedIdsChange={outline.view.setCollapsedIds}
         forceExpanded={Boolean(searching || outline.view.zoomRoot)}
-        busy={loading}
+        busy={loading || !canWrite}
         onSelect={id => {
           void selectDocument(id);
         }}
@@ -306,57 +308,59 @@ export function OutlinePanelSection({
           onApply={update => void editStructureRetainingFocus(update, target.id)}
         />
       ) : null}
-      <details className="pg-library-create-document" ref={creationDetails}>
-        <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
-        <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
-            文書名
-          </label>
-          <TextInput
-            id={`${idPrefix}-pg-document-title`}
-            ref={creationInput}
-            value={documentTitle}
-            onChange={event => setDocumentTitle(event.target.value)}
-            maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
-            required
-            placeholder="章・シーン名"
-          />
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-kind`}>
-            種類
-          </label>
-          <Select
-            className={libraryStyle.select}
-            id={`${idPrefix}-pg-document-kind`}
-            value={documentKind}
-            onChange={event => setDocumentKind(event.target.value)}
-          >
-            <option value="volume">巻</option>
-            <option value="chapter">章</option>
-            <option value="scene">シーン</option>
-            <option value="note">ノート</option>
-          </Select>
-          <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-parent`}>
-            追加先
-          </label>
-          <Select
-            className={libraryStyle.select}
-            id={`${idPrefix}-pg-document-parent`}
-            value={newDocumentParent}
-            onChange={event => setNewDocumentParent(event.target.value)}
-          >
-            <option value="">作品の直下</option>
-            {documents.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </Select>
-          <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
-            {persistenceLabels.create}
-          </Button>
-        </form>
-      </details>
-      {active !== null && (
+      {Boolean(canWrite) && (
+        <details className="pg-library-create-document" ref={creationDetails}>
+          <summary className={libraryStyle.summary}>巻・章・シーンを追加</summary>
+          <form className={libraryStyle.form} data-ux-control="OUT-01.C" onSubmit={event => void createDocument(event)}>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-title`}>
+              文書名
+            </label>
+            <TextInput
+              id={`${idPrefix}-pg-document-title`}
+              ref={creationInput}
+              value={documentTitle}
+              onChange={event => setDocumentTitle(event.target.value)}
+              maxCodePoints={DOCUMENT_TITLE_MAX_LENGTH}
+              required
+              placeholder="章・シーン名"
+            />
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-kind`}>
+              種類
+            </label>
+            <Select
+              className={libraryStyle.select}
+              id={`${idPrefix}-pg-document-kind`}
+              value={documentKind}
+              onChange={event => setDocumentKind(event.target.value)}
+            >
+              <option value="volume">巻</option>
+              <option value="chapter">章</option>
+              <option value="scene">シーン</option>
+              <option value="note">ノート</option>
+            </Select>
+            <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-document-parent`}>
+              追加先
+            </label>
+            <Select
+              className={libraryStyle.select}
+              id={`${idPrefix}-pg-document-parent`}
+              value={newDocumentParent}
+              onChange={event => setNewDocumentParent(event.target.value)}
+            >
+              <option value="">作品の直下</option>
+              {documents.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </Select>
+            <Button tone="outline" size="control" type="submit" disabled={loading || !canCreateDocument || !documentTitle.trim()}>
+              {persistenceLabels.create}
+            </Button>
+          </form>
+        </details>
+      )}
+      {Boolean(canWrite) && active !== null && (
         <div className={libraryStyle.form}>
           <Button
             tone="outline"
