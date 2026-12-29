@@ -472,9 +472,9 @@ async function schemaReceipt(image, [program, ...prefix] = [installedHelper(auth
  * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
  */
 async function schemaUntouched(change, priorImage) {
-  // The prior release's retained helper answers first: a defective candidate must not turn a restorable update into a hold.
-  const prior = priorHelper(authHelper);
-  const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
+  // The current helper evaluates the prior image's own application AND Better Auth contracts.
+  // An older retained helper could certify only the application catalog; that is insufficient for auth-only changes.
+  const receipt = await schemaReceipt(priorImage);
   return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
 // Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.

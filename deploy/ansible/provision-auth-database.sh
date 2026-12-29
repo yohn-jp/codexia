@@ -143,7 +143,7 @@ installed_release(){
       const directory = new URL("../schema/", new URL(import.meta.resolve("@codexia/persistence-postgres")));
       const files = {};
       for (const name of readdirSync(directory, { recursive: true })) {
-        if (/^([a-z_]+\.sql|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
+        if (/^([a-z_]+\.sql|auth-catalog\.json|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
           files[name] = readFileSync(new URL(name, directory)).toString("base64");
         }
       }
@@ -181,13 +181,19 @@ application_schema(){
         const directory = mkdtempSync("/tmp/codexia-release-");
         mkdirSync(`${directory}/migrations`);
         for (const [name, content] of Object.entries(files)) {
-          if (!/^([a-z_]+\.sql|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
+          if (!/^([a-z_]+\.sql|auth-catalog\.json|pgschema\.toml|migrations\/(steps\.json|[a-z0-9-]+(\.auth)?\.sql))$/.test(name)) {
             throw new Error("Unexpected certified release file");
           }
           writeFileSync(`${directory}/${name}`, Buffer.from(content, "base64"));
         }
         return { directory, authCatalog };
       });
+      const materializeAuth = async (database, ownerSetup) => {
+        const url = new URL(adminConnection());
+        url.pathname = `/${database}`;
+        const { materializeBetterAuthSchema } = await import("/app/node_modules/@codexia/api/dist/migrate-auth.js");
+        await materializeBetterAuthSchema(url.toString(), ownerSetup);
+      };
       const requireAuthCatalog = (release, name) => async () => {
         if (!release.authCatalog) throw new Error(`The Better Auth catalog differs from the ${name} release`);
       };
@@ -200,13 +206,14 @@ application_schema(){
         const [installed, interrupted] = certifiedReleases();
         const migration = await schema.planPostgresMigration(adminConnection(), {
           ownerRole: "codexia_owner",
+          authRole: "codexia_auth_runtime", materializeAuth,
           installedDirectory: installed.directory,
           ...held(interrupted, fingerprint, rest[0]),
           verifyInstalled: requireAuthCatalog(installed, "installed"),
         });
         if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
         console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
-          steps: migration.steps.length, auth: migration.auth, stepsDigest: migration.stepsDigest }));
+          steps: migration.steps.length, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest }));
       } else if (operation === "maintain") {
         // The approved steps run in one transaction; the receipt follows the schema and Better Auth certification.
         const [installed, interrupted] = certifiedReleases();
@@ -220,7 +227,8 @@ application_schema(){
           ...held(interrupted, rest[0], rest[1]),
           ownerRole: "codexia_owner",
           applicationRole: "codexia",
-          authRole: "codexia_auth_runtime",
+          authRole: "codexia_auth_runtime", materializeAuth,
+          verifyInstalled: requireAuthCatalog(installed, "installed"),
           verify: async () => {
             const pool = new Pool({ connectionString: administrator, options: "-c search_path=codexia_auth" });
             try {
@@ -237,7 +245,15 @@ application_schema(){
         const observed = await schema.inspectPostgresSchema(connection);
         let detail;
         const physical = observed.state === "converged"
-          ? await schema.assertPostgresSchemaConverged(adminConnection()).then(() => true, error => { detail = String(error.message).slice(0, 300); return false; }) : false;
+          ? await (async () => {
+              await schema.assertPostgresSchemaConverged(adminConnection());
+              const auth = "/app/node_modules/@codexia/api/dist/auth-schema.js";
+              const { verifyAuthSchema } = await import(auth);
+              const { Pool } = createRequire(realpathSync(auth))("pg");
+              const pool = new Pool({ connectionString: adminConnection(), options: "-c search_path=codexia_auth" });
+              try { await verifyAuthSchema(pool); } finally { await pool.end(); }
+              return true;
+            })().catch(error => { detail = String(error.message).slice(0, 300); return false; }) : false;
         console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, ...(detail ? { detail } : {}) }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every

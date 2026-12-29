@@ -30,7 +30,6 @@ export {
   packagedSchemaFingerprint,
   planPostgresMigration,
   reconcilePostgresPrivileges,
-  resolvePostgresMigration,
   verifyPostgresSchema,
 } from './schema.js';
 
