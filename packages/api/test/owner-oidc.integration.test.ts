@@ -323,10 +323,9 @@ test('[TEST-AUTH-005-002] owner-managed OIDC is verified by the owner before act
   assert.deepEqual(await protectedState(), untouched);
 
   const identity = async (from = browser) =>
-    ((await (await from.send(`${ORIGIN}/api/auth/codexia/owner-security/identity`)).json()) as { provider: { managed: string } }).provider
-      .managed;
+    ((await (await from.send(`${ORIGIN}/api/auth/codexia/owner-security/identity`)).json()) as { provider: string }).provider;
   const available = async (from = browser) =>
-    ((await (await from.send(`${ORIGIN}/api/auth/codexia/auth-methods`)).json()) as { managedOidc: boolean }).managedOidc;
+    ((await (await from.send(`${ORIGIN}/api/auth/codexia/auth-methods`)).json()) as { oidc: boolean }).oidc;
   const signsIn = async () => {
     const started = await publicSignIn();
     assert.equal(started.status, 200, await started.clone().text());

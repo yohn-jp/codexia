@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { consumeGrant, issueGrantToken, peekGrant } from './better-auth/grants.js';
 import { createLockedAuthHandler, withOAuthGrantMutationLock } from './better-auth/mutation-lock.js';
-import { createLegacyOidcPlugin } from './better-auth/oauth-provider.js';
 import { requiresRegistrationSession, resolveAuthRuntimeMode } from './better-auth/runtime-policy.js';
 import { createSessionOperations } from './better-auth/session.js';
 import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-auth.js';
@@ -10,9 +9,6 @@ import { type BetterAuthRuntimeConfig, createBetterAuthRuntime } from './better-
 const baseConfig: BetterAuthRuntimeConfig = {
   databaseUrl: 'postgres://codexia_auth_runtime:placeholder@127.0.0.1:5432/codexia',
   publicOrigin: 'https://codexia.example.test',
-  oidcIssuer: 'https://idp.example.test',
-  oidcClientId: 'codexia-web',
-  oidcClientSecret: 'fixture-oidc-client-secret-with-enough-length',
   authSecret: 'fixture-auth-secret-with-at-least-thirty-two-bytes',
   oauthIntrospectionClientId: 'codexia-introspector',
   oauthIntrospectionClientSecret: 'fixture-introspection-secret-with-enough-length',
@@ -49,12 +45,9 @@ test('Better Auth runtime rejects non-PostgreSQL or URL-overridden auth database
   );
 });
 
-test('Better Auth supports Passkey-first bootstrap without upstream OIDC', async () => {
+test('Better Auth supports Passkey-first bootstrap', async () => {
   const runtime = createBetterAuthRuntime({
     ...baseConfig,
-    oidcIssuer: undefined,
-    oidcClientId: undefined,
-    oidcClientSecret: undefined,
     passkeyBootstrap: {
       ownerId: 'operator-approved-owner',
       ownerEmail: 'owner@example.test',
@@ -62,20 +55,6 @@ test('Better Auth supports Passkey-first bootstrap without upstream OIDC', async
     },
   });
   await runtime.pool.end();
-});
-
-test('legacy OIDC refuses sign-up in every serving runtime and only the pinned bootstrap may enroll the approved subject', () => {
-  const oidc = {
-    issuer: 'https://idp.example.test',
-    configuredIssuer: 'https://idp.example.test',
-    clientId: 'codexia-web',
-    clientSecret: 'x'.repeat(24),
-  };
-  const signUpDisabled = (subject: string | undefined) =>
-    (createLegacyOidcPlugin(oidc, subject) as unknown as { options: { config: { disableSignUp?: boolean }[] } }).options.config[0]
-      ?.disableSignUp;
-  assert.equal(signUpDisabled(undefined), true);
-  assert.equal(signUpDisabled('approved-subject'), false);
 });
 
 test('OAuth consent context is denied to a session that is not the configured owner', async () => {
@@ -96,11 +75,6 @@ test('OAuth consent context is denied to a session that is not the configured ow
     mcpResource: 'https://codexia.example.test/mcp',
   });
   await assert.rejects(operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'), /limited to the configured owner/u);
-});
-
-test('Better Auth refuses partial upstream OIDC settings', () => {
-  assert.throws(() => createBetterAuthRuntime({ ...baseConfig, oidcClientSecret: undefined }), /configured together/u);
-  assert.throws(() => createBetterAuthRuntime({ ...baseConfig, oidcIssuer: undefined }), /configured together/u);
 });
 
 test('Better Auth validates Passkey owner bootstrap identity before opening PostgreSQL', () => {
@@ -173,7 +147,7 @@ test('Better Auth runtime classifies every approved mode explicitly and refuses 
     ['first-owner enrollment', 'first-owner-enrollment', false, { ...baseConfig, passkeyBootstrap }, undefined],
     ['first-owner enrollment listener', 'first-owner-enrollment', false, { ...baseConfig, passkeyBootstrap }, { nextClientId }],
     ['owner recovery', 'owner-recovery', false, owner, { nextClientId, passkeyRecoveryOwnerId: 'established-owner' }],
-    ['legacy OIDC bootstrap', 'bootstrap-oidc', true, owner, { nextClientId, ownerOidcSubject: 'subject' }],
+    ['client registration', 'client-registration', true, owner, { nextClientId }],
   ];
   for (const [name, kind, requiresSession, config, bootstrap] of cases) {
     const mode = resolveAuthRuntimeMode(config, bootstrap);

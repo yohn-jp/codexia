@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import dns from 'node:dns';
@@ -25,13 +26,14 @@ import {
   inspectPostgresSchema,
   type SchemaRoleOptions,
 } from '@codexia/persistence-postgres';
+import { makeSignature } from 'better-auth/crypto';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Pool } from 'pg';
 import { createBetterAuthRuntime } from '../../src/better-auth.js';
-import { createBetterAuthBootstrap } from '../../src/bootstrap-auth.js';
 import type { EventStreamClock } from '../../src/event-streams.js';
 import type { ApiServerOptions } from '../../src/server.js';
 import { createServer } from '../../src/server.js';
+import { provisionSetupOAuthClients } from '../../src/setup-oauth-clients.js';
 
 export interface BetterAuthFixtureOptions {
   readonly databaseUrl: string;
@@ -54,22 +56,12 @@ export interface BetterAuthFixtureOptions {
   readonly appProfile?: Pick<ApiServerOptions, 'profile' | 'runtimeOptions'>;
   /** Run schema initialization in this disposable PostgreSQL container (`pnpm ui:preview`). */
   readonly pgschemaContainer?: SchemaRoleOptions['pgschemaContainer'];
-  readonly registerInBrowser?: (bootstrapOrigin: string) => Promise<BootstrapRegistration>;
 }
 
 /** A fixture handle that the surrounding scenario has already created; absence is a fixture defect. */
 function required<T>(value: T | undefined, name: string): T {
   if (value === undefined) throw new Error(`Auth fixture ${name} is not available`);
   return value;
-}
-
-export interface BootstrapRegistration {
-  readonly ownerSubject: string;
-  readonly mcpClientId?: string;
-  readonly mcpProjectId?: string;
-  readonly unassignedMcpProjectId?: string;
-  readonly iosClientId: string;
-  readonly introspectionClientId: string;
 }
 
 export interface BetterAuthFixture {
@@ -99,6 +91,8 @@ export interface BetterAuthFixture {
   prepareOwnerAuthorizationCode(scopes?: string): Promise<() => Promise<Response>>;
   issueIosOAuthTokens(): Promise<{ accessToken: string; refreshToken: string }>;
   createFreshOwnerSession(): Promise<string>;
+  /** Registers, verifies and activates the fixture IdP through the owner management routes. */
+  activateOwnerOidc(): Promise<void>;
   ageOwnerSession(): Promise<void>;
   issueForeignClientAccessToken(): Promise<string>;
   issueMcpAccessToken(clientId?: string, scopes?: string): Promise<{ accessToken: string; refreshToken: string }>;
@@ -152,17 +146,6 @@ function listen(server: Server, port = 0): Promise<number> {
       server.removeListener('error', reject);
       const address = server.address();
       if (!address || typeof address === 'string') return reject(new Error('Fixture listener did not bind a TCP port'));
-      resolve(address.port);
-    });
-  });
-}
-
-function listenOnLoopbackAlias(server: Server, port: number, hostname: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, hostname, () => {
-      const address = server.address();
-      if (!address || typeof address === 'string') return reject(new Error('Fixture loopback listener did not bind a TCP port'));
       resolve(address.port);
     });
   });
@@ -294,6 +277,9 @@ function sendJson(response: ServerResponse, value: unknown, status = 200): void 
 function cookieJar() {
   const values = new Map<string, string>();
   return {
+    set(name: string, value: string) {
+      values.set(name, value);
+    },
     remember(response: Response) {
       for (const line of response.headers.getSetCookie()) {
         const pair = line.split(';', 1)[0] ?? '';
@@ -349,7 +335,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
   const codes = new Map<string, IdpCodeState>();
   const subject = `fixture-owner-${randomUUID()}`;
   const email = `${subject}@example.test`;
-  let upstreamSubject = subject;
   let idpIssuer = '';
   let ownerSubject = '';
   let apiServer: Server | undefined;
@@ -362,11 +347,9 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     return drained;
   }
   let tlsDirectory: string | undefined;
-  let bootstrapServer: Server | undefined;
   let idpServer: Server | undefined;
   let runtime: ReturnType<typeof createBetterAuthRuntime> | undefined;
-  let bootstrapPool: Pool | undefined;
-  let bootstrap: ReturnType<typeof createBetterAuthBootstrap> | undefined;
+  let schemaPool: Pool | undefined;
   let hostDatabase: Pool | undefined;
   let domainPersistence: ApiServerOptions['persistence'] | undefined;
   let domainStore: CoreStore | undefined;
@@ -478,13 +461,13 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           .setProtectedHeader({ alg: 'RS256', kid: idpPublicJwk.kid })
           .setIssuer(idpIssuer)
           .setAudience('codexia-fixture-client')
-          .setSubject(upstreamSubject)
+          .setSubject(subject)
           .setIssuedAt()
           .setExpirationTime('5m')
           .sign(idpKeyPair.privateKey);
         sendJson(response, { access_token: 'fixture-upstream-access-token', token_type: 'Bearer', expires_in: 300, id_token: idToken });
       } else if (url.pathname === '/userinfo') {
-        sendJson(response, { sub: upstreamSubject, email, email_verified: true, name: 'Codexia Fixture Owner' });
+        sendJson(response, { sub: subject, email, email_verified: true, name: 'Codexia Fixture Owner' });
       } else {
         response.statusCode = 404;
         response.end();
@@ -548,23 +531,20 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       }
     }
 
-    bootstrapPool = new Pool({ connectionString: options.databaseUrl });
-    await bootstrapPool.query('CREATE SCHEMA IF NOT EXISTS codexia_auth');
-    await bootstrapPool.end();
-    bootstrapPool = undefined;
+    schemaPool = new Pool({ connectionString: options.databaseUrl });
+    await schemaPool.query('CREATE SCHEMA IF NOT EXISTS codexia_auth');
+    await schemaPool.end();
+    schemaPool = undefined;
 
     const ownerClientIds: string[] = ['fixture-owner-client-pending-registration'];
     const runtimeConfig = {
       databaseUrl: options.databaseUrl,
       publicOrigin: apiOrigin,
-      oidcIssuer: idpIssuer,
-      oidcClientId: 'codexia-fixture-client',
-      oidcClientSecret: 'fixture-oidc-client-secret-with-sufficient-length',
       oidcAllowedOrigins: [idpIssuer],
       authSecret: 'codexia-fixture-auth-secret-at-least-32-bytes-long',
       oauthIntrospectionClientId: 'fixture-introspector-pending-registration',
       oauthIntrospectionClientSecret: 'fixture-introspector-secret-placeholder-32-long',
-      ownerSubject: '',
+      ownerSubject: subject,
       ownerClientIds,
       existingProjectIds: async (ids: readonly string[]) =>
         required(options.domain?.persistence ?? domainPersistence, 'domainPersistence').read(async reader => {
@@ -643,92 +623,53 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       return server;
     };
 
-    const bootstrapOrigin =
-      'http://127.0.0.1:' +
-      (await (async () => {
-        const probe = createHttpServer();
-        const port = await listen(probe);
-        await close(probe);
-        return port;
-      })());
-    bootstrap = createBetterAuthBootstrap(
-      {
-        ...runtimeConfig,
-        publicOrigin: bootstrapOrigin,
-        apiAudience: audience,
-        ownerClientIds: [`fixture-ios-${randomUUID()}`],
-        oauthIntrospectionClientId: `fixture-introspection-${randomUUID()}`,
-      },
-      { ownerOidcSubject: subject },
-    );
-    bootstrapServer = createHttpServer(bootstrap.listener);
-    await listenOnLoopbackAlias(bootstrapServer, Number(new URL(bootstrapOrigin).port), '127.0.0.1');
-    const cookie = cookieJar();
-    const postBootstrap = (path: string, headers: HeadersInit = {}) =>
-      fetch(bootstrapOrigin + path, {
-        method: 'POST',
-        redirect: 'manual',
-        headers: { origin: bootstrapOrigin, cookie: cookie.header(), ...headers },
-      });
-    if ((await postBootstrap('/api/auth/passkey/verify-registration')).status !== 404) {
-      throw new Error('OIDC-only bootstrap exposed a Passkey ceremony on its temporary hostname');
-    }
-    if ((await postBootstrap('/register')).status !== 401) throw new Error('Bootstrap accepted a request without an IdP session');
-    if ((await postBootstrap('/login', { origin: apiOrigin })).status !== 403) throw new Error('Bootstrap accepted a foreign origin');
-    async function signIntoBootstrap(): Promise<void> {
-      const signIn = await postBootstrap('/login');
-      cookie.remember(signIn);
-      const signInHtml = await signIn.text();
-      const link = signInHtml.match(/href="([^"]+)"/u)?.[1];
-      if (!link) throw new Error(`Bootstrap did not issue an IdP sign-in link (${signIn.status}): ${signInHtml}`);
-      const upstream = await fetch(link.replaceAll('&amp;', '&'), { redirect: 'manual' });
-      const callback = upstream.headers.get('location');
-      if (!callback) throw new Error('Synthetic OIDC authorization did not return to bootstrap');
-      const callbackResponse = await fetch(callback, { redirect: 'manual', headers: { cookie: cookie.header() } });
-      cookie.remember(callbackResponse);
-    }
-    upstreamSubject = `${subject}-unauthorized`;
-    await signIntoBootstrap();
-    if ((await postBootstrap('/register')).status !== 401)
-      throw new Error('Bootstrap established an owner session for a different IdP subject');
-    upstreamSubject = subject;
-    const registered = options.registerInBrowser
-      ? await options.registerInBrowser(bootstrapOrigin)
-      : await (async () => {
-          await signIntoBootstrap();
-          const registration = await postBootstrap('/register');
-          if (registration.status !== 200) throw new Error(`Protected bootstrap registration failed: ${await registration.text()}`);
-          const result = (await registration.json()) as BootstrapRegistration;
-          const retry = await postBootstrap('/register');
-          if (JSON.stringify(await retry.json()) !== JSON.stringify(result))
-            throw new Error('Bootstrap registration retry changed the registered IDs');
-          if ((await postBootstrap('/api/auth/admin/oauth2/create-client')).status !== 404)
-            throw new Error('Bootstrap exposed the raw registration API');
-          return result;
-        })();
-    ownerSubject = registered.ownerSubject;
-    runtimeConfig.ownerSubject = ownerSubject;
+    // The owner is already enrolled: seed the account and the approved clients as the setup runtime does.
+    const registrationId = new AsyncLocalStorage<string>();
+    const registered = { iosClientId: `fixture-ios-${randomUUID()}`, introspectionClientId: `fixture-introspection-${randomUUID()}` };
     ownerClientIds.splice(0, ownerClientIds.length, registered.iosClientId);
     runtimeConfig.oauthIntrospectionClientId = registered.introspectionClientId;
+    ownerSubject = subject;
+    const seeding = createBetterAuthRuntime(runtimeConfig, {
+      setupProvisioningOwner: () => ownerSubject,
+      nextClientId: () => required(registrationId.getStore(), 'registrationId'),
+    });
+    try {
+      await (await seeding.auth.$context).internalAdapter.createUser(
+        { id: ownerSubject, name: 'Codexia Fixture Owner', email, emailVerified: true },
+        { method: 'fixture' },
+      );
+      const provisioning = await seeding.auth.api.setupProvisioningSession({ returnHeaders: true });
+      const cookie = provisioning.headers
+        .getSetCookie()
+        .map(value => value.split(';')[0])
+        .join('; ');
+      await provisionSetupOAuthClients(
+        seeding,
+        registrationId,
+        new Headers({ cookie, origin: apiOrigin }),
+        ownerSubject,
+        { ios: registered.iosClientId, introspection: registered.introspectionClientId },
+        !options.includeMcp,
+      );
+      await (await seeding.auth.$context).internalAdapter.deleteSession(provisioning.response.token);
+    } finally {
+      await seeding.pool.end();
+    }
 
     // Construct the serving runtime with its final owner subject, as production does.
     await runtime.pool.end();
     runtime = createBetterAuthRuntime(runtimeConfig);
+    // A fixture-issued owner session: no browser ceremony and no credential left behind on the account.
     async function signInFixtureOwner() {
-      const activeRuntime = required(runtime, 'runtime');
-      const signIn = await activeRuntime.auth.api.signInSocial({
-        body: { provider: 'workspace-oidc', callbackURL: '/oauth/login', requestSignUp: true },
-        asResponse: true,
-      });
+      const context = await required(runtime, 'runtime').auth.$context;
+      const session = await context.internalAdapter.createSession(ownerSubject);
+      if (!session) throw new Error('Fixture owner session was refused');
+      const signature = await makeSignature(session.token, context.secret);
       const cookie = cookieJar();
-      cookie.remember(signIn);
-      const productionUrl = ((await signIn.json()) as { url: string }).url;
-      const upstream = await fetch(productionUrl, { redirect: 'manual' });
-      const callback = upstream.headers.get('location');
-      if (!callback) throw new Error('Fixture owner sign-in did not reach the registered callback');
-      cookie.remember(await activeRuntime.handler(new Request(callback, { headers: { cookie: cookie.header() } })));
-      const session = await fixtureOwnerSession(cookie);
-      if (session?.user.id !== ownerSubject) throw new Error('Fixture login did not confirm the established owner');
+      cookie.set(context.authCookies.sessionToken.name, encodeURIComponent(`${session.token}.${signature}`));
+      if ((await fixtureOwnerSession(cookie))?.user.id !== ownerSubject) {
+        throw new Error('Fixture login did not confirm the established owner');
+      }
       return cookie;
     }
 
@@ -770,10 +711,6 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
     runtimeConfig.oauthIntrospectionClientSecret = 'fixture-introspector-secret-placeholder-32-long';
     await runtime.assertRegisteredClients();
 
-    await close(bootstrapServer);
-    bootstrapServer = undefined;
-    await bootstrap.close();
-    bootstrap = undefined;
     apiServer = makeApi();
     apiBackendPort = await listen(apiServer);
 
@@ -923,6 +860,36 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
         productionCookie = await signInFixtureOwner();
         return productionCookie.header();
       },
+      async activateOwnerOidc() {
+        const management = `${issuer}/codexia/owner-security/oidc`;
+        productionCookie = await signInFixtureOwner();
+        const cookie = productionCookie.header();
+        const headers = { cookie, origin: apiOrigin, 'content-type': 'application/json' };
+        // Verification binds the OIDC state Cookie to the Session that started it.
+        const stateCookies = cookieJar();
+        const command = async (name: string, extra: Record<string, unknown> = {}) => {
+          const current = (await (await fetch(management, { headers })).json()) as { revision: number };
+          const response = await fetch(`${management}/${name}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ operationId: randomUUID(), revision: current.revision, ...extra }),
+          });
+          if (!response.ok) throw new Error(`Fixture OIDC ${name} failed (${response.status}): ${await response.text()}`);
+          stateCookies.remember(response);
+          return (await response.json()) as { url: string; status: string };
+        };
+        await command('stage', {
+          issuer: idpIssuer,
+          clientId: 'codexia-fixture-client',
+          clientSecret: 'fixture-oidc-client-secret-with-sufficient-length',
+        });
+        const provider = await fetch((await command('link')).url, { redirect: 'manual' });
+        const callback = provider.headers.get('location');
+        if (!callback) throw new Error('Fixture IdP did not return to the registered callback');
+        const linked = await fetch(callback, { redirect: 'manual', headers: { cookie: `${cookie}; ${stateCookies.header()}` } });
+        if (linked.status < 300 || linked.status >= 400) throw new Error(`Fixture owner verification failed (${linked.status})`);
+        if ((await command('activate')).status !== 'active') throw new Error('Fixture OIDC provider was not activated');
+      },
       async ageOwnerSession() {
         const current = await fixtureOwnerSession(productionCookie);
         if (!current) throw new Error('Fixture owner session is unavailable');
@@ -981,13 +948,12 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
           // API. Keep its normal shutdown path and database cleanup intact.
           if (apiProxyServer) await observeFixtureClose('proxy', () => closeApiProxy(required(apiProxyServer, 'apiProxyServer')));
           if (apiServer) await observeFixtureClose('api', () => close(required(apiServer, 'apiServer')));
-          if (bootstrapServer) await observeFixtureClose('bootstrap', () => close(required(bootstrapServer, 'bootstrapServer')));
           if (idpServer) await observeFixtureClose('idp', () => close(required(idpServer, 'idpServer')));
           if (runtime) await observeFixtureClose('auth-pool', () => required(runtime, 'runtime').pool.end());
           if (domainPersistence)
             await observeFixtureClose('domain-persistence', () => required(domainPersistence, 'domainPersistence').close());
           if (hostDatabase) await observeFixtureClose('host-database', () => required(hostDatabase, 'hostDatabase').end());
-          if (bootstrapPool) await observeFixtureClose('bootstrap-pool', () => required(bootstrapPool, 'bootstrapPool').end());
+          if (schemaPool) await observeFixtureClose('schema-pool', () => required(schemaPool, 'schemaPool').end());
           if (tlsDirectory)
             await observeFixtureClose('tls-directory', () => rm(required(tlsDirectory, 'tlsDirectory'), { recursive: true, force: true }));
         } finally {
@@ -1000,13 +966,11 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
   } catch (error) {
     if (apiProxyServer) await closeApiProxy(apiProxyServer).catch(() => undefined);
     if (apiServer) await close(apiServer).catch(() => undefined);
-    if (bootstrapServer) await close(bootstrapServer).catch(() => undefined);
-    await bootstrap?.close().catch(() => undefined);
     if (idpServer) await close(idpServer).catch(() => undefined);
     if (runtime) await runtime.pool.end().catch(() => undefined);
     if (domainPersistence) await domainPersistence.close().catch(() => undefined);
     if (hostDatabase) await hostDatabase.end().catch(() => undefined);
-    if (bootstrapPool) await bootstrapPool.end().catch(() => undefined);
+    if (schemaPool) await schemaPool.end().catch(() => undefined);
     if (tlsDirectory) await rm(tlsDirectory, { recursive: true, force: true }).catch(() => undefined);
     restoreFixtureDns?.();
     restoreFixtureTls?.();

@@ -12,9 +12,9 @@ test('auth-method capability preserves same-origin credentials through the gener
   let request: { input: string | URL | Request; init?: RequestInit } | undefined;
   const methods = await fetchAuthMethodAvailability(async (input, init) => {
     request = { input, init };
-    return Response.json({ passkey: true, upstreamOidc: false, managedOidc: false });
+    return Response.json({ passkey: true, oidc: false });
   });
-  assert.deepEqual(methods, { passkey: true, upstreamOidc: false, managedOidc: false });
+  assert.deepEqual(methods, { passkey: true, oidc: false });
   assert.equal(request?.input, '/api/auth/codexia/auth-methods');
   assert.equal(request?.init?.method, 'GET');
   assert.equal(request?.init?.credentials, 'same-origin');
@@ -22,7 +22,7 @@ test('auth-method capability preserves same-origin credentials through the gener
   assert.equal(request?.init?.redirect, 'error');
   assert.equal(new Headers(request?.init?.headers).get('accept'), 'application/json');
   await assert.rejects(
-    fetchAuthMethodAvailability(async () => Response.json({ passkey: false, upstreamOidc: false, managedOidc: false })),
+    fetchAuthMethodAvailability(async () => Response.json({ passkey: false, oidc: false })),
     /Sign-in methods could not be loaded/u,
   );
 });
@@ -42,23 +42,20 @@ test('OAuth login requires one opaque signed authorization request', () => {
   assert.equal(hasSignedOAuthPrompt('%invalid'), false);
 });
 
-test('upstream sign-in preserves the signed prompt on the fixed same-origin return route', async () => {
-  let request: { provider: string; callbackURL: string } | undefined;
+test('OIDC sign-in preserves the signed prompt on the fixed same-origin return route', async () => {
+  let request: { path: string; providerId: string; callbackURL: string } | undefined;
   const search =
     '?client_id=web&redirect_uri=%2Fdesktop&state=s&exp=1790000000&sig=opaque&ba_param=client_id&ba_param=redirect_uri&ba_param=state&ba_param=exp';
   await continueOAuthLogin(
     {
-      $fetch: async () => ({}),
-      signIn: {
-        social: async input => {
-          request = input;
-          return {};
-        },
+      $fetch: async (path, options) => {
+        request = { path, ...options.body };
+        return {};
       },
     },
     search,
   );
-  assert.deepEqual(request, { provider: 'workspace-oidc', callbackURL: `/oauth/login${search}` });
+  assert.deepEqual(request, { path: '/sign-in/sso', providerId: 'codexia-owner-oidc', callbackURL: `/oauth/login${search}` });
   assert.equal(oauthLoginCallbackURL(search), `/oauth/login${search}`);
   assert.equal(oauthConsentContinuationURL(search), `/oauth/consent${search}`);
   assert.equal(
@@ -73,13 +70,10 @@ test('upstream sign-in preserves the signed prompt on the fixed same-origin retu
   assert.throws(() => oauthConsentContinuationURL('?client_id=web&state=s'), /認証リクエストを確認できません/u);
 });
 
-test('upstream sign-in errors are surfaced without exposing provider details', async () => {
+test('OIDC sign-in errors are surfaced without exposing provider details', async () => {
   await assert.rejects(
     continueOAuthLogin(
-      {
-        $fetch: async () => ({}),
-        signIn: { social: async () => ({ error: { message: 'private provider response' } }) },
-      },
+      { $fetch: async () => ({ error: { message: 'private provider response' } }) },
       '?sig=s&exp=1&client_id=c&redirect_uri=%2F&state=s',
     ),
     /サインインを開始できませんでした/u,
@@ -119,20 +113,12 @@ test('the configured sign-in client forwards only the signed authorization query
   const [request] = requests;
   assert.ok(request);
   assert.equal(request.method, 'POST');
-  assert.equal(request.url, 'https://codexia.example.test/api/auth/sign-in/social');
+  assert.equal(request.url, 'https://codexia.example.test/api/auth/sign-in/sso');
   assert.equal(request.credentials, 'same-origin');
-  const body = (await request.json()) as { oauth_query: string };
+  const body = (await request.json()) as { providerId: string; oauth_query: string };
+  assert.equal(body.providerId, 'codexia-owner-oidc');
   const forwarded = new URLSearchParams(body.oauth_query);
   assert.equal(forwarded.get('sig'), 'signed-prompt');
   assert.equal(forwarded.get('state'), 'request-state');
   assert.equal(forwarded.has('untrusted_extra'), false);
-
-  // The managed entrance names only the fixed provider key and carries the same signed request.
-  await continueOAuthLogin(authClient, `?${signed}`, true);
-  const [, managed] = requests;
-  assert.ok(managed);
-  assert.equal(managed.url, 'https://codexia.example.test/api/auth/sign-in/sso');
-  const managedBody = (await managed.json()) as { providerId: string; oauth_query: string };
-  assert.equal(managedBody.providerId, 'codexia-owner-oidc');
-  assert.equal(new URLSearchParams(managedBody.oauth_query).get('sig'), 'signed-prompt');
 });

@@ -28,7 +28,6 @@ async function fixture(database?: Pool) {
         origin,
         ownerId,
         oauthClientIds: async () => [iosClientId, mcpClientId],
-        legacyOidcConfigured: true,
         managedOidcStatus: async () => 'unconfigured' as const,
       }),
       oauthProvider({
@@ -249,7 +248,7 @@ test('identity reads allowlisted clients and owner grants without exposing clien
   assert.equal(identity.status, 200);
   assert.equal(identity.headers.get('cache-control'), 'no-store');
   const result = await identity.json();
-  assert.deepEqual(result.provider, { status: 'operator-configured-unverified', managed: 'unconfigured' });
+  assert.equal(result.provider, 'unconfigured');
   assert.deepEqual(
     result.clients.map((row: { clientId: string }) => row.clientId),
     [iosClientId, mcpClientId],
