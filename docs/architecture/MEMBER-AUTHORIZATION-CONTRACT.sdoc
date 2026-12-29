@@ -1,0 +1,126 @@
+[DOCUMENT]
+MID: e0d87bf3bb12418218559013d0fe738d
+TITLE: 追加利用者の招待と作品・操作単位の認可契約
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT
+OPTIONS:
+  ENABLE_MID: True
+  MARKUP: Markdown
+
+[GRAMMAR]
+IMPORT_FROM_FILE: @codexia
+
+[TEXT]
+MID: 3708fa97b1f029a167cac7a338d46289
+STATEMENT: >>>
+**種別:** 規範的設計。追加利用者の招待、初回登録、権限、停止と失効を所有する。Ownerのidentityと認証は[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証契約]、上流providerの管理は[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, Owner管理OIDC契約]、経路の受付は[LINK: DOC-ARCHITECTURE-ROUTE-AUTHORIZATION-CONTRACT, route認可契約]が所有する。実装の適合と配備先での受入は、本書の記載では認定しない。
+<<<
+
+[[SECTION]]
+MID: 93bba40d26706310968d4688a2d3b28f
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-scope
+TITLE: 範囲
+
+[TEXT]
+MID: c503a80679c9e9bf1ba283ed6b0c65f8
+STATEMENT: >>>
+配備、PostgreSQL、Ownerはそれぞれ1つのままとする。OwnerはPasskeyと運用者介在の復旧をIdPと独立して保持し、既存のOwner ID、データ、資格は作り直さない。追加利用者は、Ownerが承認した有効な外部OIDC providerだけで認証する。公開の自己登録、email domainによる許可、password、独自IdP、IdPの管理API、メール送信、テナント、組織、SCIM、service accountは対象外とする。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: ba924fa5e83f56e84798295bbbb5b5c7
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-invitation
+TITLE: 招待と初回登録
+
+[TEXT]
+MID: f0d5869ec00b6287964b05a46b7af37d
+STATEMENT: >>>
+招待はOwnerがConsoleで発行し、取り消せる。招待は有効providerのissuerと、subjectまたは確認済みemailのどちらか一方に拘束する。招待URLは一回限りで期限を持ち、256 bitのtokenをfragmentに置く。DBにはtokenのdigestだけを保存し、URLは発行時に一度だけ表示する。
+
+初回のOIDC sign-inでは、issuer、期限、未使用、未取消を確認し、subject指定ならsubjectの完全一致を、email指定なら`email_verified`が真のclaimとの一致を要求する。内部user、利用者record、招待の消費、accountの紐付けは同じtransactionで一度だけ確定する。同じ識別子はissuerとsubjectの組であり、emailは認可の鍵にも自動linkの根拠にもしない。別の主体が使用中のemailは、内部userに保存せず代替値に置き換える。別のsubject、issuer、providerを既存の利用者やOwnerへ自動で統合・昇格しない。停止した識別子は、再招待やsign-inで有効化しない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 2a2a9771afc2632038bc048428fa8a4c
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-permissions
+TITLE: 権限
+
+[TEXT]
+MID: 0fae58cf8639b527998d577c85d7ece7
+STATEMENT: >>>
+追加直後の権限は空である。Ownerは利用者ごとに、新しい作品を作成する権限と、作品ごとの`read`、`write`、`propose`、`approve`、`publish`、`manage`を割り当てる。作品の割当は`read`を必ず含む。作品を作成した利用者には、同じtransactionでその作品の全権限を付与する。新しいrevisionと操作の記録には、利用者の内部IDを主体として残す。
+
+利用者はDesktop Webとnative iOSで、Ownerと同じ画面と操作を割当範囲内で使う。Console、認証設定、利用者管理、監査の管理、復旧、module配備はOwner専用である。画面は許可しない操作を提示しないが、認可の根拠はserverの判定だけである。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 76fc1528703e1df521d731e0d5507fbe
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-enforcement
+TITLE: 認可の適用
+
+[TEXT]
+MID: c76aac5933afd4817c0c460b29e5e4e0
+STATEMENT: >>>
+Fastifyの受付は、contractのoperation IDごとの要求権限を既定拒否で判定する。分類していないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: e005d792184126271ebd5e6bfb08b18f
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-mcp
+TITLE: 利用者のMCP委譲
+
+[TEXT]
+MID: dd168512a7bb793744acb54e31a9c3c5
+STATEMENT: >>>
+利用者は、Ownerが登録済みのMCP clientに限り、自分の割当内で提案モードまたは共同執筆モードを委譲できる。実効権限は、利用者の割当、そのclientへの委譲、tokenのscopeの共通部分とする。共同執筆には`write`と`approve`の両方を要する。委譲を変更すると、同意、未使用code、access token、refresh tokenを失効する。別の利用者の委譲は参照も利用もできない。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: f4644731c07d0e4d4593d7cfe79b6103
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-revocation
+TITLE: 停止、失効、監査
+
+[TEXT]
+MID: 2899b43560f4ad457a565f1816c83416
+STATEMENT: >>>
+停止は、session、code、access token、refresh token、同意を失効し、実行中のstreamを切断する。再認証やrefreshで復活させない。管理操作、参加、sign-inの拒否、委譲の変更を`codexia_auth.member_audit`に記録し、token、code、ID token、claim全体は記録しない。業務変更の主体は作品側の既存の記録に残す。
+
+IdP側の停止は、発行済みのCodexia sessionとtokenを直ちには終了しない。緊急の停止はOwnerがConsoleで利用者を停止する。復元したDBは、バックアップ取得時点の利用者状態と割当に戻る。復元後は公開前に、取得後の停止と権限変更を再適用する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 7ac15cc0eccb9ec83b1ac3e31cbcba69
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-limits
+TITLE: 利用者に提供しないもの
+
+[TEXT]
+MID: a74b3fece464c8088ba1f00cf5a41d6c
+STATEMENT: >>>
+ローカル推論の中継とMCP eventの購読はOwnerだけが使う。inboxの既読状態は作品単位であり、同じ作品の利用者間で共有する。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
+MID: 59fe383ff331fc6b9d933d38f4f3620f
+UID: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT-acceptance
+TITLE: 受入条件
+
+[TEXT]
+MID: 305e5955143ae084e56495b52d46b0cc
+STATEMENT: >>>
+招待のない主体、期限切れ、再利用、取消済み、未確認emailの拒否、同時callbackでの一度だけの作成、同じemailで異なるsubjectを統合しないこと、権限が空の状態の直接APIと他者の作品の拒否、2利用者の分離と共有、MCPの共通部分、停止とrefresh・cookieの失効、監査の記録、IdP停止時にOwnerの経路が変わらないことを、試験で確認する。実際の外部IdPのclaim対応と、Mac・iOS実機は別の受入とする。
+<<<
+
+[[/SECTION]]

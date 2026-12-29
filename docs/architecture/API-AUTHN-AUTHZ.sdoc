@@ -64,7 +64,7 @@ STATEMENT: >>>
 - 上流OIDCによってBetter Auth userを認証する。**上流のID tokenやaccess tokenは、Codexia APIのbearer credentialではない。** 設定済みのCodexia API audience向けにBetter Authが発行した下流access tokenだけを`Authorization: Bearer`で提示できる。
 - 下流APIのAccess TokenはOpaqueに統一する。Better Authの `oauthProvider({ disableJwtPlugin: true, storeTokens: "hashed", enforcePerClientResources: true, refreshTokenReuseInterval: 0 })` を用い、JWT Plugin、AT署名鍵/JWKS、RFC 9068検証、JWT互換経路を廃止する。下流OAuthはID Tokenを要求しない。`requireOpenId: false` とし、iOS/MCPのclient scopeから不要なOIDC identity scopeを除く。上流OIDCの署名・issuer・audience・nonce検証は別責務として維持する。
 - 上流OIDC providerを有効にするときは、保守されているBetter Auth OIDC federation pluginでDiscovery、ID tokenの署名、issuer、audience、nonce、時刻を検証する。owner管理OIDCでは、保護されたruntimeが許可するHTTPS originを定め、その範囲内でownerがprovider credentialを登録候補にする。sign-in時にclientが選んだissuerを信頼せず、`alg=none`を受け入れず、Discovery、JWKS、introspectionが利用できない場合に暗黙にfallbackしない。
-- **(`iss`, `sub`)**のような安定したidentity keyを使う。email addressは表示・検証用属性であり、安全で安定した認可の主キーではない。単一author構成では、受け入れたidentityを明示的に設定されたownerに結び付ける。別identityに対する有効なtokenからowner権限を与えない。
+- **(`iss`, `sub`)**のような安定したidentity keyを使う。email addressは表示・検証用属性であり、安全で安定した認可の主キーではない。単一author構成では、受け入れたidentityを明示的に設定されたownerに結び付ける。別identityに対する有効なtokenからowner権限を与えない。招待した追加利用者は別の内部userとし、[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の権限だけを与える。
 - ATは既存の300秒、RTは既存の30日設定を維持する。更新は公式OAuth Provider、RT Rotationを用いる。資格をログ、配信物、IPA、GitHub Secretsに出力しない。`offline_access` は明示同意された継続利用に限定し、Session終了とGrant取消を区別する。
 <<<
 
@@ -109,7 +109,7 @@ project、文書、階層ノード、revision、提案、承認、操作、snaps
 4. 更新処理では、既存のPostgreSQL単位のrevision／version前提条件、冪等性識別子、原子的な書き込み検査を維持する。後から権限や対象範囲が変わった場合、事前に作成されたproposalや古いsnapshotで迂回できてはならない。
 5. 制限付きのMCP／外部agentへの許可を維持する。**認証済みauthor**向けOAuth bearerは、読取り・計算・変更要求のscopeと明示的な作品割当・モードに制限されたMCP bearerと明確に区別する。汎用bearer、Cloudflare assertion、provider scope文字列のいずれも、`approve`、`apply`、author専用job、原稿変更を暗黙に許可しない。
 
-認可はAPI境界で強制し、transaction内でtime-of-check/time-of-useの隙間を閉じる必要がある箇所でも再検証する。controllerに`if (owner)`を散在させて実装しない。現在の単一author domainにpolicy engine（Cerbos/OpenFGA）は必要ない。具体的なproject共有要件が正当化する場合に限り採用する。
+認可はAPI境界で強制し、transaction内でtime-of-check/time-of-useの隙間を閉じる必要がある箇所でも再検証する。controllerに`if (owner)`を散在させて実装しない。作品共有は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の割当表とFastifyの受付で扱い、policy engine（Cerbos/OpenFGA）は採用しない。
 <<<
 
 [[/SECTION]]
@@ -187,7 +187,7 @@ TITLE: 採用済み目標：Passkeyを優先する認証とID管理
 [TEXT]
 MID: 0013eafe84dfacb5d96735eb6ae6d70e
 STATEMENT: >>>
-**規範的な目標。** 既存のAPI protocol、principal、所有、原稿の境界を適用する。対象は独立した単一owner構成に限り、multi-tenant identity、SAML、SCIM、新しい組織role、独立identity serviceは含めない。
+**規範的な目標。** 既存のAPI protocol、principal、所有、原稿の境界を適用する。対象は独立した単一owner構成に限り、multi-tenant identity、SAML、SCIM、新しい組織role、独立identity serviceは含めない。招待した追加利用者は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]が所有する。
 <<<
 
 [[SECTION]]

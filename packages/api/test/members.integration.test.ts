@@ -401,5 +401,6 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal((await b.send('/api/session')).status, 200);
   assert.equal(await userCount(), 3);
   const audited = await hostDatabase.query('SELECT DISTINCT operation FROM codexia_auth.member_audit');
-  assert.ok(audited.rows.length >= 3);
+  const operations = new Set(audited.rows.map(row => row.operation));
+  for (const operation of ['invitation.create', 'member.join', 'member.sign-in.denied']) assert.ok(operations.has(operation), operation);
 });

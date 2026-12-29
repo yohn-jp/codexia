@@ -56,6 +56,8 @@ interface Database {
 }
 
 export interface OwnerOidcOptions {
+  /** Records a refused sign-in outside the account transaction, which may be rolled back. */
+  readonly onMemberDenied?: (identity: { readonly issuer: string; readonly accountId: string }) => Promise<void>;
   readonly publicOrigin: string;
   readonly redirectURI: string;
   /** Absent outside the normal owner runtime; the plugin then only contributes its schema. */
@@ -500,7 +502,9 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
           callbackState: typeof callbackState === 'string' ? callbackState : undefined,
           linkedUserId: linked?.userId,
         });
-        return userId ? { action: 'link', userId, profile: 'preserve' } : denied;
+        if (userId) return { action: 'link', userId, profile: 'preserve' };
+        await options.onMemberDenied?.(input.accountKey);
+        return denied;
       }
       // Re-verifying a record must yield the identity already bound to it; a second subject is never added.
       const bound = await database.findOne<{ accountId: string }>({

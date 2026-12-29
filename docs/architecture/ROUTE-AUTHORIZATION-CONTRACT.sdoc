@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: da00a08d7ee554349e68fc9b6519b959
 STATEMENT: >>>
-**種別: 規範的設計。** 本書は、入口URL、HTTP method、呼出principal、作品/対象資源、デプロイ状態を組み合わせた許可・拒否の正本である。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証設計]、[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]を具体化する。**単一owner製品**であり、未合意の組織管理者、共同編集者、二線レビュアー等のロールを新設しない。
+**種別: 規範的設計。** 本書は、入口URL、HTTP method、呼出principal、作品/対象資源、デプロイ状態を組み合わせた許可・拒否の正本である。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, 認証設計]、[LINK: DOC-ARCHITECTURE-MCP-OAUTH, MCP OAuth契約]、[LINK: DOC-DEPLOYMENT-INITIAL-DEPLOYMENT-FLOW, 初期導入]を具体化する。**Ownerは1人**であり、招待した追加利用者は[LINK: DOC-ARCHITECTURE-MEMBER-AUTHORIZATION-CONTRACT, 追加利用者の認可契約]の作品・操作単位の権限内でだけ扱う。組織管理者、二線レビュアー等のロールは新設しない。以下の表でOWNER専用と記す経路のうち、追加利用者に開くものは同契約のoperation単位の分類だけとする。
 <<<
 
 [[SECTION]]

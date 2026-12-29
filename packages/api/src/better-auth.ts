@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getCurrentAdapter } from '@better-auth/core/context';
@@ -90,6 +90,18 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     allowInsecureLoopbackForTests: config.allowInsecureLoopbackForTests === true,
     digestKey: config.authSecret,
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
+    ...(config.memberAccess
+      ? {
+          onMemberDenied: async ({ issuer, accountId }) => {
+            // Only identity values reach the audit; never a token, code or claim set.
+            await pool.query(
+              `INSERT INTO codexia_auth.member_audit (id, actor_id, user_id, operation, detail, created_at)
+               VALUES ($1, 'anonymous', NULL, 'member.sign-in.denied', $2, now())`,
+              [randomUUID(), JSON.stringify({ issuer, subject: accountId })],
+            );
+          },
+        }
+      : {}),
   };
   // Cloudflare Tunnel sets this header at the production ingress; an unresolved client IP uses a shared per-path rate limit bucket.
   const ipAddress = { ipAddressHeaders: ['cf-connecting-ip'] };
