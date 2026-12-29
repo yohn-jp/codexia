@@ -617,6 +617,7 @@ export function PersistenceWorkspace({
         documentId: current.document.id,
         revisionId: current.revision.id,
         title: current.document.title,
+        kind: current.document.kind,
         unsaved: saveProjection.dirty || hasConflict || current.markdown !== current.revision.markdown,
       }),
     );

@@ -19,6 +19,8 @@ const source = z.strictObject({
   revisionId: z.string().min(1).max(64),
   fromUtf16: z.int().min(0),
   toUtf16: z.int().min(1),
+  /** As for evidence anchors: binds the range to its text without copying it. */
+  quoteSha256: z.string().regex(/^[0-9a-f]{64}$/u),
   /** The Revision did not travel with an imported work, so the range must not be resolved again. */
   excluded: z.literal(true).optional(),
 });

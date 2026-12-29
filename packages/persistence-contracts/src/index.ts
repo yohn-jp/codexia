@@ -135,6 +135,14 @@ export function assertRevisionUtf16Boundary(text: string, offset: number): void 
   }
 }
 
+/** The text of an evidence range: non-empty, inside the revision and never splitting a surrogate pair. */
+export function evidenceQuote(markdown: string, fromUtf16: number, toUtf16: number): string {
+  assertRevisionUtf16Boundary(markdown, fromUtf16);
+  assertRevisionUtf16Boundary(markdown, toUtf16);
+  if (fromUtf16 >= toUtf16) throw new PersistenceError('validation', 'Evidence anchors require a non-empty UTF-16 range');
+  return markdown.slice(fromUtf16, toUtf16);
+}
+
 /**
  * The edit between two bodies whose exact changes were not recorded (restore, full-content write).
  * Evidence outside the returned range keeps its position.

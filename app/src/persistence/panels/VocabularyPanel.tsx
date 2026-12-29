@@ -1,3 +1,4 @@
+import { codePointLength, codePointLimitMessage, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, VOCABULARY_MEMO_MAX_LENGTH, type VocabularyEntry } from '@codexia/contracts/vocabulary';
 import { useEffect } from 'react';
 import { Button } from '../../ui/Button';
@@ -55,6 +56,8 @@ export function VocabularyPanel({
       </aside>
     );
   const field = (name: string) => `${idPrefix}-vocabulary-${name}`;
+  const expressionExcess = codePointLimitMessage(draft.expression, VOCABULARY_EXPRESSION_MAX_LENGTH);
+  const searchable = (expression: string) => codePointLength(expression) <= LITERAL_SEARCH_QUERY_MAX_LENGTH;
   return (
     <aside className={style.aside} aria-label="語彙庫">
       <section className={style.panel}>
@@ -71,10 +74,17 @@ export function VocabularyPanel({
           </label>
           <TextInput
             id={field('expression')}
-            maxLength={VOCABULARY_EXPRESSION_MAX_LENGTH}
+            maxCodePoints={VOCABULARY_EXPRESSION_MAX_LENGTH}
             value={draft.expression}
             onChange={event => setDraft({ ...draft, expression: event.target.value })}
           />
+          {/* A selection can arrive over the limit, so the reason is shown without waiting for a submission. */}
+          {Boolean(expressionExcess) && <p role="alert">表現は{expressionExcess}</p>}
+          {codePointLength(draft.expression) > LITERAL_SEARCH_QUERY_MAX_LENGTH && (
+            <p className={style.note}>
+              用例検索は{LITERAL_SEARCH_QUERY_MAX_LENGTH}文字までです。保存は{VOCABULARY_EXPRESSION_MAX_LENGTH}文字まで可能です。
+            </p>
+          )}
           <label className={style.label} htmlFor={field('rating')}>
             評価（任意）
           </label>
@@ -92,7 +102,7 @@ export function VocabularyPanel({
           </label>
           <TextArea
             id={field('memo')}
-            maxLength={VOCABULARY_MEMO_MAX_LENGTH}
+            maxCodePoints={VOCABULARY_MEMO_MAX_LENGTH}
             value={draft.memo}
             onChange={event => setDraft({ ...draft, memo: event.target.value })}
           />
@@ -102,7 +112,13 @@ export function VocabularyPanel({
           <Button type="submit" tone="outline" size="control" disabled={busy || !draft.expression.trim()}>
             語彙庫に保存
           </Button>
-          <Button type="button" tone="outline" size="control" disabled={!draft.expression.trim()} onClick={() => search(draft.expression)}>
+          <Button
+            type="button"
+            tone="outline"
+            size="control"
+            disabled={!draft.expression.trim() || !searchable(draft.expression)}
+            onClick={() => search(draft.expression)}
+          >
             用例を探す
           </Button>
         </form>
@@ -112,7 +128,9 @@ export function VocabularyPanel({
       {examples ? (
         <section className={style.panel} aria-label="原稿の用例">
           <h2 className={style.heading}>「{examples.query}」の用例</h2>
-          <p className={style.note}>検索した時点の原稿を文書ごとに1件まで表示します。旧稿と活用形は検索していません。</p>
+          <p className={style.note}>
+            検索した時点の原稿を巻・章・シーンの本文から文書ごとに1件まで表示します。旧稿と活用形は検索していません。
+          </p>
           {examples.results.length === 0 && (
             <p className={style.note}>現在の原稿の検索では見つかりませんでした。作品で未使用という確認ではありません。</p>
           )}
@@ -148,7 +166,13 @@ export function VocabularyPanel({
               </p>
               {entry.memo !== undefined && <p className={style.quote}>{entry.memo}</p>}
               {entry.source ? <SourceQuote source={entry.source} /> : <p className={style.note}>出典なし</p>}
-              <Button type="button" tone="outline" size="control" onClick={() => search(entry.expression)}>
+              <Button
+                type="button"
+                tone="outline"
+                size="control"
+                disabled={!searchable(entry.expression)}
+                onClick={() => search(entry.expression)}
+              >
                 用例を探す
               </Button>
               {entry.source?.title !== undefined && (

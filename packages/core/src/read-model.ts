@@ -1,6 +1,8 @@
 import {
   codePointLength,
+  HIERARCHY_KINDS,
   isPublishingRecordKey,
+  LITERAL_SEARCH_QUERY_MAX_LENGTH,
   MAX_ACTIVE_DOCUMENTS_PER_PROJECT,
   type NativeStoryDocument,
   type OwnModuleRecord,
@@ -25,8 +27,6 @@ import {
 import type { Manifest, SnapshotLifecycle, StoredFile } from './snapshot-lifecycle.js';
 import { makeSnapshotReader, resolveSnapshotFiles } from './snapshot-reader.js';
 
-/** Longest literal search text, shared by the store and the `core.search` action. The HTTP limit is declared in TypeSpec. */
-export const LITERAL_SEARCH_QUERY_MAX_LENGTH = 512;
 /** Several works at the document limit, each keeping a few superseded revisions; entries are only short keys and numbers. */
 const REVISION_CHARACTER_COUNT_LIMIT = 10_000;
 
@@ -360,6 +360,8 @@ export class CoreReadModel {
     query: string,
     limit = 20,
     pinned?: SnapshotId,
+    /** `manuscript`: only volume, chapter and scene bodies take result places. */
+    target?: 'manuscript',
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
     if (typeof query !== 'string' || codePointLength(query) > LITERAL_SEARCH_QUERY_MAX_LENGTH || !Number.isInteger(limit) || limit < 1)
       fail(400, 'invalid_search_query', 'Invalid search query or limit');
@@ -401,10 +403,13 @@ export class CoreReadModel {
         },
       ];
     };
-    const documents = query ? manifest.documents : [];
+    const manuscriptOnly = target === 'manuscript';
+    const documents = query
+      ? manifest.documents.filter(document => !manuscriptOnly || (HIERARCHY_KINDS as readonly string[]).includes(document.kind))
+      : [];
     const capped = Math.min(limit, 100);
     // Title matches outrank body matches and need no body, so bodies are read only until the remaining places are filled.
-    const results = documents.flatMap(document => matchesIn(document, 'name', document.title)).slice(0, capped);
+    const results = manuscriptOnly ? [] : documents.flatMap(document => matchesIn(document, 'name', document.title)).slice(0, capped);
     for (let start = 0; start < documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
       const batch = documents.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
       const files = batch.map(document => {

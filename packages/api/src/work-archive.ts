@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   assertProjectPath,
   canonicalJsonText,
+  HIERARCHY_KINDS,
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   orderKeyAt,
@@ -21,6 +22,7 @@ import {
   EVIDENCE_STATUSES,
   type EvidenceAnchor,
   type EvidenceId,
+  evidenceQuote,
   type JsonObject,
   KNOWLEDGE_ALIAS_STATUSES,
   KNOWLEDGE_NODE_STATUSES,
@@ -437,9 +439,7 @@ function validateGraph(archive: WorkArchive): void {
         });
       if (!targetsHeld) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid fact review record');
     }
-    if (record.moduleId === VOCABULARY_MODULE && !vocabularyRecord.safeParse(record.value).success) {
-      fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid vocabulary record');
-    }
+    if (record.moduleId === VOCABULARY_MODULE) assertArchivedVocabulary(record.value, documents);
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }
@@ -760,6 +760,28 @@ function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string 
     '-' +
     hash.slice(20, 32)) as ProjectId;
   return { id, hash };
+}
+
+/**
+ * A source of the archived current Revision is verified like an evidence anchor. Another Revision has no body in the
+ * archive, so its range cannot be checked and the import marks it as excluded.
+ */
+function assertArchivedVocabulary(value: unknown, documents: ReadonlyMap<string, WorkArchive['documents'][number]>): void {
+  const parsed = vocabularyRecord.safeParse(value);
+  if (!parsed.success) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid vocabulary record');
+  if ('removed' in parsed.data || !parsed.data.source || parsed.data.source.excluded) return;
+  const { documentId, revisionId, fromUtf16, toUtf16, quoteSha256 } = parsed.data.source;
+  const document = documents.get(documentId);
+  if (document?.revisionId !== revisionId) return;
+  let quote: string | undefined;
+  try {
+    quote = evidenceQuote(document.markdown, fromUtf16, toUtf16);
+  } catch (error) {
+    if (!(error instanceof PersistenceError)) throw error;
+  }
+  if (!(HIERARCHY_KINDS as readonly string[]).includes(document.kind) || quote === undefined || digest(quote) !== quoteSha256) {
+    fail(400, 'INVALID_WORK_ARCHIVE', 'A vocabulary source does not match the included manuscript revision');
+  }
 }
 
 /**

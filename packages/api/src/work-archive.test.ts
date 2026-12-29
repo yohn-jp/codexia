@@ -1008,6 +1008,8 @@ test('vocabulary is saved only on approval, keeps its Revision and follows it in
   for (const [input, code] of [
     [{ ...source, quote: '口を開いた' }, 'vocabulary_quote_mismatch'],
     [{ ...source, documentId: other.document.id }, 'vocabulary_source_not_found'],
+    // `slice` would cut an end past the text down to the same quote.
+    [{ ...source, toUtf16: markdown.length + 5, quote: markdown.slice(2) }, 'vocabulary_quote_mismatch'],
   ] as const) {
     await assert.rejects(
       core.proposeVocabularyChange(
@@ -1019,6 +1021,8 @@ test('vocabulary is saved only on approval, keeps its Revision and follows it in
     );
   }
 
+  // The limit counts code points, so 1000 astral characters are accepted.
+  await core.proposeVocabularyChange(projectId, { operation: 'save', entry: { expression: '😀'.repeat(1000) } }, await options('astral'));
   const proposed = await core.proposeVocabularyChange(projectId, save, await options('save-1'));
   assert.equal((await core.listVocabulary(projectId, page)).total, 0, 'a proposal is not reflected before approval');
   await apply(proposed.changeSet);
@@ -1030,6 +1034,12 @@ test('vocabulary is saved only on approval, keeps its Revision and follows it in
   );
 
   const unchanged = await exportWorkArchive(persistence, projectId);
+  for (const broken of [{ toUtf16: markdown.length + 1 }, { fromUtf16: 3 }]) {
+    const tampered = structuredClone(unchanged);
+    const record = required(tampered.moduleRecords.find(item => item.moduleId === 'vocabulary' && item.value.source));
+    Object.assign(record.value.source as object, broken);
+    await assert.rejects(importWorkArchive(persistence, tampered, 'owner'), { code: 'INVALID_WORK_ARCHIVE' });
+  }
   const copied = await importWorkArchive(persistence, unchanged, 'owner');
   const copy = (await core.listVocabulary(copied.project.id, page)).entries.find(entry => entry.source);
   assert.equal(copy?.source?.state, 'current');

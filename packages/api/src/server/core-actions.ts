@@ -59,6 +59,10 @@ const searchInput = declaredInput(
       .max(LITERAL_SEARCH_QUERY_MAX_LENGTH, queryMessage)
       .refine(query => query.trim() !== '', queryMessage),
     limit: z.int({ error: limitMessage }).min(1, limitMessage).max(100, limitMessage).default(20),
+    target: z
+      .enum(['manuscript'])
+      .optional()
+      .describe('Search only volume, chapter and scene bodies, so titles and notes take no result places'),
   }),
 );
 
@@ -354,9 +358,9 @@ export function createCoreActionBuilder(deps: {
         return value;
       },
     };
-    const search = async (reader: Awaited<ReturnType<CoreStore['reader']>>, term: string, limit: number) => {
+    const search = async (reader: Awaited<ReturnType<CoreStore['reader']>>, term: string, limit: number, target?: 'manuscript') => {
       if (!store.searchSnapshot) throw httpFailure(503, 'SEARCH_UNAVAILABLE', 'Snapshot search is not available in this Core version');
-      const result = await store.searchSnapshot(projectId, term, limit, reader.snapshot);
+      const result = await store.searchSnapshot(projectId, term, limit, reader.snapshot, target);
       return { query: term, results: result.results };
     };
     const make = (
@@ -687,8 +691,8 @@ export function createCoreActionBuilder(deps: {
           'core.search',
           searchInput,
           async (context, input) => {
-            const parsed = input as { query: string; limit: number };
-            return search(context.reader, parsed.query, parsed.limit);
+            const parsed = input as { query: string; limit: number; target?: 'manuscript' };
+            return search(context.reader, parsed.query, parsed.limit, parsed.target);
           },
           'snapshot',
         ),

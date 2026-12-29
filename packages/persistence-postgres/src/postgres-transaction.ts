@@ -38,6 +38,7 @@ import {
   type EvidenceAnchorHistory,
   type EvidenceId,
   type EvidenceLinkPage,
+  evidenceQuote,
   FACT_REVIEW_MODULE,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
@@ -1803,9 +1804,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (document.headRevisionId !== command.revisionId) {
       throw conflict('document_revision', command.documentId, command.revisionId, document.headRevisionId);
     }
-    assertRevisionUtf16Boundary(revision.markdown, command.fromUtf16);
-    assertRevisionUtf16Boundary(revision.markdown, command.toUtf16);
-    if (bodyDigest(revision.markdown.slice(command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
+    if (bodyDigest(evidenceQuote(revision.markdown, command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
       throw validationError('Evidence quote hash does not match the referenced revision range');
     }
 

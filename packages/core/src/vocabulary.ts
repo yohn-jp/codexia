@@ -1,4 +1,5 @@
 import type { SnapshotId } from '@codexia/contracts';
+import { HIERARCHY_KINDS } from '@codexia/contracts';
 import { codePointRange } from '@codexia/contracts/manuscript';
 import {
   VOCABULARY_MODULE,
@@ -14,8 +15,10 @@ import {
 import {
   type ChangeSetResult,
   type DocumentId,
+  evidenceQuote,
   type ModuleRecord,
   type Persistence,
+  PersistenceError,
   type PersistenceReader,
   type ProjectId,
   type RevisionId,
@@ -51,13 +54,25 @@ async function bindSource(
 ): Promise<NonNullable<VocabularyEntryRecord['source']>> {
   const document = await reader.getDocument(projectId, input.documentId as DocumentId);
   if (!document?.headRevisionId) fail(404, 'vocabulary_source_not_found', 'The source document is not part of this work');
+  if (!(HIERARCHY_KINDS as readonly string[]).includes(document.kind))
+    fail(422, 'vocabulary_source_not_manuscript', 'Only a volume, chapter or scene body can be a source');
   if (input.revisionId !== undefined && input.revisionId !== document.headRevisionId)
     fail(409, 'vocabulary_source_changed', 'The source manuscript changed. Select the expression again');
   const revision = await reader.getRevision(projectId, document.id, document.headRevisionId);
   const { fromUtf16, toUtf16, quote } = input;
-  if (!revision || /\p{Surrogate}/u.test(quote) || toUtf16 <= fromUtf16 || revision.markdown.slice(fromUtf16, toUtf16) !== quote)
+  if (!revision || rangeText(revision.markdown, fromUtf16, toUtf16) !== quote)
     fail(422, 'vocabulary_quote_mismatch', 'The quote does not match the stored manuscript range');
-  return { documentId: document.id, revisionId: revision.id, fromUtf16, toUtf16 };
+  return { documentId: document.id, revisionId: revision.id, fromUtf16, toUtf16, quoteSha256: hash(quote) };
+}
+
+/** `undefined` when the range is not one an evidence anchor could hold. */
+function rangeText(markdown: string, fromUtf16: number, toUtf16: number): string | undefined {
+  try {
+    return evidenceQuote(markdown, fromUtf16, toUtf16);
+  } catch (error) {
+    if (error instanceof PersistenceError) return undefined;
+    throw error;
+  }
 }
 
 async function plan(
@@ -137,7 +152,7 @@ async function readEntry(reader: PersistenceReader, projectId: ProjectId, record
   const { source, ...fields } = parsed.data;
   const entry = { id: record.key, version: record.version, createdAt: record.createdAt, ...fields };
   if (!source) return entry;
-  const { excluded, ...range } = source;
+  const { excluded, quoteSha256: _quoteSha256, ...range } = source;
   const documentId = range.documentId as DocumentId;
   const revision = excluded ? undefined : await reader.getRevision(projectId, documentId, range.revisionId as RevisionId);
   if (!revision) return { ...entry, source: { ...range, state: 'unavailable' } };

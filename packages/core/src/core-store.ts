@@ -145,8 +145,9 @@ export class CoreStore implements MutationCoordinator {
     query: string,
     limit = 20,
     pinned?: SnapshotId,
+    target?: 'manuscript',
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
-    return this.reads.searchSnapshot(projectId, query, limit, pinned);
+    return this.reads.searchSnapshot(projectId, query, limit, pinned, target);
   }
 
   async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
