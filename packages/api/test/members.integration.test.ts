@@ -603,7 +603,8 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal((await changeSets()).length, beforeRace, 'the request admitted before the withdrawal changed nothing');
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
 
-  // The project audit names the member, not the owner.
+  // The audit identifies the member to the owner; an assigned reader cannot read private attribution.
+  await expectStatus(await b.send(`${projects}/${workB.id}/audit`), 403);
   const auditEntries = (await expectStatus(await owner.send(`${projects}/${workB.id}/audit`), 200)) as unknown as {
     entries: { actorMember?: boolean; actorId: string | null }[];
   };
