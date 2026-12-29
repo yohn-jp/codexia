@@ -223,7 +223,8 @@ function actionContext(
         approvedOperationIds,
         applications,
         appliedOperationIds,
-        state: applications.length ? 'partially_approved' : approvedOperationIds.length ? 'approved' : 'proposed',
+        state:
+          appliedOperationIds.length || applications.length ? 'partially_approved' : approvedOperationIds.length ? 'approved' : 'proposed',
       };
     },
   } satisfies ModuleActionContext & {
@@ -981,6 +982,12 @@ test('ChangeSet readback preserves approved IDs while selected applications are 
     });
     assert.equal(JSON.stringify(unavailable.structuredContent).includes('New name 2'), false);
 
+    // A different MCP client sees the same durable application state without the private receipt.
+    host.setProposalPayloadIncomplete(['op-one'], [], ['op-one']);
+    const redacted = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: 'cs-two-operations' } });
+    assert.equal(redacted.isError, true);
+    assert.deepEqual(redacted.structuredContent, unavailable.structuredContent);
+
     const listed = await client.callTool({ name: 'list_change_sets', arguments: {} });
     assert.deepEqual((listed.structuredContent as { change_sets: Array<Record<string, unknown>> }).change_sets, [
       {
@@ -1039,6 +1046,14 @@ test("submit_change_set maps source IDs outside Core's proposal ID alphabet and 
     assert.notEqual(result.isError, true);
     assert.equal((result.structuredContent as { changeSet: { id: string } }).changeSet.id, changeSet.id);
     assert.deepEqual(calls, ['story.changes.propose', 'core.proposals.get']);
+    host.setProposalPayloadIncomplete(['op-one'], [], ['op-one']);
+    const unavailable = await client.callTool({ name: 'get_change_set', arguments: { change_set_id: changeSet.id } });
+    assert.equal(unavailable.isError, true);
+    const error = (unavailable.structuredContent as { error: { code: string; details: Record<string, unknown> } }).error;
+    assert.equal(error.code, 'PROPOSAL_PAYLOAD_UNAVAILABLE');
+    assert.equal(error.details.coreProposalId, coreProposalId);
+    assert.equal(error.details.requestedSourceChangeSetId, changeSet.id);
+    assert.equal(error.details.sourceChangeSetId, undefined);
   } finally {
     await client.close().catch(() => undefined);
   }

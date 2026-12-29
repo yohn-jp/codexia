@@ -207,12 +207,19 @@ function unavailableChangeSetPayload(value: unknown, sourceChangeSetId?: string)
   const approvedOperationIds = Array.isArray(value.approvedOperationIds)
     ? value.approvedOperationIds.filter((id): id is string => typeof id === 'string')
     : [];
-  const appliedOperationIds = Array.isArray(value.applications)
-    ? value.applications.flatMap(receipt => (isRecord(receipt) && typeof receipt.operationId === 'string' ? [receipt.operationId] : []))
-    : [];
+  // Receipt evidence can be redacted independently of the durable application state.
+  const appliedOperationIds = Array.isArray(value.appliedOperationIds)
+    ? value.appliedOperationIds.filter((id): id is string => typeof id === 'string')
+    : Array.isArray(value.applications)
+      ? value.applications.flatMap(receipt => (isRecord(receipt) && typeof receipt.operationId === 'string' ? [receipt.operationId] : []))
+      : [];
   return {
     coreProposalId: proposal.id,
-    ...(sourceChangeSetId ? { sourceChangeSetId } : {}),
+    ...(sourceChangeSetId
+      ? proposal.id === sourceChangeSetId
+        ? { sourceChangeSetId }
+        : { requestedSourceChangeSetId: sourceChangeSetId }
+      : {}),
     payloadComplete: false,
     ...(typeof value.originalDigest === 'string' ? { originalDigest: value.originalDigest } : {}),
     operationIds,

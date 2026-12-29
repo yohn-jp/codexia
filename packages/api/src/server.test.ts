@@ -21,6 +21,7 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { delegationPreset } from '@codexia/contracts';
+import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
@@ -5007,6 +5008,36 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       }
     });
   }
+  const sourceId = `legacy:${'a'.repeat(140)}`;
+  const coreId = coreProposalIdForChangeSet(sourceId);
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${coreId}`,
+      expectedVersion: null,
+      value: {
+        proposal: { id: coreId, snapshot, operations: [], source: 'mcp' },
+        state: 'proposed',
+        payloadComplete: false,
+        operationIds: ['op-one'],
+        approvedOperationIds: [],
+        applications: [],
+        appliedOperationIds: [],
+        stale: false,
+      },
+    }),
+  );
+  const missingSource = await fetch(`${standalone.base + projectPath}/actions/core.reviews.get`, {
+    method: 'POST',
+    headers: client.mcpHeaders(),
+    body: JSON.stringify({ input: { id: sourceId } }),
+  });
+  const unavailable = (await missingSource.json()) as ActionResult<{ proposal: ProposalStatus }>;
+  assert.ok(
+    unavailable.ok && unavailable.data.proposal.payloadComplete === false && unavailable.data.proposal.proposal.id === coreId,
+    JSON.stringify(unavailable),
+  );
 });
 
 it('binds Publishing record ports to the requested snapshot and authenticated author', async t => {

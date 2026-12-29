@@ -112,7 +112,13 @@ export async function reviewReferenceDetail(
     privateVisible,
   );
   const matches = items.filter(
-    item => item.kind !== 'core-proposal' || item.id === input.id || reviewSummary(item).change_set_id === input.id,
+    // An incomplete record cannot establish its original source identity, but the deterministic Core ID
+    // still locates the candidate for the existing payload-unavailable response.
+    item =>
+      item.kind !== 'core-proposal' ||
+      item.id === input.id ||
+      item.status.payloadComplete === false ||
+      reviewSummary(item).change_set_id === input.id,
   );
   if (matches.length > 1) throw httpFailure(409, 'AMBIGUOUS_REVIEW_REFERENCE', 'Specify the reference_kind of the ChangeSet');
   const item = matches[0];
