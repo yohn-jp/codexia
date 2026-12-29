@@ -2121,7 +2121,15 @@ test('public protocol: only a converged runtime may take the approved transition
     // already enabled by observation: nothing is asked or applied again
     s.notices.length = 0;
     s.deps.ui.approve = async () => assert.fail('an enabled protocol is not re-approved');
+    let follows = 0;
+    s.deps.followBackupRelease = async () => {
+      follows += 1;
+    };
+    // A plan only reads; a converged run completes an executor switch that an interrupted rollout left behind.
+    assert.equal(await runLocalBootstrap({ command: 'plan', deps: s.deps }), EXIT.OK);
+    assert.equal(follows, 0);
     assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.OK);
+    assert.equal(follows, 1);
     assert.doesNotMatch(s.notices.join('\n'), /✓ 公開プロトコル有効化/u, 'nothing changed in this run');
     assert.equal(converge.length, 1);
     assert.ok(hostLockFree(s.state));

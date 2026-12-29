@@ -4,7 +4,9 @@ import { targetEnvironment } from './ansible-process.mjs';
 export { targetEnvironment };
 
 /** Fixed execution order (sequence: host config → Frontend Version → Backend activation). OpenTofu is not an engine phase. */
-export const PHASES = Object.freeze(['host-config', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
+// `backend-hold` exists only for an approved API epoch step: it proves the candidate and keeps publication closed, so
+// that the Frontend switches before `backend` publishes the new pair.
+export const PHASES = Object.freeze(['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 export const ANSIBLE_STAGES = Object.freeze(['host', 'secrets', 'base']);
 /** Every `codexia_stage` the one `site.yml` accepts (its first assertion); the local inventory and the command builder share this list. */
 export const SITE_STAGES = Object.freeze([
@@ -23,6 +25,7 @@ export const SITE_STAGES = Object.freeze([
 export function selectPhases({ changes }) {
   const wanted = {
     'host-config': changes.hostConfig === true,
+    'backend-hold': changes.backendHold === true,
     frontend: changes.frontend === true,
     'owner-setup': changes.ownerSetup === true,
     'prepare-activation': changes.prepareActivation === true,
@@ -47,10 +50,10 @@ export function ansibleStages(requested) {
 
 /** A protected operator playbook (the same one the Actions `owner-setup` mode runs), with the same target identity environment. */
 export function playbookCommand({ inventory, playbook, target, extraVarsFile }) {
-  assert.ok(['prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
+  assert.ok(['follow-backup-release.yml', 'prepare-owner-activation.yml'].includes(playbook), 'Unsupported operator playbook');
   return {
     program: 'ansible-playbook',
-    args: ['-i', inventory, `deploy/ansible/${playbook}`, '--extra-vars', `@${extraVarsFile}`],
+    args: ['-i', inventory, `deploy/ansible/${playbook}`, ...(extraVarsFile ? ['--extra-vars', `@${extraVarsFile}`] : [])],
     env: targetEnvironment(target),
   };
 }

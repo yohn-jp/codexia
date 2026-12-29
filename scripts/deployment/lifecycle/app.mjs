@@ -752,7 +752,8 @@ async function recordFailedCandidate(image) {
 }
 
 // Same application, next API epoch: the deployment must refuse it before touching the database.
-async function recordIncompatibleCandidate(image) {
+async function recordIncompatibleCandidate(image, key = 'incompatible', baseKey) {
+  check(['incompatible', 'epoch-upgrade'].includes(key), 'Invalid next epoch scenario');
   check(
     actions && shaPattern.test(sourceSha || '') && positive(runId) && positive(attempt),
     'Incompatible candidate proof must remain bound to the current Actions run',
@@ -767,11 +768,12 @@ async function recordIncompatibleCandidate(image) {
       evidence.runAttempt === attempt,
     'Incompatible candidate evidence belongs to another workflow run',
   );
-  const base = evidence.candidates[evidence.transition.to];
+  const base = evidence.candidates[baseKey ?? evidence.transition.to];
+  check(base, 'Next epoch image needs a verified base');
   rootlessPodman(['pull', image], { timeout: 180_000 });
   const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
   assert.deepEqual(observed.identity, { ...base.identity, apiEpoch: base.identity.apiEpoch + 1 }, 'Unexpected incompatible identity');
-  evidence.candidates.incompatible = {
+  evidence.candidates[key] = {
     image,
     digest: image.slice(image.indexOf('@') + 1),
     imageId: observed.imageId,
@@ -900,7 +902,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           : command === 'mirror'
             ? mirrorPreparedImages
             : command === 'record-incompatible'
-              ? () => recordIncompatibleCandidate(process.argv[3])
+              ? () => recordIncompatibleCandidate(process.argv[3], process.argv[4], process.argv[5])
               : command === 'record-failed'
                 ? () => recordFailedCandidate(process.argv[3])
                 : command === 'record-auth'
@@ -910,7 +912,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
                     : null;
   if (!operation)
     throw new Error(
-      'Usage: app.mjs [prefetch|prepare|baseline-covered|mirror|record-failed <immutable-image>|record-incompatible <immutable-image>|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
+      'Usage: app.mjs [prefetch|prepare|baseline-covered|mirror|record-failed <immutable-image>|record-incompatible <immutable-image> [scenario base-key]|record-auth <scenario> <immutable-image> [prior]|record-schema <scenario> <base-key> <immutable-image>]',
     );
   operation().catch(async error => {
     const bounded = publicError(error);

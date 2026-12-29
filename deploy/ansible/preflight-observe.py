@@ -525,25 +525,41 @@ def observe_transaction(state_dir):
         require("backupOmitted" not in data or
                 (data["backupOmitted"] is True and data["hadUnit"] and "backupRunId" not in data))
         result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
+        epoch = data.get("apiEpochUpgrade")
+        if epoch is not None:
+            require(data["hadUnit"] and isinstance(epoch, dict)
+                    and type(epoch.get("from")) is int and epoch.get("to") == epoch["from"] + 1
+                    and re.fullmatch(full_image_pattern(), epoch.get("image", ""))
+                    and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
+        pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)
         change = data.get("schemaChange")
-        if change is not None:
+        # A committed epoch step keeps its change record until the journal is cleared; nothing of it is left to resume.
+        if data["phase"] == "committed" and epoch is not None:
+            change = None
+        if change is not None or pending_frontend:
             # An interrupted approved schema change: its certified prior release is the retained rollback snapshot, and the
             # pre-change backup run is the one recorded before the DDL. Nothing here is a claim; the lifecycle re-proves it.
-            require(data["phase"] == "pending" and data["hadUnit"] and isinstance(change, dict)
-                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
-                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
-                    and re.fullmatch(full_image_pattern(), change.get("image", ""))
-                    and re.fullmatch(r"sha256:" + RAW_HASH, change.get("stepsDigest", ""))
+            require(data["phase"] == "pending" and data["hadUnit"]
+                    and (change is None or (isinstance(change, dict)
+                         and re.fullmatch(r"sha256:" + RAW_HASH, change.get("from", ""))
+                         and re.fullmatch(r"sha256:" + RAW_HASH, change.get("target", ""))
+                         and re.fullmatch(full_image_pattern(), change.get("image", ""))
+                         and re.fullmatch(r"sha256:" + RAW_HASH, change.get("stepsDigest", ""))))
                     and (data.get("backupOmitted") is True or
                          re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", data.get("backupRunId", ""))))
             snapshot = private_text(state_dir / "rollback-api.container").splitlines()
             images = [line[len("Image="):] for line in snapshot if line.startswith("Image=")]
             require(len(images) == 1 and re.fullmatch(full_image_pattern(), images[0]))
-            result["schemaChange"] = {"from": change["from"], "target": change["target"],
-                                      "stepsDigest": change["stepsDigest"],
-                                      "image": change["image"], "priorImage": images[0],
-                                      **({"backupOmitted": True} if data.get("backupOmitted") is True else
-                                         {"backupRunId": data["backupRunId"]})}
+            retained = {"priorImage": images[0],
+                        **({"backupOmitted": True} if data.get("backupOmitted") is True else
+                           {"backupRunId": data["backupRunId"]})}
+            if change is not None:
+                result["schemaChange"] = {"from": change["from"], "target": change["target"],
+                                          "stepsDigest": change["stepsDigest"],
+                                          "image": change["image"], **retained}
+        if epoch is not None:
+            result["apiEpochUpgrade"] = {"from": epoch["from"], "to": epoch["to"], "image": epoch["image"],
+                                         **({"frontendPending": True, **retained} if pending_frontend else {})}
         return result
     # An orphan temporary journal is not proof of a clean slot. Rollback copies left by an interruption around the
     # journal are only classified and cleared by the lifecycle under the host lock, and only for an existing release;
@@ -894,14 +910,22 @@ def observe():
                 setup_unit = unit
         backend = {"state": "unknown"}
         setup_container = None
-        held_change = transaction and transaction.get("schemaChange")
+        epoch_held = (transaction or {}).get("apiEpochUpgrade", {})
+        held_change = transaction and (transaction.get("schemaChange") or
+                                       (epoch_held if epoch_held.get("frontendPending") else None))
+        stopped = False
         if held_change:
             # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
             _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (0, 3, 4))
             info = (command(["podman", "inspect", "--format", "{{.Id}} {{.State.Running}} {{.ImageName}}",
                              "codexia-api"])[1].split() if containers["codexia-api"] else [])
-            require(system_evidence["gateState"] == "closed" and active.strip() not in ("active", "activating", "reloading")
-                    and (not info or (len(info) == 3 and info[1] == "false")))
+            stopped = (system_evidence["gateState"] == "closed"
+                       and active.strip() not in ("active", "activating", "reloading")
+                       and (not info or (len(info) == 3 and info[1] == "false")))
+            # An epoch step interrupted while its candidate runs is reported as that writer beside the pending journal,
+            # which the planner hands to lifecycle recovery; recovery holds it again.
+            require(stopped or (transaction or {}).get("apiEpochUpgrade"))
+        if stopped:
             backend = {"state": "held", "priorImage": held_change["priorImage"]}
         elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",

@@ -39,7 +39,10 @@
       - codexia_deployment_certificate.image == codexia_image
       - codexia_deployment_certificate.identity.sourceSha == codexia_source_sha
       - codexia_deployment_certificate.identity.profile == codexia_profile
-      - codexia_deployment_certificate.identity.apiEpoch == codexia_deployed_ui_epoch
+      - >-
+        codexia_deployment_certificate.identity.apiEpoch == codexia_deployed_ui_epoch or
+        ((codexia_api_epoch_upgrade_approved | default(false) | bool) and
+        codexia_deployment_certificate.identity.apiEpoch == codexia_deployed_ui_epoch + 1)
     fail_msg: The authenticated release certificate does not bind the published Full image to this main revision, producer artifact and deployed UI.
   vars:
     codexia_deployment_certificate: "{{ codexia_deployment_certificate_source.content | b64decode | from_json }}"

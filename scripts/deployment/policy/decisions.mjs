@@ -28,6 +28,9 @@ function record(value, fields) {
     fields.every(key => Object.hasOwn(value, key))
   );
 }
+/** The only API epoch change an existing installation may take: exactly one step forward, under its own approval. */
+export const isApiEpochStep = (from, to) => Number.isSafeInteger(from) && to === from + 1;
+
 export function validAxes(state) {
   return record(state, axes) && axes.every(key => STATES[key].includes(state[key]));
 }
@@ -58,7 +61,8 @@ export function selectRoute(
       H === 'ready' &&
       D === 'compatible' &&
       A === 'ready' &&
-      F === 'compatible' &&
+      // An interrupted epoch step may still serve the prior Frontend; the Preflight rejects every other difference.
+      ['compatible', 'incompatible'].includes(F) &&
       frontendAdmission === 'allowed' &&
       !axes.some(key => state[key] === 'unknown')
       ? 'R8'
@@ -176,12 +180,17 @@ export function assertDeploymentCompatibility({
   installedImage,
   deployedUiEpoch,
   schemaChangeApproved = false,
+  apiEpochUpgradeApproved = false,
 }) {
+  // An approved step admits the deployed UI on either side of it: the prior one before the switch, the candidate's one
+  // when an interrupted step resumes after the certified Frontend was already published.
+  const epochStep = apiEpochUpgradeApproved === true && isApiEpochStep(installed.apiEpoch, candidate.apiEpoch);
   if (
     !Number.isSafeInteger(deployedUiEpoch) ||
     deployedUiEpoch <= 0 ||
-    installed.apiEpoch !== deployedUiEpoch ||
-    candidate.apiEpoch !== deployedUiEpoch
+    (epochStep
+      ? ![installed.apiEpoch, candidate.apiEpoch].includes(deployedUiEpoch)
+      : installed.apiEpoch !== deployedUiEpoch || candidate.apiEpoch !== deployedUiEpoch)
   ) {
     throw new Error('Push deployment frontend/API epoch mismatch');
   }

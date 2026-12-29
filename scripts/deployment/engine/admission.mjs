@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { selectReleaseSource } from '../../release/components/source-selection.mjs';
 import { assertFrontendIdentity } from '../../release/frontend/verify-compatibility.mjs';
 import { assertPushDeploymentAdmission, validatePushDeploymentCertificate } from '../admission/validate.mjs';
+import { isApiEpochStep } from '../policy/decisions.mjs';
 import { deploymentTarget } from './target.mjs';
 
 const sha1 = /^[a-f0-9]{40}$/u;
@@ -20,6 +21,7 @@ export function assertCertifiedFrontend({
   backendIdentity,
   deployedUiEpoch,
   producer,
+  apiEpochUpgradeApproved = false,
 }) {
   assert.ok(archive instanceof Uint8Array && archive.length > 0, 'Frontend archive is missing');
   assert.ok(sha256.test(certifiedArchiveSha256 ?? ''), 'Certified frontend archive digest is missing');
@@ -35,7 +37,10 @@ export function assertCertifiedFrontend({
     'Frontend identity is not bound to the certified source',
   );
   assert.ok(
-    identity.apiEpoch === backendIdentity.apiEpoch && (deployedUiEpoch === undefined || identity.apiEpoch === deployedUiEpoch),
+    identity.apiEpoch === backendIdentity.apiEpoch &&
+      (deployedUiEpoch === undefined ||
+        identity.apiEpoch === deployedUiEpoch ||
+        (apiEpochUpgradeApproved === true && isApiEpochStep(deployedUiEpoch, identity.apiEpoch))),
     'Frontend and Backend API epochs differ',
   );
   // The producer receipt (run, attempt, artifact) travels with the signed Release; it must describe exactly this archive.
@@ -115,6 +120,7 @@ export async function admitCertifiedDeployment({
   expectedMainSha,
   deployedUiEpoch,
   schemaChangeApproved = false,
+  apiEpochUpgradeApproved = false,
   frontend,
   main,
   git,
@@ -126,7 +132,13 @@ export async function admitCertifiedDeployment({
   let backend;
   if (mode === 'update') {
     assert.ok(installed, 'An update needs the observed installed Backend identity');
-    backend = assertPushDeploymentAdmission(certificate, installed, { expectedMainSha, deployedUiEpoch, context, schemaChangeApproved });
+    backend = assertPushDeploymentAdmission(certificate, installed, {
+      expectedMainSha,
+      deployedUiEpoch,
+      context,
+      schemaChangeApproved,
+      apiEpochUpgradeApproved,
+    });
   } else {
     assert.ok(installed === undefined || installed === null, 'A first, adopted or restored Backend has no installed Backend to compare');
     assert.ok(
@@ -135,7 +147,12 @@ export async function admitCertifiedDeployment({
     );
     backend = validatePushDeploymentCertificate(certificate, expectedMainSha, context);
   }
-  const certifiedFrontend = assertCertifiedFrontend({ ...frontend, backendIdentity: backend.identity, deployedUiEpoch });
+  const certifiedFrontend = assertCertifiedFrontend({
+    ...frontend,
+    backendIdentity: backend.identity,
+    deployedUiEpoch,
+    apiEpochUpgradeApproved: mode === 'update' && apiEpochUpgradeApproved,
+  });
   // 署名済みReleaseは、信頼済みCIが同じ判定（assertCertifiedSources）を済ませた証拠に拘束される。VM上のGit履歴は使わない。
   if (bootstrapRelease === undefined)
     assertCertifiedSources({

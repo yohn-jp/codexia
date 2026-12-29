@@ -632,6 +632,12 @@
       "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
     },
     {
+      "id": "entry-follow-backup-release",
+      "entrypoint": "deploy/ansible/follow-backup-release.yml",
+      "mappingBasis": "derivable",
+      "classification": "Candidate REQ-OPS-001 / REQ-OPS-002; source membership follows literal playbook includes; host execution remains unverified."
+    },
+    {
       "id": "entry-prepare-owner-activation",
       "entrypoint": "deploy/ansible/prepare-owner-activation.yml",
       "mappingBasis": "derivable",
