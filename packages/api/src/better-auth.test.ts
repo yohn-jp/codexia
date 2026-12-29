@@ -95,7 +95,10 @@ test('OAuth consent context is denied to a session that is not the configured ow
     audience: 'https://codexia.example.test/api',
     mcpResource: 'https://codexia.example.test/mcp',
   });
-  await assert.rejects(operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'), /limited to the configured owner/u);
+  await assert.rejects(
+    operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'),
+    /limited to the owner and active members/u,
+  );
 });
 
 test('Better Auth refuses partial upstream OIDC settings', () => {

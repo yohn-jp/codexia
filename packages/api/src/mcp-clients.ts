@@ -96,6 +96,11 @@ export async function readCoauthorGrant(adapter: unknown, clientId: string, proj
   return readRevision(adapter as Adapter);
 }
 
+/** The revision a coauthor grant is stamped with. */
+export async function readMcpClientRevision(adapter: unknown): Promise<number> {
+  return readRevision(adapter as Adapter);
+}
+
 async function readRevision(adapter: Adapter): Promise<number> {
   const state = await adapter.findOne<{ revision: number }>({ model: STATE_MODEL, where: [{ field: 'id', value: STATE_ID }] });
   return state?.revision ?? 0;

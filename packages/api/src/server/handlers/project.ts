@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import type { ChangeOperation, ChangeProposal, ProposalEvidence, SnapshotId } from '@codexia/contracts';
+import type { ChangeOperation, ChangeProposal, ProposalEvidence, ProposalStatus, SnapshotId } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
 import type { ProjectPageCursor } from '@codexia/persistence-contracts';
 import { httpContractQueryDefault } from '../../http-contract.js';
+import { hasPermission } from '../../member-access.js';
 import { decodeProjectPageCursor, encodeProjectPageCursor } from '../../project-pagination.js';
 import type { RecentActivityStore } from '../../recent-activity-store.js';
 import type { Handler } from '../handler-context.js';
@@ -43,7 +44,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
     return store.writingStatsSnapshot(projectId, selected.pinned);
   };
   return {
-    projects_list_get: async ({ query, reply, admittedMcpClient, requireCurrentMcpAssignment, json }) => {
+    projects_list_get: async ({ query, reply, admittedMcpClient, allowedProjectIds, requireCurrentMcpAssignment, json }) => {
       const { limit = projectListLimit } = reply.request.query as { limit?: number };
       let cursor: ProjectPageCursor | undefined;
       try {
@@ -52,24 +53,34 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         throw httpFailure(400, 'INVALID_CURSOR', 'Project cursor is invalid');
       }
 
-      const page = await access.listVisibleProjectsPage(limit, cursor, admittedMcpClient?.projectIds);
+      const page = await access.listVisibleProjectsPage(limit, cursor, allowedProjectIds);
       await requireCurrentMcpAssignment(admittedMcpClient?.projectIds);
       json(200, { projects: page.projects, nextCursor: page.nextCursor ? encodeProjectPageCursor(page.nextCursor) : null });
       return;
     },
-    projects_create_post: async ({ parsedBody, requireAuthorSession, json }) => {
+    projects_create_post: async ({ parsedBody, member, requireAuthorSession, json }) => {
       const actorId = await requireAuthorSession();
       const { title } = parsedBody as { title: string };
-      const project = await store.createProject({ title: title.trim() }, actorId);
+      const project = await store.createProject({ title: title.trim(), ...(member ? { memberUserId: member.userId } : {}) }, actorId);
       json(201, project);
       return;
     },
-    review_queue_get: async ({ canReviewPrivateChangeSets, admittedMcpClient, requireCurrentMcpAssignment, json }) => {
+    review_queue_get: async ({
+      canReviewPrivateChangeSets,
+      admittedMcpClient,
+      allowedProjectIds,
+      member,
+      requireCurrentMcpAssignment,
+      json,
+    }) => {
       if (!store.reviewQueue)
         throw httpFailure(503, 'PROPOSAL_STATUS_UNAVAILABLE', 'Proposal review is not available in this Core version');
-      const projectIds = admittedMcpClient ? [...admittedMcpClient.projectIds] : null;
-      const queue = await store.reviewQueue(projectIds, { excludePrivateProposals: !canReviewPrivateChangeSets });
-      await requireCurrentMcpAssignment(projectIds ?? undefined);
+      const projectIds = allowedProjectIds ? [...allowedProjectIds] : null;
+      // A member sees unpublished sharing changes only for works it may publish; the cross-work queue omits them.
+      const queue = await store.reviewQueue(projectIds, {
+        excludePrivateProposals: member ? true : !canReviewPrivateChangeSets,
+      });
+      await requireCurrentMcpAssignment(admittedMcpClient?.projectIds);
       json(200, {
         ...queue,
         items: queue.items.map(item => ({
@@ -79,8 +90,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       });
       return;
     },
-    project_get: async ({ projectId, admittedMcpClient, json }) => {
-      const project = await findAuthorizedProject(projectId, admittedMcpClient?.projectIds);
+    project_get: async ({ projectId, allowedProjectIds, json }) => {
+      const project = await findAuthorizedProject(projectId, allowedProjectIds);
       if (!project) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project not found');
       const observation = await store.observe(projectId);
       json(200, { project, observation });
@@ -134,6 +145,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json,
       requireCurrentMcpAssignment,
       withCoauthorGrant,
+      member,
+      canReviewPrivateChangeSets,
     }) => {
       const body = parsedBody;
       if (!isRecord(body) || !isRecord(body.snapshot) || !Array.isArray(body.operations) || !body.operations.length)
@@ -161,6 +174,8 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         source,
         ...(Array.isArray(body.evidence) ? { evidence: body.evidence as ProposalEvidence[] } : {}),
       };
+      if (member && !isVisibleProposal({ proposal } as ProposalStatus, canReviewPrivateChangeSets))
+        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
       const register = async () => {
         await requireCurrentMcpAssignment();
         if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
@@ -184,7 +199,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       });
       return;
     },
-    project_approvals_post: async ({ reply, parsedBody, projectId, requireAuthorSession }) => {
+    project_approvals_post: async ({ reply, parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession }) => {
       const authorScope = await requireAuthorSession();
       const body = parsedBody;
       if (
@@ -195,13 +210,23 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         !body.operationIds.every(id => typeof id === 'string')
       )
         throw httpFailure(400, 'INVALID_APPROVAL', 'Proposal and operation IDs are required');
+      if (member && !canReviewPrivateChangeSets) {
+        const status = await store.getProposal?.(projectId, body.proposalId);
+        if (!status || !isVisibleProposal(status, false)) throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal was not found');
+      }
       await store.approve(projectId, { proposalId: body.proposalId, operationIds: body.operationIds as string[], authorScope });
       void reply.code(204).send();
       return;
     },
-    project_apply_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {
+    project_apply_post: async ({ parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession, json }) => {
       await requireAuthorSession();
       const body = parsedBody;
+      // A settings effect changes the work itself, which `approve` alone does not grant.
+      if (member && (body as ChangeOperation).effect === 'project-settings' && !hasPermission(member, projectId, 'manage'))
+        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
+      const applied = { proposal: { operations: [body as ChangeOperation] } } as ProposalStatus;
+      if (member && !isVisibleProposal(applied, canReviewPrivateChangeSets))
+        throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
       json(201, await store.apply(projectId, body as ChangeOperation));
       return;
     },
@@ -284,13 +309,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       json(200, await writingStatsSnapshot(projectId, selected));
       return;
     },
-    project_recent_activity_get: async ({ projectId, isAuthor, json, reject }) => {
+    project_recent_activity_get: async ({ projectId, isAuthor, member, json, reject }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Recent activity requires an owner identity');
         return;
       }
       if (!(await findAuthorizedProject(projectId))) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
-      const activityAuthorScope = 'owner';
+      const activityAuthorScope = member?.userId ?? 'owner';
 
       try {
         json(200, { items: await recentActivity.list(activityAuthorScope, projectId) });
@@ -300,13 +325,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         throw httpFailure(503, 'RECENT_ACTIVITY_UNAVAILABLE', 'Recent activity history is temporarily unavailable');
       }
     },
-    project_recent_activity_put: async ({ request, parsedBody, projectId, isAuthor, json, reject }) => {
+    project_recent_activity_put: async ({ request, parsedBody, projectId, isAuthor, member, json, reject }) => {
       if (!isAuthor) {
         reject(403, 'AUTHOR_SESSION_REQUIRED', 'Recent activity requires an owner identity');
         return;
       }
       if (!(await findAuthorizedProject(projectId))) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
-      const activityAuthorScope = 'owner';
+      const activityAuthorScope = member?.userId ?? 'owner';
 
       try {
         const input = parseRecentActivityInput(parsedBody);

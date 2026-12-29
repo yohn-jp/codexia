@@ -4,6 +4,7 @@ import { authClient } from '../auth-client';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { McpClientPanel } from '../settings/McpClientPanel';
+import { MembersPanel } from '../settings/MembersPanel';
 import { OwnerIdentityPanel } from '../settings/OwnerIdentityPanel';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
@@ -325,6 +326,7 @@ export function ConsoleEntry() {
               <div className={`identity-management ${styles.pageBody}`}>
                 <OwnerIdentityPanel headingLevel={2} />
                 <McpClientPanel />
+                <MembersPanel />
               </div>
             ) : (
               <BackupConsole href={consoleHref} onReauthenticate={() => void inspect()} />

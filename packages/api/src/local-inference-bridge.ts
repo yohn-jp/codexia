@@ -98,6 +98,10 @@ class LocalInferenceConnection {
     return this.session.sessionId;
   }
 
+  get ownerId(): string {
+    return this.session.ownerId;
+  }
+
   infer: LocalInference = async (input, signal, onProgress) => {
     if (this.closed || this.socket.readyState !== WebSocket.OPEN) throw new Error('Desktop inference is disconnected');
     if (!this.ready) throw new Error('Desktop inference connection is not ready');
@@ -354,14 +358,22 @@ export class LocalInferenceBridges {
 
   revokeCredential(revocation: CredentialRevocation): void {
     if (revocation.kind === 'session') this.revokeSession(revocation.sessionId);
+    if (revocation.kind === 'member') this.revokeMember(revocation.memberUserId);
     for (const call of this.calls) {
       const { authorization } = call;
       if (
         (revocation.kind === 'oauth-token' && authorization.oauthTokenId === revocation.oauthTokenId) ||
-        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId)
+        (revocation.kind === 'oauth-grant' && authorization.oauthGrantId === revocation.oauthGrantId) ||
+        (revocation.kind === 'member' && authorization.memberUserId === revocation.memberUserId)
       ) {
         call.abort();
       }
+    }
+  }
+
+  private revokeMember(userId: string): void {
+    for (const entry of this.entries.values()) {
+      if (entry.ownerId === userId) entry.close(1008, 'member access changed');
     }
   }
 

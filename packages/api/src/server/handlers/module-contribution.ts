@@ -38,6 +38,8 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       projectId,
       isAuthor,
       admittedMcpClient,
+      member,
+      allowedProjectIds,
       isBearer,
       requireMcpEffect,
       requireCurrentMcpAssignment,
@@ -105,9 +107,9 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
           domainJobId = id;
         },
         authorizeActionProposal,
-        'owner',
+        member?.userId ?? 'owner',
         mcpAllowedEffects,
-        admittedMcpClient?.projectIds,
+        allowedProjectIds,
         resolveNativeProposalActor,
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,
@@ -122,8 +124,12 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         const { clientId, userId } = admittedMcpClient;
         host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
       }
+      // The bridge runs on the owner's device, so another user's request never reaches it.
       const canUseLocalInference =
-        mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
+        !member &&
+        mcpStreamableRoute &&
+        moduleId === 'mcp' &&
+        (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
       const inference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;
       const localInference: LocalInference | undefined =
         inference &&

@@ -47,7 +47,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       signal,
       projectId,
       isBearer,
-      admittedMcpClient,
+      allowedProjectIds,
       mcpAllowedEffects,
       resolveNativeProposalActor,
       json,
@@ -58,7 +58,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           signal,
           isBearer ? 'mcp' : 'author',
           mcpAllowedEffects,
-          admittedMcpClient?.projectIds,
+          allowedProjectIds,
           resolveNativeProposalActor,
         ),
       });
@@ -75,6 +75,8 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       isBearer,
       canReviewPrivateChangeSets,
       admittedMcpClient,
+      member,
+      allowedProjectIds,
       mcpAllowedEffects,
       requireMcpEffect,
       requireCurrentMcpAssignment,
@@ -95,7 +97,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         signal,
         isBearer || requirePathParam(params, 'actionId').startsWith('mcp.') ? 'mcp' : 'author',
         mcpAllowedEffects,
-        admittedMcpClient?.projectIds,
+        allowedProjectIds,
         resolveNativeProposalActor,
       );
       const descriptor = descriptors.find(item => item.id === actionId);
@@ -105,7 +107,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           signal,
           'mcp',
           undefined,
-          admittedMcpClient.projectIds,
+          allowedProjectIds,
           resolveNativeProposalActor,
         );
         const requestedDescriptor = completeDescriptors.find(item => item.id === actionId);
@@ -164,9 +166,9 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           resolveDomainJobStart(id);
         },
         authorizeActionProposal,
-        'owner',
+        member?.userId ?? 'owner',
         mcpAllowedEffects,
-        admittedMcpClient?.projectIds,
+        allowedProjectIds,
         resolveNativeProposalActor,
         canReviewPrivateChangeSets,
         resolvePublishingAuthor,

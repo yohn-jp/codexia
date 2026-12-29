@@ -16,6 +16,7 @@ import {
   PersistenceError,
   type PersistenceReader,
   type ProjectId,
+  PUBLISHING_CHANGESET_SOURCE,
   type RevisionId,
 } from '@codexia/persistence-contracts';
 import { assertKnowledgeConfirmation, KnowledgeConfirmationError } from '@codexia/persistence-postgres';
@@ -39,6 +40,7 @@ import {
   rejectNativeChangeSet,
 } from './native-knowledge-service.js';
 import { decodeProjectAuditCursor, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
+import { isVisibleProposal } from './server/request-input.js';
 import { exportWorkArchive, importWorkArchive, WorkArchiveError } from './work-archive.js';
 
 export interface PersistenceRouteInput {
@@ -53,6 +55,10 @@ export interface PersistenceRouteInput {
   canReviewPrivateChangeSets?: boolean;
   /** Resolve an authenticated human author and enforce the existing write policy. */
   requireAuthor: () => Promise<string>;
+  /** Projects this principal may read; undefined for the owner. */
+  allowedProjectIds?: readonly string[];
+  /** Set for an additional user, who then receives the works it creates. */
+  memberUserId?: string;
 }
 
 /** Owner-only direct writes missing an existing durable receipt. Record one successful transaction, not attempted requests. */
@@ -210,6 +216,17 @@ function nativeRead<T>(
     : readNativeKnowledge(persistence, projectId, version, read);
 }
 
+/** A change set hidden from this caller cannot be decided by it either. */
+async function assertReviewable(
+  input: PersistenceRouteInput,
+  persistence: Parameters<typeof getNativeChangeSet>[0],
+  projectId: ProjectId,
+  changeSetId: Parameters<typeof getNativeChangeSet>[2],
+): Promise<void> {
+  if (!(await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets)))
+    failure(404, 'PERSISTENCE_NOT_FOUND', 'ChangeSet was not found');
+}
+
 const handlers: Record<string, PersistenceHandler> = {
   persistence_status_get: async input => {
     if (input.persistence?.checkHealth) {
@@ -223,7 +240,11 @@ const handlers: Record<string, PersistenceHandler> = {
   },
   persistence_import_post: async (input, persistence) => {
     const authorId = await input.requireAuthor();
-    return { status: 201, body: await importWorkArchive(persistence, input.body, authorId) };
+    const imported = await importWorkArchive(persistence, input.body, authorId, input.memberUserId);
+    // A replay names an existing work; it is disclosed to a member only when that work is already assigned.
+    if (imported.replayed && input.allowedProjectIds && !input.allowedProjectIds.includes(imported.project.id))
+      failure(409, 'WORK_IMPORT_CONFLICT', 'An existing project conflicts with this import identity');
+    return { status: 201, body: imported };
   },
   persistence_projects_get: async (input, persistence) => {
     const limit = input.queryLimit ?? 200;
@@ -235,7 +256,7 @@ const handlers: Record<string, PersistenceHandler> = {
     }
     const rows = await persistence.read(reader => {
       if (!reader.listProjectPage) failure(503, 'PROJECT_PAGINATION_UNAVAILABLE', 'Project pagination is unavailable');
-      return reader.listProjectPage(limit + 1, cursor);
+      return reader.listProjectPage(limit + 1, cursor, input.allowedProjectIds as ProjectId[] | undefined);
     });
     const projects = rows.slice(0, limit);
     const last = projects.at(-1);
@@ -253,6 +274,7 @@ const handlers: Record<string, PersistenceHandler> = {
           ...(typeof body.id === 'string' ? { id: body.id as ProjectId } : {}),
           title,
           settings: (body.settings ?? {}) as JsonObject,
+          ...(input.memberUserId ? { memberUserId: input.memberUserId } : {}),
         }),
       { ownerActorId: authorId },
     );
@@ -279,7 +301,13 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     await input.requireAuthor();
     const limit = requestLimit(input.query.get('limit'), 50, 200);
-    const items = await new CoreStore({ persistence }).listAuthorReviews(projectId, limit);
+    const visible = input.canReviewPrivateChangeSets === true;
+    const reviews = await new CoreStore({ persistence }).listAuthorReviews(
+      projectId,
+      limit,
+      visible ? undefined : [PUBLISHING_CHANGESET_SOURCE],
+    );
+    const items = reviews.filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible));
     return { status: 200, body: { items } };
   },
   persistence_changesets_get: async (input, persistence) => {
@@ -906,6 +934,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
     const actorId = await input.requireAuthor();
+    await assertReviewable(input, persistence, projectId, changeSetId);
     const body = input.body as Record<string, unknown>;
     const expectedVersion = integer(body.expectedVersion, 'expectedVersion', 1);
     return {
@@ -917,6 +946,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
     const actorId = await input.requireAuthor();
+    await assertReviewable(input, persistence, projectId, changeSetId);
     const body = input.body as Record<string, unknown>;
     const expectedVersion = integer(body.expectedVersion, 'expectedVersion', 1);
     return { status: 200, body: { changeSet: await rejectNativeChangeSet(persistence, projectId, changeSetId, expectedVersion, actorId) } };
@@ -925,6 +955,7 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
     await input.requireAuthor();
+    await assertReviewable(input, persistence, projectId, changeSetId);
     const body = input.body as Record<string, unknown>;
     const expectedVersion = integer(body.expectedVersion, 'expectedVersion', 1);
     return { status: 200, body: await applyNativeChangeSet(persistence, projectId, changeSetId, expectedVersion) };

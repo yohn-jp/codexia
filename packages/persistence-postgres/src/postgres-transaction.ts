@@ -1030,6 +1030,16 @@ export class PostgresTransaction implements PersistenceTransaction {
       toJson(command.settings ?? {}),
     ]);
     const project = mapProject(firstRow(result));
+    if (command.memberUserId !== undefined) {
+      // The grant fails with the project if the user is no longer an active member permitted to create.
+      const granted = await this.query(
+        `INSERT INTO project_member(project_id, user_id, permissions)
+         SELECT $1, user_id, ARRAY['read', 'write', 'propose', 'approve', 'publish', 'manage']
+         FROM member WHERE user_id = $2 AND active AND create_projects FOR SHARE`,
+        [project.id, command.memberUserId],
+      );
+      if (granted.rowCount !== 1) throw new PersistenceError('validation', 'Project creation is not permitted for this user');
+    }
     if (this.ownerActorId)
       await this.recordProjectAudit({
         projectId: project.id,
