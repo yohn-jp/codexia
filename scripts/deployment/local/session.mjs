@@ -1032,7 +1032,7 @@ export async function runLocalBootstrap({ command, deps }) {
         (await deps.recoverInterruptedUpdate?.({ apiEpoch: release.admission.certificate.identity.apiEpoch }))
       ) {
         changeStarted = true;
-        ui.notice('中断した API epoch 更新を復旧しました。公開は停止したまま、再観測して承認を取り直します');
+        ui.notice('中断した API epoch 更新を復旧しました。再観測して承認を取り直します');
       }
       // A browser step by the Owner: an interactive run waits here and continues with a new observation.
       const ownerRegistered = async () => {

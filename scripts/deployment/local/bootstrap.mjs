@@ -1275,7 +1275,12 @@ export async function buildDeps(
       quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'),
       target,
-      baseEnvironment,
+      // lifecycle.mjs drives the service account's user manager, which is reached through its session bus.
+      baseEnvironment: {
+        ...baseEnvironment,
+        XDG_RUNTIME_DIR: `/run/user/${os.userInfo().uid}`,
+        DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${os.userInfo().uid}/bus`,
+      },
     }),
     publishFrontend: publisherFor,
   };
@@ -1661,6 +1666,8 @@ export async function buildDeps(
     async recoverInterruptedUpdate({ apiEpoch }) {
       const { host } = await hostObserver({ skipSchemaPlan: true });
       if (!interruptedEpochStep(host, apiEpoch)) return false;
+      // The observation taken before recovery no longer describes this VM.
+      preflight = null;
       await ports.lifecycle.recover();
       return true;
     },

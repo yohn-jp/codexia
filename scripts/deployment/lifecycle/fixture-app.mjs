@@ -223,7 +223,7 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   });
   assert.equal(await gate(ctx), 'closed');
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).apiEpochUpgrade.frontendPending, true);
-  // The ordinary invocation recovers the running candidate into the hold and finishes forward.
+  // The next playbook invocation recovers the running candidate into the hold and finishes forward.
   await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed', varsFile: resume });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, image);

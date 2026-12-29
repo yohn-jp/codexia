@@ -478,7 +478,10 @@ async function schemaUntouched(change, priorImage) {
 // Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.
 async function holdAPI() {
   fs.mkdirSync(path.dirname(holdDropin), { recursive: true, mode: 0o700 });
-  durableWrite(holdDropin, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
+  // Replaced by rename: an existing hold is never observed truncated.
+  const next = `${holdDropin}.tmp`;
+  durableWrite(next, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
+  fs.renameSync(next, holdDropin);
   fsyncDirectory(path.dirname(holdDropin));
   fsyncDirectory(quadlet);
   await mutateSystemctl('--user', 'daemon-reload');
