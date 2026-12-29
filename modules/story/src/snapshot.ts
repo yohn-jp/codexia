@@ -5,7 +5,7 @@ import {
   SNAPSHOT_READ_MANY_LIMIT,
   type SnapshotReader,
 } from '@codexia/contracts';
-import { splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
+import { manuscriptIdForPath, NATIVE_DOCUMENT_PATH, splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { inferStoryEntityType, STORY_SOURCE_PREFIXES } from '@codexia/contracts/story-notes';
 import YAML from 'yaml';
 import type { StoryEntity, StoryGraphInput, StoryLink } from './domain/index.js';
@@ -110,20 +110,6 @@ function extractLinks(entityId: string, raw: Record<string, unknown>, links: Sto
   }
 }
 
-// Core projects native PostgreSQL documents at documents/<documentId>.md.
-const NATIVE_DOCUMENT_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
-
-function manuscriptId(filePath: string): string | null {
-  const nativeId = NATIVE_DOCUMENT_PATH.exec(filePath)?.[1];
-  // Keep the legacy manuscript ID namespace unchanged and separate from native IDs.
-  if (nativeId) return `doc-ms-${nativeId}`;
-  if (!filePath.startsWith('manuscript/') || !filePath.endsWith('.md')) return null;
-  return filePath
-    .replace(/^manuscript\//, 'ms-')
-    .replace(/\//g, '-')
-    .replace(/\.md$/, '');
-}
-
 function entityFromMetadata(
   filePath: string,
   raw: Record<string, unknown>,
@@ -146,7 +132,7 @@ function entityFromMetadata(
 }
 
 function parseStoryEntity(file: StoryFile): StoryEntity | null {
-  const id = manuscriptId(file.path);
+  const id = manuscriptIdForPath(file.path);
   if (id !== null) {
     const { metadata, body } = splitManuscriptMarkdown(file.content);
     return {
@@ -189,7 +175,7 @@ async function readFiles(
       .filter(filePath =>
         filePath.startsWith('documents/')
           ? NATIVE_DOCUMENT_PATH.test(filePath)
-          : filePath.endsWith('.yaml') || filePath.endsWith('.yml') || manuscriptId(filePath) !== null,
+          : filePath.endsWith('.yaml') || filePath.endsWith('.yml') || manuscriptIdForPath(filePath) !== null,
       ),
   );
   for (const path of nativeByPath.keys()) pathSet.add(path);

@@ -33,6 +33,21 @@ export function splitManuscriptMarkdown(
   return { metadata: metadata as Record<string, unknown>, prefix: content.slice(0, bodyStart), body: content.slice(bodyStart) };
 }
 
+// Core projects native PostgreSQL documents at documents/<documentId>.md.
+export const NATIVE_DOCUMENT_PATH = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u;
+
+/** The manuscript ID that scene context reports for a body file, or null for a path that is not a manuscript. */
+export function manuscriptIdForPath(filePath: string): string | null {
+  const nativeId = NATIVE_DOCUMENT_PATH.exec(filePath)?.[1];
+  // Keep the legacy manuscript ID namespace unchanged and separate from native IDs.
+  if (nativeId) return `doc-ms-${nativeId}`;
+  if (!filePath.startsWith('manuscript/') || !filePath.endsWith('.md')) return null;
+  return filePath
+    .replace(/^manuscript\//, 'ms-')
+    .replace(/\//g, '-')
+    .replace(/\.md$/, '');
+}
+
 /** `slice` bounds for [start, end), widened where an edge would split a surrogate pair. */
 export function codePointRange(text: string, start: number, end: number): [number, number] {
   // codePointAt exceeds U+FFFF only on the leading half of a pair.
