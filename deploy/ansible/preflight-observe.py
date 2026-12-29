@@ -393,7 +393,7 @@ REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'sessions', (SELECT count(*) FROM codexia_auth.session),
     'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
     'authorizationCodes',
-    (SELECT count(*) FROM codexia_auth.verification WHERE value LIKE '{{"type":"authorization_code",%'),
+    (SELECT count(*) FROM codexia_auth.verification WHERE CASE WHEN value IS JSON OBJECT THEN (value::json ->> 'type') IS NOT DISTINCT FROM 'authorization_code' ELSE false END),
     'firstOwnerGrants',
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier = 'codexia:first-owner-passkey:v1'),
     'ownerRecoveryGrants',
