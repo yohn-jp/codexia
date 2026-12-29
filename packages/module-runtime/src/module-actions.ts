@@ -1,4 +1,4 @@
-import type { ActionResult, ModuleAction, ModuleContext, ValueSchema } from '@codexia/contracts';
+import { type ActionResult, ContractError, type ModuleAction, type ModuleContext, type ValueSchema } from '@codexia/contracts';
 import { z } from 'zod/v4';
 
 export interface ModuleActionOptions {
@@ -26,11 +26,13 @@ export function parseRecord(value: unknown, label = 'input', errorCode?: string)
 export function declaredInput<T extends z.ZodType>(schema: T, label = 'input'): ValueSchema<z.output<T>> {
   return {
     parse(value) {
-      const result = schema.safeParse(parseRecord(value, label));
-      if (result.success) return result.data;
-      throw new TypeError(
-        result.error.issues.map(issue => (issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message)).join('; '),
-      );
+      // Core host actions reach the runtime without defineModuleAction, so the input error code belongs here.
+      return validateModuleActionInput(() => {
+        const result = schema.safeParse(parseRecord(value, label));
+        if (result.success) return result.data;
+        const issues = result.error.issues.map(issue => (issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message));
+        throw new TypeError([...new Set(issues)].join('; '));
+      });
     },
     toJSONSchema: () => z.toJSONSchema(schema, { io: 'input' }),
   };
@@ -52,7 +54,7 @@ export function validateModuleActionInput<T>(parse: () => T): T {
   try {
     return parse();
   } catch (error) {
-    if (error instanceof TypeError && !errorCode(error)) throw moduleActionInputError(error.message);
+    if (error instanceof ContractError || (error instanceof TypeError && !errorCode(error))) throw moduleActionInputError(error.message);
     throw error;
   }
 }

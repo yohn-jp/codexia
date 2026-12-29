@@ -373,6 +373,8 @@ export function createSearchActions(
       const terms = [...registry.terms.filter(term => term.id !== id), nextTerm].sort((left, right) => left.id.localeCompare(right.id));
       const next = parseTermRegistry({ ...registry, terms });
       const content = boundedRegistryContent(next);
+      const term = next.terms.find(candidate => candidate.id === id);
+      if (!term) throw new Error('Term was not retained in the normalized registry');
       const operation: ChangeOperation = {
         id: `search-${randomUUID()}`,
         generation: 0,
@@ -384,7 +386,7 @@ export function createSearchActions(
           { path: input.targetPath, revision: target.revision },
         ],
         writes: [{ path: TERM_REGISTRY_PATH, revision, content }],
-        message: `Update terminology entry: ${input.canonical}`,
+        message: `Update terminology entry: ${term.canonical}`,
       };
       const proposal = await context.propose(
         [operation],
@@ -398,12 +400,12 @@ export function createSearchActions(
               { path: TERM_REGISTRY_PATH, revision },
               { path: input.targetPath, revision: target.revision },
             ],
-            details: { termId: id, canonical: input.canonical, aliases: input.aliases, targetPath: input.targetPath },
+            details: { termId: id, canonical: term.canonical, aliases: term.aliases, targetPath: term.targetPath },
           },
         ],
       );
       registries.delete(snapshotKey(context.reader.snapshot));
-      return { ok: true, snapshot: context.reader.snapshot, data: { term: nextTerm, proposal } } as ActionResult;
+      return { ok: true, snapshot: context.reader.snapshot, data: { term, proposal } } as ActionResult;
     }),
     defineModuleAction('search.terms.linkKnowledge', 'propose', knowledgeLinkInput, async (raw, context) => {
       const input = raw as { knowledgeId: string; targetPath: string };
