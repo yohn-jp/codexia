@@ -389,37 +389,35 @@ test('native merge tools require an observed digest and delegate read and propos
   ]);
 });
 
-test('list_change_sets and get_change_set cover entity proposals and Knowledge ChangeSets together', async () => {
-  const entity = {
-    proposal: { id: 'entity-proposal', operations: [{ id: 'op', writes: [{ path: 'story/a.yaml', content: 'body' }] }], evidence: [] },
-    state: 'proposed',
-  };
+test('list_change_sets uses a single bounded review Action and forwards typed references', async () => {
   const knowledgeId = '55555555-5555-4555-8555-555555555555';
-  const knowledge = { id: knowledgeId, status: 'proposed', operations: [{}] };
-  const nativePages: unknown[] = [];
-  const { tools } = setup([], (id, input): ActionResult => {
-    const { offset } = (input ?? {}) as { offset?: number };
-    if (id === 'core.proposals.list') return { ok: true, snapshot, data: { proposals: offset ? [] : [entity], total: 1 } };
-    if (id === 'core.changesets.list') {
-      nativePages.push(input);
-      return { ok: true, snapshot, data: { changeSets: [knowledge], hasMore: false } };
-    }
-    if (id === 'core.proposals.get')
-      return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
-    return { ok: true, snapshot, data: { changeSet: { id: knowledgeId } } };
+  const cursor = {
+    projectId: 'p',
+    subject: 'subject',
+    privateVisible: false,
+    after: { kind: 'core-proposal', id: 'entity', createdAt: '2026-01-01T00:00:00.000000Z' },
+  };
+  const first = { current: true, change_sets: [{ change_set_id: 'entity', reference_kind: 'core-proposal' }], next_cursor: cursor };
+  const second = { current: true, change_sets: [{ change_set_id: knowledgeId, reference_kind: 'native-change-set' }] };
+  const { tools, calls } = setup([], (id, input): ActionResult => {
+    if (id === 'core.reviews.list') return { ok: true, snapshot, data: (input as { cursor?: unknown }).cursor ? second : first };
+    if (id === 'core.reviews.get')
+      return { ok: true, snapshot, data: { reference_kind: 'native-change-set', changeSet: { id: knowledgeId } } };
+    return { ok: false, snapshot, error: { code: 'NOT_FOUND', message: 'Unknown Action', retryable: false } };
   });
-  const list = async (offset: number, limit: number) =>
-    ((await registered(tools, 'list_change_sets').handler({ offset, limit }, sdkContext())) as { structuredContent: unknown })
-      .structuredContent;
-  const entitySummary = { change_set_id: 'entity-proposal', kind: 'story', status: 'proposed', paths: ['story/a.yaml'] };
-  const knowledgeItem = { change_set_id: knowledgeId, kind: 'knowledge', status: 'proposed', submitted_at: undefined, operation_count: 1 };
-
-  assert.deepEqual(await list(0, 50), { change_sets: [entitySummary, knowledgeItem] });
-  // A page filled by the first source still reports the Knowledge ChangeSets behind it.
-  assert.deepEqual(await list(0, 1), { change_sets: [entitySummary], next_offset: 1 });
-  assert.deepEqual(await list(1, 1), { change_sets: [knowledgeItem] });
-  assert.deepEqual(nativePages.at(-1), { limit: 1, offset: 0 });
-  const found = await registered(tools, 'get_change_set').handler({ change_set_id: knowledgeId }, sdkContext());
+  const list = async (value: Record<string, unknown>) =>
+    ((await registered(tools, 'list_change_sets').handler(value, sdkContext())) as { structuredContent: unknown }).structuredContent;
+  assert.deepEqual(await list({ limit: 1 }), first);
+  assert.deepEqual(await list({ limit: 1, cursor }), second);
+  assert.deepEqual(
+    calls.map(call => call.id),
+    ['core.reviews.list', 'core.reviews.list'],
+  );
+  const found = await registered(tools, 'get_change_set').handler(
+    { change_set_id: knowledgeId, reference_kind: 'native-change-set' },
+    sdkContext(),
+  );
+  assert.deepEqual(calls.at(-1)?.input, { id: knowledgeId, authority: 'native-change-set' });
   assert.deepEqual((found as { structuredContent: { data: unknown } }).structuredContent.data, { changeSet: { id: knowledgeId } });
 });
 
@@ -477,7 +475,7 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
           manuscriptFileRevision: 'file-revision',
         },
       };
-    if (id === 'core.proposals.get')
+    if (id === 'core.proposals.get' || id === 'core.reviews.get')
       return { ok: false, snapshot, error: { code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found', retryable: false } };
     if (id === 'diagnostics.proposeLintFix')
       return { ok: true, snapshot, data: null, proposals: [{ id: 'registered-fix', snapshot, operations: [], source: 'module' }] };

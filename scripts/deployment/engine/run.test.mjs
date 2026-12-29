@@ -48,12 +48,12 @@ const identity = (sourceSha, extra = {}) => ({
   platform: 'linux/amd64',
   migrationFingerprint: schemaFingerprint,
   persistenceFormat: 1,
-  apiEpoch: 1,
+  apiEpoch: 15,
   ...extra,
 });
 
 /** A simulated world: the host and edge the observation ports read, and the executables that change it. */
-function build({ mode = 'update', sources, git, main, mutateCertificate, candidateEpoch = 1 }) {
+function build({ mode = 'update', sources, git, main, mutateCertificate, candidateEpoch = 15 }) {
   const archive = Buffer.from('certified frontend archive');
   const archiveSha256 = createHash('sha256').update(archive).digest('hex');
   const certificate = {
@@ -115,7 +115,7 @@ function build({ mode = 'update', sources, git, main, mutateCertificate, candida
   const frontendRunning = version => ({
     deployment: { versionId: 'v1' },
     frontendState: 'running',
-    frontend: { ...frontendIdentity, version, apiEpoch: version === frontendIdentity.version ? candidateEpoch : 1 },
+    frontend: { ...frontendIdentity, version, apiEpoch: version === frontendIdentity.version ? candidateEpoch : 15 },
     frontendArtifactDigest: version === frontendIdentity.version ? archiveSha256 : h('9'),
   });
   const backendRunning = (image, ident) => ({ state: 'running', writer: { image, identity: ident, authMode: 'better-auth' } });
@@ -258,7 +258,7 @@ function request(s, stateDirectory, overrides = {}) {
       certificate: s.certificate,
       ...(mode === 'update' ? { installed: { image: installedImage, identity: s.installedIdentity } } : {}),
       expectedMainSha: s.certificate.verifiedMainSha,
-      ...(mode === 'bootstrap' ? {} : { deployedUiEpoch: 1 }),
+      ...(mode === 'bootstrap' ? {} : { deployedUiEpoch: 15 }),
       frontend: {
         archive: s.archive,
         certifiedArchiveSha256: s.archiveSha256,
@@ -433,10 +433,10 @@ test('an update admits, plans, locks, deploys and re-observes in order with real
   }
 });
 
-const epochStep = () => setup('update', undefined, undefined, { candidateEpoch: 2 });
+const epochStep = () => setup('update', undefined, undefined, { candidateEpoch: 16 });
 
-test('an API epoch step proves the closed candidate, switches the Frontend, then opens publication', async () => {
-  const { s, state, cleanup } = epochStep();
+test('an API epoch advance across several versions proves the closed candidate, switches the Frontend, then opens publication', async () => {
+  const { s, state, cleanup } = setup('update', undefined, undefined, { candidateEpoch: 17 });
   try {
     assert.deepEqual(s.plan.requiredApprovals, ['api-epoch-upgrade']);
     const calls = [];
@@ -447,7 +447,7 @@ test('an API epoch step proves the closed candidate, switches the Frontend, then
     });
     assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
     assert.deepEqual(effects(calls), ['ansible:deploy:unlocked', 'frontend:locked', 'ansible:deploy:unlocked']);
-    assert.deepEqual(served, [[true, 1], true, [true, 2]]);
+    assert.deepEqual(served, [[true, 15], true, [true, 17]]);
   } finally {
     cleanup();
   }
@@ -495,8 +495,8 @@ test('a corrected release on a switched Frontend is proven and held again before
       phase: 'pending',
       sha256: h('9'),
       apiEpochUpgrade: {
-        from: 1,
-        to: 2,
+        from: 15,
+        to: 16,
         image: `ghcr.io/yohn-jp/codexia-backend@${digest('9')}`,
         frontendPending: true,
         priorImage: installedImage,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { delegationPreset } from '@codexia/contracts';
 import { type BrowserContext, expect, test } from '@playwright/test';
 import { consoleLabels } from '../../app/src/console/labels.js';
 import { signInLabels } from '../../app/src/sign-in-labels.js';
@@ -276,31 +277,30 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
     await expect(page.getByLabel('クライアントURL')).toHaveValue('https://chatgpt.com/oauth/client.json');
     await page.getByLabel('クライアントURL').fill(clientId);
-    await page.getByLabel(first, { exact: true }).check();
-    await expect(page.getByLabel(`共同執筆を許可: ${first}`, { exact: true })).not.toBeChecked();
+    await page.getByLabel(first, { exact: true }).selectOption('propose');
+    await expect(page.getByLabel(first, { exact: true })).toHaveValue('propose');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await expect(page.getByText(`${host} に次の作品を許可します:`, { exact: true })).toBeVisible();
-    await expect(page.getByText(`${first}（提案モード）`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`${first}（提案 /`, { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
 
     await page.reload();
-    await expect(permitted).toContainText(`作品: ${first}（提案モード）`);
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
-    await page.getByLabel(second, { exact: true }).check();
-    await page.getByLabel(`共同執筆を許可: ${second}`, { exact: true }).check();
+    await expect(permitted).toContainText(`作品: ${first}（提案 /`);
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
+    await page.getByLabel(second, { exact: true }).selectOption('apply');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
-    await expect(page.getByText(`${second}（共同執筆モード）`, { exact: true })).toBeVisible();
-    await expect(page.getByText('モードの変更により既存の接続は失効します。外部AIで再接続してください。', { exact: true })).toBeVisible();
+    await expect(page.getByText(`${second}（共同執筆 /`, { exact: false })).toBeVisible();
+    await expect(page.getByText('権限の変更により既存の接続は失効します。外部AIで再接続してください。', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(permitted).toContainText(`作品: ${first}（提案モード）`);
-    await expect(permitted).toContainText(`作品: ${second}（共同執筆モード）`);
+    await expect(permitted).toContainText(`作品: ${first}（提案 /`);
+    await expect(permitted).toContainText(`作品: ${second}（共同執筆 /`);
 
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
-    await expect(page.getByLabel(`共同執筆を許可: ${second}`, { exact: true })).toBeChecked();
-    await page.getByLabel(first, { exact: true }).uncheck();
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
+    await expect(page.getByLabel(second, { exact: true })).toHaveValue('apply');
+    await page.getByLabel(first, { exact: true }).selectOption('none');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
 
     // An independently loaded owner tab revokes coauthor access using the still-fresh owner session.
@@ -309,27 +309,34 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     try {
       await other.goto(`${origin}/console/identity`);
       const otherPermitted = other.getByRole('list', { name: '許可した外部AI' }).getByRole('listitem').filter({ hasText: host });
-      await expect(otherPermitted).toContainText(`作品: ${second}（共同執筆モード）`);
-      const status = await other.evaluate(async clientId => {
-        const endpoint = '/api/auth/codexia/owner-security/mcp-clients';
-        const response = await fetch(endpoint, { cache: 'no-store' });
-        if (!response.ok) throw new Error('Client permissions could not be read');
-        const list = (await response.json()) as {
-          revision: number;
-          clients: Array<{ clientId: string; projectIds: string[] }>;
-        };
-        const client = list.clients.find(item => item.clientId === clientId);
-        if (!client) throw new Error('Client not found');
-        const saved = await fetch(`${endpoint}/set`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ clientId, projectIds: client.projectIds, coauthorProjectIds: [], revision: list.revision }),
-        });
-        return saved.status;
-      }, clientId);
+      await expect(otherPermitted).toContainText(`作品: ${second}（共同執筆 /`);
+      const status = await other.evaluate(
+        async ({ clientId, propose }) => {
+          const endpoint = '/api/auth/codexia/owner-security/mcp-clients';
+          const response = await fetch(endpoint, { cache: 'no-store' });
+          if (!response.ok) throw new Error('Client permissions could not be read');
+          const list = (await response.json()) as {
+            revision: number;
+            clients: Array<{ clientId: string; delegations: import('@codexia/contracts').ProjectDelegations }>;
+          };
+          const client = list.clients.find(item => item.clientId === clientId);
+          if (!client) throw new Error('Client not found');
+          const saved = await fetch(`${endpoint}/set`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              clientId,
+              delegations: Object.fromEntries(Object.keys(client.delegations).map(id => [id, propose])),
+              revision: list.revision,
+            }),
+          });
+          return saved.status;
+        },
+        { clientId, propose: delegationPreset('propose') },
+      );
       expect(status).toBe(200);
       await other.reload();
-      await expect(otherPermitted).toContainText(`作品: ${second}（提案モード）`);
+      await expect(otherPermitted).toContainText(`作品: ${second}（提案 /`);
     } finally {
       await other.close();
     }
@@ -337,17 +344,17 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('一覧が更新されていたため、変更していません。確認してやり直してください。', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'パスキーで認証して保存', exact: true })).toHaveCount(0);
-    await expect(permitted).toContainText(`作品: ${first}（提案モード）`);
-    await expect(permitted).toContainText(`作品: ${second}（提案モード）`);
+    await expect(permitted).toContainText(`作品: ${first}（提案 /`);
+    await expect(permitted).toContainText(`作品: ${second}（提案 /`);
 
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
-    await expect(page.getByLabel(`共同執筆を許可: ${second}`, { exact: true })).not.toBeChecked();
-    await page.getByLabel(first, { exact: true }).uncheck();
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
+    await expect(page.getByLabel(second, { exact: true })).toHaveValue('propose');
+    await page.getByLabel(first, { exact: true }).selectOption('none');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await page.getByRole('button', { name: 'パスキーで認証して保存', exact: true }).click();
     await expect(page.getByText('許可を保存しました。', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(permitted).toContainText(`作品: ${second}（提案モード）`);
+    await expect(permitted).toContainText(`作品: ${second}（提案 /`);
     await expect(permitted).not.toContainText(first);
 
     await permitted.getByRole('button', { name: '許可を削除', exact: true }).click();

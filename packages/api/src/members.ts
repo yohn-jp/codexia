@@ -1,12 +1,13 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
+import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema, sameDelegations } from '@codexia/contracts';
 import { APIError, createAuthEndpoint, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
-import { listMcpClientGrants } from './mcp-clients.js';
-import { MEMBER_PERMISSIONS, type MemberAccessStore, mayCoauthor, permittedProjectIds } from './member-access.js';
+import { advanceMcpClientRevision, listMcpClientGrants } from './mcp-clients.js';
+import { hasPermission, MEMBER_PERMISSIONS, type MemberAccessStore, mayCoauthor, permittedProjectIds } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
 // Additional users (docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc). Better Auth owns identities, sessions and
@@ -50,8 +51,7 @@ export interface MemberMcpGrant {
   readonly id: string;
   readonly userId: string;
   readonly clientId: string;
-  readonly projectIds: string[];
-  readonly coauthorProjectIds: string[];
+  readonly delegations: ProjectDelegations;
 }
 
 export function memberMcpGrantId(userId: string, clientId: string): string {
@@ -378,10 +378,32 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         if (!options.existingProjectIds) throw new APIError('SERVICE_UNAVAILABLE', { code: 'MEMBER_PROJECTS_UNAVAILABLE' });
         const existing = new Set(await options.existingProjectIds(ids));
         if (ids.some(id => !existing.has(id))) reject('BAD_REQUEST', 'MEMBER_ACCESS_INVALID');
-        await withMemberMutationLock(body.userId, async () => {
-          await access.assign(body.userId, body.createProjects, grants);
-          await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
-        });
+        await withMemberMutationLock(body.userId, () =>
+          withSessionWithdrawalLock(options.issuer, async () => {
+            // Withdraw the earlier MCP credentials before changing the business assignment; a partial failure never
+            // expands an existing token. Do not sign out the user's human sessions.
+            await adapter.transaction(async transaction => {
+              const clients = await transaction.findMany<MemberMcpGrant>({
+                model: MEMBER_MCP_GRANT_MODEL,
+                where: [{ field: 'userId', value: body.userId }],
+                limit: 1000,
+              });
+              if (clients.length) await advanceMcpClientRevision(transaction);
+              for (const { clientId } of clients) {
+                await transaction.deleteMany({
+                  model: 'oauthConsent',
+                  where: [
+                    { field: 'userId', value: body.userId },
+                    { field: 'clientId', value: clientId },
+                  ],
+                });
+                await revokeClientCredentials(transaction, clientId, body.userId);
+              }
+            });
+            await access.assign(body.userId, body.createProjects, grants);
+            await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
+          }),
+        );
         // Long-running streams and calls admitted under the earlier assignment stop now.
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
         return ctx.json(await summarize(adapter));
@@ -470,14 +492,13 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
     ]);
     return {
       availableClientIds: registered.map(grant => grant.clientId),
-      clients: own.map(({ clientId, projectIds, coauthorProjectIds }) => ({ clientId, projectIds, coauthorProjectIds })),
+      clients: own.map(({ clientId, delegations }) => ({ clientId, delegations })),
     };
   }
 
   const revoked = (userId: string, clientId: string) =>
     options.onRevoked({ kind: 'oauth-grant', oauthGrantId: oauthGrantId(options.issuer, userId, clientId) });
   const clientId = z.string().min(1).max(2048);
-  const ids = z.array(z.string().uuid()).max(200);
 
   async function removeDelegation(transaction: Writer, userId: string, client: string) {
     await transaction.deleteMany({
@@ -505,7 +526,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
       {
         method: 'POST',
         requireHeaders: true,
-        body: z.strictObject({ clientId, projectIds: ids.min(1), coauthorProjectIds: ids.optional() }),
+        body: z.strictObject({ clientId, delegations: projectDelegationsSchema }),
       },
       async ctx => {
         const userId = await requireActiveMember(ctx, true);
@@ -515,13 +536,27 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
           reject('NOT_FOUND', 'MCP_CLIENT_NOT_FOUND');
         const held = await access.read(userId);
         const readable = new Set(held ? permittedProjectIds(held) : []);
-        const projectIds = [...new Set(body.projectIds)].sort();
-        const coauthorProjectIds = [...new Set(body.coauthorProjectIds ?? [])].sort();
-        const coauthorable = (id: string) => Boolean(held && mayCoauthor(held, id));
-        if (projectIds.some(id => !readable.has(id)) || coauthorProjectIds.some(id => !projectIds.includes(id) || !coauthorable(id)))
+        if (
+          !held ||
+          Object.entries(body.delegations).some(
+            ([id, delegation]) =>
+              !readable.has(id) ||
+              CHANGE_OPERATION_EFFECTS.some(effect => {
+                const mode = delegation.effects[effect];
+                return (
+                  mode !== 'deny' &&
+                  (!hasPermission(held, id, 'propose') ||
+                    (mode === 'apply' && (!mayCoauthor(held, id) || (effect === 'project-settings' && !hasPermission(held, id, 'manage')))))
+                );
+              }),
+          )
+        )
           reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+        const previous = await findMemberMcpGrant(adapter, userId, body.clientId);
+        if (previous && sameDelegations(previous.delegations, body.delegations)) return ctx.json(await summarize(adapter, userId));
         await adapter.transaction(async transaction => {
           // Any change of the delegation ends the earlier consent, so no issued token keeps the earlier mode.
+          await advanceMcpClientRevision(transaction);
           await removeDelegation(transaction, userId, body.clientId);
           await transaction.create({
             model: MEMBER_MCP_GRANT_MODEL,
@@ -529,12 +564,11 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
               id: memberMcpGrantId(userId, body.clientId),
               userId,
               clientId: body.clientId,
-              projectIds,
-              coauthorProjectIds,
+              delegations: body.delegations,
             },
             forceAllowId: true,
           });
-          await audit(transaction, userId, userId, 'mcp.set', { clientId: body.clientId, projectIds, coauthorProjectIds });
+          await audit(transaction, userId, userId, 'mcp.set', { clientId: body.clientId, delegations: body.delegations });
         });
         revoked(userId, body.clientId);
         return ctx.json(await summarize(adapter, userId));
@@ -548,6 +582,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
         const userId = await requireActiveMember(ctx, true);
         const adapter = ctx.context.adapter;
         await adapter.transaction(async transaction => {
+          await advanceMcpClientRevision(transaction);
           await removeDelegation(transaction, userId, ctx.body.clientId);
           await audit(transaction, userId, userId, 'mcp.remove', { clientId: ctx.body.clientId });
         });
@@ -604,7 +639,6 @@ export function memberManagement(options: MemberManagementOptions) {
   const { ownerId, access } = options;
   const string = (fieldName?: string, required = true) => ({ type: 'string' as const, required, ...(fieldName ? { fieldName } : {}) });
   const date = (fieldName: string, required = true) => ({ type: 'date' as const, required, fieldName });
-  const strings = (fieldName: string) => ({ type: 'string[]' as const, required: true, fieldName });
   return {
     id: 'codexia-members',
     schema: {
@@ -636,8 +670,7 @@ export function memberManagement(options: MemberManagementOptions) {
         fields: {
           userId: string('user_id'),
           clientId: string('client_id'),
-          projectIds: strings('project_ids'),
-          coauthorProjectIds: strings('coauthor_project_ids'),
+          delegations: { type: 'json', required: true },
         },
       },
       [AUDIT_MODEL]: {

@@ -41,8 +41,9 @@ import {
   type Commit,
   CoreReadModel,
   type LiteralSearchResult,
+  type ManuscriptHistoryPage,
+  type ManuscriptRange,
   type ManuscriptSnapshot,
-  type ManuscriptSnapshotMeta,
   type Tree,
   type WritingStats,
 } from './read-model.js';
@@ -125,8 +126,8 @@ export class CoreStore implements MutationCoordinator {
     return (await this.readTreeSnapshot(projectId)).tree;
   }
 
-  async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
-    return this.reads.readSceneSnapshot(projectId, sceneId, pinned);
+  async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId, range?: ManuscriptRange) {
+    return this.reads.readSceneSnapshot(projectId, sceneId, pinned, range);
   }
 
   async resolveSnapshotDocument(projectId: string, path: string, pinned?: SnapshotId) {
@@ -167,6 +168,13 @@ export class CoreStore implements MutationCoordinator {
 
   async listAuthorReviews(projectId: string, limit = 50, excludeSources?: readonly string[]): Promise<AuthorReviewItem[]> {
     return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
+  }
+
+  reviewPage(...args: Parameters<ModuleProposals['reviewPage']>): ReturnType<ModuleProposals['reviewPage']> {
+    return this.proposals.reviewPage(...args);
+  }
+  reviewDetails(...args: Parameters<ModuleProposals['reviewDetails']>): ReturnType<ModuleProposals['reviewDetails']> {
+    return this.proposals.reviewDetails(...args);
   }
 
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
@@ -238,8 +246,9 @@ export class CoreStore implements MutationCoordinator {
     manuscriptId: string,
     sceneId?: string,
     pinned?: SnapshotId,
-  ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
-    return this.reads.listManuscriptSnapshots(projectId, manuscriptId, sceneId, pinned);
+    options?: { limit?: number; before?: string },
+  ): Promise<ManuscriptHistoryPage> {
+    return this.reads.listManuscriptSnapshots(projectId, manuscriptId, sceneId, pinned, options);
   }
 
   async readManuscriptSnapshot(
@@ -248,8 +257,9 @@ export class CoreStore implements MutationCoordinator {
     manuscriptId: string,
     sceneId?: string,
     pinned?: SnapshotId,
+    range?: ManuscriptRange,
   ): Promise<{ snapshot: SnapshotId; manuscriptSnapshot: ManuscriptSnapshot }> {
-    return this.reads.readManuscriptSnapshot(projectId, snapshotId, manuscriptId, sceneId, pinned);
+    return this.reads.readManuscriptSnapshot(projectId, snapshotId, manuscriptId, sceneId, pinned, range);
   }
 
   async status(projectId: string) {

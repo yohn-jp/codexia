@@ -108,8 +108,8 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
   if (key === 'app-update') recipe += 'LABEL org.codexia.lifecycle-scenario="app-update"\n';
   if (failed) recipe += 'ENTRYPOINT ["/bin/false"]\n';
   if (nextEpoch) {
-    const edit =
-      'const fs=require("fs"),f="/app/update-identity.json",i=JSON.parse(fs.readFileSync(f));i.apiEpoch+=1;fs.writeFileSync(f,JSON.stringify(i))';
+    const delta = key === 'epoch-upgrade' ? 2 : 1;
+    const edit = `const fs=require("fs"),f="/app/update-identity.json",i=JSON.parse(fs.readFileSync(f));i.apiEpoch+=${delta};fs.writeFileSync(f,JSON.stringify(i))`;
     recipe += `USER root\nRUN node -e '${edit}'\nUSER node\n`;
   }
   await install(ctx, `${key}.Dockerfile`, recipe, dockerfile);
@@ -200,7 +200,7 @@ async function assertHealthy(ctx, image) {
   assert.equal(await gate(ctx), 'open');
 }
 
-/** The same application one API epoch ahead: held after its proof, published once the Frontend epoch matches. */
+/** The same application two API epochs ahead: held after its proof, published once the Frontend epoch matches. */
 async function runEpochUpgrade(ctx, baseKey, baseImage) {
   await ctx.setState('api_epoch_upgrade', 'IN_PROGRESS');
   const image = await candidate(ctx, 'epoch-upgrade', baseImage, { baseKey, nextEpoch: true });
@@ -248,7 +248,7 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed' });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, image);
-  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch, installed + 1);
+  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch, installed + 2);
   assert.equal(await db(ctx, sentinelQuery), 'preserved');
   await ctx.setState('api_epoch_upgrade', 'PASS', 'approved step held closed until the Frontend epoch matched, then published forward');
   return image;

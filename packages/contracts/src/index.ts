@@ -1,3 +1,4 @@
+import { z } from 'zod';
 /** Public, transport-neutral campaign contract v1. No platform or domain dependencies. */
 import { exceedsProposalByteLimit, MAX_PROPOSAL_BYTES, normalizedOperation, normalizedProposal } from './proposal-normalization.js';
 import { PUBLISHING_EPISODES_KEY } from './publishing-episodes.js';
@@ -158,8 +159,53 @@ export interface FileChange extends FileRevision {
   /** Exact PostgreSQL manuscript edits; omitted by legacy full-document proposals. */
   textChanges?: readonly { fromUtf16: number; toUtf16: number; insert: string }[];
 }
-const CHANGE_OPERATION_EFFECTS = ['manuscript', 'structure', 'metadata', 'project-settings', 'settings', 'migration'] as const;
+export const CHANGE_OPERATION_EFFECTS = ['manuscript', 'structure', 'metadata', 'project-settings', 'settings', 'migration'] as const;
 export type EffectClass = (typeof CHANGE_OPERATION_EFFECTS)[number];
+export const COAUTHOR_EFFECTS = ['manuscript', 'structure', 'metadata', 'project-settings'] as const satisfies readonly EffectClass[];
+export const DELEGATION_MODES = ['deny', 'propose', 'apply'] as const;
+export type DelegationMode = (typeof DELEGATION_MODES)[number];
+export const projectDelegationSchema = z
+  .strictObject({
+    compute: z.boolean(),
+    effects: z.record(z.enum(CHANGE_OPERATION_EFFECTS), z.enum(DELEGATION_MODES)),
+  })
+  .refine(({ effects }) =>
+    CHANGE_OPERATION_EFFECTS.every(effect => effects[effect] !== 'apply' || (COAUTHOR_EFFECTS as readonly EffectClass[]).includes(effect)),
+  );
+export type ProjectDelegation = z.infer<typeof projectDelegationSchema>;
+export const projectDelegationsSchema = z
+  .record(z.uuid(), projectDelegationSchema)
+  .refine(value => Object.keys(value).length >= 1 && Object.keys(value).length <= 200);
+export type ProjectDelegations = z.infer<typeof projectDelegationsSchema>;
+export function delegationPreset(mode: 'read' | 'propose' | 'apply'): ProjectDelegation {
+  return {
+    compute: true,
+    effects: Object.fromEntries(
+      CHANGE_OPERATION_EFFECTS.map(effect => [
+        effect,
+        mode === 'read' ? 'deny' : mode === 'apply' && (COAUTHOR_EFFECTS as readonly EffectClass[]).includes(effect) ? 'apply' : 'propose',
+      ]),
+    ) as ProjectDelegation['effects'],
+  };
+}
+export function sameDelegation(a: ProjectDelegation, b: ProjectDelegation): boolean {
+  return a.compute === b.compute && CHANGE_OPERATION_EFFECTS.every(effect => a.effects[effect] === b.effects[effect]);
+}
+export function sameDelegations(a: ProjectDelegations, b: ProjectDelegations): boolean {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([id, value]) => b[id] !== undefined && sameDelegation(value, b[id]))
+  );
+}
+export function delegationDecision(delegation: ProjectDelegation | undefined, effects: readonly EffectClass[]): DelegationMode {
+  if (
+    !delegation ||
+    !effects.length ||
+    effects.some(effect => !CHANGE_OPERATION_EFFECTS.includes(effect) || delegation.effects[effect] === 'deny')
+  )
+    return 'deny';
+  return effects.every(effect => delegation.effects[effect] === 'apply') ? 'apply' : 'propose';
+}
 export interface ChangeOperation {
   id: string;
   generation: number;
@@ -426,6 +472,9 @@ export interface ModuleActionContext {
   eventPrincipal?(): Promise<string | null>;
   /** Revalidate the request before an MCP tool sends its completed result. */
   authorizeResult?(): Promise<void>;
+  /** Root MCP request has multiple assignments but no selected project. */
+  projectSelectionRequired?: boolean;
+  mcpDelegations?: ProjectDelegations;
   /** Explicit read-only composition with another project of this owner. */
   linkedReader(projectId: string): Promise<SnapshotReader>;
   signal: AbortSignal;
@@ -530,11 +579,8 @@ export interface McpEventHost {
   };
   /** The project this subscriber may read now; undefined once any permission is withdrawn. */
   projectFor(principal: string): Promise<string | undefined>;
-  /**
-   * Every proposal and Knowledge ChangeSet an MCP client may read in one project, in the shapes
-   * `core.proposals.list` and `core.changesets.list` return.
-   */
-  readChangeSets(projectId: string): Promise<{ proposals: readonly unknown[]; changeSets: readonly unknown[] }>;
+  /** Current visible review summaries, using the same references and states as list_change_sets. */
+  readChangeSets(projectId: string): Promise<readonly unknown[]>;
 }
 export interface ModuleContext {
   cacheDirectory: string;

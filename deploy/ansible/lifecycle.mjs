@@ -389,7 +389,9 @@ function parseIntent() {
         (v.hadUnit &&
           v.backupRunId !== undefined &&
           Number.isSafeInteger(v.apiEpochUpgrade.from) &&
-          v.apiEpochUpgrade.to === v.apiEpochUpgrade.from + 1 &&
+          v.apiEpochUpgrade.from >= 8 &&
+          Number.isSafeInteger(v.apiEpochUpgrade.to) &&
+          v.apiEpochUpgrade.to > v.apiEpochUpgrade.from &&
           /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.apiEpochUpgrade.image ?? '') &&
           [undefined, true].includes(v.apiEpochUpgrade.frontendPending))),
     'Invalid deployment transaction intent',
@@ -1441,7 +1443,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }
   }
   const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
-  // The API epoch moves only one approved step, with a verified backup. In a held resumption the current release record
+  // The API epoch may move forward under explicit approval, with a verified backup. In a held resumption the current release record
   // was verified above to be the retained prior one.
   const priorIdentity = hadUnit ? json(release).identity : undefined;
   const epochUpgrade =
@@ -1451,7 +1453,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   requireState(
     !epochUpgrade ||
       (cfg.apiEpochUpgradeApproved === true &&
-        epochUpgrade.to === epochUpgrade.from + 1 &&
+        Number.isSafeInteger(epochUpgrade.from) &&
+        epochUpgrade.from >= 8 &&
+        Number.isSafeInteger(epochUpgrade.to) &&
+        epochUpgrade.to > epochUpgrade.from &&
         cfg.identity.persistenceFormat === priorIdentity.persistenceFormat &&
         !backupOmitted),
     'Stale deployment admission: the API epoch step is not approved for this release',

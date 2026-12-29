@@ -225,7 +225,7 @@ function createApiServer(
   const mcpEvents = eventAccess && {
     subscriptions: eventAccess.subscriptions,
     projectFor: eventAccess.projectFor,
-    readChangeSets: (projectId: string) => readMcpChangeSets(options.store, options.persistence, projectId),
+    readChangeSets: (projectId: string) => readMcpChangeSets(options.store, projectId),
   };
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);
@@ -296,23 +296,35 @@ function createApiServer(
     });
     done();
   });
-  app.setErrorHandler((error: FastifyError, request, reply) => {
+  app.setErrorHandler(async (error: FastifyError, request, reply) => {
     // Admission and non-MCP errors keep ApiError. Only authenticated MCP
     // POSTs that reached the JSON parser get the JSON-RPC parse error.
     const route = request.routeOptions.url;
     const mcpPost = request.method === 'POST' && (route === '/mcp' || route === '/api/projects/:projectId/modules/mcp/streamable');
     if (
       mcpPost &&
-      requestAdmission.routeContexts.has(request) &&
       error.statusCode === 400 &&
       !error.validationContext &&
       (error instanceof SyntaxError || error.code === 'FST_ERR_CTP_INVALID_JSON_BODY' || error.code === 'FST_ERR_CTP_EMPTY_JSON_BODY')
     ) {
-      void reply
-        .code(400)
-        .type('application/json; charset=utf-8')
-        .send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
-      return;
+      try {
+        // A malformed body has no project selector. Authenticate before reporting its JSON-RPC error.
+        const policy = route === '/mcp' ? 'mcp' : 'mcp-module';
+        await requestAdmission.admit(
+          request.raw,
+          reply.raw,
+          (request.params ?? {}) as Record<string, string>,
+          queryOf(request.raw),
+          policy,
+        );
+        void reply
+          .code(400)
+          .type('application/json; charset=utf-8')
+          .send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+        return;
+      } catch (admissionError) {
+        error = admissionError as FastifyError;
+      }
     }
     let failure: HttpFailure;
     if (isHttpFailure(error)) failure = error;
@@ -407,14 +419,38 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         requestAdmission.checkPathParams(params);
-        const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+        // The project of an MCP tool call is part of its JSON body. Admit it once, after the bounded body parser.
+        if (policy !== 'mcp' && policy !== 'mcp-module') {
+          const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+          requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
+        }
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
           if (!requestContentTypes.includes(contentType)) {
+            // Preserve the OAuth challenge for unauthenticated MCP requests even without a body.
+            if (policy === 'mcp' || policy === 'mcp-module') {
+              await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+            }
             throw httpFailure(415, 'JSON_REQUIRED', 'Send a supported request body');
           }
         }
+      },
+      preValidation: async (request, reply) => {
+        if (policy !== 'mcp' && policy !== 'mcp-module') return;
+        const params = (request.params ?? {}) as Record<string, string>;
+        const query = queryOf(request.raw);
+        const crossOrigin = requestAdmission.checkOrigin(request.raw, reply.raw, true, true);
+        const admitted = await requestAdmission.admit(
+          request.raw,
+          reply.raw,
+          params,
+          query,
+          policy,
+          undefined,
+          contract?.admission,
+          request.body,
+        );
         requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
       },
       onSend: async (request, reply, payload) => {
@@ -794,7 +830,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       issuer: betterAuth.issuer,
       audience: betterAuth.mcpResource,
       introspectAccessToken: betterAuth.introspectAccessToken,
-      projectIdsFor: betterAuth.mcpClientProjectIds,
+      delegationsFor: betterAuth.mcpClientDelegations,
       isActiveMember: betterAuth.isActiveMember,
       ownerClientIds,
       ownerSubject: ownerSubject,

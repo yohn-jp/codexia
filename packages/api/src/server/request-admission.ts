@@ -1,5 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { type ActionDescriptor, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
+import {
+  type ActionDescriptor,
+  delegationDecision,
+  MCP_OAUTH_SCOPE_BY_EFFECT,
+  protectedResourceMetadataUrl,
+  sameDelegation,
+} from '@codexia/contracts';
 import type { FastifyRequest, HTTPMethods } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
 import { withMemberMutationLock } from '../better-auth/mutation-lock.js';
@@ -186,7 +192,7 @@ export function createRequestAdmission(dependencies: {
     if (!projectId || !hasPermission(access, projectId, 'read')) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
     if (requirement !== 'read-then-effect' && !hasPermission(access, projectId, requirement)) throw denied();
   };
-  const admit: AdmitRequest = async (request, response, params, query, policy, deadline, declared) => {
+  const admit: AdmitRequest = async (request, response, params, query, policy, deadline, declared, parsedBody) => {
     if (declared?.exactOrigin && !sameOrigin(request, trustProxy)) {
       throw httpFailure(403, 'CROSS_ORIGIN_REQUEST', 'The authentication operation requires the exact same origin');
     }
@@ -195,6 +201,7 @@ export function createRequestAdmission(dependencies: {
     const needsAuth = policy !== 'public';
     const isRead = request.method === 'GET' || request.method === 'HEAD';
     let resolvedProjectId = params.projectId ?? '';
+    let projectSelectionRequired = false;
     // An explicit descriptor policy delegates to the existing action resolver.
     const declaredMcp = declared?.mcp;
     const authHeader = request.headers.authorization;
@@ -280,17 +287,39 @@ export function createRequestAdmission(dependencies: {
         rejectOAuth(error);
       }
     }
-    if (standaloneMcpRoute && admittedMcpClient) {
+    if (mcpStreamableRoute && admittedMcpClient) {
       const requested = query.getAll('projectId');
-      if (requested.length > 1 || requested[0] === '') {
-        throw httpFailure(400, 'INVALID_PROJECT', 'Specify at most one projectId');
-      }
+      if (requested.length > 1 || requested[0] === '') throw httpFailure(400, 'INVALID_PROJECT', 'Specify at most one projectId');
+      if (params.projectId && requested[0] && params.projectId !== requested[0])
+        throw httpFailure(400, 'INVALID_PROJECT', 'The fixed transport project does not match the query');
+      const fixed = params.projectId ?? requested[0];
+      const calls = (Array.isArray(parsedBody) ? parsedBody : [parsedBody]).filter(
+        (body): body is { method: 'tools/call'; params?: { name?: string; arguments?: { project_id?: unknown } } } =>
+          !!body && typeof body === 'object' && (body as { method?: unknown }).method === 'tools/call',
+      );
       const assigned = admittedMcpClient.projectIds;
-      const projectId = requested[0] ?? (assigned.length === 1 ? assigned[0] : undefined);
-      if (!projectId)
-        throw httpFailure(400, 'MCP_PROJECT_REQUIRED', 'Specify projectId when the OAuth client has several project assignments');
-      assertAssignedProject(projectId, assigned);
-      resolvedProjectId = projectId;
+      const selectors = calls.filter(call => call.params?.name !== 'list_projects').map(call => call.params?.arguments?.project_id);
+      const required = selectors.some(id => id === undefined) && !fixed && assigned.length !== 1;
+      if (selectors.some(id => id !== undefined && (typeof id !== 'string' || !assigned.includes(id))))
+        throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
+      const explicit = [...new Set(selectors.filter((id): id is string => typeof id === 'string'))];
+      if (explicit.length > 1 || (fixed && explicit.some(id => id !== fixed)))
+        throw httpFailure(400, 'INVALID_PROJECT', 'A transport request may select only one project');
+      const selected = fixed ?? explicit[0] ?? (assigned.length === 1 ? assigned[0] : undefined);
+      projectSelectionRequired = required || !selected;
+      // Control/discovery requests are stateless. The catalog needs an admitted host but cannot execute a project tool
+      // until selection is explicit. The chosen host is never returned as an implicit current project to the caller.
+      resolvedProjectId = selected ?? '';
+      if (!selected) {
+        for (const id of assigned) {
+          if (await findAuthorizedProject(id, assigned)) {
+            resolvedProjectId = id;
+            break;
+          }
+        }
+        if (!resolvedProjectId) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
+      }
+      assertAssignedProject(resolvedProjectId, assigned);
     }
     if (admittedMcpClient && policy === 'persistence') {
       throw httpFailure(403, 'OAUTH_MCP_PERSISTENCE_DENIED', 'Standalone MCP clients cannot use the direct persistence API');
@@ -305,15 +334,25 @@ export function createRequestAdmission(dependencies: {
     const effectPermission = (effect: ActionDescriptor['effect']): MemberPermission => (effect === 'propose' ? 'propose' : 'read');
     const hasAuth = isAuthor || isBearer;
     // Without a selected work there is nothing to check yet: the handler restricts results to the assignment.
-    const holdsEffect = (effect: ActionDescriptor['effect']): boolean => !resolvedProjectId || holds(effectPermission(effect));
+    const holdsEffect = (effect: ActionDescriptor['effect']): boolean => {
+      if (resolvedProjectId && !holds(effectPermission(effect))) return false;
+      const delegation = admittedMcpClient?.delegations[resolvedProjectId];
+      return (
+        !admittedMcpClient ||
+        effect === 'read' ||
+        (effect === 'compute' ? delegation?.compute === true : Object.values(delegation?.effects ?? {}).some(mode => mode !== 'deny'))
+      );
+    };
     const effects = ['read', 'compute', 'propose'] as const;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
+      if (admittedMcpClient) {
+        const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
+        if (!admittedMcpClient.scopes.includes(requiredScope)) {
+          if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
+          throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
+        }
+      }
       if (!holdsEffect(effect)) throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      if (!admittedMcpClient) return;
-      const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
-      if (admittedMcpClient.scopes.includes(requiredScope)) return;
-      if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
-      throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
     };
     if (admittedMcpClient && (declaredMcp === 'read' || (!declared && isRead && !mcpStreamableRoute))) {
       requireMcpEffect('read');
@@ -396,7 +435,15 @@ export function createRequestAdmission(dependencies: {
                   if (!principal.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
                     throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
                   deadline?.throwIfAborted();
-                  const mayApply: MayApply = operations => !member || mayApplyOperations(member, resolvedProjectId, operations);
+                  const mayApply: MayApply = operations => {
+                    const decision = delegationDecision(
+                      principal.delegations[resolvedProjectId],
+                      operations.map(operation => operation.effect),
+                    );
+                    if (decision === 'deny')
+                      throw httpFailure(403, 'MCP_OPERATION_DENIED', 'This operation is not delegated for the selected project');
+                    return decision === 'apply' && (!member || mayApplyOperations(member, resolvedProjectId, operations));
+                  };
                   if (revision === undefined) return action(undefined, mayApply);
                   return action(
                     {
@@ -422,11 +469,19 @@ export function createRequestAdmission(dependencies: {
     const requireCurrentMcpAssignment = async (projectIds: readonly string[] = []): Promise<void> => {
       if (!admittedMcpClient || !authenticateOAuthMcp) return;
       try {
-        const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId, admittedMcpClient.userId);
+        const current = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer));
+        const assigned = current.projectIds;
         if (!resolvedProjectId && [...referencedProjects, ...projectIds].some(id => !assigned.includes(id)))
           throw httpFailure(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'MCP client assignment changed during the request');
-        for (const id of referencedProjects) assertAssignedProject(id, assigned);
-        for (const id of projectIds) assertAssignedProject(id, assigned);
+        for (const id of [...referencedProjects, ...projectIds]) {
+          assertAssignedProject(id, assigned);
+          const before = admittedMcpClient.delegations[id];
+          const after = current.delegations[id];
+          if (!before || !after || !sameDelegation(before, after))
+            throw httpFailure(403, 'MCP_OPERATION_DENIED', 'MCP project delegation changed during the request');
+        }
+        if (admittedMcpClient.scopes.some(scope => !current.scopes.includes(scope)))
+          throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'MCP token scope changed during the request');
         for (const id of projectIds) referencedProjects.add(id);
       } catch (error) {
         if (!(error instanceof OAuthAuthenticationError)) throw error;
@@ -448,6 +503,7 @@ export function createRequestAdmission(dependencies: {
       ...assignmentView(),
       commit,
       projectId: resolvedProjectId,
+      ...(projectSelectionRequired ? { projectSelectionRequired: true } : {}),
       isAuthor,
       ownerId,
       isBearer,

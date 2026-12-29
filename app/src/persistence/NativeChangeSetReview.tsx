@@ -287,8 +287,15 @@ function operationTarget(operation: ChangeSetOperation): string {
   return operationDescriptor(operation)?.target(operation) ?? '対象を確認できません';
 }
 
-function operationFields(operation: ChangeSetOperation): ReviewField[] {
-  return operationDescriptor(operation)?.fields(operation) ?? [];
+function operationFields(operation: ChangeSetOperation, operations: readonly ChangeSetOperation[] = []): ReviewField[] {
+  const fields = operationDescriptor(operation)?.fields(operation) ?? [];
+  if (operation.type !== 'document.create' || !operation.command.parentId) return fields;
+  const parent = operations.find(
+    candidate => candidate.type === 'document.create' && candidate.command.documentId === operation.command.parentId,
+  );
+  return parent?.type === 'document.create'
+    ? fields.map(field => (field.label === '親文書' ? { ...field, value: parent.command.title } : field))
+    : fields;
 }
 
 function versionValue(operation: ChangeSetOperation): number | null | undefined {
@@ -872,7 +879,7 @@ export function NativeChangeSetReview({
                         <div className={styles.diffSide({ side: 'after' })}>
                           <span className={styles.diffLabel}>変更後</span>
                           <dl className={`native-review-fields ${styles.fields}`}>
-                            {operationFields(operation).map(field => (
+                            {operationFields(operation, current.operations).map(field => (
                               <div className={styles.fieldRow} key={field.label}>
                                 <dt className={styles.fieldLabel}>{field.label}</dt>
                                 <dd className={styles.fieldValue}>

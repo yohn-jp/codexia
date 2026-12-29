@@ -1,8 +1,11 @@
+import { type ProjectDelegations, sameDelegations } from '@codexia/contracts';
 import { useEffect, useId, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
-import { CheckInput, TextInput } from '../ui/Field';
+import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
+import { DelegationEditor } from './DelegationEditor';
+import { delegationSummary } from './delegation-editor';
 import * as styles from './identity-management.css';
 import { mcpEndpointUrl, probeMcpPublication } from './mcp-endpoint';
 import { requireFreshOwnerPasskey } from './owner-reauthentication';
@@ -32,9 +35,8 @@ interface Draft {
   readonly existing: boolean;
   readonly revision: number;
   readonly clientId: string;
-  readonly projectIds: readonly string[];
-  readonly coauthorProjectIds: readonly string[];
-  readonly previousCoauthorProjectIds: readonly string[];
+  readonly delegations: ProjectDelegations;
+  readonly previousDelegations: ProjectDelegations;
   readonly confirming: boolean;
 }
 
@@ -47,10 +49,6 @@ async function allWorks(): Promise<Work[]> {
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
   return works;
-}
-
-function modeLabel(projectId: string, coauthorProjectIds: readonly string[]): string {
-  return coauthorProjectIds.includes(projectId) ? '共同執筆モード' : '提案モード';
 }
 
 function hostName(clientId: string): string {
@@ -143,10 +141,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     setBusy(false);
   }
 
-  const modeChanged =
-    draft !== null &&
-    (draft.coauthorProjectIds.length !== draft.previousCoauthorProjectIds.length ||
-      draft.coauthorProjectIds.some(projectId => !draft.previousCoauthorProjectIds.includes(projectId)));
+  const modeChanged = draft?.existing && !sameDelegations(draft.delegations, draft.previousDelegations);
   const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
 
   return (
@@ -155,7 +150,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
         外部AI（MCP）
       </Heading>
       <p className={styles.intro}>
-        許可したクライアントは作品ごとに提案モード（既定）または共同執筆モードで利用できます。共同執筆モードでは作者の個別承認を待たずに作品を変更できます。許可の追加だけでは外部公開は有効になりません。
+        許可したクライアントは作品ごとに閲覧・分析・提案・直接反映の範囲を設定できます。直接反映では作者の個別承認を待たずに作品を変更します。許可の追加だけでは外部公開は有効になりません。
       </p>
       <EndpointUrl label="接続先URL" url={mcpEndpointUrl(window.location.origin)} />
       <p className={styles.hint} role="status">
@@ -194,20 +189,11 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
               <div className={styles.itemMain}>
                 <h4 className={styles.heading({ level: 'h4' })}>{hostName(client.clientId)}</h4>
                 <p className={styles.meta}>{client.clientId}</p>
-                {client.projectIds.map(projectId => (
+                {Object.entries(client.delegations).map(([projectId, delegation]) => (
                   <p className={styles.meta} key={projectId}>
-                    作品: {titleOf(projectId)}（{modeLabel(projectId, client.coauthorProjectIds)}）
+                    作品: {titleOf(projectId)}（{delegationSummary(delegation)}）
                   </p>
                 ))}
-                {/* With several works, a client has to name one in the URL. */}
-                {client.projectIds.length > 1 &&
-                  client.projectIds.map(projectId => (
-                    <EndpointUrl
-                      key={projectId}
-                      label={`${titleOf(projectId)}の接続先URL`}
-                      url={mcpEndpointUrl(window.location.origin, projectId)}
-                    />
-                  ))}
               </div>
               {removing?.clientId === client.clientId ? (
                 <div>
@@ -237,19 +223,20 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
                     onClick={() => {
                       setMessage('');
                       setRemoving(null);
-                      const projectIds = client.projectIds.filter(projectId => loaded.works.some(work => work.id === projectId));
+                      const delegations = Object.fromEntries(
+                        Object.entries(client.delegations).filter(([projectId]) => loaded.works.some(work => work.id === projectId)),
+                      );
                       setDraft({
                         existing: true,
                         revision: loaded.list.revision,
                         clientId: client.clientId,
-                        projectIds,
-                        coauthorProjectIds: client.coauthorProjectIds.filter(projectId => projectIds.includes(projectId)),
-                        previousCoauthorProjectIds: client.coauthorProjectIds,
+                        delegations,
+                        previousDelegations: client.delegations,
                         confirming: false,
                       });
                     }}
                   >
-                    作品・モードを変更
+                    作品・権限を変更
                   </Button>
                   <Button
                     tone="quiet"
@@ -281,9 +268,8 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
               existing: false,
               revision: loaded.list.revision,
               clientId: '',
-              projectIds: [],
-              coauthorProjectIds: [],
-              previousCoauthorProjectIds: [],
+              delegations: {},
+              previousDelegations: {},
               confirming: false,
             });
           }}
@@ -296,7 +282,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
           className={styles.providerForm}
           onSubmit={event => {
             event.preventDefault();
-            if (draft.projectIds.length === 0) setMessage('作品を1件以上選んでください。');
+            if (Object.keys(draft.delegations).length === 0) setMessage('作品を1件以上選んでください。');
             else {
               setMessage('');
               setDraft({ ...draft, clientId: draft.clientId.trim(), confirming: true });
@@ -329,49 +315,12 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
             placeholder="https://example.com/oauth/client.json"
             onChange={event => setDraft({ ...draft, clientId: event.target.value })}
           />
-          <fieldset>
-            <legend>利用できる作品</legend>
-            {loaded.works.length === 0 && <p className={styles.empty}>作品がありません。</p>}
-            {loaded.works.map(work => (
-              <div className={styles.itemMain} key={work.id}>
-                <label className={styles.meta}>
-                  <CheckInput
-                    type="checkbox"
-                    checked={draft.projectIds.includes(work.id)}
-                    onChange={event =>
-                      setDraft({
-                        ...draft,
-                        projectIds: event.target.checked
-                          ? [...draft.projectIds, work.id]
-                          : draft.projectIds.filter(projectId => projectId !== work.id),
-                        coauthorProjectIds: event.target.checked
-                          ? draft.coauthorProjectIds
-                          : draft.coauthorProjectIds.filter(projectId => projectId !== work.id),
-                      })
-                    }
-                  />{' '}
-                  {work.title}
-                </label>
-                <label className={styles.meta}>
-                  <CheckInput
-                    type="checkbox"
-                    aria-label={`共同執筆を許可: ${work.title}`}
-                    disabled={!draft.projectIds.includes(work.id) || busy}
-                    checked={draft.coauthorProjectIds.includes(work.id)}
-                    onChange={event =>
-                      setDraft({
-                        ...draft,
-                        coauthorProjectIds: event.target.checked
-                          ? [...draft.coauthorProjectIds, work.id]
-                          : draft.coauthorProjectIds.filter(projectId => projectId !== work.id),
-                      })
-                    }
-                  />{' '}
-                  共同執筆を許可
-                </label>
-              </div>
-            ))}
-          </fieldset>
+          <DelegationEditor
+            works={loaded.works}
+            value={draft.delegations}
+            disabled={busy}
+            onChange={delegations => setDraft({ ...draft, delegations })}
+          />
           <div className={styles.providerActions}>
             <Button type="submit" disabled={busy}>
               内容を確認
@@ -387,26 +336,22 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
           <p className={styles.confirmText}>{hostName(draft.clientId)} に次の作品を許可します:</p>
           <p className={styles.meta}>{draft.clientId}</p>
           <ul>
-            {draft.projectIds.map(projectId => (
+            {Object.entries(draft.delegations).map(([projectId, delegation]) => (
               <li key={projectId}>
-                {titleOf(projectId)}（{modeLabel(projectId, draft.coauthorProjectIds)}）
+                {titleOf(projectId)}（{delegationSummary(delegation)}）
               </li>
             ))}
           </ul>
-          {draft.coauthorProjectIds.length > 0 && (
-            <p className={styles.confirmText}>共同執筆を許可した作品では、外部AIが個別承認なしで変更できます。</p>
+          {Object.values(draft.delegations).some(delegation => Object.values(delegation.effects).includes('apply')) && (
+            <p className={styles.confirmText}>直接反映を許可した操作は、外部AIが個別承認なしで変更できます。</p>
           )}
-          {Boolean(modeChanged) && <p className={styles.hint}>モードの変更により既存の接続は失効します。外部AIで再接続してください。</p>}
+          {Boolean(modeChanged) && <p className={styles.hint}>権限の変更により既存の接続は失効します。外部AIで再接続してください。</p>}
           <div className={styles.providerActions}>
             <Button
               type="button"
               disabled={busy}
               onClick={() =>
-                void run(
-                  { type: 'set', clientId: draft.clientId, projectIds: draft.projectIds, coauthorProjectIds: draft.coauthorProjectIds },
-                  draft.revision,
-                  '許可を保存しました。',
-                )
+                void run({ type: 'set', clientId: draft.clientId, delegations: draft.delegations }, draft.revision, '許可を保存しました。')
               }
             >
               {busy ? '再認証・保存中…' : 'パスキーで認証して保存'}

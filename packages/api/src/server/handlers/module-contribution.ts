@@ -40,6 +40,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       response,
       params,
       projectId,
+      projectSelectionRequired,
       isAuthor,
       admittedMcpClient,
       member,
@@ -122,17 +123,32 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         false,
         requireCurrentMcpAssignment,
       );
+      if (projectSelectionRequired) host.projectSelectionRequired = true;
+      if (admittedMcpClient) host.mcpDelegations = admittedMcpClient.delegations;
       // The SDK may return a streaming Response before the tool has completed.
       if (mcpStreamableRoute && admittedMcpClient) host.authorizeResult = requireCurrentMcpAssignment;
-      if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
+      if (
+        mcpStreamableRoute &&
+        !projectSelectionRequired &&
+        moduleId === 'mcp' &&
+        admittedMcpClient &&
+        mcpAllowedEffects?.includes('read') &&
+        eventPrincipalFor
+      ) {
         const { clientId, userId } = admittedMcpClient;
         host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
       }
       const canUseLocalInference =
         mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
-      const inference = canUseLocalInference
-        ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization, member?.userId)
-        : undefined;
+      const inference =
+        projectSelectionRequired && admittedMcpClient
+          ? Object.entries(admittedMcpClient.delegations)
+              .filter(([, delegation]) => delegation.compute)
+              .map(([id]) => localInferenceForProject?.(id, admittedMcpClient.authorization, member?.userId))
+              .find(Boolean)
+          : canUseLocalInference
+            ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization, member?.userId)
+            : undefined;
       const localInference: LocalInference | undefined =
         inference &&
         (async (...args) => {

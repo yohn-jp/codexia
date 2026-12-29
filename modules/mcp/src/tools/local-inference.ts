@@ -2,7 +2,7 @@ import { ASSISTANT_QUESTION_MAX_LENGTH, type LocalInference } from '@codexia/con
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { actionResult, errorResult, guarded, outputResult, requireSameSnapshot } from './shared.js';
+import { actionResult, errorResult, guarded, outputResult, projectInput, requireSameSnapshot } from './shared.js';
 
 const sceneIdSchema = z
   .string()
@@ -17,22 +17,20 @@ const characterIdSchema = z
 const scopeSchema = z.enum(['author', 'character', 'reader']);
 const purposeSchema = z.enum(['setting-qa', 'continuation-options', 'first-read-reaction']);
 
-const localInferenceInputSchema = z
-  .strictObject({
-    scene_id: sceneIdSchema.describe('Saved scene ID'),
-    scope: scopeSchema.describe('Narrative scope for the source-bound prompt'),
-    character_id: characterIdSchema.optional().describe('Required when scope is character'),
-    purpose: purposeSchema.describe('Prompt purpose'),
-    question: z.string().trim().min(1).max(ASSISTANT_QUESTION_MAX_LENGTH).describe('Question to include in the prompt'),
-  })
-  .superRefine((input, ctx) => {
-    if (input.scope === 'character' && input.character_id === undefined) {
-      ctx.addIssue({ code: 'custom', path: ['character_id'], message: 'character_id is required when scope is character' });
-    }
-    if (input.scope !== 'character' && input.character_id !== undefined) {
-      ctx.addIssue({ code: 'custom', path: ['character_id'], message: 'character_id is only valid when scope is character' });
-    }
-  });
+const localInferenceInputSchema = projectInput({
+  scene_id: sceneIdSchema.describe('Saved scene ID'),
+  scope: scopeSchema.describe('Narrative scope for the source-bound prompt'),
+  character_id: characterIdSchema.optional().describe('Required when scope is character'),
+  purpose: purposeSchema.describe('Prompt purpose'),
+  question: z.string().trim().min(1).max(ASSISTANT_QUESTION_MAX_LENGTH).describe('Question to include in the prompt'),
+}).superRefine((input, ctx) => {
+  if (input.scope === 'character' && input.character_id === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['character_id'], message: 'character_id is required when scope is character' });
+  }
+  if (input.scope !== 'character' && input.character_id !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['character_id'], message: 'character_id is only valid when scope is character' });
+  }
+});
 
 const promptPreviewSchema = z.object({
   system: z.string().min(1),

@@ -751,7 +751,7 @@ async function recordFailedCandidate(image) {
   await writeLifecycleJson(reportPath, report);
 }
 
-// Same application, next API epoch: the deployment must refuse it before touching the database.
+// Same application, later API epoch: it remains blocked until the explicit upgrade approval.
 async function recordIncompatibleCandidate(image, key = 'incompatible', baseKey) {
   check(['incompatible', 'epoch-upgrade'].includes(key), 'Invalid next epoch scenario');
   check(
@@ -772,7 +772,11 @@ async function recordIncompatibleCandidate(image, key = 'incompatible', baseKey)
   check(base, 'Next epoch image needs a verified base');
   rootlessPodman(['pull', image], { timeout: 180_000 });
   const observed = imageIdentity(image, { expectedImage: true, disposableRegistry: true });
-  assert.deepEqual(observed.identity, { ...base.identity, apiEpoch: base.identity.apiEpoch + 1 }, 'Unexpected incompatible identity');
+  assert.deepEqual(
+    observed.identity,
+    { ...base.identity, apiEpoch: base.identity.apiEpoch + (key === 'epoch-upgrade' ? 2 : 1) },
+    'Unexpected incompatible identity',
+  );
   evidence.candidates[key] = {
     image,
     digest: image.slice(image.indexOf('@') + 1),

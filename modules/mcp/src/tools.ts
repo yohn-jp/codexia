@@ -29,7 +29,7 @@ export function registerMcpTools(server: McpServer, baseClient: McpActionClient)
 }
 
 const INSTRUCTIONS = [
-  'Codexia holds one story project per connection (list_projects shows the others).',
+  'List assigned works with list_projects. Supply project_id with each project-specific tool when multiple projects are assigned.',
   'Find IDs with get_volume_tree, list_entities or search_lexical before reading details.',
   'Changes are proposals by default. If the author has explicitly enabled coauthor mode for this project and client, supported actions apply directly; other proposals still require author approval. Check status and receipts with list_change_sets and get_change_set.',
   'Send revision and project_version values from your latest read; after a stale or precondition error, read again and retry.',

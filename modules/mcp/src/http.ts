@@ -39,7 +39,14 @@ export function createMcpHttpContribution(options: McpHttpOptions = {}): HttpCon
       return handler.fetch(
         request,
         principal || authorizeResult
-          ? { authInfo: { token: '', clientId: '', scopes: [], extra: { principal, authorizeResult } } }
+          ? {
+              authInfo: {
+                token: '',
+                clientId: '',
+                scopes: [],
+                extra: { principal, authorizeResult, projectSelectionRequired: context.projectSelectionRequired },
+              },
+            }
           : undefined,
       );
     },

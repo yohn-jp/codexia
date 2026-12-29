@@ -3,7 +3,7 @@ import { factReviewBatchInput } from '@codexia/contracts/fact-review';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { actionResult, byteLength, errorResult, guarded } from './shared.js';
+import { actionResult, byteLength, errorResult, guarded, projectInput } from './shared.js';
 
 // `meta({ id })` publishes a shape once under `$defs`; a UUID pattern alone is a few hundred bytes per use.
 const uuid = z.string().uuid().meta({ id: 'Uuid' });
@@ -157,7 +157,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'Browse native Knowledge by name or alias in the selected project snapshot. Send nextCursor as cursor with the same filters and project version for the next page',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         project_version: version,
         limit: limit(100, 50),
         query: z.string().max(128).optional().describe('Filter by name or alias'),
@@ -181,7 +181,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'get_knowledge_node',
     {
       description: 'Get a Knowledge node with its aliases and relationships',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         node_id: uuid.describe('Knowledge node ID'),
         project_version: version,
         related_limit: limit(1000, 500),
@@ -199,7 +199,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'get_evidence',
     {
       description: 'Get a revision-bound evidence anchor, quote, links and bounded history',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         evidence_id: uuid.describe('Evidence anchor ID'),
         project_version: version,
         history_limit: limit(1000, 500),
@@ -217,7 +217,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'list_document_evidence',
     {
       description: 'List revision-bound evidence for a document',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         document_id: uuid.describe('Document ID'),
         revision_id: uuid.optional().describe('Restrict to one document revision'),
         project_version: version,
@@ -237,7 +237,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'list_node_evidence',
     {
       description: 'List evidence linked to a native Knowledge node',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         node_id: uuid.describe('Knowledge node ID'),
         project_version: version,
         limit: limit(500, 200),
@@ -256,7 +256,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'Get a native assertion and its evidence links; invoke core.evidence.assertion.reviews to read review decisions and current basis',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         assertion_id: uuid.describe('Assertion ID'),
         project_version: version,
         evidence_limit: limit(1000, 500),
@@ -274,7 +274,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'list_assertion_evidence',
     {
       description: 'List evidence linked to a native assertion',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         assertion_id: uuid.describe('Assertion ID'),
         project_version: version,
         limit: limit(1000, 500),
@@ -294,7 +294,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'Submit bounded typed native Knowledge and Evidence changes; author review is the default, with direct application in permitted coauthor mode',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         project_version: z.number().int().positive().safe().describe('projectVersion of the snapshot the proposal is based on'),
         idempotency_key: z.string().min(1).max(200).describe('Unique per proposal; reuse it only to retry'),
         operations: z
@@ -319,7 +319,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     'preview_knowledge_merge',
     {
       description: 'Preview a native Knowledge merge against one selected project snapshot',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         source_id: uuid.describe('Node merged away'),
         target_id: uuid.describe('Node that survives'),
         project_version: version,
@@ -338,7 +338,7 @@ export function registerKnowledgeTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'Submit the exact native merge preview; author review is the default, with direct application in permitted coauthor mode',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         source_id: uuid.describe('Node merged away'),
         target_id: uuid.describe('Node that survives'),
         project_version: z.number().int().positive().safe().describe('projectVersion of the snapshot the proposal is based on'),

@@ -20,6 +20,8 @@ import type {
   SnapshotId,
   ValueSchema,
 } from '@codexia/contracts';
+import { delegationPreset } from '@codexia/contracts';
+import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
@@ -171,9 +173,18 @@ function makeSnapshotStore() {
     content: '---\nid: scene-one\n---\n\nA harbor at night.\n',
     revision: 'body-revision',
   };
+  const documentId = '74182b28-459c-4bf1-b9bd-0ec48917ad4e';
+  const revisionId = '11111111-1111-4111-8111-111111111111';
+  const manuscriptDocument = {
+    ...document,
+    fromUtf16: 0,
+    toUtf16: document.content.length,
+    totalUtf16: document.content.length,
+    nextFromUtf16: null,
+  };
   const scene = (sceneId: string) => ({
-    scene: { id: sceneId, title: 'Opening', text: 'A harbor at night.', revision: 'scene-revision' },
-    document,
+    scene: { id: sceneId, title: 'Opening', revision: 'scene-revision' },
+    document: { ...manuscriptDocument, documentId, baseRevisionId: revisionId },
     metadata: { path: 'plot/volumes/v1/chapters/c1/scenes/scene-one.yaml', content: 'id: scene-one\n', revision: 'metadata-revision' },
   });
   const store = Object.assign(makeStore(), {
@@ -194,7 +205,7 @@ function makeSnapshotStore() {
       };
     },
     async resolveSnapshotDocument(_projectId: string, path: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, documentId: path === document.path ? '74182b28-459c-4bf1-b9bd-0ec48917ad4e' : null };
+      return { snapshot: pinned ?? SNAPSHOT, documentId: path === document.path ? documentId : null };
     },
     async readTreeSnapshot(_projectId: string, pinned?: SnapshotId) {
       snapshotReads.push({ kind: 'tree', pinned });
@@ -207,13 +218,17 @@ function makeSnapshotStore() {
     async listManuscriptSnapshots(_projectId: string, manuscriptId: string, sceneId?: string, pinned?: SnapshotId) {
       return {
         snapshot: pinned ?? SNAPSHOT,
-        snapshots: [
-          { id: '11111111-1111-4111-8111-111111111111', manuscriptId, sceneId, createdAt: Date.now(), charCount: 18, source: 'postgres' },
-        ],
+        documentId,
+        headRevisionId: revisionId,
+        nextBefore: null,
+        snapshots: [{ id: revisionId, manuscriptId, sceneId, createdAt: Date.now(), charCount: 18, source: 'postgres' }],
       };
     },
     async readManuscriptSnapshot(_projectId: string, snapshotId: string, manuscriptId: string, _sceneId?: string, pinned?: SnapshotId) {
-      return { snapshot: pinned ?? SNAPSHOT, manuscriptSnapshot: { id: snapshotId, manuscriptId, document } };
+      return {
+        snapshot: pinned ?? SNAPSHOT,
+        manuscriptSnapshot: { id: snapshotId, manuscriptId, documentId, document: manuscriptDocument },
+      };
     },
     async searchSnapshot(_projectId: string, query: string, limit = 20, pinned?: SnapshotId) {
       pinnedReads.push(pinned?.projectVersion);
@@ -758,7 +773,7 @@ function testClientSettings(projectId: string, introspectAccessToken: (token: st
       ...verifier,
       audience: TEST_MCP_AUDIENCE,
       ownerClientIds: [TEST_IOS_CLIENT],
-      projectIdsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? [projectId] : undefined),
+      delegationsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? { [projectId]: delegationPreset('propose') } : undefined),
     },
   };
 }
@@ -2428,15 +2443,16 @@ describe('Codexia HTTP boundary', () => {
       audience: mcpResource,
       ownerSubject: 'owner-subject',
       ownerClientIds: ['codexia-ios'],
-      projectIdsFor: async clientId => {
+      delegationsFor: async clientId => {
         if (readsUntilWithdrawal !== undefined && --readsUntilWithdrawal === 0) {
           currentAssignments = ['project-1'];
           readsUntilWithdrawal = undefined;
         }
-        return {
+        const assigned = {
           'codexia-mcp-client': currentAssignments,
           'single-project-client': [firstAssignedId],
         }[clientId];
+        return assigned && Object.fromEntries(assigned.map(id => [id, delegationPreset('propose')]));
       },
       introspectAccessToken: async token => {
         onlineChecks += 1;
@@ -2588,8 +2604,8 @@ describe('Codexia HTTP boundary', () => {
     assert.equal((await send('/mcp', ownerToken, initialize)).status, 401);
     assert.equal((await send('/api/projects/project-1/modules/mcp/streamable', ownerToken)).status, 401);
     const selectProject = await send('/mcp', readToken);
-    assert.equal(selectProject.status, 400);
-    assert.equal(((await selectProject.json()) as { code: string }).code, 'MCP_PROJECT_REQUIRED');
+    assert.equal(selectProject.status, 200, 'unselected transport discovery is admitted');
+    await selectProject.body?.cancel();
     assert.equal((await send('/mcp?projectId=project-1&projectId=project-1', readToken)).status, 400);
     assert.equal((await send(`/mcp?projectId=${unassignedId}`, readToken)).status, 404);
     assert.equal((await send(`/mcp?projectId=${missingAssignedId}`, readToken)).status, 404);
@@ -4954,6 +4970,34 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       const list = await invoke<{ proposals: ProposalStatus[] }>('core.proposals.list', {});
       assert.ok(list.ok, JSON.stringify(list));
       assert.deepEqual(list.data.proposals.map(({ proposal }) => proposal.id).sort(), expectedIds);
+      const summaries = await invoke<{
+        change_sets: Array<{ change_set_id: string; reference_kind: string }>;
+        next_cursor?: Record<string, unknown>;
+      }>('core.reviews.list', { limit: 100 });
+      assert.ok(summaries.ok, JSON.stringify(summaries));
+      assert.deepEqual(
+        summaries.data.change_sets.map(row => row.change_set_id).sort(),
+        (author ? [...expectedIds, native.changeSet.id] : expectedIds).sort(),
+      );
+      assert.equal(JSON.stringify(summaries.data).includes(grantBody), false, 'summary never contains private payload');
+      const reviewDetail = await invoke('core.reviews.get', { id: privateIds[0], authority: 'core-proposal' });
+      const nativeReviewDetail = await invoke('core.reviews.get', { id: native.changeSet.id, authority: 'native-change-set' });
+      if (author) {
+        assert.ok(reviewDetail.ok);
+        assert.ok(nativeReviewDetail.ok);
+      } else {
+        assert.ok(!reviewDetail.ok && reviewDetail.error.code === 'NOT_FOUND');
+        assert.ok(!nativeReviewDetail.ok && nativeReviewDetail.error.code === 'NOT_FOUND');
+      }
+      const firstReview = await invoke<{ next_cursor?: Record<string, unknown> }>('core.reviews.list', { limit: 1 });
+      assert.ok(firstReview.ok);
+      if (firstReview.data.next_cursor) {
+        const wrongProject = await invoke('core.reviews.list', {
+          limit: 1,
+          cursor: { ...firstReview.data.next_cursor, projectId: randomUUID() },
+        });
+        assert.ok(!wrongProject.ok && wrongProject.error.code === 'INVALID_CURSOR');
+      }
       const detail = await invoke<{ proposal: ProposalStatus }>('core.proposals.get', { proposalId: privateIds[0] });
       if (author) assert.ok(detail.ok && detail.data.proposal.proposal.id === privateIds[0], JSON.stringify(detail));
       else assert.ok(!detail.ok && detail.error.code === 'PROPOSAL_NOT_FOUND', JSON.stringify(detail));
@@ -4977,6 +5021,36 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       }
     });
   }
+  const sourceId = `legacy:${'a'.repeat(140)}`;
+  const coreId = coreProposalIdForChangeSet(sourceId);
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${coreId}`,
+      expectedVersion: null,
+      value: {
+        proposal: { id: coreId, snapshot: { ...snapshot }, operations: [], source: 'mcp' },
+        state: 'proposed',
+        payloadComplete: false,
+        operationIds: ['op-one'],
+        approvedOperationIds: [],
+        applications: [],
+        appliedOperationIds: [],
+        stale: false,
+      },
+    }),
+  );
+  const missingSource = await fetch(`${standalone.base + projectPath}/actions/core.reviews.get`, {
+    method: 'POST',
+    headers: client.mcpHeaders(),
+    body: JSON.stringify({ input: { id: sourceId } }),
+  });
+  const unavailable = (await missingSource.json()) as ActionResult<{ proposal: ProposalStatus }>;
+  assert.ok(
+    unavailable.ok && unavailable.data.proposal.payloadComplete === false && unavailable.data.proposal.proposal.id === coreId,
+    JSON.stringify(unavailable),
+  );
 });
 
 it('binds Publishing record ports to the requested snapshot and authenticated author', async t => {

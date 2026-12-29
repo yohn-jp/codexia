@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { delegationPreset } from '@codexia/contracts';
 import { createServer } from '../../../packages/api/dist/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from '../../../packages/api/test/fixtures/better-auth-server.ts';
 import { CoreStore } from '../../../packages/core/dist/index.js';
@@ -83,7 +84,7 @@ export async function startLiveHost(databaseUrl, tempRoot) {
       oauthMcp: {
         ...verifier,
         ownerClientIds: [iosClientId],
-        projectIdsFor: async clientId => (clientId === mcpClientId ? [project.id] : undefined),
+        delegationsFor: async clientId => (clientId === mcpClientId ? { [project.id]: delegationPreset('propose') } : undefined),
       },
     };
     server = createServer(options);

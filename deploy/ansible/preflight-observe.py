@@ -537,7 +537,8 @@ def observe_transaction(state_dir):
         epoch = data.get("apiEpochUpgrade")
         if epoch is not None:
             require(data["hadUnit"] and isinstance(epoch, dict)
-                    and type(epoch.get("from")) is int and epoch.get("to") == epoch["from"] + 1
+                    and type(epoch.get("from")) is int and type(epoch.get("to")) is int
+                    and 8 <= epoch["from"] < epoch["to"] <= 2**53 - 1
                     and re.fullmatch(full_image_pattern(), epoch.get("image", ""))
                     and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
         pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)

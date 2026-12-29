@@ -1,3 +1,4 @@
+import type { ProjectDelegations } from '@codexia/contracts';
 import { ApiError } from '../api-error';
 import {
   mcpClientsGet,
@@ -13,6 +14,7 @@ import {
   ownerSecurityRevokeConsentPost,
 } from '../generated/http/client';
 import type { GeneratedHttpOptions } from '../generated-http-fetch';
+import { delegationWire } from './delegation-editor';
 
 export interface OwnerOAuthClient {
   readonly clientId: string;
@@ -164,8 +166,7 @@ export type McpClientCommand =
   | {
       readonly type: 'set';
       readonly clientId: string;
-      readonly projectIds: readonly string[];
-      readonly coauthorProjectIds: readonly string[];
+      readonly delegations: ProjectDelegations;
     }
   | { readonly type: 'remove'; readonly clientId: string };
 
@@ -180,9 +181,6 @@ export async function runMcpClientCommand(
 ): Promise<McpClientList> {
   const options = ownerSecurityOptions(fetcher, AbortSignal.timeout(10_000));
   return command.type === 'set'
-    ? mcpClientsSetPost(
-        { clientId: command.clientId, projectIds: [...command.projectIds], coauthorProjectIds: [...command.coauthorProjectIds], revision },
-        options,
-      )
+    ? mcpClientsSetPost({ clientId: command.clientId, delegations: delegationWire(command.delegations), revision }, options)
     : mcpClientsRemovePost({ clientId: command.clientId, revision }, options);
 }

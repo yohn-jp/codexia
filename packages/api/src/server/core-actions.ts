@@ -1,5 +1,11 @@
-import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
-import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
+import type { ChangeProposal, EffectClass, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
+import {
+  assertProjectPath,
+  isModulePreservationArchivePath,
+  isPrivatePublishingPath,
+  NATIVE_CHANGE_SET_LIMITS,
+  snapshotKey,
+} from '@codexia/contracts';
 import { vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
 import type {
   CoauthorGrant,
@@ -25,6 +31,7 @@ import { httpFailure, isPostgresRevisionId, MAX_SNAPSHOT_BYTES } from './http-su
 import type { ProjectAccess } from './project-access.js';
 import { discloseProposalStatus, type ReceiptReader } from './receipt-read.js';
 import { isVisibleProposal } from './request-input.js';
+import { reviewCursorSchema, reviewReferenceDetail, reviewReferencePage } from './review-read.js';
 
 const emptyObject = declaredInput(z.strictObject({}, { error: 'This action accepts an empty object' }));
 // Core actions may be invoked without any input at all.
@@ -36,7 +43,19 @@ const canonicalUuid = (message: string) => z.string({ error: message }).refine(i
 const documentUuid = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL document ID');
 const revisionId = (message: string) => canonicalUuid(message).describe('Canonical PostgreSQL revision ID');
 const proposalInput = declaredInput(z.object({ proposalId: boundedId('proposalId is required', 128) }));
-const sceneInput = declaredInput(z.object({ sceneId: boundedId('sceneId is required', 256) }));
+const historicalVersion = z.int().positive().optional().describe('Project version returned by the first read; repeat it for continuation');
+const manuscriptRange = {
+  fromUtf16: z.int().min(0).optional().describe('Absolute UTF-16 offset in saved Markdown, inclusive'),
+  toUtf16: z.int().min(0).optional().describe('Absolute UTF-16 offset in saved Markdown, exclusive; omitted means end of revision'),
+};
+const sceneInput = declaredInput(
+  z
+    .strictObject({ sceneId: boundedId('sceneId is required', 256), projectVersion: historicalVersion, ...manuscriptRange })
+    .refine(
+      input => !input.fromUtf16 || input.projectVersion !== undefined,
+      'Range continuation requires projectVersion from the first read',
+    ),
+);
 const manuscriptMessage = 'manuscriptId and an optional sceneId are required';
 // History resolves by sceneId when given: a manuscript ID from scene context is not a document ID.
 const manuscriptTarget = (message: string) => ({
@@ -45,13 +64,43 @@ const manuscriptTarget = (message: string) => ({
     .optional()
     .describe('Scene ID; required when manuscriptId is a scene context manuscript ID, as returned by the snapshot list'),
 });
-const manuscriptSnapshotsInput = declaredInput(z.object(manuscriptTarget(manuscriptMessage)));
+const manuscriptSnapshotsInput = declaredInput(
+  z
+    .strictObject({
+      ...manuscriptTarget(manuscriptMessage),
+      projectVersion: historicalVersion,
+      limit: z.int().min(1).max(100).optional(),
+      before: revisionId('History cursor must be a revision UUID').optional(),
+    })
+    .refine(
+      input => !input.before || input.projectVersion !== undefined,
+      'History continuation requires projectVersion from the first read',
+    ),
+);
 const snapshotMessage = 'manuscriptId and a canonical PostgreSQL revision ID are required';
-const manuscriptSnapshotInput = declaredInput(z.object({ ...manuscriptTarget(snapshotMessage), snapshotId: revisionId(snapshotMessage) }));
+const manuscriptSnapshotInput = declaredInput(
+  z.strictObject({
+    ...manuscriptTarget(snapshotMessage),
+    snapshotId: revisionId(snapshotMessage),
+    projectVersion: historicalVersion,
+    ...manuscriptRange,
+  }),
+);
+const readSnapshot = (current: SnapshotId, projectVersion: number | undefined, pinnedRead: boolean): SnapshotId => {
+  if (pinnedRead && projectVersion !== undefined && projectVersion !== current.projectVersion)
+    throw httpFailure(409, 'SNAPSHOT_SCOPE_MISMATCH', 'Action projectVersion does not match the selected snapshot');
+  return projectVersion === undefined ? current : { projectId: current.projectId, projectVersion };
+};
 const queryMessage = `query must contain 1 to ${LITERAL_SEARCH_QUERY_MAX_LENGTH} characters`;
 const limitMessage = 'limit must be an integer from 1 to 100';
 const proposalPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(1000).default(1000) }));
 const proposalPageInput: ValueSchema = { parse: value => proposalPage.parse(value ?? {}), toJSONSchema: proposalPage.toJSONSchema };
+const reviewPageInput = declaredInput(
+  z.strictObject({ limit: z.int().min(1).max(100).default(50), cursor: reviewCursorSchema.optional() }),
+);
+const reviewDetailInput = declaredInput(
+  z.strictObject({ id: boundedId('Review ID is required', 256), authority: z.enum(['core-proposal', 'native-change-set']).optional() }),
+);
 const searchInput = declaredInput(
   z.object({
     query: z
@@ -88,15 +137,33 @@ const hierarchyCreateInput = declaredInput(
   z.discriminatedUnion(
     'kind',
     [
-      nativeCommand(z.object({ kind: z.literal('volume'), ...created }), createKey).transform(({ kind, id, title, idempotencyKey }) => ({
+      nativeCommand(z.object({ kind: z.literal('volume'), ...created }), createKey, ['proposalId', 'scenes']).transform(
+        ({ kind, id, title, idempotencyKey }) => ({
+          kind,
+          id,
+          title,
+          idempotencyKey,
+        }),
+      ),
+      nativeCommand(
+        z.object({
+          kind: z.literal('chapter'),
+          ...created,
+          volumeId,
+          scenes: z
+            .array(z.strictObject({ id: created.id, title: created.title, manuscriptBody: z.string() }))
+            .max(NATIVE_CHANGE_SET_LIMITS.operations - 1)
+            .optional(),
+        }),
+        createKey,
+      ).transform(({ kind, id, title, volumeId, scenes, idempotencyKey }) => ({
         kind,
         id,
         title,
+        volumeId,
+        ...(scenes === undefined ? {} : { scenes }),
         idempotencyKey,
       })),
-      nativeCommand(z.object({ kind: z.literal('chapter'), ...created, volumeId }), createKey).transform(
-        ({ kind, id, title, volumeId, idempotencyKey }) => ({ kind, id, title, volumeId, idempotencyKey }),
-      ),
       nativeCommand(
         z.object({
           kind: z.literal('scene'),
@@ -106,6 +173,7 @@ const hierarchyCreateInput = declaredInput(
           manuscriptBody: z.string({ error: 'chapterId and an optional string manuscriptBody are required for scene creation' }).optional(),
         }),
         createKey,
+        ['proposalId', 'scenes'],
       ).transform(({ kind, id, title, volumeId, chapterId, manuscriptBody, idempotencyKey }) => ({
         kind,
         id,
@@ -436,6 +504,7 @@ export function createCoreActionBuilder(deps: {
         },
       ) => Promise<ChangeSetResult>,
       resolveActor: () => Promise<string>,
+      classify: (input: Input) => readonly EffectClass[],
     ): ModuleAction => ({
       id,
       effect: 'propose',
@@ -460,8 +529,12 @@ export function createCoreActionBuilder(deps: {
             idempotencyKey,
             origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
           };
-          const result = await invokeNativeChange(options, source === 'mcp' ? withCoauthorGrant : undefined, checkCancelled, selected =>
-            propose(command as Input, selected),
+          const result = await invokeNativeChange(
+            options,
+            source === 'mcp' ? withCoauthorGrant : undefined,
+            classify(command as Input),
+            checkCancelled,
+            selected => propose(command as Input, selected),
           );
           checkCancelled();
           return { ok: true, snapshot, data: result };
@@ -483,6 +556,11 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              input =>
+                (input.kind === 'scene' && input.manuscriptBody) ||
+                (input.kind === 'chapter' && input.scenes?.some(scene => scene.manuscriptBody))
+                  ? ['structure', 'manuscript']
+                  : ['structure'],
             ),
             nativeCoreProposal<{ target: HierarchyTarget }>(
               'core.hierarchy.delete',
@@ -493,6 +571,7 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              () => ['structure', 'manuscript'],
             ),
             nativeCoreProposal<ReorderHierarchyInput>(
               'core.hierarchy.reorder',
@@ -503,6 +582,7 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              () => ['structure'],
             ),
             nativeCoreProposal<UpdateHierarchyInput & { projectVersion: number }>(
               'core.hierarchy.update',
@@ -510,6 +590,7 @@ export function createCoreActionBuilder(deps: {
               ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
                 store.proposeHierarchyUpdate(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
+              () => ['structure'],
             ),
             nativeCoreProposal<NoteChangeInput & { projectVersion: number }>(
               'core.note.change',
@@ -517,30 +598,38 @@ export function createCoreActionBuilder(deps: {
               ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
                 store.proposeNoteChange(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
+              input =>
+                input.operation === 'delete' || (input.operation === 'create' && input.markdown)
+                  ? ['structure', 'manuscript']
+                  : ['structure'],
             ),
             nativeCoreProposal<ProposeManuscriptRestoreInput>(
               'core.operation.restore',
               restoreInput,
               (input, options) => store.proposeManuscriptRestore(projectId, input, options),
               resolveNativeProposalActor,
+              () => ['manuscript'],
             ),
             nativeCoreProposal<ProposeManuscriptSaveInput>(
               'core.operation.save',
               saveInput,
               (input, options) => store.proposeManuscriptSave(projectId, input, options),
               resolveNativeProposalActor,
+              () => ['manuscript'],
             ),
             nativeCoreProposal<SaveVocabularyInput>(
               'core.vocabulary.save',
               vocabularySaveInput,
               (entry, options) => store.proposeVocabularyChange(projectId, { operation: 'save', entry }, options),
               resolveNativeProposalActor,
+              () => ['metadata'],
             ),
             nativeCoreProposal<{ entryId: string }>(
               'core.vocabulary.remove',
               vocabularyRemoveInput,
               ({ entryId }, options) => store.proposeVocabularyChange(projectId, { operation: 'remove', entryId }, options),
               resolveNativeProposalActor,
+              () => ['metadata'],
             ),
           ];
     return [
@@ -575,7 +664,15 @@ export function createCoreActionBuilder(deps: {
         action: make(
           'core.scene.context',
           sceneInput,
-          async (context, input) => store.readSceneSnapshot(projectId, (input as { sceneId: string }).sceneId, context.reader.snapshot),
+          async (context, input) => {
+            const parsed = input as { sceneId: string; projectVersion?: number; fromUtf16?: number; toUtf16?: number };
+            return store.readSceneSnapshot(
+              projectId,
+              parsed.sceneId,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
+            );
+          },
           'snapshot',
         ),
       },
@@ -587,8 +684,14 @@ export function createCoreActionBuilder(deps: {
           async (context, input) => {
             if (!store.listManuscriptSnapshots)
               throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-            const parsed = input as { manuscriptId: string; sceneId?: string };
-            return store.listManuscriptSnapshots(projectId, parsed.manuscriptId, parsed.sceneId, context.reader.snapshot);
+            const parsed = input as { manuscriptId: string; sceneId?: string; projectVersion?: number; limit?: number; before?: string };
+            return store.listManuscriptSnapshots(
+              projectId,
+              parsed.manuscriptId,
+              parsed.sceneId,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
+            );
           },
           'snapshot',
         ),
@@ -601,19 +704,52 @@ export function createCoreActionBuilder(deps: {
           async (context, input) => {
             if (!store.readManuscriptSnapshot)
               throw httpFailure(503, 'SNAPSHOT_HISTORY_UNAVAILABLE', 'Manuscript snapshot history is not available in this Core version');
-            const parsed = input as { manuscriptId: string; sceneId?: string; snapshotId: string };
+            const parsed = input as {
+              manuscriptId: string;
+              sceneId?: string;
+              snapshotId: string;
+              projectVersion?: number;
+              fromUtf16?: number;
+              toUtf16?: number;
+            };
             const result = await store.readManuscriptSnapshot(
               projectId,
               parsed.snapshotId,
               parsed.manuscriptId,
               parsed.sceneId,
-              context.reader.snapshot,
+              readSnapshot(context.reader.snapshot, parsed.projectVersion, pinnedRead),
+              parsed,
             );
             if (!result)
               throw httpFailure(404, 'MANUSCRIPT_SNAPSHOT_NOT_FOUND', 'Manuscript snapshot is not reachable from the selected commit');
             return result;
           },
           'snapshot',
+        ),
+      },
+      {
+        module: 'core',
+        action: make('core.reviews.list', reviewPageInput, async (_context, raw) =>
+          reviewReferencePage(
+            store,
+            projectId,
+            raw as Parameters<typeof reviewReferencePage>[2],
+            canReviewPrivateChangeSets,
+            receiptReader?.authorization?.oauthTokenId ?? actorId,
+          ),
+        ),
+      },
+      {
+        module: 'core',
+        action: make('core.reviews.get', reviewDetailInput, async (_context, raw) =>
+          reviewReferenceDetail(
+            store,
+            projectId,
+            raw as Parameters<typeof reviewReferenceDetail>[2],
+            canReviewPrivateChangeSets,
+            canReviewPrivateChangeSets && allowedProjectIds === undefined,
+            receiptReader,
+          ),
         ),
       },
       {

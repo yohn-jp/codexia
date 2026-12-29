@@ -11,6 +11,7 @@ import {
   isRecord,
   MAX_TOOL_INPUT_BYTES,
   operationIdSchema,
+  projectInput,
   requireSameSnapshot,
 } from './shared.js';
 
@@ -20,7 +21,7 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
     'get_entity',
     {
       description: 'Get a single project entity by ID',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         id: z.string().describe('Entity ID'),
       }),
     },
@@ -36,7 +37,7 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
     {
       description:
         'List project entities as id, type, name and revision. Page with next_offset and restart at 0 if projectVersion changes; use get_entity or detail for full attributes',
-      inputSchema: z.strictObject(storyEntityListShape),
+      inputSchema: projectInput(storyEntityListShape),
     },
     guarded(async input => invoke(baseClient, 'story.entities.list', input)),
   );
@@ -45,7 +46,7 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
     'update_entity',
     {
       description: 'Propose a revision-bound story entity update for author review',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         id: z.string().min(1).max(256).describe('Entity ID'),
         base_revision: z.string().min(1).max(256).describe('revision of the entity from get_entity or list_entities'),
         operation_id: operationIdSchema.describe('Stable idempotency key; reuse it when retrying'),
@@ -67,7 +68,7 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
     'create_scene',
     {
       description: 'Propose a scene and manuscript stub under a chapter for author review',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         chapter_id: z.string().min(1).max(256).describe('Parent chapter ID'),
         base_revision: z
           .string()

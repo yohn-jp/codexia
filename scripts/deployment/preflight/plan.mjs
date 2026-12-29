@@ -257,7 +257,7 @@ export function createDeploymentPlan({
   // itself after the writer stops and before the DDL; no earlier receipt can stand in for it.
   // A physical schema change is an explicit, separately approved change of an otherwise ordinary update.
   if (backupOmission) requiredApprovals.push('backup-omission');
-  // The Preflight blocks every epoch difference other than one step forward.
+  // The Preflight blocks every epoch difference other than a forward advance.
   if (epochUpgrade) requiredApprovals.push('api-epoch-upgrade');
   if (schemaChange) requiredApprovals.push('database-schema-change');
   if (candidateRoute === 'R8' && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');

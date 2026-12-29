@@ -143,7 +143,7 @@ op getProjectTree(@path projectId: string, @query snapshot?: string, @query proj
 
 @tag("projects") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/scenes/{sceneId}") @get @operationId("project_scene_get")
-op getProjectScene(@path projectId: string, @path sceneId: string, @query snapshot?: string, @query projectVersion?: safeint): ProjectSceneResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op getProjectScene(@path projectId: string, @path sceneId: string, @query snapshot?: string, @query projectVersion?: safeint, @query @minValue(0) fromUtf16?: safeint, @query @minValue(0) toUtf16?: safeint): ProjectSceneResponse | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("projects") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/snapshot") @get @operationId("project_snapshot_get")
@@ -191,11 +191,11 @@ op invokeProjectAction(@path projectId: string, @path actionId: string, @body bo
 
 @tag("snapshots") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/manuscripts/{manuscriptId}/snapshots") @get @operationId("manuscript_snapshots_get")
-op listManuscriptSnapshots(@path projectId: string, @path manuscriptId: string, @query sceneId?: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op listManuscriptSnapshots(@path projectId: string, @path manuscriptId: string, @query sceneId?: string, @query snapshot?: string, @query projectVersion?: safeint, @query @minValue(1) @maxValue(100) limit?: int32, @query before?: string): ManuscriptSnapshotListBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("snapshots") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/manuscripts/{manuscriptId}/snapshots/{snapshotId}") @get @operationId("manuscript_snapshot_get")
-op getManuscriptSnapshot(@path projectId: string, @path manuscriptId: string, @path snapshotId: string, @query snapshot?: string, @query projectVersion?: safeint): ManuscriptSnapshotReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
+op getManuscriptSnapshot(@path projectId: string, @path manuscriptId: string, @path snapshotId: string, @query sceneId?: string, @query snapshot?: string, @query projectVersion?: safeint, @query @minValue(0) fromUtf16?: safeint, @query @minValue(0) toUtf16?: safeint): ManuscriptSnapshotReadBody | { @statusCode _: 400; @body body: ApiError; } | { @statusCode _: 404; @body body: ApiError; } | { @statusCode _: 409; @body body: ApiError; } | { @statusCode _: 413; @body body: ApiError; };
 
 @tag("search") @extension("x-codexia-admission", #{ kind: "api", mcp: "read", member: "read" })
 @route("/api/projects/{projectId}/search") @get @operationId("project_search_get")

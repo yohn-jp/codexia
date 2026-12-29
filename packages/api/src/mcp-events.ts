@@ -1,11 +1,10 @@
 import { type McpEventSubscription, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import type { CoreStore } from '@codexia/core';
-import type { ChangeSet, Persistence, ProjectId } from '@codexia/persistence-contracts';
+import type { ReviewReference } from '@codexia/persistence-contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
-import { readMcpClientProjects } from './mcp-clients.js';
-import { listNativeChangeSets } from './native-knowledge-service.js';
+import { readMcpClientDelegations } from './mcp-clients.js';
 import { consentRevision, type OAuthConsent } from './owner-security.js';
-import { isVisibleProposal } from './server/request-input.js';
+import { reviewSummary } from './server/review-read.js';
 
 // MCP Events host ports (docs/architecture/MCP-OAUTH.sdoc). Subscriptions are typed verification records,
 // so no table is added; their value, which carries the webhook secret, is encrypted.
@@ -71,7 +70,7 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
   async function permitted(userId: string, clientId: string, projectId: string): Promise<string | undefined> {
     const reachable = async () =>
       userId === options.ownerSubject
-        ? readMcpClientProjects((await options.context()).adapter, clientId, options.audience)
+        ? readMcpClientDelegations((await options.context()).adapter, clientId, options.audience).then(value => value && Object.keys(value))
         : options.memberProjectIds?.(userId, clientId);
     const { adapter } = await options.context();
     const holder: Where[] = [
@@ -196,14 +195,14 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
 
 export type McpEventAccess = ReturnType<typeof createMcpEventAccess>;
 
-/** What an MCP client may list: the same reads and private exclusions behind `list_change_sets`, without paging. */
-export async function readMcpChangeSets(store: CoreStore, persistence: Persistence, projectId: string) {
-  if (!store.listProposals) throw new Error('Proposal review is not available in this Core version');
-  const proposals = (await store.listProposals(projectId)).filter(status => isVisibleProposal(status, false));
-  const changeSets: ChangeSet[] = [];
-  for (;;) {
-    const page = await listNativeChangeSets(persistence, projectId as ProjectId, PAGE_SIZE, false, changeSets.length);
-    changeSets.push(...page);
-    if (page.length < PAGE_SIZE) return { proposals, changeSets };
-  }
+/** Current review references and visibility are shared with the list tool. */
+export async function readMcpChangeSets(store: CoreStore, projectId: string) {
+  const summaries: ReturnType<typeof reviewSummary>[] = [];
+  let cursor: ReviewReference | undefined;
+  do {
+    const page = await store.reviewPage(projectId, PAGE_SIZE, false, cursor);
+    summaries.push(...page.items.map(reviewSummary));
+    cursor = page.next;
+  } while (cursor);
+  return summaries;
 }

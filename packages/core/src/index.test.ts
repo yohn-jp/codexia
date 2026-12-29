@@ -2575,6 +2575,67 @@ test('applying an already absent hierarchy deletion records a durable project ve
   assert.deepEqual(await core.apply(p.id, op), receipt);
 });
 
+test('manuscript editing slices and history cursors identify the exact stored revision', async () => {
+  const p = await hierarchy();
+  const initial = await core.readSceneSnapshot(p.id, 's1');
+  const path = initial.document.path;
+  const raw = '---\ntitle: 台詞\n---\n  ｜星《ほし》𠮷😀\n末尾  \n';
+  await accept(p.id, operation(initial.snapshot, path, raw, initial.document.revision));
+  const first = await core.readSceneSnapshot(p.id, 's1', undefined, { fromUtf16: 0, toUtf16: raw.indexOf('𠮷') });
+  assert.equal(first.document.content, raw.slice(0, raw.indexOf('𠮷')));
+  assert.equal(first.document.totalUtf16, raw.length);
+  const second = await core.readSceneSnapshot(p.id, 's1', first.snapshot, { fromUtf16: present(first.document.nextFromUtf16) });
+  assert.equal(first.document.content + second.document.content, raw);
+  assert.equal(second.document.baseRevisionId, first.document.baseRevisionId);
+  assert.equal(second.document.documentId, first.document.documentId);
+  await assert.rejects(core.readSceneSnapshot(p.id, 's1', first.snapshot, { fromUtf16: raw.indexOf('𠮷') + 1 }), {
+    code: 'invalid_manuscript_range',
+  });
+  const page = await core.listManuscriptSnapshots(p.id, first.document.documentId, undefined, first.snapshot, { limit: 1 });
+  assert.equal(page.headRevisionId, first.document.baseRevisionId);
+  assert.ok(page.nextBefore);
+  await accept(p.id, operation(first.snapshot, path, 'new version', first.document.revision));
+  const older = await core.listManuscriptSnapshots(p.id, page.documentId, undefined, page.snapshot, {
+    limit: 1,
+    before: present(page.nextBefore),
+  });
+  assert.equal(older.snapshots.length, 1);
+  assert.equal(older.nextBefore, null);
+  const detail = await core.readManuscriptSnapshot(p.id, first.document.baseRevisionId, page.documentId, undefined, page.snapshot, {
+    fromUtf16: 0,
+  });
+  assert.equal(detail.manuscriptSnapshot.document.content, raw);
+  await assert.rejects(core.listManuscriptSnapshots(p.id, page.documentId, undefined, page.snapshot, { before: randomUUID() }), {
+    code: 'invalid_revision_cursor',
+  });
+  let baseRevisionId = (await core.readSceneSnapshot(p.id, 's1')).document.baseRevisionId;
+  let text = 'new version';
+  for (let i = 0; i < 101; i++) {
+    const next = `${text}x`;
+    const saved = await persistence.transaction(tx =>
+      tx.saveDocument({
+        projectId: p.id,
+        documentId: first.document.documentId,
+        baseRevisionId,
+        authorId: 'author',
+        clientId: 'testing',
+        changes: [{ fromUtf16: text.length, toUtf16: text.length, insert: 'x' }],
+        resultingSha256: createHash('sha256').update(next).digest('hex'),
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    baseRevisionId = saved.revision.id;
+    text = next;
+  }
+  const newest = await core.listManuscriptSnapshots(p.id, page.documentId);
+  assert.equal(newest.snapshots.length, 100);
+  const last = await core.listManuscriptSnapshots(p.id, page.documentId, undefined, newest.snapshot, {
+    before: present(newest.nextBefore),
+  });
+  assert.equal(last.nextBefore, null);
+  assert.equal(new Set([...newest.snapshots, ...last.snapshots].map(item => item.id)).size, 104);
+});
+
 test('pinned manuscript history excludes future revisions and rejects their body reads', async () => {
   const p = await hierarchy();
   const old = await core.reader(p.id);
@@ -2694,12 +2755,14 @@ test('two approved hierarchy creates with the same logical ID cannot both apply'
     manuscriptBody: 'First body',
   });
   const { changeSet: second } = await proposeCreate(p.id, {
-    kind: 'scene',
-    id: 'duplicate-scene',
+    kind: 'chapter',
+    id: 'rolled-back-chapter',
     title: 'Second proposal',
     volumeId: 'v1',
-    chapterId: 'c2',
-    manuscriptBody: 'Second body',
+    scenes: [
+      { id: 'first-child', title: 'First child', manuscriptBody: '先行\n' },
+      { id: 'duplicate-scene', title: 'Second body', manuscriptBody: '後続\n' },
+    ],
   });
   const approveCreation = (changeSet: ChangeSet) =>
     persistence.transaction(tx =>
@@ -2720,14 +2783,45 @@ test('two approved hierarchy creates with the same logical ID cannot both apply'
       for (const document of documents) {
         history.push([document.id, (await reader.listRevisions(p.id, document.id, 100)).revisions.map(revision => revision.id)]);
       }
-      return { documents: documents.map(document => document.id), history };
+      return {
+        documents: documents.map(document => document.id),
+        history,
+        mappings: await reader.listModuleRecords(p.id, 'core.document-paths'),
+      };
     });
   const before = await readState();
   await assert.rejects(
     applyNativeChangeSet(secondApproved),
     (error: unknown) => error instanceof PersistenceError && error.code === 'conflict' && error.details?.resource === 'hierarchy_id_exists',
   );
-  assert.deepEqual(await readState(), before, 'a rejected logical duplicate must leave no document or revision history');
+  assert.deepEqual(await readState(), before, 'a late logical-ID conflict rolls back the chapter, all scenes, revisions and mappings');
+  const third = await proposeCreate(p.id, {
+    kind: 'chapter',
+    id: 'draft-rejected',
+    title: 'Rejected draft',
+    volumeId: 'v1',
+    scenes: [{ id: 'draft-rejected-scene', title: 'Rejected', manuscriptBody: 'rejected' }],
+  });
+  await persistence.transaction(tx =>
+    tx.rejectChangeSet({
+      projectId: p.id,
+      changeSetId: third.changeSet.id,
+      expectedVersion: third.changeSet.version,
+      rejectedBy: 'author',
+    }),
+  );
+  await assert.rejects(applyNativeChangeSet(third.changeSet), { code: 'invalid_change_set_state' });
+  await assert.rejects(
+    proposeCreate(p.id, {
+      kind: 'chapter',
+      id: 'draft-limit',
+      title: 'Too many scenes',
+      volumeId: 'v1',
+      scenes: Array.from({ length: 50 }, (_, i) => ({ id: `limit-${i}`, title: `Scene ${i}`, manuscriptBody: '' })),
+    }),
+    { code: 'hierarchy_create_too_large' },
+  );
+  assert.deepEqual(await readState(), before, 'rejection and invalid oversized request leave documents unchanged');
 });
 
 test('existing duplicate logical IDs keep their first-match reads', async () => {

@@ -10,6 +10,7 @@ import {
   isRecord,
   OPERATION_ID_PATTERN,
   outputResult,
+  projectInput,
   requireSameSnapshot,
   structuredRecord,
   unavailableModuleAction,
@@ -63,7 +64,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'analyze_manuscript',
     {
       description: 'Text statistics and style warnings for one saved scene; use get_diagnostics to include speaker checks',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: z.string().describe('Saved scene ID'),
         detail: detailSchema,
       }),
@@ -89,7 +90,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'get_diagnostics',
     {
       description: 'Full diagnostics for one scene: analyze_manuscript plus speaker attribution and dialogue checks',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: z.string().describe('Saved scene ID'),
         text: z.string().optional().describe('Optional caller-supplied text; defaults to saved manuscript'),
         detail: detailSchema,
@@ -113,7 +114,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'lint_manuscript',
     {
       description: 'Analyze a saved manuscript; fixes are proposals for author review',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: z.string().optional().describe('Omit to lint every scene'),
         fix: z.boolean().optional().describe('Propose rule fixes for author review; never writes directly'),
         base_revision: z.string().optional().describe('Required with fix: manuscript revision from get_scene_context'),
@@ -194,7 +195,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'check_plot_semantics',
     {
       description: 'Check saved manuscript text against the scene goal and conflict',
-      inputSchema: z.strictObject({ scene_id: z.string().describe('Scene ID') }),
+      inputSchema: projectInput({ scene_id: z.string().describe('Scene ID') }),
     },
     guarded(async ({ scene_id }) => {
       const client = baseClient;
@@ -217,7 +218,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'check_consistency',
     {
       description: 'Validate story links, threads, and manuscript references',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => {
       const client = baseClient;
@@ -239,7 +240,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'check_continuity',
     {
       description: 'Detect scene-to-scene location continuity issues',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => {
       const client = baseClient;
@@ -259,7 +260,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'check_dialogue_voice',
     {
       description: 'Check scene dialogue against character voices: consistency, learned style profile and stylometric outliers',
-      inputSchema: z.strictObject({ scene_id: z.string().describe('Saved scene ID') }),
+      inputSchema: projectInput({ scene_id: z.string().describe('Saved scene ID') }),
     },
     guarded(async ({ scene_id }) => sceneVoiceWarnings(baseClient, scene_id)),
   );
@@ -268,7 +269,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     'get_dialogue',
     {
       description: 'Extract character dialogue lines as a voice reference',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         character_id: z.string().describe('Character entity ID'),
         limit: z.number().int().positive().optional().describe('Max recent lines (default 20)'),
         scene_id: z.string().optional().describe('Optional scene filter'),
@@ -299,7 +300,7 @@ export function registerDiagnosticsTools(server: McpServer, baseClient: McpActio
     {
       description:
         'Propose formatting for a saved scene manuscript for author review; read the proposed text with get_change_set (requires mcp:read)',
-      inputSchema: z.strictObject({ scene_id: sceneIdSchema.describe('Saved scene ID') }),
+      inputSchema: projectInput({ scene_id: sceneIdSchema.describe('Saved scene ID') }),
     },
     guarded(async ({ scene_id }) => {
       const client = baseClient;

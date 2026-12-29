@@ -357,10 +357,22 @@ op completeOwnerSetup(
   @body body: Record<never>,
 ): OwnerSetupSuccess<OwnerSetupCompleted> | OwnerSetupInvalid | OwnerSetupDenied | OwnerSetupBodyTooLarge | OwnerSetupUnavailable;
 
+union DelegationMode { "deny", "propose", "apply" }
+union ProposalOnlyMode { "deny", "propose" }
+model ProjectDelegation {
+  compute: boolean;
+  effects: {
+    manuscript: DelegationMode;
+    structure: DelegationMode;
+    metadata: DelegationMode;
+    `project-settings`: DelegationMode;
+    settings: ProposalOnlyMode;
+    migration: ProposalOnlyMode;
+  };
+}
 model McpClientGrant {
   clientId: string;
-  projectIds: string[];
-  coauthorProjectIds: string[];
+  delegations: Record<ProjectDelegation>;
 }
 
 model McpClientList {
@@ -370,8 +382,7 @@ model McpClientList {
 
 model McpClientSetRequest {
   @minLength(1) @maxLength(2048) clientId: string;
-  @minItems(1) @maxItems(200) projectIds: McpProjectId[];
-  @maxItems(200) coauthorProjectIds?: McpProjectId[];
+  delegations: Record<ProjectDelegation>;
   @minValue(0) revision: int32;
   ...Record<never>;
 }
@@ -486,8 +497,7 @@ model MemberSessionsRevokeRequest {
 
 model MemberMcpDelegation {
   clientId: string;
-  projectIds: string[];
-  coauthorProjectIds: string[];
+  delegations: Record<ProjectDelegation>;
 }
 
 model MemberMcpDelegationList {
@@ -497,8 +507,7 @@ model MemberMcpDelegationList {
 
 model MemberMcpSetRequest {
   @minLength(1) @maxLength(2048) clientId: string;
-  @minItems(1) @maxItems(200) projectIds: McpProjectId[];
-  @maxItems(200) coauthorProjectIds?: McpProjectId[];
+  delegations: Record<ProjectDelegation>;
   ...Record<never>;
 }
 

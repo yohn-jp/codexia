@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Duplex, pipeline } from 'node:stream';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
-import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE, delegationPreset } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import type { ProjectId } from '@codexia/persistence-contracts';
 import {
@@ -613,7 +613,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
                 audience: mcpResource,
                 ownerSubject,
                 ownerClientIds,
-                projectIdsFor: (clientId: string) => required(runtime, 'runtime').mcpClientProjectIds(clientId),
+                delegationsFor: (clientId: string) => required(runtime, 'runtime').mcpClientDelegations(clientId),
                 introspectAccessToken: required(runtime, 'runtime').introspectAccessToken,
               },
             }
@@ -705,7 +705,7 @@ export async function startBetterAuthFixture(options: BetterAuthFixtureOptions):
       };
       await management.mcpClientsSet({
         headers: new Headers({ cookie: productionCookie.header(), origin: apiOrigin }),
-        body: { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], revision: 0 },
+        body: { clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [mcpProjectId]: delegationPreset('propose') }, revision: 0 },
       });
     }
     runtimeConfig.oauthIntrospectionClientSecret = 'fixture-introspector-secret-placeholder-32-long';

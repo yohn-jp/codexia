@@ -346,10 +346,20 @@ model ProjectSceneBody {
   ...Record<unknown>;
 }
 
+model ManuscriptContentBody {
+  path: string;
+  content: string;
+  revision: string;
+  fromUtf16: safeint;
+  toUtf16: safeint;
+  totalUtf16: safeint;
+  nextFromUtf16: safeint | null;
+}
+
 model ProjectSceneResponse {
   snapshot?: JsonObject;
   scene?: ProjectSceneBody;
-  document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
+  document?: { ...ManuscriptContentBody; documentId: string; baseRevisionId: string; };
   metadata?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
   ...Record<unknown>;
 }
@@ -855,6 +865,9 @@ model ManuscriptSnapshotMetaBody {
 model ManuscriptSnapshotListBody {
   snapshot?: JsonObject;
   snapshots?: ManuscriptSnapshotMetaBody[];
+  documentId: string;
+  headRevisionId: string | null;
+  nextBefore: string | null;
   ...Record<unknown>;
 }
 
@@ -863,7 +876,8 @@ model ManuscriptSnapshotReadBody {
   manuscriptSnapshot?: {
     id?: string; sceneId?: string; manuscriptId?: string; createdAt?: int64; charCount?: int32;
     source?: "postgres"; label?: string; trigger?: "manual" | "submit" | "idle";
-    document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
+    documentId: string;
+    document?: ManuscriptContentBody;
     ...Record<unknown>;
   };
   ...Record<unknown>;

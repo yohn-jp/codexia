@@ -31,7 +31,7 @@ export type AssignmentView = Pick<
 
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
 /** Whether the account behind a co-authoring client may apply these operations itself. */
-export type MayApply = (operations: readonly ChangeOperation[]) => boolean;
+export type MayApply = (operations: readonly Pick<ChangeOperation, 'effect'>[]) => boolean;
 export type WithCoauthorGrant = <T>(action: (grant: CoauthorGrant | undefined, mayApply: MayApply) => Promise<T>) => Promise<T>;
 
 /** Identity, authorization closures and cancellation produced by one successful admission. */
@@ -41,6 +41,7 @@ export interface AdmittedRequest {
   /** Projects this principal may read; undefined for the owner. */
   allowedProjectIds: readonly string[] | undefined;
   projectId: string;
+  projectSelectionRequired?: boolean;
   isAuthor: boolean;
   ownerId: string | undefined;
   isBearer: boolean;
@@ -69,6 +70,7 @@ export type AdmitRequest = (
   policy: AdmissionPolicy,
   deadline?: AbortSignal,
   declared?: ContractAdmission,
+  parsedBody?: unknown,
 ) => Promise<AdmittedRequest>;
 
 export type Admission = AdmittedRequest & {

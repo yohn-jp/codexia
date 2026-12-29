@@ -13,7 +13,13 @@ import {
   snapshotKey,
 } from '@codexia/contracts';
 import { codePointRange, manuscriptIdForPath } from '@codexia/contracts/manuscript';
-import type { Document, DocumentRevisionKey, Persistence, RevisionId } from '@codexia/persistence-contracts';
+import {
+  assertRevisionUtf16Boundary,
+  type Document,
+  type DocumentRevisionKey,
+  type Persistence,
+  type RevisionId,
+} from '@codexia/persistence-contracts';
 import YAML from 'yaml';
 import { fail, hash, pid, safePath } from './core-primitives.js';
 import {
@@ -75,9 +81,54 @@ export interface ManuscriptSnapshotMeta {
   trigger?: 'manual' | 'submit' | 'idle';
 }
 
+export interface ManuscriptRange {
+  fromUtf16?: number;
+  toUtf16?: number;
+}
+
+type ManuscriptContent = {
+  path: string;
+  content: string;
+  revision: string;
+  fromUtf16: number;
+  toUtf16: number;
+  totalUtf16: number;
+  nextFromUtf16: number | null;
+};
+
 export interface ManuscriptSnapshot extends ManuscriptSnapshotMeta {
+  documentId: string;
   /** Exact historical Markdown bytes decoded as UTF-8, including frontmatter. */
-  document: { path: string; content: string; revision: string };
+  document: ManuscriptContent;
+}
+
+export interface ManuscriptHistoryPage {
+  snapshot: SnapshotId;
+  documentId: string;
+  headRevisionId: string | null;
+  snapshots: ManuscriptSnapshotMeta[];
+  nextBefore: string | null;
+}
+
+function manuscriptContent(path: string, markdown: string, revision: string, range?: ManuscriptRange): ManuscriptContent {
+  const fromUtf16 = range?.fromUtf16 ?? 0;
+  const toUtf16 = range?.toUtf16 ?? markdown.length;
+  try {
+    assertRevisionUtf16Boundary(markdown, fromUtf16);
+    assertRevisionUtf16Boundary(markdown, toUtf16);
+  } catch {
+    fail(400, 'invalid_manuscript_range', 'Manuscript range must be within the revision and not split a UTF-16 surrogate pair');
+  }
+  if (fromUtf16 > toUtf16) fail(400, 'invalid_manuscript_range', 'Manuscript range is reversed');
+  return {
+    path,
+    content: markdown.slice(fromUtf16, toUtf16),
+    revision,
+    fromUtf16,
+    toUtf16,
+    totalUtf16: markdown.length,
+    nextFromUtf16: toUtf16 < markdown.length ? toUtf16 : null,
+  };
 }
 
 export interface LiteralSearchResult {
@@ -316,7 +367,7 @@ export class CoreReadModel {
     if (!sameDocument) fail(400, 'document_mismatch', 'manuscriptId and sceneId name different documents');
     return document;
   }
-  async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
+  async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId, range?: ManuscriptRange) {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findDocument(manifest, sceneId, index);
@@ -327,7 +378,7 @@ export class CoreReadModel {
     const metadata = metadataPath ? manifest.files[metadataPath] : undefined;
     if (!manuscriptPath || !metadataPath || !metadata || !('content' in metadata)) fail(404, 'scene_not_found', 'Scene body not found');
     const [manuscript] = await this.resolveSnapshotFiles(projectId, [manifest.files[manuscriptPath]]);
-    if (!manuscript) fail(404, 'scene_not_found', 'Scene body not found');
+    if (!manuscript || !document.headRevisionId) fail(404, 'scene_not_found', 'Scene body not found');
     return {
       snapshot: manifest.snapshot,
       scene: {
@@ -335,7 +386,11 @@ export class CoreReadModel {
         title: document.title,
         revision: hash(`${metadata.content}\0${manuscript.content}`),
       },
-      document: { path: manuscriptPath, content: manuscript.content, revision: manuscript.revision },
+      document: {
+        ...manuscriptContent(manuscriptPath, manuscript.content, manuscript.revision, range),
+        documentId: document.id,
+        baseRevisionId: document.headRevisionId,
+      },
       metadata: { path: metadataPath, content: metadata.content, revision: metadata.revision },
     };
   }
@@ -508,16 +563,29 @@ export class CoreReadModel {
     manuscriptId: string,
     sceneId?: string,
     pinned?: SnapshotId,
-  ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
+    options: { limit?: number; before?: string } = {},
+  ): Promise<ManuscriptHistoryPage> {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
       document = this.findHistoryDocument(manifest, manuscriptId, sceneId, index);
     const headRevisionId = document.headRevisionId;
+    const limit = options.limit ?? 100;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      fail(400, 'invalid_revision_limit', 'History limit must be between 1 and 100');
+    if (options.before && (!pinned || !headRevisionId))
+      fail(400, 'invalid_revision_cursor', 'History continuation requires its original snapshot');
     const page = headRevisionId
-      ? await this.persistence.read(reader => reader.listRevisionsThroughHead(pid(projectId), document.id, 100, headRevisionId))
-      : { revisions: [] };
+      ? await this.persistence.read(async reader => {
+          if (options.before && !(await reader.getRevision(pid(projectId), document.id, options.before as RevisionId, headRevisionId)))
+            fail(400, 'invalid_revision_cursor', 'History cursor does not belong to the selected revision ancestry');
+          return reader.listRevisionsThroughHead(pid(projectId), document.id, limit, headRevisionId, options.before);
+        })
+      : { revisions: [], nextBefore: null };
     return {
       snapshot: manifest.snapshot,
+      documentId: document.id,
+      headRevisionId,
+      nextBefore: page.nextBefore,
       snapshots: page.revisions.map(revision => ({
         id: revision.id,
         sceneId: this.logicalId(index, document),
@@ -534,6 +602,7 @@ export class CoreReadModel {
     manuscriptId: string,
     sceneId?: string,
     pinned?: SnapshotId,
+    range?: ManuscriptRange,
   ): Promise<{ snapshot: SnapshotId; manuscriptSnapshot: ManuscriptSnapshot }> {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
@@ -555,7 +624,8 @@ export class CoreReadModel {
         createdAt: Date.parse(revision.createdAt),
         charCount: Array.from(manuscriptBody(revision.markdown)).length,
         source: 'postgres',
-        document: { path, content: revision.markdown, revision: revision.sha256 },
+        documentId: document.id,
+        document: manuscriptContent(path, revision.markdown, revision.sha256, range),
       },
     };
   }

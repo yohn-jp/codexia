@@ -4,6 +4,8 @@ import {
   assertChangeOperation,
   type ChangeOperation,
   type ChangeProposal,
+  COAUTHOR_EFFECTS,
+  type EffectClass,
   isModulePreservationArchivePath,
   isPrivatePublishingPath,
   normalizedProposal,
@@ -15,6 +17,7 @@ import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from
 import {
   type ChangeSet,
   type ChangeSetApplicationResult,
+  type ChangeSetId,
   type JsonObject,
   CORE_DOCUMENT_PATHS as PATHS,
   type Persistence,
@@ -22,6 +25,8 @@ import {
   type PersistenceReader,
   type PersistenceTransaction,
   type ProposalReviewQueueOptions,
+  PUBLISHING_CHANGESET_SOURCE,
+  type ReviewReference,
 } from '@codexia/persistence-contracts';
 import {
   ApplyOperation,
@@ -40,7 +45,7 @@ import { constructCurrentManifest } from './snapshot-construction.js';
 const AUTHORITY = 'core.authority.proposals';
 /** The delegated project-writing boundary is shared by registration and replay. */
 export function canApplyCoauthorProposal(operations: readonly ChangeOperation[]): boolean {
-  return operations.every(operation => ['manuscript', 'structure', 'metadata', 'project-settings'].includes(operation.effect));
+  return operations.every(operation => (COAUTHOR_EFFECTS as readonly EffectClass[]).includes(operation.effect));
 }
 function storyMetadataOf({ path, content, encoding }: ChangeOperation['writes'][number]): Record<string, unknown> | null {
   if (content === null || !isStoryMetadataPath(path)) return null;
@@ -122,6 +127,40 @@ export type AuthorReviewItem =
       changeSet: ChangeSet;
       receipt: ChangeSetApplicationResult | null;
     };
+function coreReviewItem(projectId: string, createdAt: string, status: ProposalStatus, projectVersion: number): AuthorReviewItem {
+  return {
+    kind: 'core-proposal',
+    id: status.proposal.id,
+    projectId,
+    createdAt,
+    state: status.state,
+    approvalModel: 'per-operation',
+    applicationModel: 'per-operation',
+    status: { ...status, stale: isStale(status, projectVersion) },
+    receipts: status.applications,
+    stale: isStale(status, projectVersion),
+  };
+}
+async function nativeReviewItem(
+  reader: PersistenceReader,
+  projectId: string,
+  changeSet: ChangeSet,
+  includeReceipt = true,
+): Promise<AuthorReviewItem> {
+  return {
+    kind: 'native-change-set',
+    id: changeSet.id,
+    projectId,
+    createdAt: changeSet.createdAt,
+    state: changeSet.status,
+    approvalModel: 'whole-change-set',
+    applicationModel: 'transaction',
+    changeSet,
+    receipt:
+      includeReceipt && changeSet.status === 'applied' ? ((await reader.getChangeSetReceipt(pid(projectId), changeSet.id)) ?? null) : null,
+  };
+}
+
 export class ModuleProposals {
   constructor(
     private readonly persistence: Persistence,
@@ -191,37 +230,68 @@ export class ModuleProposals {
       ]);
       const coreItems: AuthorReviewItem[] = proposalQueue.records
         .filter(({ record }) => record.key.startsWith('proposal:'))
-        .map(({ record, projectVersion }) => {
-          const status = record.value as unknown as ProposalStatus;
-          return {
-            kind: 'core-proposal',
-            id: status.proposal.id,
-            projectId,
-            createdAt: record.createdAt,
-            state: status.state,
-            approvalModel: 'per-operation',
-            applicationModel: 'per-operation',
-            status,
-            receipts: status.applications,
-            stale: isStale(status, projectVersion),
-          };
-        });
-      const nativeItems: AuthorReviewItem[] = await Promise.all(
-        changeSets.map(async changeSet => ({
-          kind: 'native-change-set',
-          id: changeSet.id,
-          projectId,
-          createdAt: changeSet.createdAt,
-          state: changeSet.status,
-          approvalModel: 'whole-change-set',
-          applicationModel: 'transaction',
-          changeSet,
-          receipt: changeSet.status === 'applied' ? ((await reader.getChangeSetReceipt(pid(projectId), changeSet.id)) ?? null) : null,
-        })),
-      );
+        .map(({ record, projectVersion }) =>
+          coreReviewItem(projectId, record.createdAt, record.value as unknown as ProposalStatus, projectVersion),
+        );
+      const nativeItems = await Promise.all(changeSets.map(changeSet => nativeReviewItem(reader, projectId, changeSet)));
       return [...coreItems, ...nativeItems].sort(
         (left, right) => right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
       );
+    });
+  }
+  /** One current read; page keys never change when the proposal's state or receipts change. */
+  async reviewPage(
+    projectId: string,
+    limit: number,
+    privateVisible: boolean,
+    after?: ReviewReference,
+  ): Promise<{ items: AuthorReviewItem[]; next?: ReviewReference }> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new RangeError('Invalid review page size');
+    return this.persistence.read(async reader => {
+      const project = await reader.getProject(pid(projectId));
+      if (!project) fail(404, 'project_not_found', 'Project not found');
+      const rows = await reader.listReviewReferences(pid(projectId), AUTHORITY, limit + 1, privateVisible, after);
+      const page = rows.slice(0, limit);
+      const items = await Promise.all(
+        page.map(async reference => {
+          if (reference.kind === 'core-proposal') {
+            const record = await reader.getModuleRecord(pid(projectId), AUTHORITY, `proposal:${reference.id}`);
+            if (!record) fail(409, 'review_reference_unavailable', 'Review record unavailable');
+            return coreReviewItem(projectId, reference.createdAt, record.value as unknown as ProposalStatus, project.version);
+          }
+          const changeSet = await reader.getChangeSet(pid(projectId), reference.id as ChangeSetId);
+          if (!changeSet) fail(409, 'review_reference_unavailable', 'Review record unavailable');
+          return nativeReviewItem(reader, projectId, changeSet, false);
+        }),
+      );
+      return { items, ...(rows.length > limit ? { next: page.at(-1) } : {}) };
+    });
+  }
+  /** Never prefer an authority silently. Visibility applies before returning either match. */
+  async reviewDetails(
+    projectId: string,
+    proposalId: string | undefined,
+    changeSetId: string | undefined,
+    privateVisible: boolean,
+  ): Promise<AuthorReviewItem[]> {
+    return this.persistence.read(async reader => {
+      const project = await reader.getProject(pid(projectId));
+      if (!project) return [];
+      const record =
+        proposalId === undefined ? undefined : await reader.getModuleRecord(pid(projectId), AUTHORITY, `proposal:${proposalId}`);
+      const status = record?.value as unknown as ProposalStatus | undefined;
+      const native = changeSetId === undefined ? undefined : await reader.getChangeSet(pid(projectId), changeSetId as ChangeSetId);
+      const items: AuthorReviewItem[] = [];
+      if (
+        record &&
+        status &&
+        (privateVisible ||
+          !status.proposal.operations.some(operation => operation.writes.some(write => isPrivatePublishingPath(write.path))))
+      )
+        items.push(coreReviewItem(projectId, record.createdAt, status, project.version));
+      if (native && (privateVisible || native.provenance.source !== PUBLISHING_CHANGESET_SOURCE))
+        items.push(await nativeReviewItem(reader, projectId, native));
+      return items;
     });
   }
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {

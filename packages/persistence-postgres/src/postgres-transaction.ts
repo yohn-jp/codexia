@@ -74,6 +74,7 @@ import {
   PUBLISHING_CHANGESET_SOURCE,
   type RecordProjectAuditCommand,
   type RestoreDocumentRevisionCommand,
+  type ReviewReference,
   type RevisionId,
   replayDocumentTextChanges,
   type SaveAssertionCommand,
@@ -1228,6 +1229,48 @@ export class PostgresTransaction implements PersistenceTransaction {
     return result.rows.map(row => mapModuleRecord(row));
   }
 
+  async listReviewReferences(
+    projectId: ProjectId,
+    moduleId: string,
+    limit: number,
+    privateVisible: boolean,
+    after?: ReviewReference,
+  ): Promise<readonly ReviewReference[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 201) throw validationError('Invalid review page size');
+    // Use a microsecond timestamp for the keyset. A JavaScript Date would round away the page boundary.
+    const page = await this.query(
+      `WITH reviews AS (
+      SELECT 'core-proposal' AS kind, substring(key from 10) AS id, created_at FROM module_record
+      WHERE project_id=$1 AND module_id=$2 AND key LIKE 'proposal:%'
+        AND ($3::boolean OR NOT EXISTS (
+          SELECT 1 FROM jsonb_path_query(value, '$.proposal.operations[*].writes[*].path') AS path(value)
+          WHERE path.value #>> '{}' = ANY($4::text[])))
+      UNION ALL
+      SELECT 'native-change-set', id::text, created_at FROM change_set
+      WHERE project_id=$1 AND ($3::boolean OR COALESCE(provenance->>'source','') <> $5)
+    ) SELECT kind, id, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at FROM reviews
+    WHERE $6::timestamptz IS NULL OR created_at < $6::timestamptz OR
+       (created_at = $6::timestamptz AND (kind COLLATE "C", id COLLATE "C") > ($7::text COLLATE "C", $8::text COLLATE "C"))
+    ORDER BY reviews.created_at DESC, kind COLLATE "C", id COLLATE "C" LIMIT $9`,
+      [
+        projectId,
+        moduleId,
+        privateVisible,
+        PRIVATE_PUBLISHING_PATHS,
+        PUBLISHING_CHANGESET_SOURCE,
+        after?.createdAt ?? null,
+        after?.kind ?? null,
+        after?.id ?? null,
+        limit,
+      ],
+    );
+    return page.rows.map(row => ({
+      kind: asString(row.kind) as ReviewReference['kind'],
+      id: asString(row.id),
+      createdAt: asString(row.created_at),
+    }));
+  }
+
   async listProposalReviewQueue(
     projectIds: readonly ProjectId[] | null,
     moduleId: string,
@@ -2041,6 +2084,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     const firstOperation = command.operations[0];
     if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
+      // The validator bound every following operation to this new chapter. Check child identities and paths now,
+      // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
+      for (const child of command.operations.slice(1)) {
+        if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
+        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId);
+      }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
     const result = await this.query(
@@ -2405,7 +2454,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     return [...resolved.values()];
   }
 
-  private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate) {
+  private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate, pendingChapterId?: DocumentId) {
     const { projectId, documentId } = command;
     const { kind, logicalId } = hierarchy;
     const volume = kind === 'volume' ? undefined : hierarchy.volume;
@@ -2452,6 +2501,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (
       (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
+        chapter.documentId !== pendingChapterId &&
         (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||
           !matchesLookup(currentChapter, chapter.lookupId)))

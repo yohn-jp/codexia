@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { delegationPreset } from '@codexia/contracts';
 import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { ModuleRuntime } from '../../packages/module-runtime/dist/index.js';
@@ -89,9 +90,11 @@ function clientAdmission(projectIds, introspectAccessToken, otherClientProjectId
       ...verifier,
       audience: FIXTURE_RESOURCE,
       ownerClientIds: [IOS_CLIENT],
-      projectIdsFor: async clientId => {
-        if (clientId === MCP_CLIENT) return projectIds;
-        return clientId === OTHER_MCP_CLIENT && otherClientProjectIds.length > 0 ? otherClientProjectIds : undefined;
+      delegationsFor: async clientId => {
+        if (clientId === MCP_CLIENT) return Object.fromEntries(projectIds.map(id => [id, delegationPreset('propose')]));
+        return clientId === OTHER_MCP_CLIENT && otherClientProjectIds.length > 0
+          ? Object.fromEntries(otherClientProjectIds.map(id => [id, delegationPreset('propose')]))
+          : undefined;
       },
     },
   };
@@ -852,6 +855,21 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   ).data.manuscriptSnapshot;
   assert.equal(historical.document.content, 'Scene body.');
   assert.equal('body' in historical, false);
+  const tree = success(await http.client.callTool({ name: 'get_volume_tree', arguments: {} }), 'MCP tree for editing');
+  const selected = tree.data.volumes[0].chapters[0].scenes[0].id;
+  const invokeEdit = async (action_id, input) =>
+    success(await http.client.callTool({ name: 'invoke_action', arguments: { action_id, input } }), action_id).data;
+  const firstRange = await invokeEdit('core.scene.context', { sceneId: selected, fromUtf16: 0, toUtf16: 5 });
+  const lastRange = await invokeEdit('core.scene.context', {
+    sceneId: selected,
+    projectVersion: firstRange.snapshot.projectVersion,
+    fromUtf16: firstRange.document.nextFromUtf16,
+  });
+  assert.equal(firstRange.document.content + lastRange.document.content, historical.document.content);
+  assert.equal(firstRange.document.documentId, historical.documentId);
+  assert.equal(firstRange.document.baseRevisionId, historical.id);
+  assert.equal(firstRange.document.baseRevisionId, lastRange.document.baseRevisionId);
+
   // The note is another document, named by its document ID and by the manuscript ID form of its body.
   for (const [action_id, input] of [hierarchy.noteId, `doc-ms-${hierarchy.noteId}`].flatMap(other => [
     ['core.manuscript-snapshots', { manuscriptId: other, sceneId }],
@@ -906,7 +924,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   // Every public action, including the change set, publishes its own derivable input schema.
   const catalog = success(await http.client.callTool({ name: 'discover_actions', arguments: {} }), 'action catalog');
   const schemas = new Map();
-  for (const actionId of Object.values(catalog.data).flat()) {
+  for (const actionId of [...catalog.data.read, ...catalog.data.compute, ...catalog.data.propose]) {
     const detail = success(
       await http.client.callTool({ name: 'discover_actions', arguments: { action_id: actionId } }),
       `discover_actions for ${actionId}`,
@@ -1162,11 +1180,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     challenge.headers.get('www-authenticate'),
     `Bearer resource_metadata="${new URL(FIXTURE_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp", scope="offline_access mcp:read mcp:compute mcp:propose"`,
   );
-  assert.equal(
-    (await apiRequest(host, '/mcp', { accessToken: host.credentials.mcp })).status,
-    400,
-    'multiple assignments require an explicit project',
-  );
+  const rootGet = await apiRequest(host, '/mcp', { accessToken: host.credentials.mcp });
+  assert.notEqual(rootGet.status, 400, 'root transport reaches the SDK without a project selector');
   assert.equal((await apiRequest(host, `/mcp?projectId=${otherProjectId}`, { accessToken: host.credentials.mcp })).status, 404);
 
   const rejectedNode = randomUUID();
@@ -1236,8 +1251,15 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
             input: { projectVersion, idempotencyKey: 'wrong-operation-generic', operations: [{ type: 'knowledge.merge', command: {} }] },
           },
         ],
-      ])
-        await rejected(writer, tool, args, `${label} ${tool} boundary`);
+      ]) {
+        if (args.project_id === otherProjectId) {
+          await assert.rejects(
+            writer.client.callTool({ name: tool, arguments: args }),
+            error => error.data?.status === 404 && JSON.parse(error.data.text).code === 'PROJECT_NOT_FOUND',
+            `${label} ${tool} unassigned project boundary`,
+          );
+        } else await rejected(writer, tool, args, `${label} ${tool} boundary`);
+      }
 
       reader = await connect(host, projectId, host.credentials.reader);
       const read = success(
@@ -1611,9 +1633,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     );
     assert.ok(actions.data.read.includes('core.status'));
     assert.equal(
-      Object.values(actions.data)
-        .flat()
-        .some(id => id.startsWith('assistant.')),
+      [...actions.data.read, ...actions.data.compute, ...actions.data.propose].some(id => id.startsWith('assistant.')),
       false,
       `${name} action catalog exposed Assistant`,
     );
@@ -1796,18 +1816,23 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
         arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: manuscript.document.id, snapshotId: revisionId } },
       }),
       'MCP raw Markdown read',
-    ).data.manuscriptSnapshot.document.content;
-  assert.equal(await readRaw(manuscript.revision.id), '原稿 😀\n');
+    ).data.manuscriptSnapshot;
+  const readStart = await readRaw(manuscript.revision.id);
+  assert.equal(readStart.document.content, '原稿 😀\n');
+  const saveKey = randomUUID();
   const saveProposal = success(
     await http.client.callTool({
       name: 'invoke_action',
       arguments: {
         action_id: 'core.operation.save',
         input: {
-          documentId: manuscript.document.id,
-          baseRevisionId: manuscript.revision.id,
-          changes: [{ fromUtf16: 0, toUtf16: 2, insert: '改稿' }],
-          idempotencyKey: randomUUID(),
+          documentId: readStart.documentId,
+          baseRevisionId: readStart.id,
+          changes: [
+            { fromUtf16: 0, toUtf16: 2, insert: '改稿' },
+            { fromUtf16: readStart.document.totalUtf16, toUtf16: readStart.document.totalUtf16, insert: '追記' },
+          ],
+          idempotencyKey: saveKey,
         },
       },
     }),
@@ -1834,7 +1859,34 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
   assert.equal(applied.status, 200, appliedText);
   const result = JSON.parse(appliedText);
   assert.equal(result.changeSet.status, 'applied');
-  assert.equal(await readRaw(result.results[0].revision.id), '改稿 😀\n');
+  const changed = await readRaw(result.results[0].revision.id);
+  assert.equal(changed.document.content, '改稿 😀\n追記');
+  const restored = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: {
+        action_id: 'core.operation.restore',
+        input: {
+          documentId: changed.documentId,
+          baseRevisionId: changed.id,
+          sourceRevisionId: readStart.id,
+          idempotencyKey: randomUUID(),
+        },
+      },
+    }),
+    'MCP restore proposal',
+  );
+  assert.equal(restored.data.changeSet.status, 'proposed');
+  await applyNative(restored.data.changeSet);
+  const restoredHistory = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshots', input: { manuscriptId: changed.documentId } },
+    }),
+    'MCP restored history',
+  ).data;
+  assert.equal(restoredHistory.snapshots.length, 3);
+  assert.equal((await readRaw(restoredHistory.headRevisionId)).document.content, readStart.document.content);
 
   assert.equal(providerProbe.callCount(), 0, 'MCP dispatch and direct bearer paths must not call the configured model provider');
 });

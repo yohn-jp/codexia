@@ -3,7 +3,16 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
 import { createMcpWritingContext, mcpWritingContextSelectionSchema } from '../context-manifest.js';
-import { actionResult, errorResult, guarded, isRecord, outputResult, ToolFailure, unavailableModuleAction } from './shared.js';
+import {
+  actionResult,
+  errorResult,
+  guarded,
+  isRecord,
+  outputResult,
+  projectInput,
+  ToolFailure,
+  unavailableModuleAction,
+} from './shared.js';
 
 const sceneIdSchema = z.string().min(1).max(256).regex(/\S/u);
 
@@ -76,7 +85,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     'get_scene_context',
     {
       description: 'Get a scene with its linked story context and saved manuscript',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: z.string().regex(/\S/u).describe('Saved scene ID'),
       }),
     },
@@ -121,7 +130,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     {
       description:
         'Get bounded saved scene writing context and its context manifest. With purpose, get the continuation or revision package instead',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         ...writingContextArgs,
         manifest_only: z.boolean().default(false).describe('Return only the manifest, without manuscript text'),
         purpose: z
@@ -158,7 +167,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     'get_volume_tree',
     {
       description: 'Get the volume, chapter, and scene hierarchy as IDs and names',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => {
       const result = await baseClient.invoke('story.volumes.tree', {});
