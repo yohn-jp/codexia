@@ -18,6 +18,7 @@ import {
   type ValueSchema,
   type WorkerService,
 } from '@codexia/contracts';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import type { StylometricProfile } from '@codexia/module-diagnostics';
 import { removeDialogueBrackets } from '@codexia/module-diagnostics';
 import type { MorphologyAnalysis, Token } from '@codexia/module-nlp';
@@ -251,16 +252,25 @@ async function invokeData(context: ModuleActionContext, actionId: string, input:
   return result.data;
 }
 
+async function listEntities(context: ModuleActionContext, filter: { type?: string }): Promise<unknown[]> {
+  const result = await readAllStoryEntities(input => context.invoke('story.entities.list', input, context.signal), {
+    ...filter,
+    detail: true,
+  });
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code, retryable: result.error.retryable });
+  if (snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
+    throw Object.assign(new Error('story.entities.list returned a result from a different snapshot'), { code: 'snapshot_mismatch' });
+  return result.data;
+}
+
 async function loadEntities(context: ModuleActionContext): Promise<StoryEntity[]> {
-  const raw = await invokeData(context, 'story.entities.list', {});
-  if (!Array.isArray(raw)) throw new TypeError('Story entity list is not an array');
+  const raw = await listEntities(context, {});
   for (const entity of raw) assertStoryEntity(entity);
   return raw as StoryEntity[];
 }
 
 async function loadSceneEntities(context: ModuleActionContext): Promise<StoryEntity[]> {
-  const raw = await invokeData(context, 'story.entities.list', { type: 'scene' });
-  if (!Array.isArray(raw)) throw new TypeError('Story scene list is not an array');
+  const raw = await listEntities(context, { type: 'scene' });
   for (const entity of raw) {
     assertStoryEntity(entity);
     if (entity.type !== 'scene') throw new TypeError('Story returned a non-scene in its scene list');

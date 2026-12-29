@@ -720,8 +720,8 @@ test('a positioned scene insert keeps its place in the canonical order after app
       chapter: 'ch-main-1',
       volume: 'vol-main',
       position,
-      base_revision: tree.data.revision,
-      operation_id: `insert-${slug}`,
+      baseRevision: tree.data.revision,
+      operationId: `insert-${slug}`,
     });
     const [proposal] = created.proposals;
     await store.propose(project.id, proposal);

@@ -1,3 +1,4 @@
+import { STORY_ENTITY_PAGE_LIMIT } from '@codexia/contracts/story-entities';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
@@ -34,18 +35,16 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
     'list_entities',
     {
       description:
-        'List project entities as id, type, name and revision. Page with next_offset; use get_entity or detail for full attributes',
+        'List project entities as id, type, name and revision. Page with next_offset and restart at 0 if projectVersion changes; use get_entity or detail for full attributes',
       inputSchema: z.strictObject({
         type: z.string().optional().describe('Only this entity type, for example character, scene or location'),
         tag: z.string().optional().describe('Only entities with this tag'),
         offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
-        limit: z.number().int().min(1).max(500).default(100).describe('Maximum entities in this page'),
+        limit: z.number().int().min(1).max(STORY_ENTITY_PAGE_LIMIT).default(100).describe('Maximum entities in this page'),
         detail: z.boolean().default(false).describe('Return full entities instead of summaries'),
       }),
     },
-    guarded(async ({ type, tag, offset, limit, detail }) => {
-      return invoke(baseClient, 'story.entities.list', { type, tag, page: { offset, limit, detail } });
-    }),
+    guarded(async input => invoke(baseClient, 'story.entities.list', input)),
   );
 
   server.registerTool(
@@ -64,8 +63,8 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
       return invoke(baseClient, 'story.entities.update', {
         id,
         patch,
-        base_revision,
-        operation_id,
+        baseRevision: base_revision,
+        operationId: operation_id,
       });
     }),
   );
@@ -109,8 +108,8 @@ export function registerEntityTools(server: McpServer, baseClient: McpActionClie
         ...(characters?.length ? { characters } : {}),
         ...(location ? { location } : {}),
         // Only the caller's request is sent: values filled from the current project would change what a retry asks for.
-        ...(base_revision === undefined ? {} : { base_revision }),
-        operation_id,
+        ...(base_revision === undefined ? {} : { baseRevision: base_revision }),
+        operationId: operation_id,
       });
       if (!created.ok) return actionResult(created);
       requireSameSnapshot(chapter.snapshot, created.snapshot);

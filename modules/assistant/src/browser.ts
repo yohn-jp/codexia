@@ -9,6 +9,7 @@ import {
   snapshotKey,
 } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import { DEFAULT_LOCAL_INFERENCE_PORT, LocalInferenceClient, type LocalModel } from './local-inference.js';
 import { StationInferenceBridge } from './station-inference.js';
 
@@ -29,9 +30,8 @@ function currentSceneId(context: BrowserModuleContext): string {
 
 /** Lists story entities of one type as readable choices, so authors never type an internal ID. */
 async function loadChoices(context: BrowserModuleContext, type: 'chapter' | 'character'): Promise<Choice[]> {
-  const response = await context.invoke('story.entities.list', { type });
+  const response = await readAllStoryEntities(input => context.invoke('story.entities.list', input), { type });
   if (!response.ok) throw new Error(response.error.message);
-  if (!Array.isArray(response.data)) throw new Error('一覧を読み込めませんでした。');
   return response.data.flatMap(entity => {
     const value = entity as RecordValue;
     if (typeof value.id !== 'string') return [];

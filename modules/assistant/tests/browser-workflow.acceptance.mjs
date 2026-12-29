@@ -111,12 +111,13 @@ try {
   await page.exposeFunction('assistantInvoke', async (actionId, input) => {
     calls.push({ actionId, input });
     if (actionId === 'story.entities.list' && input.type === 'chapter') {
-      return { ok: true, snapshot, data: [{ id: 'ch-1', name: '第一章' }] };
+      return { ok: true, snapshot, data: { total: 1, entities: [{ id: 'ch-1', name: '第一章' }] } };
     }
     if (actionId === 'story.entities.list' && input.type === 'character') {
       characterLoads++;
       if (characterLoads === 1) throw new Error('作品の保存済みの版を読み込み中です。');
-      return { ok: true, snapshot, data: characterLoads === 2 ? [] : [{ id: 'char-1', name: '星野' }] };
+      const entities = characterLoads === 2 ? [] : [{ id: 'char-1', name: '星野' }];
+      return { ok: true, snapshot, data: { total: entities.length, entities } };
     }
     if (!(actionId in actionData)) {
       unexpected.push(actionId);

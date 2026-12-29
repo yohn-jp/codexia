@@ -26,6 +26,10 @@
       "types": "./dist/panel-form.d.ts",
       "import": "./dist/panel-form.js"
     },
+    "./story-entities": {
+      "types": "./dist/story-entities.d.ts",
+      "import": "./dist/story-entities.js"
+    },
     "./story-notes": {
       "types": "./dist/story-notes.d.ts",
       "import": "./dist/story-notes.js"

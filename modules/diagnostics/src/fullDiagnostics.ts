@@ -1,4 +1,5 @@
 import { type ActionResult, type ModuleActionContext, snapshotKey } from '@codexia/contracts';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 import { readCanonicalSnapshotEntities } from '@codexia/module-nlp';
 import type { DiagnosticIssue, DiagnosticsWorkerOutput } from './analysis.js';
 import { loadLintRulesConfig } from './config.js';
@@ -65,9 +66,11 @@ async function invoke(context: ModuleActionContext, actionId: string, input: unk
 async function optionalStoryEntities(context: ModuleActionContext, available: Set<string>): Promise<Array<DataRecord> | undefined> {
   if (!available.has('story.entities.list')) return undefined;
   try {
-    const value = await invoke(context, 'story.entities.list', {});
-    if (!Array.isArray(value)) throw new TypeError('story.entities.list must return an entity array');
-    return value.map((entity, index) => asRecord(entity, `story entity ${index + 1}`));
+    const result = await readAllStoryEntities(input => context.invoke('story.entities.list', input, context.signal), { detail: true });
+    if (!result.snapshot || snapshotKey(result.snapshot) !== snapshotKey(context.reader.snapshot))
+      throw fail('snapshot_mismatch', 'story.entities.list returned data for a different snapshot');
+    if (!result.ok) throw fail(result.error.code, `story.entities.list failed: ${result.error.message}`);
+    return result.data.map((entity, index) => asRecord(entity, `story entity ${index + 1}`));
   } catch (error) {
     const code = error && typeof error === 'object' && 'code' in error ? String((error as { code: unknown }).code) : '';
     if (['action_not_found', 'module_disabled', 'component_unavailable'].includes(code)) return undefined;

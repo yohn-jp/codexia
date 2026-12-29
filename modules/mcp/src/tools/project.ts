@@ -75,8 +75,7 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
         return errorResult('ACTION_UNAVAILABLE', `${action_id} is not enabled, or this connection lacks the scope for its effect`);
       if (!(EFFECTS as readonly string[]).includes(action.effect))
         return errorResult('FORBIDDEN', 'MCP can invoke only read, compute, and proposal actions');
-      const actionInput = action_id === 'story.entities.list' && input.page === undefined ? { ...input, page: {} } : input;
-      return invoke(client, action_id, actionInput);
+      return invoke(client, action_id, input);
     }),
   );
 }

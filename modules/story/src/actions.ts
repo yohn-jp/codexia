@@ -15,6 +15,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { isNarrativeSourceJson, type NarrativeChangeSet, narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
+import { STORY_ENTITY_PAGE_LIMIT } from '@codexia/contracts/story-entities';
 import { collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -268,7 +269,7 @@ const worldStateImpactInput = declaredInput(
       })
       .refine(patch => Object.keys(patch).length > 0, 'patch must change at least one field')
       .describe('Unsaved scene metadata change, in the form story.scene.metadata.update accepts'),
-    base_revision: baseRevision.describe('Scene entity revision to reject a stale preview'),
+    baseRevision: baseRevision.describe('Scene entity revision to reject a stale preview'),
     offset: z
       .number()
       .int()
@@ -309,6 +310,15 @@ function retryIdentity(context: ModuleActionContext, actionId: string, input: un
   };
 }
 
+const LEGACY_INPUT_NAMES = { operation_id: 'operationId', base_revision: 'baseRevision', entity_revision: 'entityRevision' };
+
+function assertNoLegacyInputNames(value: unknown): void {
+  if (!isRecord(value)) return;
+  for (const [legacy, name] of Object.entries(LEGACY_INPUT_NAMES)) {
+    if (Object.hasOwn(value, legacy)) throw new TypeError(`${legacy} is not accepted; use ${name}`);
+  }
+}
+
 function defineStoryAction<T>(
   id: string,
   effect: ModuleAction['effect'],
@@ -322,6 +332,8 @@ function defineStoryAction<T>(
     inputSchema,
     async (value, context) => {
       if (context.signal.aborted) throw context.signal.reason ?? new Error('Action cancelled');
+      // Rejected before parsing: a dropped revision precondition or retry key would silently change the request.
+      validateModuleActionInput(() => assertNoLegacyInputNames(value));
       const input = validateModuleActionInput(() => inputSchema.parse(value));
       const proposals: NonNullable<Extract<ActionResult, { ok: true }>['proposals']> = [];
       const retry = effect === 'propose' ? retryIdentity(context, id, input) : undefined;
@@ -1059,14 +1071,14 @@ const createEntityAction: StoryActionHandler<ReturnType<typeof createEntityInput
   const story = await readStorySnapshot(context.reader);
   const collectionRevision = entityCollectionRevision(story.entities.values());
   const treeRevision = contentRevision(getVolumeTree(story).data);
-  const baseRevision = input.baseRevision ?? input.base_revision;
+  const { baseRevision } = input;
   if (baseRevision !== undefined && baseRevision !== collectionRevision && !(type === 'scene' && baseRevision === treeRevision)) {
-    throw Object.assign(new Error(`Stale base_revision: Story entities changed; current revision is ${collectionRevision}`), {
+    throw Object.assign(new Error(`Stale baseRevision: Story entities changed; current revision is ${collectionRevision}`), {
       code: 'operation_precondition_conflict',
     });
   }
   const data: ObjectValue = { ...input };
-  for (const field of ['type', 'baseRevision', 'base_revision', 'operationId', 'operation_id', 'position']) delete data[field];
+  for (const field of ['type', 'baseRevision', 'operationId', 'position']) delete data[field];
   const hint =
     typeof data.slug === 'string'
       ? data.slug
@@ -1253,34 +1265,27 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       'story.entities.list',
       read,
       declaredInput(
-        z.looseObject({
+        z.strictObject({
           type: z.string().optional().describe('Entity type'),
           tag: z.string().optional().describe('Only entities with this tag'),
-          page: z
-            .strictObject({
-              offset: z.int().min(0).default(0),
-              limit: z.int().min(1).max(500).default(100),
-              detail: z.boolean().default(false),
-            })
-            .optional()
-            .describe('Paginated summary by default on MCP; set detail for full attributes'),
+          offset: z.int().min(0).default(0).describe('next_offset from the preceding page; restart at 0 if projectVersion changed'),
+          limit: z.int().min(1).max(STORY_ENTITY_PAGE_LIMIT).default(100).describe('Maximum entities in this page'),
+          detail: z.boolean().default(false).describe('Return full entities instead of id, type, name and revision'),
         }),
       ),
       async (input, context) => {
         const story = await readStorySnapshot(context.reader);
         const entities = [...story.entities.values()]
           .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
-          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'));
-        if (!input.page) return entities.map(entity => entityWithRevision(entity, story));
-        const { offset, limit, detail } = input.page;
+          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja') || a.id.localeCompare(b.id));
         const page = entities
-          .slice(offset, offset + limit)
+          .slice(input.offset, input.offset + input.limit)
           .map(entity =>
-            detail
+            input.detail
               ? entityWithRevision(entity, story)
               : { id: entity.id, type: entity.type, name: entity.name ?? entity.raw.title, revision: sourceEntityRevision(entity) },
           );
-        const next = offset + page.length;
+        const next = input.offset + page.length;
         return { total: entities.length, entities: page, ...(next < entities.length ? { next_offset: next } : {}) };
       },
     ),
@@ -1301,19 +1306,16 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         z.looseObject({
           id: requiredText.describe('Story entity ID'),
           patch: metadataPatch,
-          base_revision: requiredText.describe('Entity revision returned by story.entities.get'),
+          baseRevision: requiredText.describe('Entity revision returned by story.entities.get'),
           operationId,
         }),
       ),
-      // base_revision is the only accepted name here; the camelCase alias must not override it.
-      (input, context) => {
-        const { baseRevision: _alias, ...request } = input;
-        return proposeEntityMetadataUpdate(request, context, {
+      (input, context) =>
+        proposeEntityMetadataUpdate(input, context, {
           id: input.id,
           patch: input.patch,
           messagePrefix: 'Update Story entity',
-        });
-      },
+        }),
     ),
     defineStoryAction(
       'story.scene.metadata.update',
@@ -1322,7 +1324,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         z.looseObject({
           sceneId: requiredText.describe('Scene ID'),
           patch: metadataPatch,
-          base_revision: baseRevision.describe('Scene entity revision to reject a stale update'),
+          baseRevision: baseRevision.describe('Scene entity revision to reject a stale update'),
           operationId,
         }),
       ),

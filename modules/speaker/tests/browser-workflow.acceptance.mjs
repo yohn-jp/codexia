@@ -28,10 +28,13 @@ const report = {
 };
 const actionData = {
   'speaker.scenes.list': { scenes: [{ id: 'sc-1', name: '夜の駅' }] },
-  'story.entities.list': [
-    { id: 'char-hero', name: '星野', type: 'character' },
-    { id: 'char-rival', name: '月城', type: 'character' },
-  ],
+  'story.entities.list': {
+    total: 2,
+    entities: [
+      { id: 'char-hero', name: '星野', type: 'character' },
+      { id: 'char-rival', name: '月城', type: 'character' },
+    ],
+  },
   'speaker.dialogue.list': {
     characterId: 'char-hero',
     count: 1,
