@@ -110,7 +110,8 @@ function extractLinks(entityId: string, raw: Record<string, unknown>, links: Sto
   }
 }
 
-function entityFromMetadata(
+/** Project the typed entity fields from author metadata, for saved and newly proposed values alike. */
+export function entityFromMetadata(
   filePath: string,
   raw: Record<string, unknown>,
   id: unknown,
@@ -143,7 +144,7 @@ function parseStoryEntity(file: StoryFile): StoryEntity | null {
       tags: Array.isArray(metadata.tags) ? metadata.tags.filter((tag): tag is string => typeof tag === 'string') : undefined,
       filePath: file.path,
       raw: metadata,
-      body: body.trim(),
+      body,
     };
   }
   // A native note has an author manuscript but its projected metadata is not a Story entity.

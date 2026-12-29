@@ -675,7 +675,7 @@ async function checkPlotSemanticsAction(value: unknown, context: ModuleActionCon
     if (!file) throw Object.assign(new Error(`Scene manuscript not found: ${input.sceneId}`), { code: 'not_found' });
     if (!isCanonicalSceneBodyDocument(manuscriptPath, file))
       throw Object.assign(new Error('Scene manuscript path does not identify a canonical scene body'), { code: 'invalid_path' });
-    text = splitManuscriptMarkdown(file.content).body.trim();
+    text = splitManuscriptMarkdown(file.content).body;
   }
   const bodyText: string = text;
   return withModuleCapability(moduleContext, NLP_TOKENIZER_CAPABILITY, context.signal, async (tokenizer: NlpTokenizerCapability) => {
@@ -853,7 +853,7 @@ function makeActions(moduleContext: ModuleContext): ModuleAction[] {
         throw Object.assign(new Error('Manuscript exceeds the formatting size limit'), { code: 'too_large' });
 
       const { prefix, body } = splitManuscriptMarkdown(file.content);
-      const sourceText = manuscript.body ?? body.trim();
+      const sourceText = manuscript.body ?? body;
       if (sourceText.length > 100_000)
         throw Object.assign(new Error('Manuscript exceeds the formatting input limit'), { code: 'too_large' });
       const formattedText = formatManuscript(sourceText);

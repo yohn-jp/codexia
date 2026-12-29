@@ -118,8 +118,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
     const reader = await core.reader(project.id);
     const source = await reader.read(manuscriptPath);
     assert.equal(source?.content, baseText);
-    const target = baseText.trim();
-    const rangeStart = target.indexOf(overlapQuote);
+    const rangeStart = baseText.indexOf(overlapQuote);
     const rangeEnd = rangeStart + overlapQuote.length;
     const replacement = 'revised longer target';
     const rawChangeSet = {
@@ -133,7 +132,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
         {
           id: 'replace-range',
           kind: 'manuscript.replace-range',
-          precondition: { kind: 'content-hash', value: storyHash(target) },
+          precondition: { kind: 'content-hash', value: storyHash(baseText) },
           target: { manuscriptId: 'ms-v1-c1-s1', sceneId: 's1' },
           range: { start: rangeStart, end: rangeEnd },
           replacement,
@@ -228,11 +227,10 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
     const makeNextProposal = async (range, replacementText, id, mutateOperation) => {
       const nextReader = await core.reader(project.id);
       const nextContent = (await nextReader.read(manuscriptPath)).content;
-      const trimmed = nextContent.trim();
       const nextInput = structuredClone(rawChangeSet);
       nextInput.id = `range-${id}`;
       nextInput.operations[0].id = `replace-${id}`;
-      nextInput.operations[0].precondition.value = storyHash(trimmed);
+      nextInput.operations[0].precondition.value = storyHash(nextContent);
       nextInput.operations[0].range = range;
       nextInput.operations[0].replacement = replacementText;
       nextInput.evidence[0].revision = (await nextReader.read(manuscriptPath)).revision;
@@ -247,7 +245,7 @@ test('Story range approval applies exact PostgreSQL edits and preserves unrelate
       return nextProposal.operations[0];
     };
 
-    const latestText = current.content.trim();
+    const latestText = current.content;
     // Against the current base, registration already refuses what the save would refuse.
     await assert.rejects(
       makeNextProposal(
