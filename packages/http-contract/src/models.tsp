@@ -156,13 +156,11 @@ model AuthMethodsResponse {
   @body body: AuthMethodsBody;
 }
 
-// Response details are optional/open where compatibility requires the previous
-// unconstrained JSON object schema. These DTOs record observed wire members.
 model OAuthConsentContextBody {
-  client?: { name?: string; ...Record<unknown>; };
-  requestedScopes?: string[];
-  redirectUri?: string;
-  ...Record<unknown>;
+  client: { name: string; ...Record<never>; };
+  requestedScopes: string[];
+  redirectUri: string;
+  ...Record<never>;
 }
 
 alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
@@ -199,7 +197,7 @@ model PublicJobBody {
   createdAt: utcDateTime;
   updatedAt: utcDateTime;
   finishedAt: utcDateTime | null;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 @minValue(0.0) @maxValue(1.0)
@@ -217,61 +215,58 @@ model InboxItemBody {
   userId: string | null;
   projectKey: string;
   createdAt: utcDateTime;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxListBody {
   items: InboxItemBody[];
   unreadCount: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxReadAllBody {
   marked: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model InboxReadItemBody {
   item: InboxItemBody;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model RecentActivityItemBody {
   sceneId: string;
   sentenceOffset: int32 | null;
   baseRevisionId?: string;
-  pageIndex?: int32 | null;
+  pageIndex: int32 | null;
   deviceType: "desktop" | "mobile";
   updatedAt: utcDateTime;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model RecentActivityBody {
   items: RecentActivityItemBody[];
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
-// Desktop Web wire row schemas are emitted as components for the generated
-// client; the published operations retain their approved legacy envelopes.
 model DesktopModuleResponseItem {
   id: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
   availability: "not-included" | "disabled" | "enabled-idle" | "active";
   version?: string;
   activeJobs: int32;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model DesktopContributionResponseItem {
-  contractVersion?: 1;
-  kind?: "panel" | "editor-adornment" | "context-action";
-  contexts?: ("workspace" | "editor" | "reading")[];
-  multipleInstances?: boolean;
+  contractVersion: 1;
+  kind: "panel" | "editor-adornment" | "context-action";
+  contexts: ("workspace" | "editor" | "reading")[];
+  multipleInstances: boolean;
   id: string;
   module: "story" | "diagnostics" | "nlp" | "semantic" | "speaker" | "assistant" | "publishing" | "mcp" | "search";
-  slot: "editor" | "dock" | "inspection" | "review" | "settings";
   title: string;
   action: string;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model DesktopJobList is Array<PublicJobBody>;
@@ -279,7 +274,7 @@ model CommitRecord {
   hash: string;
   date: string;
   message: string;
-  ...Record<unknown>;
+  ...Record<never>;
 }
 
 model CommitRecordList is Array<CommitRecord>;
@@ -334,7 +329,6 @@ model ProjectTreeResponse {
 model ProjectSceneBody {
   id?: string;
   title?: string;
-  text?: string;
   revision?: string;
   ...Record<unknown>;
 }
@@ -855,7 +849,7 @@ model ManuscriptSnapshotReadBody {
   manuscriptSnapshot?: {
     id?: string; sceneId?: string; manuscriptId?: string; createdAt?: int64; charCount?: int32;
     source?: "postgres"; label?: string; trigger?: "manual" | "submit" | "idle";
-    body?: string; document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
+    document?: { path?: string; content?: string; revision?: string; ...Record<unknown>; };
     ...Record<unknown>;
   };
   ...Record<unknown>;

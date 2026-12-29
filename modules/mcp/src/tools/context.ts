@@ -20,11 +20,7 @@ export function extractSceneContext(value: unknown, requestedSceneId: string) {
   if (!isRecord(value)) throw new ToolFailure('STALE_CONTEXT', 'Saved scene context is unavailable');
   const scene = isRecord(value.scene) ? value.scene : value;
   const manuscript = isRecord(value.manuscript) ? value.manuscript : undefined;
-  const manuscriptBody =
-    (typeof value.manuscriptBody === 'string' ? value.manuscriptBody : undefined) ??
-    (typeof value.manuscriptText === 'string' ? value.manuscriptText : undefined) ??
-    (typeof manuscript?.text === 'string' ? manuscript.text : undefined) ??
-    (typeof manuscript?.body === 'string' ? manuscript.body : undefined);
+  const manuscriptBody = typeof manuscript?.body === 'string' ? manuscript.body : undefined;
   const manuscriptId =
     (typeof value.manuscriptId === 'string' ? value.manuscriptId : undefined) ??
     (typeof manuscript?.id === 'string' ? manuscript.id : undefined);
@@ -63,13 +59,6 @@ export function extractSceneContext(value: unknown, requestedSceneId: string) {
   };
 }
 
-/** The source context repeats the manuscript text at the top level; send it once. */
-function withoutRepeatedBody(data: unknown): unknown {
-  if (!isRecord(data) || !isRecord(data.manuscript) || data.manuscriptBody !== data.manuscript.body) return data;
-  const { manuscriptBody: _repeated, ...rest } = data;
-  return rest;
-}
-
 export async function savedScene(client: McpActionClient, sceneId: string) {
   const result = await sceneContext(client, sceneId);
   if (!result.ok) throw new ToolFailure(result.error.code, result.error.message);
@@ -94,7 +83,7 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
     guarded(async ({ scene_id }) => {
       const result = await sceneContext(baseClient, scene_id);
       if (result.ok && result.data === null) return errorResult('NOT_FOUND', `Scene not found: ${scene_id}`);
-      return actionResult(result.ok ? { ...result, data: withoutRepeatedBody(result.data) } : result);
+      return actionResult(result);
     }),
   );
 

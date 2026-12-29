@@ -1,5 +1,6 @@
 import type { BrowserModuleContext, BrowserModuleDefinition } from '@codexia/contracts';
 import { type PanelForm, panelForm } from '@codexia/contracts/panel-form';
+import { readAllStoryEntities } from '@codexia/contracts/story-entities';
 
 type Data = Record<string, unknown>;
 type Attribution = {
@@ -72,9 +73,9 @@ async function loadScenes(context: BrowserModuleContext): Promise<Choice[]> {
 }
 
 async function loadCharacters(context: BrowserModuleContext): Promise<Choice[]> {
-  const data = await invoke<unknown>(context, 'story.entities.list', { type: 'character' });
-  if (!Array.isArray(data)) throw new Error('キャラクター一覧を読み込めませんでした。');
-  return toChoices(data);
+  const result = await readAllStoryEntities(input => context.invoke('story.entities.list', input), { type: 'character' });
+  if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+  return toChoices(result.data);
 }
 
 function attributionRow(

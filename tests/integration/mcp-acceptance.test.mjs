@@ -660,10 +660,10 @@ test('Story world-state impact preview over MCP reports affected scenes from Pos
   assert.equal(JSON.stringify(data).includes(ids.unrelated), false);
   assert.deepEqual((await host.store.reader(project.id)).snapshot, before, 'a preview never changes canon');
 
-  const stale = await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, base_revision: '"stale"' });
+  const stale = await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, baseRevision: '"stale"' });
   assert.equal(stale.isError, true);
   const current = success(
-    await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, base_revision: data.impact.source.revision }),
+    await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, baseRevision: data.impact.source.revision }),
     'preview with the returned revision',
   );
   assert.equal(current.data.impact.source.worldTime.after, null);
@@ -850,7 +850,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'MCP manuscript history read',
   ).data.manuscriptSnapshot;
-  assert.equal(historical.body, 'Scene body.');
+  assert.equal(historical.document.content, 'Scene body.');
+  assert.equal('body' in historical, false);
   // The note is another document, named by its document ID and by the manuscript ID form of its body.
   for (const [action_id, input] of [hierarchy.noteId, `doc-ms-${hierarchy.noteId}`].flatMap(other => [
     ['core.manuscript-snapshots', { manuscriptId: other, sceneId }],
@@ -874,7 +875,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     }),
     'Story scene list action through MCP',
   );
-  assert.deepEqual(new Set(actionSceneList.data.map(entity => entity.id)), new Set([hierarchy.sceneId]));
+  assert.deepEqual(new Set(actionSceneList.data.entities.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   const legacySceneList = success(
     await http.client.callTool({
       name: 'list_entities',
@@ -884,12 +885,23 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
   assert.deepEqual(new Set(legacySceneList.data.entities.map(entity => entity.id)), new Set([hierarchy.sceneId]));
   assert.equal(legacySceneList.snapshot.projectVersion, actionSceneList.snapshot.projectVersion);
+  assert.deepEqual(actionSceneList.data, legacySceneList.data);
+  assert.equal(Object.hasOwn(actionSceneList.data.entities[0], 'raw'), false);
+  const detailedSceneList = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'story.entities.list', input: { type: 'scene', limit: 1, detail: true } },
+    }),
+    'Story detail page through MCP',
+  );
+  assert.equal(detailedSceneList.data.total, 1);
+  assert.ok(detailedSceneList.data.entities[0].raw);
 
   const described = success(
     await http.client.callTool({ name: 'discover_actions', arguments: { action_id: 'story.entities.update' } }),
     'discover_actions for one action',
   );
-  assert.deepEqual(described.data.input_schema.required, ['id', 'patch', 'base_revision']);
+  assert.deepEqual(described.data.input_schema.required, ['id', 'patch', 'baseRevision']);
 
   // Every public action, including the change set, publishes its own derivable input schema.
   const catalog = success(await http.client.callTool({ name: 'discover_actions', arguments: {} }), 'action catalog');
@@ -1034,7 +1046,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
           label,
           alternatives: scenarioAlternatives,
           sourceFingerprint: scenarioComparison.data.sourceFingerprint,
-          operation_id: operationId,
+          operationId,
         },
       },
     });

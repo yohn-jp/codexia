@@ -59,7 +59,7 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
     'invoke_action',
     {
       description:
-        'Invoke one read, compute, or change-request action listed by discover_actions. A supported coauthor action may apply directly; inspect its returned status.',
+        'Invoke one read, compute, or change-request action listed by discover_actions. A supported coauthor action may apply directly; check its status or receipt with get_change_set.',
       inputSchema: z.strictObject({
         action_id: z.string().min(1).max(256).describe('Action ID from discover_actions'),
         input: z

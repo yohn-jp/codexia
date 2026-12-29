@@ -113,9 +113,17 @@ UID: DOC-ARCHITECTURE-MCP-FIRST-world-state-impact
 TITLE: 時系列・世界状態の変更の影響分析
 
 [TEXT]
+MID: de14d12b6d700be570a16303dc6f3b72
+STATEMENT: >>>
+Story の一覧は `story.entities.list` が唯一の Action であり、名前付き `list_entities` と汎用 `invoke_action` は同じページ結果 `{total, entities, next_offset?}` を返す。順序は名前順、同順位は ID 順とする。1ページは既定100件、最大500件で、全属性は `detail` を指定したときだけ返す。継続取得の途中で `projectVersion` が変わった場合は先頭から取り直し、部分結果を全件として扱わない。
+
+Story の Action の入力名は `operationId`、`baseRevision`、`entityRevision` とする。名前付き MCP ツールの snake_case 引数はこの名前への変換だけを行う。Action への snake_case の入力は、再試行の識別や版の前提条件が黙って失われないよう、拒否する。
+<<<
+
+[TEXT]
 MID: 7b29556855da397137bb720c1f866f38
 STATEMENT: >>>
-Story の `story.world-state.impact` は、一つの場面の未保存のメタデータ変更（作中時刻、場所、登場、移動・所持の効果、状態イベント）を受け取り、保存済みの Snapshot と変更後の状態を同じ domain 計算で比較する読み取り専用の Action である。MCP は汎用の `invoke_action` から利用する。正本・proposal・判断記録は変更せず、反映は作者の確認を経て `story.scene.metadata.update` で行う。応答の場面 revision は同 Action の `base_revision` に使える。
+Story の `story.world-state.impact` は、一つの場面の未保存のメタデータ変更（作中時刻、場所、登場、移動・所持の効果、状態イベント）を受け取り、保存済みの Snapshot と変更後の状態を同じ domain 計算で比較する読み取り専用の Action である。MCP は汎用の `invoke_action` から利用する。正本・proposal・判断記録は変更せず、反映は作者の確認を経て `story.scene.metadata.update` で行う。応答の場面 revision は同 Action の `baseRevision` に使える。
 
 - 対象は、変更で登録内容または順序が変わる主体を、場面がメタデータで明示的に参照している場合に限る。原稿の語句と推測は使わない。作中時刻を移す場合、対象場面自身の差分にはその場面が参照する主体を含める。
 - `confirmed` は確認済みの状態イベントによる世界状態と人物の認識が、変更の前後で一意に異なる場面である。

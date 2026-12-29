@@ -330,15 +330,12 @@ export const zukanCreateInput = declaredInput(
       .nullish(),
     sourceSessionId: optionalText('sourceSessionId'),
     operationId: optionalText('operationId'),
-    operation_id: optionalText('operation_id'),
   }),
 );
 
 export const zukanListInput = declaredInput(z.looseObject({ entityId: z.string().optional(), status: z.string().optional() }));
 const suggestionId = z.string().describe('Zukan suggestion ID');
-export const zukanApproveInput = declaredInput(
-  z.looseObject({ id: suggestionId, entityRevision: z.string().optional(), entity_revision: z.string().optional(), ...retryFields }),
-);
+export const zukanApproveInput = declaredInput(z.looseObject({ id: suggestionId, entityRevision: z.string().optional(), ...retryFields }));
 export const zukanRejectInput = declaredInput(z.looseObject({ id: suggestionId, ...retryFields }));
 
 function defaultZukanBlockPath(notesValue: unknown): string {
@@ -652,7 +649,7 @@ export function createZukanHandlers(dependencies: ZukanHandlerDependencies) {
     const entity = story.entities.get(prior.entityId);
     if (!entity || story.duplicateIds.has(prior.entityId))
       throw moduleActionInputError(`Zukan entity is missing or ambiguous: ${prior.entityId}`);
-    const expectedEntityRevision = input.entityRevision ?? input.entity_revision;
+    const expectedEntityRevision = input.entityRevision;
     if (expectedEntityRevision !== undefined && expectedEntityRevision !== sourceEntityRevision(entity)) {
       throw Object.assign(new Error('The Zukan entity changed after this suggestion was selected'), {
         code: 'operation_precondition_conflict',

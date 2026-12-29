@@ -165,7 +165,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
         sourceFingerprint: source_fingerprint,
         alternatives,
         ...(id ? { id } : {}),
-        ...(operation_id ? { operation_id } : {}),
+        ...(operation_id ? { operationId: operation_id } : {}),
       });
     }),
   );
@@ -191,7 +191,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
         id,
         alternativeIndex: alternative_index,
         sourceFingerprint: source_fingerprint,
-        ...(operation_id ? { operation_id } : {}),
+        ...(operation_id ? { operationId: operation_id } : {}),
       });
     }),
   );

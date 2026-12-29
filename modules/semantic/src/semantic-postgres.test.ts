@@ -300,7 +300,7 @@ test('Story edits only current characters and NLP excludes preserved characters'
     const prior = await invoke('story.entities.get', { id });
     assert.ok(prior.ok && prior.data);
     const { revision } = prior.data as { revision: string };
-    const proposed = await invoke('story.entities.update', { id, patch: { name }, base_revision: revision });
+    const proposed = await invoke('story.entities.update', { id, patch: { name }, baseRevision: revision });
     assert.ok(proposed.ok && proposed.proposals?.length === 1);
     const [proposal] = proposed.proposals;
     const [operation] = proposal?.operations ?? [];
@@ -323,7 +323,7 @@ test('Story edits only current characters and NLP excludes preserved characters'
   const blocked = await invoke('story.entities.update', {
     id: 'char-archive-only',
     patch: { name: 'Must not be written' },
-    base_revision: 'preserved',
+    baseRevision: 'preserved',
   });
   assert.ok(!blocked.ok);
   assert.match(blocked.error.message, /Entity not found/);

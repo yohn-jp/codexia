@@ -6,6 +6,7 @@ import { type ChangeSet, type EvidenceId, PersistenceError, type ProjectId } fro
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import YAML from 'yaml';
 import { CoreError, CoreStore } from './index.js';
+import { manuscriptBody } from './snapshot-index.js';
 
 function present<T>(value: T | null | undefined): T {
   assert.ok(value !== null && value !== undefined);
@@ -18,6 +19,9 @@ const persistence = createPostgresPersistence(connectionString),
   core = new CoreStore({ persistence });
 before(() => initializeFreshPostgresSchema(connectionString));
 after(() => persistence.close());
+async function sceneBody(projectId: string, sceneId: string) {
+  return manuscriptBody((await core.readSceneSnapshot(projectId, sceneId)).document.content);
+}
 async function project() {
   return core.createProject({ title: `Core ${randomUUID()}` });
 }
@@ -406,7 +410,7 @@ test('approved native create exposes the authored scene ID, immutable body and r
   const reader = await core.reader(p.id);
   assert.ok(reader.nativeStoryDocuments?.some(document => document.id === 'native-scene' && document.title === 'Scene'));
   assert.equal((await reader.read('manuscript/v1/c1/native-scene.md'))?.content, '原稿 🪶\n');
-  assert.equal((await core.readScene(p.id, 'native-scene')).text, '原稿 🪶\n');
+  assert.equal(await sceneBody(p.id, 'native-scene'), '原稿 🪶\n');
   assert.equal(await existing.read('manuscript/v1/c1/native-scene.md'), null);
   assert.deepEqual(await applyNativeChangeSet(approved), { ...applied, replayed: true });
   assert.deepEqual(await propose(), { changeSet: applied.changeSet, replayed: true });
@@ -653,7 +657,7 @@ test('PostgreSQL is sole project authority, hierarchy creation preserves canonic
   );
   const tree = await core.tree(p.id);
   assert.equal(tree.volumes[0]?.chapters[0]?.scenes[0]?.id, 's1');
-  assert.equal((await core.readScene(p.id, 's1')).text, 'Text 😀\n');
+  assert.equal(await sceneBody(p.id, 's1'), 'Text 😀\n');
   const docs = await persistence.read(r => r.listDocuments(p.id));
   assert.equal(docs.length, 3);
   assert.equal(
@@ -679,13 +683,14 @@ test('Core scene snapshots preserve horizontal-rule Markdown and strip explicit 
 
   const ordinarySnapshot = await core.readSceneSnapshot(p.id, 's1');
   assert.equal(ordinarySnapshot.document.content, ordinaryMarkdown);
-  assert.equal(ordinarySnapshot.scene.text, ordinaryMarkdown);
+  assert.equal(manuscriptBody(ordinarySnapshot.document.content), ordinaryMarkdown);
+  assert.equal('text' in ordinarySnapshot.scene, false);
 
   const explicitMarkdown = '---\ntitle: Explicit title\nstatus: draft\n---\n本文です。';
   const currentReader = await core.reader(p.id);
   const current = await currentReader.read(path);
   await accept(p.id, operation(currentReader.snapshot, path, explicitMarkdown, present(current).revision));
-  assert.equal((await core.readSceneSnapshot(p.id, 's1')).scene.text, '本文です。');
+  assert.equal(await sceneBody(p.id, 's1'), '本文です。');
 });
 test('native notes retain their manuscript and author identity without acquiring a scene projection', async () => {
   const p = await hierarchy();
@@ -746,7 +751,7 @@ test('native notes retain their manuscript and author identity without acquiring
   assert.deepEqual(YAML.parse(present(await explicit.read(misleadingPath)).content).label, 'Author annotation');
   await assert.rejects(core.readSceneSnapshot(p.id, 'author-note', explicit.snapshot), { code: 'scene_not_found' });
   assert.equal(await next.read(misleadingPath), null);
-  assert.equal((await core.readScene(p.id, 's1')).text, 'Text 😀\n');
+  assert.equal(await sceneBody(p.id, 's1'), 'Text 😀\n');
   const tree = await core.tree(p.id);
   assert.deepEqual(
     tree.volumes.map(volume => volume.id),
@@ -868,7 +873,7 @@ test('immutable pinned readers preserve exact manuscript bytes and hashes across
   const pinned = await restarted.reader(p.id, reader.snapshot);
   assert.deepEqual(await pinned.read(path, 'base64'), { ...original, content: bytes.toString('base64') });
   assert.deepEqual(await pinned.listRevisions?.(path), [{ path, revision: expectedHash }]);
-  assert.equal((await core.readScene(p.id, 's1')).text, 'Changed');
+  assert.equal(await sceneBody(p.id, 's1'), 'Changed');
 });
 test('pinned Knowledge projection retains original identity and anchored quote after Knowledge and body edits', async () => {
   const p = await hierarchy(),
@@ -1027,7 +1032,7 @@ test('stale proposal cannot overwrite a newer canonical body', async () => {
   await core.approve(p.id, { proposalId: proposal.id, operationIds: [b.id], authorScope: 'owner' });
   await accept(p.id, a);
   await assert.rejects(core.apply(p.id, b));
-  assert.equal((await core.readScene(p.id, 's1')).text, 'A');
+  assert.equal(await sceneBody(p.id, 's1'), 'A');
 });
 test('a metadata update stays proposable after unrelated saves and is refused only when its own target changed', async () => {
   const p = await hierarchy();
@@ -1076,7 +1081,7 @@ test('a metadata update stays proposable after unrelated saves and is refused on
   }
   await accept(p.id, first, reader.snapshot);
   assert.equal(present(await (await core.reader(p.id)).read(path)).content.includes('summary: first'), true);
-  assert.equal((await core.readScene(p.id, 's1')).text, 'Saved by the author');
+  assert.equal(await sceneBody(p.id, 's1'), 'Saved by the author');
 
   await assert.rejects(propose(second), { status: 409, code: 'revision_conflict' });
   // A creation depends on more than its own path, so it keeps the project version fence.
@@ -1594,7 +1599,7 @@ test('hierarchy create resolves a moved chapter by its current PostgreSQL parent
     (await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.title === 'Added after move'),
   );
   assert.equal(scene.parentId, chapter.id);
-  assert.equal((await core.readScene(p.id, 'moved-child')).text, 'New text');
+  assert.equal(await sceneBody(p.id, 'moved-child'), 'New text');
 });
 
 test('hierarchy create rejects a chapter moved after proposal construction', async () => {
@@ -2552,7 +2557,7 @@ test('duplicate approved proposals share one manuscript application and settle o
   assert.equal((await core.reader(p.id)).snapshot.projectVersion, receipt.projectVersion);
   const history = await core.listManuscriptSnapshots(p.id, 's1');
   assert.equal(history.snapshots.length, 2, 'replay wrote a second manuscript revision');
-  assert.equal((await core.readScene(p.id, 's1')).text, 'One new manuscript revision');
+  assert.equal(await sceneBody(p.id, 's1'), 'One new manuscript revision');
 });
 
 test('applying an already absent hierarchy deletion records a durable project version', async () => {
@@ -2588,7 +2593,7 @@ test('pinned manuscript history excludes future revisions and rejects their body
   assert.ok(currentHistory.some(item => item.hash === future.id));
   assert.deepEqual((await core.listManuscriptSnapshots(p.id, 's1', undefined, old.snapshot)).snapshots, initial);
   assert.equal(
-    (await core.readManuscriptSnapshot(p.id, present(initial[0]).id, 's1', undefined, old.snapshot)).manuscriptSnapshot.body,
+    (await core.readManuscriptSnapshot(p.id, present(initial[0]).id, 's1', undefined, old.snapshot)).manuscriptSnapshot.document.content,
     'Text 😀\n',
   );
   await assert.rejects(core.readManuscriptSnapshot(p.id, future.id, 's1', undefined, old.snapshot), { code: 'revision_not_found' });
@@ -2807,7 +2812,7 @@ test('existing duplicate logical IDs keep their first-match reads', async () => 
     tree.volumes[0]?.chapters[0]?.scenes.map(scene => scene.id),
     ['legacy-duplicate', 'legacy-duplicate'],
   );
-  assert.equal((await core.readScene(p.id, 'legacy-duplicate')).text, 'First legacy body');
+  assert.equal(await sceneBody(p.id, 'legacy-duplicate'), 'First legacy body');
 });
 
 test('native hierarchy deletion preserves revisions, evidence, reservations and replay receipts', async () => {
