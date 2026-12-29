@@ -166,7 +166,8 @@ export function findThreadPayoffImpact(
     thread: { id: thread.id, name: thread.name, metadataRevision: revisionOf(thread) },
     source: {
       sceneId: input.plantSceneId,
-      ...(source ? { name: sceneTitle(source), metadataRevision: revisionOf(source) } : {}),
+      // A missing or non-scene registration can still be removed, but it is never named as a scene.
+      ...(source?.type === 'scene' ? { name: sceneTitle(source), metadataRevision: revisionOf(source) } : {}),
     },
     candidates: scenes.map(scene => ({
       sceneId: scene.id,

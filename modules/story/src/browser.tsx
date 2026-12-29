@@ -77,7 +77,7 @@ type ThreadLifecycleResult = {
 type ThreadPayoffImpact = {
   projectVersion: number;
   thread: { id: string; name?: string };
-  source: { sceneId: string; name?: string };
+  source: { sceneId: string; name?: string; metadataRevision?: string };
   candidates: Array<{ sceneId: string; name?: string; path: string; reasons: string[]; duplicateId: boolean }>;
   missing: Array<{ sceneId: string; reasons: string[] }>;
 };
@@ -351,7 +351,8 @@ function ThreadPayoffImpactList({ context, threadId, sceneId }: { context: Brows
   return (
     <Group title={heading} label={heading}>
       <Help>
-        {impact.source.name ? `「${impact.source.name}」` : 'この場面'}の提示を変える前の版（{impact.projectVersion}
+        {impact.source.metadataRevision === undefined ? '場面として確認できない登録先' : `「${impact.source.name ?? '名称未設定'}」`}
+        の提示を変える前の版（{impact.projectVersion}
         ）の登録です。本文の根拠ではなく、見直しの判断には記録しません。
       </Help>
       {impact.candidates.length ? (

@@ -540,7 +540,7 @@ test('thread lifecycle lists only registered payoff scenes for a changing presen
       scene('sc-word', 2),
       [
         'plot/threads/thread-letter.yaml',
-        'id: thread-letter\nname: 手紙\nkeywords: [手紙]\nresolution: sc-find\nrelations:\n  - target: sc-read\n    kind: payoff\n  - target: sc-gone\n    kind: payoff\n',
+        'id: thread-letter\nname: 手紙\nkeywords: [手紙]\nresolution: sc-find\nrelations:\n  - target: sc-read\n    kind: payoff\n  - target: sc-gone\n    kind: payoff\n  - target: char-uma\n    kind: planted\n',
       ],
       ['manuscript/sc-word.md', '手紙を書いた。'],
     ]),
@@ -575,6 +575,13 @@ test('thread lifecycle lists only registered payoff scenes for a changing presen
     read.filter(path => path.startsWith('manuscript/')),
     [],
   );
+  const nonScene = await invoke<{ impact: { source: object; candidates: unknown[] } }>(
+    'story.threads.lifecycle',
+    { threadId: 'thread-letter', plantSceneId: 'char-uma' },
+    context,
+  );
+  assert.deepEqual(nonScene.data.impact.source, { sceneId: 'char-uma' });
+  assert.equal(nonScene.data.impact.candidates.length, 2);
   const unrelated = await actionById('story.threads.lifecycle').invoke({ threadId: 'thread-letter', plantSceneId: 'sc-word' }, context);
   assert.equal(unrelated.ok, false);
 });
