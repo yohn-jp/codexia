@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { validateBackendIdentity } from '../../release/backend/update-identity.mjs';
 import { compareComponentVersions } from '../../release/components/version.mjs';
 import { assertFrontendIdentity, assertFrontendReleaseAdmission } from '../../release/frontend/verify-compatibility.mjs';
+import { isApiEpochStep } from '../policy/decisions.mjs';
 import { digestEvidence } from './evidence-digest.mjs';
 import { assertFreshObservationTime, createDeploymentPlan } from './plan.mjs';
 
@@ -14,6 +15,26 @@ import { assertBackendImageDigest } from '../../github/repository.mjs';
 const unknown = { M: 'unknown', H: 'unknown', D: 'unknown', A: 'unknown', B: 'unknown', F: 'unknown', T: 'unknown' };
 const hash = value => (value == null ? null : digestEvidence(value));
 const fields = ['format', 'sourceSha', 'version', 'profile', 'apiEpoch', 'deploymentConfigIdentity', 'deploymentConfigMode'];
+
+/** The retained record of an interrupted change that keeps publication closed and the writer stopped, or null. */
+export const heldChange = transaction => {
+  if (transaction?.schemaChange) return transaction.schemaChange;
+  if (!transaction?.apiEpochUpgrade?.frontendPending) return null;
+  // `from`/`to` of an epoch step are epochs, not the schema bounds a held SQL change carries under those names.
+  const { from: _from, to: _to, frontendPending: _pending, ...retained } = transaction.apiEpochUpgrade;
+  return retained;
+};
+
+/**
+ * An API epoch step to this candidate epoch that lifecycle recovery must finish before the ordinary run can plan:
+ * stopped before it was held (restore the prior release or hold the step), or committed with its journal left behind
+ * (verify the live release and clear it). Recovery reads the same journal under the host lock.
+ */
+export const interruptedEpochStep = (host, apiEpoch) => {
+  const transaction = host?.transaction;
+  if (transaction?.apiEpochUpgrade?.to !== apiEpoch) return false;
+  return transaction.phase === 'committed' || (transaction.phase === 'pending' && host.backend?.state !== 'held');
+};
 
 // A public Backend identity is legitimate only where the host observation says an API writer exists: a running
 // writer, or a residual API slot whose database is verified absent. Every entry that reads the edge uses this one rule.
@@ -132,12 +153,17 @@ function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
-  const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && host.transaction.schemaChange;
+  const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && heldChange(host.transaction);
   state.D = stateDatabase(
     host.database,
     target,
     intent,
-    host.backend?.state === 'running' ? [host.backend.writer?.identity?.migrationFingerprint] : held ? [held.from, held.target] : [],
+    host.backend?.state === 'running'
+      ? [host.backend.writer?.identity?.migrationFingerprint]
+      : held
+        ? // A held epoch step without SQL never left the retained prior release's schema.
+          [held.from ?? host.releaseCertificate?.identity?.migrationFingerprint, held.target].filter(Boolean)
+        : [],
   );
   state.A = host.database?.authState ?? 'unknown';
   // Only a trusted host observation of a missing database can establish this
@@ -190,7 +216,25 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       if (target.backend.sourceSha === identity.sourceSha || compareComponentVersions(target.backend.version, identity.version) <= 0)
         blockers.push('stale-backend-candidate');
     }
-    if (identity.apiEpoch !== target.backend.apiEpoch) changeAxes.push('api-epoch');
+    const epochStep = isApiEpochStep(identity.apiEpoch, target.backend.apiEpoch);
+    const epochEligible = identity.apiEpoch === target.backend.apiEpoch || epochStep;
+    if (identity.apiEpoch !== target.backend.apiEpoch) {
+      changeAxes.push('api-epoch');
+      if (!epochStep) blockers.push('unsupported-api-epoch-change');
+    }
+    // The served Frontend must belong to the installed epoch; only an interrupted step past its readiness proof may
+    // already serve the candidate's. A held change without a step must serve the candidate's epoch.
+    const served = edge?.frontend?.apiEpoch;
+    if (served !== undefined) {
+      const admitted =
+        identity.apiEpoch === target.backend.apiEpoch
+          ? heldRelease
+            ? [target.backend.apiEpoch]
+            : null
+          : [identity.apiEpoch, ...(heldRelease && host.transaction?.apiEpochUpgrade?.frontendPending ? [target.backend.apiEpoch] : [])];
+      if (admitted && !admitted.includes(served) && !blockers.includes('unsupported-api-epoch-change'))
+        blockers.push('unsupported-api-epoch-change');
+    }
     if (identity.persistenceFormat !== target.backend.persistenceFormat) {
       changeAxes.push('persistence-format');
       if (host.database?.state === 'initialized') state.D = 'incompatible';
@@ -200,11 +244,9 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
       // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
-      if (identity.migrationFingerprint !== host.transaction?.schemaChange?.from) blockers.push('unverified-installed-backend-publication');
-      state.B =
-        identity.apiEpoch === target.backend.apiEpoch && identity.persistenceFormat === target.backend.persistenceFormat
-          ? 'held'
-          : 'incompatible';
+      const from = host.transaction?.schemaChange?.from;
+      if (from !== undefined && identity.migrationFingerprint !== from) blockers.push('unverified-installed-backend-publication');
+      state.B = epochEligible && identity.persistenceFormat === target.backend.persistenceFormat ? 'held' : 'incompatible';
       return;
     }
     const publicIdentity = edge?.backend;
@@ -218,7 +260,7 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
     } else {
       if (!publicIdentity.standaloneOAuth) changeAxes.push('oauth-contract');
       state.B =
-        identity.apiEpoch === target.backend.apiEpoch &&
+        epochEligible &&
         identity.persistenceFormat === target.backend.persistenceFormat &&
         writer.authMode === 'better-auth' &&
         publicIdentity.standaloneOAuth
