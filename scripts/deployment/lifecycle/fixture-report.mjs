@@ -41,7 +41,7 @@ const timingFiles = [
     'deploy-transaction',
     'DEPLOY',
     'duration_ms',
-    /^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|schema_maintenance|auth_schema|candidate_start|publication|commit|failed_transition|rollback|detail_(?:quiesce_stop|schema_maintenance|candidate_(?:install|reload|start|inspect)|rollback_(?:total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup))) (\d+)$/u,
+    /^(lock_acquire|locked_admission|reapply|backup_admission|transaction_prepare|quiesce|backup|schema_maintenance|auth_schema|candidate_start|await_frontend|publication|commit|failed_transition|rollback|detail_(?:quiesce_stop|schema_maintenance|candidate_(?:install|reload|start|inspect)|rollback_(?:total|gate_close|stop|install|reload|reset_failed|start|inspect|gate_open|release|backup|cleanup))) (\d+)$/u,
   ],
 ];
 
