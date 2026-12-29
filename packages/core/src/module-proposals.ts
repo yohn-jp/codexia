@@ -92,6 +92,10 @@ function assertCurrentOperation(operation: ChangeOperation): void {
     fail(409, 'hierarchy_reproposal_required', 'Submit a new hierarchy reorder using the current sibling order');
   }
 }
+/** A fully applied proposal can no longer be applied, so a later project version does not make it stale. */
+function isStale(status: ProposalStatus, projectVersion: number): boolean {
+  return status.state !== 'applied' && status.proposal.snapshot.projectVersion !== projectVersion;
+}
 /** Projects both durable proposal authorities while preserving distinct approval and receipt semantics. */
 export type AuthorReviewItem =
   | {
@@ -142,7 +146,7 @@ export class ModuleProposals {
         .filter(record => record.key.startsWith('proposal:'))
         .map(record => {
           const status = record.value as unknown as ProposalStatus;
-          return { ...status, stale: status.proposal.snapshot.projectVersion !== project.version };
+          return { ...status, stale: isStale(status, project.version) };
         });
       return { snapshot: { projectId, projectVersion: project.version }, proposals };
     });
@@ -164,7 +168,7 @@ export class ModuleProposals {
           const status = record.value as unknown as ProposalStatus;
           return {
             projectId: record.projectId,
-            proposal: { ...status, stale: status.proposal.snapshot.projectVersion !== projectVersion },
+            proposal: { ...status, stale: isStale(status, projectVersion) },
           };
         }),
       };
@@ -198,7 +202,7 @@ export class ModuleProposals {
             applicationModel: 'per-operation',
             status,
             receipts: status.applications,
-            stale: status.proposal.snapshot.projectVersion !== projectVersion,
+            stale: isStale(status, projectVersion),
           };
         });
       const nativeItems: AuthorReviewItem[] = await Promise.all(
@@ -226,7 +230,7 @@ export class ModuleProposals {
       if (!project) return null;
       const found = await this.proposalStatus(reader, projectId, proposalId);
       if (!found) return null;
-      return { ...found.status, stale: found.status.proposal.snapshot.projectVersion !== project.version };
+      return { ...found.status, stale: isStale(found.status, project.version) };
     });
   }
   async propose(projectId: string, input: ChangeProposal, coauthor?: CoauthorGrant): Promise<ChangeProposal> {

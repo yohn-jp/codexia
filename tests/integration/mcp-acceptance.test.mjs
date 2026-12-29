@@ -708,6 +708,43 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   });
   projectVersion = (await persistence.read(reader => reader.getProject(projectId))).version;
 
+  // History is read with exactly the identifiers that scene context and the history list return.
+  const savedScene = success(
+    await http.client.callTool({ name: 'get_scene_context', arguments: { scene_id: hierarchy.sceneId } }),
+    'MCP scene context',
+  ).data;
+  const history = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshots', input: { manuscriptId: savedScene.manuscript.id, sceneId: hierarchy.sceneId } },
+    }),
+    'MCP manuscript history list',
+  ).data.snapshots;
+  const { manuscriptId, sceneId, id: snapshotId } = history[0];
+  const historical = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId, sceneId, snapshotId } },
+    }),
+    'MCP manuscript history read',
+  ).data.manuscriptSnapshot;
+  assert.equal(historical.body, 'Scene body.');
+  // The note is another document, named by its document ID and by the manuscript ID form of its body.
+  for (const [action_id, input] of [hierarchy.noteId, `doc-ms-${hierarchy.noteId}`].flatMap(other => [
+    ['core.manuscript-snapshots', { manuscriptId: other, sceneId }],
+    ['core.manuscript-snapshot', { manuscriptId: other, sceneId, snapshotId }],
+  ])) {
+    const mismatched = await http.client.callTool({ name: 'invoke_action', arguments: { action_id, input } });
+    assert.equal(errorCode(mismatched, action_id), 'DOCUMENT_MISMATCH');
+  }
+  success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: hierarchy.sceneId, sceneId, snapshotId } },
+    }),
+    'MCP history read with two identifiers of one document',
+  );
+
   const actionSceneList = success(
     await http.client.callTool({
       name: 'invoke_action',

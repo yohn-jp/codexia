@@ -64,11 +64,21 @@ function predicateOf(event: SceneStateEvent): string {
   return event.kind === 'attribute' && typeof event.payload.predicate === 'string' ? event.payload.predicate : event.kind;
 }
 
-export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypotheses: readonly SceneStateEvent[] = []) {
+/** Snapshot-wide inputs shared by every scene, so a whole-project pass derives them once. */
+export function temporalIndex(story: LoadedStorySnapshot) {
   const infos = buildSceneLocationInfos(story).data;
-  const info = infos.find(row => row.sceneId === sceneId);
+  return { byScene: new Map(infos.map(row => [row.sceneId, row])), events: listRuleStateEvents(story).data };
+}
+
+export function temporalScene(
+  story: LoadedStorySnapshot,
+  sceneId: string,
+  hypotheses: readonly SceneStateEvent[] = [],
+  index = temporalIndex(story),
+) {
+  const { byScene } = index;
+  const info = byScene.get(sceneId);
   if (!info) throw new TypeError(`Scene has no narrative position: ${sceneId}`);
-  const byScene = new Map(infos.map(row => [row.sceneId, row]));
   const scene = requireStoryEntity(story, sceneId);
   const targetTime = parseWorldTime(scene.raw.world_time);
   const facts: TemporalFact[] = [];
@@ -76,7 +86,7 @@ export function temporalScene(story: LoadedStorySnapshot, sceneId: string, hypot
   const candidates: TemporalFact[] = [];
   const beliefs: TemporalFact[] = [];
   const disclosed: TemporalFact[] = [];
-  const events = [...listRuleStateEvents(story).data, ...hypotheses];
+  const events = [...index.events, ...hypotheses];
   const replacements = new Set(
     events
       .filter(event => {

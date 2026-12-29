@@ -3492,3 +3492,12 @@ test('state proposals carry the scene narrative position when order keys are tex
   );
   assert.equal(updated.data.event.order, 2);
 });
+
+test('narrative review reports an unknown scene with the shared not-found code', async () => {
+  const result = await actionById('story.narrative.review').invoke(
+    { sceneId: 'sc-missing' },
+    makeActionContext(makeReader(fixtureFiles())),
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.error.code, 'not_found');
+});

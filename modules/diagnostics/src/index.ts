@@ -18,10 +18,9 @@ import {
 } from '@codexia/contracts';
 import { displayText, splitManuscriptMarkdown } from '@codexia/contracts/manuscript';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
-import type { EmbeddablePassage, MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
+import type { MorphologyAnalysis, NlpTokenizerCapability } from '@codexia/module-nlp';
 import {
   analyzeDisplayText,
-  buildEmbeddablePassages,
   NLP_MODEL_ID,
   NLP_MODEL_VERSION,
   NLP_SYNONYM_DICTIONARY_PATH,
@@ -358,11 +357,7 @@ interface SemanticEmbeddingIdentity {
 }
 interface SemanticEmbeddingCapability {
   readonly model: { readonly id: string; readonly version: string; readonly dimensions: number };
-  index(
-    passages: EmbeddablePassage[],
-    snapshot: SnapshotId,
-    signal: AbortSignal,
-  ): Promise<SemanticEmbeddingIdentity & { scanned: number; embedded: number; reused: number; removed: number }>;
+  status(snapshot: SnapshotId, signal: AbortSignal): Promise<SemanticEmbeddingIdentity & { indexAvailable: boolean }>;
   nearest(
     query: string,
     snapshot: SnapshotId,
@@ -374,7 +369,6 @@ interface SemanticEmbeddingCapability {
 async function createCorpusNeighborLookup(
   moduleContext: ModuleContext,
   context: ModuleActionContext,
-  entities: SnapshotAnalysisEntity[],
   excludeSceneIds: ReadonlySet<string>,
 ): Promise<{
   neighbors?: (query: string) => Promise<CorpusNeighbor[]>;
@@ -382,8 +376,6 @@ async function createCorpusNeighborLookup(
   release?: () => Promise<void>;
 }> {
   if (context.signal.aborted) throw Object.assign(new Error('Corpus synonym mining was cancelled'), { code: 'job_cancelled' });
-  const passages = buildEmbeddablePassages(entities.map(entity => ({ ...entity, raw: entity.data })));
-  if (passages.length === 0) return {};
   let lease: { value: SemanticEmbeddingCapability; release(): Promise<void> };
   try {
     lease = await moduleContext.acquireCapability<SemanticEmbeddingCapability>(SEMANTIC_EMBEDDING_CAPABILITY);
@@ -392,7 +384,13 @@ async function createCorpusNeighborLookup(
     throw error;
   }
   try {
-    const indexed = await lease.value.index(passages, context.reader.snapshot, context.signal);
+    // Analysis stays interactive: it never downloads the model or embeds the project. Corpus mining uses
+    // only an index the author already built for this snapshot (semantic.index.rebuild).
+    const indexed = await lease.value.status(context.reader.snapshot, context.signal);
+    if (!indexed.indexAvailable) {
+      await lease.release();
+      return {};
+    }
     if (
       indexed.model !== lease.value.model.id ||
       indexed.modelVersion !== lease.value.model.version ||
@@ -435,9 +433,7 @@ async function createCorpusNeighborLookup(
     };
   } catch (error) {
     await lease.release();
-    const code = (error as { code?: string })?.code;
-    if (context.signal.aborted || code !== 'semantic_model_unavailable') throw error;
-    return {};
+    throw error;
   }
 }
 
@@ -608,7 +604,7 @@ async function analyzeAction(value: unknown, context: ModuleActionContext, modul
     const data: DiagnosticsWorkerOutput = await runDiagnosticsWorker(moduleContext, context, 'diagnostics.analyze', workerInput);
     const corpus =
       data.analysis.habitualPhraseWarnings.length > 0
-        ? await createCorpusNeighborLookup(moduleContext, context, entities, new Set(input.sceneId ? [input.sceneId] : []))
+        ? await createCorpusNeighborLookup(moduleContext, context, new Set(input.sceneId ? [input.sceneId] : []))
         : {};
     try {
       const synonyms = await suggestSynonyms(input.text, data.analysis.rhythmWarnings, data.analysis.habitualPhraseWarnings, {

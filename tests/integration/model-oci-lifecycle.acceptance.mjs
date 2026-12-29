@@ -451,7 +451,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
     assert.equal(sharedProviderUse.semanticModel.id, modelRefs.embedding.id);
     assert.equal(sharedProviderUse.semanticModel.revision, modelRefs.embedding.revision);
     assert.ok(sharedProviderUse.semanticResults > 0);
-    assert.ok(sharedProviderUse.calls.some(call => call.module === 'diagnostics' && call.method === 'index'));
+    assert.ok(!sharedProviderUse.calls.some(call => call.module === 'diagnostics' && call.method === 'index'));
     assert.ok(sharedProviderUse.calls.some(call => call.module === 'diagnostics' && call.method === 'nearest'));
     assert.ok(sharedProviderUse.calls.some(call => call.module === 'semantic' && call.method === 'nearest'));
     assert.equal(lifecycle.assertions.derivedCacheDeletionAndRebuild.recovered, true);
