@@ -194,7 +194,7 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
   const proposal = await findAction(actions, 'search.terms.propose').invoke(
     findAction(actions, 'search.terms.propose').inputSchema.parse({
       canonical: 'Blue Harbor',
-      aliases: ['Harbor'],
+      aliases: [' Harbor ', 'Harbor', 'Blue Harbor'],
       targetPath: 'manuscript/vol-main/ch-main-1/sc-1.md',
     }),
     context,
@@ -211,7 +211,9 @@ test('terminology changes are emitted only as revision-guarded dictionary propos
   ]);
   assert.equal(first(proposed).effect, 'metadata');
   assert.doesNotThrow(() => assertChangeOperation(proposed[0]));
-  assert.match(first(first(proposed).writes).content ?? '', /Blue Harbor/u);
+  const written = parseTermRegistry(JSON.parse(first(first(proposed).writes).content ?? '')).terms;
+  assert.deepEqual(first(written).aliases, ['Harbor']);
+  assert.deepEqual((proposal.ok && (proposal.data as { term: unknown }).term) || null, first(written));
   assert.equal(
     evidence?.[0]?.paths.some(({ path }) => path === 'manuscript/vol-main/ch-main-1/sc-1.md'),
     true,
