@@ -191,6 +191,13 @@ test('distinguishes failed, zero-character structured, and empty reads while kee
           return ok(stats(0, 0, statsReads === 2 ? zeroVolumeStats : []));
         }
         if (actionId === 'core.tree') return ok(statsReads === 2 ? tree : { ...tree, tree: { title: '空の作品', volumes: [] } });
+        if (actionId === 'core.documents') {
+          const selected = statsReads === 4 ? { ...snapshot, projectVersion: 8 } : snapshot;
+          return ok(
+            { snapshot: selected, documents: statsReads <= 4 ? [{ kind: 'chapter', parentId: null }] : [{ kind: 'note' }] },
+            selected,
+          );
+        }
         return ok({
           analysis: { charCount: 2, sentenceCount: 1, frequentNouns: [], sentimentArc: { mean: 0 } },
           proseBalance: { dialogueRatio: 0 },
@@ -216,6 +223,15 @@ test('distinguishes failed, zero-character structured, and empty reads while kee
     );
     assert.doesNotMatch(status.textContent, /空作品/u);
     read.click();
+    await settle();
+    await settle();
+    assert.equal(status.textContent, '集計を表示しています。');
+    read.click();
+    await settle();
+    await settle();
+    assert.match(status.textContent, /作品またはSnapshotが切り替わりました/u);
+    read.click();
+    await settle();
     await settle();
     assert.match(status.textContent, /空作品/u);
     assert.match(
