@@ -143,7 +143,7 @@ test('generated owner-session request, response, header, error and security sema
   assert.equal(contract.components.securitySchemes.ApiKeyAuth.name, '__Host-codexia.session_token');
   const sessionOperation = contract.paths['/api/session'].get;
   assert.deepEqual(sessionOperation.security ?? contract.security, [{ BearerAuth: [] }, { ApiKeyAuth: [] }]);
-  assert.ok(contract.components.schemas.ApiSessionBody.required.includes('ownerId'));
+  assert.ok(['userId', 'principal'].every(field => contract.components.schemas.ApiSessionBody.required.includes(field)));
   assert.deepEqual(contract.paths['/mcp'].post.security, [{ BearerAuth: [] }]);
   assert.equal(consents['x-codexia-runtime-response-deviation'], undefined);
   assert.equal(consents['x-codexia-desktop-response-schema'], undefined);
