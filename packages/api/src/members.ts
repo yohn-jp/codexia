@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { withMemberMutationLock, withSessionWithdrawalLock } from './better-auth/mutation-lock.js';
-import { listMcpClientGrants } from './mcp-clients.js';
+import { advanceMcpClientRevision, listMcpClientGrants } from './mcp-clients.js';
 import { hasPermission, MEMBER_PERMISSIONS, type MemberAccessStore, mayCoauthor, permittedProjectIds } from './member-access.js';
 import { reject, requireOwner } from './owner-security.js';
 
@@ -378,10 +378,32 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         if (!options.existingProjectIds) throw new APIError('SERVICE_UNAVAILABLE', { code: 'MEMBER_PROJECTS_UNAVAILABLE' });
         const existing = new Set(await options.existingProjectIds(ids));
         if (ids.some(id => !existing.has(id))) reject('BAD_REQUEST', 'MEMBER_ACCESS_INVALID');
-        await withMemberMutationLock(body.userId, async () => {
-          await access.assign(body.userId, body.createProjects, grants);
-          await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
-        });
+        await withMemberMutationLock(body.userId, () =>
+          withSessionWithdrawalLock(options.issuer, async () => {
+            // Withdraw the earlier MCP credentials before changing the business assignment; a partial failure never
+            // expands an existing token. Do not sign out the user's human sessions.
+            await adapter.transaction(async transaction => {
+              const clients = await transaction.findMany<MemberMcpGrant>({
+                model: MEMBER_MCP_GRANT_MODEL,
+                where: [{ field: 'userId', value: body.userId }],
+                limit: 1000,
+              });
+              if (clients.length) await advanceMcpClientRevision(transaction);
+              for (const { clientId } of clients) {
+                await transaction.deleteMany({
+                  model: 'oauthConsent',
+                  where: [
+                    { field: 'userId', value: body.userId },
+                    { field: 'clientId', value: clientId },
+                  ],
+                });
+                await revokeClientCredentials(transaction, clientId, body.userId);
+              }
+            });
+            await access.assign(body.userId, body.createProjects, grants);
+            await audit(adapter, ownerId, body.userId, 'member.access', { createProjects: body.createProjects, projects: grants });
+          }),
+        );
         // Long-running streams and calls admitted under the earlier assignment stop now.
         options.onRevoked({ kind: 'member', memberUserId: body.userId });
         return ctx.json(await summarize(adapter));
@@ -532,6 +554,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
           reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
         await adapter.transaction(async transaction => {
           // Any change of the delegation ends the earlier consent, so no issued token keeps the earlier mode.
+          await advanceMcpClientRevision(transaction);
           await removeDelegation(transaction, userId, body.clientId);
           await transaction.create({
             model: MEMBER_MCP_GRANT_MODEL,
@@ -557,6 +580,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
         const userId = await requireActiveMember(ctx, true);
         const adapter = ctx.context.adapter;
         await adapter.transaction(async transaction => {
+          await advanceMcpClientRevision(transaction);
           await removeDelegation(transaction, userId, ctx.body.clientId);
           await audit(transaction, userId, userId, 'mcp.remove', { clientId: ctx.body.clientId });
         });

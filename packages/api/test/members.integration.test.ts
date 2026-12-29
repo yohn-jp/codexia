@@ -468,12 +468,12 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   );
   const delegation = '/api/auth/codexia/member/mcp-clients';
   assert.equal(
-    (await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workA.id]: delegationPreset('propose') } } }))
+    (await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workA.id]: delegationPreset('read') } } }))
       .status,
     400,
   );
   await expectStatus(
-    await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: delegationPreset('propose') } } }),
+    await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: delegationPreset('read') } } }),
     200,
   );
   const token = await authorizeMcp(b);
@@ -486,6 +486,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   await expectStatus(await grant(joinedB.userId, workA.id, ['read']), 200);
   assert.notEqual((await mcpProjects()).status, 200, 'losing the assignment ends the delegated access');
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write']), 200);
+  assert.equal((await mcpProjects()).status, 401, 'restoring a removed assignment must not revive the old token');
 
   // Effects that exceed the granted operations are refused, including those reached through a wider route.
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'approve']), 200);
@@ -512,10 +513,12 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
 
   // A member's external AI proposes and co-authors through MCP, within what the member holds at the moment of change.
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
-  const delegate = async (coauthorProjectIds: string[]) => {
+  const delegate = async (coauthorProjectIds: string[], manage = false) => {
+    const grant = delegationPreset(coauthorProjectIds.length ? 'apply' : 'propose');
+    if (!manage) grant.effects['project-settings'] = 'propose';
     await expectStatus(
       await b.send(`${delegation}/set`, {
-        body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: delegationPreset(coauthorProjectIds.length ? 'apply' : 'propose') } },
+        body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: grant } },
       }),
       200,
     );
@@ -591,7 +594,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   const reranker = await invokeAction(coauthoring, 'semantic.settings.update', { rerankerEnabled: true });
   assert.deepEqual(await settingsStates(), ['proposed'], reranker.text);
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve', 'manage']), 200);
-  await invokeAction(await delegate([workB.id]), 'semantic.settings.update', { rerankerEnabled: false });
+  await invokeAction(await delegate([workB.id], true), 'semantic.settings.update', { rerankerEnabled: false });
   assert.deepEqual(await settingsStates(), ['applied', 'proposed']);
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
   const coauthoringAgain = await delegate([workB.id]);

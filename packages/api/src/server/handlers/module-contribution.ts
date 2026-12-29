@@ -140,9 +140,15 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       }
       const canUseLocalInference =
         mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
-      const inference = canUseLocalInference
-        ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization, member?.userId)
-        : undefined;
+      const inference =
+        projectSelectionRequired && admittedMcpClient
+          ? Object.entries(admittedMcpClient.delegations)
+              .filter(([, delegation]) => delegation.compute)
+              .map(([id]) => localInferenceForProject?.(id, admittedMcpClient.authorization, member?.userId))
+              .find(Boolean)
+          : canUseLocalInference
+            ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization, member?.userId)
+            : undefined;
       const localInference: LocalInference | undefined =
         inference &&
         (async (...args) => {

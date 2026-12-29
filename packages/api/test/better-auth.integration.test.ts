@@ -900,7 +900,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
   }
 
   await t.test('[TEST-MCPV-004-005] ChangeSet status events follow the current MCP permission', async () => {
-    const credential = await fixture.issueMcpAccessToken();
+    let credential = await fixture.issueMcpAccessToken();
     const rpc = async (method: string, params: Record<string, unknown> = {}, legacy = false) => {
       const response = await apiRequest(mcpResource, {
         method: 'POST',
@@ -1144,6 +1144,12 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       assert.ok(fixture.mcpProjectId);
       await assign(fixture.mcpProjectId);
       await reassigned();
+      assert.notEqual(
+        (await apiRequest(mcpResource, { headers: { authorization: `Bearer ${credential.accessToken}` } })).status,
+        405,
+        'the removed and restored assignment does not revive the earlier token',
+      );
+      credential = await fixture.issueMcpAccessToken();
       const consentWithdrawn = await subscribe();
       const identity = (await (await apiRequest(`${baseAuth}/codexia/owner-security/identity`, { headers: ownerHeaders })).json()) as {
         consents: Array<{ id: string; clientId: string; scopes: string[]; revision: string }>;

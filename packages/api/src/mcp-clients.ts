@@ -92,6 +92,11 @@ async function advanceRevision(transaction: TransactionAdapter, expected: number
   if (updated !== 1) changed();
 }
 
+/** Member delegation changes have the same audit generation as Owner delegation changes. Caller holds the grant lock. */
+export async function advanceMcpClientRevision(transaction: TransactionAdapter): Promise<void> {
+  await advanceRevision(transaction, await readRevision(transaction as Adapter));
+}
+
 /** The revision a coauthor grant is stamped with. */
 export async function readMcpClientRevision(adapter: unknown): Promise<number> {
   return readRevision(adapter as Adapter);

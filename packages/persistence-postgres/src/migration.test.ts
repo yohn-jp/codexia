@@ -4,6 +4,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, type TestContext, test } from 'node:test';
+import { delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { packagedSchemaTemplate } from '../tests/schema-template.js';
 import {
@@ -194,6 +195,43 @@ test('the coauthor migration defaults every existing client to proposal mode and
     { project_ids: ['project'], coauthor_project_ids: [] },
   ]);
   assert.deepEqual(await db.migrate(previous, target), { applied: [] });
+});
+
+test('the project delegation migration preserves both modes and the historical grant audit', async t => {
+  const target = await release(t);
+  const previous = await release(t, target);
+  const list = path.join(previous, 'migrations/steps.json');
+  const steps = JSON.parse(await readFile(list, 'utf8')) as string[];
+  assert.equal(steps.pop(), 'mcp-project-delegation');
+  await writeFile(list, JSON.stringify(steps));
+  await rm(path.join(previous, 'migrations/mcp-project-delegation.auth.sql'));
+  const db = await installed(t, previous);
+  const legacy = await Promise.all(
+    ['mcp-client-permissions', 'mcp-coauthor-mode', 'project-member'].map(name =>
+      readFile(path.join(previous, `migrations/${name}.auth.sql`), 'utf8'),
+    ),
+  );
+  await db.pool.query(`SET ROLE ${db.authRole}; SET search_path=codexia_auth; ${legacy.join('\n')} RESET ROLE; RESET search_path;`);
+  const a = randomUUID(),
+    b = randomUUID();
+  const old = [JSON.stringify([a, b]), JSON.stringify([b])];
+  await db.pool.query(
+    "INSERT INTO codexia_auth.mcp_client_grant(id,project_ids,coauthor_project_ids) VALUES('client',$1::jsonb,$2::jsonb)",
+    old,
+  );
+  await db.pool.query(
+    "INSERT INTO codexia_auth.member_mcp_grant(id,user_id,client_id,project_ids,coauthor_project_ids) VALUES('member','user','client',$1::jsonb,$2::jsonb)",
+    old,
+  );
+  await db.pool.query(
+    "INSERT INTO codexia_auth.mcp_client_audit(id,client_id,operation,project_ids,coauthor_project_ids,created_at) VALUES('audit','client','set',$1::jsonb,$2::jsonb,now())",
+    old,
+  );
+  assert.deepEqual(await db.migrate(previous, target), { applied: ['mcp-project-delegation'] });
+  for (const table of ['mcp_client_grant', 'member_mcp_grant', 'mcp_client_audit'])
+    assert.deepEqual((await db.pool.query(`SELECT delegations FROM codexia_auth.${table}`)).rows, [
+      { delegations: { [a]: delegationPreset('propose'), [b]: delegationPreset('apply') } },
+    ]);
 });
 
 test('a failing step leaves the installed release and its receipt unchanged', async t => {

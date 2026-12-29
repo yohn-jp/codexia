@@ -407,17 +407,17 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         requestAdmission.checkPathParams(params);
+        // The project of an MCP tool call is part of its JSON body. Admit it once, after the bounded body parser.
+        if (policy !== 'mcp' && policy !== 'mcp-module') {
+          const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+          requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
+        }
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
           if (!requestContentTypes.includes(contentType)) {
             throw httpFailure(415, 'JSON_REQUIRED', 'Send a supported request body');
           }
-        }
-        // The project of an MCP tool call is part of its JSON body. Admit it once, after the bounded body parser.
-        if (policy !== 'mcp' && policy !== 'mcp-module') {
-          const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
-          requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
         }
       },
       preValidation: async (request, reply) => {

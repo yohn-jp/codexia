@@ -52,6 +52,8 @@ const SESSION_END_PATHS = new Set([
   '/revoke-sessions',
   '/revoke-other-sessions',
   '/codexia/owner-security/revoke-consent',
+  '/codexia/member/mcp-clients/set',
+  '/codexia/member/mcp-clients/remove',
 ]);
 
 async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: string, action: () => Promise<T>): Promise<T> {

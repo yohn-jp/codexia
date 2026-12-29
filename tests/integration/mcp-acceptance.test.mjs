@@ -1165,11 +1165,8 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     challenge.headers.get('www-authenticate'),
     `Bearer resource_metadata="${new URL(FIXTURE_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp", scope="offline_access mcp:read mcp:compute mcp:propose"`,
   );
-  assert.equal(
-    (await apiRequest(host, '/mcp', { accessToken: host.credentials.mcp })).status,
-    400,
-    'multiple assignments require an explicit project',
-  );
+  const rootGet = await apiRequest(host, '/mcp', { accessToken: host.credentials.mcp });
+  assert.notEqual(rootGet.status, 400, 'root transport reaches the SDK without a project selector');
   assert.equal((await apiRequest(host, `/mcp?projectId=${otherProjectId}`, { accessToken: host.credentials.mcp })).status, 404);
 
   const rejectedNode = randomUUID();

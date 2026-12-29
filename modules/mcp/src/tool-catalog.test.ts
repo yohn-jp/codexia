@@ -87,6 +87,7 @@ test('[TEST-MCPV-001-002] MCP tools/list publishes the public tool names and obj
   assert.deepEqual(tools.map(tool => tool.name).sort(), publicToolNames);
   for (const { name, inputSchema } of tools) {
     assert.equal(inputSchema.type, 'object', name);
+    assert.equal(Object.hasOwn(inputSchema.properties ?? {}, 'project_id'), name !== 'list_projects', name);
     const schema = JSON.parse(JSON.stringify(inputSchema)) as { properties?: Record<string, unknown>; required?: string[] };
     const properties = schema.properties;
     assert.ok(properties && typeof properties === 'object', `${name} exposes generated properties`);

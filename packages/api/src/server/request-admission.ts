@@ -1,5 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { type ActionDescriptor, delegationDecision, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
+import {
+  type ActionDescriptor,
+  CHANGE_OPERATION_EFFECTS,
+  delegationDecision,
+  MCP_OAUTH_SCOPE_BY_EFFECT,
+  protectedResourceMetadataUrl,
+} from '@codexia/contracts';
 import type { FastifyRequest, HTTPMethods } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
 import { withMemberMutationLock } from '../better-auth/mutation-lock.js';
@@ -284,6 +290,8 @@ export function createRequestAdmission(dependencies: {
     if (mcpStreamableRoute && admittedMcpClient) {
       const requested = query.getAll('projectId');
       if (requested.length > 1 || requested[0] === '') throw httpFailure(400, 'INVALID_PROJECT', 'Specify at most one projectId');
+      if (params.projectId && requested[0] && params.projectId !== requested[0])
+        throw httpFailure(400, 'INVALID_PROJECT', 'The fixed transport project does not match the query');
       const fixed = params.projectId ?? requested[0];
       const calls = (Array.isArray(parsedBody) ? parsedBody : [parsedBody]).filter(
         (body): body is { method: 'tools/call'; params?: { name?: string; arguments?: { project_id?: unknown } } } =>
@@ -337,12 +345,14 @@ export function createRequestAdmission(dependencies: {
     };
     const effects = ['read', 'compute', 'propose'] as const;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
+      if (admittedMcpClient) {
+        const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
+        if (!admittedMcpClient.scopes.includes(requiredScope)) {
+          if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
+          throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
+        }
+      }
       if (!holdsEffect(effect)) throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      if (!admittedMcpClient) return;
-      const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
-      if (admittedMcpClient.scopes.includes(requiredScope)) return;
-      if (oauthMcpMetadataUrl) response.setHeader('WWW-Authenticate', mcpChallenge(oauthMcpMetadataUrl, requiredScope));
-      throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', `Access token does not grant ${requiredScope}`);
     };
     if (admittedMcpClient && (declaredMcp === 'read' || (!declared && isRead && !mcpStreamableRoute))) {
       requireMcpEffect('read');
@@ -459,11 +469,24 @@ export function createRequestAdmission(dependencies: {
     const requireCurrentMcpAssignment = async (projectIds: readonly string[] = []): Promise<void> => {
       if (!admittedMcpClient || !authenticateOAuthMcp) return;
       try {
-        const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId, admittedMcpClient.userId);
+        const current = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer));
+        const assigned = current.projectIds;
         if (!resolvedProjectId && [...referencedProjects, ...projectIds].some(id => !assigned.includes(id)))
           throw httpFailure(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'MCP client assignment changed during the request');
-        for (const id of referencedProjects) assertAssignedProject(id, assigned);
-        for (const id of projectIds) assertAssignedProject(id, assigned);
+        for (const id of [...referencedProjects, ...projectIds]) {
+          assertAssignedProject(id, assigned);
+          const before = admittedMcpClient.delegations[id];
+          const after = current.delegations[id];
+          if (
+            !before ||
+            !after ||
+            before.compute !== after.compute ||
+            CHANGE_OPERATION_EFFECTS.some(effect => before.effects[effect] !== after.effects[effect])
+          )
+            throw httpFailure(403, 'MCP_OPERATION_DENIED', 'MCP project delegation changed during the request');
+        }
+        if (admittedMcpClient.scopes.some(scope => !current.scopes.includes(scope)))
+          throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'MCP token scope changed during the request');
         for (const id of projectIds) referencedProjects.add(id);
       } catch (error) {
         if (!(error instanceof OAuthAuthenticationError)) throw error;
