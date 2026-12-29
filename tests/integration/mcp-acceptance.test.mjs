@@ -2140,7 +2140,7 @@ test('[TEST-MCPV-006-007] HTTP clients isolate clients, revoke and expire tokens
   await assertNoEffects('isolation, timeout and revocation');
 });
 
-test('[TEST-MCPV-011-001] get_writing_context returns purpose-specific writing context from one PostgreSQL snapshot', {
+test('get_writing_context returns purpose-specific writing context from one PostgreSQL snapshot', {
   skip: !READY_MODULES.includes('story'),
   timeout: 120_000,
 }, async t => {
