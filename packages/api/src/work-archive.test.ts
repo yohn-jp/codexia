@@ -971,3 +971,106 @@ test('a conflicting portable import receipt does not authorize replay or overwri
   );
   await assert.rejects(importWorkArchive(persistence, archive, 'owner'), /conflicts with this import identity/u);
 });
+
+test('vocabulary is saved only on approval, keeps its Revision and follows it into an imported work', async () => {
+  const markdown = '彼は口を閉ざした。';
+  const create = async (title: string) =>
+    persistence.transaction(async tx => {
+      const created = await tx.createProject({ title });
+      const { document, revision } = await tx.createDocument({
+        projectId: created.id,
+        kind: 'scene',
+        title: '沈黙',
+        orderKey: '0001',
+        markdown,
+        authorId: 'owner',
+        idempotencyKey: randomUUID(),
+      });
+      return { projectId: created.id, document, revision };
+    });
+  const { projectId, document, revision } = await create('語彙');
+  const other = await create('別の作品');
+  const options = async (idempotencyKey: string) => ({
+    snapshot: (await core.status(projectId)) as import('@codexia/contracts').SnapshotId,
+    actorId: 'owner',
+    idempotencyKey,
+  });
+  const page = { offset: 0, limit: 100 };
+  const source = { documentId: document.id, fromUtf16: 2, toUtf16: 8, quote: '口を閉ざした' };
+  const save = { operation: 'save' as const, entry: { expression: '口を閉ざす', rating: 'like' as const, source } };
+  const apply = async (changeSet: ChangeSet) => {
+    const approved = await persistence.transaction(tx =>
+      tx.approveChangeSet({ projectId, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'owner' }),
+    );
+    await persistence.transaction(tx => tx.applyChangeSet({ projectId, changeSetId: approved.id, expectedVersion: approved.version }));
+  };
+
+  for (const [input, code] of [
+    [{ ...source, quote: '口を開いた' }, 'vocabulary_quote_mismatch'],
+    [{ ...source, documentId: other.document.id }, 'vocabulary_source_not_found'],
+    // `slice` would cut an end past the text down to the same quote.
+    [{ ...source, toUtf16: markdown.length + 5, quote: markdown.slice(2) }, 'vocabulary_quote_mismatch'],
+  ] as const) {
+    await assert.rejects(
+      core.proposeVocabularyChange(
+        projectId,
+        { operation: 'save', entry: { expression: '口', source: input } },
+        await options(randomUUID()),
+      ),
+      { code },
+    );
+  }
+
+  // The limit counts code points, so 1000 astral characters are accepted.
+  await core.proposeVocabularyChange(projectId, { operation: 'save', entry: { expression: '😀'.repeat(1000) } }, await options('astral'));
+  const proposed = await core.proposeVocabularyChange(projectId, save, await options('save-1'));
+  assert.equal((await core.listVocabulary(projectId, page)).total, 0, 'a proposal is not reflected before approval');
+  await apply(proposed.changeSet);
+  const replay = await core.proposeVocabularyChange(projectId, save, await options('save-1'));
+  assert.equal(replay.replayed, true);
+  await apply(
+    (await core.proposeVocabularyChange(projectId, { operation: 'save', entry: { expression: '言葉を失う' } }, await options('save-2')))
+      .changeSet,
+  );
+
+  const unchanged = await exportWorkArchive(persistence, projectId);
+  for (const broken of [{ toUtf16: markdown.length + 1 }, { fromUtf16: 3 }]) {
+    const tampered = structuredClone(unchanged);
+    const record = required(tampered.moduleRecords.find(item => item.moduleId === 'vocabulary' && item.value.source));
+    Object.assign(record.value.source as object, broken);
+    await assert.rejects(importWorkArchive(persistence, tampered, 'owner'), { code: 'INVALID_WORK_ARCHIVE' });
+  }
+  const copied = await importWorkArchive(persistence, unchanged, 'owner');
+  const copy = (await core.listVocabulary(copied.project.id, page)).entries.find(entry => entry.source);
+  assert.equal(copy?.source?.state, 'current');
+  assert.equal(copy?.source?.quote, '口を閉ざした');
+  assert.notEqual(copy?.source?.revisionId, revision.id);
+
+  await persistence.transaction(tx =>
+    tx.saveDocument({
+      projectId,
+      documentId: document.id,
+      baseRevisionId: revision.id,
+      changes: [{ fromUtf16: 0, toUtf16: markdown.length, insert: '彼は黙った。' }],
+      resultingSha256: createHash('sha256').update('彼は黙った。', 'utf8').digest('hex'),
+      authorId: 'owner',
+      clientId: 'test',
+      idempotencyKey: randomUUID(),
+    }),
+  );
+  const listed = await core.listVocabulary(projectId, page);
+  assert.equal(listed.total, 2);
+  const kept = required(listed.entries.find(entry => entry.source));
+  assert.equal(kept.source?.state, 'previous');
+  assert.equal(`${kept.source?.before}|${kept.source?.quote}|${kept.source?.after}`, '彼は|口を閉ざした|。');
+
+  const rewritten = await importWorkArchive(persistence, await exportWorkArchive(persistence, projectId), 'owner');
+  const orphan = (await core.listVocabulary(rewritten.project.id, page)).entries.find(entry => entry.source);
+  assert.equal(orphan?.source?.state, 'unavailable', 'an earlier Revision is not re-anchored');
+  assert.equal(orphan?.source?.quote, undefined);
+
+  await apply(
+    (await core.proposeVocabularyChange(projectId, { operation: 'remove', entryId: kept.id }, await options('remove-1'))).changeSet,
+  );
+  assert.equal((await core.listVocabulary(projectId, page)).total, 1);
+});

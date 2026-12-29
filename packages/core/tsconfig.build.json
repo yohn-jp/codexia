@@ -17,7 +17,8 @@
     "src/operation-records.ts",
     "src/proposal-size.ts",
     "src/knowledge-context.ts",
-    "src/mention-index.ts"
+    "src/mention-index.ts",
+    "src/vocabulary.ts"
   ],
   "exclude": [
     "src/**/*.test.ts"

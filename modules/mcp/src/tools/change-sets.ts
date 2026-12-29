@@ -291,9 +291,11 @@ export function nativeChangeSetSummary(changeSet: unknown): JsonRecord | undefin
       ? 'hierarchy'
       : source === 'native-note-change'
         ? 'note'
-        : typeof source === 'string' && source.startsWith('native-manuscript-')
-          ? 'manuscript'
-          : 'knowledge';
+        : source === 'native-vocabulary-change'
+          ? 'vocabulary'
+          : typeof source === 'string' && source.startsWith('native-manuscript-')
+            ? 'manuscript'
+            : 'knowledge';
   return {
     change_set_id: changeSet.id,
     kind,

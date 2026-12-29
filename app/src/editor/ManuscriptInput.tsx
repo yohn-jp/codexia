@@ -82,6 +82,7 @@ export interface ManuscriptInputProps {
   onChange: (value: string, changes: TextChange[]) => void;
   onSelectionLengthChange?: (length: number) => void;
   onRegisterTerm?: (text: string) => void;
+  onSaveExpression?: () => void;
   onSelectionChange?: (selection: { from: number; to: number; text: string } | null) => void;
   /** The caret changed. `read` derives its position when called; it is cheap to report and costs O(n) to read. */
   onCursorPositionChange?: (read: () => ManuscriptCaret) => void;
@@ -113,6 +114,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
     onChange,
     onSelectionLengthChange,
     onRegisterTerm,
+    onSaveExpression,
     onSelectionChange,
     onCursorPositionChange,
     requestedPosition,
@@ -572,7 +574,7 @@ export const ManuscriptInput = forwardRef<ManuscriptInputHandle, ManuscriptInput
   return (
     <>
       {/* Before the manuscript, so that why an operation was refused shows beside the actions that asked for it. */}
-      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} />
+      <MarkupCommands ref={markupRef} view={readMarkupView} onRegisterTerm={onRegisterTerm} onSaveExpression={onSaveExpression} />
       <WorkCompletion ref={completionRef} view={readMarkupView} source={readCurrentSource} dictionary={readingDictionary}>
         <div
           ref={containerRef}

@@ -1,5 +1,6 @@
 import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
 import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
+import { vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
 import type {
   CoauthorGrant,
   CoreStore,
@@ -9,6 +10,7 @@ import type {
   ProposeManuscriptRestoreInput,
   ProposeManuscriptSaveInput,
   ReorderHierarchyInput,
+  SaveVocabularyInput,
   UpdateHierarchyInput,
 } from '@codexia/core';
 import { LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/core';
@@ -57,6 +59,10 @@ const searchInput = declaredInput(
       .max(LITERAL_SEARCH_QUERY_MAX_LENGTH, queryMessage)
       .refine(query => query.trim() !== '', queryMessage),
     limit: z.int({ error: limitMessage }).min(1, limitMessage).max(100, limitMessage).default(20),
+    target: z
+      .enum(['manuscript'])
+      .optional()
+      .describe('Search only volume, chapter and scene bodies, so titles and notes take no result places'),
   }),
 );
 
@@ -260,6 +266,35 @@ const saveInput = declaredInput(
   }),
 );
 
+const vocabularyKey = 'A vocabulary change requires an idempotencyKey of 1 to 200 characters';
+const vocabularySaveMessage = 'A vocabulary entry requires an expression and, for a source, its stored range and exact quote';
+const vocabularySaveInput = declaredInput(
+  z.strictObject({
+    expression: vocabularyExpression,
+    rating: vocabularyRating.optional().describe('Author preference; independent of whether the manuscript uses the expression'),
+    memo: vocabularyMemo.optional(),
+    source: z
+      .strictObject({
+        documentId: documentUuid(vocabularySaveMessage),
+        revisionId: revisionId(vocabularySaveMessage).optional().describe('Fail if the document moved past this Revision'),
+        fromUtf16: z.int().min(0),
+        toUtf16: z.int().min(1),
+        quote: z.string().min(1).max(1000).describe('Exact raw Markdown of the half-open UTF-16 range in the saved manuscript'),
+      })
+      .optional()
+      .describe('Omit for an expression without a source'),
+    idempotencyKey: idempotencyKey(vocabularyKey),
+  }),
+);
+const vocabularyRemoveInput = declaredInput(
+  z.strictObject({ entryId: canonicalUuid('A vocabulary entry ID is required'), idempotencyKey: idempotencyKey(vocabularyKey) }),
+);
+const vocabularyPage = declaredInput(z.strictObject({ offset: z.int().min(0).default(0), limit: z.int().min(1).max(100).default(100) }));
+const vocabularyPageInput: ValueSchema = {
+  parse: value => vocabularyPage.parse(value ?? {}),
+  toJSONSchema: vocabularyPage.toJSONSchema,
+};
+
 const documentMessage = 'Either a document path or a document identifier is required';
 // A union, so the published schema states that exactly one of the two identifiers is accepted.
 const documentResolveInput = declaredInput(
@@ -323,9 +358,9 @@ export function createCoreActionBuilder(deps: {
         return value;
       },
     };
-    const search = async (reader: Awaited<ReturnType<CoreStore['reader']>>, term: string, limit: number) => {
+    const search = async (reader: Awaited<ReturnType<CoreStore['reader']>>, term: string, limit: number, target?: 'manuscript') => {
       if (!store.searchSnapshot) throw httpFailure(503, 'SEARCH_UNAVAILABLE', 'Snapshot search is not available in this Core version');
-      const result = await store.searchSnapshot(projectId, term, limit, reader.snapshot);
+      const result = await store.searchSnapshot(projectId, term, limit, reader.snapshot, target);
       return { query: term, results: result.results };
     };
     const make = (
@@ -495,6 +530,18 @@ export function createCoreActionBuilder(deps: {
               (input, options) => store.proposeManuscriptSave(projectId, input, options),
               resolveNativeProposalActor,
             ),
+            nativeCoreProposal<SaveVocabularyInput>(
+              'core.vocabulary.save',
+              vocabularySaveInput,
+              (entry, options) => store.proposeVocabularyChange(projectId, { operation: 'save', entry }, options),
+              resolveNativeProposalActor,
+            ),
+            nativeCoreProposal<{ entryId: string }>(
+              'core.vocabulary.remove',
+              vocabularyRemoveInput,
+              ({ entryId }, options) => store.proposeVocabularyChange(projectId, { operation: 'remove', entryId }, options),
+              resolveNativeProposalActor,
+            ),
           ];
     return [
       ...nativeProposals.map(action => ({ module: 'core' as const, action })),
@@ -505,6 +552,12 @@ export function createCoreActionBuilder(deps: {
           emptyInput,
           async context => store.readDocumentsSnapshot(projectId, context.reader.snapshot),
           'snapshot',
+        ),
+      },
+      {
+        module: 'core',
+        action: make('core.vocabulary.list', vocabularyPageInput, async (_context, input) =>
+          store.listVocabulary(projectId, input as { offset: number; limit: number }),
         ),
       },
       { module: 'core', action: make('core.status', emptyInput, async () => store.status(projectId)) },
@@ -638,8 +691,8 @@ export function createCoreActionBuilder(deps: {
           'core.search',
           searchInput,
           async (context, input) => {
-            const parsed = input as { query: string; limit: number };
-            return search(context.reader, parsed.query, parsed.limit);
+            const parsed = input as { query: string; limit: number; target?: 'manuscript' };
+            return search(context.reader, parsed.query, parsed.limit, parsed.target);
           },
           'snapshot',
         ),

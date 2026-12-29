@@ -47,6 +47,7 @@ import {
   type WritingStats,
 } from './read-model.js';
 import { SnapshotLifecycle } from './snapshot-lifecycle.js';
+import { listVocabulary, proposeVocabularyChange, type VocabularyChange, type VocabularyOptions } from './vocabulary.js';
 
 export interface CoreStoreOptions {
   persistence: Persistence;
@@ -144,8 +145,9 @@ export class CoreStore implements MutationCoordinator {
     query: string,
     limit = 20,
     pinned?: SnapshotId,
+    target?: 'manuscript',
   ): Promise<{ snapshot: SnapshotId; results: LiteralSearchResult[] }> {
-    return this.reads.searchSnapshot(projectId, query, limit, pinned);
+    return this.reads.searchSnapshot(projectId, query, limit, pinned, target);
   }
 
   async writingStatsSnapshot(projectId: string, pinned?: SnapshotId): Promise<{ snapshot: SnapshotId; stats: WritingStats }> {
@@ -225,6 +227,14 @@ export class CoreStore implements MutationCoordinator {
     options: ProposeManuscriptRestoreOptions,
   ): Promise<ChangeSetResult> {
     return this.nativeChanges.proposeManuscriptSave(project, input, options);
+  }
+
+  async proposeVocabularyChange(project: string, change: VocabularyChange, options: VocabularyOptions): Promise<ChangeSetResult> {
+    return proposeVocabularyChange(this.persistence, project, change, options);
+  }
+
+  async listVocabulary(project: string, page: { offset: number; limit: number }) {
+    return listVocabulary(this.persistence, project, page);
   }
 
   async listManuscriptSnapshots(

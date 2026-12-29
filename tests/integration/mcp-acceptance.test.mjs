@@ -1629,6 +1629,13 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
   const note = (await listDocuments()).data.documents.find(document => document.kind === 'note');
   assert.equal(note?.title, noteInput.title);
   assert.equal(note?.parentId, volume.id);
+  const invokeVocabulary = async (action_id, input) =>
+    success(await http.client.callTool({ name: 'invoke_action', arguments: { action_id, input } }), `MCP ${action_id}`);
+  const expression = await invokeVocabulary('core.vocabulary.save', { expression: '言葉を失う', idempotencyKey: randomUUID() });
+  assert.equal(expression.data.changeSet.status, 'proposed');
+  assert.equal((await invokeVocabulary('core.vocabulary.list', {})).data.total, 0);
+  await applyNative(expression.data.changeSet);
+  assert.equal((await invokeVocabulary('core.vocabulary.list', {})).data.entries[0].expression, '言葉を失う');
   const manuscript = await host.store.persistence.transaction(tx =>
     tx.createDocument({
       projectId,

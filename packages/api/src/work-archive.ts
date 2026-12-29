@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   assertProjectPath,
   canonicalJsonText,
+  HIERARCHY_KINDS,
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
   PRIVATE_PUBLISHING_PATHS,
@@ -10,6 +11,7 @@ import {
   portableOrderKeys,
 } from '@codexia/contracts';
 import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
+import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
 import {
   ASSERTION_STATUSES,
   type AssertionId,
@@ -19,6 +21,7 @@ import {
   EVIDENCE_STATUSES,
   type EvidenceAnchor,
   type EvidenceId,
+  evidenceQuote,
   type JsonObject,
   KNOWLEDGE_ALIAS_STATUSES,
   KNOWLEDGE_NODE_STATUSES,
@@ -435,6 +438,7 @@ function validateGraph(archive: WorkArchive): void {
         });
       if (!targetsHeld) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid fact review record');
     }
+    if (record.moduleId === VOCABULARY_MODULE) assertArchivedVocabulary(record.value, documents);
     if (isRetiredPublishingRecord(record.moduleId, record.key)) {
       fail(400, 'RETIRED_PUBLISHING_ARCHIVE_FORMAT', 'Archive contains a retired Publishing file record');
     }
@@ -745,6 +749,44 @@ function portableProjectId(archive: WorkArchive): { id: ProjectId; hash: string 
   return { id, hash };
 }
 
+/**
+ * A source of the archived current Revision is verified like an evidence anchor. Another Revision has no body in the
+ * archive, so its range cannot be checked and the import marks it as excluded.
+ */
+function assertArchivedVocabulary(value: unknown, documents: ReadonlyMap<string, WorkArchive['documents'][number]>): void {
+  const parsed = vocabularyRecord.safeParse(value);
+  if (!parsed.success) fail(400, 'INVALID_WORK_ARCHIVE', 'Archive contains an invalid vocabulary record');
+  if ('removed' in parsed.data || !parsed.data.source || parsed.data.source.excluded) return;
+  const { documentId, revisionId, fromUtf16, toUtf16, quoteSha256 } = parsed.data.source;
+  const document = documents.get(documentId);
+  if (document?.revisionId !== revisionId) return;
+  let quote: string | undefined;
+  try {
+    quote = evidenceQuote(document.markdown, fromUtf16, toUtf16);
+  } catch (error) {
+    if (!(error instanceof PersistenceError)) throw error;
+  }
+  if (!(HIERARCHY_KINDS as readonly string[]).includes(document.kind) || quote === undefined || digest(quote) !== quoteSha256) {
+    fail(400, 'INVALID_WORK_ARCHIVE', 'A vocabulary source does not match the included manuscript revision');
+  }
+}
+
+/**
+ * A vocabulary source follows its Revision into the new work. A range of an earlier Revision or of a removed document
+ * has no body here, so it is marked instead of being re-anchored.
+ */
+function importedVocabulary(
+  value: JsonObject,
+  archivedRevisions: ReadonlyMap<string, string>,
+  newRevisions: ReadonlyMap<string, RevisionId>,
+): JsonObject {
+  const entry = vocabularyRecord.parse(value);
+  if ('removed' in entry || !entry.source) return value;
+  const { documentId, revisionId } = entry.source;
+  const imported = archivedRevisions.get(documentId) === revisionId ? newRevisions.get(documentId) : undefined;
+  return { ...value, source: imported ? { ...entry.source, revisionId: imported } : { ...entry.source, excluded: true } };
+}
+
 /** Always import into a new, deterministically idempotent project; no overwrite route exists. */
 function documentsInImportOrder(documents: WorkArchive['documents']): WorkArchive['documents'] {
   const documentById = new Map(documents.map(document => [document.id, document]));
@@ -921,6 +963,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           evidenceId: link.evidenceId as EvidenceId,
           role: link.role,
         });
+      const archivedRevisions = new Map(archive.documents.map(({ id, revisionId }) => [id, revisionId]));
       for (const record of archive.moduleRecords) {
         const value = { ...record.value } as JsonObject;
         if (record.moduleId === 'core.knowledge-merge') {
@@ -932,7 +975,7 @@ export async function importWorkArchive(persistence: Persistence, payload: unkno
           projectId: project.id,
           moduleId: record.moduleId,
           key: record.key,
-          value,
+          value: record.moduleId === VOCABULARY_MODULE ? importedVocabulary(value, archivedRevisions, newRevisionByDocument) : value,
           expectedVersion: null,
         });
       }

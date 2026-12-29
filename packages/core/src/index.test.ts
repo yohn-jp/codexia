@@ -1419,6 +1419,12 @@ test('literal search reads bodies only for the places that title matches leave o
   assert.deepEqual(all.results[0], titleOnly.results[0]);
   assert.ok(all.results.some(result => result.field === 'body'));
   assert.equal(reads.loaded, 1);
+  const manuscript = await searching.searchSnapshot(p.id, 'e', 1, snapshot, 'manuscript');
+  assert.deepEqual(
+    manuscript.results.map(result => result.field),
+    ['body'],
+    'title matches take no places from manuscript bodies',
+  );
 });
 
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {

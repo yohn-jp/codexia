@@ -94,3 +94,6 @@ export const quote = style({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' })
 export const note = style({ margin: '0.5rem 0', color: themeVars.muted, fontSize: '0.8125rem', lineHeight: 1.6 });
 
 export const paragraph = style({ margin: '0.35rem 0' });
+
+/** The saved quote inside its surrounding manuscript context. */
+export const marked = style({ color: 'inherit', background: themeVars.surfaceSelected });

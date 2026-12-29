@@ -38,6 +38,7 @@ import {
   type EvidenceAnchorHistory,
   type EvidenceId,
   type EvidenceLinkPage,
+  evidenceQuote,
   FACT_REVIEW_MODULE,
   HIERARCHY_CREATE_SOURCE,
   HIERARCHY_DELETE_SOURCE,
@@ -88,6 +89,7 @@ import {
   type UpdateDocumentCommand,
   type UpdatedDocument,
   type UpdateProjectCommand,
+  VOCABULARY_CHANGESET_SOURCE,
 } from '@codexia/persistence-contracts';
 import type { PoolClient, QueryResult } from 'pg';
 import {
@@ -1802,9 +1804,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (document.headRevisionId !== command.revisionId) {
       throw conflict('document_revision', command.documentId, command.revisionId, document.headRevisionId);
     }
-    assertRevisionUtf16Boundary(revision.markdown, command.fromUtf16);
-    assertRevisionUtf16Boundary(revision.markdown, command.toUtf16);
-    if (bodyDigest(revision.markdown.slice(command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
+    if (bodyDigest(evidenceQuote(revision.markdown, command.fromUtf16, command.toUtf16)) !== command.quoteSha256) {
       throw validationError('Evidence quote hash does not match the referenced revision range');
     }
 
@@ -1980,7 +1980,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.lockProject(command.projectId);
     assertNonEmpty(command.authorId, 'ChangeSet author id');
     assertNonEmpty(command.idempotencyKey, 'ChangeSet idempotency key');
-    const scopedModuleRecord = command.provenance.source === PUBLISHING_CHANGESET_SOURCE;
+    const scopedModuleRecord =
+      command.provenance.source === PUBLISHING_CHANGESET_SOURCE || command.provenance.source === VOCABULARY_CHANGESET_SOURCE;
     if (scopedModuleRecord && command.authorId !== command.provenance.actorId) {
       throw validationError('Scoped ChangeSet author and proposal actor must match');
     }
