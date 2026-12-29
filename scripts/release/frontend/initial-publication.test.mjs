@@ -53,13 +53,16 @@ const legacyPaths = priorPaths
     path: item.path.replace(/oauth-protected-resource\/mcp$/u, 'oauth-protected-resource/api'),
     tunnelPath: item.path === '/.well-known/oauth-protected-resource/mcp' ? item.tunnelPath.replace(/mcp\$$/u, 'api$') : item.tunnelPath,
   }));
-const planBefore = paths =>
-  priorProtocolOfPlan({
+const planBefore = paths => {
+  const native = paths.filter(item => item.nativeAccess === 'standalone');
+  return priorProtocolOfPlan({
     resource_changes: [
       {
         address: protocolResourceAddresses.product,
         change: {
           before: {
+            id: apps[0].id,
+            aud: apps[0].aud,
             destinations: [
               {
                 overrides: paths
@@ -73,7 +76,14 @@ const planBefore = paths =>
       {
         address: protocolResourceAddresses.native,
         change: {
-          before: { destinations: paths.filter(item => item.nativeAccess === 'standalone').map(item => ({ uri: hostname + item.path })) },
+          before: native.length
+            ? {
+                id: '20000000-0000-4000-8000-000000000004',
+                aud: '4'.repeat(64),
+                destinations: native.map(item => ({ uri: hostname + item.path })),
+              }
+            : null,
+          actions: native.length ? ['no-op'] : ['create'],
         },
       },
       {
@@ -91,6 +101,7 @@ const planBefore = paths =>
       },
     ],
   });
+};
 const controls = { _headers: 'certified headers', _redirects: 'certified redirects' };
 const controlsSha256 = Object.fromEntries(
   Object.entries(controls).map(([name, content]) => [name, createHash('sha256').update(content).digest('hex')]),
@@ -445,12 +456,16 @@ test('settling a public protocol recognizes only complete old/new observations a
   // The two edge snapshots straddle the exact old-to-new protocol transition.
   const pending = await changing.client.observeLifecycle(request);
   assert.equal(pending.ingressConverged, false);
-  const prior = fixture(true, { priorProtocol: planBefore(priorPaths), ownedProtocolDrift: true });
+  const prior = fixture(true, { priorProtocol: planBefore(priorPaths), ownedProtocolDrift: planBefore(priorPaths) });
   Object.assign(prior.state, { accessPublic: true, tunnelPublic: true, retiredProtocolReads: 1 });
   // The first GET still returns 0.6.7's complete public topology; the second has dropped the two retired routes.
   assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, false);
   assert.equal((await prior.client.observeLifecycle(request)).ingressConverged, true);
   assert.deepEqual(prior.writes, []);
+  // A Native app appearing after an inventory that had no State-bound identity is not owned drift.
+  const unbound = fixture(true, { ownedProtocolDrift: planBefore(legacyPaths) });
+  Object.assign(unbound.state, { accessPublic: true, tunnelPublic: true });
+  await assert.rejects(unbound.client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true }), /Access identity changed/u);
   const mixed = fixture(false);
   mixed.state.tunnelPublic = true;
   assert.equal((await mixed.client.observeLifecycle(request)).ingressConverged, false);
@@ -471,7 +486,7 @@ test('settling a public protocol recognizes only complete old/new observations a
 });
 
 test('a publication of an earlier path contract is observed as published and unconverged, never accepted for acting', async () => {
-  const { client, state, writes } = fixture(true, { priorProtocol: planBefore(legacyPaths), ownedProtocolDrift: true });
+  const { client, state, writes } = fixture(true, { priorProtocol: planBefore(legacyPaths), ownedProtocolDrift: planBefore(legacyPaths) });
   Object.assign(state, { accessPublic: true, tunnelPublic: true, previousMetadataPath: true });
   const observed = await client.observeLifecycle({ backendExpected: true, tolerateStaleIngress: true });
   assert.equal(observed.publicProtocolEnabled, true);

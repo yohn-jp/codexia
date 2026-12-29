@@ -1476,7 +1476,8 @@ test('the public protocol is observed enabled only when the product Application 
   const prior = boundProtocolState(records, observation, 'example.com', 'account');
   assert.equal(protocolObserved(observation, prior), true);
   // A remote read can lag even the committed State. It must not change the intended publication.
-  assert.equal(protocolObserved({ publicPathOverrides: [] }, prior), true);
+  assert.equal(protocolObserved({ publicPathOverrides: [] }, prior), false);
+  assert.equal(protocolObserved({ ...observation, publicPathOverrides: [...previous, 'public /unreviewed'] }, prior), false);
   assert.throws(
     () => boundProtocolState({ ...records, [product]: { ...records[product], id: 'foreign' } }, observation, 'example.com', 'account'),
     /identity/u,

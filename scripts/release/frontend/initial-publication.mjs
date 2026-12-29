@@ -370,12 +370,8 @@ export function publishedOverrides(observed) {
   return isDeepStrictEqual(observed, parentProtocolOverrides());
 }
 
-/** Only the protocol portion of the reviewed Plan, never credentials or a second desired state. */
-export function priorProtocolOfPlan(plan) {
-  const before = address => plan.resource_changes?.find(item => item.address === address)?.change?.before;
-  const product = before(protocolResourceAddresses.product);
-  const native = before(protocolResourceAddresses.native);
-  const tunnel = before(protocolResourceAddresses.tunnel);
+// One projection of the provider's State/Plan attributes. No historical source list or credentials.
+export function protocolAttributes(product, native, tunnel) {
   const ingress = tunnel?.config?.ingress;
   return {
     overrides: product ? publicOverridesOf(product) : null,
@@ -383,6 +379,20 @@ export function priorProtocolOfPlan(plan) {
     nativeIdentity: native?.id && { id: native.id, aud: native.aud },
     native: native ? (native.destinations ?? []).map(item => item.uri).sort() : [],
     ingress: ingress ? ingress.slice(0, Math.max(0, ingress.length - Object.keys(identities).length - 3)).map(item => item.path) : null,
+  };
+}
+
+export function priorProtocolOfPlan(plan) {
+  const before = address => {
+    const change = plan.resource_changes?.find(item => item.address === address);
+    return change
+      ? change.change?.before
+      : plan.prior_state?.values?.root_module?.resources?.find(item => item.address === address)?.values;
+  };
+  return {
+    ...protocolAttributes(...Object.values(protocolResourceAddresses).map(before)),
+    nativeCreated:
+      plan.resource_changes?.some(item => item.address === nativeAccessAddress && item.change?.actions?.includes('create')) === true,
   };
 }
 
@@ -698,12 +708,16 @@ export function createDeploymentEdge({
     const publicOverrides = parentProtocolOverrides();
     const expectedNative = nativeDestinations(host);
     const publicDrift = lifecycle && tolerateStaleIngress && Boolean(ownedProtocolDrift) && !settlingPublicProtocol;
-    const boundIdentity = kind =>
-      publicDrift ? ownedProtocolDrift[kind] : settlingPublicProtocol ? priorProtocol?.[`${kind}Identity`] : null;
+    const boundIdentity = kind => (publicDrift ? ownedProtocolDrift : settlingPublicProtocol ? priorProtocol : null)?.[`${kind}Identity`];
     const assertBoundIdentity = (kind, app) => {
       const bound = boundIdentity(kind);
-      if (bound)
-        assert.ok(app.id === bound.id && app.aud === bound.aud, 'Cloudflare Access identity changed since the State or Plan observation');
+      if (publicDrift || settlingPublicProtocol) {
+        assert.ok(
+          (bound && app.id === bound.id && app.aud === bound.aud) ||
+            (kind === 'native' && settlingPublicProtocol && !bound && priorProtocol?.nativeCreated),
+          'Cloudflare Access identity changed since the State or Plan observation',
+        );
+      }
     };
     const expectedPaths = ['', ...identityPaths];
     const expectedOverrides = publicProtocolEnabled ? publicOverrides : [];
@@ -970,7 +984,8 @@ export function createDeploymentEdge({
         // Validate the entire protected suffix and public carrier of this State-owned drift before a Plan may narrow it.
         const prefixLength = ingress.length - Object.keys(identities).length - 3;
         assert.ok(prefixLength >= 0, 'Cloudflare Tunnel ingress is incomplete');
-        assertIngress(ingress.slice(0, prefixLength).map(item => item.path));
+        const observedPaths = ingress.slice(0, prefixLength).map(item => item.path);
+        assertIngress(observedPaths);
       } else if (!tolerateStaleIngress && !stalePublicPaths) throw error;
       ingressConverged = false;
     }

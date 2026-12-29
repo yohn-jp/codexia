@@ -10,6 +10,7 @@ import {
   createDeploymentEdge,
   nativeDestinations,
   priorProtocolOfPlan,
+  protocolAttributes,
   protocolResourceAddresses,
   publicOverridesOf,
   publishedOverrides,
@@ -229,7 +230,11 @@ export function protocolObserved(observation, recorded) {
   if (publishedOverrides(overrides)) return true;
   // An unknown observed path is never proof of enabled publication. Only an independently bound
   // State's published intent may admit read-only drift for a new, explicitly approved Plan.
-  return Boolean(recorded && validPublicOverrides(overrides) && publicOverridesOf(recorded).length);
+  return Boolean(
+    recorded?.overrides?.length &&
+      isDeepStrictEqual(overrides, recorded.overrides) &&
+      (observation.nativeAccessPaths === undefined || isDeepStrictEqual(observation.nativeAccessPaths, recorded.native)),
+  );
 }
 
 export function boundProtocolState(attributes, observation, host, accountId) {
@@ -251,7 +256,7 @@ export function boundProtocolState(attributes, observation, host, accountId) {
     '公開経路の旧 State と観測した管理資源の identity が一致しません',
   );
   assert.ok(validPublicOverrides(publicOverridesOf(app)), '公開経路の State に不正な上書きがあります');
-  return app;
+  return protocolAttributes(app, attributes[native], connector);
 }
 const sha = value => createHash('sha256').update(value).digest('hex');
 
@@ -1032,22 +1037,17 @@ export async function buildDeps(
       );
       prior = boundProtocolState(records, observation, state.origin.hostname, state.selection.accountId);
     }
-    const ownedProtocolDrift =
-      prior && publicOverridesOf(prior).length > 0
-        ? {
-            product: { id: prior.id, aud: prior.aud },
-            native: observation.existing[protocolResourceAddresses.native]
-              ? { id: observation.existing[protocolResourceAddresses.native], aud: observation.nativeAccessAud }
-              : null,
-          }
-        : null;
+    // State intent permits an owned-drift Plan even if a restart lost the earlier Plan and the
+    // Cloudflare read still lags State. It is distinct from observing the exact published shape.
+    const ownedProtocolDrift = prior?.overrides?.length ? prior : null;
     if (settlingApproved) {
       // State can be ahead of the API reads. The accepted Plan, not an arbitrary read, supplies the old shape.
       if (!livePublished && !isDeepStrictEqual(observation.publicPathOverrides, state.priorProtocol.overrides))
         throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が承認済みPlanの前後と一致しません', '実観測から再実行');
       state.protocolEnabled = livePublished || state.protocolEnabled || state.protocolRequested;
     } else {
-      state.protocolEnabled = protocolObserved(observation, prior);
+      state.protocolEnabled =
+        protocolObserved(observation, prior) || Boolean(ownedProtocolDrift && validPublicOverrides(observation.publicPathOverrides));
       if (drift && !state.protocolEnabled && !rebuilding && !probeRepairRequested)
         throw new UnknownState('PROTOCOL_UNVERIFIED', '公開パスの観測が正規の有効・無効のどちらとも一致しません', '実観測から再実行');
     }
