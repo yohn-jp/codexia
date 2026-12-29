@@ -213,7 +213,7 @@ application_schema(){
         });
         if (migration.target !== identity.migrationFingerprint) throw new Error("Packaged image and planned release differ");
         console.log(JSON.stringify({ digest: migration.digest, from: migration.from, target: migration.target,
-          steps: migration.steps.length, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest }));
+          steps: migration.steps.length, changes: migration.steps, operations: migration.operations, auth: migration.auth, destructive: migration.destructive, stepsDigest: migration.stepsDigest }));
       } else if (operation === "maintain") {
         // The approved steps run in one transaction; the receipt follows the schema and Better Auth certification.
         const [installed, interrupted] = certifiedReleases();
