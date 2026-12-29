@@ -153,6 +153,7 @@ function deriveHost(host, intent, target, ctx) {
   const { state, blockers } = ctx;
   state.M = host.M;
   state.H = host.H;
+  if (host.topology?.legacyOperatorOidc === true) blockers.push('legacy-operator-oidc');
   const held = host.backend?.state === 'held' && host.transaction?.phase === 'pending' && heldChange(host.transaction);
   state.D = stateDatabase(
     host.database,

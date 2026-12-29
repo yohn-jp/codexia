@@ -203,6 +203,7 @@ export function createDeploymentPlan({
     'unconverged-tunnel-ingress',
     'missing-backup-destination',
     'unsupported-api-epoch-change',
+    'legacy-operator-oidc',
   ];
   requireCondition(
     Array.isArray(evidenceBlockers) &&

@@ -38,6 +38,20 @@ class AbsentHostIdentityTests(unittest.TestCase):
 
 
 
+class LegacyOperatorOidcTests(unittest.TestCase):
+    def test_reports_only_the_staged_or_running_operator_provider(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            unit = directory / "codexia-api.container"
+            digest = "a" * 64
+            unit.write_text(f"Environment=CODEXIA_AUTH_SETTINGS_SHA256={digest}\n")
+            (directory / "runtime.env").write_text("CODEXIA_AUTH_MODE=better-auth\n")
+            (directory / ("runtime-" + "b" * 64 + ".env")).write_text("CODEXIA_OIDC_ISSUER=https://old.invalid\n")
+            self.assertFalse(observer.legacy_operator_oidc(directory, unit))
+            (directory / f"runtime-{digest}.env").write_text("CODEXIA_OIDC_ISSUER=https://idp.invalid\n")
+            self.assertTrue(observer.legacy_operator_oidc(directory, unit))
+
+
 class ReleaseCertificateTests(unittest.TestCase):
     def test_host_observation_reports_only_the_certificate_stored_with_the_release(self):
         image = "ghcr.io/yohn-jp/codexia-backend@sha256:" + "a" * 64

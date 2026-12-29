@@ -241,14 +241,17 @@ async function authorizeOwner() {
   let accessToken;
   let expiresIn;
   try {
-    const { stdout } = await execFile(process.execPath, ['/fixture/fixture.mjs', 'authorize', IOS_CLIENT_ID, OWNER_SUBJECT], {
+    const flow = execFile(process.execPath, ['/fixture/fixture.mjs', 'authorize', IOS_CLIENT_ID, OWNER_SUBJECT], {
       encoding: 'utf8',
       timeout: 60_000,
       maxBuffer: 256 * 1024,
     });
+    // The seeded owner session cookie the fixture flow reads from stdin.
+    flow.child.stdin.end(process.env.P13_OWNER_SESSION);
+    const { stdout } = await flow;
     ({ accessToken, expiresIn } = JSON.parse(stdout));
   } catch {
-    throw new Error('the verified OIDC and OAuth owner flow failed');
+    throw new Error('the seeded owner session OAuth flow failed');
   }
   assert.equal(typeof accessToken, 'string', 'the OAuth token endpoint must issue a bearer token');
   assert.equal(accessToken.includes('.'), false, 'the owner access token must remain opaque');

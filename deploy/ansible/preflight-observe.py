@@ -123,6 +123,16 @@ def private_text(path):
     return path.read_text(encoding="utf-8")
 
 
+def legacy_operator_oidc(auth_dir, api_unit):
+    """Presence only of the removed operator-configured provider in the staged and running Auth settings."""
+    names = ["runtime.env"]
+    if metadata(api_unit) is not None:
+        names += [f"runtime-{digest_}.env" for digest_ in re.findall(
+            r"(?m)^Environment=CODEXIA_AUTH_SETTINGS_SHA256=([a-f0-9]{64})$", private_text(api_unit))]
+    return any(metadata(auth_dir / name) is not None and
+               re.search(r"(?m)^CODEXIA_OIDC_ISSUER=", private_text(auth_dir / name)) for name in names)
+
+
 def publication_gate_state():
     try:
         result = subprocess.run(["sudo", "-n", "/usr/local/sbin/codexia-api-gate", "status"],
@@ -897,6 +907,8 @@ def observe():
                     "systemUnits": system_evidence, "legacyTunnelPresent": legacy_tunnel,
                     "unitHashes": unit_hashes, "networkHashes": network_hashes, "volumeHashes": volume_hashes,
                     "secretHashes": secret_hashes, "containerHashes": container_hashes}
+        if legacy_operator_oidc(auth_dir, residues[0]):
+            topology["legacyOperatorOidc"] = True
         # Reuse the already validated full-writer observation rather than
         # inferring authentication or a release identity from a container name.
         full = writer.get("writer") if writer and writer.get("hostId") == host_id else None
