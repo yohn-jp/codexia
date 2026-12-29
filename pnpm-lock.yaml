@@ -325,8 +325,8 @@ importers:
         specifier: 6.1.0
         version: 6.1.0(@types/react@19.3.4)(react@19.3.1)(xstate@5.33.5)
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       better-auth:
         specifier: catalog:production
         version: 1.7.31(@opentelemetry/api@1.9.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -625,8 +625,8 @@ importers:
         specifier: 13.3.3
         version: 13.3.3
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       ajv:
         specifier: 8.21.0
         version: 8.21.0
@@ -804,8 +804,8 @@ importers:
         specifier: 22.0.1
         version: 22.0.1
       '@zip.js/zip.js':
-        specifier: 2.29.0
-        version: 2.29.0
+        specifier: 2.31.0
+        version: 2.31.0
       dependency-graph:
         specifier: 1.0.0
         version: 1.0.0
@@ -2373,8 +2373,8 @@ packages:
       xstate:
         optional: true
 
-  '@zip.js/zip.js@2.29.0':
-    resolution: {integrity: sha512-RAgCRMFlqMW7punSG6UsDxlBQePfIlFR6dKLyVUS/TsLT0cO15Zjhl2HRL4g6Ca/580/QCGB4S5mvEsrVX+KHg==}
+  '@zip.js/zip.js@2.31.0':
+    resolution: {integrity: sha512-Tt3ofH04l309hTLpFWtoLdo51b2lGz1/x6hWCgXtG09II+/5IVU0tWtODgzxwjuaD4RiypsWb9J6FjPW91zeiw==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
@@ -5119,7 +5119,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@zip.js/zip.js@2.29.0': {}
+  '@zip.js/zip.js@2.31.0': {}
 
   '@zvec/bindings-darwin-arm64@0.9.0':
     optional: true
