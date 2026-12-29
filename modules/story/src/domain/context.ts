@@ -162,8 +162,8 @@ function sceneContextPackage(
       ? sceneManuscript(story, scene)
       : stored && { path: stored.path, revision: stored.revision, text: stored.content };
     if (manuscript) parts.push({ kind: 'manuscript', value: manuscript });
-    const optionalWriting = new Set(['previous-scene-tail', 'next-scene-head', 'entity-notes', 'vocabulary']);
-    parts.push(...writingParts.filter(part => !optionalWriting.has(part.kind)));
+    const isWritingIdentity = (part: { kind: string }) => part.kind === 'scene' || part.kind === 'entity';
+    parts.push(...writingParts.filter(isWritingIdentity));
     if (!purpose) parts.push(...nativeParts);
     for (const cell of temporal.state) parts.push({ kind: 'objective', value: cell });
     for (const fact of temporal.beliefs) parts.push({ kind: 'character-belief', value: fact });
@@ -172,7 +172,13 @@ function sceneContextPackage(
     for (const fact of temporal.unresolved) parts.push({ kind: 'unresolved-fact', value: fact });
     parts.push({ kind: 'perspectives', value: perspectiveLinks });
     parts.push({ kind: 'threads', value: threadLinks });
-    if (purpose) parts.push(...nativeParts, ...writingParts.filter(part => optionalWriting.has(part.kind)));
+    if (purpose) {
+      parts.push(
+        ...nativeParts,
+        ...writingParts.filter(part => part.kind === 'declared-voice'),
+        ...writingParts.filter(part => !isWritingIdentity(part) && part.kind !== 'declared-voice'),
+      );
+    }
   } else {
     for (const fact of authorizedFacts)
       parts.push({

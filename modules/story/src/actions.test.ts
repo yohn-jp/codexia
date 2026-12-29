@@ -4127,6 +4127,16 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
   assert.deepEqual((await invoke('story.entities.voice-patterns', { id: 'char-uma' }, context)).data, { firstPerson: ['私'] });
   assert.doesNotMatch(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
   assert.equal(byKind(usual, 'vocabulary').length, 2);
+  const usualKinds = usual.parts.map(part => part.kind);
+  assert.ok(usualKinds.indexOf('threads') < usualKinds.indexOf('declared-voice'));
+  assert.ok(usualKinds.indexOf('declared-voice') < usualKinds.indexOf('vocabulary'));
+
+  const largeVoice = yaml({ first_person: [{ name: '話'.repeat(170) }] });
+  files.set(voicePath, largeVoice);
+  const constrained = await build({ purpose: 'continuation', budget: 2048 });
+  assert.ok(constrained.parts.some(part => part.kind === 'threads'));
+  assert.ok(constrained.omissions.some(item => item.kind === 'declared-voice' && item.ref?.path === voicePath));
+  files.set(voicePath, 'first_person: [{name: 私}]\n');
   const tiny = await build({ purpose: 'revision', budget: 128 });
   assert.equal(
     tiny.used,
