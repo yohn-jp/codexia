@@ -75,7 +75,7 @@ export async function readMigrationSteps(
  * The release identity of the database: the declared sources plus the steps that lead there. Including the steps keeps
  * two releases apart when the declarations return to an earlier form, so the receipt tells whether they ran.
  */
-export async function releaseSchemaFingerprint(read: (name: string) => string | undefined | Promise<string | undefined>): Promise<string> {
+export async function releaseSchemaIdentity(read: Parameters<typeof readMigrationSteps>[0]) {
   const sources = await Promise.all(
     schemaSourceNames.map(async name => {
       const sql = await read(name);
@@ -84,7 +84,7 @@ export async function releaseSchemaFingerprint(read: (name: string) => string | 
     }),
   );
   const [steps, authCatalog] = await Promise.all([readMigrationSteps(read), read(authCatalogName)]);
-  return schemaSourceFingerprint([
+  const fingerprint = schemaSourceFingerprint([
     ...sources,
     ...(authCatalog === undefined ? [] : [[authCatalogName, authCatalog] as const]),
     ...steps.flatMap(step => [
@@ -104,6 +104,11 @@ export async function releaseSchemaFingerprint(read: (name: string) => string | 
           ] as const,
         ]),
   ]);
+  return { fingerprint, steps, legacy: authCatalog === undefined };
+}
+
+export async function releaseSchemaFingerprint(read: Parameters<typeof readMigrationSteps>[0]): Promise<string> {
+  return (await releaseSchemaIdentity(read)).fingerprint;
 }
 
 export function directoryReader(directory: string): (name: string) => Promise<string | undefined> {
