@@ -1000,7 +1000,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       return ((await response.json()) as { changeSet: { id: string; version: number } }).changeSet;
     };
     const proposed = await createKnowledgeChangeSet();
-    await until(() => webhookEvents().some(event => event.eventId === `${proposed.id}:proposed`), 'proposed event');
+    await until(() => webhookEvents().some(event => event.eventId === `native-change-set:${proposed.id}:proposed`), 'proposed event');
     assert.equal(
       (
         await apiRequest(`${projectPath}/changesets/${proposed.id}/approve`, {
@@ -1011,7 +1011,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       ).status,
       200,
     );
-    await until(() => webhookEvents().some(event => event.eventId === `${proposed.id}:approved`), 'approved event');
+    await until(() => webhookEvents().some(event => event.eventId === `native-change-set:${proposed.id}:approved`), 'approved event');
 
     // Story and entity proposals live in the proposal journal, the other list_change_sets source.
     const { project: journalProject } = (await (await apiRequest(projectPath, { headers: reviewHeaders })).json()) as {
@@ -1040,9 +1040,9 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
       }),
     });
     assert.equal(registered.status, 201, await registered.text());
-    await until(() => webhookEvents().some(event => event.eventId === `${proposalId}:proposed`), 'journal proposal event');
+    await until(() => webhookEvents().some(event => event.eventId === `core-proposal:${proposalId}:proposed`), 'journal proposal event');
 
-    const delivery = webhooks.find(webhook => JSON.parse(webhook.body).eventId === `${proposed.id}:approved`);
+    const delivery = webhooks.find(webhook => JSON.parse(webhook.body).eventId === `native-change-set:${proposed.id}:approved`);
     assert.ok(delivery);
     assert.equal(delivery.url, subscription.delivery.url);
     assert.equal(delivery.headers['X-MCP-Subscription-Id'], subscribed.result.id);
@@ -1053,6 +1053,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     assert.deepEqual(JSON.parse(delivery.body).data, {
       project_id: fixture.mcpProjectId,
       change_set_id: proposed.id,
+      reference_kind: 'native-change-set',
       kind: 'knowledge',
       status: 'approved',
       version: 2,
@@ -1061,11 +1062,14 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
     const inventory = await rpc('tools/call', { name: 'list_change_sets', arguments: { limit: 100 } });
     const rows = inventory.result.structuredContent.data?.change_sets ?? inventory.result.structuredContent.change_sets;
     for (const event of webhookEvents()) {
-      const row = rows.find((item: { change_set_id: string }) => item.change_set_id === event.data.change_set_id);
+      const row = rows.find(
+        (item: { change_set_id: string; reference_kind: string }) =>
+          item.change_set_id === event.data.change_set_id && item.reference_kind === event.data.reference_kind,
+      );
       assert.ok(row, `list_change_sets does not list ${event.data.change_set_id}`);
       if (event.data.change_set_id === proposalId) assert.equal(event.data.status, row.status);
     }
-    assert.equal(webhookEvents().filter(event => event.eventId === `${proposed.id}:approved`).length, 1);
+    assert.equal(webhookEvents().filter(event => event.eventId === `native-change-set:${proposed.id}:approved`).length, 1);
 
     const authDatabase = new Pool({ connectionString: databaseUrl });
     try {

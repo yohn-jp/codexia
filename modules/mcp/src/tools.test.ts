@@ -405,7 +405,7 @@ test('list_change_sets uses a single bounded review Action and forwards typed re
       return { ok: true, snapshot, data: { reference_kind: 'native-change-set', changeSet: { id: knowledgeId } } };
     return { ok: false, snapshot, error: { code: 'NOT_FOUND', message: 'Unknown Action', retryable: false } };
   });
-  const list = async (value: unknown) =>
+  const list = async (value: Record<string, unknown>) =>
     ((await registered(tools, 'list_change_sets').handler(value, sdkContext())) as { structuredContent: unknown }).structuredContent;
   assert.deepEqual(await list({ limit: 1 }), first);
   assert.deepEqual(await list({ limit: 1, cursor }), second);

@@ -1453,8 +1453,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   requireState(
     !epochUpgrade ||
       (cfg.apiEpochUpgradeApproved === true &&
-        Number.isSafeInteger(epochUpgrade.from) && epochUpgrade.from >= 8 &&
-        Number.isSafeInteger(epochUpgrade.to) && epochUpgrade.to > epochUpgrade.from &&
+        Number.isSafeInteger(epochUpgrade.from) &&
+        epochUpgrade.from >= 8 &&
+        Number.isSafeInteger(epochUpgrade.to) &&
+        epochUpgrade.to > epochUpgrade.from &&
         cfg.identity.persistenceFormat === priorIdentity.persistenceFormat &&
         !backupOmitted),
     'Stale deployment admission: the API epoch step is not approved for this release',
