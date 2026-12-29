@@ -22,6 +22,7 @@ import YAML from 'yaml';
 import { ARTIFACTS, assertDocumentTitle, fail, hash, pid, safePath, stableId } from './core-primitives.js';
 import { isJsonValue } from './operation-records.js';
 import type { CoreReadModel } from './read-model.js';
+import { createSnapshotIndex } from './snapshot-index.js';
 import type { Manifest, StoredFile } from './snapshot-manifest.js';
 import { makeSnapshotReader, snapshotFile } from './snapshot-reader.js';
 
@@ -273,7 +274,7 @@ export async function assertStaticallyApplicable(
 }
 
 export class ApplyOperation {
-  constructor(private readonly readModel: Pick<CoreReadModel, 'snapshotIndex' | 'logicalId'>) {}
+  constructor(private readonly readModel: Pick<CoreReadModel, 'logicalId'>) {}
   private orderedApplyWrites(operation: ChangeOperation): {
     metadataWrites: ChangeOperation['writes'];
     ordered: ChangeOperation['writes'];
@@ -515,7 +516,9 @@ export class ApplyOperation {
     for (const [path, file] of Object.entries(manifest.files)) {
       if (file.documentId && file.metadata) paths.set(path, file.documentId);
     }
-    const snapshotIndex = this.readModel.snapshotIndex(manifest);
+    // Multiple writes in one transaction share the finalized project version. Never publish
+    // an intermediate or rolled-back index into the committed snapshot cache.
+    const snapshotIndex = createSnapshotIndex(manifest.documents, manifest.files, manifest.logicalDocumentIds);
     const state: ApplyWritesState = {
       documents,
       paths,
