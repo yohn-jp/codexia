@@ -101,11 +101,24 @@ function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[]
         revision: file.revision,
       },
     });
-    if (entity.raw.notes !== undefined) {
-      parts.push({ kind: 'entity-notes', value: { entityId, path: file.path, revision: file.revision, notes: entity.raw.notes } });
+    const voice = story.externalVoiceSources.get(entityId);
+    const { id: _id, type: _type, name: _name, aliases: _aliases, notes, ...fields } = voice?.profile ?? entity.raw;
+    const settings = Object.fromEntries(
+      Object.entries(fields).filter(([key]) => entity.type !== 'character' || !['voice', 'voicePatterns', 'voice_profiles'].includes(key)),
+    );
+    if (notes !== undefined || Object.keys(settings).length) {
+      parts.push({
+        kind: 'entity-notes',
+        value: {
+          entityId,
+          path: file.path,
+          revision: file.revision,
+          ...(notes !== undefined ? { notes } : {}),
+          ...(Object.keys(settings).length ? { settings } : {}),
+        },
+      });
     }
     if (entity.type === 'character') {
-      const voice = story.externalVoiceSources.get(entityId);
       if (!voice && file.path.endsWith('/profile.yaml') && story.files.has(file.path.replace(/profile\.yaml$/, 'voice.yaml'))) {
         gaps.push({ code: 'declared-voice-unreadable', entityId });
       }

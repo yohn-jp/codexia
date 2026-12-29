@@ -4098,7 +4098,8 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
       manuscript: 'manuscript/vol-main/ch-main-1/sc-2.md',
     }),
   );
-  files.set('bible/locations/loc-inn.yaml', yaml({ id: 'loc-inn', type: 'location', name: '宿' }));
+  const locationPath = 'bible/locations/loc-inn.yaml';
+  files.set(locationPath, yaml({ id: 'loc-inn', type: 'location', name: '宿', description: '扉のない宿', region: '北部' }));
   const profilePath = 'bible/characters/char-uma/profile.yaml';
   files.set(profilePath, yaml({ id: 'char-uma', type: 'character', name: 'Uma', voice: { first_person: [{ name: '僕' }] } }));
   const voicePath = 'bible/characters/char-uma/voice.yaml';
@@ -4110,6 +4111,14 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     ['loc-inn', 'char-uma'],
     'long scenes still leave room for who and where at the default budget',
   );
+  assert.deepEqual(byKind(usual, 'entity-notes'), [
+    {
+      entityId: 'loc-inn',
+      path: locationPath,
+      revision: revision(requiredValue(files.get(locationPath))),
+      settings: { description: '扉のない宿', region: '北部' },
+    },
+  ]);
   assert.deepEqual(byKind(usual, 'declared-voice'), [
     {
       entityId: 'char-uma',
