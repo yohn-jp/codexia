@@ -134,7 +134,16 @@ export async function planLifecycleSchema({
     assert.ok(Number.isSafeInteger(plan.steps) && plan.steps >= 0, 'The saved schema plan has no step count');
     assert.equal(typeof plan.auth, 'boolean', 'The schema plan does not say whether the auth schema changes');
     assert.match(plan.stepsDigest ?? '', /^sha256:[a-f0-9]{64}$/u, 'The saved schema plan has no valid steps digest');
-    return { digest: plan.digest, from: plan.from, target: plan.target, steps: plan.steps, auth: plan.auth, stepsDigest: plan.stepsDigest };
+    assert.equal(typeof plan.destructive, 'boolean', 'The schema plan does not say whether it contains a destructive change');
+    return {
+      digest: plan.digest,
+      from: plan.from,
+      target: plan.target,
+      steps: plan.steps,
+      auth: plan.auth,
+      stepsDigest: plan.stepsDigest,
+      destructive: plan.destructive,
+    };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

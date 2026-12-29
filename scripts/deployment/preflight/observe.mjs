@@ -277,7 +277,12 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
 function deriveDatabaseAndAuth(host, target, ctx) {
   const { state, changeAxes } = ctx;
   const database = host.database;
-  if (database?.state === 'initialized' && database.schemaFingerprint !== target.backend.migrationFingerprint && physicalSchemaChange(host))
+  if (database?.schemaPlan === null) ctx.blockers.push('database-schema-plan-unverified');
+  if (
+    database?.state === 'initialized' &&
+    (database.schemaFingerprint !== target.backend.migrationFingerprint || database.schemaPlan?.steps > 0) &&
+    physicalSchemaChange(host)
+  )
     changeAxes.push('sql-ledger');
   // Every observed owner state, including recovery, must still match a certified auth catalog.
   const activeSettings = host.backend?.writer?.settingsSha256;
@@ -627,7 +632,9 @@ export function planFromObservations({
     (host?.backupDestination === false || host?.transaction?.schemaChange?.backupOmitted === true) &&
     changeAxes.some(axis => ['backend', 'sql-ledger', 'auth-settings'].includes(axis))
   ) {
-    blockers.push('missing-backup-destination');
+    blockers.push(
+      host?.database?.schemaPlan?.destructive === true ? 'destructive-schema-change-without-backup' : 'missing-backup-destination',
+    );
   }
   const { restored, ...continuationFields } = continuation;
   const observation = {

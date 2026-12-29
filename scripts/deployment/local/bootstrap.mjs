@@ -196,9 +196,12 @@ export function parseCli(argv, env = {}) {
 
 /** Fixed catalog identities of the certified source (the checkout equals the signed main, verified clean). */
 const certifiedAuthSchemas = () => {
-  const text = fs.readFileSync(path.join(repositoryRoot, 'packages/api/src/auth-schema.ts'), 'utf8');
-  const values = [...text.matchAll(/^const EXPECTED_(?:SETUP_)?AUTH_SCHEMA = (['"])(sha256:[a-f0-9]{64})\1;$/gmu)].map(match => match[2]);
-  assert.ok(values.length > 0 && new Set(values).size === values.length, 'Certified auth schema identity not found');
+  const catalog = JSON.parse(fs.readFileSync(path.join(repositoryRoot, 'packages/persistence-postgres/schema/auth-catalog.json'), 'utf8'));
+  const values = [catalog.setup, catalog.normal];
+  assert.ok(
+    values.every(value => /^sha256:[a-f0-9]{64}$/u.test(value ?? '')) && new Set(values).size === values.length,
+    'Certified auth schema identity not found',
+  );
   return values;
 };
 
@@ -823,24 +826,27 @@ export async function buildDeps(
       ? writer.identity?.migrationFingerprint
       : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
     const candidate = state.release?.admission?.certificate;
-    if (
-      !skipSchemaPlan &&
-      priorImage &&
-      candidate &&
-      observed.host.database?.state === 'initialized' &&
-      priorFingerprint !== candidate.identity?.migrationFingerprint
-    ) {
-      const schemaPlan = await seam.planSchema({
-        context: target,
-        inventory,
-        scratchRoot: scratch,
-        environment: process.env,
-        candidateImage: candidate.image,
-        priorImage,
-        held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
-        lockHolderPid: hostLockHeldHere() ? process.pid : null,
-        onProgress,
-      });
+    if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
+      let schemaPlan;
+      try {
+        schemaPlan = await seam.planSchema({
+          context: target,
+          inventory,
+          scratchRoot: scratch,
+          environment: process.env,
+          candidateImage: candidate.image,
+          priorImage,
+          held: held && { fingerprint: held.target, stepsDigest: held.stepsDigest, image: held.image },
+          lockHolderPid: hostLockHeldHere() ? process.pid : null,
+          onProgress,
+        });
+      } catch (error) {
+        if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
+        // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
+        schemaPlan = null;
+      }
+      // No physical or receipt change: keep the ordinary no-op path. A failed plan remains explicit null.
+      if (schemaPlan?.steps === 0 && priorFingerprint === candidate.identity?.migrationFingerprint) return observed;
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;

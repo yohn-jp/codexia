@@ -1224,11 +1224,6 @@ export async function runLocalBootstrap({ command, deps }) {
           if (observed.edge?.ingressConverged === true) completedStages.push('cloudflare');
           first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         }
-        if (
-          first.plan.blockers.includes('missing-backup-destination') ||
-          (first.plan.requiredApprovals.includes('backup-omission') && first.plan.blockers.some(code => code !== 'approval-required'))
-        )
-          throw new NeedsAction('BACKUP_OMISSION_BLOCKED', 'バックアップなし更新の計画を確認できません', '阻害要因を解消して再実行');
         // The host observer verifies an already published recovery against the live writer and the same protected operation.
         // The recovery entry point cannot authorize a second publication or a normal update, even after expiry.
         if (deps.recoverRestored && observed.host.backend?.state === 'running' && first.plan.observation.recoveryOperationId) {

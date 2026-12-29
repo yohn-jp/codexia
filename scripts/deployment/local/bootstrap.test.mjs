@@ -1714,6 +1714,9 @@ test('preliminary host observation skips native schema planning without weakenin
   const candidateFingerprint = `sha256:${'b'.repeat(64)}`;
   const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
+  let planUnavailable = false;
+  let observedFingerprint = priorFingerprint;
+  let planSteps = 1;
   const holders = [];
   f.seams.localHostObserver = () => ({
     observe: async () => ({
@@ -1725,8 +1728,8 @@ test('preliminary host observation skips native schema planning without weakenin
         observedAt: new Date().toISOString(),
         transaction: null,
         topology: {},
-        database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
-        backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
+        database: { state: 'initialized', authState: 'ready', schemaFingerprint: observedFingerprint },
+        backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: observedFingerprint } } },
       },
       hostPinSha256: 'f'.repeat(64),
       authSchemaQuery: 'select 1',
@@ -1735,7 +1738,14 @@ test('preliminary host observation skips native schema planning without weakenin
   f.seams.planSchema = async ({ lockHolderPid }) => {
     holders.push(lockHolderPid);
     planCount += 1;
-    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: `sha256:${'c'.repeat(64)}` };
+    if (planUnavailable) throw new Error('native planner unavailable');
+    return {
+      from: observedFingerprint,
+      target: candidateFingerprint,
+      steps: planSteps,
+      digest: `sha256:${'c'.repeat(64)}`,
+      destructive: false,
+    };
   };
   try {
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
@@ -1758,6 +1768,16 @@ test('preliminary host observation skips native schema planning without weakenin
       fs.closeSync(fs.openSync(path.join(stateDirectory, 'host.lock'), 'a', 0o600));
       await withHostLock(stateDirectory, () => deps.ports.observe());
       assert.deepEqual(holders, [null, process.pid]);
+      observedFingerprint = candidateFingerprint;
+      planSteps = 0;
+      const same = await deps.ports.observe();
+      assert.equal(planCount, 3, 'same release still observes the physical catalog');
+      assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      planUnavailable = true;
+      const blocked = await deps.ports.observe();
+      assert.equal(blocked.host.database.schemaPlan, null);
+      assert.equal(blocked.host.database.schemaFingerprint, candidateFingerprint);
+      assert.ok(blocked.edge, 'independent edge observation remains available');
     } finally {
       await deps.dispose();
     }

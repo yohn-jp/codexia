@@ -381,7 +381,13 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
         /^sha256:[a-f0-9]{64}$/u.test(ownerBinding ?? '') &&
         fresh.host.database?.ownerBindingSha256 === ownerBinding &&
         (!approvedAuthSettings || writer?.settingsSha256 === `sha256:${approvedAuthSettings.stagedSha256}`);
-      if (state.B === 'compatible' && writer?.image === admitted.certificate.image && state.T === 'none' && authConverged) {
+      if (
+        state.B === 'compatible' &&
+        writer?.image === admitted.certificate.image &&
+        state.T === 'none' &&
+        authConverged &&
+        !fresh.observation.changeAxes.includes('sql-ledger')
+      ) {
         return gate === 'open' && fresh.edge?.ingressConverged !== false ? 'converged' : 'unknown';
       }
       return 'pending';
@@ -396,7 +402,12 @@ export async function runDeployment({ request, ports, clock = () => new Date(), 
     // Once a phase commits, preserve the full checkpoint comparison for subsequent phases.
     const fresh = await observeState({ skipSchemaPlan: checkpoint === null });
     if (checkpoint !== null && JSON.stringify({ ...fresh.observation, observedAt: null }) !== checkpoint) return 'unknown';
-    return phaseState(phase, fresh);
+    const verdict = phaseState(phase, fresh);
+    // The preliminary look deliberately skips native planning. Do not skip an approved
+    // same-image physical change: the locked preflight will regenerate its exact Plan.
+    if (phase === 'backend' && checkpoint === null && verdict === 'converged' && first.observation.changeAxes.includes('sql-ledger'))
+      return 'pending';
+    return verdict;
   };
 
   // After a change: the expected change is verified, and only then does the observation become the checkpoint.

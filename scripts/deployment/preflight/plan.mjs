@@ -202,6 +202,8 @@ export function createDeploymentPlan({
     'unverified-bootstrap-publication',
     'unconverged-tunnel-ingress',
     'missing-backup-destination',
+    'destructive-schema-change-without-backup',
+    'database-schema-plan-unverified',
     'unsupported-api-epoch-change',
     'legacy-operator-oidc',
   ];

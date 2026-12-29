@@ -607,6 +607,60 @@ test('an approved Auth snapshot reaches the same-image Backend transaction and v
   }
 });
 
+test('an observed physical schema difference is applied even when the running release is already the candidate', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    const { image, identity } = s.certificate;
+    Object.assign(s.world.host.backend.writer, { image, identity });
+    s.world.edge.backend.version = identity.version;
+    s.world.edge.frontend = s.frontendIdentity;
+    s.world.edge.frontendArtifactDigest = s.archiveSha256;
+    s.world.host.database.schemaPlan = {
+      from: schemaFingerprint,
+      target: schemaFingerprint,
+      steps: 1,
+      auth: false,
+      destructive: false,
+      digest: digest('8'),
+      stepsDigest: digest('9'),
+    };
+    const priorBackend = s.certificate;
+    const { plan, planSha256 } = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      priorBackend,
+      now: s.clock(),
+      context: target,
+    });
+    assert.deepEqual(plan.requiredApprovals, ['database-schema-change']);
+    const candidate = request(s, state);
+    candidate.admission.installed = { image, identity };
+    candidate.admission.schemaChangeApproved = true;
+    candidate.previousRelease = image;
+    candidate.preflight = {
+      ...s.preflightBase,
+      priorBackend,
+      approved: { plan, planSha256, approval: { planSha256, grants: plan.requiredApprovals } },
+    };
+    const calls = [];
+    const result = await runDeployment({
+      request: candidate,
+      ports: ports(s, calls, {
+        deploy: () => {
+          delete s.world.host.database.schemaPlan;
+        },
+      }),
+      clock: s.clock,
+    });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['ansible:deploy:unlocked']);
+  } finally {
+    cleanup();
+  }
+});
+
 test('a first activation is admitted with an honest absence of any installed Backend and runs with derived evidence', async () => {
   const { s, state, cleanup } = setup('activation');
   try {
