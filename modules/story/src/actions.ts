@@ -15,7 +15,7 @@ import {
   type ValueSchema,
 } from '@codexia/contracts';
 import { isNarrativeSourceJson, type NarrativeChangeSet, narrativeChangeSetSchema } from '@codexia/contracts/narrative-change-set';
-import { STORY_ENTITY_PAGE_LIMIT } from '@codexia/contracts/story-entities';
+import { storyEntityListShape } from '@codexia/contracts/story-entities';
 import { collectNotesPlainTexts } from '@codexia/contracts/story-notes';
 import { fnv1aHash } from '@codexia/contracts/text-hash';
 import {
@@ -1261,34 +1261,21 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const snapshot = await readStorySnapshot(context.reader);
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
-    defineStoryAction(
-      'story.entities.list',
-      read,
-      declaredInput(
-        z.strictObject({
-          type: z.string().optional().describe('Entity type'),
-          tag: z.string().optional().describe('Only entities with this tag'),
-          offset: z.int().min(0).default(0).describe('next_offset from the preceding page; restart at 0 if projectVersion changed'),
-          limit: z.int().min(1).max(STORY_ENTITY_PAGE_LIMIT).default(100).describe('Maximum entities in this page'),
-          detail: z.boolean().default(false).describe('Return full entities instead of id, type, name and revision'),
-        }),
-      ),
-      async (input, context) => {
-        const story = await readStorySnapshot(context.reader);
-        const entities = [...story.entities.values()]
-          .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
-          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja') || a.id.localeCompare(b.id));
-        const page = entities
-          .slice(input.offset, input.offset + input.limit)
-          .map(entity =>
-            input.detail
-              ? entityWithRevision(entity, story)
-              : { id: entity.id, type: entity.type, name: entity.name ?? entity.raw.title, revision: sourceEntityRevision(entity) },
-          );
-        const next = input.offset + page.length;
-        return { total: entities.length, entities: page, ...(next < entities.length ? { next_offset: next } : {}) };
-      },
-    ),
+    defineStoryAction('story.entities.list', read, declaredInput(z.strictObject(storyEntityListShape)), async (input, context) => {
+      const story = await readStorySnapshot(context.reader);
+      const entities = [...story.entities.values()]
+        .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
+        .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja') || a.id.localeCompare(b.id));
+      const page = entities
+        .slice(input.offset, input.offset + input.limit)
+        .map(entity =>
+          input.detail
+            ? entityWithRevision(entity, story)
+            : { id: entity.id, type: entity.type, name: entity.name ?? entity.raw.title, revision: sourceEntityRevision(entity) },
+        );
+      const next = input.offset + page.length;
+      return { total: entities.length, entities: page, ...(next < entities.length ? { next_offset: next } : {}) };
+    }),
     defineStoryAction('story.entities.collection-revision', read, emptyInput, async (_input, context) => {
       const story = await readStorySnapshot(context.reader);
       return { revision: entityCollectionRevision(story.entities.values()) };
