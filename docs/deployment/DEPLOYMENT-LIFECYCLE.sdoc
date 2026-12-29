@@ -276,7 +276,7 @@ Preflightは認定release・対象の共通identityを確定し、独立して�
 
 R2 で復元した DB の公開は R3 に引き渡す。復元操作 ID、証拠の digest、対象 identity、候補、元 writer の遮断、承認期限を同じ計画に結び付ける。既存の保護された VM 管理経路と共通 Ansible 配備トランザクションを使う。restore 意図で R4〜R6 に進入しない。[LINK: DOC-DEPLOYMENT-PROTECTED-RECOVERY, 復旧引き渡しの詳細]
 
-通常更新はVMローカルから共通配備処理を起動する。将来のActionsは同じ承認・認定・互換性・排他・復旧を使用する。本人Passkey・単一writerを維持する。純新規R4〜R6にbackup/独立復元を要求せず、既存データ採用・復旧・通常更新・ACTIVE後の受入では要求する。公開後の新規書込みを無視して旧backupを復元しない。
+通常更新はVMローカルから共通配備処理を起動する。将来のActionsも同じ実装を用いる。純新規R4〜R6にbackup/独立復元は不要、既存データ採用・復旧・ACTIVE後の運用受入では必要。R8の条件は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW, 更新の流れ] に従う。公開後の書込みを無視して旧backupを復元しない。
 <<<
 
 [[/SECTION]]
@@ -349,7 +349,7 @@ TITLE: 排他・再開・証跡
 MID: 90e21d2bd4250037f48cb232387a2e25
 STATEMENT: >>>
 - Bootstrap、Activation、Maintenance、Frontend/Backend mutationは同じ環境のproduction slotを共有する。保守状態はWorkflow寿命を越えて維持し、runner終了やowner登録待ちで解除しない。通常releaseは保守中に公開状態を変更しない。writer変更・backup・Auth初期化は既存host lockを再利用し、取得後に対象・前提・identityを再照合する。別lock/writer controllerを作らない。
-- DB・Backend変更の既存durable操作記録は対象・意図・承認・DB cluster・候補/旧identity・保全を必要とする操作のbackup receiptを束縛する。他対象は既存の管理記録と実状態を使い、新規checkpoint/台帳を作らない。中断後は同じコマンドで観測済み残差のみ再計画し、部分適用・不明を正直に報告する。既存のhost lockを保ち、安全な独立準備は並行し、公開gateを開く前に真の依存を確認する。
+- 既存DB・Backendのdurable操作記録は対象・意図・承認・DB cluster・候補/旧identity・必要なbackup receiptを拘束する。他対象は既存管理記録と実状態を使用する。中断後は同じrunで残差のみ再計画し、部分適用・不明を区別して報告する。新checkpointや台帳は作らない。
 - Bootstrapは段階完了と新規install intentを永続的に識別する。schema初期化済みだがgrant/installation marker未作成の場合、既存owner DBや未知DBと区別できる証拠がなければ停止する。同一cluster・承認済み新規意図・owner未登録が証明できる場合に限り再開。grantの発行と登録キーの引渡し、期限切れ、owner登録、setup停止からactivationの各中断を扱い、Secret/ownerを再生成しない。
 - 成功状態は `STAGED`（成果物）、`BOOTSTRAPPED`（基盤）、`SETUP_PENDING`（本人登録待ち）、`ACTIVATION_READY`（配備準備）、`ACTIVE`（公開配備の実測成功、Consoleによる保全設定が可能）、`ACCEPTED`（独立復元を含む実環境運用受入）を区別する。これらは契約上の意味であり既存API/DB enumの変更を自動要求しない。停止・復旧待ち・不明を成功としない。一時承認と保守状態を完了後に解除して通常運用へ戻る。
 <<<
