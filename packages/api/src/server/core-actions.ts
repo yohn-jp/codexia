@@ -6,7 +6,7 @@ import {
   NATIVE_CHANGE_SET_LIMITS,
   snapshotKey,
 } from '@codexia/contracts';
-import { vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
+import { VOCABULARY_EXPRESSION_MAX_LENGTH, vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
 import type {
   CoauthorGrant,
   CoreStore,
@@ -347,7 +347,11 @@ const vocabularySaveInput = declaredInput(
         revisionId: revisionId(vocabularySaveMessage).optional().describe('Fail if the document moved past this Revision'),
         fromUtf16: z.int().min(0),
         toUtf16: z.int().min(1),
-        quote: z.string().min(1).max(1000).describe('Exact raw Markdown of the half-open UTF-16 range in the saved manuscript'),
+        quote: z
+          .string()
+          .min(1)
+          .max(VOCABULARY_EXPRESSION_MAX_LENGTH)
+          .describe('Exact raw Markdown of the half-open UTF-16 range in the saved manuscript'),
       })
       .optional()
       .describe('Omit for an expression without a source'),

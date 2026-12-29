@@ -419,7 +419,9 @@ export class CoreReadModel {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);
     const normalizedQuery = query.toLocaleLowerCase();
-    const bodyPathOf = (document: Document) => index.pathsByDocumentId.get(document.id)?.bodyPath;
+    const bodyPathOf = (document: Document) =>
+      index.pathsByDocumentId.get(document.id)?.bodyPath ??
+      (target === 'manuscript' && (document.kind === 'volume' || document.kind === 'chapter') ? `documents/${document.id}.md` : undefined);
     const matchesIn = (document: Document, field: 'name' | 'body', text: string): LiteralSearchResult[] => {
       const folded = text.toLocaleLowerCase(),
         match = folded.indexOf(normalizedQuery);
@@ -481,10 +483,31 @@ export class CoreReadModel {
         continue;
       }
       const bodies = await this.resolveSnapshotFiles(projectId, files);
+      // The volume/chapter bodies aren't Story files. Use the exact native revisions in the selected snapshot,
+      // not a new read of the documents' current heads.
+      const missing = batch.flatMap((document, position) =>
+        manuscriptOnly && !files[position] && document.headRevisionId && (document.kind === 'volume' || document.kind === 'chapter')
+          ? [{ documentId: document.id, revisionId: document.headRevisionId }]
+          : [],
+      );
+      const native = new Map(
+        (missing.length ? await this.loadSnapshotRevisions(projectId, missing) : []).map(row => [row.documentId, row.revision]),
+      );
+      for (const head of missing) {
+        const revision = native.get(head.documentId);
+        if (
+          !revision ||
+          revision.id !== head.revisionId ||
+          revision.projectId !== projectId ||
+          revision.documentId !== head.documentId ||
+          hash(revision.markdown) !== revision.sha256
+        )
+          fail(409, 'snapshot_unavailable', 'The immutable manuscript revision does not match its snapshot');
+      }
       results.push(
         ...batch.flatMap((document, position) => {
           const entry = bodies[position];
-          return matchesIn(document, 'body', entry ? manuscriptBody(entry.content) : '');
+          return matchesIn(document, 'body', manuscriptBody(entry?.content ?? native.get(document.id)?.markdown ?? ''));
         }),
       );
     }

@@ -1,4 +1,4 @@
-import { codePointLength, HIERARCHY_KINDS, LITERAL_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
+import { codePointLength, HIERARCHY_KINDS, LITERAL_SEARCH_QUERY_MAX_LENGTH, type SnapshotId } from '@codexia/contracts';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, type VocabularyEntry, type VocabularyRating } from '@codexia/contracts/vocabulary';
 import type { ChangeSet, ChangeSetResult } from '@codexia/persistence-contracts';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -104,7 +104,10 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
   const [list, setList] = useState<{ entries: VocabularyEntry[]; total: number } | null>(null);
   const [examples, setExamples] = useState<{ query: string; results: VocabularyExample[] } | null>(null);
   const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
+  const [searchError, setSearchError] = useState('');
+  const [writeError, setWriteError] = useState('');
+  const pageSnapshot = useRef<SnapshotId | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const current = useRef(projectId);
   const latestRead = useRef(0);
@@ -124,7 +127,10 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     setList(null);
     setExamples(null);
     setMessage('');
-    setError('');
+    setListError('');
+    setSearchError('');
+    setWriteError('');
+    pageSnapshot.current = undefined;
     setBusy(false);
   }, [projectId, writes]);
 
@@ -134,15 +140,27 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
       latestRead.current += 1;
       const request = latestRead.current;
       try {
-        const result = await api.action(projectId, 'core.vocabulary.list', { offset });
+        let result = await api.action(projectId, 'core.vocabulary.list', { offset });
         if (!result.ok) throw new Error(result.error.message);
         if (request !== latestRead.current) return;
+        // Offset pages are valid only within the same observed project version. Restart instead of mixing lists.
+        const prior = pageSnapshot.current;
+        if (
+          offset &&
+          (!prior || prior.projectId !== result.snapshot.projectId || prior.projectVersion !== result.snapshot.projectVersion)
+        ) {
+          offset = 0;
+          result = await api.action(projectId, 'core.vocabulary.list', { offset });
+          if (!result.ok) throw new Error(result.error.message);
+          if (request !== latestRead.current) return;
+        }
         const page = result.data as { entries: VocabularyEntry[]; total: number };
+        pageSnapshot.current = result.snapshot;
         setList(previous => (offset && previous ? { total: page.total, entries: [...previous.entries, ...page.entries] } : page));
-        setError('');
+        setListError('');
       } catch (cause) {
         if (request === latestRead.current)
-          setError(cause instanceof Error ? `語彙庫を読み込めませんでした。${cause.message}` : '語彙庫を読み込めませんでした。');
+          setListError(cause instanceof Error ? `語彙庫を読み込めませんでした。${cause.message}` : '語彙庫を読み込めませんでした。');
       }
     },
     [projectId],
@@ -153,6 +171,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
       latestSearch.current += 1;
       const request = latestSearch.current;
       setExamples(null);
+      setSearchError('');
       if (!projectId || !query.trim()) return;
       if (codePointLength(query) > LITERAL_SEARCH_QUERY_MAX_LENGTH) return;
       try {
@@ -173,7 +192,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
         });
       } catch (cause) {
         if (request === latestSearch.current)
-          setError(cause instanceof Error ? `用例を検索できませんでした。${cause.message}` : '用例を検索できませんでした。');
+          setSearchError(cause instanceof Error ? `用例を検索できませんでした。${cause.message}` : '用例を検索できませんでした。');
       }
     },
     [projectId],
@@ -189,7 +208,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     const sameForm = () => write.isCurrentVisit() && (sent === undefined || draftRef.current === sent);
     let applied = false;
     setBusy(true);
-    setError('');
+    setWriteError('');
     setMessage('');
     try {
       const result = await api.action(projectId, actionId, { ...input, idempotencyKey: write.key });
@@ -206,7 +225,7 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
     } catch (cause) {
       if (write.isCurrentVisit()) {
         const reason = cause instanceof Error ? cause.message : '語彙庫を更新できませんでした。';
-        setError(sameForm() || !sent ? reason : `「${sent.expression}」は保存できませんでした。${reason}`);
+        setWriteError(sameForm() || !sent ? reason : `「${sent.expression}」は保存できませんでした。${reason}`);
       }
       return false;
     } finally {
@@ -250,11 +269,24 @@ export function useVocabulary(projectId: string, onApplied: (changeSet: ChangeSe
   function start(next: VocabularyDraft): void {
     setDraft(next);
     setMessage('');
-    setError('');
+    setWriteError('');
     void search(next.expression);
   }
 
-  return { draft, setDraft, start, list, read, examples, search, save, remove, message, error, busy };
+  return {
+    draft,
+    setDraft,
+    start,
+    list,
+    read,
+    examples,
+    search,
+    save,
+    remove,
+    message,
+    error: [listError, searchError, writeError].filter(Boolean).join(' '),
+    busy,
+  };
 }
 
 export type Vocabulary = ReturnType<typeof useVocabulary>;

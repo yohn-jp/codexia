@@ -152,12 +152,14 @@ async function readEntry(reader: PersistenceReader, projectId: ProjectId, record
   const { source, ...fields } = parsed.data;
   const entry = { id: record.key, version: record.version, createdAt: record.createdAt, ...fields };
   if (!source) return entry;
-  const { excluded, quoteSha256: _quoteSha256, ...range } = source;
+  const { excluded, quoteSha256, ...range } = source;
   const documentId = range.documentId as DocumentId;
   const revision = excluded ? undefined : await reader.getRevision(projectId, documentId, range.revisionId as RevisionId);
   if (!revision) return { ...entry, source: { ...range, state: 'unavailable' } };
   const document = await reader.getDocument(projectId, documentId);
   const { markdown } = revision;
+  const quote = rangeText(markdown, range.fromUtf16, range.toUtf16);
+  if (quote === undefined || hash(quote) !== quoteSha256) return { ...entry, source: { ...range, state: 'unavailable' } };
   const [start] = codePointRange(markdown, range.fromUtf16 - CONTEXT_LENGTH * 2, range.fromUtf16);
   const before = [...markdown.slice(start, range.fromUtf16)].slice(-CONTEXT_LENGTH).join('');
   const after = [...markdown.slice(range.toUtf16, range.toUtf16 + CONTEXT_LENGTH * 2)].slice(0, CONTEXT_LENGTH).join('');
@@ -167,7 +169,7 @@ async function readEntry(reader: PersistenceReader, projectId: ProjectId, record
       ...range,
       state: document?.headRevisionId === revision.id ? 'current' : 'previous',
       ...(document ? { title: document.title } : {}),
-      quote: markdown.slice(range.fromUtf16, range.toUtf16),
+      quote,
       before,
       after,
     },

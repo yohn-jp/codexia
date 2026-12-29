@@ -1180,7 +1180,7 @@ export function PersistenceWorkspace({
         projectId={project ? projectId : ''}
         manuscriptRevision={active?.revision.id ?? ''}
         vocabulary={vocabulary}
-        onOpen={path => void navigateReference(path)}
+        onOpen={handleTermNavigate}
       />
     ),
   });

@@ -8,6 +8,7 @@ import {
   orderKeyAt,
   PRIVATE_PUBLISHING_PATHS,
 } from '@codexia/contracts';
+import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
 import {
   type Assertion,
   type AssertionEvidence,
@@ -1329,11 +1330,30 @@ export class PostgresTransaction implements PersistenceTransaction {
     };
   }
 
+  /** Verify a saved vocabulary source against the immutable revision, under the project lock.
+   * An already saved source can outlive a document, but a new record must not be attached to a deleted document.
+   */
+  private async assertVocabularySource(command: SaveModuleRecordCommand, currentOnly = false): Promise<void> {
+    if (command.moduleId !== VOCABULARY_MODULE) return;
+    const parsed = vocabularyRecord.safeParse(command.value);
+    if (!parsed.success) throw validationError('Vocabulary record does not match its canonical format');
+    if ('removed' in parsed.data || !parsed.data.source || parsed.data.source.excluded) return;
+    const source = parsed.data.source;
+    const document = await this.getDocument(command.projectId, source.documentId as DocumentId);
+    if (!document || !isHierarchyKind(document.kind)) throw validationError('Vocabulary source document is unavailable');
+    const revision = await this.getRevision(command.projectId, document.id, source.revisionId as RevisionId);
+    if (!revision || (currentOnly && document.headRevisionId !== revision.id))
+      throw validationError('Vocabulary source revision is unavailable');
+    if (bodyDigest(evidenceQuote(revision.markdown, source.fromUtf16, source.toUtf16)) !== source.quoteSha256)
+      throw validationError('Vocabulary source quote does not match its revision');
+  }
+
   async saveModuleRecord(command: SaveModuleRecordCommand): Promise<ModuleRecord> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
     assertNonEmpty(command.moduleId, 'Module id');
     assertNonEmpty(command.key, 'Module record key');
+    await this.assertVocabularySource(command);
     const result =
       command.expectedVersion === null
         ? await this.query(
@@ -2082,6 +2102,8 @@ export class PostgresTransaction implements PersistenceTransaction {
     }
     if (scopedModuleRecord) await this.assertChangeSetReadSet(command.projectId, readSet);
     const firstOperation = command.operations[0];
+    if (command.provenance.source === VOCABULARY_CHANGESET_SOURCE && firstOperation?.type === 'module.record.save')
+      await this.assertVocabularySource(firstOperation.command, true);
     if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
       // The validator bound every following operation to this new chapter. Check child identities and paths now,

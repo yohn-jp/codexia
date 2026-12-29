@@ -781,7 +781,7 @@ function importedVocabulary(
   newRevisions: ReadonlyMap<string, RevisionId>,
 ): JsonObject {
   const entry = vocabularyRecord.parse(value);
-  if ('removed' in entry || !entry.source) return value;
+  if ('removed' in entry || !entry.source || entry.source.excluded) return value;
   const { documentId, revisionId } = entry.source;
   const imported = archivedRevisions.get(documentId) === revisionId ? newRevisions.get(documentId) : undefined;
   return { ...value, source: imported ? { ...entry.source, revisionId: imported } : { ...entry.source, excluded: true } };

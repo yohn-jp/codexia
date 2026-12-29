@@ -3098,3 +3098,50 @@ test('proposals cannot take over another hierarchy ID, and reused operation IDs 
   const physical = await update('plot/volumes/v2/volume.yaml', `id: ${first.id}\ntitle: Second\n`, 'metadata');
   await assert.rejects(accept(p.id, physical.change, physical.reader.snapshot), { code: 'hierarchy_id_exists' });
 });
+
+test('vocabulary search includes volume and chapter manuscripts at the selected snapshot', async () => {
+  const p = await project();
+  const results = await persistence.transaction(async tx => {
+    const make = (kind: 'volume' | 'chapter' | 'scene', parentId?: import('@codexia/persistence-contracts').DocumentId) =>
+      tx.createDocument({
+        projectId: p.id,
+        kind,
+        parentId,
+        title: kind,
+        orderKey: '0000000001',
+        markdown: '用例の本文',
+        authorId: 'author',
+        idempotencyKey: randomUUID(),
+      });
+    const volume = await make('volume');
+    const chapter = await make('chapter', volume.document.id);
+    const scene = await make('scene', chapter.document.id);
+    return [volume, chapter, scene];
+  });
+  const { snapshot } = await core.observe(p.id);
+  const found = (await core.searchSnapshot(p.id, '用例', 20, snapshot, 'manuscript')).results;
+  assert.deepEqual(found.map(item => item.filePath).sort(), results.map(item => `documents/${item.document.id}.md`).sort());
+});
+
+test('vocabulary source cannot be applied after its document was deleted', async () => {
+  const p = await hierarchy();
+  const scene = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'scene'));
+  const { snapshot } = await core.observe(p.id);
+  const { changeSet } = await core.proposeVocabularyChange(
+    p.id,
+    {
+      operation: 'save',
+      entry: {
+        expression: 'Text',
+        source: { documentId: scene.id, revisionId: present(scene.headRevisionId), fromUtf16: 0, toUtf16: 4, quote: 'Text' },
+      },
+    },
+    { snapshot, actorId: 'author', idempotencyKey: randomUUID() },
+  );
+  const approved = await persistence.transaction(tx =>
+    tx.approveChangeSet({ projectId: p.id, changeSetId: changeSet.id, expectedVersion: changeSet.version, approvedBy: 'author' }),
+  );
+  await persistence.transaction(tx => tx.deleteDocument({ projectId: p.id, documentId: scene.id, expectedVersion: scene.version }));
+  await assert.rejects(applyNativeChangeSet(approved));
+  assert.equal((await core.listVocabulary(p.id, { offset: 0, limit: 10 })).total, 0);
+});

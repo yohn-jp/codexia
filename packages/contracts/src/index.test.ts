@@ -307,3 +307,11 @@ test('document source uses bounded native body batches in input order', async ()
     /Invalid snapshot document batch/u,
   );
 });
+
+test('vocabulary limits count Unicode code points', async () => {
+  const { vocabularyExpression, vocabularyMemo } = await import('./vocabulary.js');
+  assert.equal(vocabularyExpression.safeParse('𠮷'.repeat(1000)).success, true);
+  assert.equal(vocabularyExpression.safeParse('𠮷'.repeat(1001)).success, false);
+  assert.equal(vocabularyMemo.safeParse('😀'.repeat(2000)).success, true);
+  assert.equal(vocabularyMemo.safeParse('😀'.repeat(2001)).success, false);
+});

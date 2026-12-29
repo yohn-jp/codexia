@@ -1046,6 +1046,34 @@ test('vocabulary is saved only on approval, keeps its Revision and follows it in
   assert.equal(copy?.source?.quote, '口を閉ざした');
   assert.notEqual(copy?.source?.revisionId, revision.id);
 
+  // Corrupted durable records must never render a different quote, even if loaded from a prior backup.
+  const entry = required((await core.listVocabulary(projectId, page)).entries.find(item => item.source));
+  const pool = new pg.Pool({ connectionString });
+  try {
+    const record = required(await persistence.read(reader => reader.getModuleRecord(projectId, 'vocabulary', entry.id)));
+    for (const invalid of [{ quoteSha256: '0'.repeat(64) }, { toUtf16: markdown.length + 1 }]) {
+      await pool.query('UPDATE module_record SET value = $4::jsonb WHERE project_id=$1 AND module_id=$2 AND key=$3', [
+        projectId,
+        'vocabulary',
+        entry.id,
+        JSON.stringify({ ...record.value, source: { ...(record.value.source as JsonObject), ...invalid } }),
+      ]);
+      const observed = required((await core.listVocabulary(projectId, page)).entries.find(item => item.id === entry.id));
+      assert.equal(observed.source?.state, 'unavailable');
+      assert.equal(observed.source?.quote, undefined);
+      assert.equal(observed.source?.before, undefined);
+      assert.equal(observed.source?.after, undefined);
+    }
+    await pool.query('UPDATE module_record SET value = $4::jsonb WHERE project_id=$1 AND module_id=$2 AND key=$3', [
+      projectId,
+      'vocabulary',
+      entry.id,
+      JSON.stringify(record.value),
+    ]);
+  } finally {
+    await pool.end();
+  }
+
   await persistence.transaction(tx =>
     tx.saveDocument({
       projectId,
