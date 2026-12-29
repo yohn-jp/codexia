@@ -708,6 +708,28 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   });
   projectVersion = (await persistence.read(reader => reader.getProject(projectId))).version;
 
+  // History is read with exactly the identifiers that scene context and the history list return.
+  const savedScene = success(
+    await http.client.callTool({ name: 'get_scene_context', arguments: { scene_id: hierarchy.sceneId } }),
+    'MCP scene context',
+  ).data;
+  const history = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshots', input: { manuscriptId: savedScene.manuscript.id, sceneId: hierarchy.sceneId } },
+    }),
+    'MCP manuscript history list',
+  ).data.snapshots;
+  const { manuscriptId, sceneId, id: snapshotId } = history[0];
+  const historical = success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId, sceneId, snapshotId } },
+    }),
+    'MCP manuscript history read',
+  ).data.manuscriptSnapshot;
+  assert.equal(historical.body, 'Scene body.');
+
   const actionSceneList = success(
     await http.client.callTool({
       name: 'invoke_action',
