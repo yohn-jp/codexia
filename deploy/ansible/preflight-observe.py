@@ -49,7 +49,6 @@ def command(args, allowed=(0,), stdin=None, env=None):
 # Lookup metadata only. Never request secret contents.
 BASE_SECRETS = ("codexia-postgres-admin-password", "codexia-postgres-app-password")
 AUTH_SECRETS = ("codexia-auth-database-url", "codexia-auth-secret", "codexia-oauth-introspection-client-secret")
-OPTIONAL_SECRET = "codexia-oidc-client-secret"
 LEGACY_TUNNEL_SECRET = "codexia-tunnel-token"
 LEGACY_TUNNEL_CONTAINER = "codexia-tunnel"
 GATE_UNITS = {
@@ -64,10 +63,10 @@ SYSTEM_UNITS = {
 
 def secret_identities():
     # A single metadata-only snapshot replaces one exists and inspect process
-    # per credential. The host-lock verifier still binds every required ID and
-    # the optional OIDC secret to its exact digest, rejecting any drift.
+    # per credential. The host-lock verifier still binds every required ID to
+    # its exact digest, rejecting any drift.
     rows = command(["podman", "secret", "ls", "--format", "{{.Name}} {{.ID}}"])[1]
-    allowed = set((*BASE_SECRETS, *AUTH_SECRETS, OPTIONAL_SECRET))
+    allowed = set((*BASE_SECRETS, *AUTH_SECRETS))
     hashes = {}
     for row in rows.splitlines():
         fields = row.split()

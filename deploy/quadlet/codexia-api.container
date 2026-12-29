@@ -15,7 +15,6 @@ Volume=codexia-data.volume:/data
 Secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password
 Secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL
 Secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET
-Secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET
 Secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET
 EnvironmentFile=/home/codexia/.config/codexia-auth/runtime-AUTH_SETTINGS_DIGEST_PLACEHOLDER.env
 Environment=CODEXIA_AUTH_MODE=better-auth

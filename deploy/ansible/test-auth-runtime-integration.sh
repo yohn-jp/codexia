@@ -10,7 +10,7 @@ service_group=$(id -gn "$service_user")
 service_home=$(getent passwd "$service_user" | cut -d: -f6)
 repo_root=$(git rev-parse --show-toplevel)
 tmp=$(mktemp -d /tmp/codexia-auth-runtime.XXXXXX)
-secret_names=(codexia-auth-database-url codexia-auth-secret codexia-oidc-client-secret codexia-oauth-introspection-client-secret)
+secret_names=(codexia-auth-database-url codexia-auth-secret codexia-oauth-introspection-client-secret)
 created_secrets=()
 cleanup() {
   local status=$?
@@ -57,10 +57,9 @@ umask 077
 printf '%s' 'postgresql://codexia_auth_runtime:Auth%40fixture%3Asecret-3981@codexia-db:5432/codexia' > "$tmp/database-url"
 printf '%s' 'Auth@fixture:secret-3981' > "$tmp/runtime-password"
 printf '%s' 'fixture-auth-signing-key-value-39017' > "$tmp/auth-secret"
-printf '%s' 'fixture-oidc-client-secret-39017' > "$tmp/oidc-secret"
 printf '%s' 'fixture-introspection-client-secret-39017' > "$tmp/introspection-secret"
 chmod 0600 "$tmp"/*
-for path in "$tmp/database-url" "$tmp/runtime-password" "$tmp/auth-secret" "$tmp/oidc-secret" "$tmp/introspection-secret"; do
+for path in "$tmp/database-url" "$tmp/runtime-password" "$tmp/auth-secret" "$tmp/introspection-secret"; do
   test "$(stat -c '%a' "$path")" = 600
   test "$(stat -c '%u' "$path")" = "$(id -u)"
 done
@@ -82,11 +81,8 @@ all:
         codexia_service_home: "$service_home"
         codexia_auth_database_url_file: "$tmp/database-url"
         codexia_auth_secret_file: "$tmp/auth-secret"
-        codexia_oidc_client_secret_file: "$tmp/oidc-secret"
         codexia_oauth_introspection_client_secret_file: "$tmp/introspection-secret"
         codexia_public_origin: https://codexia.example.invalid
-        codexia_oidc_issuer: https://idp.example.invalid/oidc
-        codexia_oidc_client_id: codexia-web
         codexia_oauth_introspection_client_id: codexia-resource-server
         codexia_oauth_owner_subject: fixture-provider|stable-owner-subject
         codexia_oauth_owner_client_ids: codexia-ios
@@ -113,13 +109,14 @@ SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::t
 SQL
 )" = 'false|false'
 
-# A malformed upstream issuer must fail before secret creation or database mutation.
-sed -i 's/codexia_auth_runtime_approved: false/codexia_auth_runtime_approved: true/; s#codexia_oidc_issuer: https:#codexia_oidc_issuer: http:#' "$tmp/auth-inventory.yml"
-if apply_stage > "$tmp/issuer-denied.log" 2>&1; then
-  echo 'Auth runtime stage accepted an insecure upstream issuer' >&2
+# The removed operator-configured provider must stop the stage before secret creation or database mutation.
+sed -i 's/codexia_auth_runtime_approved: false/codexia_auth_runtime_approved: true/' "$tmp/auth-inventory.yml"
+printf '%s\n' '        codexia_oidc_issuer: https://idp.example.invalid/oidc' >> "$tmp/auth-inventory.yml"
+if apply_stage > "$tmp/legacy-oidc-denied.log" 2>&1; then
+  echo 'Auth runtime stage accepted the removed upstream OIDC settings' >&2
   exit 1
 fi
-grep -q 'validated public configuration' "$tmp/issuer-denied.log"
+grep -q 'Require migration to the owner-managed OIDC provider' "$tmp/legacy-oidc-denied.log"
 for name in "${secret_names[@]}"; do
   rc=0; podman secret exists "$name" || rc=$?
   test "$rc" = 1
@@ -129,12 +126,12 @@ SELECT (EXISTS (SELECT 1 FROM pg_roles WHERE rolname='codexia_auth_runtime'))::t
        (EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='codexia_auth'))::text;
 SQL
 )" = 'false|false'
-sed -i 's#codexia_oidc_issuer: http:#codexia_oidc_issuer: https:#' "$tmp/auth-inventory.yml"
+sed -i '/codexia_oidc_issuer:/d' "$tmp/auth-inventory.yml"
 
 # Seed a partial exact secret set to exercise retry-safe first convergence.
 for index in 0 1; do
   name=${secret_names[$index]}
-  file=("$tmp/database-url" "$tmp/auth-secret" "$tmp/oidc-secret" "$tmp/introspection-secret")
+  file=("$tmp/database-url" "$tmp/auth-secret" "$tmp/introspection-secret")
   cat "${file[$index]}" | podman secret create "$name" - >/dev/null
 done
 apply_stage > "$tmp/auth-first.log" 2>&1 || { cat "$tmp/auth-first.log"; exit 1; }
@@ -181,10 +178,9 @@ grep -Fq '42501:' "$tmp/denied-create-core.log"
 env_output=$(podman run --rm --network codexia-data \
   --secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL \
   --secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET \
-  --secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET \
   --secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET \
   --entrypoint sh "$(podman inspect --format '{{.Config.Image}}' codexia-db)" \
-  -ec 'test -n "$CODEXIA_AUTH_DATABASE_URL" && test -n "$CODEXIA_AUTH_SECRET" && test -n "$CODEXIA_OIDC_CLIENT_SECRET" && test -n "$CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET" && printf AUTH_ENV_SECRET_INJECTION_VERIFIED')
+  -ec 'test -n "$CODEXIA_AUTH_DATABASE_URL" && test -n "$CODEXIA_AUTH_SECRET" && test -n "$CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET" && printf AUTH_ENV_SECRET_INJECTION_VERIFIED')
 test "$env_output" = AUTH_ENV_SECRET_INJECTION_VERIFIED
 
 runtime_env="$service_home/.config/codexia-auth/runtime.env"
@@ -206,20 +202,20 @@ SQL
 runtime_env="$service_home/.config/codexia-auth/runtime.env"
 test "$(as_service stat -c '%a:%U' "$runtime_env")" = "600:$service_user"
 as_service cat "$runtime_env" > "$tmp/runtime.env"
-if grep -Eq 'Auth%40fixture|fixture-auth-signing-key|fixture-oidc-client-secret|fixture-introspection-client-secret|DATABASE_URL' "$tmp/runtime.env"; then
+if grep -Eq 'Auth%40fixture|fixture-auth-signing-key|fixture-introspection-client-secret|DATABASE_URL' "$tmp/runtime.env"; then
   echo 'Secret material or database URL appeared in the nonsecret auth environment file' >&2
   exit 1
 fi
 test ! -e "$repo_root/deploy/quadlet/codexia-api.better-auth.container"
 
 # An existing schema cannot be adopted while any protected runtime secret is missing.
-podman secret rm codexia-oidc-client-secret >/dev/null
+podman secret rm codexia-oauth-introspection-client-secret >/dev/null
 if apply_stage > "$tmp/auth-missing-secret.log" 2>&1; then
   echo 'Auth runtime stage accepted an existing schema with a missing secret' >&2
   exit 1
 fi
 grep -q 'Require all secrets for an existing auth schema' "$tmp/auth-missing-secret.log"
-cat "$tmp/oidc-secret" | podman secret create codexia-oidc-client-secret - >/dev/null
+cat "$tmp/introspection-secret" | podman secret create codexia-oauth-introspection-client-secret - >/dev/null
 
 # Existing-schema secret drift must be rejected before database or file changes.
 printf '%s' 'fixture-introspection-client-secret-drift' > "$tmp/introspection-secret"
@@ -238,21 +234,10 @@ SELECT value FROM codexia_auth.acceptance_probe WHERE id=1;
 SQL
 )" = durable-auth-fixture
 
-# A Passkey-only apply omits all three OIDC inputs and does not require the OIDC Podman secret.
-podman secret rm codexia-oidc-client-secret >/dev/null
-sed -i '/codexia_oidc_client_secret_file:/d; /codexia_oidc_issuer:/d; /codexia_oidc_client_id:/d' "$tmp/auth-inventory.yml"
-apply_stage > "$tmp/auth-passkey-only.log" 2>&1 || { cat "$tmp/auth-passkey-only.log"; exit 1; }
-if as_service grep -Eq '^CODEXIA_OIDC_(ISSUER|CLIENT_ID)=' "$runtime_env"; then
-  echo 'Passkey-only auth staging retained upstream OIDC settings' >&2
-  exit 1
-fi
-rc=0; podman secret exists codexia-oidc-client-secret || rc=$?
-test "$rc" = 1
-
-for secret_value in 'Auth%40fixture%3Asecret-3981' 'fixture-auth-signing-key-value-39017' 'fixture-oidc-client-secret-39017' 'fixture-introspection-client-secret-39017'; do
+for secret_value in 'Auth%40fixture%3Asecret-3981' 'fixture-auth-signing-key-value-39017' 'fixture-introspection-client-secret-39017'; do
   if grep -Fq "$secret_value" "$tmp"/*.log; then
     echo 'Synthetic secret material appeared in Ansible output' >&2
     exit 1
   fi
 done
-printf '%s\n' 'Verified rootless auth secret injection, partial initial retry, isolated role/schema permissions, current_schema, repeat convergence, secret drift denial, OIDC-free settings staging, and no runtime activation.'
+printf '%s\n' 'Verified rootless auth secret injection, partial initial retry, isolated role/schema permissions, current_schema, repeat convergence, secret drift denial, removed OIDC settings refusal, and no runtime activation.'

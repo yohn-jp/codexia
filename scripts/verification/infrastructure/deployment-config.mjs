@@ -182,8 +182,6 @@ assert.deepEqual(publicEndpointPaths, {
   auth_session: '/api/auth/get-session',
   passkey_authentication_options: '/api/auth/passkey/generate-authenticate-options',
   passkey_authentication_verify: '/api/auth/passkey/verify-authentication',
-  oidc_sign_in: '/api/auth/sign-in/social',
-  oidc_callback: '/api/auth/callback/workspace-oidc',
   sso_sign_in: '/api/auth/sign-in/sso',
   sso_callback: '/api/auth/sso/callback/codexia-owner-oidc',
   oauth_login_page: '/oauth/login',

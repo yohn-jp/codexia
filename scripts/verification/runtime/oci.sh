@@ -19,8 +19,7 @@ port="${CODEXIA_OCI_PORT:-3040}"
 profile="${CODEXIA_PROFILE:-core}"
 container="codexia-verify-$$"
 database_container="codexia-verify-db-$$"
-bootstrap_container="codexia-verify-auth-bootstrap-$$"
-oidc_container="codexia-verify-auth-oidc-$$"
+auth_peer_container="codexia-verify-auth-peer-$$"
 verification_network="codexia-verify-net-$$"
 
 case "$profile" in
@@ -30,13 +29,13 @@ esac
 
 secret_directory=""
 cleanup() {
-  "$engine" rm --volumes --force "$container" "$bootstrap_container" "$oidc_container" "$database_container" >/dev/null 2>&1 || true
+  "$engine" rm --volumes --force "$container" "$auth_peer_container" "$database_container" >/dev/null 2>&1 || true
   "$engine" network rm "$verification_network" >/dev/null 2>&1 || true
   if [[ -n "$secret_directory" ]]; then rm -rf "$secret_directory"; fi
 }
 trap cleanup EXIT INT TERM
 # Preserve the failing command location without logging secret-bearing arguments.
-trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINENO" "$status" >&2; "$engine" ps --all --filter "name=$database_container" --filter "name=$container" --filter "name=$oidc_container" --filter "name=$bootstrap_container" >&2 || true' ERR
+trap 'status=$?; printf "OCI verification failed at line %s (exit %s)\\n" "$LINENO" "$status" >&2; "$engine" ps --all --filter "name=$database_container" --filter "name=$container" --filter "name=$auth_peer_container" >&2 || true' ERR
 
 secret_directory="$(mktemp -d "${TMPDIR:-/tmp}/codexia-oci-secrets.XXXXXX")"
 umask 077
@@ -44,7 +43,7 @@ umask 077
 codexia_podman_build_amd64 --pull --file Dockerfile.backend \
   --build-arg "PROFILE=$profile" --build-arg "CODEXIA_PRODUCER_REVISION=$(git rev-parse HEAD)" --tag "$image" .
 setup_oci_postgres "$engine" "$verification_network" "$database_container" "$secret_directory" 40 0.5
-setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$bootstrap_container" "$oidc_container"
+setup_oci_better_auth "$engine" "$image" "$verification_network" "$database_container" "$secret_directory" "$auth_peer_container"
 initialize_oci_schema "$engine" "$image" "$verification_network" "$database_container"
 
 "$engine" run --detach \
@@ -66,7 +65,7 @@ wait_oci_api_ready "$engine" "$container" "$port" 40 0.5
 node scripts/verification/runtime/oci-http.mjs "http://127.0.0.1:${port}" "$profile"
 session_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:${port}/api/session")"
 [[ "$session_status" == 401 ]] || { echo "Unauthenticated API session returned HTTP $session_status." >&2; exit 1; }
-"$engine" exec "$oidc_container" node /fixture/fixture.mjs authorize "$OCI_AUTH_IOS_CLIENT" "$oci_owner_subject" >/dev/null
+oci_auth_flow authorize >/dev/null
 uid="$("$engine" exec "$container" node -p 'process.getuid()')"
 [[ "$uid" == 1000 ]] || {
   echo "Expected the application to run as UID 1000; got $uid." >&2
