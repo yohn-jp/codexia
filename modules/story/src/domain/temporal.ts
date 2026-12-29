@@ -21,6 +21,10 @@ export interface TemporalFact {
   evidence: TemporalEvidence;
   eventId?: string;
 }
+/** A fact whose order against the scene is unknown, kept with the layer it would have joined. */
+export interface UnresolvedFact extends TemporalFact {
+  layer: 'objective' | 'character-belief';
+}
 export interface TemporalCell {
   subject: string;
   predicate: string;
@@ -82,7 +86,7 @@ export function temporalScene(
   const scene = requireStoryEntity(story, sceneId);
   const targetTime = parseWorldTime(scene.raw.world_time);
   const facts: TemporalFact[] = [];
-  const unresolved: TemporalFact[] = [];
+  const unresolved: UnresolvedFact[] = [];
   const candidates: TemporalFact[] = [];
   const beliefs: TemporalFact[] = [];
   const disclosed: TemporalFact[] = [];
@@ -138,7 +142,8 @@ export function temporalScene(
       (targetTime !== null && time !== null && time.latest < targetTime.earliest) ||
       (!isBelief && sameExactDay);
     if (!before) {
-      if (targetTime === null || time === null || time.earliest <= targetTime.latest) unresolved.push(fact);
+      if (targetTime === null || time === null || time.earliest <= targetTime.latest)
+        unresolved.push({ ...fact, layer: isBelief ? 'character-belief' : 'objective' });
       continue;
     }
     if (isBelief) {
