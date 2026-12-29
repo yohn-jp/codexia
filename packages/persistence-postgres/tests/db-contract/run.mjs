@@ -104,6 +104,11 @@ async function sourceIdentity() {
     'codexia_job_history.sql',
     'codexia_speaker_state.sql',
     'pgschema.toml',
+    'auth-catalog.json',
+    'migrations/steps.json',
+    ...JSON.parse(await readFile(path.join(root, 'packages/persistence-postgres/schema/migrations/steps.json'), 'utf8')).map(
+      step => `migrations/${step.id}.auth.sql`,
+    ),
     'toolchain.json',
     'backup/codexia_backup.sql',
   ];

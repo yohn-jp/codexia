@@ -1714,7 +1714,52 @@ test('preliminary host observation skips native schema planning without weakenin
   const candidateFingerprint = `sha256:${'b'.repeat(64)}`;
   const priorImage = `ghcr.io/yohn-jp/codexia-backend@sha256:${'e'.repeat(64)}`;
   let planCount = 0;
+  let planUnavailable = false;
+  let observedFingerprint = priorFingerprint;
+  let certificateMismatch = true;
+  let planSteps = 1;
   const holders = [];
+  const context = { repository: 'yohn-jp/codexia', repositoryId: 1450072993, ownerId: 405 };
+  const sourceSha = 'd'.repeat(40);
+  const sourceTree = 'e'.repeat(40);
+  const writerIdentity = () => ({
+    format: 'codexia-backend-identity/v1',
+    version: '0.1.1',
+    sourceSha,
+    profile: 'full',
+    platform: 'linux/amd64',
+    migrationFingerprint: observedFingerprint,
+    persistenceFormat: 1,
+    apiEpoch: 1,
+  });
+  const installedCertificate = () => ({
+    format: 'codexia-backend-deployment-certificate/v1',
+    verifiedMainSha: sourceSha,
+    verifiedMainTree: sourceTree,
+    verifyRun: { event: 'push', branch: 'main', conclusion: 'success', ...context, headSha: sourceSha, id: 100, attempt: 1 },
+    producer: {
+      event: 'workflow_run',
+      sourceSha,
+      sourceTree,
+      runId: 101,
+      attempt: 1,
+      artifactId: 102,
+      artifactDigest: `sha256:${'e'.repeat(64)}`,
+      receipt: {
+        format: 'codexia-backend-build/v1',
+        ...context,
+        event: 'workflow_run',
+        sourceSha,
+        sourceTree,
+        workflowRunId: 101,
+        workflowRunNumber: 4,
+        version: '0.1.1',
+        artifacts: { full: { id: 102, digest: `sha256:${'e'.repeat(64)}`, producerAttempt: 1, archiveSha256: 'e'.repeat(64) } },
+      },
+    },
+    image: certificateMismatch ? `ghcr.io/yohn-jp/codexia-backend@sha256:${'a'.repeat(64)}` : priorImage,
+    identity: writerIdentity(),
+  });
   f.seams.localHostObserver = () => ({
     observe: async () => ({
       host: {
@@ -1725,8 +1770,9 @@ test('preliminary host observation skips native schema planning without weakenin
         observedAt: new Date().toISOString(),
         transaction: null,
         topology: {},
-        database: { state: 'initialized', authState: 'ready', schemaFingerprint: priorFingerprint },
-        backend: { state: 'running', writer: { image: priorImage, identity: { migrationFingerprint: priorFingerprint } } },
+        database: { state: 'initialized', authState: 'ready', schemaFingerprint: observedFingerprint },
+        backend: { state: 'running', writer: { image: priorImage, identity: writerIdentity() } },
+        releaseCertificate: installedCertificate(),
       },
       hostPinSha256: 'f'.repeat(64),
       authSchemaQuery: 'select 1',
@@ -1735,7 +1781,14 @@ test('preliminary host observation skips native schema planning without weakenin
   f.seams.planSchema = async ({ lockHolderPid }) => {
     holders.push(lockHolderPid);
     planCount += 1;
-    return { from: priorFingerprint, target: candidateFingerprint, steps: 1, digest: `sha256:${'c'.repeat(64)}` };
+    if (planUnavailable) throw new Error('native planner unavailable');
+    return {
+      from: observedFingerprint,
+      target: candidateFingerprint,
+      steps: planSteps,
+      digest: `sha256:${'c'.repeat(64)}`,
+      destructive: false,
+    };
   };
   try {
     const deps = await buildDeps(parseCli(['plan', ...flags, '--service-home', f.home]), {
@@ -1748,6 +1801,10 @@ test('preliminary host observation skips native schema planning without weakenin
       const preliminary = await deps.ports.observe({ skipSchemaPlan: true });
       assert.equal(preliminary.host.database.schemaPlan, undefined);
       assert.equal(planCount, 0, 'preliminary observation must not execute the pgschema planner');
+      const unverified = await deps.ports.observe();
+      assert.equal(unverified.host.database.schemaPlan, null);
+      assert.equal(planCount, 0, 'an unverified prior image must never run with DB administrator credentials');
+      certificateMismatch = false;
       const reviewed = await deps.ports.observe();
       assert.equal(planCount, 1, 'full observation must invoke the native planner');
       assert.equal(reviewed.host.database.schemaPlan.steps, 1);
@@ -1758,6 +1815,16 @@ test('preliminary host observation skips native schema planning without weakenin
       fs.closeSync(fs.openSync(path.join(stateDirectory, 'host.lock'), 'a', 0o600));
       await withHostLock(stateDirectory, () => deps.ports.observe());
       assert.deepEqual(holders, [null, process.pid]);
+      observedFingerprint = candidateFingerprint;
+      planSteps = 0;
+      const same = await deps.ports.observe();
+      assert.equal(planCount, 3, 'same release still observes the physical catalog');
+      assert.equal(same.host.database.schemaPlan, undefined, 'zero diff means no schema operation');
+      planUnavailable = true;
+      const blocked = await deps.ports.observe();
+      assert.equal(blocked.host.database.schemaPlan, null);
+      assert.equal(blocked.host.database.schemaFingerprint, candidateFingerprint);
+      assert.ok(blocked.edge, 'independent edge observation remains available');
     } finally {
       await deps.dispose();
     }

@@ -176,9 +176,7 @@ const ROUTES = Object.freeze({
   R8: {
     label: 'R8 通常更新',
     mode: 'update',
-    changes: { frontend: true, backend: true },
-    impact: ['稼働中の Backend と Frontend を認定済みの版へ更新する'],
-    unchanged: ['データベースの内容', 'Owner の登録内容', 'Cloudflare 資源'],
+    unchanged: ['Owner の登録内容', 'Cloudflare 資源'],
   },
 });
 
@@ -216,11 +214,22 @@ export function describePlan(plan, planSha256, { timeZone } = {}) {
   return [
     `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
     ...describeState(plan.observation.state).map(line => `観測  ${line}`),
+    `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
     `必要な承認: ${describeApprovals(plan.requiredApprovals).join('、') || 'なし'}`,
     ...(plan.window ? describeWindow(plan.window, { timeZone }) : []),
     ...describeBlockers(blockers).map(line => `阻害要因: ${line}`),
     ...(planSha256 ? [`plan sha256: ${planSha256}`] : []),
   ];
+}
+
+// The existing change axes select work, rather than entering an already-converged component's phase.
+function changesFor(plan, shape) {
+  if (shape?.mode !== 'update') return shape?.changes;
+  const axes = plan.observation.changeAxes;
+  return {
+    frontend: axes.includes('frontend'),
+    backend: axes.some(axis => ['backend', 'sql-ledger', 'auth-settings', 'api-epoch'].includes(axis)),
+  };
 }
 
 /** Candidate evidence, observation and plan exactly as the engine will recompute them for the first transaction. */
@@ -388,7 +397,7 @@ function engineRequest({ route, plan, planSha256, release, observed, intent, win
       initializeDatabase: route === 'R4' && plan.requiredApprovals.includes('database-initialization'),
       approved: { plan, planSha256, approval: { planSha256, grants: [...plan.requiredApprovals] } },
     },
-    changes: shape.changes,
+    changes: changesFor(plan, shape),
     previousRelease: installed?.image ?? null,
     stateDirectory: deps.stateDirectory,
   };
@@ -640,7 +649,6 @@ export async function convergeCloudflareWith({
             target,
             planDigest: digest,
             authorPolicy,
-            ...(approval?.deploymentPlanDigest ? { deploymentPlanDigest: approval.deploymentPlanDigest } : {}),
           },
           question: approval?.question ?? 'この変更を Cloudflare に適用してよいですか？',
           impact: [
@@ -1183,14 +1191,14 @@ export async function runLocalBootstrap({ command, deps }) {
             '本人登録キーの期限が切れています（Owner は未登録）。旧キーは使えず、何も変更していません',
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
-        if (
-          first.plan.blockers.includes('missing-backup-destination') ||
-          (first.plan.requiredApprovals.includes('backup-omission') &&
-            first.plan.blockers.some(code => !['approval-required', 'unconverged-tunnel-ingress'].includes(code)))
-        )
-          throw new NeedsAction('BACKUP_OMISSION_BLOCKED', 'バックアップなし更新の計画を確認できません', '阻害要因を解消して再実行');
+        // Present the independent deployment differences before any infrastructure mutation.
+        if (command === 'run' && first.plan.blockers.includes('unconverged-tunnel-ingress'))
+          for (const line of describePlan(first.plan, first.planSha256, { timeZone: deps.timeZone })) ui.notice(line);
         // Tunnel drift converges by the same Plan, approval and apply as the installation. A refused or ineffective apply stops below.
         if (command === 'run' && !deps.recoverRestored && first.plan.blockers.includes('unconverged-tunnel-ingress')) {
+          const { state, binding } = first.plan.observation;
+          if (state.M !== 'ready' || state.T === 'unknown' || !binding.hostId || !binding.infrastructureSha256 || !binding.ingressSha256)
+            throw new UnknownState('INFRASTRUCTURE_UNVERIFIED', '配備先と管理対象の同一性を確認できません', '実観測から再実行');
           await convergeCloudflare({
             deps,
             target,
@@ -1207,23 +1215,13 @@ export async function runLocalBootstrap({ command, deps }) {
                     impact: publicProtocolImpact(deps.protocol),
                   }
                 : {}),
-              ...(first.plan.requiredApprovals.includes('backup-omission')
-                ? {
-                    id: 'r8-without-backup-edge',
-                    deploymentPlanDigest: stablePlanDigest(first.plan),
-                    question: '復元点を作成しない更新に先立ち、この公開経路を変更してよいですか？',
-                    impact: [
-                      ...(observed.edge?.publicProtocolEnabled ? publicProtocolImpact(deps.protocol) : []),
-                      'バックアップなし更新を予定しています。保存先を設定する場合は拒否し、終了してください。',
-                    ],
-                  }
-                : {}),
               onApproved: () => {
                 changeStarted = true;
               },
             },
           });
           observed = observed.edge?.publicProtocolEnabled ? await awaitPublicProtocolConvergence(deps) : await deps.observeWorld();
+          if (observed.edge?.ingressConverged === true) completedStages.push('cloudflare');
           first = currentPlan({ deps, release, observed, intent, window: recoveryWindow, createPlan: deps.createPlan });
         }
         // The host observer verifies an already published recovery against the live writer and the same protected operation.
@@ -1299,15 +1297,24 @@ export async function runLocalBootstrap({ command, deps }) {
         const activation = observedActivation(plan, observed.host);
         // The first observation is only historical after a change. Never imply ordinary service from the writer alone.
         if (servingAtStart === undefined) servingAtStart = activation === 'ACTIVE' ? true : activation === 'NOT_ACTIVE' ? false : null;
+        const changes = changesFor(plan, shape);
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',
           ...(interactiveRun && shape
             ? [
+                `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
                 '変更する内容',
-                ...(resumePublication ? ['既存の grant のまま登録専用 API の公開だけを再開する'] : shape.impact).map(
-                  operation => `・${operation}`,
-                ),
+                ...(resumePublication
+                  ? ['既存の grant のまま登録専用 API の公開だけを再開する']
+                  : shape.mode === 'update'
+                    ? [
+                        ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
+                        ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
+                        ...(plan.observation.changeAxes.includes('sql-ledger') ? ['承認対象のDBスキーマ差分を適用する'] : []),
+                      ]
+                    : shape.impact
+                ).map(operation => `・${operation}`),
                 '変更しないもの',
                 ...shape.unchanged.map(item => `・${item}`),
                 ...(resumePublication ? ['・発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は別承認です'] : []),
@@ -1327,13 +1334,13 @@ export async function runLocalBootstrap({ command, deps }) {
                 '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
               ]
             : describePlan(plan, planSha256, { timeZone: deps.timeZone })),
-          ...(shape?.changes.backend
+          ...(changes?.backend
             ? [
                 `稼働中の Backend  ${observed.host?.backend?.writer?.image ?? observed.host?.backend?.state ?? '未確認'}`,
                 `認定済み Backend  ${release.summary.backendImage}`,
               ]
             : []),
-          ...(shape?.changes.frontend
+          ...(changes?.frontend
             ? [
                 `Frontend  ${observed.edge?.frontend?.version ?? observed.edge?.frontendState ?? '未確認'} → ${release.admission.frontend.identity.version}`,
                 `認定済み archive SHA-256  ${release.summary.frontendSha256}`,

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const applicationSchemas = ['public', 'codexia_job_history', 'codexia_activity', 'codexia_speaker_state'] as const;
 export const schemaDirectory = fileURLToPath(new URL('../schema/', import.meta.url));
 export const schemaSourceNames = applicationSchemas.map(name => `${name}.sql`);
+const authCatalogName = 'auth-catalog.json';
 
 export function schemaSourceFingerprint(sources: readonly (readonly [string, string])[]): string {
   if (sources.length === 0 || new Set(sources.map(([name]) => name)).size !== sources.length) {
@@ -17,12 +18,14 @@ export function schemaSourceFingerprint(sources: readonly (readonly [string, str
   return `sha256:${createHash('sha256').update(JSON.stringify(identities), 'utf8').digest('hex')}`;
 }
 
-/** The ordered, append-only list of version-to-version steps; a release's position is the length of its own list. */
+/** Named semantic transformations; existing historical releases also contain their structural SQL. */
 export const migrationListName = 'migrations/steps.json';
 const stepName = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 export interface MigrationStep {
   readonly name: string;
+  readonly epoch?: number;
+  readonly destructive?: boolean;
   /** Application schemas; runs as the schema owner with search_path=public. */
   readonly app?: string;
   /** Better Auth schema; runs as the auth role with search_path=codexia_auth. */
@@ -35,19 +38,35 @@ export async function readMigrationSteps(
 ): Promise<readonly MigrationStep[]> {
   const list = await read(migrationListName);
   if (list === undefined) return [];
-  const names: unknown = JSON.parse(list);
+  const definitions: unknown = JSON.parse(list);
+  if (!Array.isArray(definitions)) throw new Error('Invalid migration step list');
+  const entries = definitions.map(value => {
+    // Older signed releases supply their historical list only as evidence of already completed transforms.
+    if (typeof value === 'string' && stepName.test(value)) return { name: value };
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      Object.keys(value).sort().join(',') !== 'destructive,epoch,id' ||
+      typeof value.id !== 'string' ||
+      !stepName.test(value.id) ||
+      !Number.isSafeInteger(value.epoch) ||
+      value.epoch < 1 ||
+      typeof value.destructive !== 'boolean'
+    )
+      throw new Error('Invalid semantic transformation definition');
+    return { name: value.id as string, epoch: value.epoch as number, destructive: value.destructive as boolean };
+  });
   if (
-    !Array.isArray(names) ||
-    !names.every(name => typeof name === 'string' && stepName.test(name)) ||
-    new Set(names).size !== names.length
-  ) {
+    new Set(entries.map(entry => entry.name)).size !== entries.length ||
+    entries.some((entry, index) => entry.epoch !== undefined && index > 0 && (entries[index - 1]?.epoch ?? 0) > entry.epoch)
+  )
     throw new Error('Invalid migration step list');
-  }
   return Promise.all(
-    (names as string[]).map(async name => {
+    entries.map(async entry => {
+      const { name } = entry;
       const [app, auth] = await Promise.all([read(`migrations/${name}.sql`), read(`migrations/${name}.auth.sql`)]);
       if (app === undefined && auth === undefined) throw new Error(`Migration step ${name} has no SQL`);
-      return { name, ...(app === undefined ? {} : { app }), ...(auth === undefined ? {} : { auth }) };
+      return { ...entry, ...(app === undefined ? {} : { app }), ...(auth === undefined ? {} : { auth }) };
     }),
   );
 }
@@ -64,14 +83,26 @@ export async function releaseSchemaFingerprint(read: (name: string) => string | 
       return [name, sql] as const;
     }),
   );
-  const steps = await readMigrationSteps(read);
+  const [steps, authCatalog] = await Promise.all([readMigrationSteps(read), read(authCatalogName)]);
   return schemaSourceFingerprint([
     ...sources,
+    ...(authCatalog === undefined ? [] : [[authCatalogName, authCatalog] as const]),
     ...steps.flatMap(step => [
       ...(step.app === undefined ? [] : [[`migrations/${step.name}.sql`, step.app] as const]),
       ...(step.auth === undefined ? [] : [[`migrations/${step.name}.auth.sql`, step.auth] as const]),
     ]),
-    ...(steps.length === 0 ? [] : [[migrationListName, JSON.stringify(steps.map(step => step.name))] as const]),
+    ...(steps.length === 0
+      ? []
+      : [
+          [
+            migrationListName,
+            JSON.stringify(
+              steps.map(step =>
+                step.epoch === undefined ? step.name : { id: step.name, epoch: step.epoch, destructive: step.destructive },
+              ),
+            ),
+          ] as const,
+        ]),
   ]);
 }
 

@@ -177,7 +177,14 @@ async function plan(ctx, candidateImage, priorImage, held) {
 
 async function schemaVars(ctx, label, plan, { digest = plan.digest, held, omitBackup = false } = {}) {
   const file = join(ctx.tmp, `schema-vars-${label}.yml`);
-  const expected = { planDigest: digest, from: plan.from, target: plan.target, steps: plan.steps, stepsDigest: plan.stepsDigest };
+  const expected = {
+    planDigest: digest,
+    from: plan.from,
+    target: plan.target,
+    steps: plan.steps,
+    destructive: plan.destructive,
+    stepsDigest: plan.stepsDigest,
+  };
   const base = `codexia_database_schema_change_approved: ${plan.steps > 0}\ncodexia_expected_schema_change: ${JSON.stringify(expected)}\n`;
   await writeFile(
     file,
@@ -318,7 +325,7 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   const interruptedSchema = { baseKey: 'schema-update', table: 'lifecycle_schema_probe_c', historyTable: 'lifecycle_history_probe_c' };
   const interrupted = await candidate(ctx, 'schema-interrupted', update, interruptedSchema);
   const interruptedPlan = await plan(ctx, interrupted, update);
-  assert.equal(interruptedPlan.steps, 1);
+  assert.equal(interruptedPlan.steps, 2);
   // The interrupted certification consumes the first value.
   await db(ctx, 'CREATE SEQUENCE codexia_lifecycle.certification_fault');
   const interruptedFile = await schemaVars(ctx, 'interrupted', interruptedPlan, { omitBackup: true });
