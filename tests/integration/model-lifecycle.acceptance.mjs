@@ -295,6 +295,8 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
   const diagnosticAcquireGate = createGate();
   const diagnosticRebuildAcquireGate = createGate();
   const semanticAcquireGate = createGate();
+  const indexBuildGate = createGate();
+  indexBuildGate.open();
   const manifests = await Promise.all(['story', 'nlp', 'diagnostics', 'semantic'].map(packageManifest));
   const runtime = new ModuleRuntime({
     manifests,
@@ -304,7 +306,7 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
       story: moduleLoader('story'),
       nlp: moduleLoader('nlp'),
       diagnostics: observingLoader('diagnostics', capabilityEvents, [diagnosticAcquireGate, diagnosticRebuildAcquireGate]),
-      semantic: observingLoader('semantic', capabilityEvents, [semanticAcquireGate]),
+      semantic: observingLoader('semantic', capabilityEvents, [indexBuildGate, semanticAcquireGate]),
     },
     workerEntries: Object.fromEntries(Object.entries(workerFiles).map(([id, path]) => [id, path])),
   });
@@ -338,6 +340,15 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, [], 'semantic settings read does not load the model worker');
     resources.setPhase('enabled-idle');
     metrics.push(await resources.mark());
+
+    // Analysis mines only an index the author already built, so build it first.
+    const initialIndex = actionData(
+      await runtime.invokeAction('semantic', 'semantic.index.rebuild', { taskId: 'p13-initial-index' }, host()),
+      'semantic.index.rebuild',
+    );
+    assert.ok(initialIndex.embedded > 0);
+    await waitFor(() => runtime.workerSupervisor.activeWorkerPids.length === 0, 'the initial index build did not release its worker');
+    capabilityEvents.length = 0;
 
     resources.setPhase('concurrent-index-and-diagnostics');
     const diagnosticPromise = runtime.invokeAction(
@@ -446,12 +457,6 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
     );
     const rebuildPid = await findWorkerPid(runtime, workerFiles.semantic);
     assert.ok(rebuildPid && rebuildPid !== sharedPid, 'a released semantic capability must be replaced by a new worker process');
-    diagnosticRebuildAcquireGate.open();
-    await waitFor(
-      () => capabilityEvents.filter(event => event.module === 'diagnostics' && event.phase === 'returned').length >= 2,
-      'diagnostics did not receive its actual lease during the semantic rebuild',
-    );
-    await delay(0);
     assert.deepEqual(
       await findWorkerPids(runtime, workerFiles.semantic),
       [rebuildPid],
@@ -462,6 +467,8 @@ test('P13 actual module consumers share and release pinned CPU model workers', {
       runtime.workerSupervisor.activeWorkerPids.includes(rebuildPid),
       'disabling diagnostics must leave the active semantic child alive',
     );
+    // Release the held lease only after disable, so the cancelled consumer cannot finish its quick status read first.
+    diagnosticRebuildAcquireGate.open();
     const rebuilt = actionData(await rebuildPromise, 'semantic.index.rebuild');
     assert.ok(rebuilt.embedded > 0, 'rebuilding after deletion must run the actual pinned embedding model again');
     const disabledDiagnostic = await disablingDiagnosticPromise;

@@ -823,7 +823,10 @@ async function runLifecycle() {
     );
     assert.equal(diagnosticsUseLease.identity, semanticUseLease.identity);
     const sharedUseCalls = sharedUseObservation.calls.slice(sharedUseCallStart);
-    assert.ok(sharedUseCalls.some(event => event.module === 'diagnostics' && event.method === 'index'));
+    assert.ok(
+      !sharedUseCalls.some(event => event.module === 'diagnostics' && event.method === 'index'),
+      'Diagnostics must use the already built index instead of building one',
+    );
     assert.ok(sharedUseCalls.some(event => event.module === 'diagnostics' && event.method === 'nearest'));
     assert.ok(sharedUseCalls.some(event => event.module === 'semantic' && event.method === 'nearest'));
     const diagnosticsNearestCompletion = sharedUseObservation.completions.find(

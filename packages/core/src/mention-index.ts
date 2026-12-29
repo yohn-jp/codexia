@@ -64,8 +64,14 @@ function normalizeText(text: string): NormalizedText {
   const sourceStarts: number[] = [];
   const sourceEnds: number[] = [];
   const segments = new Intl.Segmenter('ja', { granularity: 'grapheme' }).segment(text);
+  // Manuscripts repeat few distinct graphemes; NFKC and locale casing dominate the cost when repeated per occurrence.
+  const seen = new Map<string, string>();
   for (const { segment, index } of segments) {
-    const normalized = normalizeKnowledgeSurface(segment);
+    let normalized = seen.get(segment);
+    if (normalized === undefined) {
+      normalized = normalizeKnowledgeSurface(segment);
+      seen.set(segment, normalized);
+    }
     for (const character of normalized) {
       characters.push(character);
       sourceStarts.push(index);
@@ -92,6 +98,7 @@ export function buildMentionDictionary(nodes: Iterable<MentionDictionaryEntry>):
 
 /** Returns text spans in UTF-16 units. Duplicate names remain ambiguous candidates. */
 export function findMentionCandidates(dictionary: MentionDictionary, text: string): MentionCandidate[] {
+  if (dictionary.root.children.size === 0) return [];
   const normalized = normalizeText(text);
   const found: MentionCandidate[] = [];
   for (let start = 0; start < normalized.characters.length; start++) {
