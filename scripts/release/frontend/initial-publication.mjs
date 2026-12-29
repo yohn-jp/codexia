@@ -348,15 +348,23 @@ export function assertNativeAccess(app, policies, host, repositoryId, paths = pr
   assert.deepEqual(policy.include, [{ everyone: {} }], 'Native Access policy is not the exact approved policy');
 }
 
+// Public paths that earlier releases published and this contract no longer does. A published installation keeps them
+// until the approved OpenTofu run removes them.
+const retiredProtocols = Object.freeze({
+  oidc_callback: { path: '/api/auth/callback/workspace-oidc', tunnelPath: '^/api/auth/callback/workspace-oidc$' },
+  oidc_sign_in: { path: '/api/auth/sign-in/social', tunnelPath: '^/api/auth/sign-in/social$' },
+});
+
 // Only exact previous published sets are recognized. A partial or foreign set is never accepted.
 export function publishedOverrides(observed) {
   const metadata = 'public /.well-known/oauth-protected-resource/mcp';
   const priorMetadata = values =>
     values.map(item => (item === metadata ? 'public /.well-known/oauth-protected-resource/api' : item)).sort();
-  const candidates = [
-    parentProtocolOverrides(),
-    parentProtocolOverrides(Object.fromEntries(Object.entries(protocols).filter(([, item]) => !item.nativeAccess))),
-  ];
+  const published = [protocols, Object.fromEntries(Object.entries(protocols).filter(([, item]) => !item.nativeAccess))];
+  const candidates = published.flatMap(paths => [
+    parentProtocolOverrides(paths),
+    parentProtocolOverrides({ ...paths, ...retiredProtocols }),
+  ]);
   return candidates.some(
     candidate =>
       isDeepStrictEqual(observed, candidate) || (candidate.includes(metadata) && isDeepStrictEqual(observed, priorMetadata(candidate))),
@@ -671,9 +679,12 @@ export function createDeploymentEdge({
     );
     const host = target.hostname;
     // Match the canonical protocol entry order before the protected catch-all.
-    const canonicalProtocols = Object.keys(protocols)
-      .sort()
-      .map(key => protocols[key]);
+    const ordered = paths =>
+      Object.keys(paths)
+        .sort()
+        .map(key => paths[key]);
+    const canonicalProtocols = ordered(protocols);
+    const priorProtocols = ordered({ ...protocols, ...retiredProtocols });
     const publicOverrides = parentProtocolOverrides();
     const expectedPaths = ['', ...identityPaths];
     const expectedOverrides = publicProtocolEnabled ? publicOverrides : [];
@@ -831,9 +842,9 @@ export function createDeploymentEdge({
       }),
     );
     const audits = Object.fromEntries(relevantPolicies.map(({ path, app }) => [path ?? managementHost, app.aud]));
-    const expectedIngress = (enabled, includeNative = true) => [
+    const expectedIngress = (enabled, includeNative = true, entries = canonicalProtocols) => [
       ...(enabled
-        ? canonicalProtocols
+        ? entries
             .filter(entry => entry.tunnelPath && (includeNative || !entry.nativeAccess))
             .map(entry => [entry.tunnelPath, null])
         : []),
@@ -857,8 +868,8 @@ export function createDeploymentEdge({
     );
     // Reviewed HCL moves the Tunnel ingress (for example its origin service or Access audience). Only that drift, which the
     // approved OpenTofu run converges, is reported as unconverged to a read-only world observation; every acting caller stays strict.
-    const assertIngress = (enabled, includeNative = true, oldMetadata = false) => {
-      const expected = expectedIngress(enabled, includeNative).map(([path, aud]) => [
+    const assertIngress = (enabled, includeNative = true, oldMetadata = false, entries = canonicalProtocols) => {
+      const expected = expectedIngress(enabled, includeNative, entries).map(([path, aud]) => [
         oldMetadata && path === protocols.protected_resource_metadata.tunnelPath ? path.replace(/mcp\$$/u, 'api$') : path,
         aud,
       ]);
@@ -920,9 +931,11 @@ export function createDeploymentEdge({
           [1, true, false, false],
           [1, true, false, true],
           [0, false, true, false],
-        ].some(([stage, enabled, includeNative, oldMetadata]) => {
+          [1, true, true, false, priorProtocols],
+          [1, true, false, false, priorProtocols],
+        ].some(([stage, enabled, includeNative, oldMetadata, entries]) => {
           try {
-            assertIngress(enabled, includeNative, oldMetadata);
+            assertIngress(enabled, includeNative, oldMetadata, entries);
             tunnelStage = stage;
             return true;
           } catch (candidateError) {

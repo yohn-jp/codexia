@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { publishInitialFrontend } from '../../deployment/bootstrap/publish-frontend.mjs';
 import { initialFrontendPublisher, normalFrontendPublisher } from '../../deployment/engine/ports.mjs';
 import { zipOf } from '../../deployment/engine/zip-fixture.mjs';
-import { createDeploymentEdge, runInitialWorkerUpload } from './initial-publication.mjs';
+import { createDeploymentEdge, parentProtocolOverrides, publishedOverrides, runInitialWorkerUpload } from './initial-publication.mjs';
 
 const origin = 'https://deploy.example.com';
 const accountId = 'a'.repeat(32);
@@ -1131,4 +1131,14 @@ test('engine adapter R5: the verified archive reaches the first-version upload a
     /protected canonical ingress|no ordinary API writer/u,
   );
   assert.deepEqual(running.writes, []);
+});
+
+test('the published set of a release with the retired sign-in paths is recognized, and a partial one is not', () => {
+  const retired = ['public /api/auth/callback/workspace-oidc', 'public /api/auth/sign-in/social'];
+  const prior = [...parentProtocolOverrides(), ...retired].sort();
+  assert.equal(publishedOverrides(prior), true);
+  assert.equal(
+    publishedOverrides(prior.filter(item => item !== retired[0])),
+    false,
+  );
 });
