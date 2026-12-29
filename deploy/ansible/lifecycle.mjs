@@ -472,10 +472,30 @@ async function schemaReceipt(image, [program, ...prefix] = [installedHelper(auth
  * prior image's own declarations. The receipt is written last, so the receipt alone never proves that no DDL was applied.
  */
 async function schemaUntouched(change, priorImage) {
-  // The current helper evaluates the prior image's own application AND Better Auth contracts.
-  // An older retained helper could certify only the application catalog; that is insufficient for auth-only changes.
-  const receipt = await schemaReceipt(priorImage);
-  return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
+  // Prefer the reviewed prior helper: a defective candidate must not turn an otherwise restorable update into a hold.
+  const prior = priorHelper(authHelper);
+  const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
+  if (receipt?.state !== 'converged' || receipt.fingerprint !== change.from || receipt.physical !== true) return false;
+  if (receipt.authPhysical === true) return true;
+  // Historical helpers certify only the application catalog. Reuse the prior image's canonical read-only Auth verifier
+  // and its protected settings snapshot, not candidate code. The existing installation record is additional setup proof.
+  try {
+    const marker = path.join(state, 'owner-setup.installation');
+    if (
+      exists(marker) &&
+      (!regular(marker) ||
+        (await readAdminSql(
+          "SELECT system_identifier FROM pg_control_system() WHERE to_regclass('codexia_auth.owner_setup') IS NOT NULL",
+        )) !== read(marker).trimEnd())
+    )
+      return false;
+    const reviewed = reviewedRelease(path.join(state, 'rollback-api.container'), path.join(state, 'rollback-release.json'), 'pending');
+    if (reviewed.image !== priorImage) return false;
+    const authSettingsFile = path.join(HOME, '.config/codexia-auth', `runtime-${reviewed.digest}.env`);
+    return (await runAuth({ image: reviewed.image, authSettingsFile }, '/app/node_modules/@codexia/api/dist/verify-auth-clients.js')).ok;
+  } catch {
+    return false;
+  }
 }
 // Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.
 async function holdAPI() {

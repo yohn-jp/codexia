@@ -119,10 +119,31 @@ admin_psql(){
   PGPASSWORD="$admin_password" psql -X -qAtw -v ON_ERROR_STOP=1 -h "$db_socket" -U codexia_admin -d codexia
 }
 
+# The existing first-owner installation record proves that the setup catalog must still exist. Normal legacy
+# catalogs remain supported only where no such evidence exists (e.g. restored/adopted deployments).
+owner_setup_required=false
+case "$operation" in
+  plan-maintenance|apply-maintenance|schema-receipt)
+    marker="$HOME/.local/state/codexia-deploy/owner-setup.installation"
+    if [[ -e "$marker" || -L "$marker" ]]; then
+      [[ -f "$marker" && ! -L "$marker" && -O "$marker" && "$(stat -c %a -- "$marker")" == 600 ]] ||
+        die 'The owner setup installation record is unsafe'
+      cluster="$(admin_psql <<'SQL'
+SELECT system_identifier FROM pg_control_system();
+SQL
+)"
+      [[ "$cluster" =~ ^[1-9][0-9]{0,19}$ && "$(cat -- "$marker")" == "$cluster" ]] ||
+        die 'Owner setup installation record belongs to another PostgreSQL cluster'
+      owner_setup_required=true
+    fi
+    ;;
+esac
+
 # A certified release (installed or interrupted) is read only from its own image: declarations, migration steps and whether the
 # database still carries the Better Auth catalog that release requires.
 installed_release(){
   podman run --rm --pull=missing --network codexia-data \
+    --env "CODEXIA_REQUIRE_OWNER_SETUP=$owner_setup_required" \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$1" --input-type=module -e '
       import { readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -136,7 +157,7 @@ installed_release(){
       const pool = new Pool({ connectionString: `postgres://codexia_admin:${password}@codexia-db:5432/codexia`, options: "-c search_path=codexia_auth" });
       let authCatalog;
       try {
-        authCatalog = await verifyAuthSchema(pool).then(() => true, () => false);
+        authCatalog = await verifyAuthSchema(pool, process.env.CODEXIA_REQUIRE_OWNER_SETUP === "true").then(() => true, () => false);
       } finally {
         await pool.end();
       }
@@ -153,6 +174,7 @@ installed_release(){
 
 application_schema(){
   podman run --rm -i --pull=missing --network codexia-data \
+    --env "CODEXIA_REQUIRE_OWNER_SETUP=$owner_setup_required" \
     --secret=codexia-postgres-app-password,type=mount,target=/run/secrets/app-password \
     --secret=codexia-postgres-admin-password,type=mount,target=/run/secrets/admin-password \
     --entrypoint=node "$image" --input-type=module -e '
@@ -189,6 +211,8 @@ application_schema(){
         return { directory, authCatalog };
       });
       const materializeAuth = async (database, ownerSetup) => {
+        if (process.env.CODEXIA_REQUIRE_OWNER_SETUP === "true" && !ownerSetup)
+          throw new Error("The recorded owner setup catalog is missing");
         const url = new URL(adminConnection());
         url.pathname = `/${database}`;
         const { materializeBetterAuthSchema } = await import("/app/node_modules/@codexia/api/dist/migrate-auth.js");
@@ -232,7 +256,7 @@ application_schema(){
           verify: async () => {
             const pool = new Pool({ connectionString: administrator, options: "-c search_path=codexia_auth" });
             try {
-              await verifyAuthSchema(pool);
+              await verifyAuthSchema(pool, process.env.CODEXIA_REQUIRE_OWNER_SETUP === "true");
             } finally {
               await pool.end();
             }
@@ -251,10 +275,10 @@ application_schema(){
               const { verifyAuthSchema } = await import(auth);
               const { Pool } = createRequire(realpathSync(auth))("pg");
               const pool = new Pool({ connectionString: adminConnection(), options: "-c search_path=codexia_auth" });
-              try { await verifyAuthSchema(pool); } finally { await pool.end(); }
+              try { await verifyAuthSchema(pool, process.env.CODEXIA_REQUIRE_OWNER_SETUP === "true"); } finally { await pool.end(); }
               return true;
             })().catch(error => { detail = String(error.message).slice(0, 300); return false; }) : false;
-        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, ...(detail ? { detail } : {}) }));
+        console.log(JSON.stringify({ state: observed.state, fingerprint: observed.fingerprint ?? null, physical, authPhysical: physical, ...(detail ? { detail } : {}) }));
       } else if (operation === "apply") {
         // Schema initialization is a protected administrator action: the administrator creates every
         // object as the NOLOGIN owner, and the application login only receives DML afterwards.

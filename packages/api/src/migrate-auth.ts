@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { CODEXIA_AUTH_SCHEMA, verifyAuthSchema } from './auth-schema.js';
@@ -145,7 +145,7 @@ async function main(): Promise<void> {
   process.stdout.write(`Better Auth PostgreSQL migrations completed for schema ${CODEXIA_AUTH_SCHEMA}.\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main().catch(() => {
     process.stderr.write('Better Auth migration failed; configuration or database details are redacted.\n');
     process.exitCode = 1;
