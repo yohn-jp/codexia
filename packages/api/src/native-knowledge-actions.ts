@@ -33,7 +33,7 @@ import {
 } from './native-knowledge-service.js';
 import { invokeNativeChange } from './server/coauthor-action.js';
 import type { WithCoauthorGrant } from './server/handler-context.js';
-import { canReadReceipt, discloseNativeChangeSet, type ReceiptReader } from './server/receipt-read.js';
+import { canReadNativeReceipt, discloseNativeChangeSet, type ReceiptReader } from './server/receipt-read.js';
 
 export interface NativeKnowledgeActionHost {
   persistence: Persistence;
@@ -140,6 +140,7 @@ function failure(context: ModuleActionContext, error: unknown): ActionResult {
 export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): ModuleAction[] {
   const { persistence, projectId } = host;
   const canReviewPrivateChangeSets = host.origin === 'author' && host.canReviewPrivateChangeSets === true;
+  const ownsReceipts = canReviewPrivateChangeSets && host.actorId === 'owner';
   const read = (
     id: string,
     schema: ValueSchema,
@@ -219,19 +220,15 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
       const rows = await listNativeChangeSets(persistence, projectId, limit + 1, canReviewPrivateChangeSets, offset);
       return {
         current: true,
-        changeSets: rows.slice(0, limit).map(row => discloseNativeChangeSet(row, canReviewPrivateChangeSets, host.receiptReader)),
+        changeSets: rows.slice(0, limit).map(row => discloseNativeChangeSet(row, ownsReceipts, host.receiptReader)),
         hasMore: rows.length > limit,
       };
     }),
     read('core.changeset.get', changeSetGetInput, async v => {
       const result = await getNativeChangeSet(persistence, projectId, v.changeSetId as ChangeSetId, canReviewPrivateChangeSets);
       if (!result) return undefined;
-      const changeSet = discloseNativeChangeSet(result.changeSet, canReviewPrivateChangeSets, host.receiptReader);
-      const identity = result.changeSet.provenance.details;
-      const receipt =
-        identity.mode !== 'coauthor' || canReadReceipt(canReviewPrivateChangeSets, host.receiptReader, identity)
-          ? result.receipt
-          : undefined;
+      const changeSet = discloseNativeChangeSet(result.changeSet, ownsReceipts, host.receiptReader);
+      const receipt = canReadNativeReceipt(result.changeSet, ownsReceipts, host.receiptReader) ? result.receipt : undefined;
       return { current: true, changeSet, ...(receipt ? { receipt } : {}) };
     }),
     {

@@ -626,7 +626,7 @@ export function createCoreActionBuilder(deps: {
           return {
             proposals: visible
               .slice(offset, offset + limit)
-              .map(status => discloseProposalStatus(status, canReviewPrivateChangeSets, receiptReader)),
+              .map(status => discloseProposalStatus(status, canReviewPrivateChangeSets && allowedProjectIds === undefined, receiptReader)),
             total: visible.length,
           };
         }),
@@ -639,7 +639,7 @@ export function createCoreActionBuilder(deps: {
           const status = await store.getProposal(projectId, (input as { proposalId: string }).proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets))
             throw httpFailure(404, 'PROPOSAL_NOT_FOUND', 'Proposal not found');
-          return { proposal: discloseProposalStatus(status, canReviewPrivateChangeSets, receiptReader) };
+          return { proposal: discloseProposalStatus(status, canReviewPrivateChangeSets && allowedProjectIds === undefined, receiptReader) };
         }),
       },
       {

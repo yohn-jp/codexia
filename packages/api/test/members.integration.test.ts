@@ -550,6 +550,20 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.equal((await saveExpression(proposing, 'ended with its consent')).status, 401);
   const coauthored = await saveExpression(coauthoring, 'coauthored expression');
   assert.deepEqual(await changeSets(), ['proposed', 'applied'], coauthored.text);
+  const coauthoredId = (
+    await hostDatabase.query<{ id: string }>(
+      "SELECT id FROM change_set WHERE project_id=$1 AND status='applied' ORDER BY created_at DESC LIMIT 1",
+      [workB.id],
+    )
+  ).rows[0]?.id;
+  assert.ok(coauthoredId);
+  // A member cookie is not the OAuth client, even for the same person and a shared work.
+  const memberDetail = await expectStatus(await b.send(`${projects}/${workB.id}/changesets/${coauthoredId}`), 200);
+  assert.ok(!Object.hasOwn(memberDetail, 'receipt'));
+  const privateKeys = /"(?:grantRevision|subject|approvedBy|authorId)"/u;
+  assert.doesNotMatch(JSON.stringify(memberDetail), privateKeys);
+  const ownerDetail = await expectStatus(await owner.send(`${projects}/${workB.id}/changesets/${coauthoredId}`), 200);
+  assert.match(JSON.stringify(ownerDetail), /"grantRevision"/u);
 
   // A settings change stays a proposal without `manage`, even for a co-authoring client.
   const settingsStates = async () =>
