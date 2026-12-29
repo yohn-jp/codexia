@@ -1,5 +1,6 @@
 import type { ActionDescriptor, ActionResult, ChangeProposal, ModuleActionContext, SnapshotId } from '@codexia/contracts';
 import { discloseResult } from '@codexia/module-runtime';
+import { withMemberMutationLock } from '../../better-auth/mutation-lock.js';
 import type { JobHistoryStore } from '../../job-history-store.js';
 import type { ActionHostFactory } from '../action-host.js';
 import type { Handler, RuntimeHttpHost } from '../handler-context.js';
@@ -177,6 +178,17 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         boundSnapshot !== undefined,
         requireCurrentMcpAssignment,
       );
+      if (member && respondAsyncRequested) {
+        const propose = host.propose;
+        // An accepted job outlives the request's member lock, so its proposal takes the lock and reads the assignment again.
+        host.propose = (...proposal) =>
+          domainJobId
+            ? withMemberMutationLock(member.userId, async () => {
+                await authorizeActionProposal();
+                return propose(...proposal);
+              })
+            : propose(...proposal);
+      }
       if (descriptor.module === 'core') {
         const coreAction = host.actions?.find(({ action }) => action.id === descriptor.id)?.action;
         if (!coreAction) throw httpFailure(404, 'ACTION_NOT_FOUND', `Action ${actionId} is unavailable`);

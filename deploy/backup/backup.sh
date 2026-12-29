@@ -452,7 +452,14 @@ converge_restored_database(){
 # credentials, invitations, MCP permissions or active members may be published again, so they are withdrawn in one
 # transaction before the API can start. The owner enables the members who should return.
 revocable_counts(){
-  local grants='0'
+  local grants='0' members='0' delegations='0' invitations='0'
+  # A restore point acquired before additional users existed has none of their tables.
+  if [[ "$(admin_psql codexia <<< "SELECT to_regclass('codexia_auth.member') IS NOT NULL;")" == t ]]; then
+    members='(SELECT count(*) FROM codexia_auth.member m LEFT JOIN public.member a ON a.user_id = m.id
+    WHERE a.active IS DISTINCT FROM false)'
+    delegations='(SELECT count(*) FROM codexia_auth.member_mcp_grant)'
+    invitations='(SELECT count(*) FROM codexia_auth.member_invitation WHERE consumed_at IS NULL AND revoked_at IS NULL)'
+  fi
   [[ "$(admin_psql codexia <<< "SELECT to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL;")" != t ]] ||
     grants='(SELECT count(*) FROM codexia_auth.mcp_client_grant)'
   admin_psql codexia <<SQL
@@ -468,11 +475,9 @@ SELECT json_build_object(
   'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
   'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
   'mcpPermissions', $grants,
-  'activeMembers', (SELECT count(*) FROM codexia_auth.member m LEFT JOIN public.member a ON a.user_id = m.id
-    WHERE a.active IS DISTINCT FROM false),
-  'memberDelegations', (SELECT count(*) FROM codexia_auth.member_mcp_grant),
-  'pendingInvitations',
-    (SELECT count(*) FROM codexia_auth.member_invitation WHERE consumed_at IS NULL AND revoked_at IS NULL));
+  'activeMembers', $members,
+  'memberDelegations', $delegations,
+  'pendingInvitations', $invitations);
 SQL
 }
 revoke_restored_credentials(){
@@ -486,11 +491,15 @@ DELETE FROM codexia_auth.verification
   WHERE identifier = 'codexia:first-owner-passkey:v1'
      OR identifier LIKE 'codexia:owner-passkey-recovery:v1:%';
 DELETE FROM codexia_auth.session;
+SELECT to_regclass('codexia_auth.member') IS NOT NULL AS has_members
+\gset
+\if :has_members
 DELETE FROM codexia_auth.member_mcp_grant;
 UPDATE codexia_auth.member_invitation SET revoked_at = clock_timestamp(), link_state = NULL
   WHERE consumed_at IS NULL AND revoked_at IS NULL;
 INSERT INTO public.member (user_id, active) SELECT id, false FROM codexia_auth.member
   ON CONFLICT (user_id) DO UPDATE SET active = false, updated_at = clock_timestamp();
+\endif
 SELECT 'DELETE FROM codexia_auth.mcp_client_grant' WHERE to_regclass('codexia_auth.mcp_client_grant') IS NOT NULL
 \gexec
 COMMIT;
