@@ -3,7 +3,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
 import { createMcpWritingContext, mcpWritingContextSelectionSchema } from '../context-manifest.js';
-import { actionResult, errorResult, guarded, isRecord, outputResult, ToolFailure } from './shared.js';
+import { actionResult, errorResult, guarded, isRecord, outputResult, ToolFailure, unavailableModuleAction } from './shared.js';
 
 const sceneIdSchema = z.string().min(1).max(256).regex(/\S/u);
 
@@ -130,13 +130,39 @@ export function registerContextTools(server: McpServer, baseClient: McpActionCli
   server.registerTool(
     'get_writing_context',
     {
-      description: 'Get bounded saved scene writing context and its context manifest',
+      description:
+        'Get bounded saved scene writing context and its context manifest. With purpose, get the continuation or revision package instead',
       inputSchema: z.strictObject({
         ...writingContextArgs,
         manifest_only: z.boolean().default(false).describe('Return only the manifest, without manuscript text'),
+        purpose: z
+          .enum(['continuation', 'revision'])
+          .optional()
+          .describe(
+            'Return one snapshot-bound author package: target text, previous scene tail, next scene head, linked entities, Story state, rated vocabulary, gaps and omissions. Not combined with selection or manifest_only',
+          ),
+        budget: z.number().int().min(128).max(200_000).optional().describe('UTF-8 byte budget for purpose (default 12000)'),
       }),
     },
-    guarded(async ({ scene_id, selection, manifest_only }) => readWritingContext(baseClient, scene_id, selection, manifest_only)),
+    guarded(async ({ scene_id, selection, manifest_only, purpose, budget }) => {
+      if (purpose === undefined) {
+        if (budget !== undefined) return errorResult('INVALID_INPUT', 'budget is only valid with purpose');
+        return readWritingContext(baseClient, scene_id, selection, manifest_only);
+      }
+      if (selection !== undefined || manifest_only)
+        return errorResult('INVALID_INPUT', 'selection and manifest_only cannot be combined with purpose');
+      const actions = await baseClient.listActions();
+      if (!actions.some(action => action.id === 'story.context.package'))
+        return unavailableModuleAction(actions, 'story', 'get_writing_context', 'mcp:read');
+      return actionResult(
+        await baseClient.invoke('story.context.package', {
+          sceneId: scene_id,
+          scope: 'author',
+          purpose,
+          ...(budget === undefined ? {} : { budget }),
+        }),
+      );
+    }),
   );
 
   server.registerTool(

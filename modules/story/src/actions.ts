@@ -1528,7 +1528,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       return nativeKnowledge(context.reader, story, input.sceneId);
     }),
     defineStoryAction('story.context.package', read, contextPackageInput, async (input, context) => {
-      return buildStoryContextPackage(context.reader, input);
+      return buildStoryContextPackage(context.reader, input, page => context.invoke('core.vocabulary.list', page));
     }),
 
     defineStoryAction('story.narrative.review', read, sceneFilterInput, async (input, context) => {
