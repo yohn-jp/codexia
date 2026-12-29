@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   isPublishingRecordKey,
+  NATIVE_CHANGE_SET_LIMITS,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
   parsePublishingShareGrantIndex,
@@ -175,8 +176,35 @@ export function validateChangeSetOperations(
 ): void {
   if (operations.length === 0) throw validationError('A ChangeSet must contain at least one operation');
   const first = operations[0];
-  if (provenance.source === HIERARCHY_CREATE_SOURCE && (operations.length !== 1 || first?.type !== 'document.create' || !first.hierarchy)) {
-    throw validationError('A hierarchy create must be the only operation in its native ChangeSet');
+  if (provenance.source === HIERARCHY_CREATE_SOURCE) {
+    if (first?.type !== 'document.create' || !first.hierarchy)
+      throw validationError('A hierarchy create requires a canonical native document creation');
+    if (operations.length > 1) {
+      const parent = first.hierarchy;
+      if (
+        parent.kind !== 'chapter' ||
+        operations.length > NATIVE_CHANGE_SET_LIMITS.operations ||
+        Buffer.byteLength(JSON.stringify(operations), 'utf8') > NATIVE_CHANGE_SET_LIMITS.operationsJsonBytes
+      )
+        throw validationError('A hierarchy batch must create one chapter and bounded child scenes');
+      const logicalIds = new Set([parent.logicalId]);
+      const documentIds = new Set([first.command.documentId]);
+      for (const child of operations.slice(1)) {
+        if (
+          child.type !== 'document.create' ||
+          child.hierarchy?.kind !== 'scene' ||
+          child.hierarchy.volume.documentId !== parent.volume.documentId ||
+          child.hierarchy.volume.lookupId !== parent.volume.lookupId ||
+          child.hierarchy.chapter.documentId !== first.command.documentId ||
+          child.hierarchy.chapter.lookupId !== parent.logicalId ||
+          logicalIds.has(child.hierarchy.logicalId) ||
+          documentIds.has(child.command.documentId)
+        )
+          throw validationError('A hierarchy batch must create distinct scenes under its new chapter');
+        logicalIds.add(child.hierarchy.logicalId);
+        documentIds.add(child.command.documentId);
+      }
+    }
   }
   if (
     provenance.source === HIERARCHY_UPDATE_SOURCE &&

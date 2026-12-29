@@ -2041,6 +2041,12 @@ export class PostgresTransaction implements PersistenceTransaction {
     const firstOperation = command.operations[0];
     if (firstOperation?.type === 'document.create' && firstOperation.hierarchy) {
       await this.checkHierarchyCreate(firstOperation.command, firstOperation.hierarchy);
+      // The validator bound every following operation to this new chapter. Check child identities and paths now,
+      // then repeat the ordinary parent check at application once the earlier operation has created the chapter.
+      for (const child of command.operations.slice(1)) {
+        if (child.type !== 'document.create' || !child.hierarchy) throw validationError('Invalid hierarchy batch');
+        await this.checkHierarchyCreate(child.command, child.hierarchy, firstOperation.command.documentId);
+      }
     }
     const id = command.id ?? (randomUUID() as ChangeSetId);
     const result = await this.query(
@@ -2405,7 +2411,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     return [...resolved.values()];
   }
 
-  private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate) {
+  private async checkHierarchyCreate(command: CreateDocumentCommand, hierarchy: HierarchyDocumentCreate, pendingChapterId?: DocumentId) {
     const { projectId, documentId } = command;
     const { kind, logicalId } = hierarchy;
     const volume = kind === 'volume' ? undefined : hierarchy.volume;
@@ -2452,6 +2458,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     if (
       (volume && (currentVolume?.kind !== 'volume' || currentVolume.parentId !== null || !matchesLookup(currentVolume, volume.lookupId))) ||
       (chapter &&
+        chapter.documentId !== pendingChapterId &&
         (currentChapter?.kind !== 'chapter' ||
           currentChapter.parentId !== volume?.documentId ||
           !matchesLookup(currentChapter, chapter.lookupId)))

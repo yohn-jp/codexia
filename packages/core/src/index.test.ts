@@ -2694,12 +2694,14 @@ test('two approved hierarchy creates with the same logical ID cannot both apply'
     manuscriptBody: 'First body',
   });
   const { changeSet: second } = await proposeCreate(p.id, {
-    kind: 'scene',
-    id: 'duplicate-scene',
+    kind: 'chapter',
+    id: 'rolled-back-chapter',
     title: 'Second proposal',
     volumeId: 'v1',
-    chapterId: 'c2',
-    manuscriptBody: 'Second body',
+    scenes: [
+      { id: 'first-child', title: 'First child', manuscriptBody: '先行\n' },
+      { id: 'duplicate-scene', title: 'Second body', manuscriptBody: '後続\n' },
+    ],
   });
   const approveCreation = (changeSet: ChangeSet) =>
     persistence.transaction(tx =>
@@ -2720,14 +2722,45 @@ test('two approved hierarchy creates with the same logical ID cannot both apply'
       for (const document of documents) {
         history.push([document.id, (await reader.listRevisions(p.id, document.id, 100)).revisions.map(revision => revision.id)]);
       }
-      return { documents: documents.map(document => document.id), history };
+      return {
+        documents: documents.map(document => document.id),
+        history,
+        mappings: await reader.listModuleRecords(p.id, 'core.document-paths'),
+      };
     });
   const before = await readState();
   await assert.rejects(
     applyNativeChangeSet(secondApproved),
     (error: unknown) => error instanceof PersistenceError && error.code === 'conflict' && error.details?.resource === 'hierarchy_id_exists',
   );
-  assert.deepEqual(await readState(), before, 'a rejected logical duplicate must leave no document or revision history');
+  assert.deepEqual(await readState(), before, 'a late logical-ID conflict rolls back the chapter, all scenes, revisions and mappings');
+  const third = await proposeCreate(p.id, {
+    kind: 'chapter',
+    id: 'draft-rejected',
+    title: 'Rejected draft',
+    volumeId: 'v1',
+    scenes: [{ id: 'draft-rejected-scene', title: 'Rejected', manuscriptBody: 'rejected' }],
+  });
+  await persistence.transaction(tx =>
+    tx.rejectChangeSet({
+      projectId: p.id,
+      changeSetId: third.changeSet.id,
+      expectedVersion: third.changeSet.version,
+      rejectedBy: 'author',
+    }),
+  );
+  await assert.rejects(applyNativeChangeSet(third.changeSet), { code: 'invalid_change_set_state' });
+  await assert.rejects(
+    proposeCreate(p.id, {
+      kind: 'chapter',
+      id: 'draft-limit',
+      title: 'Too many scenes',
+      volumeId: 'v1',
+      scenes: Array.from({ length: 50 }, (_, i) => ({ id: `limit-${i}`, title: `Scene ${i}`, manuscriptBody: '' })),
+    }),
+    { code: 'hierarchy_create_too_large' },
+  );
+  assert.deepEqual(await readState(), before, 'rejection and invalid oversized request leave documents unchanged');
 });
 
 test('existing duplicate logical IDs keep their first-match reads', async () => {

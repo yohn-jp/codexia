@@ -197,23 +197,59 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   };
   try {
     await client.connect(transport);
-    const result = await client.callTool({
-      name: 'invoke_action',
-      arguments: {
-        action_id: 'core.hierarchy.create',
-        input: {
-          kind: 'chapter',
-          id: 'coauthor-chapter',
-          title: 'Chapter',
-          volumeId: 'coauthor-volume',
-          idempotencyKey: 'coauthor-chapter',
-        },
-      },
-    });
+    const batchInput = {
+      kind: 'chapter',
+      id: 'coauthor-chapter',
+      title: 'Chapter',
+      volumeId: 'coauthor-volume',
+      idempotencyKey: 'coauthor-chapter',
+      scenes: [
+        { id: 'coauthor-first', title: 'First', manuscriptBody: '\n　｜星《ほし》😀\n' },
+        { id: 'coauthor-second', title: 'Second', manuscriptBody: '2\n' },
+      ],
+    };
+    const result = await client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.hierarchy.create', input: batchInput } });
     assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
     const payload = result.structuredContent?.data as { changeSet: { status: string; provenance: { details: { clientId: string } } } };
     assert.equal(payload.changeSet.status, 'applied');
     assert.equal(payload.changeSet.provenance.details.clientId, FIXTURE_MCP_CLIENT_ID);
+    const chapterChange = payload.changeSet as unknown as {
+      id: string;
+      operations: Array<{ command: { documentId: string; parentId: string | null; markdown: string } }>;
+    };
+    assert.equal(chapterChange.operations.length, 3);
+    const [chapter, first, second] = chapterChange.operations.map(operation => operation.command);
+    assert.equal(first?.parentId, chapter?.documentId);
+    assert.equal(second?.parentId, chapter?.documentId);
+    const replayedBatch = await client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.hierarchy.create', input: batchInput },
+    });
+    assert.equal(
+      (replayedBatch.structuredContent?.data as { changeSet: { id: string }; replayed: boolean } | undefined)?.changeSet.id,
+      chapterChange.id,
+    );
+    const list = await client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.tree', input: {} } });
+    const tree = (
+      list.structuredContent?.data as { tree: { volumes: { chapters: { id: string; scenes: { id: string }[] }[] }[] } } | undefined
+    )?.tree;
+    assert.ok(tree);
+    const createdChapter = tree.volumes.flatMap(volume => volume.chapters).find(chapter => chapter.id === 'coauthor-chapter');
+    assert.deepEqual(
+      createdChapter?.scenes.map(scene => scene.id),
+      ['coauthor-first', 'coauthor-second'],
+    );
+    for (const scene of batchInput.scenes) {
+      const savedScene = await client.callTool({
+        name: 'invoke_action',
+        arguments: { action_id: 'core.scene.context', input: { sceneId: scene.id } },
+      });
+      assert.equal(
+        (savedScene.structuredContent?.data as { document: { content: string } } | undefined)?.document.content,
+        scene.manuscriptBody,
+      );
+    }
+
     const invoke = async (action_id: string, input: Record<string, unknown>) => {
       const result = await client.callTool({ name: 'invoke_action', arguments: { action_id, input } });
       assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
@@ -601,6 +637,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   // The root endpoint serves several assigned projects without mutable session selection.
   await fixture.createFreshOwnerSession();
   const firstGrant = delegationPreset('apply');
+  firstGrant.effects.manuscript = 'propose';
   const secondGrant = { ...delegationPreset('read'), compute: false };
   assert.equal(
     (
@@ -612,7 +649,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     ).status,
     200,
   );
-  const multiCredential = await fixture.issueMcpAccessToken();
+  let multiCredential = await fixture.issueMcpAccessToken();
   const multiTransport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
     authProvider: { token: async () => multiCredential.accessToken },
   });
@@ -650,6 +687,89 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     ]);
     assert.equal((applied.structuredContent?.data as { changeSet: { status: string } } | undefined)?.changeSet.status, 'applied');
     assert.equal(denied.isError, true);
+
+    const draftInput = {
+      kind: 'chapter',
+      volumeId: 'multi-project-apply',
+      id: 'mixed-draft',
+      title: 'Mixed',
+      scenes: [
+        { id: 'mixed-scene', title: 'Mixed scene', manuscriptBody: '初稿\n' },
+        { id: 'mixed-scene-two', title: 'Mixed second', manuscriptBody: '第二稿\n' },
+      ],
+      idempotencyKey: 'mixed-draft',
+    };
+    const requestDraft = (project_id: string) =>
+      multi.callTool({
+        name: 'invoke_action',
+        arguments: { project_id, action_id: 'core.hierarchy.create', input: draftInput },
+      });
+    const proposal = await requestDraft(mcpProjectId);
+    assert.notEqual(proposal.isError, true, JSON.stringify(proposal.structuredContent));
+    const draft = (proposal.structuredContent?.data as { changeSet: { status: string; id: string; version: number } } | undefined)
+      ?.changeSet;
+    assert.ok(draft);
+    assert.equal(draft.status, 'proposed', 'structure apply and manuscript propose must leave the entire batch proposed');
+    const readDraft = () =>
+      multi.callTool({
+        name: 'invoke_action',
+        arguments: {
+          project_id: mcpProjectId,
+          action_id: 'core.scene.context',
+          input: { sceneId: 'mixed-scene' },
+        },
+      });
+    assert.equal((await readDraft()).isError, true);
+    assert.equal((await requestDraft(unassignedMcpProjectId)).isError, true);
+    const draftPath = `${apiOrigin}/api/v1/persistence/projects/${mcpProjectId}/changesets/${draft.id}`;
+    const transition = async (action: string, expectedVersion: number) => {
+      const response = await fetch(`${draftPath}/${action}`, {
+        method: 'POST',
+        headers: { ...owner(), 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedVersion }),
+      });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()) as { changeSet: { id: string; version: number; status: string } };
+    };
+    const approvedDraft = await transition('approve', draft.version);
+    await transition('apply', approvedDraft.changeSet.version);
+    assert.equal(
+      ((await readDraft()).structuredContent?.data as { document: { content: string } } | undefined)?.document.content,
+      '初稿\n',
+    );
+
+    await fixture.createFreshOwnerSession();
+    firstGrant.effects.manuscript = 'deny';
+    assert.equal(
+      (
+        await post('set', {
+          clientId: FIXTURE_MCP_CLIENT_ID,
+          delegations: { [mcpProjectId]: firstGrant, [unassignedMcpProjectId]: secondGrant },
+          revision: (await list()).revision,
+        })
+      ).status,
+      200,
+    );
+    multiCredential = await fixture.issueMcpAccessToken();
+    const forbidden = await multi.callTool({
+      name: 'invoke_action',
+      arguments: {
+        project_id: mcpProjectId,
+        action_id: 'core.hierarchy.create',
+        input: {
+          ...draftInput,
+          id: 'denied-chapter',
+          idempotencyKey: 'denied-chapter',
+          scenes: [{ id: 'denied-draft', title: 'Denied', manuscriptBody: 'not writable' }],
+        },
+      },
+    });
+    assert.equal(forbidden.isError, true);
+    const absent = await multi.callTool({
+      name: 'invoke_action',
+      arguments: { project_id: mcpProjectId, action_id: 'core.scene.context', input: { sceneId: 'denied-draft' } },
+    });
+    assert.equal(absent.isError, true);
   } finally {
     await multi.close();
     await multiTransport.close();

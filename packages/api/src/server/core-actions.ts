@@ -1,5 +1,11 @@
 import type { ChangeProposal, EffectClass, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
-import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
+import {
+  assertProjectPath,
+  isModulePreservationArchivePath,
+  isPrivatePublishingPath,
+  NATIVE_CHANGE_SET_LIMITS,
+  snapshotKey,
+} from '@codexia/contracts';
 import { vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
 import type {
   CoauthorGrant,
@@ -88,15 +94,33 @@ const hierarchyCreateInput = declaredInput(
   z.discriminatedUnion(
     'kind',
     [
-      nativeCommand(z.object({ kind: z.literal('volume'), ...created }), createKey).transform(({ kind, id, title, idempotencyKey }) => ({
+      nativeCommand(z.object({ kind: z.literal('volume'), ...created }), createKey, ['proposalId', 'scenes']).transform(
+        ({ kind, id, title, idempotencyKey }) => ({
+          kind,
+          id,
+          title,
+          idempotencyKey,
+        }),
+      ),
+      nativeCommand(
+        z.object({
+          kind: z.literal('chapter'),
+          ...created,
+          volumeId,
+          scenes: z
+            .array(z.strictObject({ id: created.id, title: created.title, manuscriptBody: z.string() }))
+            .max(NATIVE_CHANGE_SET_LIMITS.operations - 1)
+            .optional(),
+        }),
+        createKey,
+      ).transform(({ kind, id, title, volumeId, scenes, idempotencyKey }) => ({
         kind,
         id,
         title,
+        volumeId,
+        ...(scenes === undefined ? {} : { scenes }),
         idempotencyKey,
       })),
-      nativeCommand(z.object({ kind: z.literal('chapter'), ...created, volumeId }), createKey).transform(
-        ({ kind, id, title, volumeId, idempotencyKey }) => ({ kind, id, title, volumeId, idempotencyKey }),
-      ),
       nativeCommand(
         z.object({
           kind: z.literal('scene'),
@@ -106,6 +130,7 @@ const hierarchyCreateInput = declaredInput(
           manuscriptBody: z.string({ error: 'chapterId and an optional string manuscriptBody are required for scene creation' }).optional(),
         }),
         createKey,
+        ['proposalId', 'scenes'],
       ).transform(({ kind, id, title, volumeId, chapterId, manuscriptBody, idempotencyKey }) => ({
         kind,
         id,
@@ -488,7 +513,11 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
-              input => (input.kind === 'scene' && input.manuscriptBody ? ['structure', 'manuscript'] : ['structure']),
+              input =>
+                (input.kind === 'scene' && input.manuscriptBody) ||
+                (input.kind === 'chapter' && input.scenes?.some(scene => scene.manuscriptBody))
+                  ? ['structure', 'manuscript']
+                  : ['structure'],
             ),
             nativeCoreProposal<{ target: HierarchyTarget }>(
               'core.hierarchy.delete',
