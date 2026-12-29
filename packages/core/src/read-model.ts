@@ -419,9 +419,8 @@ export class CoreReadModel {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest);
     const normalizedQuery = query.toLocaleLowerCase();
-    const bodyPathOf = (document: Document) =>
-      index.pathsByDocumentId.get(document.id)?.bodyPath ??
-      (target === 'manuscript' && (document.kind === 'volume' || document.kind === 'chapter') ? `documents/${document.id}.md` : undefined);
+    const bodyPathOf = (document: Document) => index.pathsByDocumentId.get(document.id)?.bodyPath;
+    const manuscriptOnly = target === 'manuscript';
     const matchesIn = (document: Document, field: 'name' | 'body', text: string): LiteralSearchResult[] => {
       const folded = text.toLocaleLowerCase(),
         match = folded.indexOf(normalizedQuery);
@@ -448,7 +447,8 @@ export class CoreReadModel {
           type: document.kind as LiteralSearchResult['type'],
           name: document.title,
           snippet: text.slice(...codePointRange(text, offset - 48, end + 48)),
-          filePath: bodyPathOf(document) ?? '',
+          // Vocabulary navigation names the native document, not a projected Story file.
+          filePath: manuscriptOnly ? `documents/${document.id}.md` : (bodyPathOf(document) ?? ''),
           score: field === 'name' ? 2 : 1,
           field,
           offset,
@@ -456,7 +456,6 @@ export class CoreReadModel {
         },
       ];
     };
-    const manuscriptOnly = target === 'manuscript';
     const documents = query
       ? manifest.documents.filter(document => !manuscriptOnly || (HIERARCHY_KINDS as readonly string[]).includes(document.kind))
       : [];

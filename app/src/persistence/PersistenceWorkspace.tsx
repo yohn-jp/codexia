@@ -1,5 +1,6 @@
 import type { BrowserEditorDocument } from '@codexia/contracts';
 import { snapshotKey } from '@codexia/contracts';
+import { NATIVE_DOCUMENT_PATH } from '@codexia/contracts/manuscript';
 import type { ChangeSet, DocumentRevisionSummary, Document as ProjectDocument } from '@codexia/persistence-contracts';
 import { useSelector } from '@xstate/react';
 import {
@@ -726,7 +727,7 @@ export function PersistenceWorkspace({
   );
   const localDocumentReference = useCallback(
     (path: string) => {
-      const id = /^documents\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.md$/u.exec(path)?.[1];
+      const id = NATIVE_DOCUMENT_PATH.exec(path)?.[1];
       return id ? (documentsById.get(id) ?? null) : undefined;
     },
     [documentsById],
