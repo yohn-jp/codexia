@@ -226,6 +226,15 @@ function parseNativeStoryEntity(document: NativeStoryDocument): StoryEntity | nu
   return entityFromMetadata(document.metadataPath, document.metadata, document.id, kind);
 }
 
+/** The same snapshot with one saved entity replaced by unsaved author metadata. Nothing is written. */
+export function withStoryEntity(story: LoadedStorySnapshot, entity: StoryEntity): LoadedStorySnapshot {
+  const entities = new Map(story.entities).set(entity.id, entity);
+  // The manuscript link comes from a path lookup over all entities, so it is kept rather than derived again.
+  const links = story.links.filter(link => link.from !== entity.id || link.kind === 'manuscript');
+  extractLinks(entity.id, entity.raw, links);
+  return { ...story, entities, links };
+}
+
 /** Read one pinned Core snapshot, using its typed hierarchy and projected author data. */
 export async function readStorySnapshot(reader: SnapshotReader, options: StorySnapshotOptions = {}): Promise<LoadedStorySnapshot> {
   const nativeByPath = new Map((reader.nativeStoryDocuments ?? []).map(document => [document.metadataPath, document]));

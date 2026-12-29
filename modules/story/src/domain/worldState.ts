@@ -182,6 +182,23 @@ function stateEventFromRaw(raw: unknown, sceneId: string, order: number, require
   };
 }
 
+/** A scene's `effects` or `state_events` entries that the world-state projection would silently skip. */
+export function findUnreadableStateEntries(sceneId: string, raw: Record<string, unknown>): string[] {
+  const unreadable: string[] = [];
+  const check = (field: 'effects' | 'state_events', readable: (item: unknown) => boolean) => {
+    const value = raw[field];
+    if (value === undefined || value === null) return;
+    if (!Array.isArray(value)) unreadable.push(field);
+    else
+      value.forEach((item, index) => {
+        if (!readable(item)) unreadable.push(`${field}[${index}]`);
+      });
+  };
+  check('effects', item => parseSceneEffects([item]).length === 1);
+  check('state_events', item => stateEventFromRaw(item, sceneId, 0, true) !== null);
+  return unreadable;
+}
+
 function extractRuleStateEventsData(input: StoryGraphInput): SceneStateEvent[] {
   const scenes = buildSceneLocationInfos(input).data;
   const events: SceneStateEvent[] = [];
