@@ -3561,3 +3561,101 @@ test('narrative review reports an unknown scene with the shared not-found code',
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, 'not_found');
 });
+
+test('writing context gathers both neighbors, linked entities and rated vocabulary with reasons for what is absent', async () => {
+  const scene = (id: string, order: number, extra: Record<string, unknown> = {}) => ({
+    [`plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`]: yaml({
+      id,
+      title: id,
+      type: 'scene',
+      volume: 'vol-main',
+      chapter: 'ch-main-1',
+      order,
+      manuscript: `manuscript/vol-main/ch-main-1/${id}.md`,
+      ...extra,
+    }),
+  });
+  const files = fixtureFiles({
+    ...scene('sc-1', 1, { appears: ['char-uma'] }),
+    ...scene('sc-2', 2, { appears: ['char-missing'] }),
+    ...scene('sc-3', 3),
+    'manuscript/vol-main/ch-main-1/sc-1.md': `${'前'.repeat(2000)}扉が閉じた。`,
+    'manuscript/vol-main/ch-main-1/sc-2.md': '',
+    'manuscript/vol-main/ch-main-1/sc-3.md': '翌朝。',
+  });
+  const reader = makeReader(files);
+  const context = makeActionContext(reader);
+  const entry = (id: string, expression: string, rating?: string) => ({ id, version: 1, createdAt: 'now', expression, rating });
+  context.invoke = async actionId => {
+    assert.equal(actionId, 'core.vocabulary.list');
+    return {
+      ok: true,
+      snapshot: reader.snapshot,
+      data: { entries: [entry('v-1', '言葉を失う', 'avoid'), entry('v-2', '扉が閉じた', 'like'), entry('v-3', '無評価')], total: 3 },
+    };
+  };
+  type Package = {
+    purpose: string;
+    parts: Array<{ kind: string; value: Record<string, unknown> }>;
+    gaps: Array<{ code: string; entityId?: string }>;
+    omissions: Array<{ kind: string; ref?: Record<string, string> }>;
+    truncations: Array<{ kind: string }>;
+    used: number;
+    budget: number;
+  };
+  const build = async (input: Record<string, unknown>) =>
+    (await invoke<Package>('story.context.package', { sceneId: 'sc-2', scope: 'author', budget: 200_000, ...input }, context)).data;
+
+  const continuation = await build({ purpose: 'continuation' });
+  const byKind = (result: Package, kind: string) => result.parts.filter(part => part.kind === kind).map(part => part.value);
+  const [previous] = byKind(continuation, 'previous-scene-tail');
+  assert.equal(previous?.sceneId, 'sc-1');
+  assert.equal(previous?.truncated, true);
+  assert.match(String(previous?.text), /扉が閉じた。$/u);
+  assert.equal(previous?.revision, revision(requiredValue(files.get('manuscript/vol-main/ch-main-1/sc-1.md'))));
+  assert.equal(byKind(continuation, 'next-scene-head')[0]?.text, '翌朝。');
+  assert.deepEqual(
+    byKind(continuation, 'entity').map(value => value.entityId),
+    ['char-uma'],
+    'the entity on stage in the previous scene carries into a continuation',
+  );
+  assert.deepEqual(
+    byKind(continuation, 'vocabulary').map(value => value.entryId),
+    ['v-2', 'v-1'],
+    'expressions used around the scene come first and unrated entries are left out',
+  );
+  assert.ok(continuation.gaps.some(gap => gap.code === 'target-manuscript-empty'));
+  assert.ok(continuation.gaps.some(gap => gap.code === 'linked-entity-missing' && gap.entityId === 'char-missing'));
+
+  const revisionPackage = await build({ purpose: 'revision' });
+  assert.equal(byKind(revisionPackage, 'entity').length, 0, 'a revision stays with the links of its own scene');
+
+  const restricted = await build({ purpose: 'continuation', scope: 'reader' });
+  assert.deepEqual(restricted.gaps, []);
+  assert.doesNotMatch(JSON.stringify(restricted), /扉|翌朝|言葉を失う|char-/u);
+
+  const plain = await build({});
+  assert.equal('gaps' in plain, false);
+  assert.equal(byKind(plain, 'previous-scene-tail').length, 0);
+
+  files.set('manuscript/vol-main/ch-main-1/sc-2.md', `冒頭。${'中'.repeat(3000)}末尾。`);
+  for (const [purpose, kept] of [
+    ['continuation', /末尾。$/u],
+    ['revision', /^冒頭。/u],
+  ] as const) {
+    const small = await build({ purpose, budget: 2048 });
+    assert.match(String(byKind(small, 'manuscript')[0]?.text), kept);
+    assert.ok(small.truncations.some(item => item.kind === 'manuscript'));
+    assert.ok(small.omissions.some(item => item.ref?.sceneId === 'sc-1'));
+    assert.ok(small.used <= small.budget);
+  }
+
+  context.invoke = async () => ({
+    ok: false,
+    snapshot: reader.snapshot,
+    error: { code: 'snapshot_changed', message: 'moved', retryable: true },
+  });
+  const moved = await build({ purpose: 'revision' });
+  assert.ok(moved.gaps.some(gap => gap.code === 'vocabulary-unavailable'));
+  assert.equal(byKind(moved, 'vocabulary').length, 0);
+});

@@ -509,3 +509,29 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   );
   assert.match(JSON.stringify(missing), /NOT_FOUND/u);
 });
+
+test('get_writing_context with a purpose is one author package call and stops when Story is disabled', async () => {
+  const payload = { purpose: 'revision', parts: [], gaps: [] };
+  const enabled = setup([descriptor('story.context.package', 'story', 'read')], () => ({ ok: true, snapshot, data: payload }));
+  const tool = registered(enabled.tools, 'get_writing_context');
+  assert.equal(tool.schema.safeParse({ scene_id: 'scene-1', purpose: 'summary' }).success, false);
+  const result = await tool.handler({ scene_id: 'scene-1', manifest_only: false, purpose: 'revision', budget: 4096 }, sdkContext());
+  assert.deepEqual(enabled.calls, [
+    { id: 'story.context.package', input: { sceneId: 'scene-1', scope: 'author', purpose: 'revision', budget: 4096 } },
+  ]);
+  assert.deepEqual((result as { structuredContent: unknown }).structuredContent, { snapshot, data: payload });
+
+  type Failure = { structuredContent: { error: { code: string } } };
+  const mixed = await tool.handler({ scene_id: 'scene-1', manifest_only: true, purpose: 'revision' }, sdkContext());
+  assert.equal((mixed as Failure).structuredContent.error.code, 'INVALID_INPUT');
+  const stray = await tool.handler({ scene_id: 'scene-1', manifest_only: false, budget: 4096 }, sdkContext());
+  assert.equal((stray as Failure).structuredContent.error.code, 'INVALID_INPUT');
+
+  const disabled = setup([], () => ({ ok: true, snapshot, data: {} }));
+  const unavailable = await registered(disabled.tools, 'get_writing_context').handler(
+    { scene_id: 'scene-1', manifest_only: false, purpose: 'continuation' },
+    sdkContext(),
+  );
+  assert.equal((unavailable as Failure).structuredContent.error.code, 'MODULE_UNAVAILABLE');
+  assert.deepEqual(disabled.calls, []);
+});

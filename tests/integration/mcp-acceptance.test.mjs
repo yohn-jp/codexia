@@ -2139,3 +2139,146 @@ test('[TEST-MCPV-006-007] HTTP clients isolate clients, revoke and expire tokens
   }
   await assertNoEffects('isolation, timeout and revocation');
 });
+
+test('[TEST-MCPV-011-001] get_writing_context returns purpose-specific writing context from one PostgreSQL snapshot', {
+  skip: !READY_MODULES.includes('story'),
+  timeout: 120_000,
+}, async t => {
+  const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-writing-context-pg-'));
+  const persistence = createPostgresPersistence(DATABASE_URL);
+  let host;
+  let http;
+  t.after(async () => {
+    await closeMcpClient(http);
+    await host?.close().catch(() => undefined);
+    await persistence.close();
+    await rm(rootDir, { recursive: true, force: true });
+  });
+
+  const project = { id: randomUUID(), title: `Writing context ${randomUUID()}` };
+  const foreign = { id: randomUUID(), title: `Foreign work ${randomUUID()}` };
+  host = await startAdmissionHost({
+    cacheDirectory: resolve(rootDir, 'module-cache'),
+    usageDirectory: resolve(rootDir, 'host-history'),
+    assignedProjects: [project],
+    otherClientProjects: [foreign],
+  });
+  const ids = Object.fromEntries(['volume', 'chapter', 'first', 'empty', 'last', 'foreignScene'].map(name => [name, randomUUID()]));
+  const createDocument = (transaction, projectId, documentId, kind, title, orderKey, markdown, parentId) =>
+    transaction.createDocument({
+      projectId,
+      documentId,
+      ...(parentId ? { parentId } : {}),
+      kind,
+      title,
+      orderKey,
+      markdown,
+      authorId: 'writing-context-acceptance',
+      idempotencyKey: randomUUID(),
+    });
+  await persistence.transaction(async transaction => {
+    await createDocument(transaction, project.id, ids.volume, 'volume', 'Volume', '0001', '');
+    await createDocument(transaction, project.id, ids.chapter, 'chapter', 'Chapter', '0001', '', ids.volume);
+    for (const [id, title, orderKey, markdown] of [
+      [ids.first, 'First', '0001', '彼は言葉を失う。扉が閉じた。'],
+      [ids.empty, 'Empty', '0002', ''],
+      [ids.last, 'Last', '0003', '翌朝、雨だった。'],
+    ]) {
+      await createDocument(transaction, project.id, id, 'scene', title, orderKey, markdown, ids.chapter);
+    }
+    for (const [key, appears] of [
+      [ids.first, ['char-uma']],
+      [ids.empty, ['char-missing']],
+    ]) {
+      await transaction.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'core.document-paths',
+        key,
+        expectedVersion: null,
+        value: { metadata: { appears } },
+      });
+    }
+    await transaction.saveModuleRecord({
+      projectId: project.id,
+      moduleId: 'core.artifacts',
+      key: 'bible/characters/char-uma/profile.yaml',
+      expectedVersion: null,
+      value: { content: 'id: char-uma\ntype: character\nname: Uma\n' },
+    });
+    await createDocument(transaction, foreign.id, ids.foreignScene, 'scene', 'Foreign', '0001', 'FOREIGN-SECRET');
+  });
+
+  http = await startHttpClient(host, project.id);
+  const call = async (name, args) => success(await http.client.callTool({ name, arguments: args }), `MCP ${name}`);
+  const saved = await call('invoke_action', {
+    action_id: 'core.vocabulary.save',
+    input: {
+      expression: '言葉を失う',
+      rating: 'avoid',
+      source: { documentId: ids.first, fromUtf16: 2, toUtf16: 7, quote: '言葉を失う' },
+      idempotencyKey: randomUUID(),
+    },
+  });
+  const changeSet = saved.data.changeSet;
+  const changeSetPath = `/api/v1/persistence/projects/${project.id}/changesets/${changeSet.id}`;
+  for (const [operation, expectedVersion] of [
+    ['approve', changeSet.version],
+    ['apply', changeSet.version + 1],
+  ]) {
+    const response = await apiRequest(host, `${changeSetPath}/${operation}`, {
+      method: 'POST',
+      accessToken: host.credentials.owner,
+      body: { expectedVersion },
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
+
+  const context = (sceneId, purpose, extra = {}) => call('get_writing_context', { scene_id: sceneId, purpose, ...extra });
+  const values = (result, kind) => result.data.parts.filter(part => part.kind === kind).map(part => part.value);
+
+  const continuation = await context(ids.empty, 'continuation');
+  assert.equal(values(continuation, 'manuscript')[0].text, '');
+  assert.equal(values(continuation, 'previous-scene-tail')[0].sceneId, ids.first);
+  assert.equal(values(continuation, 'next-scene-head')[0].text, '翌朝、雨だった。');
+  assert.equal(values(continuation, 'entity')[0].entityId, 'char-uma');
+  const [vocabulary] = values(continuation, 'vocabulary');
+  assert.equal(vocabulary.rating, 'avoid');
+  assert.equal(vocabulary.source.state, 'current');
+  assert.equal(vocabulary.source.quote, '言葉を失う');
+  assert.ok(continuation.data.gaps.some(gap => gap.code === 'target-manuscript-empty'));
+  assert.ok(continuation.data.gaps.some(gap => gap.code === 'linked-entity-missing' && gap.entityId === 'char-missing'));
+
+  // The cited neighbor is readable again at the revision the package named.
+  const previous = values(continuation, 'previous-scene-tail')[0];
+  const source = await call('get_scene_context', { scene_id: previous.sceneId });
+  assert.equal(source.data.manuscriptFileRevision, previous.revision);
+  assert.ok(source.data.manuscript.body.endsWith(previous.text));
+  assert.deepEqual(source.snapshot, continuation.snapshot);
+
+  const revision = await context(ids.first, 'revision');
+  assert.equal(values(revision, 'manuscript')[0].text, '彼は言葉を失う。扉が閉じた。');
+  assert.ok(revision.data.gaps.some(gap => gap.code === 'no-previous-scene'));
+
+  const bounded = await context(ids.last, 'revision', { budget: 256 });
+  assert.ok(bounded.data.used <= 256);
+  assert.ok(bounded.data.omitted > 0);
+  assert.ok(bounded.data.omissions.every(item => item.reason));
+
+  const crossWork = await http.client.callTool({
+    name: 'get_writing_context',
+    arguments: { scene_id: ids.foreignScene, purpose: 'revision' },
+  });
+  errorCode(crossWork, 'another work scene');
+  assert.doesNotMatch(JSON.stringify(crossWork), /FOREIGN-SECRET/u);
+  await assert.rejects(startHttpClient(host, foreign.id), 'an unassigned work must not be reachable');
+
+  // Modules that declare a dependency on Story stop first.
+  for (const dependent of ['assistant', 'speaker', 'semantic']) await host.runtime.disable(dependent);
+  await host.runtime.disable('story');
+  const stopped = await http.client.callTool({
+    name: 'get_writing_context',
+    arguments: { scene_id: ids.first, purpose: 'revision' },
+  });
+  assert.equal(errorCode(stopped, 'disabled Story'), 'MODULE_UNAVAILABLE');
+  success(await http.client.callTool({ name: 'invoke_action', arguments: { action_id: 'core.status', input: {} } }), 'MCP Core status');
+});

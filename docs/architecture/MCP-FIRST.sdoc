@@ -117,6 +117,8 @@ MID: 750f4883a4229de1761a425faba7c31d
 STATEMENT: >>>
 Storyのsnapshot projection、既存のwriting contextとmanifest、Knowledge/Evidenceの読み取りを基礎にする。Contextはproject、snapshot、target、purpose、perspective、上限付きbudgetで選び、安定したID、revision、source quote、確度、除外、切り詰めの情報を含める。読者向けviewでは未公開の事実を除外し、登場人物向けviewでは未取得の知識を除外する。過去のsnapshotから現在のknowledgeを暗黙に読み取らない。内部LLMに依存せず、決定論的な順位付けと上限付き検索を使う。prompt previewはローカルの書式整形用機能として提供してよいが、実行の前提条件にしない。
 
+用途（purpose）は続きの執筆（continuation）と改稿（revision）とする。作者視点では、対象シーンに加えて、直前シーンの末尾、直後シーンの冒頭、作者が登録した関連の先にある人物・設定、作者が「好き」「避けたい」と評価した語彙を同じpackageで返す。続きの執筆では直前シーンの関連も含め、予算超過時は対象本文の末尾側を残す。欠損、省略、切り詰めは理由を付けて返す。語彙が固定snapshotと一致して読めない場合は含めない。登場人物・読者視点には、これらを追加しない。
+
 外部clientはcontextを読み、Codexiaの外で代替案を生成し、source snapshotとrevisionの前提条件を付けた型付き変更を送信して、永続的なproposal IDを受け取る。提案モードでは作者が既存UIで変更内容を確認して明示的に承認する。共同執筆モードで許可されたActionは、その要求自身を同じtransactionで適用する。既存のPostgreSQL transactionはread/write setを検証して変更を適用する。再試行では安定した識別子を使う。入力のstale、変更の競合、応答の喪失があっても、データを上書きせずレビュー・復旧の機会を保つ。
 <<<
 
