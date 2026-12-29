@@ -54,7 +54,8 @@ export function applyNarrativeDecisions(findings: readonly NarrativeFinding[], d
 export async function narrativeFindings(story: LoadedStorySnapshot, sceneId?: string): Promise<NarrativeFinding[]> {
   const result: NarrativeFinding[] = [];
   const scenes = buildSceneLocationInfos(story).data;
-  if (sceneId && !scenes.some(scene => scene.sceneId === sceneId)) throw new TypeError('Unknown narrative scene');
+  if (sceneId && !scenes.some(scene => scene.sceneId === sceneId))
+    throw Object.assign(new Error(`Scene not found: ${sceneId}`), { code: 'not_found' });
   const index = temporalIndex(story);
   for (const scene of scenes.filter(row => !sceneId || row.sceneId === sceneId)) {
     const entity = requireStoryEntity(story, scene.sceneId);
