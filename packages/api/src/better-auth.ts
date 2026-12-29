@@ -3,7 +3,7 @@ import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getCurrentAdapter } from '@better-auth/core/context';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
-import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema } from '@codexia/contracts';
+import { type ProjectDelegations, projectDelegationsSchema } from '@codexia/contracts';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -35,7 +35,7 @@ import {
   readMcpClientRevision,
 } from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
-import { hasPermission, mayCoauthor, permittedProjectIds } from './member-access.js';
+import { boundedMemberDelegations } from './member-access.js';
 import { findMemberMcpGrant, isActiveMember, memberManagement } from './members.js';
 import {
   activeOwnerOidcRecord,
@@ -250,28 +250,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     if (!grant) return undefined;
     const access = await config.memberAccess.read(userId);
     if (!access) return undefined;
-    const readable = new Set(permittedProjectIds(access));
-    const delegations = Object.fromEntries(
-      Object.entries(projectDelegationsSchema.parse(grant.delegations))
-        .filter(([id]) => readable.has(id))
-        .map(([id, value]) => [
-          id,
-          {
-            compute: value.compute,
-            effects: Object.fromEntries(
-              CHANGE_OPERATION_EFFECTS.map(effect => [
-                effect,
-                !hasPermission(access, id, 'propose')
-                  ? 'deny'
-                  : value.effects[effect] === 'apply' &&
-                      (!mayCoauthor(access, id) || (effect === 'project-settings' && !hasPermission(access, id, 'manage')))
-                    ? 'propose'
-                    : value.effects[effect],
-              ]),
-            ) as typeof value.effects,
-          },
-        ]),
-    ) as ProjectDelegations;
+    const delegations = boundedMemberDelegations(access, projectDelegationsSchema.parse(grant.delegations));
     return { grant, access, delegations };
   }
   return {

@@ -1204,20 +1204,36 @@ preparedAuthorTest('a departure ZIP is imported as a new work with its current m
   await transfer.locator('summary').click();
   const input = transfer.locator('input[type="file"]');
   let imports = 0;
+  const isImport = (request: Request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/persistence/import';
   page.on('request', request => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/persistence/import') imports++;
+    if (isImport(request)) imports++;
   });
+  const importResponse = () => page.waitForResponse(response => isImport(response.request()));
   await input.setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('not a ZIP') });
   await expect(page.getByRole('alert').filter({ hasText: '離脱用ZIPが破損' })).toBeVisible();
   expect(imports).toBe(0);
   const archive = { name: 'work.zip', mimeType: 'application/zip', buffer: await zipResponse.body() };
+  const firstResponse = importResponse();
   await input.setInputFiles(archive);
+  const first = await firstResponse;
+  expect(first.status()).toBe(201);
+  const imported = await first.json();
+  expect(imported.replayed).toBe(false);
   await expect(transfer.getByRole('status').filter({ hasText: '新しい作品として離脱用ZIPを取り込みました。' })).toContainText(
     '現在の原稿だけです',
   );
-  expect(new URL(page.url()).pathname).not.toContain(`/projects/${fixture.project.id}/`);
+  expect(imported.project.id).not.toBe(fixture.project.id);
+  // The initial import selects the work first, then the saved scene opens asynchronously.
+  await expect.poll(() => new URL(page.url()).pathname).toContain(`/projects/${imported.project.id}/scenes/`);
+  await expect(manuscriptEditor(page)).toBeVisible();
+  await expect.poll(() => readManuscriptMarkdown(page)).toBe(markdown);
+  await expectServerSaved(page);
   expect(imports).toBe(1);
+  const replayResponse = importResponse();
   await input.setInputFiles(archive);
+  const replay = await replayResponse;
+  expect(replay.status()).toBe(201);
+  expect(await replay.json()).toMatchObject({ replayed: true, project: { id: imported.project.id } });
   await expect(transfer.getByRole('status').filter({ hasText: 'この離脱用ZIPは既に取り込み済みです。' })).toBeVisible();
   expect(imports).toBe(2);
 });

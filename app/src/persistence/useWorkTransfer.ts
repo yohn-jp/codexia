@@ -170,6 +170,8 @@ export function useWorkTransfer(
       const raw: unknown = isZip ? await (await import('./open-work-import')).readOpenWorkZip(file) : JSON.parse(await file.text());
       const imported = await api.importWorkArchive(raw);
       upsertProject(imported.project);
+      const replayNotice = imported.replayed ? `この${source}は既に取り込み済みです。` : null;
+      const keptNotice = replayNotice ?? `${sourceFile}は取り込み済みです。`;
       // Every outcome below follows a committed import, so each one reports what the import could not carry over.
       const carriedNotice =
         (isZip ? ' 取り込んだのは作品名・目次・現在の原稿だけです。履歴、削除済み文書、作品設定、知識、根拠などは含まれません。' : '') +
@@ -189,15 +191,11 @@ export function useWorkTransfer(
           : latestEditor?.document.projectId === importEditorIdentity.projectId &&
             latestEditor.document.id === importEditorIdentity.documentId;
       if (!isSelectionCurrent() || !sameSelection || !sameEditor) {
-        setWorkTransferStatus(
-          `${sourceFile}は取り込み済みです。現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
-        );
+        setWorkTransferStatus(`${keptNotice}現在の選択を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
         return;
       }
       if (!protectedSelection || !coordinator.confirmTransition()) {
-        setWorkTransferStatus(
-          `${sourceFile}は取り込み済みです。元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`,
-        );
+        setWorkTransferStatus(`${keptNotice}元の原稿を保持しました。取り込み済みの作品は一覧から開けます。${carriedNotice}`);
         return;
       }
       const protectedInterveningInput = Boolean(
@@ -210,7 +208,7 @@ export function useWorkTransfer(
       setDocumentId('');
       setProjectId(imported.project.id);
       setWorkTransferStatus(
-        (imported.replayed ? `この${source}は既に取り込み済みです。` : `新しい作品として${source}を取り込みました。`) +
+        (replayNotice ?? `新しい作品として${source}を取り込みました。`) +
           (protectedInterveningInput ? ' 待機中の原稿は回復下書きに保護しました。' : '') +
           carriedNotice,
       );

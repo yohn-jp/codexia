@@ -1,4 +1,4 @@
-import { COAUTHOR_PERMISSIONS } from '@codexia/contracts';
+import { CHANGE_OPERATION_EFFECTS, COAUTHOR_PERMISSIONS, type ProjectDelegations } from '@codexia/contracts';
 import { runClientTransaction } from '@codexia/persistence-postgres';
 import type { Pool, PoolClient } from 'pg';
 
@@ -41,6 +41,39 @@ export function mayApplyOperations(access: MemberAccess, projectId: string, oper
 /** A member's client applies directly only while the member may both write and approve that work. */
 export function mayCoauthor(access: MemberAccess, projectId: string): boolean {
   return COAUTHOR_PERMISSIONS.every(permission => hasPermission(access, projectId, permission));
+}
+
+/**
+ * The member assignment bounds both the delegation accepted at registration and its current effective permissions.
+ * Assignment loss removes unreadable works, denies proposals without propose, and demotes apply without coauthor
+ * authority (or manage for project settings). Token scope is applied separately by the OAuth admission.
+ */
+export function boundedMemberDelegations(access: MemberAccess, delegations: ProjectDelegations): ProjectDelegations {
+  return Object.fromEntries(
+    Object.entries(delegations)
+      .filter(([id]) => hasPermission(access, id, 'read'))
+      .map(([id, value]) => {
+        const propose = hasPermission(access, id, 'propose');
+        const coauthor = mayCoauthor(access, id);
+        const manage = hasPermission(access, id, 'manage');
+        return [
+          id,
+          {
+            compute: value.compute,
+            effects: Object.fromEntries(
+              CHANGE_OPERATION_EFFECTS.map(effect => [
+                effect,
+                !propose
+                  ? 'deny'
+                  : value.effects[effect] === 'apply' && (!coauthor || (effect === 'project-settings' && !manage))
+                    ? 'propose'
+                    : value.effects[effect],
+              ]),
+            ) as typeof value.effects,
+          },
+        ];
+      }),
+  );
 }
 
 export function permittedProjectIds(access: MemberAccess, permission: MemberPermission = 'read'): string[] {

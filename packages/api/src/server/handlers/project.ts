@@ -17,7 +17,7 @@ import {
   requirePathParam,
 } from '../http-support.js';
 import type { ProjectAccess } from '../project-access.js';
-import { discloseProposalStatus } from '../receipt-read.js';
+import { canReadProposalApplication, discloseProposalStatus } from '../receipt-read.js';
 import { isVisibleProposal, optionalSnapshot, parseRecentActivityInput } from '../request-input.js';
 import { createScratch } from '../scratch.js';
 
@@ -251,7 +251,12 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const applied = { proposal: { operations: [body as ChangeOperation] } } as ProposalStatus;
       if (member && !isVisibleProposal(applied, canReviewPrivateChangeSets))
         throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      json(201, await store.apply(projectId, body as ChangeOperation, applier));
+      json(
+        201,
+        await store.apply(projectId, body as ChangeOperation, applier, (status, receipt) =>
+          canReadProposalApplication(status, !member, undefined, receipt),
+        ),
+      );
       return;
     },
     project_scratch_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {
