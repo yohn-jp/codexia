@@ -1464,7 +1464,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
       );
     }
   }
-  const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
+  const unchanged =
+    !cfg.schemaChange &&
+    !held &&
+    hadUnit &&
+    currentImage === cfg.image &&
+    fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
   // The API epoch may move forward under explicit approval, with a verified backup. In a held resumption the current release record
   // was verified above to be the retained prior one.
   const priorIdentity = hadUnit ? json(release).identity : undefined;

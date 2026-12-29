@@ -248,6 +248,7 @@ test('a failed search can retry the same conditions and open a recovered result'
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
     const opened: string[] = [];
+    const oldNavigation = deferred<void>();
     const submitted: unknown[] = [];
     const ids = [
       '00000000-0000-4000-8000-000000000001',
@@ -283,6 +284,7 @@ test('a failed search can retry the same conditions and open a recovered result'
       },
       navigateDocument: async path => {
         opened.push(path);
+        if (path === reference(ids[2])) await oldNavigation.promise;
       },
     });
     assert.match(panel.status.textContent, /検索語を入力/u);
@@ -313,8 +315,16 @@ test('a failed search can retry the same conditions and open a recovered result'
     await settle();
     assert.deepEqual(opened, [reference(ids[1]), reference(ids[0])]);
 
+    const oldOpen = rows[2]?.find(node => node.tagName === 'button');
+    assert.ok(oldOpen);
+    oldOpen.click();
     panel.run.click();
     await settle();
+    const currentStatus = panel.status.textContent;
+    oldNavigation.reject(new Error('old navigation failed'));
+    await settle();
+    assert.equal(panel.status.textContent, currentStatus, 'an old navigation failure must not replace the current search status');
+    assert.equal(oldOpen.listeners.get('click')?.length, 0, 'replaced result buttons release their listeners');
     assert.equal(panel.results.children.length, 1, 'unavailable semantic results must not appear alongside the lexical fallback');
     assert.match(panel.status.textContent, /意味検索の結果は取得できませんでした/u);
     assert.doesNotMatch(panel.status.textContent, /意味検索 \d+ 件/u);

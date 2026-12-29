@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { delegationPreset } from '@codexia/contracts';
+import { delegationPreset, type ProposalStatus, sameDelegations } from '@codexia/contracts';
+import { boundedMemberDelegations, type MemberAccess } from './member-access.js';
 import { createOAuthMcpAuthenticator } from './oauth-mcp.js';
+import { canReadProposalApplication, discloseProposalStatus } from './server/receipt-read.js';
 
 const issuer = 'https://api.codexia.example/api/auth';
 const audience = 'https://api.codexia.example/mcp';
@@ -176,4 +178,60 @@ test('MCP admission requires the strict access-token type, authorization party, 
       return true;
     });
   }
+});
+
+test('member registration and effective delegation use the same bound from the current assignment', () => {
+  const grant = delegationPreset('apply');
+  const assignments = { read: grant, propose: grant, coauthor: grant, manage: grant, hidden: grant };
+  const access: MemberAccess = {
+    userId: 'member',
+    active: true,
+    createProjects: false,
+    projects: new Map([
+      ['read', new Set(['read'])],
+      ['propose', new Set(['read', 'propose'])],
+      ['coauthor', new Set(['read', 'propose', 'write', 'approve'])],
+      ['manage', new Set(['read', 'propose', 'write', 'approve', 'manage'])],
+    ]),
+  };
+  const bounded = boundedMemberDelegations(access, assignments);
+  assert.deepEqual(bounded, {
+    read: delegationPreset('read'),
+    propose: delegationPreset('propose'),
+    coauthor: { ...grant, effects: { ...grant.effects, 'project-settings': 'propose' } },
+    manage: grant,
+  });
+  assert.equal(sameDelegations(assignments, bounded), false);
+  assert.equal(sameDelegations(bounded, boundedMemberDelegations(access, bounded)), true);
+  assert.deepEqual(boundedMemberDelegations({ ...access, active: false }, assignments), {});
+});
+
+test('proposal replay and read share the coauthor receipt visibility boundary', () => {
+  const status: ProposalStatus = {
+    proposal: { id: 'example', snapshot: { projectId: 'project', projectVersion: 1 }, source: 'mcp', operations: [] },
+    state: 'applied',
+    approvedOperationIds: ['operation'],
+    appliedOperationIds: ['operation'],
+    stale: false,
+    coauthor: { subject: 'member', clientId: 'client', grantRevision: 1, beforeProjectVersion: 1, afterProjectVersion: 2 },
+    applications: [{ operationId: 'operation', generation: 1, projectVersion: 2, revisions: [], appliedBy: 'mcp:client:member' }],
+  };
+  for (const [owner, reader, visible] of [
+    [true, undefined, true],
+    [false, { userId: 'member', clientId: 'client' }, true],
+    [false, { userId: 'member', clientId: 'another' }, false],
+    [false, { userId: 'another', clientId: 'client' }, false],
+    [false, undefined, false],
+  ] as const) {
+    assert.equal(canReadProposalApplication(status, owner, reader, status.applications[0]), visible);
+    assert.deepEqual(discloseProposalStatus(status, owner, reader).applications, visible ? status.applications : []);
+  }
+  // Even an ordinary record carrying a copy of a coauthor receipt cannot establish the original client identity.
+  const { coauthor: _identity, ...ordinary } = status;
+  const [privateReceipt] = status.applications;
+  assert.ok(privateReceipt);
+  const ordinaryReceipt = { ...privateReceipt, appliedBy: 'owner' };
+  ordinary.applications = [...ordinary.applications, ordinaryReceipt];
+  assert.deepEqual(discloseProposalStatus(ordinary, false, { userId: 'member', clientId: 'client' }).applications, [ordinaryReceipt]);
+  assert.deepEqual(discloseProposalStatus(ordinary, true).applications, ordinary.applications);
 });

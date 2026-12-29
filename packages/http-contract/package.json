@@ -10,7 +10,7 @@
     "check-generated": "node scripts/generate-fastify.mjs --verify-determinism",
     "lint": "pnpm run generate:openapi && pnpm run lint:generated",
     "typecheck": "tsp compile src/main.tsp --no-emit && tsc -p tsconfig.json",
-    "test": "pnpm run check-generated && node --test test/*.test.mjs test/*.test.ts && pnpm run lint:generated && node scripts/check-breaking.mjs",
+    "test": "pnpm run check-generated && node scripts/oasdiff.mjs && node --test test/*.test.mjs test/*.test.ts && pnpm run lint:generated && node scripts/check-breaking.mjs",
     "generate": "node scripts/generate-fastify.mjs",
     "generate:openapi": "node scripts/generate-openapi.mjs",
     "lint:generated": "redocly lint openapi/codexia.openapi.yaml --config redocly.yaml"

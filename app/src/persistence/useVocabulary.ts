@@ -1,4 +1,4 @@
-import { codePointLength, HIERARCHY_KINDS, LITERAL_SEARCH_QUERY_MAX_LENGTH, type SnapshotId } from '@codexia/contracts';
+import { codePointLength, isHierarchyKind, LITERAL_SEARCH_QUERY_MAX_LENGTH, type SnapshotId } from '@codexia/contracts';
 import { VOCABULARY_EXPRESSION_MAX_LENGTH, type VocabularyEntry, type VocabularyRating } from '@codexia/contracts/vocabulary';
 import type { ChangeSet, ChangeSetResult } from '@codexia/persistence-contracts';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
@@ -78,7 +78,7 @@ export function vocabularyDraft(
   document: { documentId: string; revisionId: string; title: string; kind: string; unsaved: boolean },
 ): VocabularyDraft {
   const expression = selection.text;
-  if (!(HIERARCHY_KINDS as readonly string[]).includes(document.kind))
+  if (!isHierarchyKind(document.kind))
     return { ...emptyDraft, expression, sourceNotice: '出典にできるのは巻・章・シーンの本文だけです。出典なしになります。' };
   if (document.unsaved)
     return { ...emptyDraft, expression, sourceNotice: '本文が未保存のため出典なしになります。出典を残すには先に本文を保存してください。' };

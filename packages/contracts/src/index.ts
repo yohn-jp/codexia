@@ -389,6 +389,13 @@ export interface ProposalStatus {
   appliedOperationIds: string[];
   stale: boolean;
 }
+/**
+ * Coauthor application evidence is private. The server-derived MCP actor marker also identifies a receipt whose
+ * original coauthor identity is not proved by the enclosing proposal. It must not acquire public visibility by copying.
+ */
+export function isPrivateProposalApplication(status: ProposalStatus, receipt: ApplyReceipt): boolean {
+  return status.coauthor !== undefined || receipt.appliedBy?.startsWith('mcp:') === true;
+}
 export interface Approval {
   proposalId: string;
   operationIds: string[];

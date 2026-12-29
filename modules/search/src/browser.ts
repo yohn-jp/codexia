@@ -94,12 +94,21 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
   status.textContent = prompt;
   const results = element('ol', undefined, 'list');
   let generation = 0;
+  const resultCleanups: Array<() => void> = [];
+  const clearResults = () => {
+    for (const dispose of resultCleanups.splice(0)) dispose();
+    results.replaceChildren();
+  };
+  cleanup.push(() => {
+    generation += 1;
+    clearResults();
+  });
   let hasSearched = false;
   let conditionsInvalidated = false;
   const onConditionsChange = () => {
     if (!hasSearched || context.signal.aborted) return;
     generation += 1;
-    results.replaceChildren();
+    clearResults();
     run.ariaDisabled = null;
     run.textContent = '検索';
     if (!conditionsInvalidated) status.textContent = '検索条件が変更されました。再検索してください。';
@@ -128,7 +137,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
       useNlp: useNlp.checked,
       includeSemantic: includeSemantic.checked,
     };
-    results.replaceChildren();
+    clearResults();
     // Keep keyboard focus on the action so the same button can retry after a failure.
     run.ariaDisabled = 'true';
     run.textContent = '検索中';
@@ -163,6 +172,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
           const open = form.button(`この文書を開く: ${targetTitle ?? title}`);
           open.dataset.testid = 'search-result-open';
           const onOpen = async () => {
+            if (context.signal.aborted || current !== generation) return;
             if (!context.navigateDocument) {
               status.textContent = DOCUMENT_NAVIGATION_UNAVAILABLE;
               return;
@@ -170,11 +180,12 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
             try {
               await context.navigateDocument(path);
             } catch (error) {
-              status.textContent = error instanceof Error ? error.message : String(error);
+              if (!context.signal.aborted && current === generation)
+                status.textContent = error instanceof Error ? error.message : String(error);
             }
           };
           open.addEventListener('click', onOpen);
-          cleanup.push(() => open.removeEventListener('click', onOpen));
+          resultCleanups.push(() => open.removeEventListener('click', onOpen));
           item.append(open);
         }
         results.append(item);
@@ -264,7 +275,7 @@ function searchPanel(root: HTMLElement, context: SearchBrowserContext, form: Pan
     generation += 1;
     run.disabled = true;
     status.textContent = '';
-    results.replaceChildren();
+    clearResults();
   };
   context.signal.addEventListener('abort', onAbort, { once: true });
   cleanup.push(() => context.signal.removeEventListener('abort', onAbort));

@@ -510,6 +510,21 @@ test('an unchanged image and Quadlet still converge the certified helpers', () =
   }
 });
 
+test('an approved schema repair on an unchanged image runs the maintenance transaction rather than a no-op', () => {
+  withUpdateFixture(target => {
+    const deploy = runUpdate(target, {
+      image: target.env.CODEXIA_TEST_PREVIOUS_IMAGE,
+      config: { schemaChange: { ...schema, target: schema.from } },
+      env: { CODEXIA_TEST_SCHEMA_RECEIPT: priorReceipt },
+    });
+    assert.equal(deploy.status, 0, deploy.stderr);
+    const calls = readFileSync(target.logFile, 'utf8');
+    assert.match(calls, /helper candidate codexia-auth-runtime-bootstrap apply-maintenance locked/u);
+    assert.match(calls, /sudo -n \/usr\/local\/sbin\/codexia-api-gate open/u);
+    assert.equal(existsSync(path.join(target.stateDir, 'deploy-transaction.json')), false);
+  });
+});
+
 // The installed runner is the only path from the long-running executor to a backup; there is no timer.
 function runBackupRunner(target) {
   return spawnSync('bash', [new URL('../../../deploy/backup/backup-runner.sh', import.meta.url).pathname, backupRunId], {

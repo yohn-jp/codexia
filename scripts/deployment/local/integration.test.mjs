@@ -308,14 +308,21 @@ for (const previousFrontend of [false, true])
     }
   });
 
-for (const steps of [1, 0]) {
-  test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps`, async () => {
+for (const [steps, sameImage] of [
+  [1, false],
+  [0, false],
+  [0, true],
+]) {
+  test(`an interrupted schema update passes the held release and approved residual plan for ${steps} remaining steps (same image: ${sameImage})`, async () => {
     const s = scenario('r8');
     try {
       const release = await s.deps.acquireRelease();
       const candidate = release.admission.certificate;
-      const prior = s.readWorld().host.releaseCertificate;
-      candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
+      const prior = sameImage ? candidate : s.readWorld().host.releaseCertificate;
+      if (!sameImage) candidate.identity.migrationFingerprint = `sha256:${h('9')}`;
+      else {
+        fs.writeFileSync(path.join(s.state, 'deployed-release.json'), JSON.stringify({ image: candidate.image }));
+      }
       const held = {
         from: prior.identity.migrationFingerprint,
         target: candidate.identity.migrationFingerprint,
@@ -329,6 +336,7 @@ for (const steps of [1, 0]) {
         const world = await observeWorld();
         if (!s.calls().length) {
           world.host.backend = { state: 'held', priorImage: prior.image };
+          world.host.releaseCertificate = prior;
           world.host.transaction = { format: 'codexia-deploy-transaction/v2', phase: 'pending', sha256: h('5'), schemaChange: held };
           world.host.topology.systemUnits.gateState = 'closed';
           if (steps === 0) world.host.database.schemaFingerprint = held.target;

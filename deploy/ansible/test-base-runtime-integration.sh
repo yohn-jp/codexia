@@ -530,24 +530,7 @@ test "$(fixture_admin_psql -X -qAt -U codexia_admin -d postgres -c "SELECT pg_ge
 # Seed the disposable adoption fixture directly from the sole declarative source.
 # The production planner and atomic application are exercised by the DB contract tests.
 schema_directory="$repo_root/packages/persistence-postgres/schema"
-schema_fingerprint="$(python3 - "$schema_directory" <<'PY'
-import hashlib, json, pathlib, sys
-directory = pathlib.Path(sys.argv[1])
-names = ['codexia_activity.sql', 'codexia_job_history.sql', 'codexia_speaker_state.sql', 'public.sql']
-if (directory / 'auth-catalog.json').exists(): names.append('auth-catalog.json')
-contents = {name: (directory / name).read_bytes() for name in names}
-steps = json.loads((directory / 'migrations/steps.json').read_text())
-for step in [item if isinstance(item, str) else item['id'] for item in steps]:
-    for suffix in ('.sql', '.auth.sql'):
-        source = directory / f'migrations/{step}{suffix}'
-        if source.exists():
-            contents[f'migrations/{step}{suffix}'] = source.read_bytes()
-if steps:
-    contents['migrations/steps.json'] = json.dumps(steps, separators=(',', ':')).encode()
-pairs = [[name, hashlib.sha256(contents[name]).hexdigest()] for name in sorted(contents)]
-print('sha256:' + hashlib.sha256(json.dumps(pairs, separators=(',', ':')).encode()).hexdigest())
-PY
-)"
+schema_fingerprint="$(node "$repo_root/scripts/deployment/engine/schema-fingerprint.mjs")"
 {
   printf 'BEGIN;\nSET LOCAL ROLE codexia_owner;\n'
   for schema in public codexia_job_history codexia_activity codexia_speaker_state; do

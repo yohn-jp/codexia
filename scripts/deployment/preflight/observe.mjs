@@ -257,6 +257,7 @@ function deriveBackend(host, edge, target, installedCertificate, context, ctx) {
       changeAxes.push('sql-ledger');
     if (writer.authMode !== 'better-auth') changeAxes.push('auth-mode');
     if (heldRelease) {
+      changeAxes.push('backend');
       // Publication is closed, so the public identity cannot be read; the retained prior release stands in for it.
       state.B = epochEligible && identity.persistenceFormat === target.backend.persistenceFormat ? 'held' : 'incompatible';
       return;
