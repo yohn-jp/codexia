@@ -8,7 +8,9 @@ import {
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
+  portableDocumentHierarchyError,
   portableOrderKeys,
+  portableWorkText,
 } from '@codexia/contracts';
 import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
 import { VOCABULARY_MODULE, vocabularyRecord } from '@codexia/contracts/vocabulary';
@@ -49,7 +51,7 @@ import { httpContract } from './http-contract.js';
 export const WORK_ARCHIVE_FORMAT = 'codexia-work/v1' as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const id = z.string().regex(UUID);
-const nonEmpty = z.string().min(1).max(512);
+const nonEmpty = portableWorkText;
 const jsonObject = z.record(z.string(), z.unknown());
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 const reviewBasisSchema = z.tuple([sha256, z.enum(EVIDENCE_ROLES), id, sha256]);
@@ -364,20 +366,8 @@ function validateGraph(archive: WorkArchive): void {
   const activeAnchors = new Set(archive.evidence.anchors.map(item => item.id));
   const unresolvedAnchors = new Set(archive.evidence.unresolved.anchors.map(item => item.id));
   const assertions = new Set(archive.evidence.assertions.map(item => item.id));
-  const validatedAncestors = new Set<string>();
-  for (const document of archive.documents) {
-    if (validatedAncestors.has(document.id)) continue;
-    const visited = new Set<string>([document.id]);
-    let parent = document.parentId;
-    while (parent !== null && !validatedAncestors.has(parent)) {
-      if (visited.has(parent)) fail(400, 'INVALID_WORK_ARCHIVE', 'Document hierarchy contains a cycle');
-      visited.add(parent);
-      const target = documents.get(parent);
-      if (!target) fail(400, 'INVALID_WORK_ARCHIVE', 'Document parent reference is missing');
-      parent = target.parentId;
-    }
-    for (const id of visited) validatedAncestors.add(id);
-  }
+  const hierarchyError = portableDocumentHierarchyError(documents);
+  if (hierarchyError) fail(400, 'INVALID_WORK_ARCHIVE', hierarchyError);
   for (const alias of archive.knowledge.aliases) {
     if (!nodes.has(alias.nodeId)) fail(400, 'INVALID_WORK_ARCHIVE', 'Alias references a missing node');
   }

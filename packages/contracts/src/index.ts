@@ -105,6 +105,28 @@ export interface ScopeRevision {
   prefix: string;
   revision: string;
 }
+/** The non-empty text bound of the codexia-work/v1 exchange (wire contract). */
+export const portableWorkText = z.string().min(1).max(512);
+
+/** Check the current document forest using the portable exchange's required parent links. */
+export function portableDocumentHierarchyError(documents: ReadonlyMap<string, { parentId: string | null }>): string | undefined {
+  const validatedAncestors = new Set<string>();
+  for (const [id, document] of documents) {
+    if (validatedAncestors.has(id)) continue;
+    const visited = new Set<string>([id]);
+    let parent = document.parentId;
+    while (parent !== null && !validatedAncestors.has(parent)) {
+      if (visited.has(parent)) return 'Document hierarchy contains a cycle';
+      visited.add(parent);
+      const target = documents.get(parent);
+      if (!target) return 'Document parent reference is missing';
+      parent = target.parentId;
+    }
+    for (const ancestor of visited) validatedAncestors.add(ancestor);
+  }
+  return undefined;
+}
+
 /** The longest order key a portable work archive carries. */
 export const ORDER_KEY_MAX_LENGTH = 512;
 
