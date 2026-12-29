@@ -309,6 +309,13 @@ export class CoreReadModel {
     if (!found) fail(404, 'scene_not_found', 'Document not found');
     return found;
   }
+  /** History is attributed to one document, so two identifiers that resolve must name the same one. */
+  private findHistoryDocument(manifest: Manifest, manuscriptId: string, sceneId: string | undefined, index: SnapshotIndex): Document {
+    const document = this.findDocument(manifest, sceneId ?? manuscriptId, index),
+      named = index.firstDocumentByLookupId.get(manuscriptId);
+    if (named && named.id !== document.id) fail(400, 'document_mismatch', 'manuscriptId and sceneId name different documents');
+    return document;
+  }
   async readSceneSnapshot(projectId: string, sceneId: string, pinned?: SnapshotId) {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
@@ -500,7 +507,7 @@ export class CoreReadModel {
   ): Promise<{ snapshot: SnapshotId; snapshots: ManuscriptSnapshotMeta[] }> {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
-      document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
+      document = this.findHistoryDocument(manifest, manuscriptId, sceneId, index);
     const headRevisionId = document.headRevisionId;
     const page = headRevisionId
       ? await this.persistence.read(reader => reader.listRevisionsThroughHead(pid(projectId), document.id, 100, headRevisionId))
@@ -526,7 +533,7 @@ export class CoreReadModel {
   ): Promise<{ snapshot: SnapshotId; manuscriptSnapshot: ManuscriptSnapshot }> {
     const manifest = await this.snapshots.manifest(projectId, pinned),
       index = this.snapshotIndex(manifest),
-      document = this.findDocument(manifest, sceneId ?? manuscriptId, index);
+      document = this.findHistoryDocument(manifest, manuscriptId, sceneId, index);
     const headRevisionId = document.headRevisionId;
     const revision = headRevisionId
       ? await this.persistence.read(reader => reader.getRevision(pid(projectId), document.id, snapshotId as RevisionId, headRevisionId))

@@ -729,6 +729,20 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
     'MCP manuscript history read',
   ).data.manuscriptSnapshot;
   assert.equal(historical.body, 'Scene body.');
+  for (const [action_id, input] of [
+    ['core.manuscript-snapshots', { manuscriptId: hierarchy.noteId, sceneId }],
+    ['core.manuscript-snapshot', { manuscriptId: hierarchy.noteId, sceneId, snapshotId }],
+  ]) {
+    const mismatched = await http.client.callTool({ name: 'invoke_action', arguments: { action_id, input } });
+    assert.equal(errorCode(mismatched, action_id), 'DOCUMENT_MISMATCH');
+  }
+  success(
+    await http.client.callTool({
+      name: 'invoke_action',
+      arguments: { action_id: 'core.manuscript-snapshot', input: { manuscriptId: hierarchy.sceneId, sceneId, snapshotId } },
+    }),
+    'MCP history read with two identifiers of one document',
+  );
 
   const actionSceneList = success(
     await http.client.callTool({
