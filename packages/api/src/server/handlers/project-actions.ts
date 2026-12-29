@@ -24,6 +24,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
     allowedEffects?: readonly ActionDescriptor['effect'][],
     allowedProjectIds?: readonly string[],
     resolveNativeProposalActor?: () => Promise<string>,
+    resolvePublishingAuthor?: () => Promise<string>,
   ): Promise<ActionDescriptor[]> => {
     const reader = await freshReader(projectId);
     return runtime.listActions(
@@ -39,6 +40,8 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         allowedEffects,
         allowedProjectIds,
         resolveNativeProposalActor,
+        false,
+        resolvePublishingAuthor,
       ),
     );
   };
@@ -50,6 +53,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
       allowedProjectIds,
       mcpAllowedEffects,
       resolveNativeProposalActor,
+      resolvePublishingAuthor,
       json,
     }) => {
       json(200, {
@@ -60,6 +64,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
           mcpAllowedEffects,
           allowedProjectIds,
           resolveNativeProposalActor,
+          resolvePublishingAuthor,
         ),
       });
       return;
@@ -100,6 +105,7 @@ export function createProjectActionHandlers(deps: ProjectActionHandlerDependenci
         mcpAllowedEffects,
         allowedProjectIds,
         resolveNativeProposalActor,
+        resolvePublishingAuthor,
       );
       const descriptor = descriptors.find(item => item.id === actionId);
       if (!descriptor && admittedMcpClient) {

@@ -40,6 +40,11 @@ function defineAction<I, O>(inputSchema: ValueSchema<I>, id: string, effect: Mod
   };
 }
 
+/** Proposals made through `proposeOwnModuleRecord`, which only an author holding publish permission has. */
+function publishingWrite<I, O>(inputSchema: ValueSchema<I>, id: string, run: Runner<I, O>): ModuleAction {
+  return { ...defineAction(inputSchema, id, 'propose', run), publishingAuthorOnly: true };
+}
+
 const optionalString = (label: string) => z.string({ error: `${label} must be a string` }).optional();
 const optionalFlag = (label: string) =>
   z
@@ -177,7 +182,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(episodesInput, 'publishing.episodes.propose', 'propose', async (input, context) => {
+    publishingWrite(episodesInput, 'publishing.episodes.propose', async (input, context) => {
       if (!context.proposeOwnModuleRecord) throw new Error('Publishing episode proposals are unavailable');
       const existing = await readEpisodeMap(context);
       const document = mergeEpisodeMap(existing.document, input.episodes);
@@ -207,7 +212,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(shareCreateInput, 'publishing.shares.create', 'propose', async (input, context) => {
+    publishingWrite(shareCreateInput, 'publishing.shares.create', async (input, context) => {
       const project = await readPublishingProjectFromCore(context, { includeManuscripts: false });
       resolveShareScope(project, input.scope);
       const { grants, version } = await readShareGrants(context);
@@ -224,7 +229,7 @@ export function createPublishingActions(): ModuleAction[] {
   );
 
   actions.push(
-    defineAction(shareRevokeInput, 'publishing.shares.revoke', 'propose', async (input, context) => {
+    publishingWrite(shareRevokeInput, 'publishing.shares.revoke', async (input, context) => {
       const existing = await readShareGrants(context);
       const index = existing.grants.findIndex(grant => grant.id === input.id);
       const prior = existing.grants[index];

@@ -601,6 +601,7 @@ export class ModuleRuntime {
       const definition = this.sessions.get(id)?.definition;
       for (const action of definition?.actions ?? []) {
         if (action.authorOnly && host?.caller === 'external-agent') continue;
+        if (action.publishingAuthorOnly && host && !host.proposeOwnModuleRecord) continue;
         const job = copyActionJobDescriptor(action);
         actions.push({
           id: actionIdFor(id, action),

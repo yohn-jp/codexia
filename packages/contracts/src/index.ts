@@ -454,6 +454,8 @@ export interface ModuleAction {
   effect: ModuleEffect;
   /** Author decision: the host denies and hides this action for `external-agent` callers (e.g. MCP). */
   authorOnly?: true;
+  /** The action writes publishing settings: hidden from hosts that cannot attribute them to a publishing author. */
+  publishingAuthorOnly?: true;
   /** Declared by the owning module; the host records the exact outer action result privately. */
   job?: DomainJobDescriptor;
   inputSchema: ValueSchema;
