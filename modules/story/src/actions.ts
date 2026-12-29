@@ -1252,13 +1252,36 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.entities.list',
       read,
-      declaredInput(z.looseObject({ type: z.string().optional().describe('Entity type'), tag: z.string().optional() })),
+      declaredInput(
+        z.looseObject({
+          type: z.string().optional().describe('Entity type'),
+          tag: z.string().optional().describe('Only entities with this tag'),
+          page: z
+            .strictObject({
+              offset: z.int().min(0).default(0),
+              limit: z.int().min(1).max(500).default(100),
+              detail: z.boolean().default(false),
+            })
+            .optional()
+            .describe('Paginated summary by default on MCP; set detail for full attributes'),
+        }),
+      ),
       async (input, context) => {
         const story = await readStorySnapshot(context.reader);
-        return [...story.entities.values()]
+        const entities = [...story.entities.values()]
           .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
-          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'))
-          .map(entity => entityWithRevision(entity, story));
+          .sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id, 'ja'));
+        if (!input.page) return entities.map(entity => entityWithRevision(entity, story));
+        const { offset, limit, detail } = input.page;
+        const page = entities
+          .slice(offset, offset + limit)
+          .map(entity =>
+            detail
+              ? entityWithRevision(entity, story)
+              : { id: entity.id, type: entity.type, name: entity.name ?? entity.raw.title, revision: sourceEntityRevision(entity) },
+          );
+        const next = offset + page.length;
+        return { total: entities.length, entities: page, ...(next < entities.length ? { next_offset: next } : {}) };
       },
     ),
     defineStoryAction('story.entities.collection-revision', read, emptyInput, async (_input, context) => {

@@ -464,7 +464,9 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   const { tools, calls } = setup([], id => {
     if (id === 'story.volumes.tree')
       return { ok: true, snapshot, data: { tree: [{ volume: { id: 'vol-1', raw: { title: '第1巻' } }, chapters: [] }] } };
-    if (id === 'story.entities.list') return { ok: true, snapshot, data: [scene] };
+    if (id === 'story.entities.list') {
+      return { ok: true, snapshot, data: { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] } };
+    }
     if (id === 'story.scene.context')
       return {
         ok: true,
@@ -491,6 +493,7 @@ test('Story summaries name entities from stored titles and lint fixes pin the st
   });
   const listed = await content('list_entities', { offset: 0, limit: 10, detail: false });
   assert.deepEqual(listed.data, { total: 1, entities: [{ id: 'sc-1', type: 'scene', name: '場面1', revision: undefined }] });
+  assert.deepEqual(calls.at(-1)?.input, { type: undefined, tag: undefined, page: { offset: 0, limit: 10, detail: false } });
 
   await content('lint_manuscript', { scene_id: 'sc-1', fix: true, base_revision: '"sha256-source"', operation_id: 'fix-1' });
   assert.equal((calls.at(-1)?.input as { baseRevision?: string } | undefined)?.baseRevision, 'file-revision');

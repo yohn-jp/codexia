@@ -152,6 +152,35 @@ test('Story keeps native notes as manuscripts and preserves native and mapped sc
   assert.equal(snapshot.files.get(scenePath)?.documentKind, 'scene');
 });
 
+test('Story entity pages preserve full-list filters and return summaries by default', async () => {
+  const context = makeActionContext(makeReader(fixtureFiles(), 'repo-entity-pages'));
+  const list = (input: Record<string, unknown>) => invoke('story.entities.list', input, context);
+  const first = (await list({ type: 'scene', page: { limit: 1 } })).data as {
+    total: number;
+    entities: { id: string; name: string; revision: string }[];
+    next_offset: number;
+  };
+  assert.equal(first.total, 2);
+  assert.equal(first.next_offset, 1);
+  assert.equal(first.entities[0]?.id, 'sc-1');
+  assert.equal(first.entities[0]?.name, 'Door');
+  assert.ok(first.entities[0]?.revision);
+  assert.equal(Object.hasOwn(requiredValue(first.entities[0]), 'raw'), false);
+  const second = (await list({ type: 'scene', page: { offset: 1, limit: 1, detail: true } })).data as {
+    total: number;
+    entities: { id: string; raw: unknown }[];
+    next_offset?: number;
+  };
+  assert.equal(second.total, 2);
+  assert.equal(second.entities[0]?.id, 'sc-2');
+  assert.ok(second.entities[0]?.raw);
+  assert.equal(second.next_offset, undefined);
+  const tagged = (await list({ tag: 'lead', page: {} })).data as { total: number; entities: { id: string }[] };
+  assert.equal(tagged.total, 1);
+  assert.equal(tagged.entities[0]?.id, 'char-uma');
+  assert.ok(Array.isArray((await list({ type: 'scene' })).data));
+});
+
 test('Story consumes the pinned typed native hierarchy while preserving its file adapter metadata', async () => {
   const metadataPath = 'plot/imported/s1.yaml';
   const bodyPath = 'documents/11111111-1111-4111-8111-111111111111.md';

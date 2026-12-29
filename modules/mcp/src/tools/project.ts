@@ -59,7 +59,7 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
     'invoke_action',
     {
       description:
-        'Invoke one read, compute, or change-request action listed by discover_actions. A supported coauthor action may apply directly; inspect its returned status.',
+        'Invoke one read, compute, or change-request action listed by discover_actions. A supported coauthor action may apply directly; check its status or receipt with get_change_set.',
       inputSchema: z.strictObject({
         action_id: z.string().min(1).max(256).describe('Action ID from discover_actions'),
         input: z
@@ -75,7 +75,8 @@ export function registerProjectTools(server: McpServer, client: McpActionClient)
         return errorResult('ACTION_UNAVAILABLE', `${action_id} is not enabled, or this connection lacks the scope for its effect`);
       if (!(EFFECTS as readonly string[]).includes(action.effect))
         return errorResult('FORBIDDEN', 'MCP can invoke only read, compute, and proposal actions');
-      return invoke(client, action_id, input);
+      const actionInput = action_id === 'story.entities.list' && input.page === undefined ? { ...input, page: {} } : input;
+      return invoke(client, action_id, actionInput);
     }),
   );
 }
