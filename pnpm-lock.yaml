@@ -453,8 +453,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/module-runtime
       '@huggingface/transformers':
-        specifier: 4.3.2
-        version: 4.3.2(@types/node@26.6.12)
+        specifier: 4.4.0
+        version: 4.4.0(@types/node@26.6.12)
       lindera-wasm-nodejs-ipadic:
         specifier: 2.0.0
         version: 2.0.0
@@ -516,8 +516,8 @@ importers:
         specifier: workspace:*
         version: link:../story
       '@huggingface/transformers':
-        specifier: 4.3.2
-        version: 4.3.2(@types/node@26.6.12)
+        specifier: 4.4.0
+        version: 4.4.0(@types/node@26.6.12)
       '@zvec/zvec':
         specifier: 0.9.0
         version: 0.9.0
@@ -1288,11 +1288,11 @@ packages:
     resolution: {integrity: sha512-jM17MqFily1iyT/1LD3r5w8/CZiyapVB0+7vOw48PfVtzyKsXStmHE4jVTyDAD05Tqv3un1xrS9ILUU1ugQAYQ==}
     engines: {node: '>=18'}
 
-  '@huggingface/tokenizers@0.2.0':
-    resolution: {integrity: sha512-LidMHe1FpcSYH4vcSjXooda34pC0M8m1gmDOv7SQi6Iv+ib1zX7J3sHBCC9/3FPCkn2k1b55FneVqMRxrr99pg==}
+  '@huggingface/tokenizers@0.3.0':
+    resolution: {integrity: sha512-QcDF5ptcpX7hy2UBY2cMfNXnixwlvnIfEb8KQQU+UrrpPJZ9DCCuD5aBYfhrAQB0Q/IL7R3aOOXKoCWEUUJkUA==}
 
-  '@huggingface/transformers@4.3.2':
-    resolution: {integrity: sha512-V3+dqf3iWlRYJ9I9GreM3zGQd0lAXnnoPeddmkOQYWAEE4l/+Fi6p7tx/qVUJlKQgLXGim2W76rTOzz+eC0i7g==}
+  '@huggingface/transformers@4.4.0':
+    resolution: {integrity: sha512-QVUBzFXaUDpzPHCCNmSVSEUX/zWByHlJe4R0ci6uQaio0j8DAhHpzLjTESIfL6s5BMyIajmjTpc4YHPndVXOsw==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -3097,11 +3097,11 @@ packages:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
 
-  onnxruntime-common@1.30.0:
-    resolution: {integrity: sha512-7fdVWjAID1dVhH/G8qK3APARunV4VkBFoCQAP7qp4Wkab0mrorvmc+sqiT+mKXOzDqdjN5j+/Z9nb4gzNPWcyA==}
+  onnxruntime-common@1.31.1:
+    resolution: {integrity: sha512-F+nnYNiQtmNJ95V6R/isBJqiVpdANCrsMEg1OaF+Bkbl3GAtzWLR7Ng17Ld0QtYtYJyotOHPJzOQn1Y6PLZjpg==}
 
-  onnxruntime-node@1.30.0:
-    resolution: {integrity: sha512-twhs1C2C/BFkz1yc5OY0KIU2GUq6DURO7hD4bx5Q2Qy3nAMJwRXW8xU3NVczE29VA9lolLOYepoD8fjTGOfIqw==}
+  onnxruntime-node@1.31.1:
+    resolution: {integrity: sha512-ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==}
     os: [win32, darwin, linux]
 
   orval@8.57.0:
@@ -4144,13 +4144,13 @@ snapshots:
 
   '@huggingface/jinja@0.5.13': {}
 
-  '@huggingface/tokenizers@0.2.0': {}
+  '@huggingface/tokenizers@0.3.0': {}
 
-  '@huggingface/transformers@4.3.2(@types/node@26.6.12)':
+  '@huggingface/transformers@4.4.0(@types/node@26.6.12)':
     dependencies:
       '@huggingface/jinja': 0.5.13
-      '@huggingface/tokenizers': 0.2.0
-      onnxruntime-node: 1.30.0
+      '@huggingface/tokenizers': 0.3.0
+      onnxruntime-node: 1.31.1
       sharp: 0.35.6(@types/node@26.6.12)
     transitivePeerDependencies:
       - '@types/node'
@@ -5713,13 +5713,13 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  onnxruntime-common@1.30.0: {}
+  onnxruntime-common@1.31.1: {}
 
-  onnxruntime-node@1.30.0:
+  onnxruntime-node@1.31.1:
     dependencies:
       adm-zip: 0.6.1
       global-agent: 4.1.11
-      onnxruntime-common: 1.30.0
+      onnxruntime-common: 1.31.1
 
   orval@8.57.0(@modelcontextprotocol/server@2.6.0)(prettier@3.10.3)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(zod@4.6.7):
     dependencies:
