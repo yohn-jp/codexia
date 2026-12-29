@@ -209,20 +209,47 @@ const continuation = {
   R6: [],
 };
 
-export function describePlan(plan, planSha256, { timeZone } = {}) {
+export function describePlan(plan, planSha256, { timeZone, interactive = false, resumePublication = false } = {}) {
   const route = ROUTES[shapeKey(plan)];
   const blockers = plan.blockers.filter(code => code !== 'approval-required');
+  const deferred = describeBlockers(deferredBackendReasons(plan));
+  const changes = changesFor(plan, route);
+  const approvals =
+    interactive && resumePublication
+      ? ['登録専用 API の公開再開']
+      : interactive && route?.approval
+        ? [route.approval]
+        : describeApprovals(plan.requiredApprovals);
   return [
     `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
-    ...describeState(plan.observation.state).map(line => `観測  ${line}`),
+    ...describeState(plan.observation.state)
+      .filter(line => !interactive || !/^(管理方式|中断された作業): (準備済み|なし)/u.test(line))
+      .map(line => `観測  ${line}`),
     `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
-    ...(deferredBackend(plan)
-      ? [`DB・Backendは保留し、Frontendのみ変更します: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`]
+    ...(deferred.length ? [`DB・Backendは保留し、Frontendのみ変更します: ${deferred.join('、')}`] : []),
+    ...(interactive && route
+      ? [
+          '変更する内容',
+          ...(resumePublication
+            ? ['既存の grant のまま登録専用 API の公開だけを再開する']
+            : route.mode === 'update'
+              ? [
+                  ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
+                  ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
+                  ...(changes.backend && plan.observation.changeAxes.includes('sql-ledger') ? ['承認対象のDBスキーマ差分を適用する'] : []),
+                ]
+              : route.impact
+          ).map(operation => `・${operation}`),
+          '変更しないもの',
+          ...route.unchanged.map(item => `・${item}`),
+          ...(resumePublication ? ['・発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は別承認です'] : []),
+          '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
+        ]
       : []),
-    `必要な承認: ${describeApprovals(plan.requiredApprovals).join('、') || 'なし'}`,
+    `必要な承認: ${approvals.join('、') || 'なし'}`,
     ...(plan.window ? describeWindow(plan.window, { timeZone }) : []),
     ...describeBlockers(blockers).map(line => `阻害要因: ${line}`),
-    ...(planSha256 ? [`plan sha256: ${planSha256}`] : []),
+    ...(planSha256 && !interactive ? [`plan sha256: ${planSha256}`] : []),
   ];
 }
 
@@ -433,6 +460,12 @@ const API_EPOCH_NOTICE = Object.freeze([
   '更新前の版は API が合わなくなります。ブラウザは再読込し、iOS アプリは対応版に更新し、MCP クライアントは再接続してツールを再取得してください。',
   'Frontend の切替以降は旧版に自動で戻しません。中断した場合は公開を停止したまま、同じコマンドで再開します。',
 ]);
+const describeApprovalRisks = plan => [
+  ...(plan.requiredApprovals.includes('api-epoch-upgrade') ? API_EPOCH_NOTICE : []),
+  ...(plan.requiredApprovals.includes('backup-omission')
+    ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。']
+    : []),
+];
 
 const activationFlags = route => (route === 'R6' ? { initialInstall: true, databaseUse: true } : {});
 
@@ -1219,12 +1252,14 @@ export async function runLocalBootstrap({ command, deps }) {
             ownerGrantReissue(deps.target, observed.host.database.setupImage, process.getuid()),
           );
         // Present the independent deployment differences before any infrastructure mutation.
-        if (command === 'run' && first.plan.blockers.includes('unconverged-tunnel-ingress'))
-          for (const line of [
-            ...describePlan(first.plan, first.planSha256, { timeZone: deps.timeZone }),
-            ...describeSchemaPlan(observed.host.database?.schemaPlan),
-          ])
-            ui.notice(line);
+        const ingressDetails =
+          command === 'run' && first.plan.blockers.includes('unconverged-tunnel-ingress')
+            ? [
+                ...describePlan(first.plan, first.planSha256, { timeZone: deps.timeZone }),
+                ...describeSchemaPlan(observed.host.database?.schemaPlan),
+              ]
+            : [];
+        for (const line of ingressDetails) ui.notice(line);
         // Tunnel drift converges by the same Plan, approval and apply as the installation. A refused or ineffective apply stops below.
         if (command === 'run' && !deps.recoverRestored && first.plan.blockers.includes('unconverged-tunnel-ingress')) {
           const { state, binding } = first.plan.observation;
@@ -1238,14 +1273,10 @@ export async function runLocalBootstrap({ command, deps }) {
               ? {
                   digest: stablePlanDigest(reviewed),
                   details: [
-                    ...describePlan(reviewed, first.planSha256, { timeZone: deps.timeZone }),
+                    ...ingressDetails,
                     `Backend 認定候補: ${release.summary.backendImage}`,
                     `Frontend 認定候補: ${release.summary.frontendSha256}`,
-                    ...describeSchemaPlan(observed.host.database?.schemaPlan),
-                    ...(reviewed.requiredApprovals.includes('api-epoch-upgrade') ? API_EPOCH_NOTICE : []),
-                    ...(reviewed.requiredApprovals.includes('backup-omission')
-                      ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。']
-                      : []),
+                    ...describeApprovalRisks(reviewed),
                   ],
                 }
               : null;
@@ -1360,44 +1391,7 @@ export async function runLocalBootstrap({ command, deps }) {
         const detail = [
           '公開 origin',
           observed.edge?.origin ?? '未確認',
-          ...(interactiveRun && shape
-            ? [
-                `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
-                ...(deferredBackend(plan)
-                  ? [`DB・Backendは保留し、Frontendのみ変更します: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`]
-                  : []),
-                '変更する内容',
-                ...(resumePublication
-                  ? ['既存の grant のまま登録専用 API の公開だけを再開する']
-                  : shape.mode === 'update'
-                    ? [
-                        ...(changes.frontend ? ['Frontend を認定済みの版へ更新する'] : []),
-                        ...(changes.backend ? ['Backend を認定済みの版へ更新する'] : []),
-                        ...(changes.backend && plan.observation.changeAxes.includes('sql-ledger')
-                          ? ['承認対象のDBスキーマ差分を適用する']
-                          : []),
-                      ]
-                    : shape.impact
-                ).map(operation => `・${operation}`),
-                '変更しないもの',
-                ...shape.unchanged.map(item => `・${item}`),
-                ...(resumePublication ? ['・発行済みの登録キーは再表示しません。キーを受け取っていない場合の再発行は別承認です'] : []),
-                '現在の観測',
-                ...describeState(axes)
-                  .filter(line => !/^(管理方式|中断された作業): (準備済み|なし)/u.test(line))
-                  .map(line => `・${line}`),
-                '必要な承認',
-                ...(resumePublication
-                  ? ['登録専用 API の公開再開']
-                  : shape.approval
-                    ? [shape.approval]
-                    : describeApprovals(plan.requiredApprovals)
-                ).map(approval => `・${approval}`),
-                ...(plan.window ? describeWindow(plan.window, { timeZone: deps.timeZone }) : []),
-                '',
-                '実行中は対象 VM をロック（他の配備操作と同時に実行しない）',
-              ]
-            : describePlan(plan, planSha256, { timeZone: deps.timeZone })),
+          ...describePlan(plan, planSha256, { timeZone: deps.timeZone, interactive: interactiveRun && !!shape, resumePublication }),
           ...describeSchemaPlan(observed.host.database?.schemaPlan),
           ...(changes?.backend
             ? [
@@ -1599,8 +1593,7 @@ export async function runLocalBootstrap({ command, deps }) {
               question: omitBackup ? '復元点を作成せずBackendを更新してよいですか？' : `${label}を実行してよいですか？`,
               details: [
                 ...detail,
-                ...(epochUpgrade ? API_EPOCH_NOTICE : []),
-                ...(omitBackup ? ['更新前バックアップなし。DB変更後の障害では旧データを復元できない場合があります。'] : []),
+                ...describeApprovalRisks(plan),
                 ...(resumePublication && !interactiveRun
                   ? ['既存の grant のまま登録専用 API の公開だけを再開します。登録キーは再表示せず、再発行は別承認です']
                   : []),

@@ -823,12 +823,7 @@ export async function buildDeps(
     // approves what remains.
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
-    const writer = backend?.state === 'running' ? backend.writer : null;
-    const priorImage = writer?.image ?? (backend?.state === 'held' ? backend.priorImage : null);
-    // A held API epoch step without SQL still carries the retained prior release's schema.
-    const priorFingerprint = writer
-      ? writer.identity?.migrationFingerprint
-      : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
+    const priorImage = backend?.state === 'running' ? backend.writer.image : backend?.state === 'held' ? backend.priorImage : null;
     const candidate = state.release?.admission?.certificate;
     if (!skipSchemaPlan && priorImage && candidate && observed.host.database?.state === 'initialized') {
       let schemaPlan;
@@ -855,13 +850,14 @@ export async function buildDeps(
           lockHolderPid: hostLockHeldHere() ? process.pid : null,
           onProgress,
         });
+        // No physical or receipt change: the ordinary no-op path.
+        if (schemaPlan.steps === 0 && certificate.identity.migrationFingerprint === candidate.identity.migrationFingerprint)
+          return observed;
       } catch (error) {
         if (lifecycle.signal.aborted || error?.code === 'INTERRUPTED') throw error;
         // A failed DB Plan is not absence, nor a reason to discard the independent Cloudflare observation.
         schemaPlan = null;
       }
-      // No physical or receipt change: keep the ordinary no-op path. A failed plan remains explicit null.
-      if (schemaPlan?.steps === 0 && priorFingerprint === candidate.identity?.migrationFingerprint) return observed;
       return { ...observed, host: { ...observed.host, database: { ...observed.host.database, schemaPlan } } };
     }
     return observed;

@@ -455,8 +455,8 @@ async function stopLoadedAPI() {
   return true;
 }
 /** What the database says about its release now, read-only. `null` when it cannot be read. */
-async function schemaReceipt(image, [program, ...prefix] = [installedHelper(authHelper)]) {
-  const result = await command(program, [...prefix, 'schema-receipt', lock, image], {
+async function schemaReceipt(image, [program, ...prefix] = [installedHelper(authHelper)], physical = true) {
+  const result = await command(program, [...prefix, 'schema-receipt', lock, image, ...(physical ? [] : ['identity-only'])], {
     inheritLock: true,
     env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo },
   });
@@ -1265,9 +1265,11 @@ async function heldJournal(cfg, staged) {
   );
   // Admission reads with the staged helpers of this (possibly fixing) source and replaces none of the installed ones.
   const auth = uninstalled(staged, authHelper);
-  const [atPrior, atInterrupted, atCandidate] = await Promise.all(
-    [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image].map(image => schemaReceipt(image, auth)),
-  );
+  // Admission only identifies the recorded receipt. The approved migration revalidates the physical catalog in its own
+  // locked plan before applying; running the same physical proof for each candidate here would not add evidence.
+  const images = [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image];
+  const receipts = new Map(await Promise.all([...new Set(images)].map(async image => [image, await schemaReceipt(image, auth, false)])));
+  const [atPrior, atInterrupted, atCandidate] = images.map(image => receipts.get(image));
   // A held epoch step without SQL never left the prior release's schema.
   const from = held.from ?? json(path.join(state, 'rollback-release.json')).identity?.migrationFingerprint;
   // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
