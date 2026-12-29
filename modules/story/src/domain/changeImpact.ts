@@ -145,17 +145,11 @@ function cells(projection: Projection, subjects: ReadonlySet<string>) {
   for (const { subject, predicate, status, facts } of projection.state) {
     if (!subjects.has(subject)) continue;
     const unresolved = unordered('objective', subject, predicate);
-    let objective: ImpactCellStatus = status;
-    // An unordered belief must not make, or blur, an objective cell.
-    if (status === 'unknown' && unresolved.length === 0) {
-      if (facts.length === 0) continue;
-      objective = new Set(facts.map(fact => fact.value)).size > 1 ? 'conflict' : 'confirmed';
-    }
     result.set(JSON.stringify(['objective', subject, predicate]), {
       subject,
       predicate,
       layer: 'objective',
-      cell: cell(facts, objective, unresolved),
+      cell: cell(facts, status, unresolved),
     });
   }
   const beliefs = [...projection.beliefs, ...projection.unresolved.filter(fact => fact.layer === 'character-belief')];
