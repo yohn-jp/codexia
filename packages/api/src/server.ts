@@ -225,7 +225,7 @@ function createApiServer(
   const mcpEvents = eventAccess && {
     subscriptions: eventAccess.subscriptions,
     projectFor: eventAccess.projectFor,
-    readChangeSets: (projectId: string) => readMcpChangeSets(options.store, options.persistence, projectId),
+    readChangeSets: (projectId: string) => readMcpChangeSets(options.store, projectId),
   };
   const capabilityProviders = options.runtimeOptions?.capabilityProviders ?? {};
   const hostCapabilities = options.runtimeOptions?.hostCapabilities ?? Object.keys(capabilityProviders);

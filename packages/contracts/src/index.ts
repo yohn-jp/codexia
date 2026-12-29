@@ -579,11 +579,8 @@ export interface McpEventHost {
   };
   /** The project this subscriber may read now; undefined once any permission is withdrawn. */
   projectFor(principal: string): Promise<string | undefined>;
-  /**
-   * Every proposal and Knowledge ChangeSet an MCP client may read in one project, in the shapes
-   * `core.proposals.list` and `core.changesets.list` return.
-   */
-  readChangeSets(projectId: string): Promise<{ proposals: readonly unknown[]; changeSets: readonly unknown[] }>;
+  /** Current visible review summaries, using the same references and states as list_change_sets. */
+  readChangeSets(projectId: string): Promise<readonly unknown[]>;
 }
 export interface ModuleContext {
   cacheDirectory: string;

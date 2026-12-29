@@ -747,7 +747,21 @@ export interface RecordProjectAuditCommand {
   afterVersion: number;
 }
 
+/** Immutable ordering key for the two existing review authorities. */
+export interface ReviewReference {
+  kind: 'core-proposal' | 'native-change-set';
+  id: string;
+  createdAt: string;
+}
+
 export interface PersistenceReader {
+  listReviewReferences(
+    projectId: ProjectId,
+    moduleId: string,
+    limit: number,
+    privateVisible: boolean,
+    after?: ReviewReference,
+  ): Promise<readonly ReviewReference[]>;
   listProjectAudit(projectId: ProjectId, limit: number, cursor?: ProjectAuditCursor): Promise<ProjectAuditPage>;
   /** Iterate one export section in stable order. Each sibling group follows listDocuments order. */
   scanOpenWorkExport?<K extends keyof OpenWorkExportRows>(

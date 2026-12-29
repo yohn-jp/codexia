@@ -19,7 +19,8 @@ function fixture(sender?: WebhookSender) {
       },
     },
     projectFor: async () => (state.permitted ? 'project-1' : undefined),
-    readChangeSets: async () => ({ proposals: [], changeSets: state.changes }),
+    readChangeSets: async () =>
+      state.changes.map(change => ({ ...change, change_set_id: change.id, kind: 'knowledge', reference_kind: 'native-change-set' })),
   };
   const events = createChangeSetEvents(host, { pollIntervalMs: 60_000, ...(sender ? { sender } : {}) });
   const contribution = createMcpHttpContribution({ events, strict: true });

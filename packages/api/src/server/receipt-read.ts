@@ -2,7 +2,7 @@ import type { ProposalStatus } from '@codexia/contracts';
 import type { ChangeSet } from '@codexia/persistence-contracts';
 import type { OAuthMcpPrincipal } from '../oauth-mcp.js';
 
-export type ReceiptReader = Pick<OAuthMcpPrincipal, 'userId' | 'clientId'>;
+export type ReceiptReader = Pick<OAuthMcpPrincipal, 'userId' | 'clientId'> & Partial<Pick<OAuthMcpPrincipal, 'authorization'>>;
 
 export function canReadReceipt(
   owner: boolean,

@@ -170,6 +170,13 @@ export class CoreStore implements MutationCoordinator {
     return this.proposals.listAuthorReviews(projectId, limit, excludeSources);
   }
 
+  reviewPage(...args: Parameters<ModuleProposals['reviewPage']>): ReturnType<ModuleProposals['reviewPage']> {
+    return this.proposals.reviewPage(...args);
+  }
+  reviewDetails(...args: Parameters<ModuleProposals['reviewDetails']>): ReturnType<ModuleProposals['reviewDetails']> {
+    return this.proposals.reviewDetails(...args);
+  }
+
   async getProposal(projectId: string, proposalId: string): Promise<ProposalStatus | null> {
     return this.proposals.getProposal(projectId, proposalId);
   }

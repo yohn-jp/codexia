@@ -21,6 +21,7 @@ import type {
   ValueSchema,
 } from '@codexia/contracts';
 import { delegationPreset } from '@codexia/contracts';
+import { coreProposalIdForChangeSet } from '@codexia/contracts/narrative-reference';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
@@ -4969,6 +4970,34 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       const list = await invoke<{ proposals: ProposalStatus[] }>('core.proposals.list', {});
       assert.ok(list.ok, JSON.stringify(list));
       assert.deepEqual(list.data.proposals.map(({ proposal }) => proposal.id).sort(), expectedIds);
+      const summaries = await invoke<{
+        change_sets: Array<{ change_set_id: string; reference_kind: string }>;
+        next_cursor?: Record<string, unknown>;
+      }>('core.reviews.list', { limit: 100 });
+      assert.ok(summaries.ok, JSON.stringify(summaries));
+      assert.deepEqual(
+        summaries.data.change_sets.map(row => row.change_set_id).sort(),
+        (author ? [...expectedIds, native.changeSet.id] : expectedIds).sort(),
+      );
+      assert.equal(JSON.stringify(summaries.data).includes(grantBody), false, 'summary never contains private payload');
+      const reviewDetail = await invoke('core.reviews.get', { id: privateIds[0], authority: 'core-proposal' });
+      const nativeReviewDetail = await invoke('core.reviews.get', { id: native.changeSet.id, authority: 'native-change-set' });
+      if (author) {
+        assert.ok(reviewDetail.ok);
+        assert.ok(nativeReviewDetail.ok);
+      } else {
+        assert.ok(!reviewDetail.ok && reviewDetail.error.code === 'NOT_FOUND');
+        assert.ok(!nativeReviewDetail.ok && nativeReviewDetail.error.code === 'NOT_FOUND');
+      }
+      const firstReview = await invoke<{ next_cursor?: Record<string, unknown> }>('core.reviews.list', { limit: 1 });
+      assert.ok(firstReview.ok);
+      if (firstReview.data.next_cursor) {
+        const wrongProject = await invoke('core.reviews.list', {
+          limit: 1,
+          cursor: { ...firstReview.data.next_cursor, projectId: randomUUID() },
+        });
+        assert.ok(!wrongProject.ok && wrongProject.error.code === 'INVALID_CURSOR');
+      }
       const detail = await invoke<{ proposal: ProposalStatus }>('core.proposals.get', { proposalId: privateIds[0] });
       if (author) assert.ok(detail.ok && detail.data.proposal.proposal.id === privateIds[0], JSON.stringify(detail));
       else assert.ok(!detail.ok && detail.error.code === 'PROPOSAL_NOT_FOUND', JSON.stringify(detail));
@@ -4992,6 +5021,36 @@ it('restricts Publishing review payloads and legacy files to authenticated autho
       }
     });
   }
+  const sourceId = `legacy:${'a'.repeat(140)}`;
+  const coreId = coreProposalIdForChangeSet(sourceId);
+  await persistence.transaction(tx =>
+    tx.saveModuleRecord({
+      projectId,
+      moduleId: 'core.authority.proposals',
+      key: `proposal:${coreId}`,
+      expectedVersion: null,
+      value: {
+        proposal: { id: coreId, snapshot: { ...snapshot }, operations: [], source: 'mcp' },
+        state: 'proposed',
+        payloadComplete: false,
+        operationIds: ['op-one'],
+        approvedOperationIds: [],
+        applications: [],
+        appliedOperationIds: [],
+        stale: false,
+      },
+    }),
+  );
+  const missingSource = await fetch(`${standalone.base + projectPath}/actions/core.reviews.get`, {
+    method: 'POST',
+    headers: client.mcpHeaders(),
+    body: JSON.stringify({ input: { id: sourceId } }),
+  });
+  const unavailable = (await missingSource.json()) as ActionResult<{ proposal: ProposalStatus }>;
+  assert.ok(
+    unavailable.ok && unavailable.data.proposal.payloadComplete === false && unavailable.data.proposal.proposal.id === coreId,
+    JSON.stringify(unavailable),
+  );
 });
 
 it('binds Publishing record ports to the requested snapshot and authenticated author', async t => {

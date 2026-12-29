@@ -252,6 +252,55 @@ test('ChangeSet transition graph preserves approval, version and durable receipt
   }
 });
 
+test('review references share one current keyset page and do not confuse identical IDs', async () => {
+  const p = await project(),
+    a = await doc(p.id);
+  const native = await persistence.transaction(tx =>
+    tx.createChangeSet({
+      projectId: p.id,
+      authorId: 'owner',
+      idempotencyKey: randomUUID(),
+      operations: [
+        {
+          type: 'document.update',
+          command: { projectId: p.id, documentId: a.document.id, title: 'Reviewed', expectedVersion: a.document.version },
+        },
+      ],
+      readSet: [{ resource: 'document', id: a.document.id, expectedVersion: a.document.version, expectedRevisionId: a.revision.id }],
+      writeSet: [{ resource: 'document', id: a.document.id }],
+      provenance: { source: 'author', actorId: 'owner', details: {} },
+    }),
+  );
+  const save = (id: string, state = 'proposed') =>
+    persistence.transaction(tx =>
+      tx.saveModuleRecord({
+        projectId: p.id,
+        moduleId: 'core.authority.proposals',
+        key: `proposal:${id}`,
+        expectedVersion: null,
+        value: {
+          proposal: { id, snapshot: { projectId: p.id, projectVersion: p.version }, operations: [], source: 'module' },
+          state,
+          approvedOperationIds: [],
+          applications: [],
+          appliedOperationIds: [],
+          stale: false,
+        },
+      }),
+    );
+  await save(native.changeSet.id, 'applied');
+  const first = await core.reviewPage(p.id, 1, false);
+  assert.equal(first.items.length, 1);
+  assert.ok(first.next);
+  await save('new');
+  const second = await core.reviewPage(p.id, 1, false, first.next);
+  assert.equal(second.items.length, 1);
+  assert.equal(second.next, undefined);
+  assert.deepEqual([...first.items, ...second.items].map(row => row.kind).sort(), ['core-proposal', 'native-change-set']);
+  const sameId = await core.reviewDetails(p.id, native.changeSet.id, native.changeSet.id, false);
+  assert.equal(sameId.length, 2);
+});
+
 test('Core author review feed presents durable proposal and ChangeSet lifecycles without flattening their receipts', async () => {
   const p = await project();
   const a = await doc(p.id);
