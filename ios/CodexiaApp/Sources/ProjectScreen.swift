@@ -83,28 +83,53 @@ struct ProjectScreen: View {
         ForEach(model.chapters) { chapter in
             Section(chapter.title) {
                 ForEach(chapter.scenes) { scene in
-                    Button { open(scene) } label: {
-                        HStack {
-                            Text(scene.title)
-                            if model.openingSceneID == scene.id {
+                    HStack(spacing: 8) {
+                        Button { open(scene) } label: {
+                            HStack {
+                                Text(scene.title).multilineTextAlignment(.leading)
                                 Spacer()
-                                ProgressView()
+                                if model.openingSceneID == scene.id { ProgressView() }
                             }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                    }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("scene.\(scene.id)")
-                        .contextMenu {
-                            Button("執筆", systemImage: "square.and.pencil") { open(scene) }
-                            Button("読む", systemImage: "book") { reading = scene }
-                            Button("履歴", systemImage: "clock.arrow.circlepath") { history = scene }
+                        Menu {
+                            sceneActions(scene)
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
-                        .swipeActions(edge: .trailing) {
-                            Button("履歴", systemImage: "clock.arrow.circlepath") { history = scene }
-                            Button("読む", systemImage: "book") { reading = scene }.tint(.indigo)
-                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("\(scene.title)の操作")
+                        .accessibilityIdentifier("scene.actions.\(scene.id)")
+                    }
+                    .contextMenu {
+                        Button("執筆", systemImage: "square.and.pencil") { open(scene) }
+                        sceneActions(scene)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        sceneActions(scene)
+                    }
                 }
             }
         }
+    }
+
+    /// Reading or history must not cover a manuscript that is still opening for writing.
+    @ViewBuilder private func sceneActions(_ scene: ProjectScene) -> some View {
+        Group {
+            Button("読む", systemImage: "book") {
+                if model.openingSceneID == nil { reading = scene }
+            }
+            .tint(.indigo)
+            Button("履歴", systemImage: "clock.arrow.circlepath") {
+                if model.openingSceneID == nil { history = scene }
+            }
+        }
+        .disabled(model.openingSceneID != nil)
     }
 
     @ViewBuilder private var failureSection: some View {

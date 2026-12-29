@@ -123,10 +123,9 @@ public struct AuthoringView: View {
                     if screen != .reading, let referenceContent {
                         referenceContent(screen)
                     } else {
-                        ScrollView {
-                            Text(state.text).frame(maxWidth: .infinity, alignment: .leading).padding()
-                        }
-                        .navigationTitle(screen.title)
+                        ManuscriptReader(text: state.text)
+                            .navigationTitle(screen.title)
+                            .navigationBarTitleDisplayMode(.inline)
                     }
                 }
                 .accessibilityIdentifier("screen.\(screen.rawValue)")
