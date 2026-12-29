@@ -218,6 +218,7 @@ test('body references avoid cold hydration and keep old and new pins readable af
   const body = {
     content: Buffer.from(currentMarkdown).toString('base64'),
     revision: digest(currentMarkdown),
+    revisionId: changed.revision.id,
     documentKind: 'scene',
     documentOrder: 0,
   };
@@ -242,8 +243,9 @@ test('body references avoid cold hydration and keep old and new pins readable af
     assert.equal(await (await restarted.reader(project.id)).read(path), null);
     assert.deepEqual(await (await restarted.reader(project.id, snapshot)).read(path, 'base64'), body);
     const archived = await restarted.reader(project.id, old);
+    const { revisionId: _revisionId, ...inlineBody } = body;
     assert.deepEqual(await archived.read(path, 'base64'), {
-      ...body,
+      ...inlineBody,
       content: Buffer.from(archivedMarkdown).toString('base64'),
       revision: digest(archivedMarkdown),
     });

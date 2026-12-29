@@ -110,6 +110,7 @@ import {
 } from './domain/narrativeReview.js';
 import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { temporalScene } from './domain/temporal.js';
+import { buildVoicePatterns } from './domain/voicePatterns.js';
 import { findUnreadableStateEntries, type SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrativeChangeSetReplay } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
@@ -532,55 +533,6 @@ function collectTexts(entity: StoryEntity): string[] {
   const notes = readStoryNotes(entity.raw.notes);
   const result = notes ? collectNotesPlainTexts(notes) : [];
   if (entity.body) result.push(entity.body);
-  return result;
-}
-
-function buildVoicePatterns(entity: StoryEntity): ObjectValue {
-  const profiles = Array.isArray(entity.raw.voice_profiles)
-    ? entity.raw.voice_profiles.filter(isRecord).filter(profile => typeof profile.id === 'string')
-    : [];
-  if (profiles.length) {
-    const firstPerson = [
-      ...new Set(
-        profiles.flatMap(profile =>
-          Array.isArray(profile.firstPerson) ? profile.firstPerson.filter((item): item is string => typeof item === 'string') : [],
-        ),
-      ),
-    ];
-    const sentenceEndings = [
-      ...new Set(
-        profiles.flatMap(profile =>
-          Array.isArray(profile.sentenceEndings) ? profile.sentenceEndings.filter((item): item is string => typeof item === 'string') : [],
-        ),
-      ),
-    ];
-    return { ...(firstPerson.length ? { firstPerson } : {}), ...(sentenceEndings.length ? { sentenceEndings } : {}) };
-  }
-  const patterns = isRecord(entity.raw.voicePatterns) ? entity.raw.voicePatterns : {};
-  const result: ObjectValue = {};
-  for (const key of ['firstPerson', 'sentenceEndings'] as const) {
-    const list = patterns[key];
-    if (Array.isArray(list)) result[key] = list.filter((item): item is string => typeof item === 'string');
-  }
-  if (typeof patterns.tone === 'string' && patterns.tone.length) result.tone = patterns.tone;
-  if (Object.keys(result).length) return result;
-  const voice = isRecord(entity.raw.voice) ? entity.raw.voice : {};
-  const voiceFirstPerson = voice.first_person;
-  if (Array.isArray(voiceFirstPerson)) {
-    const names = voiceFirstPerson
-      .filter(isRecord)
-      .map(item => item.name)
-      .filter((item): item is string => typeof item === 'string');
-    if (names.length) result.firstPerson = names;
-  }
-  const duality = isRecord(voice.duality) ? voice.duality : {};
-  const outer = isRecord(duality.outer) ? duality.outer : {};
-  const first = isRecord(outer.first_person) ? outer.first_person : {};
-  if (!result.firstPerson) {
-    const names = [first.name, first.reading].filter((item): item is string => typeof item === 'string' && item.length > 0);
-    if (names.length) result.firstPerson = [...new Set(names)];
-  }
-  if (typeof outer.tone === 'string' && outer.tone.length) result.tone = outer.tone;
   return result;
 }
 
@@ -1273,7 +1225,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       return { entities: snapshot.entities.size, links: snapshot.links.length };
     }),
     defineStoryAction('story.entities.list', read, declaredInput(z.strictObject(storyEntityListShape)), async (input, context) => {
-      const story = await readStorySnapshot(context.reader);
+      const story = await readStorySnapshot(context.reader, { includeManuscripts: input.type !== 'character' });
       const entities = [...story.entities.values()]
         .filter(entity => (!input.type || entity.type === input.type) && (!input.tag || entity.tags?.includes(input.tag)))
         .sort(compareEntityListOrder);
@@ -1350,7 +1302,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       const story = await readStorySnapshot(context.reader);
       const entity = story.entities.get(input.id);
       if (!entity) return null;
-      return buildVoicePatterns(entity);
+      return buildVoicePatterns(entity.raw);
     }),
     defineStoryAction('story.entities.freshness', read, entityIdInput, async (input, context) => {
       const story = await readStorySnapshot(context.reader);
@@ -1416,9 +1368,18 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
     defineStoryAction(
       'story.scene.context',
       read,
-      declaredInput(z.union([z.looseObject({ sceneId }), z.strictObject({ allManuscripts: z.literal(true) })])),
+      declaredInput(
+        z.union([
+          z.looseObject({ sceneId, selectedManuscript: z.literal(true).optional() }),
+          z.strictObject({ allManuscripts: z.literal(true) }),
+        ]),
+      ),
       async (input, context) => {
-        const story = await readStorySnapshot(context.reader, { includeManuscripts: true });
+        const selected = 'sceneId' in input && input.selectedManuscript === true;
+        const story = await readStorySnapshot(
+          context.reader,
+          selected ? { includeManuscripts: false, manuscriptSceneId: input.sceneId } : { includeManuscripts: true },
+        );
         if (!('sceneId' in input)) {
           const scenes = [...story.entities.values()].filter(entity => entity.type === 'scene').sort(compareEntityListOrder);
           const manuscripts = scenes.flatMap(scene => {
@@ -1432,6 +1393,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
         const result = buildSceneContext({ ...story, sceneId: input.sceneId }).data;
         if (!result || !scene) return null;
         const manuscript = result.manuscript;
+        const source = manuscript && story.files.get(manuscript.filePath);
         return {
           ...result,
           sceneRevision: sourceEntityRevision(scene),
@@ -1439,6 +1401,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
           manuscriptPath: manuscript?.filePath ?? (typeof scene.raw.manuscript === 'string' ? scene.raw.manuscript : null),
           manuscriptRevision: manuscript ? sourceEntityRevision(manuscript) : null,
           manuscriptFileRevision: manuscript ? (story.revisions.get(manuscript.filePath) ?? null) : null,
+          ...(selected && source?.revisionId ? { manuscriptRevisionId: source.revisionId } : {}),
         };
       },
     ),
@@ -1565,7 +1528,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       return nativeKnowledge(context.reader, story, input.sceneId);
     }),
     defineStoryAction('story.context.package', read, contextPackageInput, async (input, context) => {
-      return buildStoryContextPackage(context.reader, input, page => context.invoke('core.vocabulary.list', page));
+      return buildStoryContextPackage(context.reader, input, (id, parameters) => context.invoke(id, parameters, context.signal));
     }),
 
     defineStoryAction('story.narrative.review', read, sceneFilterInput, async (input, context) => {

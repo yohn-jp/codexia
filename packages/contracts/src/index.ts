@@ -307,6 +307,8 @@ export interface SnapshotKnowledgeProjection extends KnowledgeProjectionData {
 export interface SnapshotFile {
   content: string;
   revision: string;
+  /** Immutable PostgreSQL Revision for a canonical manuscript body. */
+  revisionId?: string;
   /** Canonical PostgreSQL kind for projected metadata and body files, even when bytes omit it. */
   documentKind?: string;
   /** Snapshot-local PostgreSQL document sequence, consistent with sibling order. */

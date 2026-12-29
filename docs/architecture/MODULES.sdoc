@@ -37,6 +37,8 @@ STATEMENT: >>>
 
 Storyエンティティの任意の `notes` は、`lead` と入れ子の `sections[].body` に型付きブロック（`paragraph`、`definitions`、`steps`）を持つ構造に限定する。作成・更新、変更提案の適用、作品アーカイブ取込では不適合なノートを拒否する。読み手は同じ形を参照し、旧テキスト形式や型なしブロックを変換しない。バックアップ・保全データの保存バイトはこの契約で書き換えない。
 
+Speakerの `speaker.voice.profiles` は既存の作品全体の計算に加え、明示した最大3場面と任意の複数人物を一度のcompute操作で扱う。同じsnapshotの指定本文を各1回取得し、既存の話者推定と文体診断を使う。選択結果に範囲、engine・tokenizer・採用モデルの識別、人物別の有効例数、高確度の例文と出典版を示す。資料なしや高確度の例がない場合も表示し、計算結果を作者の登録話法や作品全体の傾向として保存しない。
+
 profileはbuild時にpackageを選ぶ。Core profileには任意モジュールを含めず、Full profileにはモジュール構成を含める。ブラウザー受入とimageの起動検証はFull profileだけで行う。Core profileはbuildと依存監査でmodule非依存を証明する。モジュール解決では、未知のモジュール、循環依存、互換性のない契約、必須capabilityの不足を拒否する。
 <<<
 

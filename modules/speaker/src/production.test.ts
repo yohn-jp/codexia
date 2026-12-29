@@ -392,6 +392,91 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
     assert.equal(voiceProfileData.diagnosticsEngine, 'codexia-diagnostics-cpu');
     assert.deepEqual(runtime.workerSupervisor.activeWorkerPids, []);
 
+    const chosenScene = 'sc-synthetic-01';
+    const chosenPath = `manuscript/v1/${chosenScene}.md`;
+    const chosenRevision = '68b6594c-9df7-49d5-a5be-e4a1f4c5fdc1';
+    const manuscriptReads: string[] = [];
+    const selectedHost = {
+      ...host,
+      reader: {
+        ...host.reader,
+        async read(filePath: string) {
+          const file = await host.reader.read(filePath);
+          if (filePath.startsWith('manuscript/')) manuscriptReads.push(filePath);
+          return file && filePath === chosenPath ? { ...file, revisionId: chosenRevision } : file;
+        },
+      },
+    };
+    const selectionInput = { sceneIds: [chosenScene], characterIds: ['char-hero'] };
+    const selected = dataOf(await runtime.invokeAction('speaker', 'speaker.voice.profiles', selectionInput, selectedHost));
+    assertSpeakerIdentity(selected, null);
+    assert.deepEqual(manuscriptReads, [chosenPath]);
+    const selection = selected.selection as {
+      snapshot: SnapshotId;
+      scope: string;
+      scenes: unknown[];
+      characters: Array<{ sampleCount: number; examples: Array<Record<string, unknown>> }>;
+    };
+    assert.deepEqual(selection.snapshot, snapshot);
+    assert.equal(selection.scope, 'selected-scenes');
+    assert.deepEqual(selection.scenes, [
+      {
+        sceneId: chosenScene,
+        status: 'analyzed',
+        source: { path: chosenPath, revision: chosenRevision },
+      },
+    ]);
+    assert.equal(selection.characters[0]?.sampleCount, 1);
+    assert.deepEqual(selection.characters[0]?.examples[0]?.source, { path: chosenPath, revision: chosenRevision });
+    assert.equal(selection.characters[0]?.examples[0]?.confidence, 'high');
+    assert.equal(selection.characters[0]?.examples[0]?.text, '『俺が行く。』');
+    assert.equal(selection.characters[0]?.examples[0]?.sentenceIndex, linesByScene.get(chosenScene)?.sentenceIndex);
+    const emptyScene = 'sc-synthetic-02';
+    const missingScene = 'sc-synthetic-03';
+    const emptyPath = `manuscript/v1/${emptyScene}.md`;
+    const missingPath = `manuscript/v1/${missingScene}.md`;
+    const emptyRevision = '2c68ffbb-a55c-41bd-a11b-4ecef3c8ed3e';
+    const unavailableHost = {
+      ...selectedHost,
+      reader: {
+        ...selectedHost.reader,
+        async read(filePath: string) {
+          if (filePath === emptyPath) return { content: '', revision: fileRevision(''), revisionId: emptyRevision };
+          if (filePath === missingPath) return null;
+          return selectedHost.reader.read(filePath);
+        },
+      },
+    };
+    const unavailable = dataOf(
+      await runtime.invokeAction(
+        'speaker',
+        'speaker.voice.profiles',
+        {
+          ...selectionInput,
+          sceneIds: [emptyScene, missingScene],
+        },
+        unavailableHost,
+      ),
+    );
+    assert.deepEqual((unavailable.selection as typeof selection).scenes, [
+      { sceneId: emptyScene, status: 'empty', source: { path: emptyPath, revision: emptyRevision } },
+      { sceneId: missingScene, status: 'source-unavailable', source: null },
+    ]);
+    for (const input of [
+      { ...selectionInput, sceneIds: [chosenScene, chosenScene] },
+      { ...selectionInput, sceneIds: ['missing'] },
+      { ...selectionInput, characterIds: [chosenScene] },
+      { characterIds: selectionInput.characterIds },
+    ]) {
+      const refused = await runtime.invokeAction('speaker', 'speaker.voice.profiles', input, selectedHost);
+      assert.equal(refused.ok, false);
+    }
+    const forbidden = await runtime.invokeAction('speaker', 'speaker.voice.profiles', selectionInput, {
+      ...selectedHost,
+      allowedEffects: ['read'],
+    });
+    assert.equal(forbidden.ok, false);
+
     const review = await runtime.invokeAction('speaker', 'speaker.review.queue', {}, host);
     const reviewData = dataOf(review);
     assertSpeakerIdentity(reviewData, null);
