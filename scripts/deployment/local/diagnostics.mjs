@@ -110,6 +110,7 @@ const STAGE_NAMES = {
   'stage bootstrap': '登録用基盤の準備',
   'stage deploy': 'Backend配備',
   'prepare-owner-activation.yml': 'Owner有効化の準備',
+  'follow-backup-release.yml': 'backup実行主体の追従',
 };
 const CHANGE_TEXT = {
   REPORTED: '変更の報告あり（途中まで適用済み。再観測で現状を確認する）',

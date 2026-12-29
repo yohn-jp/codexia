@@ -24,7 +24,13 @@ import {
   withPrivateDirectory,
 } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
-import { authResumeCheckpoint, backendExpectedByHost, planFromObservations, r4PublicationUnmet } from '../preflight/observe.mjs';
+import {
+  authResumeCheckpoint,
+  backendExpectedByHost,
+  interruptedEpochStep,
+  planFromObservations,
+  r4PublicationUnmet,
+} from '../preflight/observe.mjs';
 import { createAutoApprover, createGrantApprover, createTerminalApprover, createTerminalSelector, parseGrants } from './approvals.mjs';
 import { stageOidcOrigins } from './auth-settings.mjs';
 import { enableBackup } from './backup-enablement.mjs';
@@ -776,8 +782,11 @@ export async function buildDeps(
     const backend = observed.host?.backend;
     const held = backend?.state === 'held' ? (observed.host.transaction?.schemaChange ?? null) : null;
     const writer = backend?.state === 'running' ? backend.writer : null;
-    const priorImage = writer?.image ?? (held ? backend.priorImage : null);
-    const priorFingerprint = writer ? writer.identity?.migrationFingerprint : held?.from;
+    const priorImage = writer?.image ?? (backend?.state === 'held' ? backend.priorImage : null);
+    // A held API epoch step without SQL still carries the retained prior release's schema.
+    const priorFingerprint = writer
+      ? writer.identity?.migrationFingerprint
+      : (held?.from ?? observed.host?.releaseCertificate?.identity?.migrationFingerprint);
     const candidate = state.release?.admission?.certificate;
     if (
       !skipSchemaPlan &&
@@ -1201,14 +1210,15 @@ export async function buildDeps(
   };
 
   const baseEnvironment = { PATH: '/usr/lib/codexia-bootstrap/bin:/usr/local/bin:/usr/bin:/bin', HOME: serviceHome, LANG: 'C.UTF-8' };
-  const publisherFor = async ({ admitted, lock }) => {
+  const publisherFor = async ({ admitted, lock, unpublished = false }) => {
     const options = state.edgeOptions;
     if (!options) throw new NeedsAction('EDGE_UNAVAILABLE', 'Frontend公開に必要なCloudflare経路が未構成', 'R4のCloudflare収束後に再実行');
     // The engine calls this port only for the admitted publication phase, under its host lock.
     const edge = seam.createDeploymentEdge({ ...options, workerToken: await cloudflare.token('publication') });
     const observeEdge = () => edge.observeLifecycle({ backendExpected: false, ownerSetup: true });
-    // A protected restore publishes the certified Frontend while the Backend is stopped and the gate is closed.
-    const recovery = admitted.mode === 'recovery';
+    // A protected restore and a held API epoch step publish the certified Frontend while the Backend is stopped and the
+    // gate is closed.
+    const recovery = admitted.mode === 'recovery' || unpublished;
     const initial = admitted.mode === 'bootstrap';
     return (
       initial
@@ -1265,7 +1275,12 @@ export async function buildDeps(
       quadletDirectory: path.join(serviceHome, '.config/containers/systemd'),
       lifecycleScript: path.join(repositoryRoot, 'deploy/ansible/lifecycle.mjs'),
       target,
-      baseEnvironment,
+      // lifecycle.mjs drives the service account's user manager, which is reached through its session bus.
+      baseEnvironment: {
+        ...baseEnvironment,
+        XDG_RUNTIME_DIR: `/run/user/${os.userInfo().uid}`,
+        DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/${os.userInfo().uid}/bus`,
+      },
     }),
     publishFrontend: publisherFor,
   };
@@ -1294,6 +1309,13 @@ export async function buildDeps(
     progress,
     acquireRelease,
     configureTarget,
+    // Only an opted-in host has a selected executor release; the playbook decides whether it lags or is stopped.
+    async followBackupRelease({ onStart }) {
+      if (!fs.lstatSync(path.join(serviceHome, '.local/share/codexia-backup/current'), { throwIfNoEntry: false })) return false;
+      onStart();
+      await ports.ansible.playbook('follow-backup-release.yml', { target });
+      return true;
+    },
     enableBackup: () =>
       enableBackup({
         serviceHome,
@@ -1647,6 +1669,14 @@ export async function buildDeps(
       importObservedResources,
       readSensitiveOutputs,
       withPrivateDirectory,
+    },
+    async recoverInterruptedUpdate({ apiEpoch }) {
+      const { host } = await hostObserver({ skipSchemaPlan: true });
+      if (!interruptedEpochStep(host, apiEpoch)) return false;
+      // The observation taken before recovery no longer describes this VM.
+      preflight = null;
+      await ports.lifecycle.recover();
+      return true;
     },
     async recoverRetainedState({ command, target, workspace = stateWorkspace, lock: held, assertResumable }) {
       const retained = path.join(workspace, 'errored.tfstate');

@@ -705,6 +705,35 @@ class TransactionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observer.observe_transaction(directory)
 
+    def test_held_api_epoch_step_reports_the_retained_release_without_schema_bounds(self):
+        repository = "ghcr.io/yohn-jp/codexia-backend"
+        prior = repository + "@sha256:" + "a" * 64
+        epoch = {"from": 15, "to": 16, "image": repository + "@sha256:" + "e" * 64}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CODEXIA_IMAGE_REPOSITORY": repository}):
+            directory = Path(tmp)
+            data = {"format": "codexia-deploy-transaction/v2", "phase": "pending",
+                    "repository": "yohn-jp/codexia", "repositoryId": 401, "ownerId": 502,
+                    **{k: False for k in ("gateWasOpen", "apiLinkCreated", "gateHeldForActivation")},
+                    "hadUnit": True, "releasePresent": True,
+                    "backupRunId": "00000000-0000-4000-8000-000000000001",
+                    "apiEpochUpgrade": {**epoch, "frontendPending": True}}
+            (directory / "deploy-transaction.json").write_text(json.dumps(data))
+            (directory / "rollback-api.container").write_text("[Container]\nImage=" + prior + "\n")
+            observed = observer.observe_transaction(directory)
+            self.assertNotIn("schemaChange", observed)
+            self.assertEqual(observed["apiEpochUpgrade"], {
+                **epoch, "frontendPending": True, "priorImage": prior,
+                "backupRunId": "00000000-0000-4000-8000-000000000001"})
+            committed = {**data, "phase": "committed", "schemaChange": {"image": epoch["image"]}}
+            (directory / "deploy-transaction.json").write_text(json.dumps(committed))
+            observed = observer.observe_transaction(directory)
+            self.assertEqual((observed["phase"], observed["apiEpochUpgrade"]), ("committed", epoch))
+            self.assertNotIn("schemaChange", observed)
+            data["apiEpochUpgrade"] = {**epoch, "to": 17}
+            (directory / "deploy-transaction.json").write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                observer.observe_transaction(directory)
+
 
 class AbsentDatabaseResetTests(unittest.TestCase):
     @classmethod

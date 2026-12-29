@@ -63,6 +63,34 @@ const interruptController =
   // biome-ignore lint/suspicious/noTemplateCurlyInString: interpolation belongs to the guest Bash fault wrapper.
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "${1:-}" == --user && "${2:-}" == stop && -f /home/codexia/.local/state/codexia-deploy/deploy-transaction.json ]] && \\\n   grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
 
+// Kills the lifecycle after the approved steps committed, before any failure handler can run.
+const killAfterCommit =
+  '#!/bin/bash\nif [[ "$*" == *verify-auth-clients.js* ]] && grep -q \'"phase":"pending"\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\n  exit 1\nfi\nexec /usr/bin/podman "$@"\n';
+// Kills the lifecycle as soon as a held step's candidate has started.
+const killAfterStart =
+  '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "$*" == "--user start codexia-api.service" ]] && grep -q \'"frontendPending":true\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
+
+// Kills the lifecycle between the durable commit of its journal and the journal's removal, where no command runs.
+const killAtCommit = `#!/bin/bash
+export PATH="\${PATH#*:}"
+exec node --require "\${BASH_SOURCE[0]%/*}/fault.cjs" "$@"
+`;
+const killAtCommitPreload = `const fs = require('node:fs');
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (String(to).endsWith('/deploy-transaction.json') && JSON.parse(fs.readFileSync(to)).phase === 'committed')
+    process.kill(process.pid, 'SIGKILL');
+};
+`;
+
+async function faultBin(ctx, label, program, script) {
+  const directory = join(stateDir(ctx), `fault-bin-${label}`);
+  await ctx.rootless('mkdir', ['-p', directory]);
+  await install(ctx, `fault-${label}`, script, join(directory, program), '0755');
+  return directory;
+}
+
 async function candidate(ctx, key, base, { baseKey, table, historyTable, failed = false, nextEpoch = false } = {}) {
   const context = join(ctx.state.buildContext, key);
   const dockerfile = join(context, 'Dockerfile');
@@ -98,9 +126,11 @@ async function candidate(ctx, key, base, { baseKey, table, historyTable, failed 
   const image = `${ctx.imageRepository}@${digest}`;
   const record = table
     ? ['record-schema', key, baseKey, image]
-    : key === 'failed' || key === 'incompatible'
-      ? [`record-${key}`, image]
-      : ['record-auth', 'app-update', image];
+    : key === 'epoch-upgrade'
+      ? ['record-incompatible', image, key, baseKey]
+      : key === 'failed' || key === 'incompatible'
+        ? [`record-${key}`, image]
+        : ['record-auth', 'app-update', image];
   await ctx.run(process.execPath, [join(ctx.repoRoot, 'scripts/deployment/lifecycle/app.mjs'), ...record]);
   return image;
 }
@@ -169,6 +199,60 @@ async function assertHealthy(ctx, image) {
   assert.equal(await gate(ctx), 'open');
 }
 
+/** The same application one API epoch ahead: held after its proof, published once the Frontend epoch matches. */
+async function runEpochUpgrade(ctx, baseKey, baseImage) {
+  await ctx.setState('api_epoch_upgrade', 'IN_PROGRESS');
+  const image = await candidate(ctx, 'epoch-upgrade', baseImage, { baseKey, nextEpoch: true });
+  const installed = (await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch;
+  await expectDeployFailure(ctx, 'epoch-upgrade', {
+    stage: 'deploy-epoch-unapproved',
+    message: /API epoch or persistence format changed/u,
+  });
+  await fileMissing(ctx, journalFile(ctx));
+  await assertHealthy(ctx, baseImage);
+
+  const approved = 'codexia_api_epoch_upgrade_approved: true\n';
+  const oldScreen = join(ctx.tmp, 'epoch-vars-old-screen.yml');
+  await writeFile(oldScreen, `${approved}codexia_deployed_ui_epoch: ${installed}\n`);
+  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-held', varsFile: oldScreen });
+  await assertHold(ctx);
+  const intent = await jsonRootless(ctx, journalFile(ctx));
+  assert.equal(intent.apiEpochUpgrade.frontendPending, true);
+  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).image, baseImage);
+  // Neither a manual start nor a reboot brings the old release back while it is held.
+  await ctx.systemctl(['start', apiService], { allowFailure: true });
+  await assertHold(ctx);
+  // Recovery alone never restarts either release while the Frontend switch is pending.
+  await expectDeployFailure(ctx, baseKey, { stage: 'deploy-epoch-old-release' });
+  await assertHold(ctx);
+
+  // The Frontend now serves the candidate epoch; the approved resumption opens publication.
+  const resume = join(ctx.tmp, 'epoch-vars-resume.yml');
+  const held = { prior: baseImage, backupRunId: intent.backupRunId };
+  await writeFile(resume, `${approved}codexia_expected_held_schema_change: ${JSON.stringify(held)}\n`);
+  await expectDeployFailure(ctx, 'epoch-upgrade', {
+    stage: 'deploy-epoch-resume-killed',
+    varsFile: resume,
+    faultPath: await faultBin(ctx, 'start', 'systemctl', killAfterStart),
+  });
+  assert.equal(await gate(ctx), 'closed');
+  assert.equal((await jsonRootless(ctx, journalFile(ctx))).apiEpochUpgrade.frontendPending, true);
+  // The next playbook invocation recovers the running candidate into the hold and finishes forward, and is cut off
+  // once more after its commit.
+  const commitFault = await faultBin(ctx, 'committed', 'node', killAtCommit);
+  await install(ctx, 'fault-preload', killAtCommitPreload, join(commitFault, 'fault.cjs'));
+  await expectDeployFailure(ctx, 'epoch-upgrade', { stage: 'deploy-epoch-commit-killed', varsFile: resume, faultPath: commitFault });
+  assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'committed');
+  // The committed release serves; the next invocation only verifies it and clears the journal.
+  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed' });
+  await fileMissing(ctx, journalFile(ctx));
+  await assertHealthy(ctx, image);
+  assert.equal((await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch, installed + 1);
+  assert.equal(await db(ctx, sentinelQuery), 'preserved');
+  await ctx.setState('api_epoch_upgrade', 'PASS', 'approved step held closed until the Frontend epoch matched, then published forward');
+  return image;
+}
+
 async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await ctx.setState('schema_change_update', 'IN_PROGRESS');
   const update = await candidate(ctx, 'schema-update', baseImage, { baseKey, table: 'lifecycle_schema_probe_a' });
@@ -200,7 +284,23 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
   await assertHealthy(ctx, baseImage);
 
   const approvedFile = await schemaVars(ctx, 'approved', approved);
-  await ctx.runDeploy('schema-update', { stage: 'deploy-schema-approved', varsFile: approvedFile });
+  const committedFault = await faultBin(ctx, 'commit', 'podman', killAfterCommit);
+  await expectDeployFailure(ctx, 'schema-update', {
+    stage: 'deploy-schema-killed-after-commit',
+    varsFile: approvedFile,
+    faultPath: committedFault,
+  });
+  assert.equal(await db(ctx, firstAbsent), 'f');
+  await assertHold(ctx);
+  // The installed unit is still the prior one; neither a start nor a reboot may run it on the changed database.
+  await ctx.systemctl(['start', apiService], { allowFailure: true });
+  await assertHold(ctx);
+  const killed = await jsonRootless(ctx, journalFile(ctx));
+  const committed = await plan(ctx, update, baseImage);
+  assert.equal(committed.steps, 0);
+  const committedHeld = { from: approved.from, target: approved.target, prior: baseImage, backupRunId: killed.backupRunId };
+  const committedResume = await schemaVars(ctx, 'committed-resume', committed, { held: committedHeld });
+  await ctx.runDeploy('schema-update', { stage: 'deploy-schema-approved', varsFile: committedResume });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, update);
   assert.equal(await db(ctx, firstAbsent), 'f');
@@ -292,14 +392,16 @@ async function runSchemaLifecycle(ctx, baseKey, baseImage) {
     'explicit backup omission, interrupted certification and reapproved forward resume',
   );
 
+  const upgraded = await runEpochUpgrade(ctx, 'schema-resumed', replacement);
+
   await ctx.setState('schema_change_failure_hold', 'IN_PROGRESS');
-  const failedImage = await candidate(ctx, 'schema-failed', replacement, {
-    baseKey: 'schema-resumed',
+  const failedImage = await candidate(ctx, 'schema-failed', upgraded, {
+    baseKey: 'epoch-upgrade',
     table: 'lifecycle_schema_probe_b',
     historyTable: 'lifecycle_history_probe_b',
     failed: true,
   });
-  const failedPlan = await plan(ctx, failedImage, replacement);
+  const failedPlan = await plan(ctx, failedImage, upgraded);
   assert.ok(failedPlan.steps > 0);
   const failedFile = await schemaVars(ctx, 'failed', failedPlan);
   await expectDeployFailure(ctx, 'schema-failed', {

@@ -22,6 +22,8 @@ const release = path.join(state, 'deployed-release.json');
 const lock = path.join(state, 'host.lock');
 const backupDropin = path.join(quadlet, 'codexia-api.container.d/10-backup-console.conf');
 const backupDropinTemp = `${backupDropin}.tmp`;
+// Present only while a change is held: the parked prior unit must not be started by a reboot either.
+const holdDropin = path.join(quadlet, 'codexia-api.container.d/50-held.conf');
 const backupAttachStaging = path.join(state, 'backup-attach-intent.tmp');
 const backupControl = path.join(HOME, '.local/bin/codexia-backup-control');
 const gateTool = '/usr/local/sbin/codexia-api-gate';
@@ -93,6 +95,13 @@ function install(file, destination) {
   requireState(regular(file, false), 'Missing regular deployment snapshot');
   fs.copyFileSync(file, destination);
   fs.chmodSync(destination, 0o600);
+  const fd = fs.openSync(destination, fs.constants.O_RDONLY);
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fsyncDirectory(path.dirname(destination));
 }
 // deploy-finish owns the off-VM transfer, whose inner SIGKILL limit is 60 minutes (backup-console-control.ts);
 // the outer limit adds time for that kill and for the control to record the failure before the candidate is refused.
@@ -375,7 +384,14 @@ function parseIntent() {
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.planDigest ?? '') &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.from ?? '') &&
           /^sha256:[a-f0-9]{64}$/u.test(v.schemaChange.stepsDigest ?? '') &&
-          /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))),
+          /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.schemaChange.image ?? ''))) &&
+      (v.apiEpochUpgrade === undefined ||
+        (v.hadUnit &&
+          v.backupRunId !== undefined &&
+          Number.isSafeInteger(v.apiEpochUpgrade.from) &&
+          v.apiEpochUpgrade.to === v.apiEpochUpgrade.from + 1 &&
+          /^[^\s@]+@sha256:[a-f0-9]{64}$/u.test(v.apiEpochUpgrade.image ?? '') &&
+          [undefined, true].includes(v.apiEpochUpgrade.frontendPending))),
     'Invalid deployment transaction intent',
   );
   if (v.recoveryOperationId !== undefined || v.recoveryEvidenceSha256 !== undefined)
@@ -459,6 +475,17 @@ async function schemaUntouched(change, priorImage) {
   const receipt = (exists(prior) ? await schemaReceipt(priorImage, [prior]) : null) ?? (await schemaReceipt(priorImage));
   return receipt?.state === 'converged' && receipt.fingerprint === change.from && receipt.physical === true;
 }
+// Durable before it matters: neither a reboot nor a manual start runs the installed unit while the drop-in exists.
+async function holdAPI() {
+  fs.mkdirSync(path.dirname(holdDropin), { recursive: true, mode: 0o700 });
+  // Replaced by rename: an existing hold is never observed truncated.
+  const next = `${holdDropin}.tmp`;
+  durableWrite(next, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
+  fs.renameSync(next, holdDropin);
+  fsyncDirectory(path.dirname(holdDropin));
+  fsyncDirectory(quadlet);
+  await mutateSystemctl('--user', 'daemon-reload');
+}
 // A held DDL change keeps the prior unit definition, not a running prior API. The candidate may already have replaced
 // the Quadlet before failing, but it must never be restarted against the changed database. The candidate may also have
 // published its release record; the approved resumption is admitted against the prior one.
@@ -469,6 +496,8 @@ async function parkPriorRelease(priorImage, releasePresent) {
     'Cannot restore the retained prior Quadlet while the schema change is held',
   );
   requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
+  // The hold precedes the prior definition: the old unit is never installed startable.
+  await holdAPI();
   if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
     install(snapshot, active);
     await mutateSystemctl('--user', 'daemon-reload');
@@ -513,13 +542,15 @@ async function recover({ backupOnly = false } = {}) {
   const loaded = await stopLoadedAPI();
   // An approved DDL plan may already be applied, and restoring the prior Quadlet is not a database restore. The prior
   // image is restarted only when the database proves it still carries the prior release (nothing was applied);
-  // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore.
-  if (v.schemaChange && !(await schemaUntouched(v.schemaChange, v.prior))) {
+  // otherwise publication stays closed, the API stopped and the journal retained for an explicit restore. Once an API
+  // epoch step has passed its readiness proof the certified Frontend may already be switched, so the prior epoch is
+  // never restarted.
+  if (v.apiEpochUpgrade?.frontendPending || (v.schemaChange && !(await schemaUntouched(v.schemaChange, v.prior)))) {
     // Held: publication closed and the writer stopped are proven above; the journal, the prior release snapshot and the
     // pre-change backup run stay as they are. The regular update path resolves the same steps, asks for approval again
     // and resumes; an explicit restore remains the only other way out.
     await parkPriorRelease(v.prior, v.releasePresent);
-    console.log('HELD_SCHEMA_CHANGE');
+    console.log(v.apiEpochUpgrade ? 'HELD_API_EPOCH_UPGRADE' : 'HELD_SCHEMA_CHANGE');
     return;
   }
   restoreHelpers();
@@ -563,6 +594,7 @@ async function recover({ backupOnly = false } = {}) {
   }
   if (v.hadUnit) {
     if (!v.backupAttach) install(path.join(state, 'rollback-api.container'), active);
+    remove(holdDropin);
     await mutateSystemctl('--user', 'daemon-reload');
     await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
     await mutateSystemctl('--user', 'start', 'codexia-api.service');
@@ -1078,6 +1110,7 @@ async function restorePrevious(s) {
   if (s.hadUnit) {
     await tryStep(async () => {
       await s.checkpoint.measure('rollback_install', () => install(path.join(state, 'rollback-api.container'), active));
+      remove(holdDropin);
       await s.checkpoint.measure('rollback_reload', () => mutateSystemctl('--user', 'daemon-reload'));
       await s.checkpoint.measure('rollback_reset_failed', () => mutateSystemctl('--user', 'reset-failed', 'codexia-api.service'));
       await s.checkpoint.measure('rollback_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
@@ -1183,7 +1216,7 @@ export function clearOrphanRollbackCopies(verifiedPreviousImage) {
  */
 async function heldJournal(cfg, staged) {
   const held = cfg.heldSchemaChange;
-  requireState(held && cfg.schemaChange && exists(intent) && regular(intent, false), 'No held schema change to resume');
+  requireState(held && exists(intent) && regular(intent, false), 'No held schema change to resume');
   let v;
   try {
     v = parseIntent();
@@ -1193,13 +1226,18 @@ async function heldJournal(cfg, staged) {
   requireState(
     v.phase === 'pending' &&
       v.hadUnit &&
-      v.schemaChange &&
+      (v.schemaChange
+        ? cfg.schemaChange &&
+          v.schemaChange.from === held.from &&
+          v.schemaChange.target === held.target &&
+          cfg.schemaChange.from === held.from
+        : // Without SQL in the journal a later migration could not be recorded before it commits, so none is admitted.
+          v.apiEpochUpgrade?.frontendPending === true &&
+          held.from === undefined &&
+          (!cfg.schemaChange || cfg.schemaChange.from === cfg.schemaChange.target)) &&
       v.backupRunId === held.backupRunId &&
       v.backupOmitted === held.backupOmitted &&
       (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
-      v.schemaChange.from === held.from &&
-      v.schemaChange.target === held.target &&
-      cfg.schemaChange.from === held.from &&
       v.prior === held.prior &&
       v.prior === cfg.admittedUnitImage,
     'Held schema change does not match the approved resumption',
@@ -1212,15 +1250,17 @@ async function heldJournal(cfg, staged) {
   // Admission reads with the staged helpers of this (possibly fixing) source and replaces none of the installed ones.
   const auth = uninstalled(staged, authHelper);
   const [atPrior, atInterrupted, atCandidate] = await Promise.all(
-    [v.prior, v.schemaChange.image, cfg.image].map(image => schemaReceipt(image, auth)),
+    [v.prior, v.schemaChange?.image ?? v.apiEpochUpgrade.image, cfg.image].map(image => schemaReceipt(image, auth)),
   );
+  // A held epoch step without SQL never left the prior release's schema.
+  const from = held.from ?? json(path.join(state, 'rollback-release.json')).identity?.migrationFingerprint;
   // The steps and the receipt removal commit together, so an uncertified database carries no release binding at all; the
   // approved digest and the certification against the candidate then bind the resumption.
   requireState(
-    (atPrior?.state === 'converged' && atPrior.fingerprint === held.from) ||
+    (atPrior?.state === 'converged' && atPrior.fingerprint === from) ||
       (atInterrupted?.state === 'converged' && atInterrupted.fingerprint === held.target) ||
       // Certified by this release before the journal recorded it.
-      (atCandidate?.state === 'converged' && atCandidate.fingerprint === cfg.schemaChange.target) ||
+      (atCandidate?.state === 'converged' && atCandidate.fingerprint === cfg.schemaChange?.target) ||
       // Only the approved image is asked about an unbound database: the installed release may not know the migrating mark.
       atCandidate?.state === 'unconverged',
     'Database release identity does not match the held schema change',
@@ -1228,7 +1268,7 @@ async function heldJournal(cfg, staged) {
   const [shell, ...control] = uninstalled(staged, 'codexia-backup-control');
   if (!v.backupOmitted) await checked(shell, [...control, 'deploy-finished', v.backupRunId], { inheritLock: true });
   const { prior, ...raw } = v;
-  return { ...held, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
+  return { ...held, from, raw, gateWasOpen: v.gateWasOpen, apiLinkCreated: v.apiLinkCreated, releasePresent: v.releasePresent };
 }
 async function deploy(lockStartedAt = process.hrtime.bigint()) {
   assertClosed();
@@ -1407,6 +1447,31 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     }
   }
   const unchanged = hadUnit && currentImage === cfg.image && fs.readFileSync(active).equals(fs.readFileSync(cfg.candidateUnit));
+  // The API epoch moves only one approved step, with a verified backup. In a held resumption the current release record
+  // was verified above to be the retained prior one.
+  const priorIdentity = hadUnit ? json(release).identity : undefined;
+  const epochUpgrade =
+    priorIdentity?.apiEpoch !== undefined && cfg.identity?.apiEpoch !== priorIdentity.apiEpoch
+      ? { from: priorIdentity.apiEpoch, to: cfg.identity.apiEpoch, image: cfg.image }
+      : undefined;
+  requireState(
+    !epochUpgrade ||
+      (cfg.apiEpochUpgradeApproved === true &&
+        epochUpgrade.to === epochUpgrade.from + 1 &&
+        cfg.identity.persistenceFormat === priorIdentity.persistenceFormat &&
+        !backupOmitted),
+    'Stale deployment admission: the API epoch step is not approved for this release',
+    STALE,
+  );
+  requireState(
+    !held?.raw.apiEpochUpgrade || epochUpgrade?.to === held.raw.apiEpochUpgrade.to,
+    'Held API epoch step does not match this release',
+    'held schema change admission',
+  );
+  // The certified Frontend is switched between two runs: this one proves the candidate and leaves publication closed.
+  // A corrected release on a held step is proven and held again; the earlier candidate's readiness is not its own.
+  const awaitsFrontend =
+    Boolean(epochUpgrade) && (cfg.deployedUiEpoch !== epochUpgrade.to || (Boolean(held) && held.raw.apiEpochUpgrade?.image !== cfg.image));
   // Admission completes only after owner approval, prior-release binding,
   // Better Auth verification and candidate snapshot checks. This is the
   // same mutation boundary that the former Bash checkpoint measured.
@@ -1482,6 +1547,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
         apiLinkCreated,
         gateHeldForActivation: activationHold,
         ...(approvedChange && { schemaChange: approvedChange }),
+        ...(epochUpgrade && { apiEpochUpgrade: epochUpgrade }),
         ...(s.backupPendingId && { backupRunId: s.backupPendingId }),
         ...(backupOmitted && { backupOmitted: true }),
         ...(cfg.recoveryActivation && {
@@ -1523,7 +1589,10 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   checkpoint('quiesce');
   const fail = async (error, stage) => {
-    if ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage))) {
+    if (
+      held?.raw.apiEpochUpgrade?.frontendPending ||
+      ((s.schemaApplying || held) && !(await schemaUntouched({ from: held ? held.from : cfg.schemaChange.from }, rollbackImage)))
+    ) {
       // The database may already carry the approved migration: never restart the prior image on it. Close publication and
       // stop the writer, prove both, and keep the journal; what cannot be proven is reported as such.
       let closed = true;
@@ -1584,6 +1653,12 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     // Approved migration steps, applied after the pre-change backup with the writer stopped and publication closed.
     // The steps commit together; a failure after that commit keeps everything closed.
     requireState(hadUnit, 'Invalid approved schema change');
+    // The prior unit must not start once the steps can be committed, even if no failure handler gets to run.
+    try {
+      await holdAPI();
+    } catch {
+      return fail('Could not hold the prior API before schema maintenance', 'approved schema maintenance');
+    }
     s.schemaApplying = true;
     const applied = await checkpoint.measure('schema_maintenance', () =>
       command(
@@ -1594,7 +1669,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
           cfg.image,
           rollbackImage,
           cfg.schemaChange.planDigest,
-          ...(held ? ['target', 'stepsDigest', 'image'].map(key => held.raw.schemaChange[key]) : []),
+          ...(held?.raw.schemaChange ? ['target', 'stepsDigest', 'image'].map(key => held.raw.schemaChange[key]) : []),
         ],
         { inheritLock: true, timeout: 600000, env: { ...process.env, CODEXIA_IMAGE_REPOSITORY: imageRepo } },
       ),
@@ -1602,7 +1677,11 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     if (!applied.ok) return fail('Approved schema maintenance failed', 'approved schema maintenance');
     if (held) {
       try {
-        commitJSON(intent, { ...held.raw, schemaChange: approvedChange });
+        commitJSON(intent, {
+          ...held.raw,
+          schemaChange: approvedChange,
+          ...(epochUpgrade && { apiEpochUpgrade: held.raw.apiEpochUpgrade }),
+        });
       } catch {
         return fail('Could not record the applied schema change', 'deployment record commit');
       }
@@ -1713,6 +1792,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
+    remove(holdDropin);
     await checkpoint.measure('candidate_reload', () => mutateSystemctl('--user', 'daemon-reload'));
     if (held) await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
     await checkpoint.measure('candidate_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
@@ -1733,9 +1813,23 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
     checkpoint('candidate_start');
     await health();
     await approvalCurrent();
-    await gate('open');
+    if (!awaitsFrontend) await gate('open');
   } catch {
     return fail('Candidate API readiness failed; publication gate remains closed', 'candidate API readiness');
+  }
+  if (awaitsFrontend) {
+    // Held for the Frontend switch: the writer stops, the prior definition is parked and the journal records that the
+    // prior epoch must not be restarted any more.
+    try {
+      await mutateSystemctl('--user', 'stop', 'codexia-api.service');
+      await parkPriorRelease(rollbackImage, s.releasePresent);
+      commitJSON(intent, { ...json(intent), apiEpochUpgrade: { ...epochUpgrade, frontendPending: true } });
+    } catch {
+      return fail('Could not hold the verified candidate for the Frontend switch', 'deployment record commit');
+    }
+    checkpoint('await_frontend');
+    console.log(`HELD_FOR_FRONTEND ${cfg.image}`);
+    return;
   }
   checkpoint('publication');
   try {

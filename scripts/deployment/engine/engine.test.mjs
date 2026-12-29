@@ -182,8 +182,14 @@ test('the neutral target variables, not GitHub ones, identify the deployment tar
 
 test('phases keep the fixed order and at least one change is required', () => {
   assert.deepEqual(selectPhases({ changes: { backend: true, frontend: true } }), ['frontend', 'backend']);
+  // An API epoch step proves the candidate Backend closed before the Frontend switches, then opens publication.
+  assert.deepEqual(selectPhases({ changes: { backend: true, frontend: true, backendHold: true } }), [
+    'backend-hold',
+    'frontend',
+    'backend',
+  ]);
   assert.throws(() => selectPhases({ changes: {} }), /No deployment change/u);
-  assert.deepEqual([...PHASES], ['host-config', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
+  assert.deepEqual([...PHASES], ['host-config', 'backend-hold', 'frontend', 'owner-setup', 'prepare-activation', 'backend']);
 });
 
 test('Ansible keeps host → secrets → base and receives the target without GitHub variables', () => {
@@ -218,6 +224,7 @@ test('phases observe first, skip converged work, stop on unknown and never retry
   });
   assert.deepEqual(done, {
     'host-config': 'VERIFIED',
+    'backend-hold': 'NOT_RUN',
     frontend: 'NOT_RUN',
     'owner-setup': 'NOT_RUN',
     'prepare-activation': 'NOT_RUN',

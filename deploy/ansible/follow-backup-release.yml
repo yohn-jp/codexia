@@ -1,0 +1,31 @@
+---
+- name: Complete the backup executor's switch to the committed release
+  hosts: codexia
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files: [repository-vars.yml]
+  vars:
+    home: "{{ codexia_service_home }}"
+  tasks:
+    - name: Read the committed release record
+      become: true
+      become_user: "{{ codexia_service_user }}"
+      ansible.builtin.slurp:
+        src: "{{ home }}/.local/state/codexia-deploy/deployed-release.json"
+      register: codexia_followed_release
+
+    - name: Follow the committed release on the declared rootless host
+      ansible.builtin.include_tasks:
+        file: backup-follow.yml
+        apply:
+          become: true
+          become_user: "{{ codexia_service_user }}"
+          environment:
+            HOME: "{{ home }}"
+            XDG_CONFIG_HOME: "{{ home }}/.config"
+            XDG_DATA_HOME: "{{ home }}/.local/share"
+            XDG_STATE_HOME: "{{ home }}/.local/state"
+            XDG_RUNTIME_DIR: "/run/user/{{ codexia_service_uid }}"
+            DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ codexia_service_uid }}/bus"
+      vars:
+        codexia_image: "{{ (codexia_followed_release.content | b64decode | from_json).image }}"

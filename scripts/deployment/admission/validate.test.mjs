@@ -299,6 +299,29 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
     );
     assert.equal(rejected.status, 1);
     assert.match(rejected.stderr, /main revision/u);
+    // The approvals of the reviewed plan reach the admission; without them the same change is refused.
+    const changed = certificate({
+      identity: identity(sha('d'), { apiEpoch: 2, migrationFingerprint: digest('9') }),
+    });
+    writeFileSync(certificatePath, JSON.stringify(changed));
+    const admit = (...approvals) =>
+      spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL('./validate.mjs', import.meta.url)),
+          '--admit',
+          certificatePath,
+          installedValue,
+          sha('b'),
+          '1',
+          ...approvals,
+        ],
+        { encoding: 'utf8', env: targetEnvironment },
+      );
+    assert.equal(admit('database-schema-change').status, 1);
+    assert.equal(admit('api-epoch-upgrade').status, 1);
+    const approved = admit('database-schema-change', 'api-epoch-upgrade');
+    assert.equal(approved.status, 0, approved.stderr);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -53,6 +53,7 @@ export function deployAnsibleVariables({
   backupOmissionApproved = false,
   heldSchemaChange = null,
   approvedAuthSettings = null,
+  apiEpochUpgradeApproved = false,
 }) {
   assert.ok(typeof priorImage === 'string', 'The approved prior release (empty for none) is required');
   const { mode, certificate } = admitted;
@@ -89,6 +90,10 @@ export function deployAnsibleVariables({
     assert.equal(mode, 'update', 'Only an ordinary update may omit backup');
     vars.codexia_backup_omission_approved = true;
   }
+  if (apiEpochUpgradeApproved) {
+    assert.equal(mode, 'update', 'Only an ordinary update takes an approved API epoch step');
+    vars.codexia_api_epoch_upgrade_approved = true;
+  }
   if (schemaPlan !== null) {
     assert.equal(mode, 'update', 'Only an ordinary update applies an approved schema change');
     assert.ok(Number.isSafeInteger(schemaPlan.steps) && schemaPlan.steps >= 0, 'The schema plan step count is required');
@@ -101,13 +106,13 @@ export function deployAnsibleVariables({
   }
   if (heldSchemaChange !== null) {
     // An interrupted approved change resumes only as the residual plan, to this or a corrected release, of the exact
-    // journal that was observed and approved.
-    assert.ok(schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
+    // journal that was observed and approved. A held API epoch step without SQL has no schema bounds.
+    const sql = heldSchemaChange.from !== undefined;
+    assert.ok(!sql || schemaPlan !== null, 'A held schema change resumes only with its re-planned residual change');
     assert.equal(heldSchemaChange.priorImage, priorImage, 'The held prior release must be the approved prior release');
-    assert.equal(schemaPlan.from, heldSchemaChange.from, 'The residual plan must start from the held release');
+    if (sql) assert.equal(schemaPlan.from, heldSchemaChange.from, 'The residual plan must start from the held release');
     vars.codexia_expected_held_schema_change = {
-      from: heldSchemaChange.from,
-      target: heldSchemaChange.target,
+      ...(sql && { from: heldSchemaChange.from, target: heldSchemaChange.target }),
       prior: heldSchemaChange.priorImage,
       ...(heldSchemaChange.backupOmitted === true ? { backupOmitted: true } : { backupRunId: heldSchemaChange.backupRunId }),
     };
