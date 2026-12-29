@@ -7,7 +7,13 @@ import { workspaceLabels } from '../../app/src/workspace/labels.js';
 import { CoreStore } from '../../packages/core/src/index.js';
 import { type AuthorSession, expect, test } from './author-oauth-fixture';
 import { workspaceHeading } from './author-oauth-server';
-import { createOAuthWritingFixture, useLayoutControl } from './postgres-fixture';
+import {
+  createOAuthWritingFixture,
+  expectServerSaved,
+  openProtectionDetails,
+  replaceManuscript,
+  useLayoutControl,
+} from './postgres-fixture';
 
 const zukanPath = 'meta/scriptorium/modules/story/zukan-suggestions.jsonl';
 const scenePath = 'plot/volumes/vol-review/chapters/ch-review/scenes/scene-review.yaml';
@@ -44,7 +50,10 @@ async function readReviewFiles(projectId: string, paths: readonly string[]): Pro
   }
 }
 
-async function createReviewProject(author: AuthorSession, includeSecondScene = false): Promise<Project> {
+async function createReviewProject(
+  author: AuthorSession,
+  variant: 'default' | 'second-scene' | 'scene-impact' = 'default',
+): Promise<Project> {
   const { origin } = author;
   const title = `Review Contributions ${randomUUID()}`;
   const projectResponse = await author.fetch(`${origin}/api/projects`, { method: 'POST', headers: { Origin: origin }, data: { title } });
@@ -121,13 +130,25 @@ async function createReviewProject(author: AuthorSession, includeSecondScene = f
         'order: 1',
         'appears: [char-akari, char-sumi]',
         'speakerCount: 2',
+        ...(variant === 'scene-impact'
+          ? [
+              'world_time: {earliest: 1, latest: 1}',
+              'location: loc-harbor',
+              'state_events:',
+              '  - sceneId: scene-review',
+              '    kind: attribute',
+              '    subject: char-akari',
+              '    payload: {predicate: rank, value: Captain}',
+              '    status: confirmed',
+            ]
+          : []),
         `manuscript: ${manuscriptPath}`,
         '',
       ].join('\n'),
     },
     ...Object.entries(fixtureFiles).map(([path, content]) => ({ path, revision: null, content })),
   ];
-  if (includeSecondScene) {
+  if (variant === 'second-scene') {
     const otherManuscript = 'manuscript/vol-review/ch-review/scene-other.md';
     writes.push(
       {
@@ -137,6 +158,44 @@ async function createReviewProject(author: AuthorSession, includeSecondScene = f
       },
       { path: otherManuscript, revision: null, content: '# Other Scene\n\nOther scene.\n' },
     );
+  }
+  if (variant === 'scene-impact') {
+    writes.push(
+      { path: 'bible/locations/loc-harbor.yaml', revision: null, content: 'id: loc-harbor\ntype: location\nname: Harbor\n' },
+      { path: 'bible/locations/loc-hall.yaml', revision: null, content: 'id: loc-hall\ntype: location\nname: Hall\n' },
+    );
+    for (const [id, name, order, related] of [
+      ['watch', 'Harbor Watch', 2, true],
+      ['signal', 'Harbor Signal', 3, true],
+      ['market', 'Market Day', 4, false],
+    ] as const) {
+      const base = `plot/volumes/vol-review/chapters/ch-${id}`;
+      const manuscript = `manuscript/vol-review/ch-${id}/scene-${id}.md`;
+      writes.push(
+        {
+          path: `${base}/chapter.yaml`,
+          revision: null,
+          content: `id: ch-${id}\ntype: chapter\nname: ${name}\nvolume: vol-review\norder: ${order}\n`,
+        },
+        {
+          path: `${base}/scenes/scene-${id}.yaml`,
+          revision: null,
+          content: [
+            `id: scene-${id}`,
+            'type: scene',
+            `name: ${name}`,
+            'volume: vol-review',
+            `chapter: ch-${id}`,
+            'order: 1',
+            `world_time: {earliest: ${order}, latest: ${order}}`,
+            ...(related ? ['appears: [char-akari]'] : []),
+            `manuscript: ${manuscript}`,
+            '',
+          ].join('\n'),
+        },
+        { path: manuscript, revision: null, content: `# ${name}\n\nAkari walked past the harbor.\n` },
+      );
+    }
   }
   const operation = {
     id: randomUUID(),
@@ -269,7 +328,7 @@ test('Story selections isolate late detail, relationship and save responses', as
   // biome-ignore lint/suspicious/noSkippedTests: the selected profile owns this acceptance case.
   test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story is selected by the full profile.');
   const initial = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
-  const project = await createReviewProject(initial, true);
+  const project = await createReviewProject(initial, 'second-scene');
   await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
   const panel = await openWorkspaceContributionPanel(page, 'story.inspector', '作品の設定');
   const selection = panel.getByRole('combobox', { name: '作品の設定項目' });
@@ -385,6 +444,129 @@ test('Story selections isolate late detail, relationship and save responses', as
   } finally {
     releaseOldSave();
     releaseNewSave();
+  }
+});
+
+test('Story checks registered scene impact before proposing and returns from the manuscript to the same preview', async ({
+  page,
+  authorizeAuthor,
+}) => {
+  // biome-ignore lint/suspicious/noSkippedTests: the full profile provides the Story panel.
+  test.skip(process.env.CODEXIA_PROFILE !== 'full', 'Story is selected by the full profile.');
+  const initial = await authorizeAuthor('desktop', undefined, { apiSetupOnly: true });
+  const project = await createReviewProject(initial, 'scene-impact');
+  const baseline = await readReviewFiles(project.id, [scenePath, manuscriptPath]);
+  await authorizeAuthor('desktop', page, { path: `/desktop/projects/${encodeURIComponent(project.id)}` });
+  const navigator = await openWorkspaceContributionPanel(page, 'story.navigator', '物語の構成');
+  await navigator.getByRole('button', { name: 'Review Scene', exact: true }).click();
+  const metadata = navigator.getByRole('region', { name: '場面情報の編集' });
+  await metadata.getByRole('combobox', { name: '場所', exact: true }).selectOption('loc-hall');
+  await metadata.getByRole('listbox', { name: '登場する項目', exact: true }).selectOption(['char-sumi']);
+  const [metadataPreview] = await Promise.all([
+    page.waitForResponse(response => actionResponse(response, 'story.world-state.impact')),
+    metadata.getByRole('button', { name: '変更の影響を確認', exact: true }).click(),
+  ]);
+  expect(metadataPreview.request().postDataJSON().input.patch).toEqual({ location: 'loc-hall', appears: ['char-sumi'] });
+  expect((await metadataPreview.json()).ok).toBe(true);
+  await expect(metadata.getByText('場所と登場する項目の変更', { exact: false })).toBeVisible();
+
+  const outlineTab = page.getByRole('tab', { name: '作品と構成', exact: true });
+  const editor = page.locator('[data-workspace-panel="editor"]');
+  const sourceDocument = page
+    .locator('[data-workspace-panel="outline"]')
+    .getByRole('treeitem', { name: 'Review Scene シーン', exact: true });
+  await outlineTab.click();
+  await sourceDocument.click();
+  await expect(editor.getByRole('heading', { name: 'Review Scene', exact: true })).toBeVisible();
+  const panel = await openWorkspaceContributionPanel(page, 'story.world-state', '作中世界の状態');
+  const temporal = panel.getByRole('region', { name: '物語内の時間と場面の状態' });
+  await temporal.getByRole('combobox', { name: '場面', exact: true }).selectOption('scene-review');
+  const start = temporal.getByLabel('開始日');
+  const end = temporal.getByLabel('終了日');
+  const analyze = temporal.getByRole('button', { name: '変更の影響を確認', exact: true });
+  const propose = temporal.getByRole('button', { name: '物語内の時間の変更を提案' });
+  const action = 'story.world-state.impact';
+  let release!: () => void;
+  const delay = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/api/projects/*/actions/${action}`, async route => {
+    const { input } = route.request().postDataJSON() as { input: { patch: { world_time: { latest: number } } } };
+    if (input.patch.world_time?.latest === 6) await delay;
+    return route.continue();
+  });
+
+  try {
+    await start.fill('6');
+    await end.fill('6');
+    const pending = page.waitForRequest(request => request.url().endsWith(`/actions/${action}`));
+    await analyze.click();
+    await pending;
+    await expect(propose).toBeDisabled();
+    await end.fill('7');
+    release();
+    await expect(temporal.getByText('入力が変わりました。', { exact: false })).toBeVisible();
+    await expect(temporal.getByRole('list', { name: '見直す場面' })).toHaveCount(0);
+    await expect(propose).toBeDisabled();
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        response => actionResponse(response, action) && response.request().postDataJSON().input.patch.world_time.latest === 7,
+      ),
+      analyze.click(),
+    ]);
+    const { data } = await response.json();
+    expect(data.impact.affected.map((item: { sceneId: string }) => item.sceneId)).toEqual(['scene-watch', 'scene-signal']);
+    const affected = temporal.getByRole('list', { name: '見直す場面' });
+    await expect(affected).toContainText('Harbor Watch');
+    await expect(affected).toContainText('Harbor Signal');
+    await expect(affected).not.toContainText('Market Day');
+    await expect(temporal.getByText('対象外 1場面', { exact: false })).toBeVisible();
+    await page.route(`**/api/v1/persistence/projects/${project.id}/documents/*`, route =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 503, json: { error: 'Synthetic save interruption' } })
+        : route.continue(),
+    );
+    const draft = '本文移動の後も残る未保存原稿。';
+    await replaceManuscript(page, draft);
+    await affected.getByRole('button', { name: /scene-watch.*現在の本文を開く/u }).click();
+    await expect(page.locator('.cm-content')).toContainText('Harbor Watch');
+    if (!(await panel.isVisible())) await page.getByRole('tab', { name: '作中世界の状態', exact: true }).click();
+    await expect(start).toHaveValue('6');
+    await expect(end).toHaveValue('7');
+    await expect(affected).toContainText('Harbor Watch');
+
+    const proposal = page.waitForRequest(request => request.url().endsWith('/actions/story.scene.metadata.update'));
+    await propose.click();
+    const { input } = (await proposal).postDataJSON();
+    expect(input.patch).toEqual({ world_time: { earliest: 6, latest: 7 } });
+    expect(input.baseRevision).toBe(data.impact.source.revision);
+    await outlineTab.click();
+    await sourceDocument.click();
+    await expect(editor.locator('.cm-content')).toHaveText(draft);
+    expect(await readReviewFiles(project.id, [scenePath, manuscriptPath])).toEqual(baseline);
+    // A committed manuscript revision changes the host basis without discarding touched panel inputs.
+    await page.unroute(`**/api/v1/persistence/projects/${project.id}/documents/*`);
+    await replaceManuscript(page, '保存した新しい本文。');
+    const protection = await openProtectionDetails(page);
+    const save = protection.getByRole('button', { name: /今すぐ保存|作品への保存を再試行|保存結果を確認して再試行/u });
+    await expect
+      .poll(
+        async () =>
+          ((await save.count()) > 0 && (await save.isEnabled())) ||
+          (await page.locator('.pg-save-state').getAttribute('data-state')) === 'saved',
+      )
+      .toBe(true);
+    if ((await save.count()) && (await save.isEnabled())) await save.click();
+    await expectServerSaved(page);
+    if (!(await panel.isVisible())) await page.getByRole('tab', { name: '作中世界の状態', exact: true }).click();
+    await expect(start).toHaveValue('6');
+    await expect(end).toHaveValue('7');
+    await expect(affected).toHaveCount(0);
+    await expect(propose).toBeDisabled();
+    await expect(analyze).toBeDisabled();
+  } finally {
+    release();
   }
 });
 

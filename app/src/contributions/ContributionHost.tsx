@@ -90,10 +90,13 @@ export function MountedContribution({
     };
   }, []);
   const snapshotRef = useRef(snapshot);
+  const snapshotControllerRef = useRef<AbortController | null>(null);
   const editorListeners = useRef(new Set<() => void>());
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
-  }, [snapshot]);
+    // Keep touched inputs mounted, but retire reads tied to the old version.
+    if (outdated) snapshotControllerRef.current?.abort();
+  }, [snapshot, outdated]);
   const principal = useSessionPrincipal();
   const role = principal?.role;
   const permissions =
@@ -170,6 +173,12 @@ export function MountedContribution({
     let cancelled = false;
     let dispose: (() => void) | undefined;
     const controller = new AbortController();
+    const snapshotController = writesFromRead ? new AbortController() : undefined;
+    if (snapshotController) {
+      snapshotControllerRef.current = snapshotController;
+      if (mountSnapshotId !== null && snapshotRef.current && snapshotKey(snapshotRef.current) !== mountSnapshotId)
+        snapshotController.abort();
+    }
     const getSnapshot = () => {
       const current = snapshotRef.current;
       if (!current || current.projectId !== projectId) throw new Error('作品の保存済みの版を読み込み中です。もう一度お試しください。');
@@ -198,6 +207,7 @@ export function MountedContribution({
           },
           memory,
           signal: controller.signal,
+          snapshotSignal: snapshotController?.signal,
           formClass: part => styles.browserPanelForm[part],
           readCurrentEditor: () => hostCallbacksRef.current.readCurrentEditor(),
           subscribeCurrentEditor: listener => {
@@ -335,6 +345,8 @@ export function MountedContribution({
     return () => {
       cancelled = true;
       controller.abort();
+      snapshotController?.abort();
+      if (snapshotControllerRef.current === snapshotController) snapshotControllerRef.current = null;
       dispose?.();
     };
   }, [authorScope, item.action, item.id, item.module, journal, projectId, mountSnapshotId, keepAcrossSnapshots, writesFromRead, memory]);

@@ -1017,6 +1017,8 @@ export interface BrowserModuleContext {
   projectId: string;
   snapshot: SnapshotId;
   signal: AbortSignal;
+  /** Aborted when a version-bound panel loses its read basis, without unmounting its inputs. */
+  snapshotSignal?: AbortSignal;
   /** Optional shared presentation; the module owns its DOM and behavior regardless of host styling. */
   formClass?(part: BrowserPanelFormPart): string;
   /** Read on demand so typing does not remount contributions or capture an obsolete draft. */
