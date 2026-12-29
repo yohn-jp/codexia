@@ -1,6 +1,6 @@
 import { isCimdClientIdUrlCandidate, validateClientIdUrl } from '@better-auth/cimd';
 import type { GenericEndpointContext } from '@better-auth/core';
-import { type ProjectDelegations, projectDelegationsSchema } from '@codexia/contracts';
+import { type ProjectDelegations, projectDelegationsSchema, sameDelegations } from '@codexia/contracts';
 import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
 import { z } from 'zod';
 import { oauthGrantId } from './auth-credentials.js';
@@ -182,6 +182,7 @@ function managementEndpoints(options: McpClientOptions & { ownerId: string }) {
         assertPermittableClientId(body.clientId, options.reservedClientIds);
         await verifiedProjectIds(options, Object.keys(body.delegations));
         const previous = await findGrant(ctx.context.adapter, body.clientId);
+        if (previous && sameDelegations(previous.delegations, body.delegations)) return ctx.json(await summarize(ctx.context.adapter));
         await ctx.context.adapter.transaction(async transaction => {
           await advanceRevision(transaction, body.revision);
           await storeGrant(transaction, { id: body.clientId, delegations: body.delegations }, previous !== null);

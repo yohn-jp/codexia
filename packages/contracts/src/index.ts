@@ -188,6 +188,15 @@ export function delegationPreset(mode: 'read' | 'propose' | 'apply'): ProjectDel
     ) as ProjectDelegation['effects'],
   };
 }
+export function sameDelegation(a: ProjectDelegation, b: ProjectDelegation): boolean {
+  return a.compute === b.compute && CHANGE_OPERATION_EFFECTS.every(effect => a.effects[effect] === b.effects[effect]);
+}
+export function sameDelegations(a: ProjectDelegations, b: ProjectDelegations): boolean {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([id, value]) => b[id] !== undefined && sameDelegation(value, b[id]))
+  );
+}
 export function delegationDecision(delegation: ProjectDelegation | undefined, effects: readonly EffectClass[]): DelegationMode {
   if (
     !delegation ||

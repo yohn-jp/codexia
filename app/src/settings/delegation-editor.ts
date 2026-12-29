@@ -6,6 +6,7 @@ import {
   type EffectClass,
   type ProjectDelegation,
   type ProjectDelegations,
+  sameDelegation,
 } from '@codexia/contracts';
 
 export type Preset = 'read' | 'propose' | 'apply';
@@ -45,10 +46,6 @@ export function limitDelegation(requested: ProjectDelegation, permissions?: read
     if (!allowed.includes(effects[effect])) effects[effect] = allowed.at(-1) ?? 'deny';
   }
   return { ...requested, effects };
-}
-
-export function sameDelegation(a: ProjectDelegation, b: ProjectDelegation): boolean {
-  return a.compute === b.compute && CHANGE_OPERATION_EFFECTS.every(effect => a.effects[effect] === b.effects[effect]);
 }
 
 export function delegationLabel(delegation: ProjectDelegation): string {

@@ -1,11 +1,11 @@
-import type { ProjectDelegations } from '@codexia/contracts';
+import { type ProjectDelegations, sameDelegations } from '@codexia/contracts';
 import { useEffect, useId, useState } from 'react';
 import { api } from '../api';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/Field';
 import { StatusMessage } from '../ui/StatusMessage';
 import { DelegationEditor } from './DelegationEditor';
-import { delegationSummary, sameDelegation } from './delegation-editor';
+import { delegationSummary } from './delegation-editor';
 import * as styles from './identity-management.css';
 import { mcpEndpointUrl, probeMcpPublication } from './mcp-endpoint';
 import { requireFreshOwnerPasskey } from './owner-reauthentication';
@@ -141,13 +141,7 @@ export function McpClientPanel({ headingLevel = 2 }: { headingLevel?: 2 | 3 }) {
     setBusy(false);
   }
 
-  const modeChanged =
-    draft !== null &&
-    (Object.keys(draft.delegations).length !== Object.keys(draft.previousDelegations).length ||
-      Object.entries(draft.delegations).some(
-        ([projectId, delegation]) =>
-          !draft.previousDelegations[projectId] || !sameDelegation(delegation, draft.previousDelegations[projectId]),
-      ));
+  const modeChanged = draft?.existing && !sameDelegations(draft.delegations, draft.previousDelegations);
   const titleOf = (projectId: string) => loaded?.works.find(work => work.id === projectId)?.title ?? '削除された作品';
 
   return (

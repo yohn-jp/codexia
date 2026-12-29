@@ -909,7 +909,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   // Every public action, including the change set, publishes its own derivable input schema.
   const catalog = success(await http.client.callTool({ name: 'discover_actions', arguments: {} }), 'action catalog');
   const schemas = new Map();
-  for (const actionId of Object.values(catalog.data).flat()) {
+  for (const actionId of [...catalog.data.read, ...catalog.data.compute, ...catalog.data.propose]) {
     const detail = success(
       await http.client.callTool({ name: 'discover_actions', arguments: { action_id: actionId } }),
       `discover_actions for ${actionId}`,
@@ -1236,8 +1236,15 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
             input: { projectVersion, idempotencyKey: 'wrong-operation-generic', operations: [{ type: 'knowledge.merge', command: {} }] },
           },
         ],
-      ])
-        await rejected(writer, tool, args, `${label} ${tool} boundary`);
+      ]) {
+        if (args.project_id === otherProjectId) {
+          await assert.rejects(
+            writer.client.callTool({ name: tool, arguments: args }),
+            error => error.data?.status === 404 && JSON.parse(error.data.text).code === 'PROJECT_NOT_FOUND',
+            `${label} ${tool} unassigned project boundary`,
+          );
+        } else await rejected(writer, tool, args, `${label} ${tool} boundary`);
+      }
 
       reader = await connect(host, projectId, host.credentials.reader);
       const read = success(
@@ -1611,9 +1618,7 @@ test('[TEST-MCP-CORE-001-001] Streamable HTTP enforces external Assistant admiss
     );
     assert.ok(actions.data.read.includes('core.status'));
     assert.equal(
-      Object.values(actions.data)
-        .flat()
-        .some(id => id.startsWith('assistant.')),
+      [...actions.data.read, ...actions.data.compute, ...actions.data.propose].some(id => id.startsWith('assistant.')),
       false,
       `${name} action catalog exposed Assistant`,
     );

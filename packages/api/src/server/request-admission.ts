@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   type ActionDescriptor,
-  CHANGE_OPERATION_EFFECTS,
   delegationDecision,
   MCP_OAUTH_SCOPE_BY_EFFECT,
   protectedResourceMetadataUrl,
+  sameDelegation,
 } from '@codexia/contracts';
 import type { FastifyRequest, HTTPMethods } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
@@ -477,12 +477,7 @@ export function createRequestAdmission(dependencies: {
           assertAssignedProject(id, assigned);
           const before = admittedMcpClient.delegations[id];
           const after = current.delegations[id];
-          if (
-            !before ||
-            !after ||
-            before.compute !== after.compute ||
-            CHANGE_OPERATION_EFFECTS.some(effect => before.effects[effect] !== after.effects[effect])
-          )
+          if (!before || !after || !sameDelegation(before, after))
             throw httpFailure(403, 'MCP_OPERATION_DENIED', 'MCP project delegation changed during the request');
         }
         if (admittedMcpClient.scopes.some(scope => !current.scopes.includes(scope)))

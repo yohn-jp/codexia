@@ -287,7 +287,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
 
     await page.reload();
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
     await page.getByLabel(second, { exact: true }).selectOption('apply');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
     await expect(page.getByText(`${second}（共同執筆 /`, { exact: false })).toBeVisible();
@@ -298,7 +298,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
     await expect(permitted).toContainText(`作品: ${second}（共同執筆 /`);
 
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
     await expect(page.getByLabel(second, { exact: true })).toHaveValue('apply');
     await page.getByLabel(first, { exact: true }).selectOption('none');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();
@@ -347,7 +347,7 @@ ownerConsoleTest('Owner Console permits, changes and removes an external AI clie
     await expect(permitted).toContainText(`作品: ${first}（提案 /`);
     await expect(permitted).toContainText(`作品: ${second}（提案 /`);
 
-    await permitted.getByRole('button', { name: '作品・モードを変更', exact: true }).click();
+    await permitted.getByRole('button', { name: '作品・権限を変更', exact: true }).click();
     await expect(page.getByLabel(second, { exact: true })).toHaveValue('propose');
     await page.getByLabel(first, { exact: true }).selectOption('none');
     await page.getByRole('button', { name: '内容を確認', exact: true }).click();

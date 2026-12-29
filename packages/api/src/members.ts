@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { GenericEndpointContext } from '@better-auth/core';
-import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema } from '@codexia/contracts';
+import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema, sameDelegations } from '@codexia/contracts';
 import { APIError, createAuthEndpoint, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
 import { type CredentialRevocation, oauthGrantId } from './auth-credentials.js';
@@ -552,6 +552,8 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
           )
         )
           reject('BAD_REQUEST', 'MCP_CLIENT_PROJECTS_INVALID');
+        const previous = await findMemberMcpGrant(adapter, userId, body.clientId);
+        if (previous && sameDelegations(previous.delegations, body.delegations)) return ctx.json(await summarize(adapter, userId));
         await adapter.transaction(async transaction => {
           // Any change of the delegation ends the earlier consent, so no issued token keeps the earlier mode.
           await advanceMcpClientRevision(transaction);

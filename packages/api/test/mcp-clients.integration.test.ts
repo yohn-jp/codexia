@@ -72,6 +72,17 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   });
   const token = await fixture.issueMcpAccessToken();
   assert.deepEqual(await projects(token.accessToken), { status: 200, ids: [mcpProjectId] });
+  assert.equal(
+    (await post('set', { clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [mcpProjectId]: delegationPreset('propose') }, revision: 1 }))
+      .status,
+    200,
+  );
+  assert.equal((await list()).revision, 1, 'an identical delegation does not advance the existing revision');
+  assert.deepEqual(
+    await projects(token.accessToken),
+    { status: 200, ids: [mcpProjectId] },
+    'an identical delegation does not revoke its token',
+  );
 
   const valid = { clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [unassignedMcpProjectId]: delegationPreset('propose') }, revision: 1 };
   for (const [label, body, headers, status] of [
