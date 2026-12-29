@@ -1379,10 +1379,18 @@ export async function runLocalBootstrap({ command, deps }) {
           if (activation !== 'ACTIVE')
             throw new UnknownState('PUBLICATION_UNVERIFIED', '公開ゲートを含む通常配備の収束を確認できません', '実観測から再実行');
           // A rollout interrupted after its commit leaves the backup executor on the prior release; no plan axis shows it.
-          if (command === 'run' && !deps.recoverRestored)
-            await runTask(ui, 'backup 実行主体のreleaseを確認', update =>
-              withProgress(deps, update, () => deps.followBackupRelease?.({ target })),
-            );
+          const followed =
+            command === 'run' &&
+            !deps.recoverRestored &&
+            (await runTask(ui, 'backup 実行主体のreleaseを確認', update =>
+              withProgress(deps, update, () =>
+                deps.followBackupRelease?.({
+                  onStart: () => {
+                    changeStarted = true;
+                  },
+                }),
+              ),
+            ));
           outcome = 'ACTIVATED';
           if (command === 'run' && !deps.recoverRestored && deps.protocol?.enabled() === false) {
             const published = await enablePublicProtocol({
@@ -1414,7 +1422,7 @@ export async function runLocalBootstrap({ command, deps }) {
               completedStages.push('public-protocol');
               ui.notice('公開プロトコル: 有効化・再観測済み（実外部MCPクライアントの到達は実機受入 #168 C2で確認）');
             }
-          } else ui.notice('変更なし: 収束済み');
+          } else ui.notice(followed ? '収束済み: backup 実行主体は確定済みreleaseを確認した' : '変更なし: 収束済み');
           return EXIT.OK;
         }
         if (command === 'plan') {

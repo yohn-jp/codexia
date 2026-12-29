@@ -13,6 +13,7 @@
 - name: Converge an opted-in executor after the API transaction
   when: codexia_backup_selected.stat.islnk | default(false)
   block:
+    # An interrupted enablement selects a release before its unit exists; systemd reports that as an empty state.
     - name: Observe executor enablement and active state in one systemd query
       ansible.builtin.command:
         argv: [systemctl, --user, show, codexia-backup-executor.service, --property=UnitFileState, --property=ActiveState]
@@ -20,7 +21,7 @@
       changed_when: false
       failed_when: >-
         codexia_backup_worker_observation.rc != 0 or
-        (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=(enabled|disabled|masked)$') | list | length) != 1 or
+        (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=(enabled|disabled|masked)?$') | list | length) != 1 or
         (codexia_backup_worker_observation.stdout_lines | select('match', '^UnitFileState=') | list | length) != 1 or
         (codexia_backup_worker_observation.stdout_lines | select('match', '^ActiveState=') | list | length) != 1 or
         (codexia_backup_worker_observation.stdout_lines | select('match', '^ActiveState=.+$') | list | length) != 1
