@@ -858,6 +858,13 @@ const worldStateImpactAction: StoryActionHandler<ReturnType<typeof worldStateImp
   // Only patched fields are checked, so an older saved entry does not block an unrelated preview.
   const unreadable = findUnreadableStateEntries(current.id, update.raw).filter(entry => Object.hasOwn(input.patch, entry.split('[', 1)[0]));
   if (unreadable.length > 0) throw moduleActionInputError(`The world state cannot read: ${unreadable.join(', ')}`);
+  for (const event of input.patch.state_events ?? []) {
+    if (event.object !== undefined && event.object !== null && typeof event.object !== 'string')
+      throw moduleActionInputError('State event object must be an entity ID or null');
+    if (event.payload !== undefined && !isRecord(event.payload)) throw moduleActionInputError('State event payload must be an object');
+    validateStateEventSemantics(event.kind, event.object ?? null, isRecord(event.payload) ? event.payload : {});
+    validateStateEventReferences(event, story.entities, { duplicateIds: story.duplicateIds });
+  }
   const { data } = findSceneChangeImpact({
     before: story,
     after: withStoryEntity(story, requireStoryEntityProjection(current, update.raw)),

@@ -131,6 +131,9 @@ export function temporalScene(
       continue;
     }
     const isBelief = event.kind === 'knowledge' || layer === 'character-belief';
+    if (layer !== undefined && layer !== 'objective' && layer !== 'character-belief') continue;
+    if (isBelief && story.entities.get(event.subject)?.type !== 'character') continue;
+    if (!isBelief && event.kind === 'ownership' && event.payload.action === 'use_item') continue;
     const sameExactDay =
       targetTime !== null &&
       time !== null &&
@@ -146,13 +149,8 @@ export function temporalScene(
         unresolved.push({ ...fact, layer: isBelief ? 'character-belief' : 'objective' });
       continue;
     }
-    if (isBelief) {
-      if (story.entities.get(event.subject)?.type === 'character') beliefs.push(fact);
-      continue;
-    }
-    if (layer !== undefined && layer !== 'objective') continue;
-    if (event.kind === 'ownership' && event.payload.action === 'use_item') continue;
-    facts.push(fact);
+    if (isBelief) beliefs.push(fact);
+    else facts.push(fact);
   }
   const groups = new Map<string, TemporalFact[]>();
   for (const fact of facts) {
@@ -184,7 +182,7 @@ export function temporalScene(
     });
   }
   for (const fact of unresolved) {
-    if (fact.predicate === 'knowledge') continue;
+    if (fact.layer !== 'objective') continue;
     const cell = state.find(item => item.subject === fact.subject && item.predicate === fact.predicate);
     if (cell && cell.status !== 'conflict') cell.status = 'unknown';
     else if (!cell) state.push({ subject: fact.subject, predicate: fact.predicate, status: 'unknown', facts: [] });
