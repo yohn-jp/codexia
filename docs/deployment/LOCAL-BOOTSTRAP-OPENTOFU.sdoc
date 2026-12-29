@@ -214,7 +214,7 @@ STATEMENT: >>>
 | OpenTofu Sigstore | 固定版の `cosign verify-blob` でFulcio証明書identity・OIDC issuer・Rekor包含・TUF信頼根まで検証する。到達不能・cosign未提供は `BLOCKED`（署名・証明書の解析は自前で行わない） |
 | Provider | 配布zipのsha256とSHA256SUMS、`SHA256SUMS` のGPG署名（fingerprint `5251A4978B9A4CD40C865BC3C76001609EE3B136`）を検証する。`.terraform.lock.hcl` の `h1:` は `mirror` が展開済みOpenTofuの `providers lock -fs-mirror` で再計算した値と照合する（zip解析を自前で持たない） |
 
-OpenTofuの証明書identityはRelease workflowの `refs/heads/v1.13`（ブランチ）であり、タグではない。版を更新するとき固定する。Provider署名者の公開鍵は、`registry.terraform.io` と `registry.opentofu.org` の公式APIが返す同一の鍵（key ID `C76001609EE3B136`）を取得して `trust/` にコミットし、fingerprintと配布物の署名で照合した。OpenTofu署名者の公開鍵も同様にコミット済みで、fingerprintを固定する。鍵の更新は独立した公式経路の取得とfingerprint照合で行い、sha256をmanifestで固定する。Registry由来の署名済み表示だけを供給元検証の完了とみなさない。`mirror` は検証後に `bin/tofu`（展開後のsha256も固定値と照合）、`providers/` のファイルシステムミラー、これを指す `cli.tfrc` を空の出力先へ配置し、既存の内容を上書きしない。Provider lockはファイルシステムミラー由来のため `h1:` のみを持つ。
+OpenTofuの証明書identityはRelease workflowの `refs/heads/v1.13`（ブランチ）であり、タグではない。版を更新するとき固定する。Provider署名者の公開鍵は、`registry.terraform.io` と `registry.opentofu.org` の公式APIが返す同一の鍵（key ID `C76001609EE3B136`）を取得して `trust/` にコミットし、fingerprintと配布物の署名で照合した。OpenTofu署名者の公開鍵も同様にコミット済みで、fingerprintを固定する。鍵の更新は独立した公式経路の取得とfingerprint照合で行い、sha256をmanifestで固定する。Registry由来の署名済み表示だけを供給元検証の完了とみなさない。`mirror` は検証後に `bin/tofu`（展開後のsha256も固定値と照合）、`providers/` のファイルシステムミラー、これを指す `cli.tfrc` を同一親ディレクトリ内の一意な作業先で準備し、検証完了後に空の出力先へ原子的に公開する。中断で残る作業先を公開済みとはみなさず、既存の内容を上書きしない。Provider lockはファイルシステムミラー由来のため `h1:` のみを持つ。
 <<<
 
 [[/SECTION]]

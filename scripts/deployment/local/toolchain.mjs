@@ -127,7 +127,6 @@ export async function prepareToolchain({
     mirrorDirectory: path.join(outputDirectory, 'providers'),
   };
   if (!outputReusable) {
-    fs.mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
     const mirrored = mirror(downloadDirectory, outputDirectory, options);
     if (mirrored.failed) throw new ToolchainError('TOOLCHAIN_FAILED', 'Toolchain mirroring failed', mirrored);
     report = mirrored;
