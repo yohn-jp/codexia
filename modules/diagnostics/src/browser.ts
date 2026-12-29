@@ -57,12 +57,9 @@ type TreeChapter = { id: string; title: string; scenes: TreeScene[] };
 type TreeVolume = { id: string; title: string; chapters: TreeChapter[] };
 type WritingTree = { snapshot: SnapshotId; tree: { title: string; volumes: TreeVolume[] } };
 
-function renderWritingStats(
-  form: PanelForm,
-  stats: WritingStats,
-  tree: WritingTree['tree'],
-): HTMLElement {
-  const amount = (charCount: number, pages400: number) => `${charCount.toLocaleString('ja-JP')}文字 · 400字換算${pages400.toLocaleString('ja-JP')}頁`;
+function renderWritingStats(form: PanelForm, stats: WritingStats, tree: WritingTree['tree']): HTMLElement {
+  const amount = (charCount: number, pages400: number) =>
+    `${charCount.toLocaleString('ja-JP')}文字 · 400字換算${pages400.toLocaleString('ja-JP')}頁`;
   const volumes = form.el('ol', undefined, 'list');
   for (const [volumeIndex, volume] of stats.volumes.entries()) {
     const treeVolume = tree.volumes[volumeIndex];

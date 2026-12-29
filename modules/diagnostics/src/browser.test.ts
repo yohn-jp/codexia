@@ -171,7 +171,9 @@ test('shows existing multi-volume, chapter, and scene counts with Snapshot tree 
     assert.match(status.textContent, /未取得/u);
     read.click();
     await settle();
-    const rendered = walk(section).map(node => node.textContent).join('\n');
+    const rendered = walk(section)
+      .map(node => node.textContent)
+      .join('\n');
     assert.deepEqual(calls, ['core.writing-stats', 'core.tree']);
     assert.match(rendered, /試作作品/u);
     assert.match(rendered, /第一巻 · 801文字 · 400字換算3頁/u);
@@ -192,20 +194,25 @@ test('clears prior values on reread and ignores an older response', async () => 
   try {
     const pending: Array<(value: unknown) => void> = [];
     const panel = await mount({
-      invoke: actionId => new Promise(resolve => pending.push(value => resolve(value))),
+      invoke: _actionId => new Promise(resolve => pending.push(value => resolve(value))),
     });
     const section = writingSection(panel.root);
     const read = find(section, node => node.tagName === 'button');
     read.click();
     read.click();
-    assert.equal(walk(section).some(node => node.textContent.includes('第一巻')), false);
+    assert.equal(
+      walk(section).some(node => node.textContent.includes('第一巻')),
+      false,
+    );
     pending[2](ok(stats(1, 1, [{ volumeId: 'v1', charCount: 1, pages400: 1, chapters: [] }])));
     pending[3](ok(tree));
     await settle();
     pending[0](ok(stats(800, 2, volumeStats)));
     pending[1](ok(tree));
     await settle();
-    const rendered = walk(section).map(node => node.textContent).join('\n');
+    const rendered = walk(section)
+      .map(node => node.textContent)
+      .join('\n');
     assert.match(rendered, /第一巻 · 1文字/u);
     assert.doesNotMatch(rendered, /801文字/u);
     panel.dispose();
@@ -245,10 +252,20 @@ test('distinguishes a failed read from an empty work and keeps article diagnosti
     read.click();
     await settle();
     assert.match(status.textContent, /空作品/u);
-    assert.match(walk(section).map(node => node.textContent).join('\n'), /0文字 · 400字換算0頁/u);
+    assert.match(
+      walk(section)
+        .map(node => node.textContent)
+        .join('\n'),
+      /0文字 · 400字換算0頁/u,
+    );
     find(panel.root, node => node.tagName === 'button' && node.textContent === '文章を診断').click();
     await settle();
-    assert.match(walk(panel.root).map(node => node.textContent).join('\n'), /指摘はありませんでした/u);
+    assert.match(
+      walk(panel.root)
+        .map(node => node.textContent)
+        .join('\n'),
+      /指摘はありませんでした/u,
+    );
     panel.dispose();
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
