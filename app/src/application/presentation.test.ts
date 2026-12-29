@@ -29,7 +29,10 @@ test('an available panel keeps its workspace identity and explains a missing pro
   const contribution: UiContribution = {
     id: 'story:panel',
     module: 'story',
-    slot: 'dock',
+    contractVersion: 1,
+    kind: 'panel',
+    contexts: ['workspace'],
+    multipleInstances: false,
     title: 'Story tools',
     action: 'story.search',
   };
