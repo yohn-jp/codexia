@@ -40,6 +40,7 @@ import {
   rejectNativeChangeSet,
 } from './native-knowledge-service.js';
 import { decodeProjectAuditCursor, decodeProjectPageCursor, encodeProjectPageCursor } from './project-pagination.js';
+import { canReadNativeReceipt, discloseNativeChangeSet, discloseProposalStatus } from './server/receipt-read.js';
 import { isVisibleProposal } from './server/request-input.js';
 import { exportWorkArchive, importWorkArchive, WorkArchiveError } from './work-archive.js';
 
@@ -223,7 +224,8 @@ async function assertReviewable(
   projectId: ProjectId,
   changeSetId: Parameters<typeof getNativeChangeSet>[2],
 ): Promise<void> {
-  if (!(await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets)))
+  const existing = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets);
+  if (!existing || !canReadNativeReceipt(existing.changeSet, !input.memberUserId))
     failure(404, 'PERSISTENCE_NOT_FOUND', 'ChangeSet was not found');
 }
 
@@ -310,9 +312,16 @@ const handlers: Record<string, PersistenceHandler> = {
     const items = reviews
       .filter(item => item.kind !== 'core-proposal' || isVisibleProposal(item.status, visible))
       .map(item => {
-        if (item.kind !== 'core-proposal') return item;
-        const { createdBy: _creator, ...status } = item.status;
-        return { ...item, status };
+        if (!input.memberUserId) return item;
+        if (item.kind === 'core-proposal') {
+          const status = discloseProposalStatus(item.status, false);
+          return { ...item, status, receipts: status.applications };
+        }
+        return {
+          ...item,
+          changeSet: discloseNativeChangeSet(item.changeSet, false),
+          receipt: canReadNativeReceipt(item.changeSet, false) ? item.receipt : null,
+        };
       });
     return { status: 200, body: { items } };
   },
@@ -321,7 +330,11 @@ const handlers: Record<string, PersistenceHandler> = {
     const limit = requestLimit(input.query.get('limit'), 50, 200);
     return {
       status: 200,
-      body: { changeSets: await listNativeChangeSets(persistence, projectId, limit, input.canReviewPrivateChangeSets) },
+      body: {
+        changeSets: (await listNativeChangeSets(persistence, projectId, limit, input.canReviewPrivateChangeSets)).map(row =>
+          discloseNativeChangeSet(row, !input.memberUserId),
+        ),
+      },
     };
   },
   persistence_changesets_post: async (input, persistence) => {
@@ -344,9 +357,15 @@ const handlers: Record<string, PersistenceHandler> = {
     const projectId = input.params.projectId as ProjectId;
     const changeSetId = input.params.changeSetId as import('@codexia/persistence-contracts').ChangeSetId;
     const result = await getNativeChangeSet(persistence, projectId, changeSetId, input.canReviewPrivateChangeSets);
-    return result
-      ? { status: 200, body: result }
-      : { status: 404, body: { error: 'ChangeSet was not found', code: 'PERSISTENCE_NOT_FOUND' } };
+    if (!result) return { status: 404, body: { error: 'ChangeSet was not found', code: 'PERSISTENCE_NOT_FOUND' } };
+    const owner = !input.memberUserId;
+    return {
+      status: 200,
+      body: {
+        changeSet: discloseNativeChangeSet(result.changeSet, owner),
+        ...(canReadNativeReceipt(result.changeSet, owner) ? { receipt: result.receipt } : {}),
+      },
+    };
   },
   persistence_project_archive_get: async (input, persistence) => {
     const projectId = input.params.projectId as ProjectId;

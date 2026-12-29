@@ -98,6 +98,7 @@ export const operationIds = [
   'persistence_review_feed_get',
   'persistence_status_get',
   'project_action_post',
+  'project_actions_get',
   'project_apply_post',
   'project_approvals_post',
   'project_contributions_get',

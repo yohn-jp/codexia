@@ -787,7 +787,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                 <Actions>
                   <Heading>{entityLabel(chapter)}</Heading>
                   <Button
-                    data-requires="propose"
+                    data-action="core.hierarchy.reorder"
                     disabled={busy || chapterIndex === 0}
                     aria-label={`章「${entityLabel(chapter)}」を前へ移動`}
                     onClick={() =>
@@ -802,7 +802,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                     前へ
                   </Button>
                   <Button
-                    data-requires="propose"
+                    data-action="core.hierarchy.reorder"
                     disabled={busy || chapterIndex === chapters.length - 1}
                     aria-label={`章「${entityLabel(chapter)}」を後ろへ移動`}
                     onClick={() =>
@@ -825,7 +825,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                           {entityLabel(item)}
                         </Button>
                         <Button
-                          data-requires="propose"
+                          data-action="core.hierarchy.reorder"
                           disabled={busy || sceneIndex === 0}
                           aria-label={`場面「${entityLabel(item)}」を前へ移動`}
                           onClick={() =>
@@ -835,7 +835,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                           ↑
                         </Button>
                         <Button
-                          data-requires="propose"
+                          data-action="core.hierarchy.reorder"
                           disabled={busy || sceneIndex === scenes.length - 1}
                           aria-label={`場面「${entityLabel(item)}」を後ろへ移動`}
                           onClick={() =>
@@ -878,7 +878,7 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                 />
               ))}
               <Actions>
-                <Button data-requires="propose" tone="primary" type="submit" disabled={busy}>
+                <Button data-action="story.scene.metadata.update" tone="primary" type="submit" disabled={busy}>
                   場面情報の変更を提案
                 </Button>
               </Actions>
@@ -1209,7 +1209,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
             <StructuredNotesEditor value={createNotes} onChange={setCreateNotes} />
             <Actions>
               <Button
-                data-requires="propose"
+                data-action="story.entities.create"
                 tone="primary"
                 type="submit"
                 disabled={
@@ -1424,7 +1424,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   </Actions>
                 </Group>
                 <Actions>
-                  <Button data-requires="propose" tone="primary" type="submit" disabled={busy}>
+                  <Button data-action="story.entities.update" tone="primary" type="submit" disabled={busy}>
                     変更を提案
                   </Button>
                 </Actions>
@@ -1960,7 +1960,7 @@ function NarrativeReviewPanel({ context, sceneId }: { context: BrowserModuleCont
               <Actions>
                 {(['confirmed', 'rejected', 'held', 'exception'] as const).map(decision => (
                   <Button
-                    data-requires="propose"
+                    data-action="story.narrative.disposition"
                     key={decision}
                     disabled={busy || !reasons[finding.id]?.trim()}
                     onClick={() => void decide(finding.id, decision)}
@@ -2026,7 +2026,7 @@ function SavedScenariosPanel({ context, name }: { context: BrowserModuleContext;
           <Actions>
             {selected.sourceFingerprint !== comparison.sourceFingerprint ? (
               <Button
-                data-requires="propose"
+                data-action="story.scenario.save"
                 disabled={busy}
                 onClick={() =>
                   void invoke('story.scenario.save', {
@@ -2043,7 +2043,7 @@ function SavedScenariosPanel({ context, name }: { context: BrowserModuleContext;
             ) : (
               [0, 1].map(index => (
                 <Button
-                  data-requires="propose"
+                  data-action="story.scenario.adopt"
                   key={index}
                   disabled={busy}
                   onClick={() =>
@@ -2253,7 +2253,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
         物語内の相対的な日数を整数で入力します。開始日と終了日が同じなら特定の1日、空欄は不明です。物語の語られる順序とは別に扱います。
       </Help>
       <Actions>
-        <Button data-requires="propose" disabled={!sceneId || busy} onClick={() => void proposeTime()}>
+        <Button data-action="story.scene.metadata.update" disabled={!sceneId || busy} onClick={() => void proposeTime()}>
           物語内の時間の変更を提案
         </Button>
         <Button disabled={!sceneId || busy} onClick={() => void inspect()}>
@@ -2348,7 +2348,11 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
               <Group key={alternative.label} title={`案${alternative.label}（仮説）`}>
                 <StateCells data={alternative.projection} name={name} />
                 <Actions>
-                  <Button data-requires="propose" disabled={busy} onClick={() => void adopt(index === 0 ? valueA : valueB)}>
+                  <Button
+                    data-action="story.state-proposals.create"
+                    disabled={busy}
+                    onClick={() => void adopt(index === 0 ? valueA : valueB)}
+                  >
                     案{alternative.label}の採用を提案
                   </Button>
                 </Actions>
@@ -2380,7 +2384,7 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
                   maxCodePoints={SCENARIO_LABEL_MAX_LENGTH}
                 />
                 <Actions>
-                  <Button data-requires="propose" tone="primary" type="submit" disabled={busy || !scenarioLabel.trim()}>
+                  <Button data-action="story.scenario.save" tone="primary" type="submit" disabled={busy || !scenarioLabel.trim()}>
                     仮説を保存
                   </Button>
                 </Actions>
@@ -2504,7 +2508,12 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
                     <>
                       <AreaField label="出来事の内容を編集" rows={10} value={draft} onChange={event => setDraft(event.target.value)} />
                       <Actions>
-                        <Button data-requires="propose" tone="primary" disabled={busy} onClick={() => void saveEdit(proposal.id)}>
+                        <Button
+                          data-action="story.state-proposals.update"
+                          tone="primary"
+                          disabled={busy}
+                          onClick={() => void saveEdit(proposal.id)}
+                        >
                           編集を提案
                         </Button>
                         <Button
@@ -2532,7 +2541,7 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
                     <Actions>
                       {editingId !== proposal.id && (
                         <Button
-                          data-requires="propose"
+                          data-action="story.state-proposals.update"
                           disabled={busy}
                           onClick={() => {
                             setEditingId(proposal.id);
@@ -2542,10 +2551,10 @@ function WorldStatePanel({ context }: { context: BrowserModuleContext }) {
                           内容を編集
                         </Button>
                       )}
-                      <Button data-requires="propose" disabled={busy} onClick={() => void act('approve', proposal.id)}>
+                      <Button data-action="story.state-proposals.approve" disabled={busy} onClick={() => void act('approve', proposal.id)}>
                         確定を提案
                       </Button>
-                      <Button data-requires="propose" disabled={busy} onClick={() => void act('reject', proposal.id)}>
+                      <Button data-action="story.state-proposals.reject" disabled={busy} onClick={() => void act('reject', proposal.id)}>
                         却下を提案
                       </Button>
                     </Actions>
@@ -2621,14 +2630,14 @@ function ZukanReviewPanel({ context }: { context: BrowserModuleContext }) {
               )}
               <Actions>
                 <Button
-                  data-requires="propose"
+                  data-action="story.zukan-suggestions.approve"
                   disabled={busy || !item.entityRevision || submitted.current.has(item.id)}
                   onClick={() => void decide('approve', item)}
                 >
                   {submitted.current.has(item.id) ? '承認の提案を送信済み' : '承認を提案'}
                 </Button>
                 <Button
-                  data-requires="propose"
+                  data-action="story.zukan-suggestions.reject"
                   disabled={busy || submitted.current.has(item.id)}
                   onClick={() => void decide('reject', item)}
                 >
@@ -2710,7 +2719,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
             ))}
           </ChoiceField>
           <Actions>
-            <Button data-requires="propose" tone="primary" type="submit" disabled={busy || !name.trim() || !bibleProjectId}>
+            <Button data-action="story.series.create" tone="primary" type="submit" disabled={busy || !name.trim() || !bibleProjectId}>
               シリーズの作成を提案
             </Button>
           </Actions>
@@ -2728,7 +2737,7 @@ function SeriesSettingsPanel({ context }: { context: BrowserModuleContext }) {
         {series.length === 0 ? <Help>シリーズはまだありません。</Help> : null}
         {selectedSeries ? <Help>設定資料: {projectTitle(selectedSeries.bibleProjectId)}</Help> : null}
         <Actions>
-          <Button data-requires="propose" disabled={busy || !selected} onClick={() => void bind()}>
+          <Button data-action="story.series.binding.update" disabled={busy || !selected} onClick={() => void bind()}>
             この作品の連携を提案
           </Button>
           <Button disabled={busy} onClick={() => void refresh().catch(() => undefined)}>

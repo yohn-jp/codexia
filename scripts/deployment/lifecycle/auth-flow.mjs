@@ -205,6 +205,7 @@ async function authorize(iosClientId, ownerSubject) {
     redirect_uri: redirectUri,
     scope: scopes,
     state,
+    prompt: 'consent',
     code_challenge: pkceChallenge(verifier),
     code_challenge_method: 'S256',
     resource: apiAudience,

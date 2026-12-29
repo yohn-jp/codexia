@@ -777,7 +777,12 @@ function EpisodeMapPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Section>
       ) : null}
       <Actions>
-        <Button data-requires="publish propose" tone="primary" disabled={readState !== 'ready' || busy} onClick={() => void save()}>
+        <Button
+          data-action="publishing.episodes.propose"
+          tone="primary"
+          disabled={readState !== 'ready' || busy}
+          onClick={() => void save()}
+        >
           {busy ? '保存中…' : 'レビューに保存'}
         </Button>
       </Actions>
@@ -951,7 +956,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
         </Help>
         <Actions>
           <button
-            data-requires="publish propose"
+            data-action="publishing.shares.create"
             type="submit"
             className={part('primary')}
             disabled={busy || !readerOrigin || !options.some(item => item.id === scopeId)}
@@ -983,7 +988,7 @@ function ShareLinksPanel({ context, tree }: { context: BrowserModuleContext; tre
                   </span>
                   {!share.revokedAt && (
                     <Actions>
-                      <Button data-requires="publish propose" disabled={busy} onClick={() => void revoke(share.id)}>
+                      <Button data-action="publishing.shares.revoke" disabled={busy} onClick={() => void revoke(share.id)}>
                         失効の提案を作成
                       </Button>
                     </Actions>

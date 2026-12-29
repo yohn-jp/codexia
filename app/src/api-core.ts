@@ -125,6 +125,10 @@ export const coreApi = {
     generated.projectModulesGet(projectId, requestOptions(signal)) as Promise<ModuleStatus[]>,
   contributions: (projectId: string, signal?: AbortSignal): Promise<UiContribution[]> =>
     generated.projectContributionsGet(projectId, requestOptions(signal)) as Promise<UiContribution[]>,
+  actionIds: (projectId: string, signal?: AbortSignal): Promise<string[]> =>
+    generated
+      .projectActionsGet(projectId, requestOptions(signal))
+      .then(response => (response.actions ?? []).flatMap(action => action.id ?? [])),
   action: (projectId: string, actionId: string, input: unknown, signal?: AbortSignal, snapshot?: SnapshotId): Promise<ActionResult> =>
     generated
       .projectActionPost(

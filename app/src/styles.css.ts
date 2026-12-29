@@ -82,8 +82,3 @@ globalStyle('body:has(> .pg-print-document)', {
 });
 globalStyle('body:has(> .pg-print-document) > #root', { '@media': { print: { display: 'none !important' } } });
 globalStyle('body > .pg-print-document', { '@media': { print: { maxWidth: 'none', overflowWrap: 'anywhere' } } });
-
-// Module panels mark the controls that need a permission, and the panel host names the ones the account lacks.
-for (const permission of ['propose', 'publish']) {
-  globalStyle(`[data-denies~="${permission}"] [data-requires~="${permission}"]`, { display: 'none' });
-}

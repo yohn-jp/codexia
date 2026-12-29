@@ -716,6 +716,8 @@ export interface ProjectAuditEntry {
   actorKind: 'owner' | 'external-agent' | 'unknown';
   /** The actor is an additional user, who is neither of the kinds above. */
   actorMember?: true;
+  /** Recorded proposal origin, separate from the actor applying the change. */
+  proposer?: { actorId: string; clientId?: string };
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;
