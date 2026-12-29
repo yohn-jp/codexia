@@ -53,11 +53,11 @@ test('Desktop Cookie Session admits an owner without browser OAuth credentials',
     await signInAuthorBrowser(page, server, 'desktop');
     const session = await page.evaluate(async () => {
       const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
-      return { status: response.status, body: (await response.json()) as { ownerId?: unknown } };
+      return { status: response.status, body: (await response.json()) as { userId?: unknown } };
     });
     expect(session.status).toBe(200);
-    expect(typeof session.body.ownerId).toBe('string');
-    expect(session.body.ownerId).not.toBe('');
+    expect(typeof session.body.userId).toBe('string');
+    expect(session.body.userId).not.toBe('');
     expect(authorizationHeaders).toEqual([]);
     const cookies = await page.context().cookies(server.apiOrigin);
     const ownerCookie = cookies.find(cookie => cookie.name.includes('session'));

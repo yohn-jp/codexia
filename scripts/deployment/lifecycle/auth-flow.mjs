@@ -171,7 +171,7 @@ async function assertOwnerSession(accessToken, expectedOwnerId) {
   requireCondition(
     session.authenticated === true &&
       session.authorScope === 'owner' &&
-      (expectedOwnerId === undefined || session.ownerId === expectedOwnerId),
+      (expectedOwnerId === undefined || session.userId === expectedOwnerId),
     'Protected API session did not identify the registered owner',
   );
 }
