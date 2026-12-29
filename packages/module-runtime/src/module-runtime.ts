@@ -29,7 +29,6 @@ import {
   snapshotKey,
   UI_CONTRIBUTION_CONTEXTS,
   UI_CONTRIBUTION_KINDS,
-  UI_CONTRIBUTION_SLOTS,
   type WorkerService,
 } from '@codexia/contracts';
 import { type CapabilityLease, type CapabilityProvider, SharedCapabilityPool } from './capability-pool.js';
@@ -41,6 +40,8 @@ import { type WorkerJobLifecycleListener, WorkerSupervisor, type WorkerSuperviso
 export type ModuleLoader = (context: ModuleContext) => Promise<ModuleDefinition>;
 export type DomainJobProgressSink = (progress: number) => Promise<void>;
 export type DomainJobActionExecutor = (reportProgress?: DomainJobProgressSink) => Promise<ActionResult>;
+
+const UI_CONTRIBUTION_FIELDS = new Set(['contractVersion', 'kind', 'contexts', 'multipleInstances', 'id', 'module', 'title', 'action']);
 
 export interface ModuleRuntimeOptions {
   manifests: readonly ModuleManifest[];
@@ -286,16 +287,15 @@ function validateDefinition(expected: ModuleManifest, definition: ModuleDefiniti
       !contribution ||
       contribution.module !== expected.id ||
       !isModuleIdentifier(contribution.id) ||
-      !(UI_CONTRIBUTION_SLOTS as readonly string[]).includes(contribution.slot) ||
-      (contribution.contractVersion !== undefined && contribution.contractVersion !== 1) ||
-      (contribution.kind !== undefined && !(UI_CONTRIBUTION_KINDS as readonly string[]).includes(contribution.kind)) ||
-      (contribution.contexts !== undefined &&
-        (!Array.isArray(contribution.contexts) ||
-          contribution.contexts.length === 0 ||
-          contribution.contexts.length > 3 ||
-          new Set(contribution.contexts).size !== contribution.contexts.length ||
-          contribution.contexts.some(context => !(UI_CONTRIBUTION_CONTEXTS as readonly string[]).includes(context)))) ||
-      (contribution.multipleInstances !== undefined && typeof contribution.multipleInstances !== 'boolean') ||
+      Object.keys(contribution).some(key => !UI_CONTRIBUTION_FIELDS.has(key)) ||
+      contribution.contractVersion !== 1 ||
+      !(UI_CONTRIBUTION_KINDS as readonly string[]).includes(contribution.kind) ||
+      !Array.isArray(contribution.contexts) ||
+      contribution.contexts.length === 0 ||
+      contribution.contexts.length > 3 ||
+      new Set(contribution.contexts).size !== contribution.contexts.length ||
+      contribution.contexts.some(context => !(UI_CONTRIBUTION_CONTEXTS as readonly string[]).includes(context)) ||
+      typeof contribution.multipleInstances !== 'boolean' ||
       typeof contribution.title !== 'string' ||
       contribution.title.length > 256 ||
       (!actionIds.has(contribution.action) && !actionNames.has(actionIdFor(expected.id, { id: contribution.action } as ModuleAction))) ||

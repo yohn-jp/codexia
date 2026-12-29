@@ -27,7 +27,18 @@ test('generated browser responses accept exactly the canonical built-in module I
     evidence: [{ id: 'evidence-1', snapshot, module, kind: 'test', paths: [], details: {} }],
   });
   const modules = (id: string) => [{ id, availability: 'disabled', activeJobs: 0 }];
-  const contributions = (id: string) => [{ id: 'test.contribution', module: id, slot: 'dock', title: 'Test', action: 'test.run' }];
+  const contributions = (id: string) => [
+    {
+      id: 'test.contribution',
+      module: id,
+      contractVersion: 1,
+      kind: 'panel',
+      contexts: ['workspace'],
+      multipleInstances: false,
+      title: 'Test',
+      action: 'test.run',
+    },
+  ];
   for (const id of BUILTIN_MODULE_IDS) {
     respond(modules(id));
     assert.deepEqual(await api.modules(projectId), modules(id));
