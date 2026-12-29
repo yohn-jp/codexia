@@ -1110,7 +1110,7 @@ async function selectedVoiceProfiles(input: VoiceProfileSelection, context: Modu
     const prepared = prepareScene(sceneContext, entities);
     const { manuscriptPath, manuscriptRevisionId } = sceneContext;
     const source = manuscriptPath && manuscriptRevisionId ? { path: manuscriptPath, revision: manuscriptRevisionId } : null;
-    const status = !prepared.text.trim() ? 'empty' : source ? 'analyzed' : 'source-unavailable';
+    const status = !source ? 'source-unavailable' : !prepared.text.trim() ? 'empty' : 'analyzed';
     selected.push({ sceneId, prepared, source, status });
   }
 

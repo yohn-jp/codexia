@@ -431,6 +431,37 @@ test('speaker actions retain dialogue from Markdown beginning with a horizontal 
     assert.equal(selection.characters[0]?.examples[0]?.confidence, 'high');
     assert.equal(selection.characters[0]?.examples[0]?.text, '『俺が行く。』');
     assert.equal(selection.characters[0]?.examples[0]?.sentenceIndex, linesByScene.get(chosenScene)?.sentenceIndex);
+    const emptyScene = 'sc-synthetic-02';
+    const missingScene = 'sc-synthetic-03';
+    const emptyPath = `manuscript/v1/${emptyScene}.md`;
+    const missingPath = `manuscript/v1/${missingScene}.md`;
+    const emptyRevision = '2c68ffbb-a55c-41bd-a11b-4ecef3c8ed3e';
+    const unavailableHost = {
+      ...selectedHost,
+      reader: {
+        ...selectedHost.reader,
+        async read(filePath: string) {
+          if (filePath === emptyPath) return { content: '', revision: fileRevision(''), revisionId: emptyRevision };
+          if (filePath === missingPath) return null;
+          return selectedHost.reader.read(filePath);
+        },
+      },
+    };
+    const unavailable = dataOf(
+      await runtime.invokeAction(
+        'speaker',
+        'speaker.voice.profiles',
+        {
+          ...selectionInput,
+          sceneIds: [emptyScene, missingScene],
+        },
+        unavailableHost,
+      ),
+    );
+    assert.deepEqual((unavailable.selection as typeof selection).scenes, [
+      { sceneId: emptyScene, status: 'empty', source: { path: emptyPath, revision: emptyRevision } },
+      { sceneId: missingScene, status: 'source-unavailable', source: null },
+    ]);
     for (const input of [
       { ...selectionInput, sceneIds: [chosenScene, chosenScene] },
       { ...selectionInput, sceneIds: ['missing'] },
