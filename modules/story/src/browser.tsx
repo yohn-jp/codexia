@@ -13,6 +13,7 @@ import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { readStoryNotes } from './notes.js';
+import { locationAndCastPatch, SceneImpactPanel, useSceneImpact } from './scene-impact-browser.js';
 import {
   Actions,
   AreaField,
@@ -591,6 +592,13 @@ function operationId(): string {
   return `story-ui-${globalThis.crypto.randomUUID()}`;
 }
 
+function impactEntityName(entities: Entity[], id: string): string {
+  const entity = entities.find(item => item.id === id);
+  if (!entity) return id;
+  const chapter = entity.type === 'scene' ? entities.find(item => item.type === 'chapter' && item.id === entity.raw.chapter) : undefined;
+  return chapter ? `${entityLabel(chapter)} ／ ${entityLabel(entity)}` : entityLabel(entity);
+}
+
 function matchesEntitySearch(entity: Entity, query: string): boolean {
   const aliases = Array.isArray(entity.raw.aliases) ? entity.raw.aliases.filter((value): value is string => typeof value === 'string') : [];
   const tags = Array.isArray(entity.raw.tags) ? entity.raw.tags.filter((value): value is string => typeof value === 'string') : [];
@@ -719,21 +727,27 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
       if (isCurrent()) setScene(null);
     }
   };
+  const locationAndCast = { location: metadata.location?.trim() || null, appears: splitList(metadata.appears ?? '') };
+  const impact = useSceneImpact(
+    context,
+    scene?.scene.id ?? '',
+    scene?.sceneRevision,
+    scene ? locationAndCastPatch(scene.scene.raw, locationAndCast) : null,
+  );
   const saveMetadata = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!scene || scene.scene.id !== sceneId) return;
+    if (!scene || scene.scene.id !== sceneId || impact.blocksProposal) return;
     const generation = sceneRead.current;
     const isCurrent = () => generation === sceneRead.current;
-    const patch: Record<string, unknown> = {};
-    for (const key of ['title', 'goal', 'conflict', 'date', 'pov', 'location'] as const) patch[key] = metadata[key]?.trim() || null;
-    for (const key of ['appears', 'mentions'] as const) patch[key] = splitList(metadata[key] ?? '');
+    const patch: Record<string, unknown> = { ...locationAndCast, mentions: splitList(metadata.mentions ?? '') };
+    for (const key of ['title', 'goal', 'conflict', 'date', 'pov'] as const) patch[key] = metadata[key]?.trim() || null;
     try {
       await invoke(
         'story.scene.metadata.update',
         {
           sceneId: scene.scene.id,
           patch,
-          baseRevision: scene.sceneRevision,
+          baseRevision: impact.proposalRevision,
           operationId: operationId(),
         },
         isCurrent,
@@ -877,8 +891,9 @@ function StoryNavigator({ context }: { context: BrowserModuleContext }) {
                   onChange={next => setMetadata(value => ({ ...value, [field.key]: next }))}
                 />
               ))}
+              <SceneImpactPanel review={impact} scope="場所と登場する項目の変更" name={id => impactEntityName(entities, id)} />
               <Actions>
-                <Button data-action="story.scene.metadata.update" tone="primary" type="submit" disabled={busy}>
+                <Button data-action="story.scene.metadata.update" tone="primary" type="submit" disabled={busy || impact.blocksProposal}>
                   場面情報の変更を提案
                 </Button>
               </Actions>
@@ -1015,9 +1030,16 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       /* The current request's error is displayed by useAction. */
     }
   };
+  const locationAndCast = { location: fields.location?.trim() ? fields.location : null, appears: splitList(fields.appears ?? '') };
+  const impact = useSceneImpact(
+    context,
+    entity?.type === 'scene' ? entity.id : '',
+    entity?.revision,
+    entity?.type === 'scene' ? locationAndCastPatch(entity.raw, locationAndCast) : null,
+  );
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!entity || entity.id !== selectedWorkEntityId) return;
+    if (!entity || entity.id !== selectedWorkEntityId || impact.blocksProposal) return;
     const generation = entityRead.current;
     const isCurrent = () => generation === entityRead.current;
     const patch: Record<string, unknown> = {};
@@ -1025,12 +1047,13 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     else patch.title = name;
     patch.tags = splitList(tags);
     for (const field of EDITABLE_FIELDS[entity.type] ?? []) {
-      if (field.key === 'tags') continue;
+      if (field.key === 'tags' || (entity.type === 'scene' && (field.key === 'location' || field.key === 'appears'))) continue;
       const value = fields[field.key] ?? '';
       if (field.kind === 'list' || field.kind === 'refs') patch[field.key] = splitList(value);
       else if (field.kind === 'number') patch[field.key] = value.trim() ? Number(value) : null;
       else patch[field.key] = value.trim() ? value : null;
     }
+    if (entity.type === 'scene') Object.assign(patch, locationAndCast);
     if (notesDirty && notes) patch.notes = notes;
     patch.relations = relations;
     try {
@@ -1039,7 +1062,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
         {
           id: entity.id,
           patch,
-          baseRevision: entity.revision,
+          baseRevision: impact.proposalRevision,
           operationId: operationId(),
         },
         isCurrent,
@@ -1423,8 +1446,11 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                     </Button>
                   </Actions>
                 </Group>
+                {entity.type === 'scene' ? (
+                  <SceneImpactPanel review={impact} scope="場所と登場する項目の変更" name={id => impactEntityName(availableEntities, id)} />
+                ) : null}
                 <Actions>
-                  <Button data-action="story.entities.update" tone="primary" type="submit" disabled={busy}>
+                  <Button data-action="story.entities.update" tone="primary" type="submit" disabled={busy || impact.blocksProposal}>
                     変更を提案
                   </Button>
                 </Actions>
@@ -2194,11 +2220,27 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
       if (intent === request.current) setProjection(result);
     } catch {}
   };
+  const world_time = earliest === '' && latest === '' ? null : { earliest: Number(earliest), latest: Number(latest) };
+  const validTime =
+    (earliest === '') === (latest === '') &&
+    (world_time === null ||
+      (Number.isSafeInteger(world_time.earliest) && Number.isSafeInteger(world_time.latest) && world_time.earliest <= world_time.latest));
+  const impact = useSceneImpact(
+    context,
+    sceneId,
+    entities.find(entity => entity.type === 'scene' && entity.id === sceneId)?.revision,
+    validTime ? { world_time } : null,
+  );
   const proposeTime = async () => {
+    if (impact.blocksProposal) return;
     try {
-      const world_time = earliest === '' && latest === '' ? null : { earliest: Number(earliest), latest: Number(latest) };
       if ((earliest === '') !== (latest === '')) throw new Error('開始日と終了日は、両方入力するか両方空にしてください。');
-      await invoke('story.scene.metadata.update', { sceneId, patch: { world_time }, operationId: operationId() });
+      await invoke('story.scene.metadata.update', {
+        sceneId,
+        patch: { world_time },
+        ...(impact.preview.status === 'ready' ? { baseRevision: impact.proposalRevision } : {}),
+        operationId: operationId(),
+      });
       clear();
       setMessage('物語内の時間の変更を提案しました。適用前にレビューしてください。');
     } catch (error) {
@@ -2252,8 +2294,13 @@ function TemporalScenePanel({ context, scenes, entities }: { context: BrowserMod
       <Help>
         物語内の相対的な日数を整数で入力します。開始日と終了日が同じなら特定の1日、空欄は不明です。物語の語られる順序とは別に扱います。
       </Help>
+      {sceneId ? <SceneImpactPanel review={impact} scope="作中時刻の変更" name={id => impactEntityName(entities, id)} /> : null}
       <Actions>
-        <Button data-action="story.scene.metadata.update" disabled={!sceneId || busy} onClick={() => void proposeTime()}>
+        <Button
+          data-action="story.scene.metadata.update"
+          disabled={!sceneId || busy || impact.blocksProposal}
+          onClick={() => void proposeTime()}
+        >
           物語内の時間の変更を提案
         </Button>
         <Button disabled={!sceneId || busy} onClick={() => void inspect()}>
