@@ -124,8 +124,18 @@ function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, f
       const stats = statsData as unknown as WritingStats;
       const { snapshot: treeSnapshot, tree } = treeData as unknown as WritingTree;
       if (!isSnapshot(treeSnapshot, readSnapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+      let hasStructure = stats.volumes.length > 0 || Object.keys(stats.sceneById).length > 0;
+      if (stats.totalCharCount === 0 && !hasStructure) {
+        // The logical tree omits chapters directly under the project; Core owns the complete document inventory.
+        const documentsData = await invokeForSnapshot(context, 'core.documents', readSnapshot);
+        if (context.signal.aborted || current !== generation) return;
+        if (!isSnapshot(documentsData.snapshot, readSnapshot) || !Array.isArray(documentsData.documents))
+          throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+        hasStructure = documentsData.documents.some(
+          document => document?.kind === 'volume' || document?.kind === 'chapter' || document?.kind === 'scene',
+        );
+      }
       results.append(renderWritingStats(form, stats, tree));
-      const hasStructure = stats.volumes.length > 0 || Object.keys(stats.sceneById).length > 0;
       status.textContent = stats.totalCharCount === 0 && !hasStructure ? '空作品です（文字数は0です）。' : '集計を表示しています。';
     } catch (error) {
       if (context.signal.aborted || current !== generation) return;

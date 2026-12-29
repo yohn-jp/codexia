@@ -478,6 +478,41 @@ test('native PostgreSQL manuscript projections are visible to scene context alon
   assert.equal(metadataOnly.entities.has(id), true);
 });
 
+test('bulk scene manuscripts preserve single-scene bodies and read each manuscript once', async () => {
+  const files = fixtureFiles();
+  for (let i = 3; i <= 24; i++) {
+    const id = i === 22 ? '11111111-1111-4111-8111-111111111111' : `sc-${i}`;
+    const path = i === 22 ? `documents/${id}.md` : `manuscript/vol-main/ch-main-1/${id}.md`;
+    files.set(`plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`, yaml({ id, title: id, type: 'scene', manuscript: path }));
+    if (i !== 24) files.set(path, i === 23 ? '' : `本文${i}。\n`);
+  }
+  const reader = makeReader(files);
+  const originalRead = reader.read.bind(reader);
+  let manuscriptReads = 0;
+  reader.read = async path => {
+    if (path.startsWith('manuscript/') || path.startsWith('documents/')) manuscriptReads++;
+    return originalRead(path);
+  };
+  const context = makeActionContext(reader);
+  const listed = await invoke<{ entities: Array<{ id: string }> }>('story.entities.list', { type: 'scene' }, context);
+  const expected: Array<{ sceneId: string; body: string }> = [];
+  for (const scene of listed.data.entities) {
+    const single = await invoke<{ manuscript?: { body?: string } }>('story.scene.context', { sceneId: scene.id }, context);
+    if (single.data.manuscript?.body !== undefined) expected.push({ sceneId: scene.id, body: single.data.manuscript.body });
+  }
+  const formerReads = manuscriptReads;
+  manuscriptReads = 0;
+  const bulk = await invoke<{ sceneCount: number; manuscripts: Array<{ sceneId: string; body: string }> }>(
+    'story.scene.context',
+    { allManuscripts: true },
+    context,
+  );
+  assert.deepEqual(bulk.data, { sceneCount: 24, manuscripts: expected });
+  assert.equal(bulk.snapshot, reader.snapshot);
+  assert.equal(manuscriptReads, 23);
+  assert.equal(formerReads, 25 * manuscriptReads);
+});
+
 test('native scene context preserves Markdown horizontal rules and parses explicit YAML frontmatter', async () => {
   const ordinaryId = '33333333-3333-4333-8333-333333333333';
   const unclosedRuleId = '44444444-4444-4444-8444-444444444444';

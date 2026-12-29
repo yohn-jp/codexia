@@ -117,7 +117,7 @@ MID: de14d12b6d700be570a16303dc6f3b72
 STATEMENT: >>>
 変更提案の `list_change_sets` は Core 提案と native ChangeSet の既存永続記録を、単一の現在 read で可視項目に絞り、作成時刻降順・authority/ID 昇順の継続位置 `next_cursor` で返す。ページごとの状態は現在値であり、複数ページを固定 snapshot として扱わない。`get_change_set` は一覧の `change_set_id` または送信応答の実 ID を受け、同名 ID が別 authority にある場合は `reference_kind` の指定を要求する。詳細だけに許可された receipt を返す。履歴・状態・件数は非可視の記録を含めない。同じ参照・状態要約を既存 Events で使う。
 
-Story の一覧は `story.entities.list` が唯一の Action であり、名前付き `list_entities` と汎用 `invoke_action` は同じページ結果 `{total, entities, next_offset?}` を返す。順序は名前順、同順位は ID 順とする。1ページは既定100件、最大500件で、全属性は `detail` を指定したときだけ返す。継続取得の途中で `projectVersion` が変わった場合は先頭から取り直し、部分結果を全件として扱わない。
+Story の一覧は `story.entities.list` が唯一の Action であり、名前付き `list_entities` と汎用 `invoke_action` は同じページ結果 `{total, entities, next_offset?}` を返す。順序は名前順、同順位は ID 順とする。1ページは既定100件、最大500件で、全属性は `detail` を指定したときだけ返す。継続取得の途中で `projectVersion` が変わった場合は先頭から取り直し、部分結果を全件として扱わない。 全シーンの `lint_manuscript` は `story.scene.context` の `allManuscripts: true` で同じSnapshotの保存本文を一括取得し、既存の `diagnostics.lint` を各本文に適用する。本文のない場面は集計件数に含め、提案を作成しない。
 
 Story の Action の入力名は `operationId`、`baseRevision`、`entityRevision` とする。名前付き MCP ツールの snake_case 引数はこの名前への変換だけを行う。Action への snake_case の入力は、再試行の識別や版の前提条件が黙って失われないよう、拒否する。
 <<<
