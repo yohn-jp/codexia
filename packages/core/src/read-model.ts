@@ -462,12 +462,30 @@ export class CoreReadModel {
     const capped = Math.min(limit, 100);
     // Title matches outrank body matches and need no body, so bodies are read only until the remaining places are filled.
     const results = manuscriptOnly ? [] : documents.flatMap(document => matchesIn(document, 'name', document.title)).slice(0, capped);
-    for (let start = 0; start < documents.length; start += SNAPSHOT_READ_MANY_LIMIT) {
-      const batch = documents.slice(start, start + SNAPSHOT_READ_MANY_LIMIT);
-      const files = batch.map(document => {
-        const path = bodyPathOf(document);
-        return path ? manifest.files[path] : undefined;
-      });
+    const fileOf = (document: Document) => {
+      const path = bodyPathOf(document);
+      return path ? manifest.files[path] : undefined;
+    };
+    let firstBatchSize = SNAPSHOT_READ_MANY_LIMIT;
+    const places = capped - results.length;
+    if (!manuscriptOnly && places > 0 && places < SNAPSHOT_READ_MANY_LIMIT) {
+      let candidates = 0;
+      for (const [index, document] of documents.slice(0, SNAPSHOT_READ_MANY_LIMIT).entries()) {
+        if (!fileOf(document)) continue;
+        candidates++;
+        if (candidates === places) {
+          // A full scan should still fit in the original number of batches.
+          const remainder = documents.length % SNAPSHOT_READ_MANY_LIMIT || SNAPSHOT_READ_MANY_LIMIT;
+          firstBatchSize = Math.max(index + 1, remainder);
+          break;
+        }
+      }
+    }
+    for (let start = 0; start < documents.length; ) {
+      const end = start + (start === 0 ? firstBatchSize : SNAPSHOT_READ_MANY_LIMIT);
+      const batch = documents.slice(start, end);
+      const files = batch.map(fileOf);
+      start = end;
       if (results.length >= capped) {
         // Preserve the immutable snapshot error contract without loading bodies that cannot change the results.
         const heads = files.flatMap(file => (file && 'revisionId' in file ? [file] : []));

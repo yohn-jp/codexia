@@ -1451,6 +1451,38 @@ test('literal search reads bodies only for the places that title matches leave o
   );
 });
 
+test('literal search reads a bounded prefix when a body match fills the first result', async () => {
+  const p = await hierarchy();
+  const chapter = present((await persistence.read(reader => reader.listDocuments(p.id))).find(document => document.kind === 'chapter'));
+  await persistence.transaction(async transaction => {
+    for (let index = 0; index < 34; index++) {
+      await transaction.createDocument({
+        projectId: p.id,
+        parentId: chapter.id,
+        kind: 'scene',
+        title: `Later scene ${index}`,
+        orderKey: `z${String(index).padStart(2, '0')}`,
+        markdown: 'After the first match',
+        authorId: 'author',
+        idempotencyKey: randomUUID(),
+      });
+    }
+  });
+  const { snapshot } = await core.reader(p.id);
+  const { counted, reads } = countingHeadReads();
+  const searching = new CoreStore({ persistence: counted });
+  const found = await searching.searchSnapshot(p.id, '😀', 1, snapshot);
+  assert.deepEqual(
+    found.results.map(({ id, field, offset, length }) => ({ id, field, offset, length })),
+    [{ id: 's1', field: 'body', offset: 5, length: 2 }],
+  );
+  assert.ok(reads.loaded > 0 && reads.loaded <= 5);
+  assert.equal(reads.loaded + reads.hashes, 35);
+
+  reads.hashOverride = '0'.repeat(64);
+  await assert.rejects(searching.searchSnapshot(p.id, '😀', 1, snapshot), { code: 'snapshot_unavailable' });
+});
+
 test('recursive deletion after native reorder preserves manuscript revision history', async () => {
   const p = await hierarchy();
   await createHierarchy(p.id, {
