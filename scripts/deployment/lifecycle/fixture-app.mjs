@@ -191,6 +191,9 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   const intent = await jsonRootless(ctx, journalFile(ctx));
   assert.equal(intent.apiEpochUpgrade.frontendPending, true);
   assert.equal((await jsonRootless(ctx, releaseFile(ctx))).image, baseImage);
+  // Neither a manual start nor a reboot brings the old release back while it is held.
+  await ctx.systemctl(['start', apiService], { allowFailure: true });
+  await assertHold(ctx);
   // Recovery alone never restarts either release while the Frontend switch is pending.
   await expectDeployFailure(ctx, baseKey, { stage: 'deploy-epoch-old-release' });
   await assertHold(ctx);

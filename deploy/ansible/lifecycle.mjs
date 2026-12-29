@@ -22,6 +22,8 @@ const release = path.join(state, 'deployed-release.json');
 const lock = path.join(state, 'host.lock');
 const backupDropin = path.join(quadlet, 'codexia-api.container.d/10-backup-console.conf');
 const backupDropinTemp = `${backupDropin}.tmp`;
+// Present only while a change is held: the parked prior unit must not be started by a reboot either.
+const holdDropin = path.join(quadlet, 'codexia-api.container.d/50-held.conf');
 const backupAttachStaging = path.join(state, 'backup-attach-intent.tmp');
 const backupControl = path.join(HOME, '.local/bin/codexia-backup-control');
 const gateTool = '/usr/local/sbin/codexia-api-gate';
@@ -476,10 +478,11 @@ async function parkPriorRelease(priorImage, releasePresent) {
     'Cannot restore the retained prior Quadlet while the schema change is held',
   );
   requireState(only(read(snapshot), 'Image') === priorImage, 'Held prior Quadlet image differs from the journal');
-  if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) {
-    install(snapshot, active);
-    await mutateSystemctl('--user', 'daemon-reload');
-  }
+  if (!exists(active) || !fs.readFileSync(active).equals(fs.readFileSync(snapshot))) install(snapshot, active);
+  fs.mkdirSync(path.dirname(holdDropin), { recursive: true, mode: 0o700 });
+  durableWrite(holdDropin, '[Unit]\nConditionPathExists=/dev/null/held\n', false);
+  fsyncDirectory(path.dirname(holdDropin));
+  await mutateSystemctl('--user', 'daemon-reload');
   requireState(
     !(await command('systemctl', ['--user', 'is-active', '--quiet', 'codexia-api.service'])).ok,
     'The prior API must remain stopped while the schema change is held',
@@ -572,6 +575,7 @@ async function recover({ backupOnly = false } = {}) {
   }
   if (v.hadUnit) {
     if (!v.backupAttach) install(path.join(state, 'rollback-api.container'), active);
+    remove(holdDropin);
     await mutateSystemctl('--user', 'daemon-reload');
     await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
     await mutateSystemctl('--user', 'start', 'codexia-api.service');
@@ -1087,6 +1091,7 @@ async function restorePrevious(s) {
   if (s.hadUnit) {
     await tryStep(async () => {
       await s.checkpoint.measure('rollback_install', () => install(path.join(state, 'rollback-api.container'), active));
+      remove(holdDropin);
       await s.checkpoint.measure('rollback_reload', () => mutateSystemctl('--user', 'daemon-reload'));
       await s.checkpoint.measure('rollback_reset_failed', () => mutateSystemctl('--user', 'reset-failed', 'codexia-api.service'));
       await s.checkpoint.measure('rollback_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));
@@ -1207,7 +1212,10 @@ async function heldJournal(cfg, staged) {
           v.schemaChange.from === held.from &&
           v.schemaChange.target === held.target &&
           cfg.schemaChange.from === held.from
-        : v.apiEpochUpgrade?.frontendPending === true && held.from === undefined) &&
+        : // Without SQL in the journal a later migration could not be recorded before it commits, so none is admitted.
+          v.apiEpochUpgrade?.frontendPending === true &&
+          held.from === undefined &&
+          (!cfg.schemaChange || cfg.schemaChange.from === cfg.schemaChange.target)) &&
       v.backupRunId === held.backupRunId &&
       v.backupOmitted === held.backupOmitted &&
       (!v.backupOmitted || cfg.backupOmissionApproved === true) &&
@@ -1757,6 +1765,7 @@ async function deploy(lockStartedAt = process.hrtime.bigint()) {
   }
   try {
     await checkpoint.measure('candidate_install', () => install(cfg.candidateUnit, active));
+    remove(holdDropin);
     await checkpoint.measure('candidate_reload', () => mutateSystemctl('--user', 'daemon-reload'));
     if (held) await mutateSystemctl('--user', 'reset-failed', 'codexia-api.service');
     await checkpoint.measure('candidate_start', () => mutateSystemctl('--user', 'start', 'codexia-api.service'));

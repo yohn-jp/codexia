@@ -512,11 +512,11 @@ def observe_transaction(state_dir):
         result = {"format": "codexia-deploy-transaction/v2", "phase": data["phase"], "sha256": digest(data)}
         epoch = data.get("apiEpochUpgrade")
         if epoch is not None:
-            require(data["phase"] == "pending" and data["hadUnit"] and isinstance(epoch, dict)
+            require(data["hadUnit"] and isinstance(epoch, dict)
                     and type(epoch.get("from")) is int and epoch.get("to") == epoch["from"] + 1
                     and re.fullmatch(full_image_pattern(), epoch.get("image", ""))
                     and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
-        pending_frontend = epoch is not None and epoch.get("frontendPending", False)
+        pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)
         change = data.get("schemaChange")
         if change is not None or pending_frontend:
             # An interrupted approved schema change: its certified prior release is the retained rollback snapshot, and the
@@ -895,13 +895,19 @@ def observe():
         epoch_held = (transaction or {}).get("apiEpochUpgrade", {})
         held_change = transaction and (transaction.get("schemaChange") or
                                        (epoch_held if epoch_held.get("frontendPending") else None))
+        stopped = False
         if held_change:
             # Held by an interrupted schema change: publication closed, the writer stopped and the prior release retained.
             _, active = command(["systemctl", "--user", "is-active", "codexia-api.service"], (0, 3, 4))
             info = (command(["podman", "inspect", "--format", "{{.Id}} {{.State.Running}} {{.ImageName}}",
                              "codexia-api"])[1].split() if containers["codexia-api"] else [])
-            require(system_evidence["gateState"] == "closed" and active.strip() not in ("active", "activating", "reloading")
-                    and (not info or (len(info) == 3 and info[1] == "false")))
+            stopped = (system_evidence["gateState"] == "closed"
+                       and active.strip() not in ("active", "activating", "reloading")
+                       and (not info or (len(info) == 3 and info[1] == "false")))
+            # An epoch step interrupted while its candidate runs is reported as that writer beside the pending journal,
+            # which the planner hands to lifecycle recovery; recovery holds it again.
+            require(stopped or (transaction or {}).get("apiEpochUpgrade"))
+        if stopped:
             backend = {"state": "held", "priorImage": held_change["priorImage"]}
         elif containers["codexia-api"]:
             info = command(["podman", "inspect", "--format",

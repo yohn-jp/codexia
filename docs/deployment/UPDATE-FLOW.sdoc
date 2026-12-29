@@ -77,7 +77,7 @@ MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
 導入済み版から候補版へのAPI epoch差がちょうど+1の更新は、R8の変更軸の一つとして扱う。Preflightは対象host・DB・Owner、同一のpersistence format、旧新Backend/Frontendの認定と実稼働の一致、必要な移行ステップを確認する。承認 `api-epoch-upgrade` は対象、旧新artifact、SQL計画を含むDeployment planのdigestへ束縛し、一度の明示承認で全体を対象にする。更新前バックアップは省略できない。epochだけの更新にSQLは要らない。
 
-順序は、公開gateの閉鎖、writerの停止、検証済みバックアップ、必要な移行ステップのtransaction適用、候補Backendのreadiness確認、候補の停止と保留、認定Frontendの公開、旧新整合の再観測、公開の再開である。保留中は公開gateを閉じたまま、journal、旧release snapshot、バックアップrunを残す。中断やFrontend公開の失敗は、同じコマンドの再実行で観測と承認を取り直して前進再開する。Frontendが候補epochを配信し始めた後は、旧版のBackendを自動で起動しない。
+順序は、公開gateの閉鎖、writerの停止、検証済みバックアップ、必要な移行ステップのtransaction適用、候補Backendのreadiness確認、候補の停止と保留、認定Frontendの公開、旧新整合の再観測、公開の再開である。保留中は公開gateを閉じたまま、journal、旧release snapshot、バックアップrunを残し、VMの再起動でも旧版のAPIを起動しない。中断やFrontend公開の失敗は、同じコマンドの再実行で観測と承認を取り直して前進再開する。Frontendが候補epochを配信し始めた後は、旧版のBackendを自動で起動しない。候補APIの稼働中に中断した場合は、保護された復旧（lifecycle recover）で保留へ戻してから再開する。移行ステップを持たずに保留した更新へ、移行ステップを追加する候補は適用しない。
 
 更新後、旧版のブラウザは再読込、iOSアプリは対応版への更新、MCPクライアントは再接続とツールの再取得が必要になる。GitHub Actions経由の配備はepoch差を拒否する。
 <<<
