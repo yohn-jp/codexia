@@ -7,9 +7,11 @@ import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
+import { declaredInput, defineModuleAction } from '@codexia/module-runtime/module-actions';
 import type { ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
+import { z } from 'zod';
 import { withMemberMutationLock } from '../src/better-auth/mutation-lock.js';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { type MemberAccessStore, PostgresMemberAccessStore } from '../src/member-access.js';
@@ -177,8 +179,47 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   });
   const context = await runtime.auth.$context;
   const mcpSource = await import(new URL('../../../modules/mcp/src/index.ts', import.meta.url).href);
-  const semanticSource = await import(new URL('../../../modules/semantic/src/index.ts', import.meta.url).href);
-  const settingsManifest = { ...semanticSource.semanticManifest, dependencies: [], requires: [] };
+  // A settings change from a module; the shipped one that has it pulls packages this lane does not install.
+  const settingsManifest = {
+    id: 'semantic',
+    version: '1.0.0',
+    contractVersion: 1,
+    dependencies: [],
+    provides: [],
+    requires: [],
+    serverEntry: './dist/index.js',
+    statePaths: ['meta/scriptorium/modules/semantic'],
+    locality: 'local',
+  } as const;
+  const settingsAction = defineModuleAction(
+    'semantic.settings.update',
+    'propose',
+    declaredInput(z.object({ rerankerEnabled: z.boolean() })),
+    async (input, actionContext) => {
+      const path = 'meta/scriptorium/modules/semantic/settings.json';
+      const { snapshot } = actionContext.reader;
+      const file = await actionContext.reader.read(path).catch(() => null);
+      const revision = file?.revision ?? null;
+      const proposal = await actionContext.propose(
+        [
+          {
+            id: `semantic-${randomUUID()}`,
+            generation: 0,
+            projectId: snapshot.projectId,
+            baseProjectVersion: snapshot.projectVersion,
+            effect: 'project-settings',
+            reads: [{ path, revision }],
+            writes: [{ path, revision, content: `${JSON.stringify(input)}\n` }],
+            message: 'Update semantic search settings',
+          },
+        ],
+        [],
+        undefined,
+        actionContext.signal,
+      );
+      return { ok: true, snapshot, data: { proposal } };
+    },
+  );
   const moduleCache = await mkdtemp(joinPath(tmpdir(), 'codexia-members-mcp-'));
   const server = createServer({
     profile: 'core',
@@ -188,7 +229,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
       enabled: ['mcp', 'semantic'],
       loaders: {
         mcp: mcpSource.createModule as never,
-        semantic: ((context: never) => ({ ...semanticSource.createModule(context), manifest: settingsManifest })) as never,
+        semantic: (() => ({ manifest: settingsManifest, actions: [settingsAction], ui: [], dispose: async () => {} })) as never,
       },
       cacheDirectory: moduleCache,
     },

@@ -29,18 +29,17 @@ export type AssignmentView = Pick<
   'member' | 'allowedProjectIds' | 'canReviewPrivateChangeSets' | 'mcpAllowedEffects' | 'resolvePublishingAuthor'
 >;
 
-/** Identity, authorization closures and cancellation produced by one successful admission. */
 /** A write grant is never supplied by a tool caller; execution is bracketed by the owner auth writer lock. */
 /** Whether the account behind a co-authoring client may apply these operations itself. */
 export type MayApply = (operations: readonly ChangeOperation[]) => boolean;
 export type WithCoauthorGrant = <T>(action: (grant: CoauthorGrant | undefined, mayApply: MayApply) => Promise<T>) => Promise<T>;
 
+/** Identity, authorization closures and cancellation produced by one successful admission. */
 export interface AdmittedRequest {
   /** Set for an additional user; the owner is unrestricted and has none. */
   member: MemberAccess | undefined;
   /** Projects this principal may read; undefined for the owner. */
   allowedProjectIds: readonly string[] | undefined;
-  /** Re-reads the assignment, re-authorizes the operation and returns what the handler derives from it. */
   projectId: string;
   isAuthor: boolean;
   ownerId: string | undefined;
