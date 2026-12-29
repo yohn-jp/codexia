@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, get as httpGet, request as httpRequest } from 'node:http';
@@ -5561,4 +5562,24 @@ it('[TEST-MCPV-006-005] does not activate the MCP module for a request cancelled
   assert.equal(response.status, 200);
   await response.body?.cancel();
   assert.equal(activations, 2, 'only the connected request activates the module and its HTTP contribution');
+});
+
+it('standalone startup rejects retired credentials without connecting to PostgreSQL', () => {
+  const server = new URL('./server.js', import.meta.url);
+  for (const [settings, expectedError] of [
+    [{ CODEXIA_AUTH_MODE: 'token' }, /CODEXIA_AUTH_MODE must be better-auth/u],
+    [{ CODEXIA_AUTH_TOKEN: 'retired-fixture-value' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_BROWSER_AUTH: 'cloudflare-access' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_ISSUER: 'https://idp.example.test' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_CLIENT_ID: 'codexia' }, /Standalone authentication supports only Better Auth settings/u],
+    [{ CODEXIA_OIDC_CLIENT_SECRET: 'retired-fixture-value' }, /Standalone authentication supports only Better Auth settings/u],
+    [{}, /Standalone Better Auth requires AUTH_DATABASE_URL/u],
+  ] as const) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import { start } from "${server.href}"; await start()`], {
+      env: { ...settings },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expectedError);
+  }
 });
