@@ -2,7 +2,7 @@ import { MODULE_SEARCH_QUERY_MAX_LENGTH } from '@codexia/contracts';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { guarded, invoke, unavailableModuleAction } from './shared.js';
+import { guarded, invoke, projectInput, unavailableModuleAction } from './shared.js';
 
 /** Register the search adapter. */
 export function registerSearchTools(server: McpServer, baseClient: McpActionClient): void {
@@ -10,7 +10,7 @@ export function registerSearchTools(server: McpServer, baseClient: McpActionClie
     'search_lexical',
     {
       description: 'Search project content using ordinary lexical retrieval. Semantic enrichment is optional and disabled by default.',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         query: z
           .string()
           .min(1)

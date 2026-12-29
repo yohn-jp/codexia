@@ -79,7 +79,7 @@ MCPは読み取り、計算、変更要求の送信を行える。既定の提�
 
 Streamable HTTPはAPIのOAuth保護対象である`/mcp` endpointを使う。Better Authは登録済みMCP clientにaccess tokenを発行する。APIはclientに割り当てられたprojectと、要求された`mcp:read`、`mcp:compute`、`mcp:propose` scopeを強制する。[LINK: DOC-ARCHITECTURE-API-AUTHN-AUTHZ, API認証・認可]を参照。
 
-MCPのtransportはStreamable HTTPだけとする。ローカル実行でも同じendpointへOAuthで接続し、access tokenの期限切れはclientがrefresh tokenで更新する。stdioの入口と、発行済みtokenを環境変数で受け取る経路は提供しない。一つの接続は`projectId`で選んだ一作品に拘束され、toolは作品を指定する引数を持たない。割り当てられた別の作品は`list_projects`が返す接続先で接続し直す。
+MCPのtransportはStreamable HTTPだけとする。ローカル実行でも同じendpointへOAuthで接続し、access tokenの期限切れはclientがrefresh tokenで更新する。stdioの入口と、発行済みtokenを環境変数で受け取る経路は提供しない。通常の`/mcp`接続は作品を固定せず、各作品対象toolの`project_id`で選択する。単一割当の場合だけ省略可能とする。`list_projects`は作品未選択で利用できる。固定作品のtransportでは引数と固定作品を一致させる。
 <<<
 
 [[/SECTION]]

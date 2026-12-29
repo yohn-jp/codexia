@@ -3,6 +3,7 @@ import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getCurrentAdapter } from '@better-auth/core/context';
 import { oauthProviderAuthServerMetadata } from '@better-auth/oauth-provider';
+import { CHANGE_OPERATION_EFFECTS, type ProjectDelegations, projectDelegationsSchema } from '@codexia/contracts';
 import { createRuntimePostgresPool } from '@codexia/persistence-postgres';
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -30,12 +31,11 @@ import {
   isMcpClientPermitted,
   listMcpClientGrants,
   mcpClientManagement,
-  readCoauthorGrant,
-  readMcpClientProjects,
+  readMcpClientDelegations,
   readMcpClientRevision,
 } from './mcp-clients.js';
 import { createMcpEventAccess } from './mcp-events.js';
-import { mayCoauthor, permittedProjectIds } from './member-access.js';
+import { hasPermission, mayCoauthor, permittedProjectIds } from './member-access.js';
 import { findMemberMcpGrant, isActiveMember, memberManagement } from './members.js';
 import {
   activeOwnerOidcRecord,
@@ -245,13 +245,34 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
   async function memberDelegation(userId: string, clientId: string) {
     const adapter = (await auth.$context).adapter;
     if (!config.memberAccess || !(await isActiveMember(adapter, config.memberAccess, userId))) return undefined;
-    if ((await readMcpClientProjects(adapter, clientId, mcpResource)) === undefined) return undefined;
+    if ((await readMcpClientDelegations(adapter, clientId, mcpResource)) === undefined) return undefined;
     const grant = await findMemberMcpGrant(adapter, userId, clientId);
     if (!grant) return undefined;
     const access = await config.memberAccess.read(userId);
     if (!access) return undefined;
     const readable = new Set(permittedProjectIds(access));
-    return { grant, access, projectIds: grant.projectIds.filter(id => readable.has(id)) };
+    const delegations = Object.fromEntries(
+      Object.entries(projectDelegationsSchema.parse(grant.delegations))
+        .filter(([id]) => readable.has(id))
+        .map(([id, value]) => [
+          id,
+          {
+            compute: value.compute,
+            effects: Object.fromEntries(
+              CHANGE_OPERATION_EFFECTS.map(effect => [
+                effect,
+                !hasPermission(access, id, 'propose')
+                  ? 'deny'
+                  : value.effects[effect] === 'apply' &&
+                      (!mayCoauthor(access, id) || (effect === 'project-settings' && !hasPermission(access, id, 'manage')))
+                    ? 'propose'
+                    : value.effects[effect],
+              ]),
+            ) as typeof value.effects,
+          },
+        ]),
+    ) as ProjectDelegations;
+    return { grant, access, delegations };
   }
   return {
     auth,
@@ -332,9 +353,9 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       return config.ownerClientIds.includes(clientId);
     },
     /** The stored assignment read on every MCP request; a read failure is the caller's to report. */
-    async mcpClientProjectIds(clientId: string, userId?: string): Promise<readonly string[] | undefined> {
-      if (userId !== undefined && userId !== config.ownerSubject) return (await memberDelegation(userId, clientId))?.projectIds;
-      return readMcpClientProjects((await auth.$context).adapter, clientId, mcpResource);
+    async mcpClientDelegations(clientId: string, userId?: string): Promise<ProjectDelegations | undefined> {
+      if (userId !== undefined && userId !== config.ownerSubject) return (await memberDelegation(userId, clientId))?.delegations;
+      return readMcpClientDelegations((await auth.$context).adapter, clientId, mcpResource);
     },
     isActiveMember: activeMember,
     async withCoauthorGrant<T>(
@@ -345,11 +366,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     ): Promise<T> {
       return withOAuthGrantMutationLock(issuer, async () => {
         const adapter = (await auth.$context).adapter;
-        if (userId === undefined || userId === config.ownerSubject) return action(await readCoauthorGrant(adapter, clientId, projectId));
-        // A member applies directly only while it may both write and approve that project itself.
-        const delegation = await memberDelegation(userId, clientId);
-        const coauthor = delegation?.grant.coauthorProjectIds.includes(projectId) && mayCoauthor(delegation.access, projectId);
-        return action(coauthor ? await readMcpClientRevision(adapter) : undefined);
+        const delegations =
+          userId === undefined || userId === config.ownerSubject
+            ? await readMcpClientDelegations(adapter, clientId, mcpResource)
+            : (await memberDelegation(userId, clientId))?.delegations;
+        return action(delegations?.[projectId] ? await readMcpClientRevision(adapter) : undefined);
       });
     },
     mcpEventAccess(ownerSubject: string) {
@@ -358,7 +379,10 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
         secretKey: clientSecretStorageKey,
         audience: mcpResource,
         ownerSubject,
-        memberProjectIds: async (userId, clientId) => (await memberDelegation(userId, clientId))?.projectIds,
+        memberProjectIds: async (userId, clientId) => {
+          const delegations = (await memberDelegation(userId, clientId))?.delegations;
+          return delegations ? Object.keys(delegations) : undefined;
+        },
       });
     },
     async introspectAccessToken(token: string) {

@@ -407,6 +407,7 @@ test('the project audit migration keeps historical edit receipts without inventi
     for (const file of files) await rm(path.join(directory, 'migrations', file));
   };
   const audited = await release(t);
+  await withoutStep(audited, 'mcp-project-delegation', ['mcp-project-delegation.auth.sql']);
   await withoutStep(audited, 'project-member', ['project-member.sql', 'project-member.auth.sql']);
   // The member tables are appended after the audit table.
   const auditedPublic = path.join(audited, 'public.sql');

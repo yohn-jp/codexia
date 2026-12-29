@@ -1,4 +1,4 @@
-import type { ChangeProposal, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
+import type { ChangeProposal, EffectClass, ModuleAction, ModuleActionContext, SnapshotId, ValueSchema } from '@codexia/contracts';
 import { assertProjectPath, isModulePreservationArchivePath, isPrivatePublishingPath, snapshotKey } from '@codexia/contracts';
 import { vocabularyExpression, vocabularyMemo, vocabularyRating } from '@codexia/contracts/vocabulary';
 import type {
@@ -436,6 +436,7 @@ export function createCoreActionBuilder(deps: {
         },
       ) => Promise<ChangeSetResult>,
       resolveActor: () => Promise<string>,
+      classify: (input: Input) => readonly EffectClass[],
     ): ModuleAction => ({
       id,
       effect: 'propose',
@@ -460,8 +461,12 @@ export function createCoreActionBuilder(deps: {
             idempotencyKey,
             origin: source === 'mcp' ? ('external-agent' as const) : ('author' as const),
           };
-          const result = await invokeNativeChange(options, source === 'mcp' ? withCoauthorGrant : undefined, checkCancelled, selected =>
-            propose(command as Input, selected),
+          const result = await invokeNativeChange(
+            options,
+            source === 'mcp' ? withCoauthorGrant : undefined,
+            classify(command as Input),
+            checkCancelled,
+            selected => propose(command as Input, selected),
           );
           checkCancelled();
           return { ok: true, snapshot, data: result };
@@ -483,6 +488,7 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              input => (input.kind === 'scene' && input.manuscriptBody ? ['structure', 'manuscript'] : ['structure']),
             ),
             nativeCoreProposal<{ target: HierarchyTarget }>(
               'core.hierarchy.delete',
@@ -493,6 +499,7 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              () => ['structure', 'manuscript'],
             ),
             nativeCoreProposal<ReorderHierarchyInput>(
               'core.hierarchy.reorder',
@@ -503,6 +510,7 @@ export function createCoreActionBuilder(deps: {
                   projectVersion: snapshot.projectVersion,
                 }),
               resolveNativeProposalActor,
+              () => ['structure'],
             ),
             nativeCoreProposal<UpdateHierarchyInput & { projectVersion: number }>(
               'core.hierarchy.update',
@@ -510,6 +518,7 @@ export function createCoreActionBuilder(deps: {
               ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
                 store.proposeHierarchyUpdate(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
+              () => ['structure'],
             ),
             nativeCoreProposal<NoteChangeInput & { projectVersion: number }>(
               'core.note.change',
@@ -517,30 +526,38 @@ export function createCoreActionBuilder(deps: {
               ({ projectVersion, ...input }, { snapshot: _snapshot, ...options }) =>
                 store.proposeNoteChange(projectId, input, { ...options, projectVersion }),
               resolveNativeProposalActor,
+              input =>
+                input.operation === 'delete' || (input.operation === 'create' && input.markdown)
+                  ? ['structure', 'manuscript']
+                  : ['structure'],
             ),
             nativeCoreProposal<ProposeManuscriptRestoreInput>(
               'core.operation.restore',
               restoreInput,
               (input, options) => store.proposeManuscriptRestore(projectId, input, options),
               resolveNativeProposalActor,
+              () => ['manuscript'],
             ),
             nativeCoreProposal<ProposeManuscriptSaveInput>(
               'core.operation.save',
               saveInput,
               (input, options) => store.proposeManuscriptSave(projectId, input, options),
               resolveNativeProposalActor,
+              () => ['manuscript'],
             ),
             nativeCoreProposal<SaveVocabularyInput>(
               'core.vocabulary.save',
               vocabularySaveInput,
               (entry, options) => store.proposeVocabularyChange(projectId, { operation: 'save', entry }, options),
               resolveNativeProposalActor,
+              () => ['metadata'],
             ),
             nativeCoreProposal<{ entryId: string }>(
               'core.vocabulary.remove',
               vocabularyRemoveInput,
               ({ entryId }, options) => store.proposeVocabularyChange(projectId, { operation: 'remove', entryId }, options),
               resolveNativeProposalActor,
+              () => ['metadata'],
             ),
           ];
     return [

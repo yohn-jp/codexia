@@ -407,7 +407,6 @@ function createApiServer(
           policy === 'mcp' || policy === 'mcp-module',
         );
         requestAdmission.checkPathParams(params);
-        const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
         const requestContentTypes = contract?.requestContentTypes ?? [];
         if (requestContentTypes.length > 0) {
           const contentType = input.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
@@ -415,6 +414,27 @@ function createApiServer(
             throw httpFailure(415, 'JSON_REQUIRED', 'Send a supported request body');
           }
         }
+        // The project of an MCP tool call is part of its JSON body. Admit it once, after the bounded body parser.
+        if (policy !== 'mcp' && policy !== 'mcp-module') {
+          const admitted = await requestAdmission.admit(input, response, params, query, policy, undefined, contract?.admission);
+          requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
+        }
+      },
+      preValidation: async (request, reply) => {
+        if (policy !== 'mcp' && policy !== 'mcp-module') return;
+        const params = (request.params ?? {}) as Record<string, string>;
+        const query = queryOf(request.raw);
+        const crossOrigin = requestAdmission.checkOrigin(request.raw, reply.raw, true, true);
+        const admitted = await requestAdmission.admit(
+          request.raw,
+          reply.raw,
+          params,
+          query,
+          policy,
+          undefined,
+          contract?.admission,
+          request.body,
+        );
         requestAdmission.routeContexts.set(request, { ...admitted, params, query, crossOrigin });
       },
       onSend: async (request, reply, payload) => {
@@ -794,7 +814,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       issuer: betterAuth.issuer,
       audience: betterAuth.mcpResource,
       introspectAccessToken: betterAuth.introspectAccessToken,
-      projectIdsFor: betterAuth.mcpClientProjectIds,
+      delegationsFor: betterAuth.mcpClientDelegations,
       isActiveMember: betterAuth.isActiveMember,
       ownerClientIds,
       ownerSubject: ownerSubject,

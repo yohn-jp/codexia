@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { delegationPreset } from '@codexia/contracts';
 import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
 import { ModuleRuntime } from '../../packages/module-runtime/dist/index.js';
@@ -89,9 +90,11 @@ function clientAdmission(projectIds, introspectAccessToken, otherClientProjectId
       ...verifier,
       audience: FIXTURE_RESOURCE,
       ownerClientIds: [IOS_CLIENT],
-      projectIdsFor: async clientId => {
-        if (clientId === MCP_CLIENT) return projectIds;
-        return clientId === OTHER_MCP_CLIENT && otherClientProjectIds.length > 0 ? otherClientProjectIds : undefined;
+      delegationsFor: async clientId => {
+        if (clientId === MCP_CLIENT) return Object.fromEntries(projectIds.map(id => [id, delegationPreset('propose')]));
+        return clientId === OTHER_MCP_CLIENT && otherClientProjectIds.length > 0
+          ? Object.fromEntries(otherClientProjectIds.map(id => [id, delegationPreset('propose')]))
+          : undefined;
       },
     },
   };

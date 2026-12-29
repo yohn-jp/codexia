@@ -12,6 +12,7 @@ import {
   type McpScope,
   operationIdSchema,
   outputResult,
+  projectInput,
   unavailableModuleAction,
 } from './shared.js';
 
@@ -55,7 +56,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'get_world_state',
     {
       description: 'Get deterministic world state at a scene from the selected project snapshot',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
       }),
     },
@@ -70,7 +71,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'get_context_package',
     {
       description: 'Get the snapshot-bound Story context package for an explicit perspective',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
         scope: z.enum(['author', 'character', 'reader']).describe('Whose knowledge bounds the context'),
         character_id: z.string().min(1).max(256).optional().describe('Required only when scope is character'),
@@ -99,7 +100,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'review_narrative',
     {
       description: 'Review narrative findings for the selected scene or project snapshot',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: sceneIdSchema.optional().describe('Omit to review the whole project'),
       }),
     },
@@ -114,7 +115,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'compare_scenarios',
     {
       description: 'Compare exactly two hypothetical alternatives against the selected snapshot',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
         alternatives: alternativesSchema.describe('Exactly two alternatives, each a list of hypothetical events'),
       }),
@@ -130,7 +131,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'list_scenarios',
     {
       description: 'List saved hypothetical scenarios and their snapshot staleness',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => {
       const unavailable = await available(baseClient, 'story.scenario.list', 'list_scenarios');
@@ -143,7 +144,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'save_scenario',
     {
       description: 'Submit a hypothetical scenario for author review; this does not apply canon changes',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         scene_id: sceneIdSchema.describe('Saved scene ID'),
         label: z.string().min(1).max(SCENARIO_LABEL_MAX_LENGTH).describe('Scenario name shown to the author'),
         source_fingerprint: fingerprintSchema.describe('sourceFingerprint returned by compare_scenarios or list_scenarios'),
@@ -174,7 +175,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'adopt_scenario',
     {
       description: 'Propose adoption of one saved hypothetical alternative for author review',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         id: z
           .string()
           .regex(/^[A-Za-z0-9_-]{1,128}$/u)
@@ -200,7 +201,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'get_thread_status',
     {
       description: 'Query foreshadowing thread status; pass at (scene) or thread_id, or both',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         at: z.string().optional().describe('Scene ID for story-point status'),
         thread_id: z.string().optional().describe('Thread ID for its full lifecycle'),
       }),
@@ -218,7 +219,7 @@ export function registerStoryTools(server: McpServer, baseClient: McpActionClien
     'compute_cooccurrence',
     {
       description: 'Compute scene-level character co-occurrence',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => {
       const actions = await baseClient.listActions();

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { delegationPreset } from '@codexia/contracts';
 import { factDigest, reviewBasis } from '@codexia/contracts/fact-review';
 import { FIXTURE_MCP_CLIENT_ID, FIXTURE_OTHER_MCP_CLIENT_ID, startBetterAuthFixture } from './fixtures/better-auth-server.js';
 
@@ -46,11 +47,11 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   const owner = () => ({ cookie: fixture.ownerSessionCookie(), origin: apiOrigin });
   const list = async () => {
     const response = await fetch(management, { headers: owner() });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     assert.equal(response.headers.get('cache-control'), 'no-store');
     return (await response.json()) as {
       revision: number;
-      clients: { clientId: string; projectIds: string[]; coauthorProjectIds: string[] }[];
+      clients: { clientId: string; delegations: import('@codexia/contracts').ProjectDelegations }[];
     };
   };
   const post = (operation: 'set' | 'remove', body: unknown, headers: Record<string, string> = owner()) =>
@@ -67,19 +68,19 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
 
   assert.deepEqual(await list(), {
     revision: 1,
-    clients: [{ clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], coauthorProjectIds: [] }],
+    clients: [{ clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [mcpProjectId]: delegationPreset('propose') } }],
   });
   const token = await fixture.issueMcpAccessToken();
   assert.deepEqual(await projects(token.accessToken), { status: 200, ids: [mcpProjectId] });
 
-  const valid = { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [unassignedMcpProjectId], revision: 1 };
+  const valid = { clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [unassignedMcpProjectId]: delegationPreset('propose') }, revision: 1 };
   for (const [label, body, headers, status] of [
     ['MCP bearer', valid, { authorization: `Bearer ${token.accessToken}`, origin: apiOrigin }, 403],
     ['owner API bearer', valid, { authorization: `Bearer ${await fixture.issueOwnerAccessToken()}`, origin: apiOrigin }, 403],
     ['cross origin', valid, { cookie: fixture.ownerSessionCookie(), origin: 'https://attacker.example.test' }, 403],
     ['old revision', { ...valid, revision: 0 }, owner(), 412],
-    ['missing project', { ...valid, projectIds: ['00000000-0000-4000-8000-00000000dead'] }, owner(), 400],
-    ['no project', { ...valid, projectIds: [] }, owner(), 400],
+    ['missing project', { ...valid, delegations: { '00000000-0000-4000-8000-00000000dead': delegationPreset('propose') } }, owner(), 400],
+    ['no project', { ...valid, delegations: {} }, owner(), 400],
     ['owner client', { ...valid, clientId: fixture.iosClientId }, owner(), 400],
     ['non-HTTPS client', { ...valid, clientId: 'http://mcp-client.example.com/oauth/client.json' }, owner(), 400],
   ] as const) {
@@ -91,7 +92,9 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   assert.equal((await list()).revision, 1, 'rejected changes leave the list untouched');
 
   assert.equal((await post('set', valid)).status, 200);
-  assert.deepEqual(await projects(token.accessToken), { status: 200, ids: [unassignedMcpProjectId] });
+  assert.notEqual((await projects(token.accessToken)).status, 200);
+  const reassignedToken = await fixture.issueMcpAccessToken();
+  assert.deepEqual(await projects(reassignedToken.accessToken), { status: 200, ids: [unassignedMcpProjectId] });
 
   assert.equal((await post('remove', { clientId: FIXTURE_MCP_CLIENT_ID, revision: 2 })).status, 200);
   assert.deepEqual((await list()).clients, []);
@@ -100,7 +103,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   await assert.rejects(fixture.issueMcpAccessToken(), /OAuth authorization failed/u);
 
   // Permitting the client again never revives the revoked consent or tokens.
-  assert.equal((await post('set', { ...valid, projectIds: [mcpProjectId], revision: 3 })).status, 200);
+  assert.equal((await post('set', { ...valid, delegations: { [mcpProjectId]: delegationPreset('propose') }, revision: 3 })).status, 200);
   assert.notEqual((await projects(token.accessToken)).status, 200);
   await assert.rejects(fixture.refreshMcpAccessToken(token.refreshToken), /MCP OAuth refresh failed/u);
   const renewed = await fixture.issueMcpAccessToken();
@@ -117,13 +120,23 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   const before = await create(renewed.accessToken, 'proposal-before-coauthor');
   assert.equal(before.status, 200);
   assert.equal(before.result.data.changeSet.status, 'proposed');
-  const coauthor = { clientId: FIXTURE_MCP_CLIENT_ID, projectIds: [mcpProjectId], coauthorProjectIds: [mcpProjectId], revision: 4 };
-  assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [unassignedMcpProjectId] })).status, 400);
+  const coauthor = { clientId: FIXTURE_MCP_CLIENT_ID, delegations: { [mcpProjectId]: delegationPreset('apply') }, revision: 4 };
+  assert.equal(
+    (
+      await post('set', {
+        ...coauthor,
+        delegations: {
+          [mcpProjectId]: { ...delegationPreset('apply'), effects: { ...delegationPreset('apply').effects, settings: 'apply' } },
+        },
+      })
+    ).status,
+    400,
+  );
   const oldCode = await fixture.prepareMcpAuthorizationCode();
   await fixture.createFreshOwnerSession();
   assert.equal((await post('set', coauthor)).status, 200);
   assert.notEqual((await oldCode()).status, 200, 'a code issued before mode expansion cannot inherit the new grant');
-  assert.deepEqual((await list()).clients[0]?.coauthorProjectIds, [mcpProjectId]);
+  assert.deepEqual((await list()).clients[0]?.delegations, { [mcpProjectId]: delegationPreset('apply') });
   assert.notEqual((await projects(renewed.accessToken)).status, 200);
   await assert.rejects(fixture.refreshMcpAccessToken(renewed.refreshToken), /MCP OAuth refresh failed/u);
   const writer = await fixture.issueMcpAccessToken();
@@ -491,7 +504,7 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
     await transport.close();
   }
   await fixture.createFreshOwnerSession();
-  assert.equal((await post('set', { ...coauthor, coauthorProjectIds: [], revision: 5 })).status, 200);
+  assert.equal((await post('set', { ...coauthor, delegations: { [mcpProjectId]: delegationPreset('propose') }, revision: 5 })).status, 200);
   assert.notEqual((await projects(writer.accessToken)).status, 200);
   await assert.rejects(fixture.refreshMcpAccessToken(writer.refreshToken), /MCP OAuth refresh failed/u);
   const proposerAgain = await fixture.issueMcpAccessToken();
@@ -513,7 +526,16 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
   }
   assert.ok(delegatedStoryId);
   await fixture.createFreshOwnerSession();
-  assert.equal((await post('set', { clientId: FIXTURE_OTHER_MCP_CLIENT_ID, projectIds: [mcpProjectId], revision: 6 })).status, 200);
+  assert.equal(
+    (
+      await post('set', {
+        clientId: FIXTURE_OTHER_MCP_CLIENT_ID,
+        delegations: { [mcpProjectId]: delegationPreset('propose') },
+        revision: 6,
+      })
+    ).status,
+    200,
+  );
   const other = await fixture.issueMcpAccessToken(FIXTURE_OTHER_MCP_CLIENT_ID, 'mcp:read offline_access');
   const selfRead = await fixture.issueMcpAccessToken(FIXTURE_MCP_CLIENT_ID, 'mcp:read offline_access');
   for (const [token, self] of [
@@ -564,5 +586,61 @@ test('[TEST-AUTH-003-003] owner-managed MCP permissions apply without restart an
       await reader.close();
       await readerTransport.close();
     }
+  }
+  // The root endpoint serves several assigned projects without mutable session selection.
+  await fixture.createFreshOwnerSession();
+  const firstGrant = delegationPreset('apply');
+  const secondGrant = { ...delegationPreset('read'), compute: false };
+  assert.equal(
+    (
+      await post('set', {
+        clientId: FIXTURE_MCP_CLIENT_ID,
+        delegations: { [mcpProjectId]: firstGrant, [unassignedMcpProjectId]: secondGrant },
+        revision: 7,
+      })
+    ).status,
+    200,
+  );
+  const multiCredential = await fixture.issueMcpAccessToken();
+  const multiTransport = new sdk.StreamableHTTPClientTransport(new URL('/mcp', apiOrigin), {
+    authProvider: { token: async () => multiCredential.accessToken },
+  });
+  const multi = new sdk.Client({ name: 'multi-project-fixture', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  try {
+    await multi.connect(multiTransport);
+    const listed = await multi.callTool({ name: 'list_projects', arguments: {} });
+    assert.equal(listed.isError, undefined);
+    const data = listed.structuredContent?.data as { projects: Array<{ id: string; delegation: unknown }> };
+    assert.deepEqual(Object.fromEntries(data.projects.map(project => [project.id, project.delegation])), {
+      [mcpProjectId]: firstGrant,
+      [unassignedMcpProjectId]: secondGrant,
+    });
+    const unselected = await multi.callTool({ name: 'get_status', arguments: {} });
+    assert.equal((unselected.structuredContent?.error as { code: string } | undefined)?.code, 'MCP_PROJECT_REQUIRED');
+    const [a, b] = await Promise.all([
+      multi.callTool({ name: 'get_status', arguments: { project_id: mcpProjectId } }),
+      multi.callTool({ name: 'invoke_action', arguments: { project_id: unassignedMcpProjectId, action_id: 'core.status' } }),
+    ]);
+    for (const [result, expected] of [
+      [a, mcpProjectId],
+      [b, unassignedMcpProjectId],
+    ] as const) {
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      assert.equal((result.structuredContent?.snapshot as { projectId: string } | undefined)?.projectId, expected);
+    }
+    const invokeCreate = (project_id: string, id: string) =>
+      multi.callTool({
+        name: 'invoke_action',
+        arguments: { project_id, action_id: 'core.hierarchy.create', input: { kind: 'volume', id, title: id, idempotencyKey: id } },
+      });
+    const [applied, denied] = await Promise.all([
+      invokeCreate(mcpProjectId, 'multi-project-apply'),
+      invokeCreate(unassignedMcpProjectId, 'multi-project-deny'),
+    ]);
+    assert.equal((applied.structuredContent?.data as { changeSet: { status: string } } | undefined)?.changeSet.status, 'applied');
+    assert.equal(denied.isError, true);
+  } finally {
+    await multi.close();
+    await multiTransport.close();
   }
 });

@@ -89,6 +89,8 @@ export interface ActionHostContext {
   /** Set by the host for an admitted MCP client; see ModuleActionContext.eventPrincipal. */
   eventPrincipal?: ModuleActionContext['eventPrincipal'];
   authorizeResult?: ModuleActionContext['authorizeResult'];
+  projectSelectionRequired?: boolean;
+  mcpDelegations?: ModuleActionContext['mcpDelegations'];
   /** Host policies receive the executing module and the snapshot already admitted by the API. */
   findProposal?(proposalId: string): Promise<ChangeProposal | undefined>;
   readOwnModuleRecord?(scope: OwnModuleRecordScope, key: string, signal: AbortSignal): Promise<OwnModuleRecord | undefined>;
@@ -1082,6 +1084,8 @@ export class ModuleRuntime {
       signal,
       ...(servesClient && host.eventPrincipal ? { eventPrincipal: host.eventPrincipal } : {}),
       ...(servesClient && host.authorizeResult ? { authorizeResult: host.authorizeResult } : {}),
+      ...(servesClient && host.projectSelectionRequired ? { projectSelectionRequired: true } : {}),
+      ...(servesClient && host.mcpDelegations ? { mcpDelegations: host.mcpDelegations } : {}),
       ...this.ownModuleRecordPorts(moduleId, effect, inheritedEffect, host, signal, publicContribution),
       ...(progressSink
         ? {

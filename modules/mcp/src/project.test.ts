@@ -33,7 +33,6 @@ test('MCP project discovery lists assigned projects with the connection path of 
   const result = await client.callTool({ name: 'list_projects', arguments: {} });
   assert.deepEqual(result.structuredContent, {
     data: {
-      current_project_id: 'project-one',
       projects: [{ id: 'project two', title: 'Two', mcp_path: '/mcp?projectId=project%20two' }],
     },
   });

@@ -257,6 +257,7 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
               origin: host.origin,
             },
             host.withCoauthorGrant,
+            ['metadata'],
             () => {
               if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
             },
@@ -302,6 +303,7 @@ export function createNativeKnowledgeActions(host: NativeKnowledgeActionHost): M
               idempotencyKey: value.idempotencyKey as string,
             },
             host.withCoauthorGrant,
+            ['metadata'],
             () => {
               if (context.signal.aborted) throw Object.assign(new Error('Action was cancelled'), { code: 'action_cancelled' });
             },

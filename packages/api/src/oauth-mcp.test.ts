@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { delegationPreset } from '@codexia/contracts';
 import { createOAuthMcpAuthenticator } from './oauth-mcp.js';
 
 const issuer = 'https://api.codexia.example/api/auth';
@@ -32,7 +33,7 @@ function authenticator(options: { active?: boolean; allowedClientIds?: readonly 
     issuer,
     audience,
     ownerClientIds: ['codexia-ios'],
-    projectIdsFor: async clientId => (allowedClientIds.includes(clientId) ? ['project-1'] : undefined),
+    delegationsFor: async clientId => (allowedClientIds.includes(clientId) ? { 'project-1': delegationPreset('propose') } : undefined),
     ownerSubject: 'internal-user-17',
     introspectAccessToken: async token => {
       activeChecks += 1;
@@ -56,6 +57,7 @@ test('verified MCP principal receives only the operation scopes granted by its t
     userId: 'internal-user-17',
     clientId: 'codexia-mcp-client',
     projectIds: ['project-1'],
+    delegations: { 'project-1': { ...delegationPreset('read'), compute: false } },
     scopes: ['mcp:read'],
   });
   assert.deepEqual((await instance.verify(token())).scopes, ['mcp:read', 'mcp:compute', 'mcp:propose']);
@@ -89,9 +91,9 @@ test('[TEST-AUTH-003-001] the stored assignment is read per request and fails cl
     issuer,
     audience,
     ownerSubject: 'internal-user-17',
-    projectIdsFor: async () => {
+    delegationsFor: async () => {
       if (unreadable) throw new Error('database unavailable');
-      return projectIds;
+      return projectIds && Object.fromEntries(projectIds.map(id => [id, delegationPreset('propose')]));
     },
     introspectAccessToken: async value => replies.get(value) ?? { active: false },
   });

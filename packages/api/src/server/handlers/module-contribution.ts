@@ -40,6 +40,7 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
       response,
       params,
       projectId,
+      projectSelectionRequired,
       isAuthor,
       admittedMcpClient,
       member,
@@ -122,9 +123,18 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         false,
         requireCurrentMcpAssignment,
       );
+      if (projectSelectionRequired) host.projectSelectionRequired = true;
+      if (admittedMcpClient) host.mcpDelegations = admittedMcpClient.delegations;
       // The SDK may return a streaming Response before the tool has completed.
       if (mcpStreamableRoute && admittedMcpClient) host.authorizeResult = requireCurrentMcpAssignment;
-      if (mcpStreamableRoute && moduleId === 'mcp' && admittedMcpClient && mcpAllowedEffects?.includes('read') && eventPrincipalFor) {
+      if (
+        mcpStreamableRoute &&
+        !projectSelectionRequired &&
+        moduleId === 'mcp' &&
+        admittedMcpClient &&
+        mcpAllowedEffects?.includes('read') &&
+        eventPrincipalFor
+      ) {
         const { clientId, userId } = admittedMcpClient;
         host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
       }

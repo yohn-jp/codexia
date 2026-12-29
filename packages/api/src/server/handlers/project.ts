@@ -201,7 +201,13 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
         return store.propose(projectId, proposal, undefined, creator);
       };
       // A raw proposal remains a proposal even in coauthor mode; share the credential mutation lock, not its grant.
-      const stored = isBearer && withCoauthorGrant ? await withCoauthorGrant(register) : await register();
+      const stored =
+        isBearer && withCoauthorGrant
+          ? await withCoauthorGrant((_grant, mayApply) => {
+              mayApply(proposal.operations);
+              return register();
+            })
+          : await register();
       if (signal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
       json(201, stored);
       return;

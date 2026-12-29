@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
-import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE, delegationPreset } from '@codexia/contracts';
 import { Pool } from 'pg';
 import { WebSocket } from 'ws';
 import type { EventStreamClock } from '../src/event-streams.js';
@@ -1135,7 +1135,7 @@ test('[TEST-MCPV-004-003] Better Auth PKCE MCP client lists and invokes tools th
         const response = await apiRequest(`${url}/set`, {
           method: 'POST',
           headers: { ...ownerHeaders, 'content-type': 'application/json' },
-          body: JSON.stringify({ clientId: fixture.mcpClientId, projectIds: [projectId], revision }),
+          body: JSON.stringify({ clientId: fixture.mcpClientId, delegations: { [projectId]: delegationPreset('propose') }, revision }),
         });
         assert.equal(response.status, 200, await response.text());
       };

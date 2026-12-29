@@ -20,6 +20,7 @@ import type {
   SnapshotId,
   ValueSchema,
 } from '@codexia/contracts';
+import { delegationPreset } from '@codexia/contracts';
 import { CoreStore, type CoreStore as CoreStoreShape } from '@codexia/core';
 import { ModuleRuntime } from '@codexia/module-runtime';
 import type { ChangeSetApplicationResult, ChangeSetId, ChangeSetResult, JsonObject } from '@codexia/persistence-contracts';
@@ -758,7 +759,7 @@ function testClientSettings(projectId: string, introspectAccessToken: (token: st
       ...verifier,
       audience: TEST_MCP_AUDIENCE,
       ownerClientIds: [TEST_IOS_CLIENT],
-      projectIdsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? [projectId] : undefined),
+      delegationsFor: async (clientId: string) => (clientId === TEST_MCP_CLIENT ? { [projectId]: delegationPreset('propose') } : undefined),
     },
   };
 }
@@ -2428,15 +2429,16 @@ describe('Codexia HTTP boundary', () => {
       audience: mcpResource,
       ownerSubject: 'owner-subject',
       ownerClientIds: ['codexia-ios'],
-      projectIdsFor: async clientId => {
+      delegationsFor: async clientId => {
         if (readsUntilWithdrawal !== undefined && --readsUntilWithdrawal === 0) {
           currentAssignments = ['project-1'];
           readsUntilWithdrawal = undefined;
         }
-        return {
+        const assigned = {
           'codexia-mcp-client': currentAssignments,
           'single-project-client': [firstAssignedId],
         }[clientId];
+        return assigned && Object.fromEntries(assigned.map(id => [id, delegationPreset('propose')]));
       },
       introspectAccessToken: async token => {
         onlineChecks += 1;
@@ -2588,8 +2590,8 @@ describe('Codexia HTTP boundary', () => {
     assert.equal((await send('/mcp', ownerToken, initialize)).status, 401);
     assert.equal((await send('/api/projects/project-1/modules/mcp/streamable', ownerToken)).status, 401);
     const selectProject = await send('/mcp', readToken);
-    assert.equal(selectProject.status, 400);
-    assert.equal(((await selectProject.json()) as { code: string }).code, 'MCP_PROJECT_REQUIRED');
+    assert.equal(selectProject.status, 200, 'unselected transport discovery is admitted');
+    await selectProject.body?.cancel();
     assert.equal((await send('/mcp?projectId=project-1&projectId=project-1', readToken)).status, 400);
     assert.equal((await send(`/mcp?projectId=${unassignedId}`, readToken)).status, 404);
     assert.equal((await send(`/mcp?projectId=${missingAssignedId}`, readToken)).status, 404);

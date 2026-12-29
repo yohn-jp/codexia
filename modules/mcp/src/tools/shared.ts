@@ -83,12 +83,25 @@ function apiError(error: unknown) {
   return errorResult('INTERNAL_ERROR', 'MCP tool failed');
 }
 
-export function guarded<TArgs>(handler: (args: TArgs, ctx: ServerContext) => Promise<ToolResponse>) {
+/** Every project-scoped tool exposes the same selector. Transport admission resolves it before creating the host. */
+export function projectInput<T extends z.ZodRawShape>(shape: T) {
+  return z.strictObject({
+    ...shape,
+    project_id: z.string().uuid().optional().describe('Project ID from list_projects; required when several projects are assigned'),
+  });
+}
+
+export function guarded<TArgs>(handler: (args: TArgs, ctx: ServerContext) => Promise<ToolResponse>, projectDiscovery = false) {
   return async (args: TArgs, ctx: ServerContext) =>
     toolCancellation.run(ctx.mcpReq.signal, async () => {
       let result: ToolResponse;
       try {
-        result = await handler(args, ctx);
+        const selection = ctx.http?.authInfo?.extra?.projectSelectionRequired;
+        if (selection === true && !projectDiscovery) return errorResult('MCP_PROJECT_REQUIRED', 'Select project_id from list_projects');
+        // project_id belongs to transport admission, not to the underlying Action input.
+        const scopedArgs = isRecord(args) ? { ...args } : args;
+        if (isRecord(scopedArgs)) delete scopedArgs.project_id;
+        result = await handler(scopedArgs as TArgs, ctx);
       } catch (error) {
         if (ctx.mcpReq.signal.aborted) throw error;
         result = apiError(error);
@@ -110,6 +123,7 @@ export function signalAwareClient(client: McpActionClient): McpActionClient {
   const signal = () => toolCancellation.getStore();
   return {
     projectId: client.projectId,
+    ...(client.mcpDelegations ? { mcpDelegations: client.mcpDelegations } : {}),
     listActions: () => client.listActions(signal()),
     describeActionInput: async actionId => client.describeActionInput?.(actionId),
     invoke: (actionId, input) => client.invoke(actionId, input, signal()),

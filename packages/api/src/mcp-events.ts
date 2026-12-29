@@ -2,7 +2,7 @@ import { type McpEventSubscription, OFFLINE_ACCESS_SCOPE } from '@codexia/contra
 import type { CoreStore } from '@codexia/core';
 import type { ChangeSet, Persistence, ProjectId } from '@codexia/persistence-contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
-import { readMcpClientProjects } from './mcp-clients.js';
+import { readMcpClientDelegations } from './mcp-clients.js';
 import { listNativeChangeSets } from './native-knowledge-service.js';
 import { consentRevision, type OAuthConsent } from './owner-security.js';
 import { isVisibleProposal } from './server/request-input.js';
@@ -71,7 +71,7 @@ export function createMcpEventAccess(options: McpEventAccessOptions) {
   async function permitted(userId: string, clientId: string, projectId: string): Promise<string | undefined> {
     const reachable = async () =>
       userId === options.ownerSubject
-        ? readMcpClientProjects((await options.context()).adapter, clientId, options.audience)
+        ? readMcpClientDelegations((await options.context()).adapter, clientId, options.audience).then(value => value && Object.keys(value))
         : options.memberProjectIds?.(userId, clientId);
     const { adapter } = await options.context();
     const holder: Where[] = [

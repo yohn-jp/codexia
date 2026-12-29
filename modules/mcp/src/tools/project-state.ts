@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { z } from 'zod/v4';
 import type { McpActionClient } from '../api-client.js';
-import { guarded, invoke } from './shared.js';
+import { guarded, invoke, projectInput } from './shared.js';
 
 /** Register project status and history tools. */
 export function registerProjectStateTools(server: McpServer, baseClient: McpActionClient): void {
@@ -9,7 +8,7 @@ export function registerProjectStateTools(server: McpServer, baseClient: McpActi
     'get_status',
     {
       description: 'Get current project revision and status',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => invoke(baseClient, 'core.status', {})),
   );
@@ -18,7 +17,7 @@ export function registerProjectStateTools(server: McpServer, baseClient: McpActi
     'get_history',
     {
       description: 'Get recent project change history',
-      inputSchema: z.strictObject({}),
+      inputSchema: projectInput({}),
     },
     guarded(async () => invoke(baseClient, 'core.history', {})),
   );

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { McpEventSubscription } from '@codexia/contracts';
+import { delegationPreset } from '@codexia/contracts';
 import { createMcpEventAccess, type McpEventAuthContext } from './mcp-events.js';
 
 type Where = Parameters<McpEventAuthContext['adapter']['findMany']>[0]['where'];
@@ -51,7 +52,7 @@ function fixture() {
     access.subscriptions.put({
       id,
       name: 'changeset.status_changed',
-      principal: JSON.stringify(['owner', clientId, 'project', 'consent']),
+      principal: JSON.stringify(['owner', clientId, '00000000-0000-4000-8000-000000000001', 'consent']),
       expiresAt,
     } as McpEventSubscription);
   const listed = async () => {
@@ -79,7 +80,7 @@ function permissionFixture(memberProjects: Record<string, readonly string[]> = {
   let duringRead = () => {};
   const models: Record<string, unknown[]> = {
     oauthConsent: [consent],
-    mcpClientGrant: [{ id: 'client', projectIds: ['project'] }],
+    mcpClientGrant: [{ id: 'client', delegations: { '00000000-0000-4000-8000-000000000001': delegationPreset('propose') } }],
     oauthClient: [
       {
         disabled: false,
@@ -134,9 +135,9 @@ test('a valid read credential remains usable after earlier pages contain only re
     ...(index % 2 === 0 ? { revoked: new Date() } : { scopes: ['mcp:propose'] }),
   }));
   models.oauthRefreshToken = [...unusable, credential];
-  const principal = await access.principal('client', 'owner', 'project');
+  const principal = await access.principal('client', 'owner', '00000000-0000-4000-8000-000000000001');
   assert.ok(principal);
-  assert.equal(await access.projectFor(principal), 'project');
+  assert.equal(await access.projectFor(principal), '00000000-0000-4000-8000-000000000001');
   models.oauthRefreshToken = unusable;
   assert.equal(await access.projectFor(principal), undefined);
 });
@@ -147,7 +148,7 @@ test('a session-bound credential is inactive after the session expires, unlike o
   models.session = [session];
   models.oauthRefreshToken = [];
   models.oauthAccessToken = [{ ...credential, sessionId: session.id }];
-  const principal = await access.principal('client', 'owner', 'project');
+  const principal = await access.principal('client', 'owner', '00000000-0000-4000-8000-000000000001');
   assert.ok(principal);
   session.expiresAt = new Date(Date.now() - 1_000);
   assert.equal(await access.projectFor(principal), undefined);
@@ -158,14 +159,14 @@ test('a session-bound credential is inactive after the session expires, unlike o
   models.oauthRefreshToken = [{ ...credential, sessionId: null, authorizationCodeId: 'code' }];
   assert.equal(await access.projectFor(principal), undefined);
   models.oauthRefreshToken = [{ ...credential, sessionId: session.id, scopes: ['mcp:read', 'offline_access'] }];
-  assert.equal(await access.projectFor(principal), 'project');
+  assert.equal(await access.projectFor(principal), '00000000-0000-4000-8000-000000000001');
 });
 
 test('an unassignment and reassignment during a permission read does not pass for the earlier subscription', async () => {
   const { access, consent, setDuringRead } = permissionFixture();
-  const principal = await access.principal('client', 'owner', 'project');
+  const principal = await access.principal('client', 'owner', '00000000-0000-4000-8000-000000000001');
   assert.ok(principal);
-  assert.equal(await access.projectFor(principal), 'project');
+  assert.equal(await access.projectFor(principal), '00000000-0000-4000-8000-000000000001');
 
   setDuringRead(() => {
     consent.updatedAt = new Date(consent.updatedAt.getTime() + 1);
@@ -176,12 +177,12 @@ test('an unassignment and reassignment during a permission read does not pass fo
 });
 
 test('an additional user receives events only for the works currently delegated within their assignment', async () => {
-  const delegated: Record<string, readonly string[]> = { member: ['project'] };
+  const delegated: Record<string, readonly string[]> = { member: ['00000000-0000-4000-8000-000000000001'] };
   const { access } = permissionFixture(delegated);
-  const principal = await access.principal('client', 'member', 'project');
+  const principal = await access.principal('client', 'member', '00000000-0000-4000-8000-000000000001');
   assert.ok(principal);
-  assert.equal(await access.projectFor(principal), 'project');
-  assert.equal(await access.principal('client', 'stranger', 'project'), null);
+  assert.equal(await access.projectFor(principal), '00000000-0000-4000-8000-000000000001');
+  assert.equal(await access.principal('client', 'stranger', '00000000-0000-4000-8000-000000000001'), null);
   delete delegated.member;
   assert.equal(await access.projectFor(principal), undefined);
 });

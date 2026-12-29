@@ -5,7 +5,7 @@ import { createServer as createHttpServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
-import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
+import { CODEXIA_OWNER_SCOPE, delegationPreset } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import { declaredInput, defineModuleAction } from '@codexia/module-runtime/module-actions';
 import type { ProjectId } from '@codexia/persistence-contracts';
@@ -253,7 +253,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
       audience: runtime.mcpResource,
       ownerSubject: OWNER_ID,
       ownerClientIds: ['owner-client'],
-      projectIdsFor: runtime.mcpClientProjectIds,
+      delegationsFor: runtime.mcpClientDelegations,
       isActiveMember: runtime.isActiveMember,
       introspectAccessToken: runtime.introspectAccessToken,
     },
@@ -460,10 +460,22 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   // A member's external AI reaches only what both the member and its own delegation allow.
   const mcpClients = '/api/auth/codexia/owner-security/mcp-clients';
   const { revision } = (await expectStatus(await owner.send(mcpClients), 200)) as unknown as { revision: number };
-  await expectStatus(await owner.send(`${mcpClients}/set`, { body: { clientId: MCP_CLIENT_ID, projectIds: [workA.id], revision } }), 200);
+  await expectStatus(
+    await owner.send(`${mcpClients}/set`, {
+      body: { clientId: MCP_CLIENT_ID, delegations: { [workA.id]: delegationPreset('propose') }, revision },
+    }),
+    200,
+  );
   const delegation = '/api/auth/codexia/member/mcp-clients';
-  assert.equal((await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, projectIds: [workA.id] } })).status, 400);
-  await expectStatus(await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, projectIds: [workB.id] } }), 200);
+  assert.equal(
+    (await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workA.id]: delegationPreset('propose') } } }))
+      .status,
+    400,
+  );
+  await expectStatus(
+    await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: delegationPreset('propose') } } }),
+    200,
+  );
   const token = await authorizeMcp(b);
   const mcpProjects = async () => {
     const response = await forward(backend, '/api/projects', { method: 'GET', headers: { authorization: `Bearer ${token}` } });
@@ -502,7 +514,9 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
   const delegate = async (coauthorProjectIds: string[]) => {
     await expectStatus(
-      await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, projectIds: [workB.id], coauthorProjectIds } }),
+      await b.send(`${delegation}/set`, {
+        body: { clientId: MCP_CLIENT_ID, delegations: { [workB.id]: delegationPreset(coauthorProjectIds.length ? 'apply' : 'propose') } },
+      }),
       200,
     );
     return authorizeMcp(b, 'mcp:read mcp:propose offline_access');

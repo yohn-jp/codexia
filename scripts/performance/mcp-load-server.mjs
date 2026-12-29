@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { delegationPreset } from '@codexia/contracts';
 import { withOAuthGrantMutationLock } from '../../packages/api/dist/better-auth/mutation-lock.js';
 import { createServer } from '../../packages/api/dist/server.js';
 import { CoreStore } from '../../packages/core/dist/index.js';
@@ -63,7 +64,7 @@ const server = createServer({
   oauthMcp: {
     ...verifier,
     ownerClientIds: ['mcp-load-owner'],
-    projectIdsFor: async clientId => (clientId === 'mcp-load-client' ? [projectId] : undefined),
+    delegationsFor: async clientId => (clientId === 'mcp-load-client' ? { [projectId]: delegationPreset('propose') } : undefined),
   },
 });
 await new Promise((ready, reject) => {

@@ -12,6 +12,7 @@ import {
   type JsonRecord,
   MAX_TOOL_INPUT_BYTES,
   outputResult,
+  projectInput,
   requireSameSnapshot,
   structuredRecord,
   ToolFailure,
@@ -339,7 +340,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'Submit a source NarrativeChangeSet v1 for author review or atomic application when explicit coauthor authority allows it',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         change_set: narrativeChangeSetSchema.describe('Schema v1 NarrativeChangeSet proposal'),
       }),
     },
@@ -392,7 +393,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
     {
       description:
         'List every proposal awaiting or past author review: entity and scene proposals, NarrativeChangeSets, then Knowledge ChangeSets',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         offset: z.number().int().min(0).default(0).describe('next_offset from the preceding page'),
         limit: z.number().int().min(1).max(100).default(50).describe('Maximum proposals in this page'),
       }),
@@ -432,7 +433,7 @@ export function registerChangeSetTools(server: McpServer, baseClient: McpActionC
     'get_change_set',
     {
       description: 'Get one proposal and its author review status by any ID from list_change_sets or a proposing tool',
-      inputSchema: z.strictObject({
+      inputSchema: projectInput({
         change_set_id: z.string().min(1).max(256).describe('Proposal or ChangeSet ID'),
       }),
     },

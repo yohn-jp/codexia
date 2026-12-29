@@ -149,7 +149,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         const proposal =
           source === 'mcp' && withCoauthorGrant
             ? await withCoauthorGrant((grant, mayApply) => {
-                const included = canApplyCoauthorProposal(operations) && mayApply(operations);
+                const included = mayApply(operations) && canApplyCoauthorProposal(operations);
                 if (!grant || !included) return propose();
                 return propose({
                   ...grant,
@@ -172,7 +172,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           const status = await store.getProposal?.(projectId, proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
           const { operations } = status.proposal;
-          const effectiveGrant = canApplyCoauthorProposal(operations) && mayApply(operations) ? grant : undefined;
+          const effectiveGrant = mayApply(operations) && canApplyCoauthorProposal(operations) ? grant : undefined;
           const author = status.createdBy;
           if (author && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
             throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
