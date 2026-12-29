@@ -12,7 +12,7 @@ IMPORT_FROM_FILE: @codexia
 [TEXT]
 MID: 09ca9997e09d927460349d3585f2874e
 STATEMENT: >>>
-**インフラ変更との独立:** [LINK: DOC-DEPLOYMENT-LOCAL-BOOTSTRAP-OPENTOFU, ローカル配備契約] のOpenTofuは初回Cloudflare構築・承認済みインフラ変更・State再採用に限定し、通常R8のクリティカルパスでは実行しない。認定済みdigestをVMローカルの共通配備処理で適用し、将来Actionsは同じ処理を起動する。State DBの状態をアプリmigration/adoptionの条件にしない。
+**インフラ変更との独立:** Cloudflare構成の差分は既存OpenTofuの独立した承認・収束に委ね、通常R8のクリティカルパスへ無条件に入れない。State DBはアプリDB移行の前提ではない。構成差分のない場合はapplyを省略し、Cloudflareのみの変更をDBバックアップやBackend更新の承認で阻害しない。Workers成果物公開はIaC収束と別責務であり、同一認定成果物なら省略する。必要な公開安全条件だけ最終公開前に確認する。
 
 [LINK: DOC-DEPLOYMENT-DEPLOYMENT-LIFECYCLE-unified-cloudflare-management, 単一 Cloudflare Tunnel と製品公開分離] が管理経路と公開ゲートの契約を所有する。正式運用には統合実サービス受入を要する。
 
@@ -55,7 +55,7 @@ STATEMENT: >>>
 | API 内部処理、Core read model、許可済み module のコード追加 | **許可** | Full digest、同一 API epoch、schema fingerprint、persistence format、auth schema 互換 |
 | 稼働中と同一 digest の再適用 | **安全な no-op** | image identity・release record・readiness を検証し、無条件の再起動を行わない |
 | 静的 UI のみの変更 | Frontendだけを更新し、Backendの切替・再起動やDB変更は行わない | 稼働 API epoch と Access / route の preflight を確認 |
-| アプリschema・認証schemaの版差（移行ステップ） | **別承認の通常更新** | 導入済み版の [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 移行ステップ] の一覧が候補の一覧の先頭部分である場合に、残りを適用する。Preflightがステップ列のdigestをDeployment planと承認に束縛し、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経て適用する。一覧が一致しない、または導入済み状態を認定できない場合は無変更停止 |
+| アプリschema・認証schemaの物理差分／未済の意味変換 | **別承認の通常更新** | [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 宣言的移行と意味変換] に従って実カタログと候補正本からnative planを生成し、対象・plan digest・必要変換へ承認を拘束する。writer停止・排他・既存保全を経て適用後の物理差分ゼロと変換証拠を確認 |
 | 宣言的SQLの書式・コメントだけの差 | **通常更新** | 物理step・認証catalog差がないことを検証し、DDLを実行せず受領印だけを更新する |
 | API epoch の正方向更新 | **別承認の通常更新** | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。承認のない通常更新は無変更停止 |
 | 基準版より前からの更新・逆行するAPI epoch差 / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
@@ -75,9 +75,9 @@ TITLE: API epochの更新
 [TEXT]
 MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
-基準版（API epoch 8）以降の導入済み版から候補版への正方向のAPI epoch更新は、R8の変更軸の一つとして扱う。複数epochを一度に進められ、中間版の配備は要求しない。候補は導入済み版のSQL移行ステップを厳密なprefixとして保持し、未適用ステップを順に一つのtransactionで適用する。Preflightは対象host・DB・Owner、同一のpersistence format、旧新Backend/Frontendの認定と実稼働の一致、必要な移行ステップを確認する。承認 `api-epoch-upgrade` は対象、旧新artifact、SQL計画を含むDeployment planのdigestへ束縛し、一度の明示承認で全体を対象にする。更新前バックアップは省略できない。epochだけの更新にSQLは要らない。
+基準版（API epoch 8）以降の正方向API epoch更新はR8の独立した変更軸であり、中間版の配備を要求しない。対象host・DB・Owner・同じpersistence format・旧新認定成果物・公開整合を照合し、実schemaの差分と必要な意味変換がある場合だけ [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 移行承認] を適用する。承認 `api-epoch-upgrade` は対象、旧新artifact、必要な操作を含むDeployment planへ束縛する。更新前backupは省略できない。epochだけの変更ではDDLを実行しない。
 
-順序は、公開gateの閉鎖、writerの停止、検証済みバックアップ、必要な移行ステップのtransaction適用、候補Backendのreadiness確認、候補の停止と保留、認定Frontendの公開、旧新整合の再観測、公開の再開である。保留中は公開gateを閉じたまま、journal、旧release snapshot、バックアップrunを残し、VMの再起動でも旧版のAPIを起動しない。中断やFrontend公開の失敗は、同じコマンドの再実行で観測と承認を取り直して前進再開する。Frontendが候補epochを配信し始めた後は、旧版のBackendを自動で起動しない。移行SQLを確定する前に旧版unitの起動を保留し、復旧処理が動かなくても再起動で旧版を起動しない。中断した場合も通常の `codexia-bootstrap run` が入口になる。認定済み候補へのepoch更新journalに限り、既存のlifecycle recoverで旧版へ戻すか保留にしてから、観測と承認を取り直す。更新の確定後、journalを清掃する前に中断した場合は、同じrecoverが稼働中の認定releaseを照合してjournalを清掃し、再観測から完了する。収束を確認した `run` は、backup実行主体を有効にしている場合、確定済みreleaseへの追従も完了させる。同じepochの修正版は、そのimageで候補readinessを確認して保留し直し、公開gateを開く直前に認定Frontendの配信を再観測する。epoch更新と認証設定の変更は同じ配備にできないので、認証設定を先に単独で配備する。移行ステップを持たずに保留した更新へ、移行ステップを追加する候補は適用しない。
+同じepochのFrontend/Backendは差分のある対象のみ適用し、独立する準備を並行できる。epoch変更では不整合な組を公開しない。公開gate閉鎖・writer停止、検証済みbackup、必要なDB差分と意味変換の適用、認定候補Backend readiness、Frontend公開を既存経路で実行し、整合が揃ってからgateを開く。候補Backendを保留する間は既存journalと旧認定release・backupを保持し、再起動でも旧版を起動しない。失敗・中断後は通常runで実状態と既存記録を照合して未達だけ再計画する。移行確定後の失敗は旧版起動ではなく同じ候補の確認、修正版への承認付き前進、または独立復元とする。認証設定との同時epoch変更は既存の分離条件を維持する。確定後の既存journalは正規recoverで清掃し、backup executorは確定したreleaseへ追従させる。DBの適用確定後または新版Frontend公開後に旧writerへ自動復帰しない。
 
 更新後、旧版のブラウザは再読込、iOSアプリは対応版への更新、MCPクライアントは再接続とツールの再取得が必要になる。GitHub Actions経由の配備はepoch差を拒否する。
 <<<
