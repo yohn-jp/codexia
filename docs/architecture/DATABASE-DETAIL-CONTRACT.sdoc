@@ -100,7 +100,7 @@ STATEMENT: >>>
 
 | 対象 | 唯一の正本・証拠 | 同一視してはならないもの |
 | --- | --- | --- |
-| 所望の物理形状 | packages/persistence-postgres/schema/ の宣言的SQL、固定版Better Auth生成schemaと既存の失効制約 | 過去の累積DDL、migration履歴、実DBの偶然の形状 |
+| 所望の物理形状 | packages/persistence-postgres/schema/ の宣言的SQL、固定版Better Auth生成schemaと既存の失効制約（`schema/auth-catalog.json` は期待catalogの識別正本） | 過去の累積DDL、migration履歴、実DBの偶然の形状 |
 | アプリスキーマのソース識別 | 宣言的SQLの対象から算出するfingerprint。入力と識別方法はソース定義およびツールチェーン宣言が所有する | 実DBの物理一致、バックアップスキーマの完了印、API epoch、永続化形式、OCI digest |
 | 実DBの現在状態 | 対象cluster/DBを特定したpgschemaネイティブ計画の差分、pg_catalog、無効な索引、所有者・ACLと必要なデータ契約 | スキーマcommentの一致、テストfixtureの期待値、推定した適用履歴 |
 | 変更内容 | pgschemaのネイティブ計画と必要な明示的意味変換（実対象・計画digestに拘束） | 独自の物理DDL履歴・順序エンジン・独立の承認文書 |
@@ -135,13 +135,13 @@ MID: 5b0d6f1c9a3e4c57b8f2a1d4e6c70922
 STATEMENT: >>>
 **種別: 採用済み規範的設計。** アプリschemaと認証schemaの完全な宣言は認定releaseの不変成果物で参照できる。PG majorを一致させ、実カタログから候補正本へのpgschema差分を生成する。release識別・API epoch・schema識別は独立し、通常構造DDLの手書き履歴と旧新step一覧の完全prefix照合を廃止する。
 
-**意味変換。** schemaから推論できないデータ変換だけを既存の最小SQLと明示的な前後条件として保持する。通常構造DDLはpgschemaに委譲する。変換の順序は依存する実構造と既存の完了証拠から定め、適用済みの意味変換を再実行しない。既存の完了証拠を再利用し、意味変換と同じtransactionで完了を記録する。新しい台帳や物理DDLの履歴を設けない。
+**意味変換。** schemaから推論できないデータ変換だけを既存の最小SQLと明示的な前後条件として保持する。通常構造DDLはpgschemaに委譲する。意味変換の定義は既存の `schema/migrations/steps.json` の累積DDL一覧を、意味変換だけの単一正本へ置換し、順序付きの各要素は不変のid、導入API epoch、破壊性を持つ。SQLの参照と認定・計画への反映はこの定義から導出する。適用判断は宣言された順序、実構造と既存の完了証拠を照合し、適用済みの意味変換を再実行しない。導入epochは定義の属性であり、現在のAPI epochだけで完了とはみなさない。受領印は実状態の証拠であり、この定義を複製しない。既存の完了証拠を再利用し、意味変換と同じtransactionで完了を記録する。新しい台帳や物理DDLの履歴を設けない。
 
-- `mcp-coauthor-mode.auth.sql` は旧grant/auditの共同執筆対象を空配列とする安全な初期値を保持する。最終delegationsへ直接写像できる場合は中間列を新設しない。
+- `mcp-coauthor-mode.auth.sql`は旧grant/auditの共同執筆対象を空配列とする安全な初期値を保持する。最終delegationsへ直接写像できる場合は中間列を新設しない。
 
-- `mcp-resource-identifier.auth.sql` は旧OAuth /api から /mcp の必要な関連を変換する。既存SQLのlink条件、TTL/disabled/policyVersion、CIMDのみ旧link除去と無関係な設定・旧resource保持を維持する。旧 /api resourceの残存だけで未済とみなさず、既存完了証拠に従い運用後の設定を上書きしない。
+- `mcp-resource-identifier.auth.sql`は旧OAuth /api から /mcp の必要な関連を変換する。既存SQLのlink条件、TTL/disabled/policyVersion、CIMDのみ旧link除去と無関係な設定・旧resource保持を維持する。旧 /api resourceの残存だけで未済とみなさず、既存完了証拠に従い運用後の設定を上書きしない。
 
-- `mcp-project-delegation.auth.sql` は既存3表の旧project_ids/coauthor_project_idsをdelegations JSONBに写像する。既存SQLが権限・監査データ写像の正本である。compute=true、manuscript/structure/metadata/project-settingsは旧共同執筆対象だけapply、それ以外はpropose、settings/migrationは常にproposeとし、変換と制約成立後に旧列を除く。必要な場合だけ中間構造を生成する。全既存行、権限、監査帰属を保持する。
+- `mcp-project-delegation.auth.sql`は既存3表の旧project_ids/coauthor_project_idsをdelegations JSONBに写像する。既存SQLが権限・監査データ写像の正本である。compute=true、manuscript/structure/metadata/project-settingsは旧共同執筆対象だけapply、それ以外はpropose、settings/migrationは常にproposeとし、変換と制約成立後に旧列を除く。必要な場合だけ中間構造を生成する。全既存行、権限、監査帰属を保持する。
 
 **基準版。** 基準版は所有者が決定し、実原稿を受け入れる最初の版を指定する。所有者は公開release `backend-v0.1.3983`（source `2170712c21bafa1d41dca38b976275c4f13e2c54`）を基準版とした。基準版以降に導入したDBの実データは、更新で保持しなければならない。基準版より前に導入したDBは移行の対象にせず、必要なら個別の承認を得て再初期化する。旧DB・旧バックアップの互換を持たないという扱いは、この範囲に適用する。この境界は更新の入場検査で守る。基準版より前の認定releaseはすべてAPI epoch 7以下、基準版はepoch 8である。基準版より前（導入済みAPI epochが8未満）のepoch更新は、DBを変更する前に拒否する。別の版番号や台帳は持たない。
 
