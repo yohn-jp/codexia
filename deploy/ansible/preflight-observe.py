@@ -518,6 +518,9 @@ def observe_transaction(state_dir):
                     and type(epoch.get("frontendPending", False)) is bool and "backupOmitted" not in data)
         pending_frontend = data["phase"] == "pending" and epoch is not None and epoch.get("frontendPending", False)
         change = data.get("schemaChange")
+        # A committed epoch step keeps its change record until the journal is cleared; nothing of it is left to resume.
+        if data["phase"] == "committed" and epoch is not None:
+            change = None
         if change is not None or pending_frontend:
             # An interrupted approved schema change: its certified prior release is the retained rollback snapshot, and the
             # pre-change backup run is the one recorded before the DDL. Nothing here is a claim; the lifecycle re-proves it.

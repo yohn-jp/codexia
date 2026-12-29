@@ -70,6 +70,20 @@ const killAfterCommit =
 const killAfterStart =
   '#!/bin/bash\n/usr/bin/systemctl "$@"\nstatus=$?\nif [[ "$*" == "--user start codexia-api.service" ]] && grep -q \'"frontendPending":true\' /home/codexia/.local/state/codexia-deploy/deploy-transaction.json 2>/dev/null; then\n  kill -KILL "$PPID"\nfi\nexit "$status"\n';
 
+// Kills the lifecycle between the durable commit of its journal and the journal's removal, where no command runs.
+const killAtCommit = `#!/bin/bash
+export PATH="\${PATH#*:}"
+exec node --require "\${BASH_SOURCE[0]%/*}/fault.cjs" "$@"
+`;
+const killAtCommitPreload = `const fs = require('node:fs');
+const rename = fs.renameSync;
+fs.renameSync = (from, to) => {
+  rename(from, to);
+  if (String(to).endsWith('/deploy-transaction.json') && JSON.parse(fs.readFileSync(to)).phase === 'committed')
+    process.kill(process.pid, 'SIGKILL');
+};
+`;
+
 async function faultBin(ctx, label, program, script) {
   const directory = join(stateDir(ctx), `fault-bin-${label}`);
   await ctx.rootless('mkdir', ['-p', directory]);
@@ -223,8 +237,14 @@ async function runEpochUpgrade(ctx, baseKey, baseImage) {
   });
   assert.equal(await gate(ctx), 'closed');
   assert.equal((await jsonRootless(ctx, journalFile(ctx))).apiEpochUpgrade.frontendPending, true);
-  // The next playbook invocation recovers the running candidate into the hold and finishes forward.
-  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed', varsFile: resume });
+  // The next playbook invocation recovers the running candidate into the hold and finishes forward, and is cut off
+  // once more after its commit.
+  const commitFault = await faultBin(ctx, 'committed', 'node', killAtCommit);
+  await install(ctx, 'fault-preload', killAtCommitPreload, join(commitFault, 'fault.cjs'));
+  await expectDeployFailure(ctx, 'epoch-upgrade', { stage: 'deploy-epoch-commit-killed', varsFile: resume, faultPath: commitFault });
+  assert.equal((await jsonRootless(ctx, journalFile(ctx))).phase, 'committed');
+  // The committed release serves; the next invocation only verifies it and clears the journal.
+  await ctx.runDeploy('epoch-upgrade', { stage: 'deploy-epoch-resumed' });
   await fileMissing(ctx, journalFile(ctx));
   await assertHealthy(ctx, image);
   assert.equal((await jsonRootless(ctx, releaseFile(ctx))).identity.apiEpoch, installed + 1);

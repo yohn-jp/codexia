@@ -724,6 +724,11 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(observed["apiEpochUpgrade"], {
                 **epoch, "frontendPending": True, "priorImage": prior,
                 "backupRunId": "00000000-0000-4000-8000-000000000001"})
+            committed = {**data, "phase": "committed", "schemaChange": {"image": epoch["image"]}}
+            (directory / "deploy-transaction.json").write_text(json.dumps(committed))
+            observed = observer.observe_transaction(directory)
+            self.assertEqual((observed["phase"], observed["apiEpochUpgrade"]), ("committed", epoch))
+            self.assertNotIn("schemaChange", observed)
             data["apiEpochUpgrade"] = {**epoch, "to": 17}
             (directory / "deploy-transaction.json").write_text(json.dumps(data))
             with self.assertRaises(ValueError):

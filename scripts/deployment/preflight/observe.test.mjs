@@ -518,6 +518,9 @@ test('an API epoch step is an R8 update with its own approval and never omits th
   assert.equal(interruptedEpochStep(interrupted, 2), true);
   assert.equal(interruptedEpochStep(interrupted, 3), false);
   assert.equal(interruptedEpochStep(held.host, 2), false);
+  const committed = { transaction: { ...held.host.transaction, phase: 'committed' }, backend: { state: 'running' } };
+  assert.equal(interruptedEpochStep(committed, 2), true);
+  assert.equal(interruptedEpochStep(committed, 3), false);
   assert.equal(interruptedEpochStep({ transaction: { phase: 'pending' }, backend: { state: 'running' } }, 2), false);
   for (const served of [1, 2]) {
     held.edge.frontend.apiEpoch = served;
