@@ -182,12 +182,15 @@ test('departure ZIP rejects a circular outline and data outside the exchange doc
   const valid = await readOpenWorkZip(await exportZip([{ kind: 'scene', title: boundary, markdown: '' }], () => {}, [], boundary));
   assert.equal(valid.project.title, boundary);
   assert.equal(valid.documents[0]?.title, boundary);
-  for (const title of ['', '　', `${boundary}🌸`]) {
+  for (const title of ['', '　', 'a\0b', `${boundary}🌸`]) {
     await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title, markdown: '' }])), /破損/u);
     await assert.rejects(readOpenWorkZip(await exportZip(fixtures, () => {}, [], title)), /破損/u);
   }
-  for (const kind of ['', '　', `${boundary}🌸`]) {
+  for (const kind of ['', '　', 'a\0b', `${boundary}🌸`]) {
     await assert.rejects(readOpenWorkZip(await exportZip([{ kind, title: '場面', markdown: '' }])), /破損/u);
+  }
+  for (const invalid of [{ markdown: 'a\0b' }, { orderKey: 'a\0b' }]) {
+    await assert.rejects(readOpenWorkZip(await exportZip([{ kind: 'scene', title: '場面', markdown: '', ...invalid }])), /破損/u);
   }
   const excessive = Array.from({ length: 1_000 }, () => ({ kind: 'scene', title: '場面', markdown: '' }));
   assert.equal((await readOpenWorkZip(await exportZip(excessive.slice(1)))).documents.length, 999);

@@ -55,6 +55,10 @@ const projectSchema = z.object({
 });
 const revisionsSchema = z.array(z.object({ id: uuid, documentId: uuid, sha256, path: z.string() }));
 
+function validLabel(value: string): boolean {
+  return portableWorkText.safeParse(value).success && Boolean(value.trim()) && !value.includes('\0');
+}
+
 function uniqueBy<T>(values: readonly T[], key: (value: T) => string): Map<string, T> {
   const map = new Map(values.map(value => [key(value), value]));
   if (map.size !== values.length) broken();
@@ -133,7 +137,7 @@ async function project(reader: ZipReader<Blob>) {
 
   const live = manifest.documents.filter(document => document.deletedAt === null);
   if (live.length > MAX_ACTIVE_DOCUMENTS_PER_PROJECT) tooLarge();
-  if (!portableWorkText.safeParse(metadata.title).success || !metadata.title.trim()) broken();
+  if (!validLabel(metadata.title)) broken();
   uniqueBy(manifest.documents, document => document.path);
   if (portableDocumentHierarchyError(new Map(live.map(document => [document.id, document])))) broken();
   const orderKeys = portableOrderKeys(live);
@@ -161,22 +165,20 @@ async function project(reader: ZipReader<Blob>) {
     )
       broken();
     if (document.deletedAt !== null) continue;
-    if (
-      !portableWorkText.safeParse(document.kind).success ||
-      !document.kind.trim() ||
-      !portableWorkText.safeParse(detail.title).success ||
-      !detail.title.trim()
-    )
-      broken();
+    if (!validLabel(document.kind) || !validLabel(detail.title)) broken();
     markdownBytes += proof.bytes;
     if (markdownBytes > MAX_EXCHANGE_BYTES) exchangeTooLarge();
+    const orderKey = orderKeys.get(document.id) ?? document.orderKey;
+    const markdown = (await read(document.path)).text;
+    // PostgreSQL text cannot represent NUL. Reject only values carried into the exchange.
+    if (orderKey.includes('\0') || markdown.includes('\0')) broken();
     documents.push({
       id: document.id,
       parentId: document.parentId,
       kind: document.kind,
       title: detail.title,
-      orderKey: orderKeys.get(document.id) ?? document.orderKey,
-      markdown: (await read(document.path)).text,
+      orderKey,
+      markdown,
       revisionId: document.headRevisionId,
     });
   }
