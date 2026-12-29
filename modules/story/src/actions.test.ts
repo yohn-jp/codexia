@@ -526,6 +526,66 @@ test('thread status follows a root scene into the next chapter scene in document
   assert.equal(lifecycle.data.snapshots[0]?.plantedSceneId, rootId);
 });
 
+test('thread lifecycle lists only registered payoff scenes for a changing presentation without reading manuscripts', async () => {
+  const scene = (id: string, order: number, extra = '') =>
+    [
+      `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`,
+      `id: ${id}\nvolume: vol-main\nchapter: ch-main-1\norder: ${order}\ntitle: ${id}\n${extra}`,
+    ] as const;
+  const files = fixtureFiles(
+    Object.fromEntries([
+      scene('sc-hide', 1, 'relations:\n  - target: thread-letter\n    kind: plants\n'),
+      scene('sc-find', 4, 'relations:\n  - target: thread-letter\n    kind: payoff\n'),
+      scene('sc-read', 3),
+      scene('sc-word', 2),
+      [
+        'plot/threads/thread-letter.yaml',
+        'id: thread-letter\nname: 手紙\nkeywords: [手紙]\nresolution: sc-find\nrelations:\n  - target: sc-read\n    kind: payoff\n  - target: sc-gone\n    kind: payoff\n  - target: char-uma\n    kind: planted\n',
+      ],
+      ['manuscript/sc-word.md', '手紙を書いた。'],
+    ]),
+  );
+  const reader = makeReader(files);
+  const read: string[] = [];
+  const context = makeActionContext({
+    ...reader,
+    read(path) {
+      read.push(path);
+      return reader.read(path);
+    },
+  });
+
+  const { data } = await invoke<{
+    impact: { projectVersion: number; candidates: Array<{ sceneId: string; reasons: string[] }>; missing: Array<{ sceneId: string }> };
+  }>('story.threads.lifecycle', { threadId: 'thread-letter', plantSceneId: 'sc-hide' }, context);
+
+  assert.equal(data.impact.projectVersion, 11);
+  assert.deepEqual(
+    data.impact.candidates.map(({ sceneId, reasons }) => [sceneId, reasons]),
+    [
+      ['sc-read', ['thread-payoff']],
+      ['sc-find', ['thread-resolution', 'scene-payoff']],
+    ],
+  );
+  assert.deepEqual(
+    data.impact.missing.map(item => item.sceneId),
+    ['sc-gone'],
+  );
+  assert.deepEqual(
+    read.filter(path => path.startsWith('manuscript/')),
+    [],
+  );
+  const nonScene = await invoke<{ impact: { source: object; candidates: unknown[] } }>(
+    'story.threads.lifecycle',
+    { threadId: 'thread-letter', plantSceneId: 'char-uma' },
+    context,
+  );
+  assert.deepEqual(nonScene.data.impact.source, { sceneId: 'char-uma' });
+  assert.equal(nonScene.data.impact.candidates.length, 2);
+  const unrelated = await actionById('story.threads.lifecycle').invoke({ threadId: 'thread-letter', plantSceneId: 'sc-word' }, context);
+  assert.equal(unrelated.ok, false);
+});
+
 test('snapshot materialization reads each pinned Story snapshot without proposing writes', async () => {
   const counted = (files: Map<string, string>, projectId: string, projectVersion: number) => {
     const base = makeReader(files, projectId);

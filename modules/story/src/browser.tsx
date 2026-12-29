@@ -74,6 +74,14 @@ type ThreadLifecycleResult = {
   }>;
   warnings: Array<{ threadId: string; code: string; message: string; severity: 'warning'; filePath?: string }>;
 };
+type ThreadPayoffImpact = {
+  projectVersion: number;
+  thread: { id: string; name?: string };
+  source: { sceneId: string; name?: string; metadataRevision?: string };
+  candidates: Array<{ sceneId: string; name?: string; path: string; reasons: string[]; duplicateId: boolean }>;
+  missing: Array<{ sceneId: string; reasons: string[] }>;
+};
+type PlantRegistration = { threadId: string; sceneId: string };
 type ReaderKnowledgeModel = {
   chapterId: string;
   disclosures: Array<{ sceneId: string; order: number; entityId: string; disclosureKind: string; evidence: string; source: string }>;
@@ -163,6 +171,11 @@ const THREAD_STATE_LABELS: Record<string, string> = {
   planted: '仕込み済み',
   recalled: '思い出し済み',
   resolved: '回収済み',
+};
+const PAYOFF_REASON_LABELS: Record<string, string> = {
+  'thread-resolution': '伏線の「回収する場面」に指定',
+  'thread-payoff': '伏線の関連に「回収する」として登録',
+  'scene-payoff': '場面の関連に「回収する」として登録',
 };
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   proposed: '提案中',
@@ -285,6 +298,87 @@ const EDITABLE_FIELDS: Record<string, EditableField[]> = {
     { key: 'tags', label: 'タグ', kind: 'list' },
   ],
 };
+
+/** The presentations of a thread that this entity's relations register. */
+function plantRegistrations(entity: Pick<Entity, 'id' | 'type'>, relations: Array<Record<string, unknown>>): PlantRegistration[] {
+  return relations.flatMap(({ target, kind }) => {
+    if (typeof target !== 'string') return [];
+    if (entity.type === 'scene' && (kind === 'plants' || kind === 'planted')) return [{ threadId: target, sceneId: entity.id }];
+    if (entity.type === 'thread' && kind === 'planted') return [{ threadId: entity.id, sceneId: target }];
+    return [];
+  });
+}
+
+/** Read once when a presentation is removed, so the list stays on the version before the change. */
+function ThreadPayoffImpactList({ context, threadId, sceneId }: { context: BrowserModuleContext } & PlantRegistration) {
+  const [impact, setImpact] = useState<ThreadPayoffImpact | null | 'error'>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [openError, setOpenError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    setImpact(null);
+    void context
+      .invoke('story.threads.lifecycle', { threadId, plantSceneId: sceneId })
+      .then(result => {
+        if (!cancelled) setImpact(resultData<{ impact: ThreadPayoffImpact }>(result).impact);
+      })
+      .catch(() => {
+        if (!cancelled) setImpact('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId, sceneId, attempt]);
+  const open = async (path: string) => {
+    setOpenError('');
+    try {
+      await context.navigateDocument?.(path);
+    } catch (error) {
+      setOpenError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  if (impact === null) return <Help>回収場面を調べています。</Help>;
+  if (impact === 'error')
+    return (
+      <>
+        <Notice role="alert">回収場面を取得できませんでした。</Notice>
+        <Actions>
+          <Button onClick={() => setAttempt(value => value + 1)}>再取得</Button>
+        </Actions>
+      </>
+    );
+  const heading = `「${impact.thread.name ?? '名称未設定'}」の回収場面（間接の見直し候補）`;
+  return (
+    <Group title={heading} label={heading}>
+      <Help>
+        {impact.source.metadataRevision === undefined ? '場面として確認できない登録先' : `「${impact.source.name ?? '名称未設定'}」`}
+        の提示を変える前の版（{impact.projectVersion}
+        ）の登録です。本文の根拠ではなく、見直しの判断には記録しません。
+      </Help>
+      {impact.candidates.length ? (
+        <List>
+          {impact.candidates.map(candidate => (
+            <Item key={candidate.sceneId}>
+              <Actions>
+                <span>
+                  {candidate.name ?? '名称未設定'}（{candidate.reasons.map(reason => label(PAYOFF_REASON_LABELS, reason)).join('、')}
+                  {candidate.duplicateId ? '／同じIDの場面が複数あります' : ''}）
+                </span>
+                <Button disabled={!context.navigateDocument} onClick={() => void open(candidate.path)}>
+                  場面を開く
+                </Button>
+              </Actions>
+            </Item>
+          ))}
+        </List>
+      ) : impact.missing.length ? null : (
+        <Help>回収場面は登録されていません。影響がないことを示すものではありません。</Help>
+      )}
+      {impact.missing.length ? <Help>登録先の場面が見つからない回収が{impact.missing.length}件あります。</Help> : null}
+      {openError ? <Notice role="alert">{openError}</Notice> : null}
+    </Group>
+  );
+}
 
 /** One editable entity field. References are chosen by name; values stay the stored identifiers. */
 function FieldInput({
@@ -805,6 +899,8 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   const [notes, setNotes] = useState<StructuredNotes | null>(null);
   const [notesDirty, setNotesDirty] = useState(false);
   const [relations, setRelations] = useState<Array<Record<string, unknown>>>([]);
+  // Kept from the opened entity: a proposal replaces `entity` before the change is applied.
+  const [savedPlants, setSavedPlants] = useState<PlantRegistration[]>([]);
   const [relationTarget, setRelationTarget] = useState('');
   const [relationKind, setRelationKind] = useState('related');
   const [availableEntities, setAvailableEntities] = useState<Entity[]>([]);
@@ -843,6 +939,7 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
     setBacklinks(null);
     setAppearances(null);
     setNotes(null);
+    setSavedPlants([]);
     if (!entityId) {
       setMessage('');
       setBusy(false);
@@ -871,13 +968,13 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
       );
       setNotes(readStoryNotes(found.raw.notes));
       setNotesDirty(false);
-      setRelations(
-        Array.isArray(found.raw.relations)
-          ? found.raw.relations
-              .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
-              .map(item => ({ ...item }))
-          : [],
-      );
+      const savedRelations = Array.isArray(found.raw.relations)
+        ? found.raw.relations
+            .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
+            .map(item => ({ ...item }))
+        : [];
+      setRelations(savedRelations);
+      setSavedPlants(plantRegistrations(found, savedRelations));
       setRelationKind(relationChoicesFor(found.type)[0]?.kind ?? 'related');
       // These independent read-only projections must not block or release the edit action.
       void context
@@ -989,6 +1086,8 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
   );
   const selectedBibleEntity = bibleEntities.find(item => item.id === selectedBibleEntityId);
   const workEntityIds = new Set(availableEntities.map(item => item.id));
+  const draftPlants = new Set(entity ? plantRegistrations(entity, relations).map(plant => JSON.stringify(plant)) : []);
+  const removedPlants = savedPlants.filter(plant => !draftPlants.has(JSON.stringify(plant)));
   const textList = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
   return (
     <Stack label="作品の設定">
@@ -1268,6 +1367,9 @@ function StoryInspector({ context }: { context: BrowserModuleContext }) {
                   ) : (
                     <Help>関連する項目はありません。</Help>
                   )}
+                  {removedPlants.map(plant => (
+                    <ThreadPayoffImpactList key={JSON.stringify(plant)} context={context} {...plant} />
+                  ))}
                   <ChoiceField
                     label="関連の種類"
                     value={selectedRelation?.kind ?? 'related'}
