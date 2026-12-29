@@ -613,6 +613,7 @@ UID: OBL-REQ-AUTH-006-O01
 TITLE: REQ-AUTH-006の成立を検証ケースで確認
 DESIGN_REFERENCE: [追加利用者の認可契約](../architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc)
 IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/server/member-policy.ts
+SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/owner-security/members; routeId=POST /api/auth/codexia/owner-security/members/invite; routeId=POST /api/auth/codexia/owner-security/members/invitation-revoke; routeId=POST /api/auth/codexia/owner-security/members/access; routeId=POST /api/auth/codexia/owner-security/members/status; routeId=POST /api/auth/codexia/owner-security/members/revoke-sessions; routeId=GET /api/auth/codexia/member/mcp-clients; routeId=POST /api/auth/codexia/member/mcp-clients/set; routeId=POST /api/auth/codexia/member/mcp-clients/remove; routeId=POST /api/auth/codexia/invitation/start
 TEST_IDS: TEST-AUTH-006-001
 STATEMENT: >>>
 登録された検証ケースで [LINK: REQ-AUTH-006, 親要求] の成立を確認する。

@@ -504,6 +504,56 @@
     },
     {
       "kind": "route",
+      "id": "GET /api/auth/codexia/owner-security/members",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/invite",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/invitation-revoke",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/access",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/status",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/owner-security/members/revoke-sessions",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "GET /api/auth/codexia/member/mcp-clients",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/member/mcp-clients/set",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/member/mcp-clients/remove",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
+      "id": "POST /api/auth/codexia/invitation/start",
+      "classification": "candidate REQ-AUTH-006; invited-member authorization route; conformance remains unverified"
+    },
+    {
+      "kind": "route",
       "id": "GET /api/auth/codexia/setup/status",
       "classification": "candidate REQ-AUTH-004; production activation observed only after separate acceptance"
     },
