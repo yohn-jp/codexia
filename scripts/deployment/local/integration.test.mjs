@@ -114,12 +114,22 @@ test('R8 without a backup destination requires explicit approval before any prod
 });
 
 test('R8 repairs owned ingress independently of blocked DB and Backend changes', async () => {
-  for (const blocker of ['backup', 'schema', 'normal', 'changed']) {
+  for (const blocker of ['backup', 'schema', 'destructive', 'normal', 'changed']) {
     const s = scenario('r8');
     try {
       const world = s.readWorld();
       if (blocker === 'backup') world.host.backupDestination = false;
       else if (blocker === 'schema') world.host.database.schemaPlan = null;
+      else if (blocker === 'destructive') {
+        world.host.backupDestination = false;
+        world.host.database.schemaPlan = {
+          steps: 1,
+          destructive: true,
+          auth: true,
+          digest: `sha256:${h('8')}`,
+          stepsDigest: `sha256:${h('9')}`,
+        };
+      }
       world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
       fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
       s.deps.protocol = { enabled: () => true, paths: () => ['/mcp'] };
@@ -154,7 +164,8 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
         s.notices.join('\n'),
       );
       assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
-      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できない/u);
+      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
+      if (blocker === 'destructive') assert.match(s.notices.join('\n'), /破壊的DB変更には検証済みバックアップが必要/u);
       assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
       assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
       assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);

@@ -164,14 +164,22 @@ function validateWindow(window) {
   );
 }
 
-/** A verified same-epoch UI may proceed while database planning is blocked; the rest stays pending. */
-export function deferredBackend(plan) {
-  return (
-    plan?.candidateRoute === 'R8' &&
-    plan.evidenceBlockers.includes('database-schema-plan-unverified') &&
-    !plan.blockers.includes('database-schema-plan-unverified')
-  );
+// These are prerequisites of changing the DB/Backend, not of publishing a compatible Frontend.
+const backendOnlyBlockers = new Set([
+  'database-schema-plan-unverified',
+  'destructive-schema-change-without-backup',
+  'missing-backup-destination',
+]);
+// Ordinary missing backup is a separately approvable risk; it is not itself a hard deferral.
+const mustDeferBackend = reason => backendOnlyBlockers.has(reason) && reason !== 'missing-backup-destination';
+
+/** A verified same-epoch UI may proceed while the Backend is deferred; retain the actual reasons. */
+export function deferredBackendReasons(plan) {
+  return plan?.candidateRoute === 'R8'
+    ? plan.evidenceBlockers.filter(reason => mustDeferBackend(reason) && !plan.blockers.includes(reason))
+    : [];
 }
+export const deferredBackend = plan => deferredBackendReasons(plan).length > 0;
 
 // This is a planning interface, not an approval issuer. The caller must supply
 // evidence from existing authenticated release and state observers. A digest
@@ -232,15 +240,11 @@ export function createDeploymentPlan({
     state.F === 'compatible' &&
     !epochUpgrade &&
     observation.changeAxes.includes('frontend') &&
-    evidenceBlockers.includes('database-schema-plan-unverified');
+    evidenceBlockers.some(mustDeferBackend);
   const backupOmission =
     candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
   const blockers = evidenceBlockers
-    .filter(
-      reason =>
-        !(backupOmission && reason === 'missing-backup-destination') &&
-        !(frontendOnly && ['database-schema-plan-unverified', 'missing-backup-destination'].includes(reason)),
-    )
+    .filter(reason => !(backupOmission && reason === 'missing-backup-destination') && !(frontendOnly && backendOnlyBlockers.has(reason)))
     .sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
   // A held step stops the writer whose settings an Auth change is compared with, so the two are never combined.

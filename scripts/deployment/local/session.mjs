@@ -8,7 +8,7 @@ import { ownerSetupVerdict, registeredOwnerCheckpointReady } from '../engine/run
 import { describeChanges, stateResourceIds } from '../engine/tofu.mjs';
 import { digestEvidence } from '../preflight/evidence-digest.mjs';
 import { heldChange, r4PublicationUnmet } from '../preflight/observe.mjs';
-import { deferredBackend } from '../preflight/plan.mjs';
+import { deferredBackend, deferredBackendReasons } from '../preflight/plan.mjs';
 import { approvalDigest } from './approvals.mjs';
 import { closingPublicResources, retiredImportVariables, retiredProtocolResources } from './cloudflare-observer.mjs';
 import { describeFailure, redactText } from './diagnostics.mjs';
@@ -216,7 +216,9 @@ export function describePlan(plan, planSha256, { timeZone } = {}) {
     `経路: ${route ? route.label : `${routeOf(plan)}（実行不可）`}`,
     ...describeState(plan.observation.state).map(line => `観測  ${line}`),
     `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
-    ...(deferredBackend(plan) ? ['DB・Backendは計画不明のため保留し、Frontendのみ変更します'] : []),
+    ...(deferredBackend(plan)
+      ? [`DB・Backendは保留し、Frontendのみ変更します: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`]
+      : []),
     `必要な承認: ${describeApprovals(plan.requiredApprovals).join('、') || 'なし'}`,
     ...(plan.window ? describeWindow(plan.window, { timeZone }) : []),
     ...describeBlockers(blockers).map(line => `阻害要因: ${line}`),
@@ -1361,7 +1363,9 @@ export async function runLocalBootstrap({ command, deps }) {
           ...(interactiveRun && shape
             ? [
                 `変更軸: ${plan.observation.changeAxes.join('、') || 'なし'}`,
-                ...(deferredBackend(plan) ? ['DB・Backendは計画不明のため保留し、Frontendのみ変更します'] : []),
+                ...(deferredBackend(plan)
+                  ? [`DB・Backendは保留し、Frontendのみ変更します: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`]
+                  : []),
                 '変更する内容',
                 ...(resumePublication
                   ? ['既存の grant のまま登録専用 API の公開だけを再開する']
@@ -1734,7 +1738,9 @@ export async function runLocalBootstrap({ command, deps }) {
             ui.notice('復元済み Backend の保護公開を確認しました');
           } else if (planRoute === 'R8') {
             if (deferredBackend(plan)) {
-              ui.notice('部分完了: Frontendを更新しました。DBスキーマの変更計画を確認できないためDB・Backendは未更新です');
+              ui.notice(
+                `部分完了: Frontendを更新しました。DB・Backendは未更新です: ${describeBlockers(deferredBackendReasons(plan)).join('、')}`,
+              );
               return EXIT.NEEDS_ACTION;
             }
             outcome = 'ACTIVATED';
