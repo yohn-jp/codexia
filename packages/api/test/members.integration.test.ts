@@ -12,6 +12,7 @@ import type { ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
 import { z } from 'zod';
+import { oauthGrantId } from '../src/auth-credentials.js';
 import { withMemberMutationLock } from '../src/better-auth/mutation-lock.js';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
 import { type MemberAccessStore, PostgresMemberAccessStore } from '../src/member-access.js';
@@ -321,7 +322,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   };
   const userCount = () => context.adapter.count({ model: 'user' });
   /** Authorization code with PKCE, consented by the browser's own session. */
-  async function authorizeMcp(client: ReturnType<typeof browser>, scope = 'mcp:read offline_access'): Promise<string> {
+  async function prepareMcpCode(client: ReturnType<typeof browser>, scope = 'mcp:read offline_access'): Promise<() => Promise<Response>> {
     const verifier = randomBytes(32).toString('base64url');
     const query = new URLSearchParams({
       response_type: 'code',
@@ -345,19 +346,23 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
       }),
       200,
     )) as unknown as { url: string };
-    const response = await forward(backend, `${issuerPath}/oauth2/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        client_id: MCP_CLIENT_ID,
-        code: new URL(consented.url, origin).searchParams.get('code') ?? '',
-        redirect_uri: MCP_REDIRECT_URI,
-        code_verifier: verifier,
-        resource: runtime.mcpResource,
-      }).toString(),
-    });
-    return ((await expectStatus(response, 200)) as unknown as { access_token: string }).access_token;
+    return () =>
+      forward(backend, `${issuerPath}/oauth2/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: MCP_CLIENT_ID,
+          code: new URL(consented.url, origin).searchParams.get('code') ?? '',
+          redirect_uri: MCP_REDIRECT_URI,
+          code_verifier: verifier,
+          resource: runtime.mcpResource,
+        }).toString(),
+      });
+  }
+  async function authorizeMcp(client: ReturnType<typeof browser>, scope = 'mcp:read offline_access'): Promise<string> {
+    const exchange = await prepareMcpCode(client, scope);
+    return ((await expectStatus(await exchange(), 200)) as unknown as { access_token: string }).access_token;
   }
 
   // An identity nobody invited gets no user.
@@ -487,6 +492,60 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   assert.notEqual((await mcpProjects()).status, 200, 'losing the assignment ends the delegated access');
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write']), 200);
   assert.equal((await mcpProjects()).status, 401, 'restoring a removed assignment must not revive the old token');
+  // Removing a registered client ends everyone's grant, without affecting another client or a human session.
+  const otherClient = 'https://mcp-client.example.com/oauth/other-client.json';
+  const ownerRevision = async () => ((await expectStatus(await owner.send(mcpClients), 200)) as unknown as { revision: number }).revision;
+  await expectStatus(
+    await owner.send(`${mcpClients}/set`, {
+      body: { clientId: otherClient, delegations: { [workA.id]: delegationPreset('read') }, revision: await ownerRevision() },
+    }),
+    200,
+  );
+  const assignClient = (client: ReturnType<typeof browser>, clientId: string, projectId: string) =>
+    client.send(`${delegation}/set`, { body: { clientId, delegations: { [projectId]: delegationPreset('read') } } });
+  await expectStatus(await assignClient(a, MCP_CLIENT_ID, workA.id), 200);
+  await expectStatus(await assignClient(a, otherClient, workA.id), 200);
+  const staleCode = await prepareMcpCode(b);
+  const codeRows = await hostDatabase.query<{ id: string; value: string }>(
+    `SELECT id, value FROM codexia_auth.verification WHERE value LIKE '{"type":"authorization_code",%'`,
+  );
+  const codeRow = codeRows.rows.find(row => JSON.parse(row.value).userId === joinedB.userId);
+  assert.ok(codeRow);
+  const { type, ...codeValue } = JSON.parse(codeRow.value);
+  await hostDatabase.query('UPDATE codexia_auth.verification SET value=$2 WHERE id=$1', [
+    codeRow.id,
+    JSON.stringify({ ...codeValue, type }, null, 2),
+  ]);
+  const revocations: string[] = [];
+  const unsubscribe = runtime.subscribeCredentialRevocations(revocation => {
+    if (revocation.kind === 'oauth-grant') revocations.push(revocation.oauthGrantId);
+  });
+  await expectStatus(await owner.send(`${mcpClients}/remove`, { body: { clientId: MCP_CLIENT_ID, revision: await ownerRevision() } }), 200);
+  unsubscribe();
+  const clientsOf = async (client: ReturnType<typeof browser>) =>
+    ((await expectStatus(await client.send(delegation), 200)) as unknown as { clients: { clientId: string }[] }).clients.map(
+      item => item.clientId,
+    );
+  assert.deepEqual(await clientsOf(a), [otherClient]);
+  assert.deepEqual(await clientsOf(b), []);
+  assert.deepEqual(
+    new Set(revocations),
+    new Set([OWNER_ID, joinedA.userId, joinedB.userId].map(userId => oauthGrantId(runtime.issuer, userId, MCP_CLIENT_ID))),
+  );
+  await sessionOf(a);
+  await sessionOf(b);
+  await expectStatus(
+    await owner.send(`${mcpClients}/set`, {
+      body: { clientId: MCP_CLIENT_ID, delegations: { [workA.id]: delegationPreset('propose') }, revision: await ownerRevision() },
+    }),
+    200,
+  );
+  assert.deepEqual(await clientsOf(a), [otherClient]);
+  assert.deepEqual(await clientsOf(b), []);
+  assert.notEqual((await staleCode()).status, 200, 'a code issued before withdrawal must not be redeemable after re-registration');
+  await expectStatus(await assignClient(b, MCP_CLIENT_ID, workB.id), 200);
+  const renewed = await authorizeMcp(b);
+  assert.equal((await forward(backend, '/api/projects', { method: 'GET', headers: { authorization: `Bearer ${renewed}` } })).status, 200);
 
   // Effects that exceed the granted operations are refused, including those reached through a wider route.
   await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'approve']), 200);

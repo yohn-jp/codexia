@@ -100,6 +100,7 @@ export async function revokeClientCredentials(
   // verification model as typed JSON. A code already issued before
   // withdrawal otherwise does not re-check consent at redemption.
   // Walk the provider's active code records without the default 100-row cap.
+  // Select candidates by the typed value, not the provider's JSON key order or whitespace.
   const revokedAt = new Date();
   let after: string | undefined;
   while (true) {
@@ -107,7 +108,7 @@ export async function revokeClientCredentials(
       model: 'verification',
       where: [
         { field: 'expiresAt', operator: 'gt', value: revokedAt },
-        { field: 'value', operator: 'starts_with', value: '{"type":"authorization_code",' },
+        { field: 'value', operator: 'contains', value: '"authorization_code"' },
         ...(after ? [{ field: 'id', operator: 'gt' as const, value: after }] : []),
       ],
       sortBy: { field: 'id', direction: 'asc' },
@@ -116,7 +117,13 @@ export async function revokeClientCredentials(
     if (!rows.length) break;
     const ids = rows
       .filter(row => {
-        const value: unknown = JSON.parse(row.value);
+        let value: unknown;
+        try {
+          value = JSON.parse(row.value);
+        } catch {
+          // Other verification records need not be JSON and cannot be redeemed as authorization codes.
+          return false;
+        }
         const record = value as { type?: unknown; userId?: unknown; query?: { client_id?: unknown } } | null;
         return (
           record?.type === 'authorization_code' &&
