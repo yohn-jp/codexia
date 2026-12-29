@@ -164,6 +164,15 @@ function validateWindow(window) {
   );
 }
 
+/** A verified same-epoch UI may proceed while database planning is blocked; the rest stays pending. */
+export function deferredBackend(plan) {
+  return (
+    plan?.candidateRoute === 'R8' &&
+    plan.evidenceBlockers.includes('database-schema-plan-unverified') &&
+    !plan.blockers.includes('database-schema-plan-unverified')
+  );
+}
+
 // This is a planning interface, not an approval issuer. The caller must supply
 // evidence from existing authenticated release and state observers. A digest
 // establishes identity, not the authenticity of evidence.
@@ -215,8 +224,24 @@ export function createDeploymentPlan({
   );
   // An API epoch step is never admitted without a verified pre-change backup.
   const epochUpgrade = candidateRoute === 'R8' && observation.changeAxes.includes('api-epoch');
-  const backupOmission = candidateRoute === 'R8' && !epochUpgrade && evidenceBlockers.includes('missing-backup-destination');
-  const blockers = evidenceBlockers.filter(reason => !backupOmission || reason !== 'missing-backup-destination').sort();
+  // Same-epoch Frontend publication needs a known running Backend, not an actionable DB maintenance plan.
+  // Keep the DB blocker in the evidence so the final result cannot claim complete convergence.
+  const frontendOnly =
+    candidateRoute === 'R8' &&
+    state.B === 'compatible' &&
+    state.F === 'compatible' &&
+    !epochUpgrade &&
+    observation.changeAxes.includes('frontend') &&
+    evidenceBlockers.includes('database-schema-plan-unverified');
+  const backupOmission =
+    candidateRoute === 'R8' && !epochUpgrade && !frontendOnly && evidenceBlockers.includes('missing-backup-destination');
+  const blockers = evidenceBlockers
+    .filter(
+      reason =>
+        !(backupOmission && reason === 'missing-backup-destination') &&
+        !(frontendOnly && ['database-schema-plan-unverified', 'missing-backup-destination'].includes(reason)),
+    )
+    .sort();
   if (candidateRoute === 'R0') blockers.push('state-or-intent-not-admitted');
   // A held step stops the writer whose settings an Auth change is compared with, so the two are never combined.
   if (epochUpgrade && observation.changeAxes.includes('auth-settings')) blockers.push('api-epoch-with-auth-settings');
@@ -261,8 +286,8 @@ export function createDeploymentPlan({
   if (backupOmission) requiredApprovals.push('backup-omission');
   // The Preflight blocks every epoch difference other than a forward advance.
   if (epochUpgrade) requiredApprovals.push('api-epoch-upgrade');
-  if (schemaChange) requiredApprovals.push('database-schema-change');
-  if (candidateRoute === 'R8' && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');
+  if (schemaChange && !frontendOnly) requiredApprovals.push('database-schema-change');
+  if (candidateRoute === 'R8' && !frontendOnly && changeAxes.includes('auth-settings')) requiredApprovals.push('auth-settings');
   if (candidateRoute === 'R4' && (observation.bootstrapResume || ['absent', 'pristine'].includes(state.D))) {
     requiredApprovals.push('database-initialization');
   }

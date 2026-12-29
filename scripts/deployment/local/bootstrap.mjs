@@ -1017,9 +1017,14 @@ export async function buildDeps(
   } = {}) => {
     state.edgeOptions = null;
     // The VM observation (Ansible) and the Cloudflare inventory are independent read-only observations: run them together.
-    const observer = observerFor(await cloudflare.token('observation'));
     const reused = takePreflight({ skipSchemaPlan });
-    const [host, observation] = await Promise.all([reused ?? hostObserver({ skipSchemaPlan }), observer.observe(state.selection)]);
+    const [host, { observer, observation }] = await Promise.all([
+      reused ?? hostObserver({ skipSchemaPlan }),
+      (async () => {
+        const observer = observerFor(await cloudflare.token('observation'));
+        return { observer, observation: await observer.observe(state.selection) };
+      })(),
+    ]);
     // A newly observed older installation must not be hidden by an unreadable edge or missing probe.
     if (!probeRepairRequested) assertResumable?.(host.host);
     state.workerNeverDeployed = observation.workerNeverDeployed !== false;

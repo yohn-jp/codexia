@@ -465,6 +465,57 @@ test('an API epoch step without its approval has no effect', async () => {
   }
 });
 
+test('same-epoch Backend proceeds after a failed Frontend attempt only if its approved public state remains intact', async () => {
+  for (const changed of [false, true]) {
+    const { s, state, cleanup } = setup();
+    try {
+      const calls = [];
+      const result = await run(s, state, calls, {
+        frontend: async () => {
+          if (changed) s.world.edge.frontendState = 'unknown';
+          throw new Error('publish failed');
+        },
+      });
+      assert.equal(result.verdict, 'FAILED');
+      assert.equal(result.phases.frontend, 'FAILED');
+      assert.equal(result.phases.backend, changed ? 'NOT_RUN' : 'VERIFIED');
+      assert.deepEqual(effects(calls), changed ? ['frontend:locked'] : ['frontend:locked', 'ansible:deploy:unlocked']);
+    } finally {
+      cleanup();
+    }
+  }
+});
+
+test('a same-epoch certified Frontend can publish while the candidate Backend DB plan is unknown', async () => {
+  const { s, state, cleanup } = setup();
+  try {
+    s.certificate.identity.migrationFingerprint = digest('9');
+    s.world.host.database.schemaPlan = null;
+    const planned = planFromObservations({
+      ...s.observation(),
+      ...s.preflightBase,
+      candidateBackend: s.certificate,
+      candidateFrontend: { identity: s.frontendIdentity, artifactDigest: s.archiveSha256 },
+      now: s.clock(),
+      context: target,
+    });
+    assert.equal(planned.plan.route, 'R8');
+    assert.deepEqual(planned.plan.requiredApprovals, []);
+    assert.ok(planned.plan.evidenceBlockers.includes('database-schema-plan-unverified'));
+    const req = request(s, state, {
+      changes: { frontend: true },
+      preflight: { ...s.preflightBase, approved: { ...planned, approval: { planSha256: planned.planSha256, grants: [] } } },
+    });
+    const calls = [];
+    const result = await runDeployment({ request: req, ports: ports(s, calls), clock: s.clock });
+    assert.equal(result.verdict, 'VERIFIED', JSON.stringify(result));
+    assert.deepEqual(effects(calls), ['frontend:locked']);
+    assert.equal(s.world.host.backend.writer.image, installedImage);
+  } finally {
+    cleanup();
+  }
+});
+
 test('a failed Frontend switch leaves the epoch step held and unpublished', async () => {
   const { s, state, cleanup } = epochStep();
   try {
@@ -1188,7 +1239,9 @@ test('a change that touches state the phase does not own, or does not converge, 
       }; // nothing changes
       const result = await runDeployment({ request: request(s, state), ports: quiet, clock: s.clock });
       assert.equal(result.phases.frontend, 'UNKNOWN');
-      assert.equal(result.phases.backend, 'NOT_RUN');
+      // The unchanged same-epoch old publication is re-observed and exactly matches the approved plan.
+      assert.equal(result.phases.backend, 'VERIFIED');
+      assert.equal(result.verdict, 'UNKNOWN');
     } finally {
       cleanup();
     }

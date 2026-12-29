@@ -114,19 +114,21 @@ test('R8 without a backup destination requires explicit approval before any prod
 });
 
 test('R8 repairs owned ingress independently of blocked DB and Backend changes', async () => {
-  for (const blocker of ['backup', 'schema']) {
+  for (const blocker of ['backup', 'schema', 'normal', 'changed']) {
     const s = scenario('r8');
     try {
       const world = s.readWorld();
       if (blocker === 'backup') world.host.backupDestination = false;
-      else world.host.database.schemaPlan = null;
+      else if (blocker === 'schema') world.host.database.schemaPlan = null;
       world.edge = { ...world.edge, publicProtocolEnabled: true, ingressConverged: false };
       fs.writeFileSync(s.env.WORLD, JSON.stringify(world));
       s.deps.protocol = { enabled: () => true, paths: () => ['/mcp'] };
       const approvals = [];
       s.deps.ui.approve = async request => {
         approvals.push(request.id);
-        return request.id === 'public-protocol';
+        if (request.id !== 'cloudflare-r8') return false;
+        assert.ok(request.binding.deploymentPlanDigest);
+        return blocker !== 'backup';
       };
       s.deps.infrastructure = {
         prepare: async () => {},
@@ -141,16 +143,21 @@ test('R8 repairs owned ingress independently of blocked DB and Backend changes',
           if (!(await confirm({ digest: 'a'.repeat(64), summary: {}, plan: { resource_changes: [] } }))) return { status: 'NOT_APPROVED' };
           const reflected = s.readWorld();
           reflected.edge.ingressConverged = true;
+          if (blocker === 'changed') reflected.host.backupDestination = false;
           fs.writeFileSync(s.env.WORLD, JSON.stringify(reflected));
           return { status: 'APPLIED' };
         },
       };
-      assert.equal(await runLocalBootstrap({ command: 'run', deps: s.deps }), EXIT.NEEDS_ACTION, s.notices.join('\n'));
-      assert.deepEqual(approvals, blocker === 'backup' ? ['public-protocol', 'r8-without-backup'] : ['public-protocol']);
-      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できません/u);
-      assert.equal(s.readWorld().edge.ingressConverged, true);
-      assert.equal(s.calls().length, 0);
-      assert.equal(s.uploads.length, 0);
+      assert.equal(
+        await runLocalBootstrap({ command: 'run', deps: s.deps }),
+        blocker === 'normal' ? EXIT.OK : EXIT.NEEDS_ACTION,
+        s.notices.join('\n'),
+      );
+      assert.deepEqual(approvals, blocker === 'changed' ? ['cloudflare-r8', 'r8-without-backup'] : ['cloudflare-r8']);
+      if (blocker === 'schema') assert.match(s.notices.join('\n'), /DBスキーマの変更計画を確認できない/u);
+      assert.equal(s.readWorld().edge.ingressConverged, blocker !== 'backup');
+      assert.equal(s.calls().length, blocker === 'normal' ? 1 : 0);
+      assert.equal(s.uploads.length, ['backup', 'changed'].includes(blocker) ? 0 : 1);
     } finally {
       s.cleanup();
     }
