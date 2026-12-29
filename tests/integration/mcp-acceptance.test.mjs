@@ -671,6 +671,25 @@ test('Story world-state impact preview over MCP reports affected scenes from Pos
   );
   assert.equal(current.data.impact.source.worldTime.after, null);
 
+  const belief = success(
+    await invokeImpact({
+      sceneId: ids.undated,
+      patch: { state_events: [{ ...at(ids.undated, 'believed-home', 'loc-home'), payload: { layer: 'character-belief' } }] },
+    }),
+    'unordered belief preview',
+  );
+  assert.deepEqual(
+    belief.data.impact.affected.find(scene => scene.sceneId === ids.later)?.changes.map(change => change.layer),
+    ['character-belief'],
+  );
+  for (const patch of [
+    { state_events: [{ ...at(ids.move, 'invalid-reference', 'missing-location') }] },
+    { world_time: { earliest: 5, latest: 1 } },
+  ]) {
+    assert.equal(errorCode(await invokeImpact({ sceneId: ids.move, patch }), 'invalid world state preview'), 'INVALID_INPUT');
+  }
+  assert.deepEqual((await host.store.reader(project.id)).snapshot, before);
+
   // Replacing the confirmed event with a movement effect: the effect alone is only a work-order candidate.
   const effect = success(
     await invokeImpact({

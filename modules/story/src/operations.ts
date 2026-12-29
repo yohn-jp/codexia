@@ -9,7 +9,7 @@ import {
   snapshotScopeRevision,
 } from '@codexia/contracts';
 import { assertStoryNotes, type StoryEntityType } from '@codexia/contracts/story-notes';
-import { moduleActionInputError } from '@codexia/module-runtime/module-actions';
+import { moduleActionInputError, validateModuleActionInput } from '@codexia/module-runtime/module-actions';
 import YAML from 'yaml';
 import { compareDocumentOrder } from './domain/graph.js';
 import { parseWorldTime } from './domain/temporal.js';
@@ -137,7 +137,7 @@ export function sanitizeEntityLabels(raw: ObjectValue): void {
 
 // The single owner of how a patch becomes an entity's next values: scene world_time validation, label normalization and null removal.
 export function applyEntityPatch(entity: { id: string; type: string; raw: ObjectValue }, patch: ObjectValue): ObjectValue {
-  if (entity.type === 'scene' && Object.hasOwn(patch, 'world_time')) parseWorldTime(patch.world_time);
+  if (entity.type === 'scene' && Object.hasOwn(patch, 'world_time')) validateModuleActionInput(() => parseWorldTime(patch.world_time));
   const next: ObjectValue = { ...entity.raw, ...patch, id: entity.id, type: entity.type };
   sanitizeEntityLabels(next);
   for (const [key, value] of Object.entries(patch)) if (value === null) delete next[key];
@@ -277,7 +277,8 @@ export function orderChapterScenesWithInsertion(
 
 export function validateStateEventSemantics(kind: unknown, object: unknown, payload: ObjectValue): SceneStateEventKind {
   if (typeof kind !== 'string' || !(SCENE_STATE_EVENT_KINDS as readonly string[]).includes(kind)) throw storyError('event.kind is invalid');
-  if (payload.layer !== undefined && !STATE_EVENT_LAYERS.has(String(payload.layer))) throw storyError('Invalid state layer');
+  if (payload.layer !== undefined && (typeof payload.layer !== 'string' || !STATE_EVENT_LAYERS.has(payload.layer)))
+    throw storyError('Invalid state layer');
   if (
     kind === 'attribute' &&
     (typeof payload.predicate !== 'string' ||

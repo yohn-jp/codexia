@@ -813,11 +813,25 @@ test('world-state impact preview separates affected, unverified and unrelated sc
   for (const input of [
     { patch: { world_time: null }, baseRevision: '"stale"' },
     { patch: { state_events: [{ kind: 'attribute', subject: 'char-uma', object: null }] } },
+    { patch: { state_events: [rank('sc-promote', 'Major', 'captain'), { ...rank('sc-promote', 'Major', 'other'), subject: 'missing' }] } },
+    {
+      patch: {
+        state_events: [{ ...rank('sc-promote', 'Major', 'captain'), payload: { predicate: 'rank', value: 'Major', layer: 'invalid' } }],
+      },
+    },
+    { patch: { state_events: [{ ...rank('sc-promote', 'Major', 'captain'), object: 'loc-cafe' }] } },
+    {
+      patch: {
+        state_events: [{ ...rank('sc-promote', 'Major', 'captain'), payload: { predicate: 'rank', value: 'Major', layer: ['objective'] } }],
+      },
+    },
+    { patch: { world_time: { earliest: 5, latest: 1 } } },
     { patch: { title: 'x' } },
     { patch: {} },
   ]) {
     const result = await actionById('story.world-state.impact').invoke({ sceneId: 'sc-promote', ...input }, context);
     assert.equal(result.ok, false, JSON.stringify(input));
+    if (!result.ok && !('baseRevision' in input)) assert.equal(result.error.code, 'invalid_input');
   }
 });
 
@@ -950,6 +964,60 @@ test('world-state impact preview keeps the layer of unordered facts that share a
     ['character-belief', 'unknown', 'unknown', [['Major', 'sc-a']]],
     ['objective', 'unknown', 'unknown', [['Major', 'sc-a']]],
   ]);
+});
+
+test('unordered registrations cannot contaminate objective state', async () => {
+  const event = (kind: string, subject: string, object: string | null, payload: Record<string, unknown>) => ({
+    sceneId: 'sc-2',
+    kind,
+    subject,
+    object,
+    payload,
+    status: 'confirmed',
+  });
+  const objective = event('attribute', 'char-uma', null, { predicate: 'rank', value: 'Captain' });
+  const scene = (id: string, time: number | null, state_events: unknown[]) =>
+    yaml({
+      id,
+      type: 'scene',
+      chapter: 'ch-main-1',
+      volume: 'vol-main',
+      order: id === 'sc-1' ? 1 : 2,
+      ...(time === null ? {} : { world_time: { earliest: time, latest: time } }),
+      state_events,
+    });
+  const path = (id: string) => `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
+  const files = fixtureFiles({
+    'bible/items/item-key.yaml': yaml({ id: 'item-key', type: 'item', name: 'Key' }),
+    [path('sc-1')]: scene('sc-1', 5, [{ ...objective, sceneId: 'sc-1' }]),
+    [path('sc-2')]: scene('sc-2', null, [
+      event('attribute', 'char-uma', null, { layer: 'character-belief', predicate: 'rank', value: 'Major' }),
+      event('location', 'char-uma', 'loc-cafe', { layer: 'character-belief' }),
+      event('ownership', 'item-key', 'char-uma', { action: 'use_item' }),
+      event('attribute', 'char-uma', null, { layer: 'unrecognized', predicate: 'life', value: 'dead' }),
+      event('attribute', 'loc-cafe', null, { layer: 'character-belief', predicate: 'life', value: 'dead' }),
+    ]),
+  });
+  const context = makeActionContext(makeReader(files));
+  type Projection = {
+    state: Array<{ predicate: string; status: string; facts: Array<{ value: string }> }>;
+    unresolved: Array<{ layer: string; predicate: string }>;
+  };
+  const temporal = async () => (await invoke<Projection>('story.world-state.temporal', { sceneId: 'sc-1' }, context)).data;
+  const result = await temporal();
+  assert.deepEqual(
+    result.state.map(cell => [cell.predicate, cell.status, cell.facts.map(fact => fact.value)]),
+    [['rank', 'confirmed', ['Captain']]],
+  );
+  assert.deepEqual(
+    result.unresolved.map(fact => [fact.layer, fact.predicate]),
+    [
+      ['character-belief', 'rank'],
+      ['character-belief', 'location'],
+    ],
+  );
+  // Unrelated patches are not blocked by a pre-existing unsupported layer or subject in the saved event list.
+  await invoke('story.world-state.impact', { sceneId: 'sc-2', patch: { appears: ['char-uma'] } }, context);
 });
 
 test('snapshot materialization reads each pinned Story snapshot without proposing writes', async () => {
