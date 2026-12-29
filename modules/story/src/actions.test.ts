@@ -586,6 +586,130 @@ test('thread lifecycle lists only registered payoff scenes for a changing presen
   assert.equal(unrelated.ok, false);
 });
 
+test('world-state impact preview separates affected, unverified and unrelated scenes without writing', async () => {
+  const path = (id: string) => `plot/volumes/vol-main/chapters/ch-main-1/scenes/${id}.yaml`;
+  const scene = (id: string, order: number, day: number | null, extra: Record<string, unknown> = {}) =>
+    [
+      path(id),
+      yaml({
+        id,
+        type: 'scene',
+        chapter: 'ch-main-1',
+        volume: 'vol-main',
+        order: String(order).padStart(10, '0'),
+        title: id,
+        ...(day === null ? {} : { world_time: { earliest: day, latest: day } }),
+        ...extra,
+      }),
+    ] as const;
+  const rank = (sceneId: string, value: string, eventId: string) => ({
+    sceneId,
+    kind: 'attribute',
+    subject: 'char-uma',
+    object: null,
+    payload: { predicate: 'rank', value },
+    eventId,
+    status: 'confirmed',
+  });
+  const uma = { appears: ['char-uma'] };
+  const files = fixtureFiles(
+    Object.fromEntries([
+      scene('sc-base', 1, 1, { ...uma, state_events: [rank('sc-base', 'Recruit', 'recruit')] }),
+      scene('sc-promote', 2, 5, { ...uma, state_events: [rank('sc-promote', 'Captain', 'captain')] }),
+      scene('sc-early', 3, 3, uma),
+      scene('sc-later', 4, 8, uma),
+      scene('sc-undated', 5, null, uma),
+      scene('sc-other', 6, 9),
+    ]),
+  );
+  const proposals: Array<{ id: string; operations: ChangeOperation[] }> = [];
+  const context = makeActionContext(makeReader(files), { proposals });
+  type Cell = { status: string; values: string[]; facts: Array<{ eventId?: string; evidence: { sceneId: string; revision: string } }> };
+  type Change = { subject: string; predicate: string; certainty: string; before: Cell; after: Cell };
+  type Impact = {
+    impact: {
+      projectVersion: number;
+      source: { sceneId: string; revision: string; changes: Change[] };
+      changedSubjects: string[];
+      affected: Array<{ sceneId: string; certainty: string; revision: string; changes: Change[] }>;
+      unverified: Array<{ sceneId: string; reason: string }>;
+      coverage: { referencingScenes: number; unreferencedScenes: number };
+      totals: { affected: number };
+      nextOffset: number | null;
+    };
+  };
+  const preview = (patch: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    invoke<Impact>('story.world-state.impact', { sceneId: 'sc-promote', patch, ...extra }, context);
+
+  // Delaying the promotion past sc-later changes what is true there, but not before it happened.
+  const moved = (await preview({ world_time: { earliest: 10, latest: 10 } })).data.impact;
+  assert.deepEqual(moved.changedSubjects, ['char-uma']);
+  assert.deepEqual(
+    moved.affected.map(item => [item.sceneId, item.certainty]),
+    [['sc-later', 'confirmed']],
+  );
+  const change = requiredValue(moved.affected[0]?.changes.find(item => item.predicate === 'rank'));
+  assert.deepEqual([change.before.values, change.after.values], [['Captain'], ['Recruit']]);
+  assert.equal(change.before.facts[0]?.evidence.sceneId, 'sc-promote');
+  assert.equal(change.after.facts[0]?.evidence.sceneId, 'sc-base');
+  assert.match(change.after.facts[0]?.evidence.revision ?? '', /./);
+  assert.deepEqual(
+    moved.unverified.map(item => [item.sceneId, item.reason]),
+    // sc-1 comes from the shared fixture: it shows Uma and has no in-world time.
+    [
+      ['sc-undated', 'scene-world-time-missing'],
+      ['sc-1', 'scene-world-time-missing'],
+    ],
+  );
+  assert.ok(moved.coverage.unreferencedScenes >= 1);
+  assert.ok(![...moved.affected, ...moved.unverified].some(item => item.sceneId === 'sc-other'));
+
+  // Changing the registered value reaches every later scene; an undecidable order is only a candidate.
+  const changed = (await preview({ state_events: [rank('sc-promote', 'Major', 'captain')] })).data.impact;
+  assert.deepEqual(
+    changed.affected.map(item => item.sceneId),
+    ['sc-later'],
+  );
+  assert.deepEqual(changed.source.changes[0]?.after.values, ['Major']);
+  const vague = (await preview({ world_time: { earliest: 2, latest: 20 } })).data.impact;
+  assert.deepEqual(
+    vague.affected.map(item => [item.sceneId, item.certainty]),
+    [
+      ['sc-early', 'candidate'],
+      ['sc-later', 'candidate'],
+    ],
+  );
+  const paged = (await preview({ world_time: { earliest: 2, latest: 20 } }, { limit: 1 })).data.impact;
+  assert.deepEqual([paged.affected.length, paged.totals.affected, paged.nextOffset], [1, 2, 1]);
+
+  // Effects are not confirmed state; the work-order follow-up is reported as a candidate only.
+  const effect = (await preview({ effects: [{ action: 'move_to', characterId: 'char-uma', toLocationId: 'loc-cafe' }] })).data.impact;
+  assert.deepEqual(
+    effect.affected.map(item => [item.sceneId, item.certainty]),
+    [
+      ['sc-early', 'candidate'],
+      ['sc-later', 'candidate'],
+      ['sc-undated', 'candidate'],
+    ],
+  );
+
+  // The preview revision is the one story.scene.metadata.update accepts, and nothing was proposed.
+  assert.equal(
+    moved.source.revision,
+    (await invoke<{ revision: string }>('story.entities.get', { id: 'sc-promote' }, context)).data.revision,
+  );
+  assert.equal(proposals.length, 0);
+  for (const input of [
+    { patch: { world_time: null }, base_revision: '"stale"' },
+    { patch: { state_events: [{ kind: 'attribute', subject: 'char-uma', object: null }] } },
+    { patch: { title: 'x' } },
+    { patch: {} },
+  ]) {
+    const result = await actionById('story.world-state.impact').invoke({ sceneId: 'sc-promote', ...input }, context);
+    assert.equal(result.ok, false, JSON.stringify(input));
+  }
+});
+
 test('snapshot materialization reads each pinned Story snapshot without proposing writes', async () => {
   const counted = (files: Map<string, string>, projectId: string, projectVersion: number) => {
     const base = makeReader(files, projectId);

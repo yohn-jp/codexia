@@ -74,6 +74,7 @@ import {
   zukanListInput,
   zukanRejectInput,
 } from './actions/zukan.js';
+import { findSceneChangeImpact } from './domain/changeImpact.js';
 import { buildStoryContextPackage, contextPackageInput } from './domain/context.js';
 import {
   analyzeThreadLifecycles,
@@ -108,7 +109,7 @@ import {
 } from './domain/narrativeReview.js';
 import { nativeKnowledge } from './domain/nativeKnowledge.js';
 import { temporalScene } from './domain/temporal.js';
-import type { SceneStateEvent } from './domain/worldState.js';
+import { findUnreadableStateEntries, type SceneStateEvent } from './domain/worldState.js';
 import { buildNarrativeChangeProposal, identifyNarrativeChangeSet, verifyNarrativeChangeSetReplay } from './narrativeChangeSet.js';
 import { readStoryNotes } from './notes.js';
 import {
@@ -136,7 +137,14 @@ import {
   validateStateEventReferences,
   validateStateEventSemantics,
 } from './operations.js';
-import { entityFromMetadata, findSceneManuscript, type LoadedStorySnapshot, readStorySnapshot, requireStoryEntity } from './snapshot.js';
+import {
+  entityFromMetadata,
+  findSceneManuscript,
+  type LoadedStorySnapshot,
+  readStorySnapshot,
+  requireStoryEntity,
+  withStoryEntity,
+} from './snapshot.js';
 
 const REVIEW_PATH = `${STORY_STATE_ROOT}/v1/narrative-review.json`;
 const SCENARIO_PATH = `${STORY_STATE_ROOT}/v1/scenarios.json`;
@@ -239,6 +247,32 @@ const adoptScenarioInput = declaredInput(
   }),
 );
 const worldStateWorkbenchInput = declaredInput(z.looseObject({ sceneId: z.string().optional() }));
+const worldStateImpactInput = declaredInput(
+  z.looseObject({
+    sceneId,
+    patch: z
+      .strictObject({
+        world_time: z
+          .strictObject({ earliest: z.number().int(), latest: z.number().int() })
+          .nullable()
+          .optional()
+          .describe('In-world day range'),
+        location: z.string().nullable().optional().describe('Location ID where the scene happens'),
+        appears: z.array(z.string()).nullable().optional().describe('IDs of the entities present'),
+        effects: z.array(z.record(z.string(), z.unknown())).nullable().optional().describe('Movement and item effects (replaces the list)'),
+        state_events: z
+          .array(z.record(z.string(), z.unknown()))
+          .nullable()
+          .optional()
+          .describe('State events including their sceneId (replaces the list)'),
+      })
+      .refine(patch => Object.keys(patch).length > 0, 'patch must change at least one field')
+      .describe('Unsaved scene metadata change, in the form story.scene.metadata.update accepts'),
+    base_revision: baseRevision.describe('Scene entity revision to reject a stale preview'),
+    offset: z.number().int().min(0).optional().describe('Skip this many affected and unverified scenes'),
+    limit: z.number().int().min(1).max(200).optional().describe('Scenes returned per list; default 50'),
+  }),
+);
 const listStateProposalsInput = declaredInput(z.looseObject({ sceneId: z.string().optional(), status: z.string().optional() }));
 const createStateProposalInput = declaredInput(z.looseObject({ sceneId, event: stateEvent, id: z.string().optional(), ...retryFields }));
 const updateStateProposalInput = declaredInput(
@@ -795,6 +829,35 @@ const worldStateWorkbenchAction: StoryActionHandler<ReturnType<typeof worldState
   const { sceneId } = input;
   const filtered = sceneId ? proposals.filter(proposal => proposal.event.sceneId === sceneId) : proposals;
   return { scenes, events: sceneId ? events.filter(event => event.sceneId === sceneId) : events, proposals: filtered };
+};
+
+/** Read-only preview: the author applies the same patch through story.scene.metadata.update. */
+const worldStateImpactAction: StoryActionHandler<ReturnType<typeof worldStateImpactInput.parse>> = async (input, context) => {
+  const story = await readStorySnapshot(context.reader, { includeManuscripts: false });
+  const current = story.entities.get(input.sceneId);
+  if (current?.type !== 'scene') throw moduleActionInputError('Scene not found');
+  assertSourceRevision(input, sourceEntityRevision(current));
+  const update = await prepareEntityUpdate({ story, context, id: current.id, patch: input.patch, effect: 'metadata' });
+  // Only patched fields are checked, so an older saved entry does not block an unrelated preview.
+  const unreadable = findUnreadableStateEntries(current.id, update.raw).filter(entry => Object.hasOwn(input.patch, entry.split('[', 1)[0]));
+  if (unreadable.length > 0) throw moduleActionInputError(`The world state cannot read: ${unreadable.join(', ')}`);
+  const { data } = findSceneChangeImpact({
+    before: story,
+    after: withStoryEntity(story, requireStoryEntityProjection(current, update.raw)),
+    sceneId: current.id,
+    revisionOf: sourceEntityRevision,
+  });
+  const offset = input.offset ?? 0;
+  const end = offset + (input.limit ?? 50);
+  return {
+    impact: {
+      ...data,
+      affected: data.affected.slice(offset, end),
+      unverified: data.unverified.slice(offset, end),
+      totals: { affected: data.affected.length, unverified: data.unverified.length },
+      nextOffset: end < Math.max(data.affected.length, data.unverified.length) ? end : null,
+    },
+  };
 };
 
 const listStateProposalsAction: StoryActionHandler<ReturnType<typeof listStateProposalsInput.parse>> = async (input, context) => {
@@ -1451,6 +1514,7 @@ function makeActions(moduleContext: StoryCapabilityContext): ModuleAction[] {
       declaredInput(z.looseObject({ sceneId: requiredText.describe('Scene ID') })),
       async (input, context) => temporalScene(await readStorySnapshot(context.reader), input.sceneId),
     ),
+    defineStoryAction('story.world-state.impact', read, worldStateImpactInput, worldStateImpactAction),
     defineStoryAction('story.knowledge.links', read, sceneFilterInput, async (input, context) => {
       if (!context.reader.knowledge) {
         throw Object.assign(new Error('Knowledge links are unavailable for this snapshot'), { code: 'snapshot_unavailable' });

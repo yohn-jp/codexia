@@ -564,6 +564,127 @@ test('direct-root Story scenes keep PostgreSQL positions and context through Act
   }
 });
 
+test('Story world-state impact preview over MCP reports affected scenes from PostgreSQL without changing canon', {
+  timeout: 120_000,
+}, async t => {
+  const rootDir = await mkdtemp(resolve(tmpdir(), 'codexia-story-impact-pg-'));
+  const persistence = createPostgresPersistence(DATABASE_URL);
+  let host;
+  let http;
+  t.after(async () => {
+    await closeMcpClient(http);
+    await host?.close().catch(() => undefined);
+    await persistence.close();
+    await rm(rootDir, { recursive: true, force: true });
+  });
+
+  const project = { id: randomUUID(), title: `World state impact ${randomUUID()}` };
+  host = await startAdmissionHost({
+    cacheDirectory: resolve(rootDir, 'module-cache'),
+    usageDirectory: resolve(rootDir, 'host-history'),
+    assignedProjects: [project],
+  });
+  const ids = { base: randomUUID(), move: randomUUID(), later: randomUUID(), undated: randomUUID(), unrelated: randomUUID() };
+  const at = (sceneId, eventId, object) => ({ sceneId, eventId, kind: 'location', subject: 'char-uma', object, status: 'confirmed' });
+  await persistence.transaction(async transaction => {
+    for (const [path, content] of [
+      ['bible/characters/char-uma/profile.yaml', 'id: char-uma\ntype: character\nname: Uma\n'],
+      ['bible/locations/loc-home.yaml', 'id: loc-home\ntype: location\nname: Home\n'],
+      ['bible/locations/loc-port.yaml', 'id: loc-port\ntype: location\nname: Port\n'],
+    ]) {
+      await transaction.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'core.artifacts',
+        key: path,
+        expectedVersion: null,
+        value: { content },
+      });
+    }
+    const scenes = [
+      [ids.base, { world_time: { earliest: 1, latest: 1 }, appears: ['char-uma'], state_events: [at(ids.base, 'at-home', 'loc-home')] }],
+      [ids.move, { world_time: { earliest: 5, latest: 5 }, appears: ['char-uma'], state_events: [at(ids.move, 'at-port', 'loc-port')] }],
+      [ids.later, { world_time: { earliest: 8, latest: 8 }, appears: ['char-uma'] }],
+      [ids.undated, { appears: ['char-uma'] }],
+      [ids.unrelated, { world_time: { earliest: 9, latest: 9 } }],
+    ];
+    for (const [index, [id, metadata]] of scenes.entries()) {
+      await transaction.createDocument({
+        projectId: project.id,
+        documentId: id,
+        kind: 'scene',
+        title: `Impact scene ${index + 1}`,
+        orderKey: `000${index + 1}`,
+        markdown: `Impact body ${index + 1}.\n`,
+        authorId: 'story-impact-acceptance',
+        idempotencyKey: randomUUID(),
+      });
+      await transaction.saveModuleRecord({
+        projectId: project.id,
+        moduleId: 'core.document-paths',
+        key: id,
+        expectedVersion: null,
+        value: { metadata },
+      });
+    }
+  });
+
+  http = await startHttpClient(host, project.id);
+  const described = success(
+    await http.client.callTool({ name: 'discover_actions', arguments: { action_id: 'story.world-state.impact' } }),
+    'discover impact action',
+  );
+  assert.match(JSON.stringify(described), /world_time/);
+  const before = (await host.store.reader(project.id)).snapshot;
+  const invokeImpact = input =>
+    http.client.callTool({ name: 'invoke_action', arguments: { action_id: 'story.world-state.impact', input } });
+  // Delaying the move means Uma is still at home in the later scene.
+  const { data, snapshot } = success(
+    await invokeImpact({ sceneId: ids.move, patch: { world_time: { earliest: 12, latest: 12 } } }),
+    'impact preview',
+  );
+  assert.deepEqual(snapshot, before);
+  assert.deepEqual(data.impact.changedSubjects, ['char-uma']);
+  assert.deepEqual(
+    data.impact.affected.map(scene => [scene.sceneId, scene.certainty]),
+    [[ids.later, 'confirmed']],
+  );
+  const [change] = data.impact.affected[0].changes;
+  assert.deepEqual([change.before.values, change.after.values], [['loc-port'], ['loc-home']]);
+  assert.equal(change.before.facts[0].evidence.sceneId, ids.move);
+  assert.equal(change.after.facts[0].evidence.sceneId, ids.base);
+  assert.match(change.after.facts[0].evidence.revision, /^[a-f0-9]{64}$/u);
+  assert.deepEqual(
+    data.impact.unverified.map(scene => [scene.sceneId, scene.reason]),
+    [[ids.undated, 'scene-world-time-missing']],
+  );
+  assert.equal(JSON.stringify(data).includes(ids.unrelated), false);
+  assert.deepEqual((await host.store.reader(project.id)).snapshot, before, 'a preview never changes canon');
+
+  const stale = await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, base_revision: '"stale"' });
+  assert.equal(stale.isError, true);
+  const current = success(
+    await invokeImpact({ sceneId: ids.move, patch: { world_time: null }, base_revision: data.impact.source.revision }),
+    'preview with the returned revision',
+  );
+  assert.equal(current.data.impact.source.worldTime.after, null);
+
+  // Replacing the confirmed event with a movement effect: the effect alone is only a work-order candidate.
+  const effect = success(
+    await invokeImpact({
+      sceneId: ids.move,
+      patch: { state_events: [], effects: [{ action: 'move_to', characterId: 'char-uma', toLocationId: 'loc-home' }] },
+    }),
+    'effect preview',
+  );
+  assert.deepEqual(
+    effect.data.impact.affected.map(scene => [scene.sceneId, scene.certainty, scene.changes.map(change => change.layer)]),
+    [
+      [ids.later, 'confirmed', ['objective', 'narrative-order']],
+      [ids.undated, 'candidate', ['narrative-order']],
+    ],
+  );
+});
+
 test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, proposal, replay, review and receipt over Streamable HTTP', {
   timeout: process.env.CODEXIA_MCP_EXTERNAL_CLIENT_TIMEOUT_MS ? Number(process.env.CODEXIA_MCP_EXTERNAL_CLIENT_TIMEOUT_MS) : 120_000,
 }, async t => {

@@ -108,6 +108,26 @@ Knowledge/Evidenceは、任意moduleが存在しない場合もCoreの責務で�
 [[/SECTION]]
 
 [[SECTION]]
+MID: 751492e0e0d543ae2c5fc76d5387e676
+UID: DOC-ARCHITECTURE-MCP-FIRST-world-state-impact
+TITLE: 時系列・世界状態の変更の影響分析
+
+[TEXT]
+MID: 7b29556855da397137bb720c1f866f38
+STATEMENT: >>>
+Story の `story.world-state.impact` は、一つの場面の未保存のメタデータ変更（作中時刻、場所、登場、移動・所持の効果、状態イベント）を受け取り、保存済みの Snapshot と変更後の状態を同じ domain 計算で比較する読み取り専用の Action である。MCP は汎用の `invoke_action` から利用する。正本・proposal・判断記録は変更せず、反映は作者の確認を経て `story.scene.metadata.update` で行う。応答の場面 revision は同 Action の `base_revision` に使える。
+
+- 対象は、変更で登録内容または順序が変わる主体を、場面がメタデータで明示的に参照している場合に限る。原稿の語句と推測は使わない。
+- `confirmed` は確認済みの状態イベントによる世界状態と人物の認識が、変更の前後で一意に異なる場面である。
+- `candidate` は前後のどちらかが矛盾または順序不明な場合と、移動・所持の効果や場面の場所を作品順にたどった `narrative-order` の差分である。
+- 参照はあるが作中時刻の欠如や順序不明で判定できない場面は `unverified` として理由を示す。参照のない場面は調べず件数だけを返す。どちらも整合性の保証ではない。
+- 各差分は変更前後の値と、根拠の場面・path・revision を返す。変更後の根拠のうち対象場面のものは未保存の変更を指し、revision は保存済みの版である。
+- 読者知識の開示、共起から導く面識、複数場面をまたぐ変更は対象外とする。
+<<<
+
+[[/SECTION]]
+
+[[SECTION]]
 MID: 9155a31e0fb51510ab09486c86196b28
 UID: DOC-ARCHITECTURE-MCP-FIRST-context-and-editing-contract
 TITLE: Contextと編集の契約
