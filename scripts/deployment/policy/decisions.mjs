@@ -28,8 +28,8 @@ function record(value, fields) {
     fields.every(key => Object.hasOwn(value, key))
   );
 }
-/** The only API epoch change an existing installation may take: exactly one step forward, under its own approval. */
-export const isApiEpochStep = (from, to) => Number.isSafeInteger(from) && to === from + 1;
+/** A forward API epoch change from the migration baseline (epoch 8) requires its own approval; SQL is independently verified. */
+export const isApiEpochStep = (from, to) => Number.isSafeInteger(from) && from >= 8 && Number.isSafeInteger(to) && to > from;
 
 export function validAxes(state) {
   return record(state, axes) && axes.every(key => STATES[key].includes(state[key]));

@@ -320,7 +320,8 @@
       - >-
         codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch or
         ((codexia_api_epoch_upgrade_approved | default(false) | bool) and
-        codexia_candidate_identity.apiEpoch == codexia_current_identity.apiEpoch + 1)
+        codexia_current_identity.apiEpoch >= 8 and
+        codexia_candidate_identity.apiEpoch > codexia_current_identity.apiEpoch)
       - codexia_candidate_identity.persistenceFormat == codexia_current_identity.persistenceFormat
     fail_msg: API epoch or persistence format changed, or the database schema changed without an approved plan.
   vars:

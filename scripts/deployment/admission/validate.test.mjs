@@ -301,9 +301,12 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
     assert.match(rejected.stderr, /main revision/u);
     // The approvals of the reviewed plan reach the admission; without them the same change is refused.
     const changed = certificate({
-      identity: identity(sha('d'), { apiEpoch: 2, migrationFingerprint: digest('9') }),
+      identity: identity(sha('d'), { apiEpoch: 17, migrationFingerprint: digest('9') }),
     });
     writeFileSync(certificatePath, JSON.stringify(changed));
+    const advanceInstalled = Buffer.from(JSON.stringify({ ...installed(), identity: { ...installed().identity, apiEpoch: 15 } })).toString(
+      'base64',
+    );
     const admit = (...approvals) =>
       spawnSync(
         process.execPath,
@@ -311,9 +314,9 @@ test('CLI admits the same certificate and installed identity Ansible supplies', 
           fileURLToPath(new URL('./validate.mjs', import.meta.url)),
           '--admit',
           certificatePath,
-          installedValue,
+          advanceInstalled,
           sha('b'),
-          '1',
+          '15',
           ...approvals,
         ],
         { encoding: 'utf8', env: targetEnvironment },

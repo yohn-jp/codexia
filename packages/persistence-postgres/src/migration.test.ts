@@ -232,6 +232,29 @@ test('the project delegation migration preserves both modes and the historical g
     assert.deepEqual((await db.pool.query(`SELECT delegations FROM codexia_auth.${table}`)).rows, [
       { delegations: { [a]: delegationPreset('propose'), [b]: delegationPreset('apply') } },
     ]);
+  // The epoch-15 release predates member creation. Both packaged steps must lead to the same schema in one pass.
+  const older = await release(t, previous);
+  const olderList = path.join(older, 'migrations/steps.json');
+  assert.equal(steps.pop(), 'project-member');
+  await writeFile(olderList, JSON.stringify(steps));
+  for (const name of ['project-member.sql', 'project-member.auth.sql']) await rm(path.join(older, 'migrations', name));
+  const olderPublic = path.join(older, 'public.sql');
+  const [beforeMembers] = (await readFile(olderPublic, 'utf8')).split('-- Codexia business authorization of additional users');
+  await writeFile(olderPublic, beforeMembers ?? '');
+  const from15 = await installed(t, older);
+  await from15.pool.query(
+    `SET ROLE ${from15.authRole}; SET search_path=codexia_auth; ${legacy.slice(0, 2).join('\n')} RESET ROLE; RESET search_path;`,
+  );
+  await from15.pool.query(
+    "INSERT INTO codexia_auth.mcp_client_grant(id,project_ids,coauthor_project_ids) VALUES('client',$1::jsonb,$2::jsonb)",
+    old,
+  );
+  assert.deepEqual(await from15.migrate(older, target), { applied: ['project-member', 'mcp-project-delegation'] });
+  assert.deepEqual((await from15.pool.query('SELECT delegations FROM codexia_auth.mcp_client_grant')).rows, [
+    { delegations: { [a]: delegationPreset('propose'), [b]: delegationPreset('apply') } },
+  ]);
+  assert.equal(await from15.title(), 'kept');
+  assert.deepEqual(await from15.migrate(older, target), { applied: [] });
 });
 
 test('a failing step leaves the installed release and its receipt unchanged', async t => {

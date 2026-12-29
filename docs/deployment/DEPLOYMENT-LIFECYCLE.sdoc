@@ -241,7 +241,7 @@ MID: 5c7fa80f0d8bfa8c85f65d5540b558be
 STATEMENT: >>>
 初回配備、通常更新、独立復元後の公開では、導入済みBootstrapが選んだ最新の認定セットを配備目標とする。完了時と再実行時に、稼働中のBackendと実際に公開するFrontendがそれぞれ対象の認定成果物と一致することを確認する。互換性だけでは完了としない。以下の表は経路を選ぶために使う。
 
-候補B/Fは互いに互換であることが前提。H/D/Aの収束、承認・証明・Tの解決を先行する。setup-onlyはR5であり通常Bではない。「互換」は候補profile/API epochに対する状態で（API epochは同一、または承認の対象となる+1）、DB schema binding/persistence/認証schema不一致、確認済み旧認証方式はR0で停止する。
+候補B/Fは互いに互換であることが前提。H/D/Aの収束、承認・証明・Tの解決を先行する。setup-onlyはR5であり通常Bではない。「互換」は候補profile/API epochに対する状態で（API epochは同一、または承認の対象となる正方向更新）、DB schema binding/persistence/認証schema不一致、確認済み旧認証方式はR0で停止する。
 
 | Backend ＼ Frontend | 未配備 | 非互換・旧形式確定 | 互換 |
 | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ MID: 6db3368fcec06708175627094973c024
 STATEMENT: >>>
 本番の実行系統は Bootstrap / Activation（R4・R5・R6）、Update（R8）、Recovery（R1・R2・R3）の三つとする。Preflightは共通の読取専用入口である。R7は廃止し、非互換releaseを実行する経路を持たない。
 
-API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。アプリschemaと認証schemaの版差は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] で導入済み版から候補版まで適用できる場合に、R8の明示承認付き変更として扱う。それ以外の互換性のない既存環境は無変更で停止する。API epochの+1は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] の明示承認付き変更とする。それ以外のAPI epoch差や永続化形式の非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。移行ステップは既存の配備トランザクションで適用し、汎用的な移行契約catalog、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
+API epoch、Full profile、schema release binding/fingerprint、persistence format、Better Auth schema、公開OAuth設定を引き続き独立に検証する。アプリschemaと認証schemaの版差は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 版間移行ステップ] で導入済み版から候補版まで適用できる場合に、R8の明示承認付き変更として扱う。それ以外の互換性のない既存環境は無変更で停止する。API epochの正方向更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] の明示承認付き変更とする。逆行するAPI epoch差や永続化形式の非互換更新が将来必要になったときは、その具体的なデータ・認証・配備要件を別途承認するまで実装しない。移行ステップは既存の配備トランザクションで適用し、汎用的な移行契約catalog、Cutover executor、専用Workflow・journal・Cloudflare fence・CI fixtureを再導入しない。
 
 DBが真に不在で新規installが明示承認された場合はR4を利用する。DBの削除はBootstrapの責務ではなく、既存データを持つ環境の初期化・変換・復旧を暗黙に行わない。
 

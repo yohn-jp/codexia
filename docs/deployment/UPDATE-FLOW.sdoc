@@ -57,8 +57,8 @@ STATEMENT: >>>
 | 静的 UI のみの変更 | Frontendだけを更新し、Backendの切替・再起動やDB変更は行わない | 稼働 API epoch と Access / route の preflight を確認 |
 | アプリschema・認証schemaの版差（移行ステップ） | **別承認の通常更新** | 導入済み版の [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-schema-migration-step, 移行ステップ] の一覧が候補の一覧の先頭部分である場合に、残りを適用する。Preflightがステップ列のdigestをDeployment planと承認に束縛し、host lock・再観測・公開ゲート閉鎖・writer停止・更新前バックアップを経て適用する。一覧が一致しない、または導入済み状態を認定できない場合は無変更停止 |
 | 宣言的SQLの書式・コメントだけの差 | **通常更新** | 物理step・認証catalog差がないことを検証し、DDLを実行せず受領印だけを更新する |
-| API epoch の+1 | **別承認の通常更新** | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。承認のない通常更新は無変更停止 |
-| 2以上・逆行のAPI epoch差 / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
+| API epoch の正方向更新 | **別承認の通常更新** | [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。承認のない通常更新は無変更停止 |
+| 基準版より前からの更新・逆行するAPI epoch差 / persistence format の変更 | **禁止** | 無変更停止。必要な非互換移行は別途仕様・承認が必要。初回導入用の [LINK: DOC-ARCHITECTURE-API-CONTRACT-操作の追加変更廃止, API 契約是正] は既存稼働環境の更新許可ではない |
 | 再構築可能な cache/model データ | **条件付き** | 派生データとして再作成可能で、Core 執筆の妨げにならないこと |
 | Secret、サービス ID、Access policy の変更 | **画像更新と分離** | IaC / セキュリティの独立承認と実環境での適合確認 |
 
@@ -75,7 +75,7 @@ TITLE: API epochの更新
 [TEXT]
 MID: 8a1d5e0c47b94a2f9d3e6c1b5f72a804
 STATEMENT: >>>
-導入済み版から候補版へのAPI epoch差がちょうど+1の更新は、R8の変更軸の一つとして扱う。Preflightは対象host・DB・Owner、同一のpersistence format、旧新Backend/Frontendの認定と実稼働の一致、必要な移行ステップを確認する。承認 `api-epoch-upgrade` は対象、旧新artifact、SQL計画を含むDeployment planのdigestへ束縛し、一度の明示承認で全体を対象にする。更新前バックアップは省略できない。epochだけの更新にSQLは要らない。
+基準版（API epoch 8）以降の導入済み版から候補版への正方向のAPI epoch更新は、R8の変更軸の一つとして扱う。複数epochを一度に進められ、中間版の配備は要求しない。候補は導入済み版のSQL移行ステップを厳密なprefixとして保持し、未適用ステップを順に一つのtransactionで適用する。Preflightは対象host・DB・Owner、同一のpersistence format、旧新Backend/Frontendの認定と実稼働の一致、必要な移行ステップを確認する。承認 `api-epoch-upgrade` は対象、旧新artifact、SQL計画を含むDeployment planのdigestへ束縛し、一度の明示承認で全体を対象にする。更新前バックアップは省略できない。epochだけの更新にSQLは要らない。
 
 順序は、公開gateの閉鎖、writerの停止、検証済みバックアップ、必要な移行ステップのtransaction適用、候補Backendのreadiness確認、候補の停止と保留、認定Frontendの公開、旧新整合の再観測、公開の再開である。保留中は公開gateを閉じたまま、journal、旧release snapshot、バックアップrunを残し、VMの再起動でも旧版のAPIを起動しない。中断やFrontend公開の失敗は、同じコマンドの再実行で観測と承認を取り直して前進再開する。Frontendが候補epochを配信し始めた後は、旧版のBackendを自動で起動しない。移行SQLを確定する前に旧版unitの起動を保留し、復旧処理が動かなくても再起動で旧版を起動しない。中断した場合も通常の `codexia-bootstrap run` が入口になる。認定済み候補へのepoch更新journalに限り、既存のlifecycle recoverで旧版へ戻すか保留にしてから、観測と承認を取り直す。更新の確定後、journalを清掃する前に中断した場合は、同じrecoverが稼働中の認定releaseを照合してjournalを清掃し、再観測から完了する。収束を確認した `run` は、backup実行主体を有効にしている場合、確定済みreleaseへの追従も完了させる。同じepochの修正版は、そのimageで候補readinessを確認して保留し直し、公開gateを開く直前に認定Frontendの配信を再観測する。epoch更新と認証設定の変更は同じ配備にできないので、認証設定を先に単独で配備する。移行ステップを持たずに保留した更新へ、移行ステップを追加する候補は適用しない。
 
@@ -98,7 +98,7 @@ STATEMENT: >>>
 
 移行後の writer quiesce は製品公開ゲートの listener/転送 service の閉鎖と API コンテナーの停止を確認する。基盤 Tunnel は管理接続のため稼働を維持する。明示承認された省略を除き、バックアップは host lock を保持した状態で PostgreSQL と history を対象に作成し、age 暗号化後の checksum と manifest を確認する。失敗したら候補を起動しない。オフ VM への転送は内側で 60 分を上限に強制終了され、外側の待機はその終了と失敗記録に要する時間を加えた 65 分とする。外側の待機が転送より先に尽きることはなく、省略の明示承認がない場合、受領印を確認できるまで候補を適用しない。
 
-以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run（明示省略時は省略の記録）を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。再開と前進移行は通常の更新経路で行い、残余の再planと承認（バックアップ省略の再承認を含む）を要求して、適用と起動確認が済むまでwriter停止と公開閉鎖を維持する。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。persistence format の変更は引き続き通常更新の対象外である。API epochの+1は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。
+以前の Quadlet を戻すだけで **DB が元の内容に復元されたと判断しない**。schema移行の適用は一つのトランザクションであり、途中で失敗すれば導入済み版のままになる。旧版の受領印、旧版自身の宣言に対するnative planの差分ゼロ、認証catalogの一致を読取りで証明できた場合は旧 image を再起動する。移行の確定後は、差分ゼロと認証catalog等を検証して受領印を発行し、公開 gate を閉じたまま候補を起動して readiness を確認してから公開する。確定後に失敗した場合は、公開 gate の閉鎖と API の停止を実行して確認し、journal・旧 release スナップショット・事前バックアップ run（明示省略時は省略の記録）を残して保留（held）にする。確認できなければその状態を正確に報告する。解消は、同じ候補の収束認定または起動確認からの再開、修正版の認定候補による前進移行、または独立backupからの明示restoreとする。再開と前進移行は通常の更新経路で行い、残余の再planと承認（バックアップ省略の再承認を含む）を要求して、適用と起動確認が済むまでwriter停止と公開閉鎖を維持する。判定と適用の条件は [LINK: DOC-ARCHITECTURE-DATABASE-DETAIL-CONTRACT-declarative-schema-approval, 版間移行の承認境界] に従う。persistence format の変更は引き続き通常更新の対象外である。API epochの正方向更新は [LINK: DOC-DEPLOYMENT-UPDATE-FLOW-api-epoch-step, API epochの更新] に従う。
 
 runner や SSH が途中で消えた場合は、`~/.local/state/codexia-deploy` の durable transaction intent / release record / 実稼働 digest を再観測する。推測で新たな更新を開始しない。旧版 health と identity を確認できない間は製品公開ゲートを閉鎖し、管理接続は維持して明示的な復旧判断を待つ。journal の作成前や完了後の清掃中に中断して rollback 用の複製だけが残った場合、既存 release があるときに限り、host lock 下で現行 release・稼働 identity・Auth 設定の検証後に、現行の unit・release record の先頭一致、またはコミット済み release の previousImage に一致し、かつ複製の unit と release record が相互に整合して保持済みの Auth 設定と照合できるものに限り、自身の複製と証明して削除する。証明できない内容は未知の状態として停止を維持する。
 <<<

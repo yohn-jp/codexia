@@ -723,7 +723,7 @@ class TransactionTests(unittest.TestCase):
     def test_held_api_epoch_step_reports_the_retained_release_without_schema_bounds(self):
         repository = "ghcr.io/yohn-jp/codexia-backend"
         prior = repository + "@sha256:" + "a" * 64
-        epoch = {"from": 15, "to": 16, "image": repository + "@sha256:" + "e" * 64}
+        epoch = {"from": 15, "to": 17, "image": repository + "@sha256:" + "e" * 64}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"CODEXIA_IMAGE_REPOSITORY": repository}):
             directory = Path(tmp)
             data = {"format": "codexia-deploy-transaction/v2", "phase": "pending",
@@ -744,10 +744,11 @@ class TransactionTests(unittest.TestCase):
             observed = observer.observe_transaction(directory)
             self.assertEqual((observed["phase"], observed["apiEpochUpgrade"]), ("committed", epoch))
             self.assertNotIn("schemaChange", observed)
-            data["apiEpochUpgrade"] = {**epoch, "to": 17}
-            (directory / "deploy-transaction.json").write_text(json.dumps(data))
-            with self.assertRaises(ValueError):
-                observer.observe_transaction(directory)
+            for invalid in ({"to": 14}, {"to": 15}, {"to": 17.5}, {"from": 7}, {"from": 0}, {"to": 2**53}):
+                data["apiEpochUpgrade"] = {**epoch, **invalid}
+                (directory / "deploy-transaction.json").write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    observer.observe_transaction(directory)
 
 
 class AbsentDatabaseResetTests(unittest.TestCase):
