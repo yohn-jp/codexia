@@ -345,7 +345,6 @@ jobs:
           SITE="$RUNNER_TEMP/audit-site"
           node scripts/audit/portal.mjs generate "$SITE" "$(git rev-parse HEAD)" "$PAGES_ORIGIN"
           node scripts/pages-ui/navigation.mjs "$SITE"
-          node scripts/audit/portal.mjs finalize "$SITE" "$PAGES_ORIGIN"
       - name: Verify generated Pages in Chromium
         env:
           PAGES_SCREENSHOTS: ''
