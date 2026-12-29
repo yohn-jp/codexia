@@ -379,7 +379,7 @@ def assert_published_recovery(state_dir, record, evidence_digest, backend, syste
             writer["ownerBindingSha256"] == record["target"]["ownerBindingSha256"])
 
 
-# The rows backup.sh deletes before a restored database may be published.
+# The rows backup.sh deletes or withdraws before a restored database may be published.
 REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     'sessions', (SELECT count(*) FROM codexia_auth.session),
     'consents', (SELECT count(*) FROM codexia_auth."oauthConsent"),
@@ -391,7 +391,12 @@ REVOCABLE_ROWS_QUERY = """SELECT json_build_object(
     (SELECT count(*) FROM codexia_auth.verification WHERE identifier LIKE 'codexia:owner-passkey-recovery:v1:%'),
     'accessTokens', (SELECT count(*) FROM codexia_auth."oauthAccessToken"),
     'refreshTokens', (SELECT count(*) FROM codexia_auth."oauthRefreshToken"),
-    'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant));"""
+    'mcpPermissions', (SELECT count(*) FROM codexia_auth.mcp_client_grant),
+    'activeMembers', (SELECT count(*) FROM codexia_auth.member m LEFT JOIN public.member a ON a.user_id = m.id
+    WHERE a.active IS DISTINCT FROM false),
+    'memberDelegations', (SELECT count(*) FROM codexia_auth.member_mcp_grant),
+    'pendingInvitations',
+    (SELECT count(*) FROM codexia_auth.member_invitation WHERE consumed_at IS NULL AND revoked_at IS NULL));"""
 
 
 def require_revocation_complete(state_dir, record, observe_live=True):

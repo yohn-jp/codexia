@@ -4,6 +4,7 @@ import { APIError, createAuthEndpoint, createAuthMiddleware, getAuthoritativeSes
 import { z } from 'zod';
 import { revokeClientCredentials } from './better-auth/grants.js';
 import { httpContract } from './http-contract.js';
+import type { MemberAccessStore } from './member-access.js';
 import { isActiveMember } from './members.js';
 import type { OwnerOidcStatus } from './owner-oidc.js';
 
@@ -32,7 +33,7 @@ interface OwnerSecurityPolicyOptions {
   readonly origin: string;
   readonly ownerId: string;
   /** Set when additional users are configured; only then may a non-owner session consent. */
-  readonly members?: boolean;
+  readonly members?: MemberAccessStore | undefined;
 }
 
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
@@ -126,7 +127,10 @@ export function ownerSecurityPolicy(options: OwnerSecurityPolicyOptions) {
           handler: createAuthMiddleware(async ctx => {
             const result = await getAuthoritativeSessionFromCtx(ctx);
             if (!result) reject('UNAUTHORIZED', 'OWNER_SECURITY_SESSION_REQUIRED');
-            if (result.user.id !== options.ownerId && !(options.members && (await isActiveMember(ctx.context.adapter, result.user.id))))
+            if (
+              result.user.id !== options.ownerId &&
+              !(options.members && (await isActiveMember(ctx.context.adapter, options.members, result.user.id)))
+            )
               reject('FORBIDDEN', 'OWNER_SECURITY_OWNER_REQUIRED');
           }),
         },

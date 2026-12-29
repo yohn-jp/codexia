@@ -12,7 +12,11 @@ export interface ContributionHandlerDependencies {
   runtime: RuntimeHttpHost;
   actionHost: ActionHostFactory;
   access: Pick<ProjectAccess, 'findAuthorizedProject' | 'freshReader'>;
-  localInferenceForProject?: (projectId: string, authorization?: EventStreamAuthorization) => LocalInference | undefined;
+  localInferenceForProject?: (
+    projectId: string,
+    authorization?: EventStreamAuthorization,
+    memberUserId?: string,
+  ) => LocalInference | undefined;
   trustProxy: boolean;
   /** Subscriber identity for MCP Events; null when the client may not subscribe to this project. */
   eventPrincipalFor?: (clientId: string, userId: string, projectId: string) => Promise<string | null>;
@@ -124,13 +128,11 @@ export function createContributionInvoker(deps: ContributionHandlerDependencies)
         const { clientId, userId } = admittedMcpClient;
         host.eventPrincipal = () => eventPrincipalFor(clientId, userId, projectId);
       }
-      // The bridge runs on the owner's device, so another user's request never reaches it.
       const canUseLocalInference =
-        !member &&
-        mcpStreamableRoute &&
-        moduleId === 'mcp' &&
-        (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
-      const inference = canUseLocalInference ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization) : undefined;
+        mcpStreamableRoute && moduleId === 'mcp' && (admittedMcpClient ? mcpAllowedEffects?.includes('compute') === true : isAuthor);
+      const inference = canUseLocalInference
+        ? localInferenceForProject?.(projectId, admittedMcpClient?.authorization, member?.userId)
+        : undefined;
       const localInference: LocalInference | undefined =
         inference &&
         (async (...args) => {

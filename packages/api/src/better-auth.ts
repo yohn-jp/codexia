@@ -92,6 +92,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     api: () => (authReference as { api: ReturnType<OwnerOidcOptions['api']> }).api,
     ...(config.memberAccess
       ? {
+          memberAccess: config.memberAccess,
           onMemberDenied: async ({ issuer, accountId }) => {
             // Only identity values reach the audit; never a token, code or claim set.
             await pool.query(
@@ -125,7 +126,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
                   session.userId === normalOwnerId ||
                   (config.memberAccess &&
                     hookContext &&
-                    (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), session.userId)))
+                    (await isActiveMember(await getCurrentAdapter(hookContext.context.adapter), config.memberAccess, session.userId)))
                     ? { data: session }
                     : false,
               },
@@ -198,7 +199,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
             ownerSecurity({
               origin: publicOrigin.origin,
               ownerId: normalOwnerId,
-              members: Boolean(config.memberAccess),
+              members: config.memberAccess,
               oauthClientIds: async database => [
                 ...config.ownerClientIds,
                 ...(await listMcpClientGrants(database)).map(grant => grant.clientId),
@@ -239,13 +240,16 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     audience,
     mcpResource,
     isMcpClientPermitted,
-    isActiveMember: async userId => Boolean(config.memberAccess) && isActiveMember((await auth.$context).adapter, userId),
+    isActiveMember: userId => activeMember(userId),
     hasMcpDelegation: async (userId, clientId) => (await findMemberMcpGrant((await auth.$context).adapter, userId, clientId)) !== null,
   });
+  async function activeMember(userId: string): Promise<boolean> {
+    return config.memberAccess ? isActiveMember((await auth.$context).adapter, config.memberAccess, userId) : false;
+  }
   /** The member's delegation, bounded by its current assignment; undefined when it may not use this client. */
   async function memberDelegation(userId: string, clientId: string) {
     const adapter = (await auth.$context).adapter;
-    if (!config.memberAccess || !(await isActiveMember(adapter, userId))) return undefined;
+    if (!config.memberAccess || !(await isActiveMember(adapter, config.memberAccess, userId))) return undefined;
     if ((await readMcpClientProjects(adapter, clientId, mcpResource)) === undefined) return undefined;
     const grant = await findMemberMcpGrant(adapter, userId, clientId);
     if (!grant) return undefined;
@@ -337,9 +341,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       if (userId !== undefined && userId !== config.ownerSubject) return (await memberDelegation(userId, clientId))?.projectIds;
       return readMcpClientProjects((await auth.$context).adapter, clientId, mcpResource);
     },
-    async isActiveMember(userId: string): Promise<boolean> {
-      return Boolean(config.memberAccess) && isActiveMember((await auth.$context).adapter, userId);
-    },
+    isActiveMember: activeMember,
     async withCoauthorGrant<T>(
       clientId: string,
       projectId: string,
@@ -359,7 +361,13 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       });
     },
     mcpEventAccess(ownerSubject: string) {
-      return createMcpEventAccess({ context: () => auth.$context, secretKey: clientSecretStorageKey, audience: mcpResource, ownerSubject });
+      return createMcpEventAccess({
+        context: () => auth.$context,
+        secretKey: clientSecretStorageKey,
+        audience: mcpResource,
+        ownerSubject,
+        memberProjectIds: async (userId, clientId) => (await memberDelegation(userId, clientId))?.projectIds,
+      });
     },
     async introspectAccessToken(token: string) {
       return auth.api.oauth2Introspect({

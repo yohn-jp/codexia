@@ -29,7 +29,6 @@ export interface MemberRecord {
   readonly id: string;
   readonly issuer: string;
   readonly subject: string;
-  readonly suspended: boolean;
   readonly createdAt: Date;
 }
 
@@ -65,9 +64,12 @@ export async function findMember(adapter: unknown, userId: string): Promise<Memb
   return (adapter as Reader).findOne<MemberRecord>({ model: MEMBER_MODEL, where: [{ field: 'id', value: userId }] });
 }
 
-export async function isActiveMember(adapter: unknown, userId: string): Promise<boolean> {
-  const member = await findMember(adapter, userId);
-  return member !== null && !member.suspended;
+/**
+ * The identity is in the authentication database; whether it is suspended is read from the application database, the
+ * only place that records it. A read failure throws, so it never admits.
+ */
+export async function isActiveMember(adapter: unknown, access: MemberAccessStore, userId: string): Promise<boolean> {
+  return (await findMember(adapter, userId)) !== null && (await access.read(userId))?.active !== false;
 }
 
 export async function findMemberMcpGrant(adapter: unknown, userId: string, clientId: string): Promise<MemberMcpGrant | null> {
@@ -98,6 +100,8 @@ export interface MemberSignInInput {
 
 export interface MemberSignInContext {
   readonly digestKey: string;
+  /** Holds the only record of suspension. */
+  readonly access: MemberAccessStore;
   /** Never admitted through this path. */
   readonly ownerId: string;
   /** Callback state of the running transaction; an invitation is bound to it when the sign-in starts. */
@@ -126,7 +130,8 @@ export async function resolveMemberUser(
   if (context.linkedUserId === context.ownerId) return undefined;
   if (context.linkedUserId) {
     const member = await findMember(database, context.linkedUserId);
-    return member && !member.suspended && member.issuer === issuer && member.subject === subject ? member.id : undefined;
+    if (member?.issuer !== issuer || member.subject !== subject) return undefined;
+    return (await context.access.read(member.id))?.active !== false ? member.id : undefined;
   }
   // The same verified identity after a provider client rotation. A suspended identity is never re-admitted.
   const existing = await database.findOne<MemberRecord>({
@@ -136,7 +141,7 @@ export async function resolveMemberUser(
       { field: 'subject', value: subject },
     ],
   });
-  if (existing) return existing.suspended ? undefined : existing.id;
+  if (existing) return (await context.access.read(existing.id))?.active !== false ? existing.id : undefined;
   if (!context.callbackState) return undefined;
   const invitation = await database.findOne<InvitationRecord>({
     model: INVITATION_MODEL,
@@ -167,7 +172,7 @@ export async function resolveMemberUser(
   });
   await database.create({
     model: MEMBER_MODEL,
-    data: { id: user.id, issuer, subject, suspended: false, createdAt: now },
+    data: { id: user.id, issuer, subject, createdAt: now },
     forceAllowId: true,
   });
   const consumed = await database.updateMany({
@@ -249,7 +254,7 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
           email: byUser.get(member.id)?.email ?? '',
           issuer: member.issuer,
           subject: member.subject,
-          active: !member.suspended,
+          active: held?.active ?? true,
           createProjects: held?.createProjects ?? false,
           projects: [...(held?.projects ?? [])].map(([projectId, permissions]) => ({ projectId, permissions: [...permissions] })),
         };
@@ -399,13 +404,9 @@ function managementEndpoints(options: MemberManagementOptions & { ownerId: strin
         }
         const apply = async () => {
           if (!body.active) await access.setActive(body.userId, false);
+          // Both directions withdraw every credential first, so an interrupted suspension revives nothing on enable.
           await adapter.transaction(async transaction => {
-            await transaction.updateMany({
-              model: MEMBER_MODEL,
-              where: [{ field: 'id', value: body.userId }],
-              update: { suspended: !body.active },
-            });
-            if (!body.active) await revokeUserCredentials(transaction, body.userId);
+            await revokeUserCredentials(transaction, body.userId);
             await audit(transaction, ownerId, body.userId, body.active ? 'member.enable' : 'member.suspend');
           });
           if (body.active) await access.setActive(body.userId, true);
@@ -454,7 +455,7 @@ function memberMcpEndpoints(options: MemberManagementOptions & { access: MemberA
       reject('FORBIDDEN', 'MEMBER_ORIGIN_DENIED');
     const result = await getAuthoritativeSessionFromCtx(ctx);
     if (!result) reject('UNAUTHORIZED', 'MEMBER_SESSION_REQUIRED');
-    if (!(await isActiveMember(ctx.context.adapter, result.user.id))) reject('FORBIDDEN', 'MEMBER_REQUIRED');
+    if (!(await isActiveMember(ctx.context.adapter, access, result.user.id))) reject('FORBIDDEN', 'MEMBER_REQUIRED');
     return result.user.id;
   }
 
@@ -608,7 +609,6 @@ export function memberManagement(options: MemberManagementOptions) {
         fields: {
           issuer: string(),
           subject: string(),
-          suspended: { type: 'boolean' as const, required: true },
           createdAt: date('created_at'),
         },
       },

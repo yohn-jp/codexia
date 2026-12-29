@@ -7,6 +7,7 @@ import { getAuthStateVerificationIdentifier } from '@better-auth/core/utils/stat
 import { sso } from '@better-auth/sso';
 import { createAuthEndpoint, createAuthMiddleware, getAuthoritativeSessionFromCtx } from 'better-auth/api';
 import { z } from 'zod';
+import type { MemberAccessStore } from './member-access.js';
 import { resolveMemberUser } from './members.js';
 import { reject, requireOwner } from './owner-security.js';
 
@@ -56,6 +57,8 @@ interface Database {
 }
 
 export interface OwnerOidcOptions {
+  /** Present when additional users are admitted; holds their suspension. */
+  readonly memberAccess?: MemberAccessStore | undefined;
   /** Records a refused sign-in outside the account transaction, which may be rolled back. */
   readonly onMemberDenied?: (identity: { readonly issuer: string; readonly accountId: string }) => Promise<void>;
   readonly publicOrigin: string;
@@ -496,12 +499,15 @@ export function createOwnerSsoPlugin(options: OwnerOidcOptions) {
           ],
         });
         if (linked?.userId === ownerId) return accept;
-        const userId = await resolveMemberUser(database, input, {
-          digestKey: options.digestKey,
-          ownerId,
-          callbackState: typeof callbackState === 'string' ? callbackState : undefined,
-          linkedUserId: linked?.userId,
-        });
+        const userId =
+          options.memberAccess &&
+          (await resolveMemberUser(database, input, {
+            access: options.memberAccess,
+            digestKey: options.digestKey,
+            ownerId,
+            callbackState: typeof callbackState === 'string' ? callbackState : undefined,
+            linkedUserId: linked?.userId,
+          }));
         if (userId) return { action: 'link', userId, profile: 'preserve' };
         await options.onMemberDenied?.(input.accountKey);
         return denied;

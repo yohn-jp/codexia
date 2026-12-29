@@ -31,6 +31,18 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/sign-in/sso',
 ]);
 
+/**
+ * Consent and delegation withdrawals also wait for a sign-in callback, which may resume an authorization and issue a
+ * code. Token issuance does not wait, so a slow identity provider cannot delay the owner's own sign-in.
+ */
+const WITHDRAWAL_PATHS = new Set([
+  '/codexia/owner-security/revoke-consent',
+  '/codexia/owner-security/mcp-clients/set',
+  '/codexia/owner-security/mcp-clients/remove',
+  '/codexia/member/mcp-clients/set',
+  '/codexia/member/mcp-clients/remove',
+]);
+
 async function withAuthMutationLock<T>(queues: Map<string, Promise<void>>, key: string, action: () => Promise<T>): Promise<T> {
   const previous = queues.get(key) ?? Promise.resolve();
   let release!: () => void;
@@ -183,7 +195,7 @@ export function createLockedAuthHandler(
       serializeOAuthGrants &&
       (OAUTH_GRANT_MUTATION_PATHS.has(relativePath) || (relativePath === '/get-session' && request.method === 'POST'))
     ) {
-      return withOAuthGrantMutationLock(issuer, action);
+      return WITHDRAWAL_PATHS.has(relativePath) ? withSessionWithdrawalLock(issuer, action) : withOAuthGrantMutationLock(issuer, action);
     }
     if (serializeOAuthGrants && relativePath.startsWith('/sso/callback')) return withSsoCallbackLock(issuer, action);
     return action();

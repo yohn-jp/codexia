@@ -219,7 +219,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       return;
     },
     project_apply_post: async ({ parsedBody, projectId, member, canReviewPrivateChangeSets, requireAuthorSession, json }) => {
-      await requireAuthorSession();
+      const applier = await requireAuthorSession();
       const body = parsedBody;
       // A settings effect changes the work itself, which `approve` alone does not grant.
       if (member && (body as ChangeOperation).effect === 'project-settings' && !hasPermission(member, projectId, 'manage'))
@@ -227,7 +227,7 @@ export function createProjectHandlers(deps: ProjectHandlerDependencies): Record<
       const applied = { proposal: { operations: [body as ChangeOperation] } } as ProposalStatus;
       if (member && !isVisibleProposal(applied, canReviewPrivateChangeSets))
         throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
-      json(201, await store.apply(projectId, body as ChangeOperation));
+      json(201, await store.apply(projectId, body as ChangeOperation, applier));
       return;
     },
     project_scratch_post: async ({ parsedBody, projectId, requireAuthorSession, json }) => {

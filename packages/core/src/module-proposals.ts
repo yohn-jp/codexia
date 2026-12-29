@@ -384,8 +384,9 @@ export class ModuleProposals {
     });
   }
 
-  async apply(projectId: string, operation: ChangeOperation): Promise<ApplyReceipt> {
-    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation));
+  /** `appliedBy` is whoever asked for the application; the content stays attributed to the approver. */
+  async apply(projectId: string, operation: ChangeOperation, appliedBy?: string): Promise<ApplyReceipt> {
+    return this.persistence.transaction(transaction => this.applyIn(transaction, projectId, operation, undefined, appliedBy));
   }
 
   private async applyIn(
@@ -393,6 +394,7 @@ export class ModuleProposals {
     projectId: string,
     operation: ChangeOperation,
     coauthorProposalId?: string,
+    appliedBy?: string,
   ): Promise<ApplyReceipt> {
     try {
       assertChangeOperation(operation);
@@ -466,7 +468,7 @@ export class ModuleProposals {
       generation: operation.generation,
       projectVersion: after.project.version,
       appliedAt: new Date().toISOString(),
-      appliedBy: authorId,
+      appliedBy: appliedBy ?? authorId,
       operationDigest: digest,
       beforeProjectVersion: manifest.project.version,
       revisions: operation.writes.map(write => ({

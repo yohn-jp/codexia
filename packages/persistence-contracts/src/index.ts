@@ -712,6 +712,8 @@ export interface ProjectAuditEntry {
   source: 'edit-operation' | 'native-change-set' | 'owner-operation' | 'core-proposal';
   operation: string;
   actorKind: 'owner' | 'external-agent' | 'unknown';
+  /** The actor is an additional user, who is neither of the kinds above. */
+  actorMember?: true;
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;
@@ -905,7 +907,13 @@ export interface PersistenceTransaction extends PersistenceReader {
     expectedVersion: number;
     rejectedBy: ActorId;
   }): Promise<ChangeSet>;
-  applyChangeSet(command: { projectId: ProjectId; changeSetId: ChangeSetId; expectedVersion: number }): Promise<ChangeSetApplicationResult>;
+  applyChangeSet(command: {
+    projectId: ProjectId;
+    changeSetId: ChangeSetId;
+    expectedVersion: number;
+    /** Recorded for audit when it differs from the approver. */
+    appliedBy?: string;
+  }): Promise<ChangeSetApplicationResult>;
 }
 
 export interface Persistence {

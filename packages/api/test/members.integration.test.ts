@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer as createHttpServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { test } from 'node:test';
 import { CODEXIA_OWNER_SCOPE } from '@codexia/contracts';
 import { CoreStore } from '@codexia/core';
 import type { ProjectId } from '@codexia/persistence-contracts';
 import { createPostgresPersistence, initializeFreshPostgresSchema } from '@codexia/persistence-postgres';
 import { Pool } from 'pg';
+import { withMemberMutationLock } from '../src/better-auth/mutation-lock.js';
 import { createBetterAuthRuntime } from '../src/better-auth.js';
-import { PostgresMemberAccessStore } from '../src/member-access.js';
+import { type MemberAccessStore, PostgresMemberAccessStore } from '../src/member-access.js';
 import { createServer } from '../src/server.js';
 import { assertDisposableAuthFixtureDatabaseUrl } from './fixtures/better-auth-server.js';
 import { startOidcProvider } from './fixtures/oidc-provider.js';
@@ -100,7 +104,19 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   const port = await freePort();
   const origin = 'https://codexia.test';
   const backend = `http://127.0.0.1:${port}`;
-  const memberAccess = new PostgresMemberAccessStore(() => hostDatabase);
+  const accessStore = new PostgresMemberAccessStore(() => hostDatabase);
+  // Lets a test act between the reads of one request.
+  let afterRead: (userId: string) => void = () => {};
+  const memberAccess: MemberAccessStore = {
+    read: async userId => {
+      const access = await accessStore.read(userId);
+      afterRead(userId);
+      return access;
+    },
+    list: () => accessStore.list(),
+    assign: (userId, createProjects, projects) => accessStore.assign(userId, createProjects, projects),
+    setActive: (userId, active) => accessStore.setActive(userId, active),
+  };
   const config = {
     databaseUrl,
     publicOrigin: origin,
@@ -160,8 +176,16 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     oauthIntrospectionClientSecret: introspector.client_secret ?? '',
   });
   const context = await runtime.auth.$context;
+  const mcpSource = await import(new URL('../../../modules/mcp/src/index.ts', import.meta.url).href);
+  const moduleCache = await mkdtemp(joinPath(tmpdir(), 'codexia-members-mcp-'));
   const server = createServer({
     profile: 'core',
+    runtimeOptions: {
+      manifests: [mcpSource.mcpManifest as never],
+      enabled: ['mcp'],
+      loaders: { mcp: mcpSource.createModule as never },
+      cacheDirectory: moduleCache,
+    },
     store: new CoreStore({ persistence }),
     persistence,
     staticDir: process.cwd(),
@@ -195,6 +219,7 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
     await persistence.close();
     await hostDatabase.end();
     await idp.close();
+    await rm(moduleCache, { recursive: true, force: true });
   });
 
   const owner = browser(origin, backend);
@@ -249,13 +274,13 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   };
   const userCount = () => context.adapter.count({ model: 'user' });
   /** Authorization code with PKCE, consented by the browser's own session. */
-  async function authorizeMcp(client: ReturnType<typeof browser>): Promise<string> {
+  async function authorizeMcp(client: ReturnType<typeof browser>, scope = 'mcp:read offline_access'): Promise<string> {
     const verifier = randomBytes(32).toString('base64url');
     const query = new URLSearchParams({
       response_type: 'code',
       client_id: MCP_CLIENT_ID,
       redirect_uri: MCP_REDIRECT_URI,
-      scope: 'mcp:read offline_access',
+      scope,
       state: randomUUID(),
       prompt: 'consent',
       resource: runtime.mcpResource,
@@ -423,12 +448,137 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   const decided = await b.send(`${projects}/${workB.id}/changesets/${hidden.id}/approve`, { body: { expectedVersion: 1 } });
   assert.equal(decided.status, 404);
 
+  // A member's external AI proposes and co-authors through MCP, within what the member holds at the moment of change.
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
+  const delegate = async (coauthorProjectIds: string[]) => {
+    await expectStatus(
+      await b.send(`${delegation}/set`, { body: { clientId: MCP_CLIENT_ID, projectIds: [workB.id], coauthorProjectIds } }),
+      200,
+    );
+    return authorizeMcp(b, 'mcp:read mcp:propose offline_access');
+  };
+  const saveExpression = async (accessToken: string, expression: string) => {
+    const response = await forward(backend, '/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': 'invoke_action',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'invoke_action',
+          arguments: {
+            action_id: 'core.vocabulary.save',
+            input: { expression, idempotencyKey: randomUUID() },
+          },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'members-test', version: '1.0.0' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+    });
+    const text = await response.text();
+    return { status: response.status, text };
+  };
+  const allChangeSets = async () =>
+    (await hostDatabase.query('SELECT status FROM change_set WHERE project_id = $1 ORDER BY created_at, id', [workB.id])).rows.map(
+      row => row.status as string,
+    );
+  const earlier = (await allChangeSets()).length;
+  const changeSets = async () => (await allChangeSets()).slice(earlier);
+
+  const proposing = await delegate([]);
+  const proposedOverMcp = await saveExpression(proposing, 'proposed expression');
+  assert.equal(proposedOverMcp.status, 200, proposedOverMcp.text);
+  assert.deepEqual(await changeSets(), ['proposed'], proposedOverMcp.text);
+  const coauthoring = await delegate([workB.id]);
+  assert.equal((await saveExpression(proposing, 'ended with its consent')).status, 401);
+  const coauthored = await saveExpression(coauthoring, 'coauthored expression');
+  assert.deepEqual(await changeSets(), ['proposed', 'applied'], coauthored.text);
+
+  // The permission is withdrawn after the request was admitted and before it changes anything.
+  const withdrawDuringRequest = async (kept: string[], send: () => Promise<{ status: number; text: string }>) => {
+    let reads = 0;
+    afterRead = userId => {
+      if (userId === joinedB.userId) reads += 1;
+    };
+    /** Holds the member lock, runs the request up to it and returns how many reads that took. */
+    const whileQueued = async (change: () => Promise<unknown>) => {
+      let pending: Promise<{ status: number; text: string }> | undefined;
+      await withMemberMutationLock(joinedB.userId, async () => {
+        reads = 0;
+        pending = send();
+        // The request has reached the lock once it stops reading the assignment.
+        for (let seen = -1; seen !== reads || reads === 0; ) {
+          seen = reads;
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        await change();
+      });
+      assert.ok(pending);
+      return pending;
+    };
+    const result = await whileQueued(() =>
+      hostDatabase.query('UPDATE project_member SET permissions = $3 WHERE project_id = $1 AND user_id = $2', [
+        workB.id,
+        joinedB.userId,
+        kept,
+      ]),
+    );
+    afterRead = () => {};
+    return result;
+  };
+  const beforeRace = (await changeSets()).length;
+  const raced = await withdrawDuringRequest(['read', 'write', 'approve'], () => saveExpression(coauthoring, 'raced expression'));
+  assert.match(raced.text, /MEMBER_OPERATION_DENIED|not permitted|isError/u);
+  assert.equal((await changeSets()).length, beforeRace, 'the request admitted before the withdrawal changed nothing');
+  await expectStatus(await grant(joinedB.userId, workB.id, ['read', 'write', 'propose', 'approve']), 200);
+
+  // The project audit names the member, not the owner.
+  const auditEntries = (await expectStatus(await owner.send(`${projects}/${workB.id}/audit`), 200)) as unknown as {
+    entries: { actorMember?: boolean; actorId: string | null }[];
+  };
+  assert.ok(auditEntries.entries.some(entry => entry.actorMember === true && entry.actorId === joinedB.userId));
+
+  // Suspension ends the delegated access, and enabling the account does not bring it back.
+  const delegated = await delegate([workB.id]);
+  for (const active of [false, true]) {
+    await expectStatus(await owner.send(`${members}/status`, { body: { userId: joinedB.userId, active } }), 200);
+    assert.equal((await saveExpression(delegated, 'after suspension')).status, 401);
+    assert.equal((await b.send('/api/session')).status, 401);
+  }
+  idp.subject = 'member-b';
+  idp.email = 'member-b@example.test';
+  const returned = await signIn();
+  await expectStatus(await returned.send('/api/session'), 200);
+
+  // A subject invitation needs an email claim, but not a verified one; without it nothing is consumed.
+  const forD = await invite({ subject: 'member-d' });
+  idp.subject = 'member-d';
+  idp.email = undefined;
+  await join(forD.token);
+  assert.equal(await userCount(), 3);
+  idp.email = 'member-d@example.test';
+  idp.emailVerified = false;
+  await join(forD.token);
+  assert.equal(await userCount(), 4);
+  idp.emailVerified = true;
+
   // Two invitations for one identity, completed at the same time, still produce one user.
   const twice = [await invite({ subject: 'member-c' }), await invite({ subject: 'member-c' })];
   idp.subject = 'member-c';
   idp.email = 'member-c@example.test';
   await Promise.all(twice.map(({ token: invitation }) => join(invitation)));
-  assert.equal(await userCount(), 4);
+  assert.equal(await userCount(), 5);
 
   // Suspension ends the existing session at once, and signing in again does not revive the account.
   await expectStatus(await owner.send(`${members}/status`, { body: { userId: joinedA.userId, active: false } }), 200);
@@ -436,8 +586,8 @@ test('[TEST-AUTH-006-001] invited users are admitted once, start without permiss
   idp.subject = 'member-a';
   idp.email = 'member-a@example.test';
   assert.equal((await (await signIn()).send('/api/session')).status, 401);
-  assert.equal((await b.send('/api/session')).status, 200);
-  assert.equal(await userCount(), 4);
+  assert.equal((await returned.send('/api/session')).status, 200);
+  assert.equal(await userCount(), 5);
   const audited = await hostDatabase.query('SELECT DISTINCT operation FROM codexia_auth.member_audit');
   const operations = new Set(audited.rows.map(row => row.operation));
   for (const operation of ['invitation.create', 'member.join', 'member.sign-in.denied']) assert.ok(operations.has(operation), operation);

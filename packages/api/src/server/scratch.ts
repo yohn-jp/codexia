@@ -144,7 +144,7 @@ export async function createScratch(
     throw httpFailure(413, 'SCRATCH_ATTACHMENT_TOO_LARGE', 'Scratch submission exceeds the 8 MiB persisted proposal limit');
   const proposal = await store.propose(projectId, proposalInput);
   await store.approve(projectId, { proposalId: proposal.id, operationIds: [operation.id], authorScope });
-  const receipt = await store.apply(projectId, operation);
+  const receipt = await store.apply(projectId, operation, authorScope);
   return {
     id,
     path: filePath,

@@ -72,7 +72,7 @@ test('listing reaches every stored subscription, and drops expired rows', async 
   assert.equal(rows.size, count);
 });
 
-function permissionFixture() {
+function permissionFixture(memberProjects: Record<string, readonly string[]> = {}) {
   const audience = 'https://codexia.example/api';
   const consent = { id: 'consent', clientId: 'client', scopes: ['mcp:read'], updatedAt: new Date(1_000) };
   const credential = { id: 'last', expiresAt: new Date(Date.now() + 60_000), scopes: ['mcp:read'], resources: [audience] };
@@ -107,7 +107,13 @@ function permissionFixture() {
       },
     },
   } as unknown as McpEventAuthContext;
-  const access = createMcpEventAccess({ context: async () => context, secretKey: 'test-only', audience, ownerSubject: 'owner' });
+  const access = createMcpEventAccess({
+    context: async () => context,
+    secretKey: 'test-only',
+    audience,
+    ownerSubject: 'owner',
+    memberProjectIds: async userId => memberProjects[userId],
+  });
   return {
     access,
     consent,
@@ -166,5 +172,16 @@ test('an unassignment and reassignment during a permission read does not pass fo
   });
   assert.equal(await access.projectFor(principal), undefined);
   setDuringRead(() => {});
+  assert.equal(await access.projectFor(principal), undefined);
+});
+
+test('an additional user receives events only for the works currently delegated within their assignment', async () => {
+  const delegated: Record<string, readonly string[]> = { member: ['project'] };
+  const { access } = permissionFixture(delegated);
+  const principal = await access.principal('client', 'member', 'project');
+  assert.ok(principal);
+  assert.equal(await access.projectFor(principal), 'project');
+  assert.equal(await access.principal('client', 'stranger', 'project'), null);
+  delete delegated.member;
   assert.equal(await access.projectFor(principal), undefined);
 });

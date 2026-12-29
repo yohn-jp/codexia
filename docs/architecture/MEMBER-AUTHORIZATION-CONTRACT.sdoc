@@ -38,7 +38,7 @@ MID: f0d5869ec00b6287964b05a46b7af37d
 STATEMENT: >>>
 招待はOwnerがConsoleで発行し、取り消せる。招待は有効providerのissuerと、subjectまたは確認済みemailのどちらか一方に拘束する。招待URLは一回限りで期限を持ち、256 bitのtokenをfragmentに置く。DBにはtokenのdigestだけを保存し、URLは発行時に一度だけ表示する。
 
-初回のOIDC sign-inでは、issuer、期限、未使用、未取消を確認し、subject指定ならsubjectの完全一致を、email指定なら`email_verified`が真のclaimとの一致を要求する。内部user、利用者record、招待の消費、accountの紐付けは同じtransactionで一度だけ確定する。同じ識別子はissuerとsubjectの組であり、emailは認可の鍵にも自動linkの根拠にもしない。別の主体が使用中のemailは、内部userに保存せず代替値に置き換える。別のsubject、issuer、providerを既存の利用者やOwnerへ自動で統合・昇格しない。停止した識別子は、再招待やsign-inで有効化しない。
+初回のOIDC sign-inでは、issuer、期限、未使用、未取消を確認し、subject指定ならsubjectの完全一致を、email指定なら`email_verified`が真のclaimとの一致を要求する。内部user、利用者record、招待の消費、accountの紐付けは同じtransactionで一度だけ確定する。同じ識別子はissuerとsubjectの組であり、emailは認可の鍵にも自動linkの根拠にもしない。別の主体が使用中のemailは、内部userに保存せず代替値に置き換える。別のsubject、issuer、providerを既存の利用者やOwnerへ自動で統合・昇格しない。停止した識別子は、再招待やsign-inで有効化しない。providerは、subject指定の招待を含むすべてのsign-inで`email` claimを返すことを採用条件とする。`@better-auth/sso`が`email`のないclaimを受け付けないためであり、確認済みであることを要するのはemail指定の招待だけである。
 <<<
 
 [[/SECTION]]
@@ -66,9 +66,9 @@ TITLE: 認可の適用
 [TEXT]
 MID: c76aac5933afd4817c0c460b29e5e4e0
 STATEMENT: >>>
-Fastifyの受付は、contractのoperation IDごとの要求権限を既定拒否で判定する。分類していないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
+Fastifyの受付は、contractのoperation IDごとの要求権限を既定拒否で判定する。分類していないoperationは利用者に対して拒否する。権限はPostgreSQLから要求のたびに読み、cacheしない。変更する要求は利用者単位のロック内で権限を読み直してから適用する。handlerが使う権限、作品の範囲、公開の可否は、読み直した値から導く。割当のない作品は、存在しない作品と同じ応答にする。一覧、検索、履歴、export、job、inbox、module、proposalの適用も割当で絞る。権限の変更、停止、失効は該当するevent streamを切断する。
 
-停止は、アプリのDBでの拒否とstreamの切断を先に行う。続いて利用者単位、SSO callback、OAuth grantの順にロックを取り、資格を失効する。この順序を逆にする経路を追加しない。SSO callbackは専用の列で直列化し、IdPの遅延がOwnerのPasskeyとtokenの要求を待たせないようにする。
+停止は、アプリのDBでの拒否とstreamの切断を先に行う。続いて利用者単位、SSO callback、OAuth grantの順にロックを取り、資格を失効する。同意と委譲の取消も、SSO callbackとOAuth grantのロックを取る。tokenの発行はcallbackを待たない。この順序を逆にする経路を追加しない。SSO callbackは専用の列で直列化し、IdPの遅延がOwnerのPasskeyとtokenの要求を待たせないようにする。
 <<<
 
 [[/SECTION]]
@@ -81,7 +81,9 @@ TITLE: 利用者のMCP委譲
 [TEXT]
 MID: dd168512a7bb793744acb54e31a9c3c5
 STATEMENT: >>>
-利用者は、Ownerが登録済みのMCP clientに限り、自分の割当内で提案モードまたは共同執筆モードを委譲できる。実効権限は、利用者の割当、そのclientへの委譲、tokenのscopeの共通部分とする。共同執筆には`write`と`approve`の両方を要する。委譲を変更すると、同意、未使用code、access token、refresh tokenを失効する。別の利用者の委譲は参照も利用もできない。
+利用者は、Ownerが登録済みのMCP clientに限り、自分の割当内で提案モードまたは共同執筆モードを委譲できる。実効権限は、利用者の割当、そのclientへの委譲、tokenのscopeの共通部分とする。共同執筆には`write`と`approve`の両方を要する。委譲を変更すると、同意、未使用code、access token、refresh tokenを失効する。MCPからの提案と共同執筆は、変更の直前に利用者単位のロック内で現在の割当、委譲、scope、modeを照合する。別の利用者の委譲は参照も利用もできない。
+
+MCP Eventsは、購読の受付と配信のたびに、同意、資格、現在の割当と委譲を照合する。ローカル推論の接続は利用者と作品の組ごとに持ち、ある利用者の要求を別の利用者の端末へ送らない。追加利用者の接続は作品の`read`を要し、権限の変更と停止で切断する。
 <<<
 
 [[/SECTION]]
@@ -96,7 +98,7 @@ MID: 2899b43560f4ad457a565f1816c83416
 STATEMENT: >>>
 停止は、session、code、access token、refresh token、同意を失効し、実行中のstreamを切断する。再認証やrefreshで復活させない。管理操作、参加、sign-inの拒否、委譲の変更を`codexia_auth.member_audit`に記録し、token、code、ID token、claim全体は記録しない。業務変更の主体は作品側の既存の記録に残す。
 
-IdP側の停止は、発行済みのCodexia sessionとtokenを直ちには終了しない。緊急の停止はOwnerがConsoleで利用者を停止する。復元したDBは、バックアップ取得時点の利用者状態と割当に戻る。復元後は公開前に、取得後の停止と権限変更を再適用する。
+IdP側の停止は、発行済みのCodexia sessionとtokenを直ちには終了しない。緊急の停止はOwnerがConsoleで利用者を停止する。利用者の停止状態は`public.member.active`だけが保持する。認証側は同じ値を読み、別の停止状態を持たない。復元は公開前に、資格、MCPの委譲、未使用の招待を失効し、追加利用者全員を停止する。Ownerが確認して有効にした利用者だけが戻る。手順は[LINK: DOC-DEPLOYMENT-BACKUP-本番dbへの復元手順, 本番DBへの復元手順]が所有する。
 <<<
 
 [[/SECTION]]
@@ -109,7 +111,7 @@ TITLE: 利用者に提供しないもの
 [TEXT]
 MID: a74b3fece464c8088ba1f00cf5a41d6c
 STATEMENT: >>>
-ローカル推論の中継とMCP eventの購読はOwnerだけが使う。inboxの既読状態は作品単位であり、同じ作品の利用者間で共有する。
+inboxの既読状態は作品単位であり、同じ作品の利用者間で共有する。
 <<<
 
 [[/SECTION]]

@@ -52,7 +52,8 @@ export async function listProjectAudit(
        SELECT 'native:' || id, 'native-change-set',
           CASE WHEN jsonb_array_length(operations)=1 THEN operations->0->>'type' ELSE 'native.change-set.apply' END,
           CASE WHEN provenance->'details'->>'mode'='coauthor' THEN 'external-agent' ELSE 'owner' END,
-          CASE WHEN provenance->'details'->>'mode'='coauthor' THEN provenance->'details'->>'subject' ELSE approved_by END,
+          CASE WHEN provenance->'details'->>'mode'='coauthor' THEN provenance->'details'->>'subject'
+            ELSE COALESCE(application_result->>'appliedBy', approved_by) END,
           CASE WHEN provenance->'details'->>'mode'='coauthor' THEN provenance->'details'->>'clientId' END,
           applied_at, applied_at, write_set,
           (application_result->>'beforeProjectVersion')::integer,
@@ -91,12 +92,16 @@ export async function listProjectAudit(
            WHERE e.idempotency_key='portable:' || (i.value->>'payloadSha256') || ':' || e.document_id))
      )
      SELECT jsonb_build_object(
-       'id',id,'source',source,'operation',operation,'actorKind',actor_kind,'actorId',actor_id,'clientId',client_id,
+       'id',id,'source',source,'operation',operation,'actorKind',CASE WHEN member_actor THEN 'unknown' ELSE actor_kind END,
+       'actorId',actor_id,'clientId',client_id,
        'occurredAt', CASE WHEN occurred_at IS NULL THEN NULL ELSE to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END,
        'targets',targets,'beforeVersion',before_version,'afterVersion',after_version,
        'documentId',document_id,'baseRevisionId',base_revision_id,'revisionId',revision_id,'changeSetId',change_set_id,'proposalId',proposal_id
-     ) AS entry, to_char(sort_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_at
-     FROM entries WHERE $2::timestamptz IS NULL OR (sort_at,id) < ($2::timestamptz,$3::text)
+     ) || CASE WHEN member_actor THEN '{"actorMember":true}'::jsonb ELSE '{}'::jsonb END AS entry,
+       to_char(sort_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_at
+     FROM entries
+     CROSS JOIN LATERAL (SELECT actor_kind = 'owner' AND EXISTS(SELECT FROM member m WHERE m.user_id = actor_id) AS member_actor) actor
+     WHERE $2::timestamptz IS NULL OR (sort_at,id) < ($2::timestamptz,$3::text)
      ORDER BY sort_at DESC,id DESC LIMIT $4`,
     [projectId, before, beforeId, limit + 1],
   );

@@ -2676,6 +2676,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     projectId: ProjectId;
     changeSetId: ChangeSetId;
     expectedVersion: number;
+    appliedBy?: string;
   }): Promise<ChangeSetApplicationResult> {
     this.ensureWritable();
     await this.lockProject(command.projectId);
@@ -2690,7 +2691,12 @@ export class PostgresTransaction implements PersistenceTransaction {
       if (command.expectedVersion !== changeSet.version - 1) {
         throw conflict('change_set', changeSet.id, command.expectedVersion, changeSet.version);
       }
-      const stored = asJsonObject(row.application_result) as unknown as Omit<ChangeSetApplicationResult, 'replayed'>;
+      const { appliedBy: _, ...stored } = asJsonObject(row.application_result) as unknown as Omit<
+        ChangeSetApplicationResult,
+        'replayed'
+      > & {
+        appliedBy?: string;
+      };
       return { ...stored, replayed: true };
     }
     if (changeSet.status !== 'approved') {
@@ -2748,7 +2754,7 @@ export class PostgresTransaction implements PersistenceTransaction {
     await this.query('UPDATE change_set SET application_result = $3::jsonb WHERE project_id = $1 AND id = $2', [
       command.projectId,
       command.changeSetId,
-      toJson(resultWithoutReplay),
+      toJson({ ...resultWithoutReplay, appliedBy: command.appliedBy ?? changeSet.approvedBy }),
     ]);
     const finalRow = await this.query('SELECT * FROM change_set WHERE project_id = $1 AND id = $2', [
       command.projectId,

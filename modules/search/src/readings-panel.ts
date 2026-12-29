@@ -13,6 +13,7 @@ export function readingsSection(context: BrowserModuleContext, form: PanelForm, 
   const readings = element('input');
   const kind = element('input');
   const save = form.button('読みの提案を作成');
+  save.dataset.requires = 'propose';
 
   const call = async (id: string, input: unknown) => {
     const result = await context.invoke(id, input);
@@ -50,6 +51,7 @@ export function readingsSection(context: BrowserModuleContext, form: PanelForm, 
         item.append(element('strong', entry.surface), element('p', `読み: ${entry.readings.join('、')}`));
         if (entry.kind) item.append(element('small', entry.kind, 'help'));
         const remove = form.button(`読み「${entry.surface}」の削除案を作成`);
+        remove.dataset.requires = 'propose';
         listen(remove, 'search.readings.remove', () => ({ id: entry.id }), '削除案を作成しました。');
         item.append(remove);
         list.append(item);

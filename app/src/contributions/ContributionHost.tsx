@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { readActionChangeSet } from '../api-knowledge';
 import { moduleBrowserLoaders } from '../generated/browser-modules';
+import { useWorkAccess } from '../session-access';
 import type { BrowserJournal, JournalProposalOwnership } from '../storage/journal';
 import { Button } from '../ui/Button';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -93,6 +94,7 @@ export function MountedContribution({
   useLayoutEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
+  const access = useWorkAccess(projectId);
   // Callback identities change with workspace render state. Refresh their values
   // without remounting a live module panel or discarding in-flight search results.
   // The module panel calls them after the effect that mounted it, so they follow the committed props, not the render.
@@ -331,7 +333,12 @@ export function MountedContribution({
         </>
       ) : null}
       {keepAcrossSnapshots || basis !== null ? null : <p>作品の保存済みの版を読み込んでいます。</p>}
-      <div ref={elementRef} data-contribution={item.id} />
+      {/* Hides the controls a module marked with `data-requires`; the server checks every operation again. */}
+      <div
+        ref={elementRef}
+        data-contribution={item.id}
+        data-denies={[...(access.canPropose ? [] : ['propose']), ...(access.canPublish ? [] : ['publish'])].join(' ')}
+      />
     </article>
   );
 }

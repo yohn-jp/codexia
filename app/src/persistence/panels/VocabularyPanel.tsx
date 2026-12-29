@@ -47,7 +47,9 @@ export function VocabularyPanel({
   onOpen: (path: string) => void;
 }) {
   const { draft, setDraft, list, read, examples, search, busy } = vocabulary;
-  const { canWrite } = useWorkAccess(projectId);
+  // A change here is proposed, approved and applied in one step.
+  const { canPropose, canApprove } = useWorkAccess(projectId);
+  const canChange = canPropose && canApprove;
   useEffect(() => {
     if (projectId) void read(0);
   }, [projectId, manuscriptRevision, read]);
@@ -111,7 +113,7 @@ export function VocabularyPanel({
           <p className={style.note}>
             {draft.source ? `出典: ${draft.source.title}「${draft.source.quote}」` : (draft.sourceNotice ?? '出典なし')}
           </p>
-          {Boolean(canWrite) && (
+          {Boolean(canChange) && (
             <Button type="submit" tone="outline" size="control" disabled={busy || !draft.expression.trim()}>
               語彙庫に保存
             </Button>
@@ -184,7 +186,7 @@ export function VocabularyPanel({
                   原稿を開く
                 </Button>
               )}
-              {Boolean(canWrite) && (
+              {Boolean(canChange) && (
                 <Button type="button" tone="outline" size="control" disabled={busy} onClick={() => vocabulary.remove(entry.id)}>
                   解除
                 </Button>

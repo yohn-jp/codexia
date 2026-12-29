@@ -1,4 +1,4 @@
-create table "member" ("id" text not null primary key, "issuer" text not null, "subject" text not null, "suspended" boolean not null, "created_at" timestamptz not null);
+create table "member" ("id" text not null primary key, "issuer" text not null, "subject" text not null, "created_at" timestamptz not null);
 
 create table "member_invitation" ("id" text not null primary key, "digest" text not null unique, "issuer" text not null, "email" text, "subject" text, "expires_at" timestamptz not null, "created_at" timestamptz not null, "consumed_at" timestamptz, "revoked_at" timestamptz, "user_id" text, "link_state" text);
 

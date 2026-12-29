@@ -32,7 +32,10 @@ export interface AdmittedRequest {
   member: MemberAccess | undefined;
   /** Projects this principal may read; undefined for the owner. */
   allowedProjectIds: readonly string[] | undefined;
-  recheckMember: () => Promise<void>;
+  /** Re-reads the assignment, re-authorizes the operation and returns what the handler derives from it. */
+  recheckMember: () => Promise<
+    Pick<AdmittedRequest, 'member' | 'allowedProjectIds' | 'canReviewPrivateChangeSets' | 'mcpAllowedEffects' | 'resolvePublishingAuthor'>
+  >;
   projectId: string;
   isAuthor: boolean;
   ownerId: string | undefined;

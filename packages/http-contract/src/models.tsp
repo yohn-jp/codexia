@@ -2030,6 +2030,8 @@ model ProjectAuditEntryBody {
   source: "edit-operation" | "native-change-set" | "owner-operation" | "core-proposal";
   operation: string;
   actorKind: "owner" | "external-agent" | "unknown";
+  /** The actor is an additional user, who is neither of the kinds above. */
+  actorMember?: true;
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;

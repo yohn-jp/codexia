@@ -443,9 +443,10 @@ function createApiServer(
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
-        const run = () =>
+        const run = (current?: Awaited<ReturnType<typeof admitted.recheckMember>>) =>
           handler({
             ...admitted,
+            ...current,
             request: request.raw,
             response: reply.raw,
             reply,
@@ -454,14 +455,11 @@ function createApiServer(
             reject: (status, code, message) => json(status, { error: message, code }),
           });
         // A member's change is ordered against changes of that member's assignment and re-authorized inside that
-        // order. MCP entrances keep their own coauthor lock and apply nothing else directly.
+        // order. MCP clients change only through `withCoauthorGrant`, which takes the same member lock itself.
         const mutation = policy !== 'mcp' && policy !== 'mcp-module' && request.method !== 'GET' && request.method !== 'HEAD';
         try {
-          if (admitted.member && mutation) {
-            await withMemberMutationLock(admitted.member.userId, async () => {
-              await admitted.recheckMember();
-              await run();
-            });
+          if (admitted.member && mutation && !admitted.isBearer) {
+            await withMemberMutationLock(admitted.member.userId, async () => run(await admitted.recheckMember()));
           } else await run();
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
@@ -513,7 +511,8 @@ function createApiServer(
     runtime,
     actionHost,
     access,
-    localInferenceForProject: (projectId, authorization) => localInferenceBridges.forProject(projectId, authorization),
+    localInferenceForProject: (projectId, authorization, memberUserId) =>
+      localInferenceBridges.forProject(projectId, authorization, memberUserId),
     ...(eventAccess ? { eventPrincipalFor: eventAccess.principal } : {}),
     trustProxy,
   });
@@ -641,15 +640,17 @@ function createApiServer(
     socket.on('error', onError);
     void ready
       .then(async () => {
-        const { projectId, session, validateSession } = await requestAdmission.admitLocalInferenceUpgrade(request, () =>
+        const { projectId, memberUserId, session, validateSession } = await requestAdmission.admitLocalInferenceUpgrade(request, () =>
           ['mcp', 'assistant'].every(id => ['enabled-idle', 'active'].includes(runtime.status(id).availability)),
         );
         if (socket.destroyed || lifecycle.shuttingDown) return reject(503);
         // ws validates the handshake synchronously. Invalid handshakes never reserve a project.
-        if (localInferenceBridges.hasProject(projectId)) return reject(409);
+        if (localInferenceBridges.has(projectId, memberUserId)) return reject(409);
         if (localInferenceBridges.full) return reject(503);
         socket.off('error', onError);
-        sockets.handleUpgrade(request, socket, head, ws => localInferenceBridges.attach(projectId, session, ws, validateSession));
+        sockets.handleUpgrade(request, socket, head, ws =>
+          localInferenceBridges.attach(projectId, session, ws, validateSession, memberUserId),
+        );
       })
       .catch((error: unknown) => reject(isHttpFailure(error) ? error.status : 503));
   });

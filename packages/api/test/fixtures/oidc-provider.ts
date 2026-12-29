@@ -19,7 +19,7 @@ export async function startOidcProvider() {
   const idp = {
     issuer: '',
     subject: 'upstream-owner',
-    email: 'owner@example.test',
+    email: 'owner@example.test' as string | undefined,
     emailVerified: true,
     nonceOverride: undefined as string | undefined,
     audienceOverride: undefined as string | undefined,

@@ -197,6 +197,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 (
                     "sessions", "consents", "authorizationCodes", "firstOwnerGrants",
                     "ownerRecoveryGrants", "accessTokens", "refreshTokens", "mcpPermissions",
+                    "activeMembers", "memberDelegations", "pendingInvitations",
                 ),
                 0,
             )
