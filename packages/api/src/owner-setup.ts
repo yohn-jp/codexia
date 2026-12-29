@@ -114,7 +114,6 @@ export function createOwnerSetupApp(
     config.oauthIntrospectionClientSecret.length < 32 ||
     config.ownerSubject ||
     config.passkeyBootstrap ||
-    config.oidcIssuer ||
     (config.apiAudience && config.apiAudience !== `${origin.origin}/api`) ||
     (config.passkeyRpId && config.passkeyRpId !== origin.hostname)
   ) {

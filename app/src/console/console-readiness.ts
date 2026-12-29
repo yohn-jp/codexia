@@ -6,11 +6,10 @@ export function securityReadiness(passkeys: number, sessions: number): string {
   return `登録済みパスキー ${passkeys}件・有効なセッション ${sessions}件`;
 }
 
-export function identityReadiness({ status, managed }: OwnerIdentity['provider']): string {
-  if (managed === 'active') return '管理画面で設定した外部IDプロバイダーは有効です。';
-  if (managed === 'staged' || managed === 'verified') return '管理画面に有効化前の外部IDプロバイダー設定があります。';
-  if (status === 'operator-configured-unverified') return '運用者による設定があります。所有者との連携は未確認です。';
-  if (managed === 'disabled') return '管理画面で設定した外部IDプロバイダーは無効です。';
+export function identityReadiness(provider: OwnerIdentity['provider']): string {
+  if (provider === 'active') return '管理画面で設定した外部IDプロバイダーは有効です。';
+  if (provider === 'staged' || provider === 'verified') return '管理画面に有効化前の外部IDプロバイダー設定があります。';
+  if (provider === 'disabled') return '管理画面で設定した外部IDプロバイダーは無効です。';
   return '外部IDプロバイダーは未設定です。';
 }
 

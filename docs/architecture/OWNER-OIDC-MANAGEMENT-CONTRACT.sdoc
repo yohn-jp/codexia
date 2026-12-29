@@ -27,7 +27,7 @@ OIDC discovery、authorization code flow、署名とclaimの検証、accountの�
 
 Codexiaは、段階中／有効なproviderの参照、Ownerとの紐付けを示す証拠、操作状態を、アクセス制限された`codexia_auth` schemaに保存する。providerの資格情報は、参照先のSSO provider recordが保持する。有効な管理providerと現在の候補は、それぞれ最大1件である。候補ごとに別のSSO recordを持たせるため、資格情報のrotationや検証失敗があっても有効な設定を利用できる。公開時の選択には、既存の固定identity-provider key `codexia-owner-oidc`を使う。その背後にある段階中／有効なSSO recordの参照はserverが所有する。client secretは保護されたBetter Auth provider storageにだけ保存する。読取結果、receipt、例外、監査eventにsecretや生のID tokenを含めない。
 
-運用者は、保護されたruntime設定`CODEXIA_OIDC_ALLOWED_ORIGINS`で、許可する外部identity providerのoriginを正確に指定する。値はカンマ区切りのHTTPS originで、path、query、fragment、userinfoを含めない。初回有効化（R6）後の指定は `codexia-bootstrap run --oidc-allowed-origins <origin,...>` で行う。指定値に置き換え、空文字は解除する。`run` は追加と解除を示す承認の後にステージ済み設定を更新し、稼働中APIへの適用は `r8-auth-settings` を別に承認する。`plan` は差分の表示だけを行う。originの集合は公開アプリケーションorigin、Better Auth trusted origins、作者権限とは別に管理する。継続性を保つ移行期間中は、既存の設定issuerを利用可能な状態に保つ。管理originが空の場合もPasskey sign-inは利用できるが、管理providerの登録は受け付けない。
+運用者は、保護されたruntime設定`CODEXIA_OIDC_ALLOWED_ORIGINS`で、許可する外部identity providerのoriginを正確に指定する。値はカンマ区切りのHTTPS originで、path、query、fragment、userinfoを含めない。初回有効化（R6）後の指定は `codexia-bootstrap run --oidc-allowed-origins <origin,...>` で行う。指定値に置き換え、空文字は解除する。`run` は追加と解除を示す承認の後にステージ済み設定を更新し、稼働中APIへの適用は `r8-auth-settings` を別に承認する。`plan` は差分の表示だけを行う。originの集合は公開アプリケーションorigin、Better Auth trusted origins、作者権限とは別に管理する。管理originが空の場合もPasskey sign-inは利用できるが、管理providerの登録は受け付けない。
 
 候補のissuer metadataは、設定されたHTTPS issuerと正確に一致しなければならない。discoveryおよびserver側のOIDC要求では、各endpointを運用者が許可したoriginとruntimeの送信先ネットワーク制限に照らして検証する。DNS解決とredirectにも同じ制限を適用する。検証済みissuerを保存し、serverが生成したapplication callbackを使う。Ownerが選べるissuerは運用者の境界内に限られ、Owner sessionによって許可範囲を広げない。
 <<<
@@ -74,7 +74,7 @@ STATEMENT: >>>
 
 Better Authの`resolveUser`は、検証済みOIDC account keyとprovider参照の完全一致を比較する。有効providerを使ったsign-inは、設定済みの内部Ownerに記録されたissuerとsubjectに限り受け付ける。候補providerの受付にはOwner enrollment transactionを必要とする。別の既存account、異なるsubject、期限切れsession、置き換え済み候補ではfail closedにする。Ownerのcanonical IDとprofileを維持する。`disableImplicitSignUp`とresolverを組み合わせ、明示的なsignup要求を含むaccount作成を防ぐ。
 
-移行中、既存の`genericOAuth` providerは読取専用のままにする。検証済みOwnerは利用できるPasskeyを維持した状態で管理providerを登録し、明示的に有効化する。有効化とOwnerの継続性を実証した後に限り、配備側は旧sign-in経路を廃止できる。この操作で所有権を移行したり、userを再作成したり、下流OAuth issuer、grant、client allowlistを変更したりしない。
+上流OIDCの経路はこの管理providerだけである。運用者設定のprovider（`CODEXIA_OIDC_ISSUER`／`CLIENT_ID`／`CLIENT_SECRET`と`workspace-oidc` callback）は受け付けない。その設定が残る配備は、公開を閉じる前に更新を拒否する。移行は更新前の版で、利用できるPasskeyを確認し、管理providerの正規callbackを外部IdPへ登録し、Consoleで検証・有効化し、同じ内部Owner IDでsign-inできることを確かめてから旧設定を外す。未検証の`issuer + sub`の自動結合、secretの複製、Ownerの再作成はしない。移行は下流OAuth issuer、grant、client allowlistを変更しない。
 
 Better Authのproviderを直接変更するendpointは、Fastifyの受付で制限する。SSO recordの作成にはOwner専用の`providersLimit`を、保存済みrecordの更新・削除には`guardProviderMutation`を使う。アプリケーションはBetter Authへ処理を委譲する前に、実際のOwner sessionを検証する。pluginの行単位guardでも対象recordの管理ライフサイクルを確認し、有効なOwner紐付けを維持する。この防御によってpluginにissuer登録や下流client管理の権限を与えてはならない。
 <<<

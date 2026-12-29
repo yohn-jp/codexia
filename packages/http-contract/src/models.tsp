@@ -146,9 +146,8 @@ model OwnerSessionBody {
 
 model AuthMethodsBody {
   passkey: true;
-  upstreamOidc: boolean;
-  /** An owner-activated managed provider accepts sign-in. */
-  managedOidc: boolean;
+  /** The owner-activated OIDC provider accepts sign-in. */
+  oidc: boolean;
   ...Record<never>;
 }
 

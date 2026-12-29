@@ -156,7 +156,7 @@ TITLE: Better Auth単体構成におけるowner bearer
 [TEXT]
 MID: c73877561ad08c9825f86d34a10b4867
 STATEMENT: >>>
-Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。`CODEXIA_OIDC_ISSUER`、`CODEXIA_OIDC_CLIENT_ID`、`CODEXIA_OIDC_CLIENT_SECRET`は、上流OIDCを使う場合に限り一組で設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。MCPのresourceは同じoriginの`/mcp`に固定し、設定項目を持たない。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
+Better Auth単体構成には、`CODEXIA_AUTH_DATABASE_URL`、`CODEXIA_PUBLIC_ORIGIN`、`CODEXIA_AUTH_SECRET`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID`、`CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET`、`CODEXIA_OAUTH_OWNER_SUBJECT`、カンマ区切りの`CODEXIA_OAUTH_OWNER_CLIENT_IDS`が必要である。上流OIDCは起動入力を持たず、[LINK: DOC-ARCHITECTURE-OWNER-OIDC-MANAGEMENT-CONTRACT, 所有者が管理するOIDC登録と有効化]だけで設定する。`CODEXIA_API_AUDIENCE`の既定値は`<public-origin>/api`である。MCPのresourceは同じoriginの`/mcp`に固定し、設定項目を持たない。単体MCPには別のclient allowlistと、限定された`mcp:read`、`mcp:compute`、`mcp:propose` scope向けの明示的なproject割り当てを使う。secretは保護されたruntime設定から渡す。owner subjectは登録済みPasskeyまたは紐付け済みOIDC accountに対応する、安定したBetter Auth user IDである。author scopeには、検証済みowner identityと登録済みpublic clientの両方が必要である。
 
 上流OIDC providerには、`CODEXIA_PUBLIC_ORIGIN`とBetter Authのcallback routeから決まるHTTPS callback URIを完全一致で登録する。callback routeの定義はBetter AuthのAPI設定とルート契約に従い、本書に実行時の観測値を複製しない。
 
@@ -218,10 +218,10 @@ STATEMENT: >>>
 | 領域 | 採用する正本／限定的な変更 |
 | --- | --- |
 | Passkey | 公式`@better-auth/passkey` server／client pluginと、保守される`passkey` tableを既存の明示的な`migrate:auth` workflowで追加する。公開認証hostnameから導出したHTTPS originと安定したRP IDを設定する。任意のrequest headerから信頼するRP／originを導出しない。登録と認証ではuser verificationを強制する。 |
-| OIDC federation | 移行完了時に、固定必須の`genericOAuth` providerを保守対象の`@better-auth/sso` OIDC登録・管理経路に置き換える。独立して書き込めるprovider正本を二つ設けない。SAMLや組織provisioningを有効にしない。単一ownerが選ぶproviderは、email domainから推測せず、固定の登録済みprovider IDを使う。 |
+| OIDC federation | 上流OIDCは保守対象の`@better-auth/sso` OIDC登録・管理経路だけを使う。独立して書き込めるprovider正本を二つ設けない。SAMLや組織provisioningを有効にしない。単一ownerが選ぶproviderは、email domainから推測せず、固定の登録済みprovider IDを使う。 |
 | 下流OAuth | `@better-auth/oauth-provider` のOpaque発行・公式Introspection/Revocationと既存registryを利用する。`@better-auth/mcp` を併設しない。JWT Pluginと独自失効台帳は廃止する |
 | Users／accounts | 内部owner user IDと紐付け済みOAuth owner subjectを維持する。identityは正確な`(issuer, sub)` linkとして保存する。email一致、IdP claim単独、client指定owner、`accountLinking.trustedProviders`だけを根拠に所有権を与えない。 |
-| 設定／secret | 目標構成では`CODEXIA_OIDC_*`を必須startup入力としない。公開origin、owner ID、署名／DB secret、下流client ID、API resource、許可する外部IdP originは運用者が明示的に管理する。保守対象pluginのtableを使い、provider recordを制限されたauth schemaに保存する。UI／API応答ではsecretを書き込み専用とし、log、frontend build、telemetry、公開artifactに出力しない。database／backup accessを保護し、credentialをrotationできるようにする。 |
+| 設定／secret | 上流providerのissuerとclient credentialはstartup入力にしない。公開origin、owner ID、署名／DB secret、下流client ID、API resource、許可する外部IdP originは運用者が明示的に管理する。保守対象pluginのtableを使い、provider recordを制限されたauth schemaに保存する。UI／API応答ではsecretを書き込み専用とし、log、frontend build、telemetry、公開artifactに出力しない。database／backup accessを保護し、credentialをrotationできるようにする。 |
 | Schema / lifecycle | 明示的なoffline migration、最小権限 `codexia_auth_runtime` を維持。起動時migration、別DB、第二auth router、fallback、Core schema変更は禁止。owner ID、Passkey、承認済みclient、復旧journalを保持し、旧JWT互換は要求しない |
 
 OIDCの実行時登録では、Better Auth SSOの既定動作を制限する。登録・更新・削除を行えるのは、検証済みの所有者本人だけとし（`providersLimit`、`guardProviderMutation`）、当初は**有効なproviderを最大1件**にする。任意の認証済み利用者には403を返す。`disableImplicitSignUp`を設定し、`resolveUser`も使って、呼出元が`requestSignUp: true`を送っても未知の利用者を拒否する。外部IDを紐付けられるのは、所有者が開始し、短時間のみ有効で一度だけ使え、sessionに束縛された登録transactionと、完全に検証されたIdPの`issuer + sub`がそろう場合に限る。既存の内部owner IDを返し、profileを維持する。他の利用者に紐付いたsubjectと、未承認のissuer変更を拒否し、信頼境界を変えるときは所有者に改めて認証を求める。providerの削除・rotationによって所有者のidentityを暗黙に置き換えてはならない。
@@ -339,8 +339,8 @@ MID: 804b91b0692dadd9b47c04e761dd4f56
 STATEMENT: >>>
 | ID | 必要な証拠 |
 | --- | --- |
-| AUTH-01 | 空の`codexia_auth` schemaで`CODEXIA_OIDC_*`を設定せず、運用者の承認後にPasskey優先owner登録、再起動、sign-in、author API認可が成功すること。公開登録、owner重複、一度使った／期限切れbootstrap challengeが失敗すること。 |
-| AUTH-02 | 既存OIDC owner、project、署名済みtokenがauth-schema migration後も維持されること。Passkey登録が同一内部ownerに紐付くこと。WebAuthn assertionの欠落・偽造・誤RP／origin／challenge／user verificationが失敗し、重複登録と最後の手段の削除が拒否されること。 |
+| AUTH-01 | 空の`codexia_auth` schemaで上流providerを登録せず、運用者の承認後にPasskey優先owner登録、再起動、sign-in、author API認可が成功すること。公開登録、owner重複、一度使った／期限切れbootstrap challengeが失敗すること。 |
+| AUTH-02 | 既存Owner、project、発行済みgrantがauth-schema migration後も維持されること。Passkey登録が同一内部ownerに紐付くこと。WebAuthn assertionの欠落・偽造・誤RP／origin／challenge／user verificationが失敗し、重複登録と最後の手段の削除が拒否されること。 |
 | AUTH-03 | OIDC ownerの登録、rotation、無効化、再有効化が動作すること。未知の`issuer + sub`、偽装email一致、`requestSignUp: true`、非ownerによるSSO登録・変更、未承認／SSRF issuer、Discovery失敗をすべてfail closedとすること。error後も直前まで有効だったproviderとPasskeyが利用できること。 |
 | AUTH-04 | Desktop Web／consoleのCookie Session、Passkey、session／consent失効、再認証、draft保護、focus／keyboardを実browserで検証する。Native SwiftUIのPKCE／OS認証、Keychain rotation、draft保護を物理iPhoneで確認する。 |
 | AUTH-05 | iOS/MCP public-client PKCE、exact redirect、Opaque発行とresource束縛、機密clientの非cache Introspection、AT/RT種別混同拒否、issuer/audience/subject/client/scope/expiry検証、個別AT失効と兄弟AT維持、Consent/Code/AT/RTの原子的取消、同時rotation/reuse、offline grant、DB/authority停止を実PostgreSQLで検証。Desktop CookieのCSRF・即時Session失効、iOSの安定owner IDも検証する |

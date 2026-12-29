@@ -26,13 +26,6 @@ function csvSetting(suffix: string): string[] {
 }
 
 export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRuntimeConfig {
-  const oidcIssuer = readCodexiaEnvironment('OIDC_ISSUER')?.trim();
-  const oidcClientId = readCodexiaEnvironment('OIDC_CLIENT_ID')?.trim();
-  const oidcClientSecret = readCodexiaEnvironment('OIDC_CLIENT_SECRET');
-  const oidcFields = [oidcIssuer, oidcClientId, oidcClientSecret];
-  if (oidcFields.some(Boolean) && oidcFields.some(value => !value)) {
-    throw new Error('CODEXIA_OIDC_ISSUER, CODEXIA_OIDC_CLIENT_ID, and CODEXIA_OIDC_CLIENT_SECRET must be configured together');
-  }
   const passkeyBootstrapOwnerId = readCodexiaEnvironment('AUTH_PASSKEY_BOOTSTRAP_OWNER_ID')?.trim();
   const passkeyBootstrapOwnerEmail = readCodexiaEnvironment('AUTH_PASSKEY_BOOTSTRAP_OWNER_EMAIL')?.trim();
   const passkeyBootstrapOwnerName = readCodexiaEnvironment('AUTH_PASSKEY_BOOTSTRAP_OWNER_NAME')?.trim();
@@ -56,7 +49,6 @@ export function readBetterAuthMigrationConfig(requireOwner = true): BetterAuthRu
   return {
     databaseUrl: requiredSetting('AUTH_DATABASE_URL'),
     publicOrigin: requiredSetting('PUBLIC_ORIGIN'),
-    ...(oidcIssuer && oidcClientId && oidcClientSecret ? { oidcIssuer, oidcClientId, oidcClientSecret } : {}),
     authSecret: requiredSetting('AUTH_SECRET'),
     oauthIntrospectionClientId: requiredSetting('OAUTH_INTROSPECTION_CLIENT_ID'),
     oauthIntrospectionClientSecret: requiredSetting('OAUTH_INTROSPECTION_CLIENT_SECRET'),
@@ -113,7 +105,7 @@ async function main(): Promise<void> {
   requireExplicitApply(process.argv.slice(2));
   const installOwnerSetupSchema = readCodexiaEnvironment('AUTH_MODE') === 'setup-only';
   const config = readBetterAuthMigrationConfig(!installOwnerSetupSchema);
-  if (installOwnerSetupSchema && (config.ownerSubject || config.passkeyBootstrap || config.oidcIssuer)) {
+  if (installOwnerSetupSchema && (config.ownerSubject || config.passkeyBootstrap)) {
     throw new Error('The setup-only auth migration requires a fresh install');
   }
   await migrateBetterAuth({ ...config, installOwnerSetupSchema });

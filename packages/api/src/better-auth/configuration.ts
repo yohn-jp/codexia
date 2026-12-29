@@ -11,9 +11,6 @@ export interface BetterAuthRuntimeConfig {
   readonly publicOrigin: string;
   /** Explicit Passkey RP ID for an isolated setup listener on a production-host subdomain. */
   readonly passkeyRpId?: string;
-  readonly oidcIssuer?: string;
-  readonly oidcClientId?: string;
-  readonly oidcClientSecret?: string;
   /** Operator-approved HTTPS origins for owner-registered providers. Empty disables registration. */
   readonly oidcAllowedOrigins?: readonly string[];
   readonly authSecret: string;
@@ -38,7 +35,6 @@ export interface BetterAuthRuntimeConfig {
 }
 
 export interface BetterAuthBootstrapRegistration {
-  readonly ownerOidcSubject?: string;
   readonly passkeyRecoveryOwnerId?: string;
   readonly ownerSetup?: () => SetupRegistration | undefined;
   readonly setupProvisioningOwner?: () => string | undefined;
@@ -69,12 +65,6 @@ export interface ResolvedRuntimeConfiguration {
   readonly publicOrigin: URL;
   readonly passkeyRpId: string;
   readonly issuer: string;
-  /** Normalized upstream OIDC issuer without a trailing slash, when configured. */
-  readonly oidcIssuer: string | undefined;
-  /** The complete legacy OIDC tuple; present exactly when oidcIssuer is. */
-  readonly oidc:
-    | { readonly issuer: string; readonly configuredIssuer: string; readonly clientId: string; readonly clientSecret: string }
-    | undefined;
   readonly audience: string;
   /** Resource identifier of the public MCP endpoint; MCP tokens never share the owner API audience. */
   readonly mcpResource: string;
@@ -102,21 +92,12 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
     throw new Error('Passkey RP ID must be the public auth hostname or its parent domain');
   }
   const issuer = new URL('/api/auth', publicOrigin).toString();
-  const oidcValues = [config.oidcIssuer, config.oidcClientId, config.oidcClientSecret];
-  if (oidcValues.some(Boolean) && oidcValues.some(value => !value)) {
-    throw new Error('CODEXIA_OIDC_ISSUER, CODEXIA_OIDC_CLIENT_ID, and CODEXIA_OIDC_CLIENT_SECRET must be configured together');
-  }
-  const oidcIssuer = config.oidcIssuer
-    ? assertHttpsUrl(config.oidcIssuer, 'CODEXIA_OIDC_ISSUER', config.allowInsecureLoopbackForTests).toString().replace(/\/$/u, '')
-    : undefined;
   const audience = config.apiAudience ?? new URL('/api', publicOrigin).toString();
   assertHttpsUrl(audience, 'CODEXIA_API_AUDIENCE', config.allowInsecureLoopbackForTests);
   if (new URL(audience).pathname !== '/api') throw new Error('CODEXIA_API_AUDIENCE must identify the public API resource');
   const mcpResource = mcpResourceUrl(audience);
   if (
     !config.databaseUrl.trim() ||
-    (config.oidcClientId !== undefined && !config.oidcClientId.trim()) ||
-    (config.oidcClientSecret !== undefined && config.oidcClientSecret.length < 16) ||
     config.authSecret.length < 32 ||
     config.oauthIntrospectionClientId.trim() === '' ||
     config.oauthIntrospectionClientSecret.length < 16 ||
@@ -124,7 +105,7 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
     config.ownerClientIds.some(id => !id.trim())
   ) {
     throw new Error(
-      'Better Auth requires PostgreSQL, complete optional OIDC credentials, a 32-character auth secret, a confidential introspection client, and owner client IDs',
+      'Better Auth requires PostgreSQL, a 32-character auth secret, a confidential introspection client, and owner client IDs',
     );
   }
   if (
@@ -139,9 +120,5 @@ export function resolveRuntimeConfiguration(config: BetterAuthRuntimeConfig): Re
   const clientSecretStorageKey = createHmac('sha256', config.clientSecretStorageRoot ?? config.authSecret)
     .update(CLIENT_SECRET_STORAGE_PURPOSE)
     .digest('hex');
-  const oidc =
-    config.oidcIssuer && oidcIssuer && config.oidcClientId && config.oidcClientSecret
-      ? { issuer: oidcIssuer, configuredIssuer: config.oidcIssuer, clientId: config.oidcClientId, clientSecret: config.oidcClientSecret }
-      : undefined;
-  return { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpResource, clientSecretStorageKey };
+  return { publicOrigin, passkeyRpId, issuer, audience, mcpResource, clientSecretStorageKey };
 }
