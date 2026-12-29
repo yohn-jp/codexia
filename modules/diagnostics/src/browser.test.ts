@@ -1,71 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { find, TestDocument, TestElement, walk } from '../../../tests/helpers/browser-test-dom.js';
 import { browserModule } from './browser.js';
 
-type Listener = (event: Event) => void;
-
-class TestElement {
-  readonly tagName: string;
-  readonly children: TestElement[] = [];
-  readonly listeners = new Map<string, Listener[]>();
-  readonly attributes = new Map<string, string>();
-  textContent = '';
-  value = '';
-  type = '';
-  disabled = false;
-  rows = 0;
-  placeholder = '';
-
-  constructor(tagName: string) {
-    this.tagName = tagName;
-  }
-  append(...nodes: TestElement[]): void {
-    this.children.push(...nodes);
-  }
-  replaceChildren(...nodes: TestElement[]): void {
-    this.children.splice(0, this.children.length, ...nodes);
-  }
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-  addEventListener(name: string, listener: EventListenerOrEventListenerObject | null): void {
-    if (!listener) return;
-    const callbacks = this.listeners.get(name) ?? [];
-    callbacks.push(typeof listener === 'function' ? (listener as Listener) : event => listener.handleEvent(event));
-    this.listeners.set(name, callbacks);
-  }
-  removeEventListener(name: string, listener: EventListenerOrEventListenerObject | null): void {
-    this.listeners.set(
-      name,
-      (this.listeners.get(name) ?? []).filter(callback => callback !== listener),
-    );
-  }
-  dispatch(name: string): void {
-    const event = { type: name } as Event;
-    for (const callback of this.listeners.get(name) ?? []) callback(event);
-  }
-  click(): void {
-    if (!this.disabled) this.dispatch('click');
-  }
-}
-
-class TestDocument {
-  createElement(tagName: string): TestElement {
-    return new TestElement(tagName);
-  }
-}
-
 const snapshot = { projectId: 'fixture-work', projectVersion: 7 };
-
-function walk(root: TestElement): TestElement[] {
-  return [root, ...root.children.flatMap(walk)];
-}
-
-function find(root: TestElement, predicate: (node: TestElement) => boolean): TestElement {
-  const match = walk(root).find(predicate);
-  assert.ok(match, 'expected element');
-  return match;
-}
 
 function writingSection(root: TestElement): TestElement {
   return find(root, node => node.tagName === 'section' && node.children.some(child => child.textContent === '作品構成の文字数'));
@@ -75,8 +13,13 @@ function ok(data: Record<string, unknown>, actionSnapshot = snapshot): unknown {
   return { ok: true, snapshot: actionSnapshot, data };
 }
 
-function stats(totalCharCount: number, totalPages400: number, volumes: unknown[]): Record<string, unknown> {
-  return { totalCharCount, totalPages400, volumes, sceneById: {} };
+function stats(
+  totalCharCount: number,
+  totalPages400: number,
+  volumes: unknown[],
+  sceneById: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return { totalCharCount, totalPages400, volumes, sceneById };
 }
 
 const tree = {
@@ -133,11 +76,14 @@ const volumeStats = [
 async function mount(options: {
   invoke(actionId: string, input: unknown): Promise<unknown>;
   signal?: AbortSignal;
+  snapshot?: () => typeof snapshot;
 }): Promise<{ root: TestElement; dispose: () => void }> {
   const root = new TestElement('div');
   const context = {
     projectId: snapshot.projectId,
-    snapshot,
+    get snapshot() {
+      return options.snapshot?.() ?? snapshot;
+    },
     signal: options.signal ?? new AbortController().signal,
     invoke: options.invoke as never,
     propose: async () => ({}) as never,
@@ -162,7 +108,9 @@ test('shows existing multi-volume, chapter, and scene counts with Snapshot tree 
     const panel = await mount({
       invoke: async actionId => {
         calls.push(actionId);
-        return actionId === 'core.writing-stats' ? ok(stats(1200, 3, volumeStats)) : ok(tree);
+        return actionId === 'core.writing-stats'
+          ? ok(stats(1250, 4, volumeStats, { rootScene: { sceneId: 'rootScene', charCount: 50, pages400: 1 } }))
+          : ok(tree);
       },
     });
     const section = writingSection(panel.root);
@@ -180,7 +128,8 @@ test('shows existing multi-volume, chapter, and scene counts with Snapshot tree 
     assert.match(rendered, /第一章 · 800文字 · 400字換算2頁/u);
     assert.match(rendered, /朝の場面 · 400文字 · 400字換算1頁/u);
     assert.match(rendered, /第二巻 · 399文字 · 400字換算1頁/u);
-    assert.match(rendered, /1,200文字 · 400字換算3頁/u);
+    assert.match(rendered, /1,250文字 · 400字換算4頁/u);
+    assert.match(rendered, /作品直下のシーンは総計に含まれますが、巻・章内訳には含まれません/u);
     assert.equal(status.textContent, '集計を表示しています。');
     panel.dispose();
   } finally {
@@ -222,19 +171,26 @@ test('clears prior values on reread and ignores an older response', async () => 
   }
 });
 
-test('distinguishes a failed read from an empty work and keeps article diagnostics usable', async () => {
+test('distinguishes failed, zero-character structured, and empty reads while keeping article diagnostics usable', async () => {
   Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
   try {
     let statsReads = 0;
+    const zeroVolumeStats = [
+      {
+        volumeId: 'v1',
+        charCount: 0,
+        pages400: 0,
+        chapters: [{ chapterId: 'c1', charCount: 0, pages400: 0, scenes: [{ sceneId: 's1', charCount: 0, pages400: 0 }] }],
+      },
+    ];
     const panel = await mount({
       invoke: async actionId => {
         if (actionId === 'core.writing-stats') {
           statsReads += 1;
-          return statsReads === 1
-            ? { ok: false, snapshot, error: { code: 'READ_FAILED', message: '読取に失敗しました。' } }
-            : ok(stats(0, 0, []));
+          if (statsReads === 1) return { ok: false, snapshot, error: { code: 'READ_FAILED', message: '読取に失敗しました。' } };
+          return ok(stats(0, 0, statsReads === 2 ? zeroVolumeStats : []));
         }
-        if (actionId === 'core.tree') return ok({ ...tree, tree: { title: '空の作品', volumes: [] } });
+        if (actionId === 'core.tree') return ok(statsReads === 2 ? tree : { ...tree, tree: { title: '空の作品', volumes: [] } });
         return ok({
           analysis: { charCount: 2, sentenceCount: 1, frequentNouns: [], sentimentArc: { mean: 0 } },
           proseBalance: { dialogueRatio: 0 },
@@ -248,6 +204,16 @@ test('distinguishes a failed read from an empty work and keeps article diagnosti
     read.click();
     await settle();
     assert.match(status.textContent, /読取に失敗しました/u);
+    assert.doesNotMatch(status.textContent, /空作品/u);
+    read.click();
+    await settle();
+    assert.equal(status.textContent, '集計を表示しています。');
+    assert.match(
+      walk(section)
+        .map(node => node.textContent)
+        .join('\n'),
+      /作品「試作作品」 · 0文字 · 400字換算0頁/u,
+    );
     assert.doesNotMatch(status.textContent, /空作品/u);
     read.click();
     await settle();
@@ -265,6 +231,109 @@ test('distinguishes a failed read from an empty work and keeps article diagnosti
         .map(node => node.textContent)
         .join('\n'),
       /指摘はありませんでした/u,
+    );
+    panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('binds each reread label and both responses to the Snapshot current at its start', async () => {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    let currentSnapshot = snapshot;
+    const panel = await mount({
+      snapshot: () => currentSnapshot,
+      invoke: async actionId => {
+        const responseSnapshot = { ...currentSnapshot };
+        return actionId === 'core.writing-stats'
+          ? ok(stats(1250, 4, volumeStats), responseSnapshot)
+          : ok({ ...tree, snapshot: responseSnapshot }, responseSnapshot);
+      },
+    });
+    const section = writingSection(panel.root);
+    const target = find(section, node => node.textContent.startsWith('対象作品:'));
+    const read = find(section, node => node.tagName === 'button');
+
+    read.click();
+    await settle();
+    assert.match(target.textContent, /fixture-work · Snapshot 7/u);
+    currentSnapshot = { ...snapshot, projectVersion: 8 };
+    read.click();
+    await settle();
+
+    assert.match(target.textContent, /fixture-work · Snapshot 8/u);
+    assert.match(
+      walk(section)
+        .map(node => node.textContent)
+        .join('\n'),
+      /1,250文字 · 400字換算4頁/u,
+    );
+    assert.equal(find(section, node => node.tagName === 'output').textContent, '集計を表示しています。');
+    panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('rejects both responses when the Snapshot changes after a read has started', async () => {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    let currentSnapshot = snapshot;
+    let calls = 0;
+    const panel = await mount({
+      snapshot: () => currentSnapshot,
+      invoke: async actionId => {
+        calls += 1;
+        currentSnapshot = { ...snapshot, projectVersion: 8 };
+        const responseSnapshot = { ...currentSnapshot };
+        return actionId === 'core.writing-stats'
+          ? ok(stats(1250, 4, volumeStats), responseSnapshot)
+          : ok({ ...tree, snapshot: responseSnapshot }, responseSnapshot);
+      },
+    });
+    const section = writingSection(panel.root);
+    const target = find(section, node => node.textContent.startsWith('対象作品:'));
+    const read = find(section, node => node.tagName === 'button');
+    const status = find(section, node => node.tagName === 'output');
+
+    read.click();
+    await settle();
+
+    assert.equal(calls, 2);
+    assert.match(target.textContent, /fixture-work · Snapshot 7/u);
+    assert.match(status.textContent, /作品またはSnapshotが切り替わりました/u);
+    assert.equal(
+      walk(section).some(node => node.textContent.includes('1,250文字')),
+      false,
+    );
+    panel.dispose();
+  } finally {
+    if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});
+
+test('rejects a tree payload whose Snapshot differs from its action response', async () => {
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: new TestDocument() });
+  try {
+    const panel = await mount({
+      invoke: async actionId =>
+        actionId === 'core.writing-stats' ? ok(stats(1250, 4, volumeStats)) : ok({ ...tree, snapshot: { ...snapshot, projectVersion: 8 } }),
+    });
+    const section = writingSection(panel.root);
+    const read = find(section, node => node.tagName === 'button');
+    const status = find(section, node => node.tagName === 'output');
+
+    read.click();
+    await settle();
+
+    assert.match(status.textContent, /作品またはSnapshotが切り替わりました/u);
+    assert.equal(
+      walk(section).some(node => node.textContent.includes('1,250文字')),
+      false,
     );
     panel.dispose();
   } finally {

@@ -55,7 +55,7 @@ STATEMENT: >>>
 [Mermaid 正本](https://github.com/yohn-jp/codexia/blob/main/docs/architecture/diagrams/user-2.mmd) · [設計図ポータル](https://yohn-jp.github.io/codexia/architecture/?diagram=user-2)
 
 - **作品と構成:** 作成、インポート、選択、再開、巻・章・シーン・ノートの作成・移動を許された API 操作へ結び付ける。存在しない文書の直接リンクを空の編集画面で成功扱いしない。
-- **文章診断の作品構成文字数:** Desktop Web の `diagnostics.analysis` に、現在の作品・固定 Snapshot に対する読み取り専用の「作品構成の文字数」欄を設ける。総文字数・400字換算と、巻→章→シーンの文字数・換算値は `core.writing-stats` の返値をそのまま表示し、表示側で数え直し・合算しない。文書名は同じ Snapshot の `core.tree` から対応する階層順・IDで参照する。取得前、総文字数0の空作品、取得失敗を区別し、再取得開始時に前回値を消す。作品または Snapshot の切替え後に古い応答を表示しない。取得操作は本文診断と執筆を待たせない。
+- **文章診断の作品構成文字数:** Desktop Web の `diagnostics.analysis` に、現在の作品・Snapshot に対する読み取り専用の「作品構成の文字数」欄を設ける。再取得の開始時に作品とSnapshotを束縛し、そのラベルと `core.writing-stats`・`core.tree` の応答Snapshot（および `core.tree` 内のSnapshot）が一致した場合だけ表示する。総文字数・400字換算と、巻→章→シーンの文字数・換算値は `core.writing-stats` の返値をそのまま表示し、表示側で数え直し・合算しない。文書名は同じSnapshotの `core.tree` から対応する階層順・IDで参照する。内訳は返値が提供する巻→章→シーンの範囲に限り、作品直下のシーンは総計に含まれるが巻・章内訳に含まれないことを示す。取得前、総文字数0かつ構造のない空作品、取得失敗を区別し、0文字でも巻・章・シーンがあれば空作品としない。再取得開始時に前回値を消し、作品またはSnapshotの切替え後に古い応答を表示しない。取得操作は本文診断と執筆を待たせない。
 - **Desktopで執筆を再開する条件:** この端末に保存した文番号は本文のハッシュが一致した場合に使う。端末間で引き継ぐ文番号には、位置を記録した本文と一致する保存済みRevisionのIDを添える。文書を開いた時点でそのIDがない、Revisionが異なる、または編集中の本文がそのRevisionと異なる場合は、文番号を適用せず、原稿と現在の選択を保護する。
 - **原稿:** DesktopはCodeMirror、iOSはUIKit UITextView/TextKit 2ベースのネイティブ編集面でIME・カーソル・選択・undoを保護する。読書表示や日本語組版の変更は Markdown 原稿への暗黙の編集としない。
 - **履歴:** 元 Revision の表示、比較、復元を分ける。復元は新しい Revision を作り、過去の確定内容を破壊しない。

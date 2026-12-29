@@ -41,17 +41,22 @@ function isSnapshot(value: unknown, expected: SnapshotId): boolean {
   );
 }
 
-async function invokeForSnapshot(context: BrowserModuleContext, id: string): Promise<Data> {
+async function invokeForSnapshot(context: BrowserModuleContext, id: string, snapshot: SnapshotId): Promise<Data> {
   const result = await context.invoke(id, {});
   if (!result.ok) throw new Error(result.error.message);
-  if (!isSnapshot(result.snapshot, context.snapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+  if (!isSnapshot(result.snapshot, snapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
   return result.data as Data;
 }
 
 type WritingScene = { sceneId: string; charCount: number; pages400: number };
 type WritingChapter = { chapterId: string; charCount: number; pages400: number; scenes: WritingScene[] };
 type WritingVolume = { volumeId: string; charCount: number; pages400: number; chapters: WritingChapter[] };
-type WritingStats = { totalCharCount: number; totalPages400: number; volumes: WritingVolume[] };
+type WritingStats = {
+  totalCharCount: number;
+  totalPages400: number;
+  volumes: WritingVolume[];
+  sceneById: Record<string, WritingScene>;
+};
 type TreeScene = { id: string; title: string };
 type TreeChapter = { id: string; title: string; scenes: TreeScene[] };
 type TreeVolume = { id: string; title: string; chapters: TreeChapter[] };
@@ -88,6 +93,7 @@ function renderWritingStats(form: PanelForm, stats: WritingStats, tree: WritingT
   }
   return form.stack(
     form.help(`作品「${tree.title}」 · ${amount(stats.totalCharCount, stats.totalPages400)}`),
+    form.help('内訳は巻・章内のシーンです。作品直下のシーンは総計に含まれますが、巻・章内訳には含まれません。'),
     ...(stats.volumes.length > 0 ? [volumes] : []),
   );
 }
@@ -106,17 +112,21 @@ function mountWritingBalance(root: HTMLElement, context: BrowserModuleContext, f
     results.replaceChildren();
     read.textContent = '再取得';
     status.textContent = '固定Snapshotの集計を取得しています…';
+    target.textContent = `対象作品: ${context.projectId} · Snapshotを確認しています`;
     try {
+      const readSnapshot = { ...context.snapshot };
+      target.textContent = `対象作品: ${readSnapshot.projectId} · Snapshot ${readSnapshot.projectVersion}`;
       const [statsData, treeData] = await Promise.all([
-        invokeForSnapshot(context, 'core.writing-stats'),
-        invokeForSnapshot(context, 'core.tree'),
+        invokeForSnapshot(context, 'core.writing-stats', readSnapshot),
+        invokeForSnapshot(context, 'core.tree', readSnapshot),
       ]);
       if (context.signal.aborted || current !== generation) return;
       const stats = statsData as unknown as WritingStats;
-      const { snapshot, tree } = treeData as unknown as WritingTree;
-      if (!isSnapshot(snapshot, context.snapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
+      const { snapshot: treeSnapshot, tree } = treeData as unknown as WritingTree;
+      if (!isSnapshot(treeSnapshot, readSnapshot)) throw new Error('作品またはSnapshotが切り替わりました。もう一度取得してください。');
       results.append(renderWritingStats(form, stats, tree));
-      status.textContent = stats.totalCharCount === 0 ? '空作品です（文字数は0です）。' : '集計を表示しています。';
+      const hasStructure = stats.volumes.length > 0 || Object.keys(stats.sceneById).length > 0;
+      status.textContent = stats.totalCharCount === 0 && !hasStructure ? '空作品です（文字数は0です）。' : '集計を表示しています。';
     } catch (error) {
       if (context.signal.aborted || current !== generation) return;
       results.replaceChildren();
