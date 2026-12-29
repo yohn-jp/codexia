@@ -108,6 +108,23 @@ export function orderKeyAt(position: number): string {
   return String(position).padStart(10, '0');
 }
 
+/**
+ * Replacement order keys for a portable work. Stored keys can exceed the archive bound; such sibling groups are ranked,
+ * keeping the listed (canonical) order. Documents that keep their key are absent from the result.
+ */
+export function portableOrderKeys(
+  documents: readonly { readonly id: string; readonly parentId: string | null; readonly orderKey: string }[],
+): ReadonlyMap<string, string> {
+  const groups = new Map<string | null, (typeof documents)[number][]>();
+  for (const document of documents) groups.set(document.parentId, [...(groups.get(document.parentId) ?? []), document]);
+  const ranked = new Map<string, string>();
+  for (const siblings of groups.values()) {
+    if (siblings.every(document => document.orderKey.length <= ORDER_KEY_MAX_LENGTH)) continue;
+    for (const [index, document] of siblings.entries()) ranked.set(document.id, orderKeyAt(index + 1));
+  }
+  return ranked;
+}
+
 /** Return a decimal order key after every existing text-ordered key without rewriting them. */
 export function nextOrderKey(orderKeys: readonly string[]): string {
   const last = [...orderKeys].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)).at(-1);

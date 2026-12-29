@@ -4,17 +4,16 @@ import {
   canonicalJsonText,
   isPrivatePublishingPath,
   ORDER_KEY_MAX_LENGTH,
-  orderKeyAt,
   PRIVATE_PUBLISHING_PATHS,
   PUBLISHING_EPISODES_KEY,
   parsePublishingEpisodesRecord,
+  portableOrderKeys,
 } from '@codexia/contracts';
 import { isStoryMetadataPath, isStructuredNotes, parseStoryEntityMetadata } from '@codexia/contracts/story-notes';
 import {
   ASSERTION_STATUSES,
   type AssertionId,
   CORE_DOCUMENT_PATHS,
-  type Document,
   type DocumentId,
   EVIDENCE_ROLES,
   EVIDENCE_STATUSES,
@@ -519,18 +518,6 @@ async function* archiveAnchorBatches(reader: PersistenceReader, projectId: Proje
   if (batch.length) yield batch;
 }
 const emptyUnresolved = (): WorkArchive['evidence']['unresolved'] => ({ anchors: [], mentions: [], assertionEvidence: [] });
-
-/** Stored keys can exceed the archive bound; rank such sibling groups, keeping the listed (canonical) order. */
-function portableOrderKeys(documents: readonly Document[]): ReadonlyMap<string, string> {
-  const groups = new Map<DocumentId | null, Document[]>();
-  for (const document of documents) groups.set(document.parentId, [...(groups.get(document.parentId) ?? []), document]);
-  const ranked = new Map<string, string>();
-  for (const siblings of groups.values()) {
-    if (siblings.every(document => document.orderKey.length <= ORDER_KEY_MAX_LENGTH)) continue;
-    for (const [index, document] of siblings.entries()) ranked.set(document.id, orderKeyAt(index + 1));
-  }
-  return ranked;
-}
 
 export async function exportWorkArchive(persistence: Persistence, projectId: ProjectId): Promise<WorkArchive> {
   return persistence.read(async reader => {

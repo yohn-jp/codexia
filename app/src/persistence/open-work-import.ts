@@ -3,7 +3,7 @@
  * existing `codexia-work/v1` exchange payload. It writes nothing: the caller hands the result to the import API once, so a
  * rejected ZIP creates no work. History, deleted documents, settings, Knowledge and Evidence are not carried over.
  */
-import { OPEN_WORK_EXPORT_BYTES, ORDER_KEY_MAX_LENGTH, orderKeyAt } from '@codexia/contracts';
+import { OPEN_WORK_EXPORT_BYTES, portableOrderKeys } from '@codexia/contracts';
 import { BlobReader, type FileEntry, ZipReader } from '@zip.js/zip.js';
 import { z } from 'zod';
 
@@ -82,31 +82,29 @@ function parse<T>(schema: z.ZodType<T>, text: string): T {
   return result.data;
 }
 
-/** Stored order keys can exceed the exchange bound; rank such sibling groups in the listed (canonical) order. */
-function exchangeOrderKeys(documents: readonly { id: string; parentId: string | null; orderKey: string }[]): Map<string, string> {
-  const siblings = new Map<string | null, typeof documents>();
-  for (const document of documents) siblings.set(document.parentId, [...(siblings.get(document.parentId) ?? []), document]);
-  const keys = new Map<string, string>();
-  for (const group of siblings.values()) {
-    const ranked = group.some(document => document.orderKey.length > ORDER_KEY_MAX_LENGTH);
-    for (const [index, document] of group.entries()) keys.set(document.id, ranked ? orderKeyAt(index + 1) : document.orderKey);
+/**
+ * The file entries, after bounding the whole archive from its listing: every entry counts, whether or not it is read.
+ * Path safety is the library's strict filename validation; a name may not be used twice or as both file and directory.
+ */
+async function listFiles(reader: ZipReader<Blob>): Promise<Map<string, FileEntry>> {
+  const entries = await reader.getEntries();
+  if (entries.length > MAX_ENTRIES || entries.reduce((total, entry) => total + entry.uncompressedSize, 0) > OPEN_WORK_EXPORT_BYTES)
+    tooLarge();
+  uniqueBy(entries, entry => entry.filename.replace(/\/$/u, ''));
+  const files = new Map(entries.filter((entry): entry is FileEntry => !entry.directory).map(entry => [entry.filename, entry]));
+  for (const { filename } of entries) {
+    const segments = filename.split('/');
+    for (let length = 1; length < segments.length; length++) if (files.has(segments.slice(0, length).join('/'))) broken();
   }
-  return keys;
+  return files;
 }
 
 async function project(reader: ZipReader<Blob>) {
-  const entries = await reader.getEntries();
-  if (entries.length > MAX_ENTRIES) tooLarge();
-  const files = uniqueBy(
-    entries.filter((entry): entry is FileEntry => !entry.directory),
-    entry => entry.filename,
-  );
+  const files = await listFiles(reader);
   const manifestEntry = files.get('manifest.json');
   if (!manifestEntry) broken();
-  if (manifestEntry.uncompressedSize > OPEN_WORK_EXPORT_BYTES) tooLarge();
   const manifest = parse(manifestSchema, decode(await inflate(manifestEntry, manifestEntry.uncompressedSize)));
   const proofs = uniqueBy(manifest.files, proof => proof.path);
-  if (manifest.files.reduce((total, proof) => total + proof.bytes, 0) > OPEN_WORK_EXPORT_BYTES) tooLarge();
   for (const proof of manifest.files) if (files.get(proof.path)?.uncompressedSize !== proof.bytes) broken();
 
   /** A file the manifest lists, verified against its declared size and hash. */
@@ -130,7 +128,7 @@ async function project(reader: ZipReader<Blob>) {
   const live = manifest.documents.filter(document => document.deletedAt === null);
   const liveIds = new Set(live.map(document => document.id));
   uniqueBy(live, document => document.path);
-  const orderKeys = exchangeOrderKeys(live);
+  const orderKeys = portableOrderKeys(live);
   let markdownBytes = 0;
   const documents: (Omit<(typeof live)[number], 'path' | 'headRevisionId' | 'deletedAt'> & {
     title: string;
