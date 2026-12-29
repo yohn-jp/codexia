@@ -3639,6 +3639,31 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
   assert.equal(byKind(plain, 'previous-scene-tail').length, 0);
 
   files.set('manuscript/vol-main/ch-main-1/sc-2.md', `冒頭。${'中'.repeat(3000)}末尾。`);
+  files.set('manuscript/vol-main/ch-main-1/sc-3.md', '後'.repeat(4000));
+  files.set(
+    'plot/volumes/vol-main/chapters/ch-main-1/scenes/sc-2.yaml',
+    yaml({
+      id: 'sc-2',
+      title: 'sc-2',
+      type: 'scene',
+      volume: 'vol-main',
+      chapter: 'ch-main-1',
+      order: 2,
+      location: 'loc-inn',
+      manuscript: 'manuscript/vol-main/ch-main-1/sc-2.md',
+    }),
+  );
+  files.set('bible/locations/loc-inn.yaml', yaml({ id: 'loc-inn', type: 'location', name: '宿' }));
+  files.set('bible/characters/char-uma/voice.yaml', 'first_person: 私\n');
+  const usual = await build({ purpose: 'continuation', budget: undefined });
+  assert.equal(usual.budget, 12_000);
+  assert.deepEqual(
+    byKind(usual, 'entity').map(value => value.entityId),
+    ['loc-inn', 'char-uma'],
+    'long scenes still leave room for who and where at the default budget',
+  );
+  assert.match(JSON.stringify(byKind(usual, 'entity')), /first_person/u);
+  assert.equal(byKind(usual, 'vocabulary').length, 2);
   for (const [purpose, kept] of [
     ['continuation', /末尾。$/u],
     ['revision', /^冒頭。/u],
@@ -3646,7 +3671,7 @@ test('writing context gathers both neighbors, linked entities and rated vocabula
     const small = await build({ purpose, budget: 2048 });
     assert.match(String(byKind(small, 'manuscript')[0]?.text), kept);
     assert.ok(small.truncations.some(item => item.kind === 'manuscript'));
-    assert.ok(small.omissions.some(item => item.ref?.sceneId === 'sc-1'));
+    assert.ok(small.omissions.length > 0 && small.omissions.every(item => item.ref));
     assert.ok(small.used <= small.budget);
   }
 

@@ -41,7 +41,10 @@ export async function buildStoryContextPackage(
   const native = await nativeKnowledge(reader, story, request.sceneId);
   const author = request.scope === 'author';
   const { purpose } = request;
-  const writing = purpose && author ? await writingContextParts(story, request.sceneId, purpose, listVocabulary) : { parts: [], gaps: [] };
+  const writing =
+    purpose && author
+      ? await writingContextParts(story, request.sceneId, purpose, request.budget, listVocabulary)
+      : { parts: [], gaps: [] };
   if (purpose && author && !native.available) writing.gaps.push({ code: 'knowledge-projection-unavailable' });
   const assembled = sceneContextPackage(
     story,
@@ -61,14 +64,15 @@ export async function buildStoryContextPackage(
   };
 }
 
-/** The identity needed to read an omitted part again. */
-function partReference(value: unknown): Record<string, string> {
+/** The identity needed to read an omitted part again; scene-wide lists are read again through their scene. */
+function partReference(value: unknown, sceneId: string): Record<string, string> {
   const source = (value ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(
-    ['sceneId', 'entityId', 'entryId', 'knowledgeId', 'path', 'revision'].flatMap(key =>
+  const identity = Object.fromEntries(
+    ['sceneId', 'entityId', 'entryId', 'knowledgeId', 'subject', 'predicate', 'path', 'revision'].flatMap(key =>
       typeof source[key] === 'string' ? [[key, source[key]]] : [],
     ),
   );
+  return Object.keys(identity).length ? identity : { sceneId };
 }
 
 type ThreadContextMeaning = 'planted' | 'advanced' | 'payoff';
@@ -233,7 +237,7 @@ function sceneContextPackage(
       omissions.push({
         kind: scope === 'author' ? part.kind : 'scoped-context',
         reason: 'budget',
-        ...(purpose && scope === 'author' ? { ref: partReference(part.value) } : {}),
+        ...(purpose && scope === 'author' ? { ref: partReference(part.value, sceneId) } : {}),
       });
       continue;
     }

@@ -7,7 +7,7 @@ import type { StoryEntity } from './types.js';
 
 export type WritingPurpose = 'continuation' | 'revision';
 
-/** Excerpt and list bounds in code points and entries; the request budget still applies on top. */
+/** Excerpt and list bounds in code points and entries; excerpts also shrink with the request's byte budget. */
 const PREVIOUS_TAIL_LENGTH = 1200;
 const NEXT_HEAD_LENGTH = 600;
 const VOCABULARY_PAGE = 100;
@@ -34,7 +34,7 @@ function manuscriptText(story: LoadedStorySnapshot, scene: StoryEntity) {
   return { path: file.path, revision: file.revision, text };
 }
 
-function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side: 'previous' | 'next', gaps: WritingGap[]) {
+function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side: 'previous' | 'next', budget: number, gaps: WritingGap[]) {
   if (sceneId === undefined) {
     gaps.push({ code: `no-${side}-scene` });
     return undefined;
@@ -46,7 +46,9 @@ function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side:
     return undefined;
   }
   const characters = Array.from(manuscript.text);
-  const length = side === 'previous' ? PREVIOUS_TAIL_LENGTH : NEXT_HEAD_LENGTH;
+  // Leaves room in a small budget for who is on stage and what the author prefers.
+  const length =
+    side === 'previous' ? Math.min(PREVIOUS_TAIL_LENGTH, Math.floor(budget / 24)) : Math.min(NEXT_HEAD_LENGTH, Math.floor(budget / 48));
   const excerpt = side === 'previous' ? characters.slice(-length) : characters.slice(0, length);
   return {
     kind: side === 'previous' ? 'previous-scene-tail' : 'next-scene-head',
@@ -65,8 +67,12 @@ function neighbor(story: LoadedStorySnapshot, sceneId: string | undefined, side:
 function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[], gaps: WritingGap[]): WritingPart[] {
   const related = new Map<string, Array<{ sceneId: string; relation: string }>>();
   for (const sceneId of sceneIds) {
-    for (const link of story.links) {
-      if (link.from !== sceneId || link.kind === 'manuscript') continue;
+    const location = story.entities.get(sceneId)?.raw.location;
+    const links = [
+      ...(typeof location === 'string' && location ? [{ to: location, kind: 'location' }] : []),
+      ...story.links.filter(link => link.from === sceneId && link.kind !== 'manuscript'),
+    ];
+    for (const link of links) {
       const entity = story.entities.get(link.to);
       if (entity && !RELATED_TYPES.has(entity.type)) continue;
       const linkedFrom = related.get(link.to) ?? [];
@@ -82,6 +88,7 @@ function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[]
       gaps.push({ code: 'linked-entity-missing', entityId, sceneId: linkedFrom[0]?.sceneId });
       continue;
     }
+    const voice = file.path.endsWith('/profile.yaml') ? story.files.get(file.path.replace(/profile\.yaml$/, 'voice.yaml')) : undefined;
     parts.push({
       kind: 'entity',
       value: {
@@ -93,6 +100,7 @@ function relatedEntities(story: LoadedStorySnapshot, sceneIds: readonly string[]
         path: file.path,
         revision: file.revision,
         notes: file.content,
+        ...(voice ? { voice: { path: voice.path, revision: voice.revision, notes: voice.content } } : {}),
       },
     });
   }
@@ -126,6 +134,7 @@ export async function writingContextParts(
   story: LoadedStorySnapshot,
   sceneId: string,
   purpose: WritingPurpose,
+  budget: number,
   listVocabulary: (page: { offset: number; limit: number }) => Promise<ActionResult>,
 ): Promise<{ parts: WritingPart[]; gaps: WritingGap[] }> {
   const scene = requireStoryEntity(story, sceneId);
@@ -157,15 +166,15 @@ export async function writingContextParts(
       },
     },
   ];
-  for (const part of [neighbor(story, previousId, 'previous', gaps), neighbor(story, nextId, 'next', gaps)]) {
+  for (const part of [neighbor(story, previousId, 'previous', budget, gaps), neighbor(story, nextId, 'next', budget, gaps)]) {
     if (part) parts.push(part);
   }
   const surrounding = [sceneId, previousId, nextId].flatMap(id =>
     id === undefined ? [] : [{ sceneId: id, text: manuscriptText(story, requireStoryEntity(story, id))?.text ?? '' }],
   );
-  parts.push(...vocabulary(await listVocabulary({ offset: 0, limit: VOCABULARY_PAGE }), surrounding, gaps));
   // A continuation also carries who and what the preceding scene left on stage.
   const linkSources = purpose === 'continuation' && previousId !== undefined ? [sceneId, previousId] : [sceneId];
   parts.push(...relatedEntities(story, linkSources, gaps));
+  parts.push(...vocabulary(await listVocabulary({ offset: 0, limit: VOCABULARY_PAGE }), surrounding, gaps));
   return { parts, gaps };
 }
