@@ -169,7 +169,7 @@ export function LibraryPanel({
           <summary className={libraryStyle.summary}>作品のエクスポート・インポート</summary>
           <p>
             交換用の作品 JSON には、現在の Markdown 本文、構成、知識、根拠、作者データを収録します。離脱用 ZIP には保存済みの Revision
-            履歴も含まれます。
+            履歴も含まれます。離脱用 ZIP の取り込みは作品名・目次・現在の原稿だけを新しい作品にします（完全な復元ではありません）。
           </p>
           {project !== null && (
             <Button
@@ -201,14 +201,14 @@ export function LibraryPanel({
             </Button>
           )}
           <label className={libraryStyle.label} htmlFor={`${idPrefix}-pg-work-import`}>
-            作品JSONをインポート（既存作品は上書きしません）
+            作品JSON・離脱用ZIPをインポート（既存作品は上書きしません）
           </label>
           <input
             id={`${idPrefix}-pg-work-import`}
             className={fieldStyle({ control: 'file' })}
             data-ux-control="LIB-01.C"
             type="file"
-            accept=".json,application/json"
+            accept=".json,application/json,.zip,application/zip"
             disabled={transfer.busy || loading}
             onChange={event => void importPortableWork(event)}
           />

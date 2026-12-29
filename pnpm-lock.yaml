@@ -324,6 +324,9 @@ importers:
       '@xstate/react':
         specifier: 6.1.0
         version: 6.1.0(@types/react@19.3.4)(react@19.3.1)(xstate@5.33.5)
+      '@zip.js/zip.js':
+        specifier: 2.29.0
+        version: 2.29.0
       better-auth:
         specifier: catalog:production
         version: 1.7.31(@opentelemetry/api@1.9.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
