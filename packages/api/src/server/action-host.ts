@@ -8,6 +8,7 @@ import {
   type ModuleAction,
   type ModuleActionContext,
   type ModuleId,
+  type ProposalCreator,
   type ProposalEvidence,
   type SnapshotId,
   snapshotKey,
@@ -17,7 +18,7 @@ import type { ActionHostContext, DomainJobActionExecutor } from '@codexia/module
 import { type JobEvent, JobHistoryError, type JobHistoryStore } from '../job-history-store.js';
 import { actionFailure } from './action-result.js';
 import type { CoreActionBuilder } from './core-actions.js';
-import type { AdmittedRequest, WithCoauthorGrant } from './handler-context.js';
+import type { AdmittedRequest, MayApply, WithCoauthorGrant } from './handler-context.js';
 import { httpFailure } from './http-support.js';
 import type { ProjectAccess } from './project-access.js';
 import type { ReceiptReader } from './receipt-read.js';
@@ -66,6 +67,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     evidence?: ProposalEvidence[],
     requestedId?: string,
     coauthor?: CoauthorGrant,
+    creator?: ProposalCreator,
   ): Promise<ChangeProposal> =>
     store.propose(
       projectId,
@@ -77,6 +79,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
         ...(evidence?.length ? { evidence } : {}),
       },
       coauthor,
+      creator,
     );
   return (
     projectId: string,
@@ -97,6 +100,9 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
     pinnedRead = false,
     requireCurrentMcpAssignment?: AdmittedRequest['requireCurrentMcpAssignment'],
   ): ApiActionHost => {
+    const creator: ProposalCreator = receiptReader
+      ? { subject: receiptReader.userId, clientId: receiptReader.clientId }
+      : { subject: actorId };
     const host: ApiActionHost = {
       projectId,
       reader,
@@ -109,7 +115,7 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           : buildCoreActions(
               projectId,
               source,
-              actorId,
+              source === 'mcp' && receiptReader ? `mcp:${receiptReader.clientId}:${receiptReader.userId}` : actorId,
               async () => {
                 if (authorizeProposal) {
                   await authorizeProposal();
@@ -138,11 +144,12 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
           throw httpFailure(400, 'INVALID_PROPOSAL_ID', 'Proposal ID must contain 1 to 128 letters, numbers, underscores, or hyphens');
         const requestSignal = proposalSignal ?? signal;
         if (signal.aborted || requestSignal.aborted) throw httpFailure(499, 'ACTION_CANCELLED', 'Proposal request was cancelled');
-        const propose = (grant?: CoauthorGrant) => proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId, grant);
+        const propose = (grant?: CoauthorGrant) =>
+          proposeAs(projectId, reader.snapshot, operations, source, evidence, proposalId, grant, creator);
         const proposal =
           source === 'mcp' && withCoauthorGrant
-            ? await withCoauthorGrant(grant => {
-                const included = canApplyCoauthorProposal(operations);
+            ? await withCoauthorGrant((grant, mayApply) => {
+                const included = canApplyCoauthorProposal(operations) && mayApply(operations);
                 if (!grant || !included) return propose();
                 return propose({
                   ...grant,
@@ -161,10 +168,15 @@ export function createActionHostFactory(deps: ActionHostDependencies) {
       findProposal: async (proposalId: string) => {
         if (access === 'public') return undefined;
         if (source === 'mcp' && authorizeProposal) await authorizeProposal();
-        const find = async (grant?: CoauthorGrant) => {
+        const find = async (grant?: CoauthorGrant, mayApply: MayApply = () => true) => {
           const status = await store.getProposal?.(projectId, proposalId);
           if (!status || !isVisibleProposal(status, canReviewPrivateChangeSets && source !== 'mcp')) return undefined;
-          const effectiveGrant = canApplyCoauthorProposal(status.proposal.operations) ? grant : undefined;
+          const { operations } = status.proposal;
+          const effectiveGrant = canApplyCoauthorProposal(operations) && mayApply(operations) ? grant : undefined;
+          const author = status.createdBy;
+          if (author && (author.subject !== creator.subject || author.clientId !== creator.clientId)) {
+            throw Object.assign(new Error('Proposal identity belongs to another actor or mode'), { code: 'proposal_identity_conflict' });
+          }
           if (
             source === 'mcp' &&
             (Boolean(status.coauthor) !== Boolean(effectiveGrant) ||

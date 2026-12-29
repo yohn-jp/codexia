@@ -95,7 +95,10 @@ test('OAuth consent context is denied to a session that is not the configured ow
     audience: 'https://codexia.example.test/api',
     mcpResource: 'https://codexia.example.test/mcp',
   });
-  await assert.rejects(operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'), /limited to the configured owner/u);
+  await assert.rejects(
+    operations.getConsentContext(new Headers({ cookie: 'x=y' }), 'client_id=c'),
+    /limited to the owner and active members/u,
+  );
 });
 
 test('Better Auth refuses partial upstream OIDC settings', () => {
@@ -255,11 +258,12 @@ test('the existing OAuth writer lock orders a coauthor commit with mode changes 
   assert.deepEqual(events, []);
   release();
   await Promise.all([writing, ...changes]);
+  // Withdrawals first wait for a sign-in callback, so grants already queued behind the writer go ahead of them.
   assert.deepEqual(events, [
     'committed',
-    '/api/auth/codexia/owner-security/mcp-clients/set',
     '/api/auth/oauth2/token',
     '/api/auth/oauth2/revoke',
+    '/api/auth/codexia/owner-security/mcp-clients/set',
     '/api/auth/codexia/owner-security/revoke-consent',
   ]);
 });

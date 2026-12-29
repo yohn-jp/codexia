@@ -3,12 +3,18 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { FastifySchema, FastifyServerOptions, HTTPMethods } from 'fastify';
 import generated from './generated/http-contract.json' with { type: 'json' };
+import type { MemberPermission } from './member-access.js';
 
 export interface ContractAdmission {
   kind: 'api' | 'persistence' | 'public' | 'mcp' | 'mcp-module' | 'auth' | 'backup' | 'setup' | 'share' | 'unserved';
   exactOrigin?: boolean;
   reauth?: 'session' | 'fresh' | 'credentials';
   mcp?: 'deny' | 'read' | 'propose' | 'descriptor';
+  /**
+   * What an additional user needs: a permission on the routed work, `filtered` when the handler restricts results to
+   * the assignment, `create`, or `read-then-effect` when the action decides. Absent means denied.
+   */
+  member?: MemberPermission | 'filtered' | 'create' | 'read-then-effect';
 }
 
 interface ContractRoute {
@@ -26,6 +32,13 @@ export const httpContract = generated as unknown as {
   schemas: { $id: string; [key: string]: unknown }[];
   routes: ContractRoute[];
 };
+
+/** The admission declaration of one operation, for a handler that admits its own request again. */
+export function httpContractAdmission(operationId: string): ContractAdmission {
+  const route = httpContract.routes.find(candidate => candidate.operationId === operationId);
+  if (!route) throw new Error(`HTTP contract operation ${operationId} is not declared`);
+  return route.admission;
+}
 
 /** Query defaults are owned by the TypeSpec source. Validators do not apply them (`useDefaults: false`). */
 export function httpContractQueryDefault(operationId: string, name: string): number {

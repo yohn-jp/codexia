@@ -591,6 +591,40 @@ RELATIONS:
   PATH: docs/architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc
 
 [REQUIREMENT]
+MID: 95961345ebbd43296be4b58f0bf4bd6e
+UID: REQ-AUTH-006
+TITLE: 招待した追加利用者の認可
+DECISION_STATUS: ACCEPTED
+DESIGN_OWNER: [追加利用者の認可契約](../architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/member-access.ts; packages/api/src/server/request-admission.ts; packages/http-contract/src/routes-core.tsp; packages/http-contract/src/routes-persistence.tsp
+VERIFICATION_IDENTIFIERS: packages/api/test/members.integration.test.ts
+STATEMENT: 招待した利用者だけを一度だけ登録し、権限は空から作品・操作単位で割り当て、停止と失効を即時に適用する
+RELATIONS:
+- TYPE: File
+  PATH: docs/architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc
+- TYPE: File
+  PATH: packages/api/src/members.ts
+- TYPE: File
+  PATH: packages/api/test/members.integration.test.ts
+
+[OBLIGATION]
+MID: 0dc2d7ef5e710f530a47c0f622a6af26
+UID: OBL-REQ-AUTH-006-O01
+TITLE: REQ-AUTH-006の成立を検証ケースで確認
+DESIGN_REFERENCE: [追加利用者の認可契約](../architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc)
+IMPLEMENTATION_IDENTIFIERS: packages/api/src/members.ts; packages/api/src/server/request-admission.ts; packages/http-contract/src/routes-core.tsp; packages/http-contract/src/routes-persistence.tsp
+SURFACE_IDENTIFIERS: routeId=GET /api/auth/codexia/owner-security/members; routeId=POST /api/auth/codexia/owner-security/members/invite; routeId=POST /api/auth/codexia/owner-security/members/invitation-revoke; routeId=POST /api/auth/codexia/owner-security/members/access; routeId=POST /api/auth/codexia/owner-security/members/status; routeId=POST /api/auth/codexia/owner-security/members/revoke-sessions; routeId=GET /api/auth/codexia/member/mcp-clients; routeId=POST /api/auth/codexia/member/mcp-clients/set; routeId=POST /api/auth/codexia/member/mcp-clients/remove; routeId=POST /api/auth/codexia/invitation/start
+TEST_IDS: TEST-AUTH-006-001
+STATEMENT: >>>
+登録された検証ケースで [LINK: REQ-AUTH-006, 親要求] の成立を確認する。
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-006
+- TYPE: File
+  PATH: packages/api/src/members.ts
+
+[REQUIREMENT]
 MID: 1da786a43f72f653d2cd7d1a3551d9f6
 UID: REQ-API-001
 TITLE: HTTP操作契約の特定
@@ -2311,6 +2345,16 @@ STATEMENT: 実PostgreSQLと制御可能なOIDC providerで、本人確認前の�
 RELATIONS:
 - TYPE: Parent
   VALUE: REQ-AUTH-005
+
+[TEST]
+MID: 70204e555ab9082db5203ae9df13ee4f
+UID: TEST-AUTH-006-001
+TITLE: 招待の一回限りの消費、作品単位の認可、停止
+EXECUTION_SCOPE: PRODUCT
+STATEMENT: 実PostgreSQLと制御可能なOIDC providerで、招待の拒否と一回限りの登録、権限が空の状態、2利用者の分離、MCPの委譲、停止を確認する。
+RELATIONS:
+- TYPE: Parent
+  VALUE: REQ-AUTH-006
 
 [TEST]
 MID: 445b67648bfb9ff548d962c23e7d3a2e

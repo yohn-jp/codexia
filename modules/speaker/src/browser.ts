@@ -102,6 +102,7 @@ function attributionRow(
   const picker = select(form, ['不明 / モブ', ''], ...candidates.map((candidate): [string, string] => [candidate.name, candidate.id]));
   if (attribution.speakerEntityId) picker.value = attribution.speakerEntityId;
   const confirm = form.button('この話者をレビュー案として確定', 'primary');
+  confirm.dataset.requires = 'propose';
   const onConfirm = async () => {
     confirm.disabled = true;
     try {
@@ -148,6 +149,7 @@ function mountAttribution(root: HTMLElement, context: BrowserModuleContext, form
   count.min = '1';
   count.max = '1000';
   const updateCount = form.button('話者数のレビュー案を作成');
+  updateCount.dataset.requires = 'propose';
   const needScene = () => {
     if (scenes.value) return false;
     status.textContent = '先にシーンを選択してください。';
@@ -693,6 +695,7 @@ function mountEvaluation(root: HTMLElement, context: BrowserModuleContext, form:
   const run = form.button('全シーンを評価', 'primary');
   const refresh = form.button('保存済みレポートを再読込');
   const train = form.button('訂正データからモデルを再学習');
+  train.dataset.requires = 'propose';
   const report = form.section('評価レポート');
   const gatesView = form.section('規則ゲート');
   const names = { scenes: new Map<string, string>(), characters: new Map<string, string>() };

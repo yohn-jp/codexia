@@ -27,12 +27,13 @@ import { deriveModuleHttpRoutes } from './http-contributions.js';
 import { type JobEvent, JobHistoryError, JobHistoryStore } from './job-history-store.js';
 import { LocalInferenceBridges, MAX_LOCAL_INFERENCE_FRAME_BYTES } from './local-inference-bridge.js';
 import { readMcpChangeSets } from './mcp-events.js';
+import { type MemberAccessStore, PostgresMemberAccessStore } from './member-access.js';
 import type { OAuthMcpOptions } from './oauth-mcp.js';
 import type { OAuthOwnerOptions } from './oauth-owner.js';
 import { RecentActivityStore } from './recent-activity-store.js';
 import { createActionHostFactory } from './server/action-host.js';
 import { createCoreActionBuilder } from './server/core-actions.js';
-import type { AdmissionPolicy, Handler, RuntimeHttpHost, SendJson } from './server/handler-context.js';
+import type { AdmissionPolicy, AssignmentView, Handler, RuntimeHttpHost, SendJson } from './server/handler-context.js';
 import { createAuthHandlers } from './server/handlers/auth.js';
 import { createContributionInvoker } from './server/handlers/module-contribution.js';
 import { createPersistenceHandlers } from './server/handlers/persistence.js';
@@ -120,6 +121,8 @@ export interface ApiServerOptions {
   oauthMcp?: OAuthMcpOptions;
   /** Better Auth is the standalone OIDC and OAuth provider when configured. */
   betterAuth?: ReturnType<typeof createBetterAuthRuntime>;
+  /** Additional users' assignments; without it only the owner is admitted. */
+  memberAccess?: MemberAccessStore;
   /** Injectable event-stream time source for deterministic lifetime verification. */
   eventStreamClock?: EventStreamClock;
   /** Exact HTTPS browser origins allowed to call the API cross-origin with bearer tokens. */
@@ -204,6 +207,7 @@ function createApiServer(
     access,
     requestScopes,
     lifecycle,
+    ...(options.memberAccess ? { memberAccess: options.memberAccess } : {}),
   });
   const staticDir = options.staticDir ?? resolve(process.cwd(), 'app/dist');
   if (!options.hostDatabase) throw new Error('PostgreSQL host database is required for job history');
@@ -267,7 +271,7 @@ function createApiServer(
       }
     });
   const publishJobEvent = (event: JobEvent): void => {
-    jobEventStreams.publish(`data: ${JSON.stringify(event)}\n\n`);
+    jobEventStreams.publish(`data: ${JSON.stringify(event)}\n\n`, event.jobId);
   };
   const unsubscribeJobLifecycle = runtime.subscribeJobLifecycle(async (workerLifecycle: WorkerJobLifecycleSnapshot) => {
     try {
@@ -363,6 +367,7 @@ function createApiServer(
 
   const handlers: Record<string, Handler> = {
     ...createPlatformHandlers({
+      ...(options.memberAccess ? { memberAccess: options.memberAccess } : {}),
       persistence: options.persistence,
       lifecycle,
       profileStartup,
@@ -428,9 +433,10 @@ function createApiServer(
         const json: SendJson = (status, value) => {
           void reply.code(status).type('application/json; charset=utf-8').send(value);
         };
-        try {
-          await handler({
+        const run = async (view?: AssignmentView) =>
+          handler({
             ...admitted,
+            ...view,
             request: request.raw,
             response: reply.raw,
             reply,
@@ -438,6 +444,12 @@ function createApiServer(
             json,
             reject: (status, code, message) => json(status, { error: message, code }),
           });
+        // A member's change is ordered against changes of that member's assignment and re-authorized inside that
+        // order. MCP clients change only through `withCoauthorGrant`, which takes the same member lock itself.
+        const mutation = policy !== 'mcp' && policy !== 'mcp-module' && request.method !== 'GET' && request.method !== 'HEAD';
+        try {
+          if (mutation && !admitted.isBearer) await admitted.commit(run);
+          else await run();
         } catch (error) {
           if (reply.raw.headersSent || reply.sent) {
             reply.raw.destroy(error instanceof Error ? error : undefined);
@@ -464,6 +476,16 @@ function createApiServer(
     'mcp_clients_get',
     'mcp_clients_set_post',
     'mcp_clients_remove_post',
+    'members_get',
+    'members_invite_post',
+    'members_invitation_revoke_post',
+    'members_access_post',
+    'members_status_post',
+    'members_sessions_revoke_post',
+    'member_mcp_clients_get',
+    'member_mcp_clients_set_post',
+    'member_mcp_clients_remove_post',
+    'member_invitation_start_post',
   ]);
   const requiredHandler = (operationId: string) => {
     const found = handlers[operationId];
@@ -478,7 +500,8 @@ function createApiServer(
     runtime,
     actionHost,
     access,
-    localInferenceForProject: (projectId, authorization) => localInferenceBridges.forProject(projectId, authorization),
+    localInferenceForProject: (projectId, authorization, memberUserId) =>
+      localInferenceBridges.forProject(projectId, authorization, memberUserId),
     ...(eventAccess ? { eventPrincipalFor: eventAccess.principal } : {}),
     trustProxy,
   });
@@ -606,15 +629,17 @@ function createApiServer(
     socket.on('error', onError);
     void ready
       .then(async () => {
-        const { projectId, session, validateSession } = await requestAdmission.admitLocalInferenceUpgrade(request, () =>
+        const { projectId, memberUserId, session, validateSession } = await requestAdmission.admitLocalInferenceUpgrade(request, () =>
           ['mcp', 'assistant'].every(id => ['enabled-idle', 'active'].includes(runtime.status(id).availability)),
         );
         if (socket.destroyed || lifecycle.shuttingDown) return reject(503);
         // ws validates the handshake synchronously. Invalid handshakes never reserve a project.
-        if (localInferenceBridges.hasProject(projectId)) return reject(409);
+        if (localInferenceBridges.has(projectId, memberUserId)) return reject(409);
         if (localInferenceBridges.full) return reject(503);
         socket.off('error', onError);
-        sockets.handleUpgrade(request, socket, head, ws => localInferenceBridges.attach(projectId, session, ws, validateSession));
+        sockets.handleUpgrade(request, socket, head, ws =>
+          localInferenceBridges.attach(projectId, session, ws, validateSession, memberUserId),
+        );
       })
       .catch((error: unknown) => reject(isHttpFailure(error) ? error.status : 503));
   });
@@ -721,7 +746,12 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   const { CODEXIA_IOS_REDIRECT_URI, createBetterAuthRuntime } = await import('./better-auth.js');
   const [iosClientId] = ownerClientIds;
   if (ownerClientIds.length !== 1 || !iosClientId) throw new Error('Exactly one iOS OAuth owner client is required');
+  const memberAccess = new PostgresMemberAccessStore(() => {
+    if (!persistenceOptions) throw new Error('PostgreSQL persistence is not ready');
+    return persistenceOptions.hostDatabase;
+  });
   const betterAuth = createBetterAuthRuntime({
+    memberAccess,
     databaseUrl: databaseUrl,
     publicOrigin: publicOrigin,
     ...betterAuthOidcSettings,
@@ -774,6 +804,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
       audience: betterAuth.mcpResource,
       introspectAccessToken: betterAuth.introspectAccessToken,
       projectIdsFor: betterAuth.mcpClientProjectIds,
+      isActiveMember: betterAuth.isActiveMember,
       ownerClientIds,
       ownerSubject: ownerSubject,
     };
@@ -803,6 +834,7 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
         oauthOwner,
         oauthMcp,
         betterAuth,
+        memberAccess,
         closeBetterAuthOnShutdown: true,
         ...(corsAllowedOrigins ? { corsAllowedOrigins } : {}),
         trustProxy: readCodexiaEnvironment('API_SOCKET') === undefined && readCodexiaEnvironment('TRUST_PROXY') === '1',

@@ -197,6 +197,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
                 (
                     "sessions", "consents", "authorizationCodes", "firstOwnerGrants",
                     "ownerRecoveryGrants", "accessTokens", "refreshTokens", "mcpPermissions",
+                    "activeMembers", "memberDelegations", "pendingInvitations",
                 ),
                 0,
             )
@@ -214,7 +215,7 @@ class ProtectedRecoveryTests(unittest.TestCase):
             def check(value, remaining=none):
                 path.write_text(json.dumps(value))
                 path.chmod(0o600)
-                with patch.object(observer, "json_sql", return_value=remaining):
+                with patch.object(observer, "sql", return_value="t"), patch.object(observer, "json_sql", return_value=remaining):
                     return observer.require_revocation_complete(directory, record)
 
             with self.assertRaises(ValueError):

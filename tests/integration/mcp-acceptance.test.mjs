@@ -1308,7 +1308,7 @@ test('[TEST-MCPV-004-001] native Knowledge MCP tools preserve PostgreSQL scope, 
   );
   const changeSet = proposed.data.changeSet;
   assert.equal(changeSet.status, 'proposed');
-  assert.equal(changeSet.provenance.actorId, 'owner');
+  assert.equal(changeSet.provenance.actorId, 'mcp:acceptance-mcp:owner');
   assert.equal(changeSet.provenance.details.origin, 'external-agent');
   assert.equal(changeSet.operations[0].type, 'knowledge.merge');
   assert.equal(

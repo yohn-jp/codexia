@@ -49,6 +49,7 @@ CodexiaはPostgreSQLを基盤とする執筆環境です。最小構成のCore�
 | Passkey優先のログイン、任意のOIDC管理、API OAuth、BOLA防止 | [API認証と認可](architecture/API-AUTHN-AUTHZ.sdoc) — 現在の挙動と採用済み目標。配備証拠ではない |
 | 主体・URL・HTTP認可契約 | [経路認可](architecture/ROUTE-AUTHORIZATION-CONTRACT.sdoc) — URL、主体、method、setup/owner状態ごとのAPI権限 |
 | Ownerが管理するOIDC | [Owner管理OIDC契約](architecture/OWNER-OIDC-MANAGEMENT-CONTRACT.sdoc) — 登録、有効化、Revisionの規則 |
+| 追加利用者の招待と認可 | [追加利用者の認可契約](architecture/MEMBER-AUTHORIZATION-CONTRACT.sdoc) — 招待、作品・操作単位の権限、停止と監査 |
 | HTTP APIの要求・応答・エラー契約 | [API契約](architecture/API-CONTRACT.sdoc) — 意味上のAPI契約、競合、復旧。method/path、DTO、operationIdはTypeSpecが所有する |
 | HTTP/APIをスキーマ先行で定義する目標 | [TypeSpec → Fastify/Orval](architecture/HTTP-PLATFORM-MIGRATION.sdoc) — スキーマ先行のFastify経路、生成クライアント、受入条件 |
 | MCP OAuthのリソースメタデータと操作スコープ | [単独MCP OAuth](architecture/MCP-OAUTH.sdoc) |

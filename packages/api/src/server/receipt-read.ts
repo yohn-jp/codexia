@@ -14,8 +14,10 @@ export function canReadReceipt(
 
 /** Public proposal content and review state remain visible; private application/actor evidence is a separate authority. */
 export function discloseProposalStatus(status: ProposalStatus, owner: boolean, reader?: ReceiptReader): ProposalStatus {
-  if (!status.coauthor || canReadReceipt(owner, reader, status.coauthor)) return status;
-  const { coauthor: _coauthor, approvedByOperationId: _approvers, ...visible } = status;
+  // The creator is kept for retry identity and audit, not for other readers of the proposal.
+  const { createdBy: _creator, ...recorded } = status;
+  if (!status.coauthor || canReadReceipt(owner, reader, status.coauthor)) return recorded;
+  const { coauthor: _coauthor, approvedByOperationId: _approvers, ...visible } = recorded;
   return { ...visible, applications: [] };
 }
 

@@ -4700,7 +4700,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   assert.equal(result.ok, true, JSON.stringify(result));
   if (!result.ok) throw new Error('Native proposal failed');
   const proposed = (result.data as { changeSet: import('@codexia/persistence-contracts').ChangeSet }).changeSet;
-  assert.equal(proposed.authorId, 'owner');
+  assert.equal(proposed.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(proposed.provenance.details.origin, 'external-agent');
   assert.equal(await native.persistence.read(reader => reader.getKnowledgeNode(projectId, nodeId)), undefined);
   const approvalPath = `/api/v1/persistence/projects/${projectId}/changesets/${proposed.id}`;
@@ -4754,7 +4754,7 @@ it('native actions use real PostgreSQL through direct and composed OAuth admissi
   assert.ok(nestedResult.ok, JSON.stringify(nestedResult));
   if (!nestedResult.ok) throw new Error('Nested proposal failed');
   const nestedChange = (nestedResult.data as { changeSet: import('@codexia/persistence-contracts').ChangeSet }).changeSet;
-  assert.equal(nestedChange.authorId, 'owner');
+  assert.equal(nestedChange.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(nestedChange.provenance.details.origin, 'external-agent');
   assert.equal(nestedChange.status, 'proposed');
 });
@@ -5456,7 +5456,7 @@ it('restores a manuscript revision only through an approved native ChangeSet and
   const { changeSet, replayed } = result.data;
   assert.equal(replayed, false);
   assert.equal(changeSet.status, 'proposed');
-  assert.equal(changeSet.authorId, 'owner');
+  assert.equal(changeSet.authorId, 'mcp:codexia-mcp:owner');
   assert.equal(changeSet.provenance.details.origin, 'external-agent');
   const [operation] = changeSet.operations;
   assert.equal(changeSet.operations.length, 1);

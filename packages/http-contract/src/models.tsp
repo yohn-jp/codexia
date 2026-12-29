@@ -164,10 +164,25 @@ model OAuthConsentContextBody {
   ...Record<never>;
 }
 
+alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
+
+/** Present for an additional user only; the owner is unrestricted. */
+model ApiSessionMember {
+  userId: string;
+  createProjects: boolean;
+  projects: ApiSessionMemberProject[];
+}
+
+model ApiSessionMemberProject {
+  projectId: string;
+  permissions: MemberPermission[];
+}
+
 model ApiSessionBody {
   ownerId: string;
   authenticated: true;
   authorScope: string;
+  member?: ApiSessionMember;
   ...Record<unknown>;
 }
 
@@ -2011,6 +2026,8 @@ model ProjectAuditEntryBody {
   source: "edit-operation" | "native-change-set" | "owner-operation" | "core-proposal";
   operation: string;
   actorKind: "owner" | "external-agent" | "unknown";
+  /** The actor is an additional user, who is neither of the kinds above. */
+  actorMember?: true;
   actorId: string | null;
   clientId: string | null;
   occurredAt: string | null;

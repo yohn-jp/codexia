@@ -77,6 +77,7 @@ function mountCandidates(root: HTMLElement, context: BrowserModuleContext, form:
           form.el('span', `${candidate.occurrenceCount} 回`),
         );
         const ignore = form.button('候補から外す');
+        ignore.dataset.requires = 'propose';
         const onIgnore = async () => {
           ignore.disabled = true;
           try {
@@ -123,6 +124,7 @@ function mountDictionary(root: HTMLElement, context: BrowserModuleContext, form:
     tone.append(option);
   }
   const save = form.button('同義語グループを提案', 'primary');
+  save.dataset.requires = 'propose';
   const status = form.status();
   const onClick = async () => {
     const group = words.value

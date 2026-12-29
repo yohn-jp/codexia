@@ -2,11 +2,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { type ActionDescriptor, MCP_OAUTH_SCOPE_BY_EFFECT, protectedResourceMetadataUrl } from '@codexia/contracts';
 import type { FastifyRequest, HTTPMethods } from 'fastify';
 import type { EventStreamAuthorization } from '../auth-credentials.js';
+import { withMemberMutationLock } from '../better-auth/mutation-lock.js';
 import type { createBetterAuthRuntime } from '../better-auth.js';
+import type { ContractAdmission } from '../http-contract.js';
+import {
+  hasPermission,
+  type MemberAccess,
+  type MemberAccessStore,
+  type MemberPermission,
+  mayApplyOperations,
+  permittedProjectIds,
+} from '../member-access.js';
 import { createOAuthMcpAuthenticator, type OAuthMcpOptions, type OAuthMcpPrincipal } from '../oauth-mcp.js';
 import { createOAuthOwnerAuthenticator, type OAuthOwnerOptions } from '../oauth-owner.js';
 import { OAuthAuthenticationError } from '../oauth-token.js';
-import type { Admission, AdmitRequest, WithCoauthorGrant } from './handler-context.js';
+import type { Admission, AdmitRequest, AdmittedRequest, MayApply, WithCoauthorGrant } from './handler-context.js';
 import {
   CORS_HEADERS,
   httpFailure,
@@ -32,6 +42,7 @@ export function createRequestAdmission(dependencies: {
   access: ReturnType<typeof createProjectAccess>;
   requestScopes: RequestScopes;
   lifecycle: ServerLifecycle;
+  memberAccess?: MemberAccessStore;
 }) {
   const {
     betterAuth,
@@ -42,6 +53,7 @@ export function createRequestAdmission(dependencies: {
     access,
     requestScopes,
     lifecycle,
+    memberAccess,
   } = dependencies;
   const authenticateOAuthOwner = oauthOwner ? createOAuthOwnerAuthenticator(oauthOwner) : undefined;
   const authenticateOAuthMcp = oauthMcp ? createOAuthMcpAuthenticator(oauthMcp) : undefined;
@@ -135,10 +147,10 @@ export function createRequestAdmission(dependencies: {
       }
     }
   };
-  const admitOwnerCookieSession = async (headers: Headers, write: boolean) => {
+  const admitOwnerCookieSession = async (headers: Headers, write: boolean, members = false) => {
     let session: Awaited<ReturnType<typeof betterAuth.admitOwnerSession>>;
     try {
-      session = await betterAuth.admitOwnerSession(headers, { write, fresh: false });
+      session = await betterAuth.admitOwnerSession(headers, { write, fresh: false, members });
     } catch {
       throw httpFailure(503, 'OWNER_SESSION_UNAVAILABLE', 'Owner session verification is unavailable');
     }
@@ -147,6 +159,32 @@ export function createRequestAdmission(dependencies: {
       throw httpFailure(401, 'UNAUTHORIZED', 'A valid owner session is required');
     }
     return session;
+  };
+  /** The stored assignment, read again for every decision. A user without one holds no permission. */
+  const readMember = async (userId: string): Promise<MemberAccess> => {
+    let access: MemberAccess | undefined;
+    try {
+      if (!memberAccess) throw new Error('Member authorization is not configured');
+      access = await memberAccess.read(userId);
+    } catch {
+      throw httpFailure(503, 'MEMBER_AUTHORIZATION_UNAVAILABLE', 'Member permissions could not be read');
+    }
+    const found = access ?? { userId, active: true, createProjects: false, projects: new Map() };
+    if (!found.active) throw httpFailure(403, 'MEMBER_SUSPENDED', 'This account is suspended');
+    return found;
+  };
+  /** `requirement` is the route's `x-codexia-admission` declaration. */
+  const assertMemberOperation = (access: MemberAccess, requirement: ContractAdmission['member'], projectId: string): void => {
+    const denied = () => httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
+    if (!requirement) throw denied();
+    if (requirement === 'filtered') return;
+    if (requirement === 'create') {
+      if (!access.createProjects) throw denied();
+      return;
+    }
+    // Hiding an unassigned work matches the response for a work that does not exist.
+    if (!projectId || !hasPermission(access, projectId, 'read')) throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
+    if (requirement !== 'read-then-effect' && !hasPermission(access, projectId, requirement)) throw denied();
   };
   const admit: AdmitRequest = async (request, response, params, query, policy, deadline, declared) => {
     if (declared?.exactOrigin && !sameOrigin(request, trustProxy)) {
@@ -178,6 +216,7 @@ export function createRequestAdmission(dependencies: {
     };
     let oauthPrincipal: ReturnType<NonNullable<typeof authenticateOAuthOwner>['authorize']> | undefined;
     let sessionOwnerId: string | undefined;
+    let memberId: string | undefined;
     let streamAuthorization: EventStreamAuthorization | undefined;
     // Cookie credentials can only establish an author principal on author API routes.
     if (needsAuth && request.headers.cookie && (await betterAuth.hasSessionCookie(request.headers.cookie))) {
@@ -185,13 +224,15 @@ export function createRequestAdmission(dependencies: {
         throw httpFailure(403, 'AMBIGUOUS_CREDENTIALS', 'Send only one authentication credential');
       }
       if (policy === 'api' || policy === 'persistence') {
-        const session = await admitOwnerCookieSession(betterAuth.toHeaders(request.headers), !isRead);
+        const session = await admitOwnerCookieSession(betterAuth.toHeaders(request.headers), !isRead, true);
         sessionOwnerId = session.ownerId;
+        if (session.member) memberId = session.ownerId;
         const headers = betterAuth.toHeaders(request.headers);
         streamAuthorization = {
           expiresAt: session.expiresAt,
           sessionId: session.sessionId,
-          revalidate: async () => void (await admitOwnerCookieSession(headers, false)),
+          ...(session.member ? { memberUserId: session.ownerId } : {}),
+          revalidate: async () => void (await admitOwnerCookieSession(headers, false, true)),
         };
       }
     }
@@ -216,9 +257,16 @@ export function createRequestAdmission(dependencies: {
             });
         if (ownerClaims && authenticateOAuthOwner) {
           const owner = authenticateOAuthOwner;
-          oauthPrincipal = owner.authorize(ownerClaims);
+          const activeMember = async (subject: string) => (await betterAuth.isActiveMember?.(subject)) === true;
+          const member = await activeMember(ownerClaims.subject);
+          oauthPrincipal = owner.authorize(ownerClaims, member);
+          if (member) memberId = oauthPrincipal.subject;
           streamAuthorization = {
-            revalidate: async () => void owner.authorize(await owner.verify(bearer)),
+            ...(member ? { memberUserId: oauthPrincipal.subject } : {}),
+            revalidate: async () => {
+              const claims = await owner.verify(bearer);
+              owner.authorize(claims, await activeMember(claims.subject));
+            },
             expiresAt: oauthPrincipal.expiresAt,
             oauthTokenId: oauthPrincipal.tokenId,
             oauthGrantId: oauthPrincipal.grantId,
@@ -226,6 +274,7 @@ export function createRequestAdmission(dependencies: {
           };
         } else if (authenticateOAuthMcp) {
           admittedMcpClient = await authenticateOAuthMcp.authorize(await authenticateOAuthMcp.verify(bearer));
+          if (admittedMcpClient.member) memberId = admittedMcpClient.userId;
         }
       } catch (error) {
         rejectOAuth(error);
@@ -250,12 +299,16 @@ export function createRequestAdmission(dependencies: {
     const ownerId = sessionOwnerId ?? oauthPrincipal?.subject;
     const isAuthor = ownerId !== undefined;
     const isBearer = Boolean(admittedMcpClient);
-    const canReviewPrivateChangeSets = isAuthor;
+    // Replaced by every later read, so decisions after admission see the assignment as it is then.
+    let member = needsAuth && memberId !== undefined ? await readMember(memberId) : undefined;
+    const holds = (permission: MemberPermission): boolean => !member || hasPermission(member, resolvedProjectId, permission);
+    const effectPermission = (effect: ActionDescriptor['effect']): MemberPermission => (effect === 'propose' ? 'propose' : 'read');
     const hasAuth = isAuthor || isBearer;
-    const mcpAllowedEffects: readonly ActionDescriptor['effect'][] | undefined = admittedMcpClient
-      ? (['read', 'compute', 'propose'] as const).filter(effect => admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect]))
-      : undefined;
+    // Without a selected work there is nothing to check yet: the handler restricts results to the assignment.
+    const holdsEffect = (effect: ActionDescriptor['effect']): boolean => !resolvedProjectId || holds(effectPermission(effect));
+    const effects = ['read', 'compute', 'propose'] as const;
     const requireMcpEffect = (effect: ActionDescriptor['effect']): void => {
+      if (!holdsEffect(effect)) throw httpFailure(403, 'MEMBER_OPERATION_DENIED', 'This operation is not permitted for this account');
       if (!admittedMcpClient) return;
       const requiredScope = MCP_OAUTH_SCOPE_BY_EFFECT[effect];
       if (admittedMcpClient.scopes.includes(requiredScope)) return;
@@ -271,10 +324,45 @@ export function createRequestAdmission(dependencies: {
     }
     const requireAuthorSession = async (): Promise<string> => {
       if (!isAuthor) throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
-      return 'owner';
+      return member?.userId ?? 'owner';
     };
-    const resolvePublishingAuthor = isAuthor ? requireAuthorSession : undefined;
+    /** Everything a handler derives from the assignment, taken from the latest read. */
+    const assignmentView = () => ({
+      member,
+      allowedProjectIds: admittedMcpClient ? admittedMcpClient.projectIds : member ? permittedProjectIds(member) : undefined,
+      canReviewPrivateChangeSets: isAuthor && holds('publish'),
+      resolvePublishingAuthor: isAuthor && holds('publish') ? requireAuthorSession : undefined,
+      mcpAllowedEffects:
+        admittedMcpClient || member
+          ? effects.filter(
+              effect => (!admittedMcpClient || admittedMcpClient.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT[effect])) && holdsEffect(effect),
+            )
+          : undefined,
+    });
+    /**
+     * The one current check of an additional user, made at the moment of a change: credential, stored assignment and
+     * the route's declared requirement. Everything derived from the assignment comes back from it.
+     */
+    const current = async () => {
+      if (member) {
+        try {
+          await streamAuthorization?.revalidate?.();
+        } catch (error) {
+          if (error instanceof OAuthAuthenticationError) rejectOAuth(error);
+          throw error;
+        }
+        member = await readMember(member.userId);
+        assertMemberOperation(member, declared?.member, resolvedProjectId);
+      }
+      return assignmentView();
+    };
+    /** Runs a change inside the member's mutation lock, on that check. */
+    const commit: AdmittedRequest['commit'] = change => {
+      const userId = member?.userId;
+      return userId ? withMemberMutationLock(userId, async () => change(await current())) : change(assignmentView());
+    };
     const authorizeActionProposal = async (): Promise<void> => {
+      await current();
       requireMcpEffect('propose');
       if (!isAuthor && !isBearer)
         throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author or bearer identity is required to propose changes');
@@ -282,41 +370,59 @@ export function createRequestAdmission(dependencies: {
     const resolveNativeProposalActor = hasAuth
       ? async (): Promise<string> => {
           await authorizeActionProposal();
-          return admittedMcpClient?.userId ?? 'owner';
+          // An MCP proposal is attributed to its client as well, so another client cannot replay its identity.
+          if (admittedMcpClient) return `mcp:${admittedMcpClient.clientId}:${admittedMcpClient.userId}`;
+          return member?.userId ?? 'owner';
         }
       : undefined;
     const withCoauthorGrant: WithCoauthorGrant | undefined =
       admittedMcpClient && authenticateOAuthMcp && betterAuth.withCoauthorGrant
-        ? async action =>
-            betterAuth.withCoauthorGrant(admittedMcpClient.clientId, resolvedProjectId, async revision => {
-              // Re-check the actual bearer in the same lock as revocation and grant mutations.
-              // Even a request already admitted when the mode changed cannot inherit the new grant.
-              const current = await authenticateOAuthMcp
-                .verify(bearer)
-                .then(claims => authenticateOAuthMcp.authorize(claims))
-                .catch(rejectOAuth);
-              assertAssignedProject(resolvedProjectId, current.projectIds);
-              if (!current.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
-                throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
-              deadline?.throwIfAborted();
-              if (revision === undefined) return action(undefined);
-              return action({
-                subject: current.userId,
-                clientId: current.clientId,
-                grantRevision: revision,
-                assertActive: () => {
+        ? async action => {
+            const change = () =>
+              betterAuth.withCoauthorGrant(
+                admittedMcpClient.clientId,
+                resolvedProjectId,
+                async revision => {
+                  // Re-check the actual bearer in the same lock as revocation and grant mutations.
+                  // Even a request already admitted when the mode changed cannot inherit the new grant.
+                  const principal = await authenticateOAuthMcp
+                    .verify(bearer)
+                    .then(claims => authenticateOAuthMcp.authorize(claims))
+                    .catch(rejectOAuth);
+                  // The member's own assignment bounds the client at the moment of the change.
+                  await current();
+                  requireMcpEffect('propose');
+                  assertAssignedProject(resolvedProjectId, principal.projectIds);
+                  if (!principal.scopes.includes(MCP_OAUTH_SCOPE_BY_EFFECT.propose))
+                    throw httpFailure(403, 'OAUTH_MCP_SCOPE_REQUIRED', 'Access token does not grant mcp:propose');
                   deadline?.throwIfAborted();
-                  if (current.authorization.expiresAt <= Date.now())
-                    throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                  const mayApply: MayApply = operations => !member || mayApplyOperations(member, resolvedProjectId, operations);
+                  if (revision === undefined) return action(undefined, mayApply);
+                  return action(
+                    {
+                      subject: principal.userId,
+                      clientId: principal.clientId,
+                      grantRevision: revision,
+                      assertActive: () => {
+                        deadline?.throwIfAborted();
+                        if (principal.authorization.expiresAt <= Date.now())
+                          throw httpFailure(401, 'OAUTH_TOKEN_EXPIRED', 'OAuth token expired during the change');
+                      },
+                    },
+                    mayApply,
+                  );
                 },
-              });
-            })
+                admittedMcpClient.userId,
+              );
+            // Same order as every other change: the member lock first, then the credential lock.
+            return admittedMcpClient.member ? withMemberMutationLock(admittedMcpClient.userId, change) : change();
+          }
         : undefined;
     const referencedProjects = new Set(resolvedProjectId ? [resolvedProjectId] : []);
     const requireCurrentMcpAssignment = async (projectIds: readonly string[] = []): Promise<void> => {
       if (!admittedMcpClient || !authenticateOAuthMcp) return;
       try {
-        const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId);
+        const assigned = await authenticateOAuthMcp.assignedProjects(admittedMcpClient.clientId, admittedMcpClient.userId);
         if (!resolvedProjectId && [...referencedProjects, ...projectIds].some(id => !assigned.includes(id)))
           throw httpFailure(403, 'OAUTH_MCP_CLIENT_NOT_ALLOWED', 'MCP client assignment changed during the request');
         for (const id of referencedProjects) assertAssignedProject(id, assigned);
@@ -336,22 +442,22 @@ export function createRequestAdmission(dependencies: {
     if (admittedMcpClient && declaredMcp === 'deny') {
       throw httpFailure(403, 'AUTHOR_SESSION_REQUIRED', 'An authenticated author identity is required');
     }
+    if (member) assertMemberOperation(member, declared?.member, resolvedProjectId);
     if (admittedMcpClient && declaredMcp === 'propose') requireMcpEffect('propose');
     return {
+      ...assignmentView(),
+      commit,
       projectId: resolvedProjectId,
       isAuthor,
       ownerId,
       isBearer,
-      canReviewPrivateChangeSets,
       admittedMcpClient,
       streamAuthorization,
-      mcpAllowedEffects,
       requireMcpEffect,
       requireCurrentMcpAssignment,
       requireAuthorSession,
       authorizeActionProposal,
       resolveNativeProposalActor,
-      resolvePublishingAuthor,
       ...(withCoauthorGrant ? { withCoauthorGrant } : {}),
       signal: requestScopes.signalFor(request, response),
     };
@@ -371,16 +477,20 @@ export function createRequestAdmission(dependencies: {
     checkPathParams({ projectId });
     if (lifecycle.shuttingDown) throw httpFailure(503, 'SHUTTING_DOWN', 'The server is shutting down');
     const headers = betterAuth.toHeaders(request.headers);
-    const session = await admitOwnerCookieSession(headers, false);
-    if (!areModulesEnabled() || !(await findAuthorizedProject(projectId)))
+    const session = await admitOwnerCookieSession(headers, false, true);
+    const memberUserId = session.member ? session.ownerId : undefined;
+    /** A member bridges its own device, for a work it may still read. */
+    const assigned = async () => !memberUserId || hasPermission(await readMember(memberUserId), projectId, 'read');
+    if (!areModulesEnabled() || !(await assigned()) || !(await findAuthorizedProject(projectId)))
       throw httpFailure(404, 'PROJECT_NOT_FOUND', 'Project was not found');
     if (lifecycle.shuttingDown) throw httpFailure(503, 'SHUTTING_DOWN', 'The server is shutting down');
     return {
       projectId,
+      memberUserId,
       session,
       validateSession: async () => {
-        const current = await betterAuth.admitOwnerSession(headers, { write: false, fresh: false });
-        return current.status === 200 ? current : undefined;
+        const current = await betterAuth.admitOwnerSession(headers, { write: false, fresh: false, members: true });
+        return current.status === 200 && (await assigned()) ? current : undefined;
       },
     };
   };

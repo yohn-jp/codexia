@@ -276,6 +276,7 @@ function mountContradictions(root: HTMLElement, context: BrowserModuleContext, f
         );
         item.append(references);
         const dismiss = form.button('棄却案を作成');
+        dismiss.dataset.requires = 'propose';
         const onDismiss = async () => {
           dismiss.disabled = true;
           try {
@@ -319,6 +320,7 @@ function mountIndex(root: HTMLElement, context: BrowserModuleContext, form: Pane
   const rerank = form.el('input');
   rerank.type = 'checkbox';
   const save = form.button('設定案を作成');
+  save.dataset.requires = 'propose';
   const privacy = form.help(
     '文の埋め込みと検索結果の並べ替えはStationのCPUで処理し、作品の内容を外部サービスへ送りません。モデルファイルがない場合だけダウンロードします。モデルと検索用の索引はStationのキャッシュに保存します。',
   );
