@@ -17,7 +17,7 @@ import {
 } from './better-auth/configuration.js';
 import { revokeSessionCredentials } from './better-auth/grants.js';
 import { createLockedAuthHandler, withOAuthGrantMutationLock } from './better-auth/mutation-lock.js';
-import { createLegacyOidcPlugin, createOAuthProviderPlugin, OIDC_PROVIDER_ID } from './better-auth/oauth-provider.js';
+import { createOAuthProviderPlugin } from './better-auth/oauth-provider.js';
 import {
   issuePasskeyBootstrapGrant,
   issuePasskeyOwnerRecoveryGrant,
@@ -54,14 +54,12 @@ export {
   type BetterAuthClientRegistry,
 } from './better-auth/client-registry.js';
 export type { BetterAuthRuntimeConfig } from './better-auth/configuration.js';
-export { OIDC_PROVIDER_ID };
 
 export const CODEXIA_IOS_REDIRECT_URI = 'jp.yohn.codexia:/oauth2redirect';
 
 /** Composition root: validates the configuration, selects the runtime mode once, and wires the maintained plugins. */
 export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstrap?: BetterAuthBootstrapRegistration) {
-  const { publicOrigin, passkeyRpId, issuer, oidcIssuer, oidc, audience, mcpResource, clientSecretStorageKey } =
-    resolveRuntimeConfiguration(config);
+  const { publicOrigin, passkeyRpId, issuer, audience, mcpResource, clientSecretStorageKey } = resolveRuntimeConfiguration(config);
   const mode = resolveAuthRuntimeMode(config, bootstrap);
   const normalOwnerId = mode.kind === 'normal-owner' ? mode.ownerId : undefined;
   const credentialRevocationListeners = new Set<(revocation: CredentialRevocation) => void>();
@@ -115,8 +113,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
     secret: config.authSecret,
     disabledPaths: ['/oauth2/get-consent', '/oauth2/get-consents', '/oauth2/update-consent', '/oauth2/delete-consent'],
     account: { accountLinking: { enabled: false } },
-    // A serving runtime must not mint a Better Auth session for an old non-owner account,
-    // even if that account was linked before legacy OIDC sign-up was disabled.
+    // A serving runtime mints Better Auth sessions for the configured owner only.
     ...(normalOwnerId
       ? {
           databaseHooks: {
@@ -166,7 +163,7 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
       before: createPasskeyManagementGuard(mode, config.ownerSubject),
     },
     plugins: [
-      codexiaAuthMethodsPlugin(Boolean(oidcIssuer), Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema), database =>
+      codexiaAuthMethodsPlugin(Boolean(bootstrap?.ownerSetup || config.installOwnerSetupSchema), database =>
         activeOwnerOidcRecord(database, allowedOrigins),
       ),
       ownerOidcManagement(ownerOidc),
@@ -204,13 +201,11 @@ export function createBetterAuthRuntime(config: BetterAuthRuntimeConfig, bootstr
                 ...config.ownerClientIds,
                 ...(await listMcpClientGrants(database)).map(grant => grant.clientId),
               ],
-              legacyOidcConfigured: Boolean(oidcIssuer),
               managedOidcStatus: async database => (await readOwnerOidc(database, allowedOrigins)).status,
             }),
           ]
         : []),
       createPasskeyPlugin({ mode, config, bootstrap, pool, rpId: passkeyRpId, origin: publicOrigin.origin }),
-      ...(oidc ? [createLegacyOidcPlugin(oidc, bootstrap?.ownerOidcSubject)] : []),
       createOAuthProviderPlugin({
         audience,
         mcpResource,

@@ -11,7 +11,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type AuthorReviewFeedItem, api } from '../api';
 import { ApiError, isVersionConflict } from '../api-error';
-import { useSessionMember } from '../session-access';
+import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
 import { formatDateTime } from '../ui/date-time';
 import { StatusMessage } from '../ui/StatusMessage';
@@ -464,7 +464,7 @@ export function NativeChangeSetReview({
   onOpenSource?: (anchor: SaveEvidenceAnchorCommand, quote: string) => Promise<void>;
   onOpenDocument?: (id: string) => Promise<void>;
 }) {
-  const member = useSessionMember();
+  const principal = useSessionPrincipal();
   const uniqueElementId = useId();
   const [message, setMessage] = useState('');
   const [sourceQuote, setSourceQuote] = useState<{ key: string; quote: string } | null>(null);
@@ -643,7 +643,7 @@ export function NativeChangeSetReview({
           {feedback}
         </StatusMessage>
       )}
-      {Boolean(canWrite) && !member && projectId.length > 0 && (
+      {Boolean(canWrite) && principal?.role === 'owner' && projectId.length > 0 && (
         <ProjectAuditPanel
           projectId={projectId}
           documentNames={documentNames}

@@ -107,18 +107,16 @@ export function createPlatformHandlers(deps: PlatformHandlerDependencies): Recor
       response.setHeader('Cache-Control', 'no-store');
       json(200, {
         authenticated: true,
-        ownerId,
-        // The author scope names the single deployment data set; `member` describes an additional user's limits.
+        userId: ownerId,
+        // The author scope names the single deployment data set; `principal` says whose authority the user holds.
         authorScope: 'owner',
-        ...(member
+        principal: member
           ? {
-              member: {
-                userId: member.userId,
-                createProjects: member.createProjects,
-                projects: [...member.projects].map(([projectId, permissions]) => ({ projectId, permissions: [...permissions] })),
-              },
+              role: 'member',
+              createProjects: member.createProjects,
+              projects: [...member.projects].map(([projectId, permissions]) => ({ projectId, permissions: [...permissions] })),
             }
-          : {}),
+          : { role: 'owner' },
       });
       return;
     },

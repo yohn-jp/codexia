@@ -24,10 +24,9 @@ const OAUTH_GRANT_MUTATION_PATHS = new Set([
   '/revoke-session',
   '/revoke-sessions',
   '/revoke-other-sessions',
-  '/callback/workspace-oidc',
+  '/sso/callback',
   '/passkey/verify-authentication',
   '/passkey/verify-registration',
-  '/sign-in/social',
   '/sign-in/sso',
 ]);
 

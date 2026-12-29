@@ -41,7 +41,7 @@ export async function runBetterAuthLifecycle(ctx) {
   const read = file => readFile(file, 'utf8');
   const privateFile = (name, contents) => writeFile(at(name), contents, { mode: 0o600 });
   const authFixture = (args, input) =>
-    podman(['exec', '-i', 'codexia-lifecycle-proxy', 'node', '/fixture/push-auth-lifecycle-oidc.mjs', ...args], { input });
+    podman(['exec', '-i', 'codexia-lifecycle-proxy', 'node', '/fixture/push-auth-lifecycle-flow.mjs', ...args], { input });
   const db = (args, input) =>
     podman(
       [
@@ -114,8 +114,8 @@ export async function runBetterAuthLifecycle(ctx) {
   for (const directory of [authContext, proxyContext]) await install('0644', at('auth-tls.crt'), path.join(directory, 'tls.crt'));
   await install(
     '0644',
-    path.join(repoRoot, 'scripts/deployment/lifecycle/auth-oidc.mjs'),
-    path.join(proxyContext, 'push-auth-lifecycle-oidc.mjs'),
+    path.join(repoRoot, 'scripts/deployment/lifecycle/auth-flow.mjs'),
+    path.join(proxyContext, 'push-auth-lifecycle-flow.mjs'),
   );
   await install('0600', at('auth-tls.key'), path.join(proxyContext, 'tls.key'));
   // The app scenario initializes the disposable database with the published release it then upgrades from.
@@ -184,7 +184,7 @@ export async function runBetterAuthLifecycle(ctx) {
     'FIXTURE_API_SOCKET=/run/codexia/api.sock',
     '--entrypoint=node',
     primary,
-    '/fixture/push-auth-lifecycle-oidc.mjs',
+    '/fixture/push-auth-lifecycle-flow.mjs',
     'serve',
   ]);
   await podman(['pull', primary]);
@@ -192,7 +192,6 @@ export async function runBetterAuthLifecycle(ctx) {
   for (const [name, value] of Object.entries({
     'auth-database-url': 'postgresql://codexia_auth_runtime:codexia-fixture-database-32-characters@codexia-db:5432/codexia',
     'auth-secret': 'codexia-fixture-auth-secret-32-characters',
-    'auth-oidc-secret': 'codexia-fixture-oidc-secret-32-characters',
     'auth-introspection-secret': 'codexia-fixture-introspection-secret-32-characters',
   }))
     await privateFile(name, value);
@@ -207,11 +206,8 @@ codexia_auth_bootstrap_image: "${primary}"
 codexia_oauth_owner_subject: "${owner}"
 codexia_auth_database_url_file: "${tmp}/auth-database-url"
 codexia_auth_secret_file: "${tmp}/auth-secret"
-codexia_oidc_client_secret_file: "${tmp}/auth-oidc-secret"
 codexia_oauth_introspection_client_secret_file: "${tmp}/auth-introspection-secret"
 codexia_public_origin: "${origin}"
-codexia_oidc_issuer: "${origin}/idp"
-codexia_oidc_client_id: codexia-fixture-client
 codexia_oauth_introspection_client_id: "${introspection}"
 codexia_oauth_owner_client_ids: "${ios}"\n`;
   const runtimeStage = stage.replace('codexia_stage: bootstrap', 'codexia_stage: auth-runtime');
@@ -255,12 +251,11 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
     path.join(authDir, 'runtime.env'),
     '--secret=codexia-auth-database-url,type=env,target=CODEXIA_AUTH_DATABASE_URL',
     '--secret=codexia-auth-secret,type=env,target=CODEXIA_AUTH_SECRET',
-    '--secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET',
     '--secret=codexia-oauth-introspection-client-secret,type=env,target=CODEXIA_OAUTH_INTROSPECTION_CLIENT_SECRET',
     '--entrypoint=node',
     primary,
     '/seed-owner.mjs',
-    ...(scenario === 'app' ? ['--enrolled-owner'] : []),
+    ...(scenario !== 'auth' ? ['--enrolled-owner'] : []),
   ]);
   const record = JSON.parse(seeded.stdout);
   assert.deepEqual([record.iosClientId, record.introspectionClientId, record.ownerSubject], [ios, introspection, owner]);
@@ -269,7 +264,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   const matchesLog = async (name, condition) => assert.ok(condition.test(await log(name)), `Unexpected Ansible output at ${name}`);
   const zeroChanges = name => matchesLog(name, /localhost\s*:.*changed=0(?:\s|$)/u);
   if (scenario === 'auth') {
-    const ownerSetup = runtimeStage.replace(/^codexia_(?:.*oidc_client_secret_file|oidc_[^:]+|oauth_owner_subject):.*\n/gmu, '');
+    const ownerSetup = runtimeStage.replace(/^codexia_oauth_owner_subject:.*\n/gmu, '');
     await privateFile('auth-existing-owner-setup.yml', `${ownerSetup}codexia_owner_setup_install_intent: true\n`);
     const existingDatabase = await observeDatabase();
     const runtimeEnv = path.join(authDir, 'runtime.env');
@@ -318,7 +313,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   await inactive();
   await runDeploy('auth-primary', { approved: true, stage: 'auth-verified-activation' });
   await ctx.seedDatabaseSentinel();
-  const session = (await authFixture(['authorize', ios, owner])).stdout;
+  const session = (await authFixture(['authorize', ios, owner], JSON.stringify({ sessionCookie: record.sessionCookie }))).stdout;
   const bearer = data => {
     const value = JSON.parse(data).accessToken;
     assert.ok(typeof value === 'string' && value.length > 0, 'missing opaque access token');
@@ -347,7 +342,7 @@ codexia_oauth_owner_client_ids: "${ios}"\n`;
   }
   await observeRuntime('better-auth-activation', 'auth-primary');
   await appendObservation('betterAuth', { checkpoint: 'better-auth-activation', image: primary, ...proof });
-  await setState('better_auth_activation', 'PASS', 'isolated HTTPS OIDC sign-in, opaque OAuth grant and protected owner session verified');
+  await setState('better_auth_activation', 'PASS', 'isolated HTTPS owner session, opaque OAuth grant and protected owner session verified');
   let prior = await checksums(release, quadlet);
   const running = async () =>
     (await podman(['inspect', '--format', '{{.Id}} {{.State.StartedAt}}', 'codexia-db', 'codexia-api'])).stdout.trim();

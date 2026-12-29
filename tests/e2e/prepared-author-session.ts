@@ -21,7 +21,7 @@ async function openPreparedAuthor(
     '/api/auth/oauth2/authorize',
     '/api/auth/oauth2/token',
     '/api/auth/oauth2/consent',
-    '/api/auth/sign-in/social',
+    '/api/auth/sign-in/sso',
   ]);
   let browserOAuthRequests = 0;
   const observe = (request: import('@playwright/test').Request) => {
@@ -34,9 +34,9 @@ async function openPreparedAuthor(
     await page.goto(destination.href, { waitUntil: 'domcontentloaded' });
     await sessionResponse;
     // The navigation may already have released that response body; the same cookie session answers an identical request.
-    const value = (await (await page.context().request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
+    const value = (await (await page.context().request.get(new URL('/api/session', origin).href)).json()) as { userId?: unknown };
     expect(
-      typeof value.ownerId === 'string' && value.ownerId.length > 0,
+      typeof value.userId === 'string' && value.userId.length > 0,
       'Desktop requires stable owner identity from the cookie session',
     ).toBe(true);
     await expect(expectedView).toBeVisible();

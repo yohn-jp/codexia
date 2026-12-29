@@ -576,7 +576,6 @@ export async function cleanupHost(ctx) {
           'codexia-postgres-app-password',
           'codexia-auth-database-url',
           'codexia-auth-secret',
-          'codexia-oidc-client-secret',
           'codexia-oauth-introspection-client-secret',
         ],
       ],

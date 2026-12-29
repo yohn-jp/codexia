@@ -74,7 +74,7 @@ export function OAuthLoginPage() {
     setBusy(true);
     setMessage('');
     try {
-      await continueOAuthLogin(authClient, window.location.search, methods?.managedOidc === true);
+      await continueOAuthLogin(authClient, window.location.search);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'サインインを開始できませんでした。');
       setBusy(false);
@@ -127,7 +127,7 @@ export function OAuthLoginPage() {
               <button type="button" disabled={busy || !validPrompt} onClick={() => void signInWithPasskey()}>
                 {busy ? '認証を開始しています…' : signInLabels.passkey}
               </button>
-              {methods.upstreamOidc || methods.managedOidc ? (
+              {methods.oidc ? (
                 <button type="button" className="secondary" disabled={busy || !validPrompt} onClick={() => void signInWithProvider()}>
                   {signInLabels.identityProvider}
                 </button>

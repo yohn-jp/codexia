@@ -91,9 +91,7 @@ test('an unauthenticated standalone browser offers Cookie Session sign-in withou
       json: { error: 'Authentication required', code: 'UNAUTHORIZED' },
     }),
   );
-  await page.route('**/api/auth/codexia/auth-methods', route =>
-    route.fulfill({ json: { passkey: true, upstreamOidc: false, managedOidc: false } }),
-  );
+  await page.route('**/api/auth/codexia/auth-methods', route => route.fulfill({ json: { passkey: true, oidc: false } }));
   await page.goto('/desktop/');
   await expect(page.getByRole('heading', { name: 'Codexiaへサインイン' })).toBeVisible();
   await expect(page.getByRole('button', { name: signInLabels.passkey })).toBeVisible();
@@ -105,6 +103,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   authorizeAuthor,
   browserName,
   playwright,
+  authorServer,
 }) => {
   const fixture = await createOAuthWritingFixture(authorizeAuthor, page, 'desktop', 'Console return draft', 'Original manuscript.');
   const draft = 'コンソールへ移動しても保護される原稿。';
@@ -151,7 +150,7 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   const groups = page.getByRole('navigation', { name: '設定項目' }).getByRole('link');
   await expect(groups).toHaveText([
     /^セキュリティ.*登録済みパスキー \d+件・有効なセッション [1-9]\d*件/u,
-    /^連携ID.*運用者による設定があります。所有者との連携は未確認です。/u,
+    /^連携ID.*外部IDプロバイダー/u,
     /^アプリのアクセス.*保存したアプリ同意 \d+件/u,
     /^バックアップ.*準備状況を確認できません。/u,
   ]);
@@ -209,7 +208,6 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
   }
   await navigation.getByRole('link', { name: '連携ID' }).click();
   await expect(page.getByRole('heading', { name: '連携ID', exact: true })).toBeVisible();
-  await expect(page.getByText('運用者による設定があります。所有者との連携はこの画面では未確認です。', { exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: '保存したアプリ同意' })).toContainText('codexia:api');
   await page.reload();
   await expect(page.getByRole('list', { name: '保存したアプリ同意' })).toContainText('codexia:api');
@@ -261,6 +259,8 @@ test('Desktop console requires the Better Auth owner cookie and returns to a pro
       ).status,
   );
   expect(signedOutStatus).toBe(200);
+  // The identity provider button is offered only while the owner's provider is active.
+  if (!virtualAuthenticator) await authorServer.activateOwnerOidc();
   const unauthorizedCheck = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/codexia/owner-session');
   await page.goto(`${origin}/console/security`);
   expect((await unauthorizedCheck).status()).toBe(401);

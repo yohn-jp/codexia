@@ -26,6 +26,19 @@
       - codexia_expected_bootstrap_resume.checkpoint is not defined or codexia_expected_bootstrap_resume.checkpoint == 'empty-auth-schema'
     fail_msg: Resuming an approved installation requires its exact database, image and application ledger.
 
+- name: Require migration to the owner-managed OIDC provider before using this source
+  ansible.builtin.assert:
+    that:
+      - codexia_oidc_issuer is not defined
+      - codexia_oidc_client_id is not defined
+      - codexia_oidc_client_secret_file is not defined
+    fail_msg: >-
+      The operator-configured OIDC provider (codexia_oidc_issuer, codexia_oidc_client_id, codexia_oidc_client_secret_file)
+      was removed. On the installed release, first confirm the owner Passkey, register
+      {{ codexia_public_origin | default('<public origin>') }}/api/auth/sso/callback/codexia-owner-oidc at the identity provider,
+      verify and enable it at /console/identity, confirm sign-in as the same owner, then remove these three variables and apply
+      the Passkey-only settings on that release.
+
 - name: Require explicit Better Auth runtime provisioning on the codexia service identity
   ansible.builtin.assert:
     that:
@@ -37,21 +50,8 @@
       - codexia_managed_bootstrap_secrets | default(false) or codexia_auth_database_url_file is string and codexia_auth_database_url_file is match('^/[^\r\n]+$')
       - codexia_managed_bootstrap_secrets | default(false) or codexia_auth_secret_file is string and codexia_auth_secret_file is match('^/[^\r\n]+$')
       - codexia_managed_bootstrap_secrets | default(false) or codexia_oauth_introspection_client_secret_file is string and codexia_oauth_introspection_client_secret_file is match('^/[^\r\n]+$')
-      - >-
-        ((codexia_oidc_issuer is defined and codexia_oidc_client_id is defined and codexia_oidc_client_secret_file is defined) or
-         (codexia_oidc_issuer is not defined and codexia_oidc_client_id is not defined and codexia_oidc_client_secret_file is not defined))
       - codexia_public_origin is string and codexia_public_origin is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?$')
       - codexia_oidc_allowed_origins is not defined or codexia_oidc_allowed_origins | reject('match', '^https://[a-zA-Z0-9.-]+(:[0-9]+)?$') | list | length == 0
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer is string and codexia_oidc_issuer is match('^[!-~]+$'))
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('scheme')) == 'https'
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('hostname')) is string
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('hostname') | length) > 0
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('username')) is none
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('password')) is none
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('query')) == ''
-      - codexia_oidc_issuer is not defined or (codexia_oidc_issuer | ansible.builtin.urlsplit('fragment')) == ''
-      - codexia_oidc_issuer is not defined or codexia_oidc_issuer != codexia_public_origin + '/api/auth'
-      - codexia_oidc_client_id is not defined or (codexia_oidc_client_id is string and codexia_oidc_client_id is match('^[a-zA-Z0-9._:/|+-]+$'))
       - codexia_oauth_introspection_client_id is string and codexia_oauth_introspection_client_id is match('^[a-zA-Z0-9._:/|+-]+$')
       - codexia_auth_enrollment_files_dir is not defined
       - codexia_auth_registration_pending is not defined
@@ -76,7 +76,6 @@
          codexia_auth_continuation_approved | default(false) is sameas true)
       - codexia_auth_passkey_bootstrap_owner_id is not defined
       - codexia_oauth_owner_subject is not defined
-      - codexia_oidc_issuer is not defined
       - codexia_oauth_owner_client_ids.split(',') | length == 1
       - codexia_auth_bootstrap_image is match(codexia_image_pattern)
     fail_msg: Staging owner setup requires approved database initialization or verified Auth continuation, a reviewed immutable Full image and the sole registered iOS client. Grant issuance requires the separate interactive Bootstrap step.
@@ -124,11 +123,9 @@
     codexia_auth_secret_sources: >-
       {{ {'codexia-auth-database-url': codexia_auth_database_url_file,
           'codexia-auth-secret': codexia_auth_secret_file,
-          'codexia-oauth-introspection-client-secret': codexia_oauth_introspection_client_secret_file}
-         | combine({'codexia-oidc-client-secret': codexia_oidc_client_secret_file} if codexia_oidc_client_secret_file is defined else {}) }}
+          'codexia-oauth-introspection-client-secret': codexia_oauth_introspection_client_secret_file} }}
     codexia_auth_database_url: "{{ lookup('ansible.builtin.file', codexia_auth_database_url_file, rstrip=false) | string }}"
     codexia_auth_secret_value: "{{ lookup('ansible.builtin.file', codexia_auth_secret_file, rstrip=false) | string }}"
-    codexia_oidc_client_secret_value: "{{ lookup('ansible.builtin.file', codexia_oidc_client_secret_file, rstrip=false) | string if codexia_oidc_client_secret_file is defined else '' }}"
     codexia_oauth_introspection_client_secret_value: "{{ lookup('ansible.builtin.file', codexia_oauth_introspection_client_secret_file, rstrip=false) | string }}"
   no_log: true
 
@@ -153,7 +150,6 @@
       - codexia_auth_database_parts.query == ''
       - codexia_auth_database_parts.fragment == ''
       - codexia_auth_secret_value | length >= 32 and codexia_auth_secret_value is match('^[!-~]+$')
-      - codexia_oidc_client_secret_file is not defined or (codexia_oidc_client_secret_value | length >= 16 and codexia_oidc_client_secret_value is match('^[!-~]+$'))
       - codexia_oauth_introspection_client_secret_value | length >= (32 if owner_setup_requested else 16)
       - codexia_oauth_introspection_client_secret_value is match('^[!-~]+$')
     fail_msg: The Better Auth URL must target codexia_auth_runtime on the existing codexia database; secret inputs must be nonempty printable values.

@@ -1,5 +1,5 @@
 import type { Document as PersistenceDocument } from '@codexia/persistence-contracts';
-import { useSessionMember } from '../../session-access';
+import { useCanCreateWork } from '../../session-access';
 import { Button } from '../../ui/Button';
 import * as noticeStyle from '../PersistenceNotice.css';
 
@@ -44,7 +44,7 @@ export function EditorNotices({
   canCreateDocument: boolean;
   openCreation: (kind: 'project' | 'document') => void;
 }) {
-  const canCreateWork = useSessionMember()?.createProjects ?? true;
+  const canCreateWork = useCanCreateWork();
   return (
     <>
       {Boolean(pageError || libraryError) && (

@@ -16,7 +16,6 @@ import {
 import Fastify, { type FastifyError, type FastifyInstance, type HTTPMethods } from 'fastify';
 import type { Pool } from 'pg';
 import { WebSocketServer } from 'ws';
-import { resolveBetterAuthOidcSettings } from './auth-mode.js';
 import { verifyAuthSchema } from './auth-schema.js';
 import { type BackupConsoleOptions, loadBackupConsole, registerBackupConsole } from './backup-console-routes.js';
 import type { createBetterAuthRuntime } from './better-auth.js';
@@ -76,8 +75,6 @@ const BETTER_AUTH_HTTP_ROUTES = [
   ['POST', '/api/auth/revoke-sessions'],
   ['POST', '/api/auth/sign-out'],
   ['POST', '/api/auth/sign-in/sso'],
-  ['POST', '/api/auth/sign-in/social'],
-  ['GET', '/api/auth/callback/workspace-oidc'],
   ['GET', '/api/auth/sso/callback/codexia-owner-oidc'],
   ['GET', '/api/auth/passkey/generate-authenticate-options'],
   ['POST', '/api/auth/passkey/verify-authentication'],
@@ -673,6 +670,9 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     'ACCESS_AUDIENCE',
     'ACCESS_ORIGIN',
     'ACCESS_OWNER_EMAIL',
+    'OIDC_ISSUER',
+    'OIDC_CLIENT_ID',
+    'OIDC_CLIENT_SECRET',
     'OAUTH_ISSUER',
     'OAUTH_AUDIENCE',
     'OAUTH_JWKS_URL',
@@ -709,9 +709,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
   const betterAuthValues = {
     databaseUrl: readCodexiaEnvironment('AUTH_DATABASE_URL'),
     publicOrigin: readCodexiaEnvironment('PUBLIC_ORIGIN'),
-    oidcIssuer: readCodexiaEnvironment('OIDC_ISSUER'),
-    oidcClientId: readCodexiaEnvironment('OIDC_CLIENT_ID'),
-    oidcClientSecret: readCodexiaEnvironment('OIDC_CLIENT_SECRET'),
     authSecret: readCodexiaEnvironment('AUTH_SECRET'),
     introspectionClientId: readCodexiaEnvironment('OAUTH_INTROSPECTION_CLIENT_ID'),
     introspectionClientSecret: readCodexiaEnvironment('OAUTH_INTROSPECTION_CLIENT_SECRET'),
@@ -720,11 +717,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     apiAudience: readCodexiaEnvironment('API_AUDIENCE'),
     oidcAllowedOrigins: readCodexiaEnvironment('OIDC_ALLOWED_ORIGINS'),
   };
-  const betterAuthOidcSettings = resolveBetterAuthOidcSettings({
-    oidcIssuer: betterAuthValues.oidcIssuer,
-    oidcClientId: betterAuthValues.oidcClientId,
-    oidcClientSecret: betterAuthValues.oidcClientSecret,
-  });
   const { databaseUrl, publicOrigin, authSecret, introspectionClientId, introspectionClientSecret, ownerSubject } = betterAuthValues;
   if (
     !databaseUrl ||
@@ -754,7 +746,6 @@ export async function start(options?: ApiServerOptions): Promise<Server> {
     memberAccess,
     databaseUrl: databaseUrl,
     publicOrigin: publicOrigin,
-    ...betterAuthOidcSettings,
     oidcAllowedOrigins: (betterAuthValues.oidcAllowedOrigins ?? '')
       .split(',')
       .map(value => value.trim())

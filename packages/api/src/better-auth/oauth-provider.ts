@@ -1,51 +1,12 @@
 import { oauthProvider } from '@better-auth/oauth-provider';
 import { CODEXIA_OWNER_SCOPE, MCP_CLIENT_SCOPES, MCP_OAUTH_SCOPES, OFFLINE_ACCESS_SCOPE } from '@codexia/contracts';
 import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto';
-import { genericOAuth } from 'better-auth/plugins';
-import { decodeJwt } from 'jose';
-import type { BetterAuthBootstrapRegistration, ResolvedRuntimeConfiguration } from './configuration.js';
+import type { BetterAuthBootstrapRegistration } from './configuration.js';
 
-export const OIDC_PROVIDER_ID = 'workspace-oidc';
 export const ACCESS_TOKEN_LIFETIME_SECONDS = 300;
 export const SUPPORTED_OAUTH_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE, ...MCP_OAUTH_SCOPES] as const;
 export const OWNER_PUBLIC_SCOPES = [OFFLINE_ACCESS_SCOPE, CODEXIA_OWNER_SCOPE] as const;
 export const CONFIDENTIAL_TOKEN_AUTH_METHODS = ['client_secret_basic', 'client_secret_post', 'private_key_jwt'] as const;
-
-/** The frozen legacy OIDC provider; bootstrap runtimes pin the account subject to the approved identity. */
-export function createLegacyOidcPlugin(
-  oidc: NonNullable<ResolvedRuntimeConfiguration['oidc']>,
-  approvedBootstrapOidcSubject: string | undefined,
-) {
-  return genericOAuth({
-    config: [
-      {
-        providerId: OIDC_PROVIDER_ID,
-        name: 'Workspace identity provider',
-        clientId: oidc.clientId,
-        clientSecret: oidc.clientSecret,
-        discoveryUrl: `${oidc.issuer}/.well-known/openid-configuration`,
-        requireIdTokenVerification: true,
-        ...(approvedBootstrapOidcSubject
-          ? {
-              accountSubject({ tokens }) {
-                // Better Auth verifies the signature, audience, expiry, and nonce before calling this resolver.
-                const claims = tokens.idToken && decodeJwt(tokens.idToken);
-                if (!claims || claims.iss !== oidc.configuredIssuer || claims.sub !== approvedBootstrapOidcSubject) {
-                  throw new Error('OIDC identity is outside the approved bootstrap account');
-                }
-                return claims.sub;
-              },
-            }
-          : {}),
-        pkce: true,
-        // Only the isolated bootstrap, which pins the account subject above, may create the approved owner.
-        // Every serving runtime signs in an already linked owner; an unapproved IdP user never creates a user, account or session.
-        disableSignUp: !approvedBootstrapOidcSubject,
-        scopes: ['openid', 'email', 'profile'],
-      },
-    ],
-  });
-}
 
 export function createOAuthProviderPlugin(options: {
   readonly audience: string;

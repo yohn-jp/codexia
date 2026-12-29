@@ -146,7 +146,7 @@ private final class OAuthLifecycleFixture: Sendable {
                     throw URLError(.networkConnectionLost)
                 }
                 guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(state.issuedAccessToken ?? "")" else { throw Failure.unexpectedRequest }
-                return try json(["authenticated": true, "ownerId": "fixture-owner", "authorScope": "owner"])
+                return try json(["authenticated": true, "userId": "fixture-owner", "authorScope": "owner", "principal": ["role": "owner"]])
             case ("POST", config.revocationEndpoint.path):
                 let fields = try form(request)
                 guard fields["client_id"] == config.clientID, let hint = fields["token_type_hint"],

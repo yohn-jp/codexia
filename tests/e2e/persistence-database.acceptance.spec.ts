@@ -3909,7 +3909,7 @@ preparedAuthorTest(
       await page.route('**/api/session', async route => {
         const response = await route.fetch();
         expect(response.ok()).toBe(true);
-        await route.fulfill({ response, json: { ...(await response.json()), ownerId: 'alternate-owner-fixture' } });
+        await route.fulfill({ response, json: { ...(await response.json()), userId: 'alternate-owner-fixture' } });
       });
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
       await expect(page.getByRole('alert').filter({ hasText: '認証された作者が変わりました' })).toBeVisible();

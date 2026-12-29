@@ -158,6 +158,25 @@
     fail_msg: The installed API does not have a canonical Better Auth Quadlet. Use the reviewed maintenance procedure for the installed release.
   when: codexia_api_present | bool
 
+- name: Look for the removed operator-configured OIDC provider in the running and staged settings
+  ansible.builtin.command:
+    argv: >-
+      {{ ['grep', '-qs', '^CODEXIA_OIDC_ISSUER=', home + '/.config/codexia-auth/runtime.env',
+          home + '/.config/codexia-auth/runtime-' + (codexia_current_auth_settings_digests | default([]) | first | default('none')) + '.env'] }}
+  register: codexia_legacy_oidc_settings
+  changed_when: false
+  # A missing settings file is reported by the settings admission below.
+  failed_when: codexia_legacy_oidc_settings.rc not in [0, 1, 2]
+
+- name: Require migration to the owner-managed OIDC provider before any update
+  ansible.builtin.assert:
+    that: codexia_legacy_oidc_settings.rc != 0
+    fail_msg: >-
+      The installed settings still use the removed operator-configured OIDC provider (CODEXIA_OIDC_ISSUER). Nothing was changed
+      and publication was not closed. On the installed release, confirm the owner Passkey, register
+      <public origin>/api/auth/sso/callback/codexia-owner-oidc at the identity provider, verify and enable it at
+      /console/identity, confirm sign-in as the same owner, then apply the Passkey-only auth settings on that release and retry.
+
 - name: Record the exact immutable image reference used by the running API container
   ansible.builtin.set_fact:
     codexia_current_api_image_name:
@@ -376,30 +395,25 @@
     codexia_auth_settings_sha256: "{{ (codexia_auth_runtime_settings_content.content | b64decode) | hash('sha256') }}"
     codexia_auth_owner_client_ids: "{{ (codexia_auth_runtime_settings_content.content | b64decode) | regex_findall('(?m)^CODEXIA_OAUTH_OWNER_CLIENT_IDS=([^\r\n]*)$') | first | default('') | split(',') }}"
     codexia_auth_introspection_client_id: "{{ (codexia_auth_runtime_settings_content.content | b64decode) | regex_findall('(?m)^CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=([^\r\n]*)$') | first | default('') }}"
-    codexia_auth_runtime_oidc_configured: "{{ ((codexia_auth_runtime_settings_content.content | b64decode) | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=') | length) == 1 }}"
-    codexia_auth_secret_names: "{{ ['codexia-auth-database-url', 'codexia-auth-secret', 'codexia-oauth-introspection-client-secret'] + (['codexia-oidc-client-secret'] if ((codexia_auth_runtime_settings_content.content | b64decode) | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=') | length) == 1 else []) }}"
+    codexia_auth_secret_names: [codexia-auth-database-url, codexia-auth-secret, codexia-oauth-introspection-client-secret]
   no_log: true
 
 - name: Require complete public Better Auth settings without secret material in the environment file
   ansible.builtin.assert:
     that:
       - codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_PUBLIC_ORIGIN=https://[^/\s]+$') | length == 1
-      - (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=') | length) == (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_CLIENT_ID=') | length)
-      - codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=') | length in [0, 1]
-      - (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=https://[^\s]+$') | length) == (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_ISSUER=') | length)
-      - (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_CLIENT_ID=[a-zA-Z0-9._:/|+-]+$') | length) == (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OIDC_CLIENT_ID=') | length)
       - codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID=[a-zA-Z0-9._:/|+-]+$') | length == 1
       - codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OAUTH_OWNER_SUBJECT=[a-zA-Z0-9._@:/|+-]+$') | length == 1
       - codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_OAUTH_OWNER_CLIENT_IDS=[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$') | length == 1
       - codexia_auth_runtime_settings_text | regex_findall('(?m)^(?!#|$).+$') | length == codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_[A-Z0-9_]+=[!-~]*$') | length
       - (codexia_auth_runtime_settings_text | regex_findall('(?m)^([A-Z][A-Z0-9_]*)=') | unique | list | length) == (codexia_auth_runtime_settings_text | regex_findall('(?m)^([A-Z][A-Z0-9_]*)=') | length)
-      - (codexia_auth_runtime_settings_text | regex_findall('(?m)^([A-Z][A-Z0-9_]*)=') | difference(['CODEXIA_PUBLIC_ORIGIN', 'CODEXIA_OIDC_ISSUER', 'CODEXIA_OIDC_CLIENT_ID', 'CODEXIA_OIDC_ALLOWED_ORIGINS', 'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID', 'CODEXIA_OAUTH_OWNER_SUBJECT', 'CODEXIA_OAUTH_OWNER_CLIENT_IDS', 'CODEXIA_API_AUDIENCE'])) | length == 0
+      - (codexia_auth_runtime_settings_text | regex_findall('(?m)^([A-Z][A-Z0-9_]*)=') | difference(['CODEXIA_PUBLIC_ORIGIN', 'CODEXIA_OIDC_ALLOWED_ORIGINS', 'CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID', 'CODEXIA_OAUTH_OWNER_SUBJECT', 'CODEXIA_OAUTH_OWNER_CLIENT_IDS', 'CODEXIA_API_AUDIENCE'])) | length == 0
       - >-
         (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_API_AUDIENCE=') | length) ==
         (codexia_auth_runtime_settings_text | regex_findall('(?m)^CODEXIA_API_AUDIENCE=https://[^/\s]+/api$') | length)
       - codexia_auth_owner_client_ids | unique | list | length == codexia_auth_owner_client_ids | length
       - codexia_auth_introspection_client_id not in codexia_auth_owner_client_ids
-      - codexia_auth_runtime_settings_text is not search('(?m)^CODEXIA_(AUTH_DATABASE_URL|AUTH_SECRET|OIDC_CLIENT_SECRET|OAUTH_INTROSPECTION_CLIENT_SECRET)=')
+      - codexia_auth_runtime_settings_text is not search('(?m)^CODEXIA_(AUTH_DATABASE_URL|AUTH_SECRET|OAUTH_INTROSPECTION_CLIENT_SECRET)=')
     fail_msg: Better Auth runtime settings are incomplete or include secret values; activation fails closed.
   no_log: true
 
@@ -444,7 +458,7 @@
 
 - name: Render a digest-specific candidate Quadlet outside the active unit path
   ansible.builtin.copy:
-    content: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/quadlet/codexia-api.container') | replace('CODEXIA_BACKEND_IMAGE', codexia_image) | replace('CODEXIA_BACKEND_PROFILE', codexia_profile) | replace('/home/codexia/.config/codexia-auth/runtime-', home + '/.config/codexia-auth/runtime-') | replace('AUTH_SETTINGS_DIGEST_PLACEHOLDER', codexia_auth_settings_sha256) | replace('Secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET\n', '' if not (codexia_auth_runtime_oidc_configured) else 'Secret=codexia-oidc-client-secret,type=env,target=CODEXIA_OIDC_CLIENT_SECRET\n') }}"
+    content: "{{ lookup('ansible.builtin.file', repo_root + '/deploy/quadlet/codexia-api.container') | replace('CODEXIA_BACKEND_IMAGE', codexia_image) | replace('CODEXIA_BACKEND_PROFILE', codexia_profile) | replace('/home/codexia/.config/codexia-auth/runtime-', home + '/.config/codexia-auth/runtime-') | replace('AUTH_SETTINGS_DIGEST_PLACEHOLDER', codexia_auth_settings_sha256) }}"
     dest: "{{ home }}/.local/state/codexia-deploy/{{ codexia_candidate_unit_filename }}"
     owner: codexia
     group: "{{ codexia_service_group | default('codexia') }}"

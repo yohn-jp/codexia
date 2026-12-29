@@ -215,8 +215,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   const projectId = randomUUID();
   const network = `${customName}-net`;
   const databaseName = `${customName}-db`;
-  const bootstrapName = `${customName}-auth-bootstrap`;
-  const oidcName = `${customName}-oidc`;
+  const peerName = `${customName}-auth-peer`;
   const databasePassword = randomBytes(24).toString('hex');
   let networkCreated = false;
   let databaseStarted = false;
@@ -284,7 +283,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       source "$1"
       shift
       setup_oci_better_auth "$@"
-      printf '%s\n%s\n' "$oci_owner_subject" "$OCI_AUTH_IOS_CLIENT"
+      printf '%s\n%s\n%s\n' "$oci_owner_subject" "$OCI_AUTH_IOS_CLIENT" "$oci_auth_session"
     `,
         'setup-model-oci-auth',
         join(root, 'scripts/verification/runtime/better-auth-fixture.sh'),
@@ -293,14 +292,13 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
         network,
         databaseName,
         authDirectory,
-        bootstrapName,
-        oidcName,
+        peerName,
         'codexia_test',
         nodeUserNamespace,
       ],
       { timeout: 180_000 },
     );
-    const [ownerSubject, iosClientId] = authIdentity.split('\n');
+    const [ownerSubject, iosClientId, ownerSession] = authIdentity.split('\n');
     assert.match(ownerSubject, /^[a-zA-Z0-9._@:/|+-]+$/u);
     assert.match(iosClientId, /^[a-zA-Z0-9_-]+$/u);
     const modelLink = join(dataDirectory, 'module-cache', 'semantic', 'semantic', 'models');
@@ -312,6 +310,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       [
         `CODEXIA_OAUTH_OWNER_SUBJECT=${ownerSubject}`,
         `P13_OAUTH_IOS_CLIENT=${iosClientId}`,
+        `P13_OWNER_SESSION=${ownerSession}`,
         `P13_PROJECT_ID=${projectId}`,
         `CODEXIA_DATABASE_URL=postgres://codexia:${databasePassword}@${databaseName}:5432/codexia_test`,
         '',
@@ -328,9 +327,9 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
       '--volume',
       `${helperDirectory}:/app/p13-harness:ro`,
       '--volume',
-      `${join(authDirectory, 'oidc/fixture.mjs')}:/fixture/fixture.mjs:ro`,
+      `${join(authDirectory, 'peer/fixture.mjs')}:/fixture/fixture.mjs:ro`,
       '--volume',
-      `${join(authDirectory, 'oidc/tls.crt')}:/fixture/tls.crt:ro`,
+      `${join(authDirectory, 'peer/tls.crt')}:/fixture/tls.crt:ro`,
       '--volume',
       outputVolume,
     ];
@@ -554,8 +553,7 @@ test('full OCI runs actual tokenizer, speaker, E5 and BGE lifecycle and survives
   } finally {
     if (customStarted) await run(podman, ['rm', '--volumes', '--force', customName], { timeout: 30_000 }).catch(() => {});
     if (replacementStarted) await run(podman, ['rm', '--volumes', '--force', replacementName], { timeout: 30_000 }).catch(() => {});
-    if (networkCreated)
-      await run(podman, ['rm', '--volumes', '--force', '--ignore', bootstrapName, oidcName], { timeout: 30_000 }).catch(() => {});
+    if (networkCreated) await run(podman, ['rm', '--volumes', '--force', '--ignore', peerName], { timeout: 30_000 }).catch(() => {});
     if (databaseStarted) await run(podman, ['rm', '--volumes', '--force', databaseName], { timeout: 30_000 }).catch(() => {});
     if (networkCreated) await run(podman, ['network', 'rm', network], { timeout: 30_000 }).catch(() => {});
     await rm(envFilename, { force: true });

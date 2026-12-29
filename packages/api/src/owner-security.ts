@@ -39,7 +39,6 @@ interface OwnerSecurityPolicyOptions {
 interface OwnerSecurityOptions extends OwnerSecurityPolicyOptions {
   /** Owner clients plus the currently permitted MCP clients. */
   readonly oauthClientIds: (database: unknown) => Promise<readonly string[]>;
-  readonly legacyOidcConfigured: boolean;
   readonly managedOidcStatus: (database: unknown) => Promise<OwnerOidcStatus>;
 }
 
@@ -216,10 +215,7 @@ export function ownerSecurity(options: OwnerSecurityOptions) {
         });
         const registered = new Set(clients.map(({ clientId }) => clientId));
         return ctx.json({
-          provider: {
-            status: options.legacyOidcConfigured ? 'operator-configured-unverified' : 'not-configured',
-            managed: await options.managedOidcStatus(adapter),
-          },
+          provider: await options.managedOidcStatus(adapter),
           clients: clients.map(({ clientId, name, scopes, redirectUris, disabled }) => ({
             clientId,
             name: name ?? clientId,

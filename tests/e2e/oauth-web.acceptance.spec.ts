@@ -53,11 +53,11 @@ test('Desktop Cookie Session admits an owner without browser OAuth credentials',
     await signInAuthorBrowser(page, server, 'desktop');
     const session = await page.evaluate(async () => {
       const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
-      return { status: response.status, body: (await response.json()) as { ownerId?: unknown } };
+      return { status: response.status, body: (await response.json()) as { userId?: unknown } };
     });
     expect(session.status).toBe(200);
-    expect(typeof session.body.ownerId).toBe('string');
-    expect(session.body.ownerId).not.toBe('');
+    expect(typeof session.body.userId).toBe('string');
+    expect(session.body.userId).not.toBe('');
     expect(authorizationHeaders).toEqual([]);
     const cookies = await page.context().cookies(server.apiOrigin);
     const ownerCookie = cookies.find(cookie => cookie.name.includes('session'));
@@ -88,6 +88,7 @@ test('Native iOS OAuth grant consent remains available with effect-only scopes',
       code_challenge_method: 'S256',
       resource: server.audience,
     }).toString();
+    await server.activateOwnerOidc();
     await page.goto(authorize.href);
     await expect(page).toHaveURL(/\/oauth\/login/u);
     await page.getByRole('button', { name: signInLabels.identityProvider }).click();
@@ -374,6 +375,8 @@ ownerConsoleTest(
     await expect(page.getByRole('heading', { name: 'パスキー', exact: true })).toHaveCount(0);
 
     await signInAuthorBrowser(page, authorServer, 'desktop');
+    // Keep the browser's current OAuth-linked session and create a distinct session to revoke.
+    await authorServer.createFreshOwnerSession();
     const consoleEntry = await page.goto(`${origin}/console`);
     expect(consoleEntry?.status()).toBe(200);
     await expect(page.getByRole('heading', { name: consoleLabels.title, exact: true })).toBeVisible();
@@ -382,6 +385,7 @@ ownerConsoleTest(
     const sessions = page.getByRole('list', { name: '有効なセッション' });
     const current = sessions.getByRole('listitem').filter({ hasText: '現在の端末' });
     await expect(current).toBeVisible();
+    await expect(sessions.getByRole('listitem')).toHaveCount(2);
     await expect(current.getByRole('button', { name: /セッションを終了/u })).toHaveCount(0);
 
     const authenticator = await page.context().newCDPSession(page);
@@ -472,12 +476,12 @@ ownerConsoleTest(
       await page.getByRole('button', { name: '他のセッションを終了する', exact: true }).click();
       await expect(sessions.getByRole('listitem')).toHaveCount(1);
       await expect(current).toBeVisible();
+      expect((await fetch(`${origin}/api/session`, { headers: { authorization: `Bearer ${iosGrant.accessToken}` } })).status).toBe(200);
 
       // A verified owner can still manage existing consent when public sign-in discovery is unavailable.
       await page.route(`${origin}/api/auth/codexia/auth-methods`, route => route.fulfill({ status: 503 }));
       await page.getByRole('link', { name: '連携ID', exact: true }).click();
       await expect(page.getByRole('heading', { name: '外部IDプロバイダー', exact: true })).toBeVisible();
-      await expect(page.getByText('運用者による設定があります。所有者との連携はこの画面では未確認です。', { exact: true })).toBeVisible();
       const consents = page.getByRole('list', { name: '保存したアプリ同意' });
       await expect(consents.getByText(authorServer.iosClientId, { exact: true })).toBeVisible();
       const revoke = consents.getByRole('button', { name: '同意を取り消す', exact: true });

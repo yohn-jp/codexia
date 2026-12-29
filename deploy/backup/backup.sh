@@ -280,16 +280,13 @@ SQL
 }
 verify_drill_candidate_api(){
   local candidate="$1" database="$2" api_name="$3"
-  local auth_password app_password oidc_secret=''
+  local auth_password app_password
   local env_file ready=false actual_image database_id network_mode
   [[ "$candidate_api_ready" == true ]] || return 0
   [[ "$(podman inspect --format '{{.HostConfig.NetworkMode}}' "$database")" == none ]] ||
     die 'Restored database must be isolated from all networks before candidate API readiness'
   auth_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
   app_password="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
-  if [[ -v runtime_settings[CODEXIA_OIDC_ISSUER] ]]; then
-    oidc_secret="$(cat /proc/sys/kernel/random/uuid | tr -d '-')$(cat /proc/sys/kernel/random/uuid | tr -d '-')"
-  fi
   api_runtime_dir="$(mktemp -d "$STATE_DIR/restore-drill-api-$suffix.XXXXXX")" || die 'Could not create private candidate API settings directory'
   chmod 0700 "$api_runtime_dir"
   env_file="$api_runtime_dir/runtime.env"
@@ -308,9 +305,6 @@ verify_drill_candidate_api(){
     'HOST=0.0.0.0' \
     'PORT=3000' \
     'CODEXIA_DATA_DIR=/data' >> "$env_file"
-  if [[ -n "$oidc_secret" ]]; then
-    printf '%s\n' "CODEXIA_OIDC_CLIENT_SECRET=$oidc_secret" >> "$env_file"
-  fi
   chmod 0600 "$env_file"
   printf '%s' "$app_password" > "$api_runtime_dir/app-password"
   chmod 0444 "$api_runtime_dir/app-password"
@@ -699,7 +693,7 @@ case "${1:-}" in
         [[ "$setting_line" =~ ^(CODEXIA_[A-Z0-9_]+)=([!-~]*)$ ]] || die 'Candidate runtime settings contain an invalid line'
         setting_key="${BASH_REMATCH[1]}"; setting_value="${BASH_REMATCH[2]}"
         case "$setting_key" in
-          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ISSUER|CODEXIA_OIDC_CLIENT_ID|CODEXIA_OIDC_ALLOWED_ORIGINS|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_API_AUDIENCE) ;;
+          CODEXIA_PUBLIC_ORIGIN|CODEXIA_OIDC_ALLOWED_ORIGINS|CODEXIA_OAUTH_INTROSPECTION_CLIENT_ID|CODEXIA_OAUTH_OWNER_SUBJECT|CODEXIA_OAUTH_OWNER_CLIENT_IDS|CODEXIA_API_AUDIENCE) ;;
           *) die 'Candidate runtime settings contain an unsupported or secret field';;
         esac
         [[ ! -v runtime_settings[$setting_key] ]] || die 'Candidate runtime settings contain a duplicate field'
@@ -710,14 +704,6 @@ case "${1:-}" in
          "${runtime_settings[CODEXIA_OAUTH_OWNER_SUBJECT]:-}" =~ ^[a-zA-Z0-9._@:/|+-]+$ &&
          "${runtime_settings[CODEXIA_OAUTH_OWNER_CLIENT_IDS]:-}" =~ ^[a-zA-Z0-9._:/|+-]+(,[a-zA-Z0-9._:/|+-]+)*$ ]] ||
         die 'Candidate runtime settings are missing required Better Auth identifiers'
-      [[ ( -v runtime_settings[CODEXIA_OIDC_ISSUER] && -v runtime_settings[CODEXIA_OIDC_CLIENT_ID] ) ||
-         ( ! -v runtime_settings[CODEXIA_OIDC_ISSUER] && ! -v runtime_settings[CODEXIA_OIDC_CLIENT_ID] ) ]] ||
-        die 'Candidate OIDC issuer and client ID must be configured together'
-      if [[ -v runtime_settings[CODEXIA_OIDC_ISSUER] ]]; then
-        [[ "${runtime_settings[CODEXIA_OIDC_ISSUER]}" =~ ^https://[^[:space:]]+$ &&
-           "${runtime_settings[CODEXIA_OIDC_CLIENT_ID]}" =~ ^[a-zA-Z0-9._:/|+-]+$ ]] ||
-          die 'Candidate OIDC settings are invalid'
-      fi
       candidate_introspection_secret_file="${13}"
       [[ -f "$candidate_introspection_secret_file" && ! -L "$candidate_introspection_secret_file" && -r "$candidate_introspection_secret_file" ]] ||
         die 'Candidate introspection secret must be a readable private regular file'

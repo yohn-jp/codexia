@@ -49,7 +49,6 @@ def command(args, allowed=(0,), stdin=None, env=None):
 # Lookup metadata only. Never request secret contents.
 BASE_SECRETS = ("codexia-postgres-admin-password", "codexia-postgres-app-password")
 AUTH_SECRETS = ("codexia-auth-database-url", "codexia-auth-secret", "codexia-oauth-introspection-client-secret")
-OPTIONAL_SECRET = "codexia-oidc-client-secret"
 LEGACY_TUNNEL_SECRET = "codexia-tunnel-token"
 LEGACY_TUNNEL_CONTAINER = "codexia-tunnel"
 GATE_UNITS = {
@@ -64,10 +63,10 @@ SYSTEM_UNITS = {
 
 def secret_identities():
     # A single metadata-only snapshot replaces one exists and inspect process
-    # per credential. The host-lock verifier still binds every required ID and
-    # the optional OIDC secret to its exact digest, rejecting any drift.
+    # per credential. The host-lock verifier still binds every required ID to
+    # its exact digest, rejecting any drift.
     rows = command(["podman", "secret", "ls", "--format", "{{.Name}} {{.ID}}"])[1]
-    allowed = set((*BASE_SECRETS, *AUTH_SECRETS, OPTIONAL_SECRET))
+    allowed = set((*BASE_SECRETS, *AUTH_SECRETS))
     hashes = {}
     for row in rows.splitlines():
         fields = row.split()
@@ -122,6 +121,16 @@ def private_text(path):
     require(info is not None and stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid())
     require(info.st_size <= 1024 * 1024)
     return path.read_text(encoding="utf-8")
+
+
+def legacy_operator_oidc(auth_dir, api_unit):
+    """Presence only of the removed operator-configured provider in the staged and running Auth settings."""
+    names = ["runtime.env"]
+    if metadata(api_unit) is not None:
+        names += [f"runtime-{digest_}.env" for digest_ in re.findall(
+            r"(?m)^Environment=CODEXIA_AUTH_SETTINGS_SHA256=([a-f0-9]{64})$", private_text(api_unit))]
+    return any(metadata(auth_dir / name) is not None and
+               re.search(r"(?m)^CODEXIA_OIDC_ISSUER=", private_text(auth_dir / name)) for name in names)
 
 
 def publication_gate_state():
@@ -898,6 +907,8 @@ def observe():
                     "systemUnits": system_evidence, "legacyTunnelPresent": legacy_tunnel,
                     "unitHashes": unit_hashes, "networkHashes": network_hashes, "volumeHashes": volume_hashes,
                     "secretHashes": secret_hashes, "containerHashes": container_hashes}
+        if legacy_operator_oidc(auth_dir, residues[0]):
+            topology["legacyOperatorOidc"] = True
         # Reuse the already validated full-writer observation rather than
         # inferring authentication or a release identity from a container name.
         full = writer.get("writer") if writer and writer.get("hostId") == host_id else None

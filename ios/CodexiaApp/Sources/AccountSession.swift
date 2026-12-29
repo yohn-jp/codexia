@@ -222,7 +222,11 @@ final class AccountSession: ObservableObject {
             let current = try? await read({ try await $0.api_session_get().ok.body.json })
             guard sameSession() else { return }
             // A failed read offers no permission from an earlier one.
-            access = current.map { $0.member.map(Access.member) ?? .owner } ?? .unknown
+            access = switch current?.principal {
+            case .ApiSessionOwner: .owner
+            case .ApiSessionMember(let member): .member(member)
+            case nil: .unknown
+            }
         }
         if case .unknown = access, sameSession() {
             accountNotice = "権限を確認できないため、閲覧だけできます。作品一覧を再読み込みしてください。"

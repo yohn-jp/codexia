@@ -1,6 +1,6 @@
 import { requestConsoleNavigation } from '../../console/console-navigation';
 import { consoleLabels } from '../../console/labels';
-import { useSessionMember } from '../../session-access';
+import { useSessionPrincipal } from '../../session-access';
 import { IdentityManagementPanel } from '../../settings/IdentityManagementPanel';
 import { MemberMcpButton } from '../../settings/MemberMcpPanel';
 import { Button } from '../../ui/Button';
@@ -19,7 +19,7 @@ export function DesktopShell({
   beforeLayoutChange,
   commands,
 }: ApplicationShellProps) {
-  const member = useSessionMember();
+  const role = useSessionPrincipal()?.role;
   return (
     <div className={`${styles.shell} st-desktop-shell st-studio-shell`}>
       <div className={styles.main}>
@@ -43,9 +43,8 @@ export function DesktopShell({
             </nav>
           </div>
           <div className={styles.mastheadActions}>
-            {member ? (
-              <MemberMcpButton />
-            ) : (
+            {role === 'member' ? <MemberMcpButton /> : null}
+            {role === 'owner' ? (
               <>
                 <Button
                   type="button"
@@ -59,7 +58,7 @@ export function DesktopShell({
                 </Button>
                 <IdentityManagementPanel placement="desktop" />
               </>
-            )}
+            ) : null}
             <div className={`${styles.headerSlot} st-studio-header-slot`}>{header}</div>
           </div>
         </div>

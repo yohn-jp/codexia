@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import edgeRedirects from '../../../edge/frontend/static/_redirects?raw';
 import { authClient } from '../auth-client';
-import { type AuthMethodAvailability, fetchAuthMethodAvailability, startUpstreamSignIn } from '../oauth-login';
+import { type AuthMethodAvailability, fetchAuthMethodAvailability, startOidcSignIn } from '../oauth-login';
 import { IdentityManagementPanel } from '../settings/IdentityManagementPanel';
 import { McpClientPanel } from '../settings/McpClientPanel';
 import { MembersPanel } from '../settings/MembersPanel';
@@ -136,7 +136,7 @@ export function ConsoleEntry() {
     setMessage('');
     try {
       const callbackURL = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-      const result = await startUpstreamSignIn(authClient, methods?.managedOidc === true, callbackURL);
+      const result = await startOidcSignIn(authClient, callbackURL);
       if (hasAuthError(result)) throw new Error('IDプロバイダーでのサインインを開始できませんでした。');
       const status = await inspect();
       if (status === 'forbidden') setMessage('このアカウントには管理コンソールの権限がありません。');
@@ -252,7 +252,7 @@ export function ConsoleEntry() {
                     {busy ? '認証を確認しています…' : signInLabels.passkey}
                   </Button>
                 )}
-                {Boolean(methods.upstreamOidc || methods.managedOidc) && (
+                {Boolean(methods.oidc) && (
                   <Button tone="quiet" type="button" disabled={busy} onClick={() => void signInWithProvider()}>
                     {signInLabels.identityProvider}
                   </Button>

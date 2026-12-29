@@ -284,7 +284,7 @@ export async function signInAuthorBrowser(
           ? 'discovery'
           : url.pathname === '/api/auth/oauth2/token'
             ? 'token-exchange'
-            : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/social'
+            : url.pathname.startsWith('/api/auth/oauth2/') || url.pathname === '/api/auth/sign-in/sso'
               ? 'oauth-api'
               : url.pathname.startsWith('/api/auth/')
                 ? 'auth-api'
@@ -316,8 +316,8 @@ export async function signInAuthorBrowser(
     else await page.goto(destination.href);
     await sessionResponse;
     // The navigation may already have released the response body; the same cookie session answers an identical request.
-    const body = (await (await context.request.get(new URL('/api/session', origin).href)).json()) as { ownerId?: unknown };
-    if (typeof body.ownerId !== 'string' || !body.ownerId) throw new Error('The Cookie Session did not return a stable owner identity');
+    const body = (await (await context.request.get(new URL('/api/session', origin).href)).json()) as { userId?: unknown };
+    if (typeof body.userId !== 'string' || !body.userId) throw new Error('The Cookie Session did not return a stable owner identity');
     phases.workspaceReady = now();
     await expect(expectedView).toBeVisible();
     if (requests['token-exchange']?.count) throw new Error('Desktop Cookie Session unexpectedly exchanged a browser OAuth token');

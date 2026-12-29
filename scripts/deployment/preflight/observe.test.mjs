@@ -800,3 +800,11 @@ test('prepared owner Frontend recovery requires the exact fresh installation and
   f.edge.frontend = f.candidateFrontend.identity;
   assert.equal(planFromObservations(f).plan.candidateRoute, 'R6');
 });
+
+test('removed operator-configured OIDC settings block every route before any change', () => {
+  const f = fixture();
+  f.host.topology = { ...f.host.topology, legacyOperatorOidc: true };
+  const { plan } = planFromObservations(f);
+  assert.equal(plan.route, 'R0');
+  assert.ok(plan.blockers.includes('legacy-operator-oidc'));
+});
