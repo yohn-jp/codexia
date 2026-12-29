@@ -24,7 +24,7 @@ export type JobStatus = PublicJob['status'];
 export type PublicJob = wire.PublicJobBody;
 export type InboxItem = wire.InboxItemBody;
 export type InboxListResponse = wire.InboxListBody;
-export type Session = wire.ApiSessionBody & { ownerId: string };
+export type Session = wire.ApiSessionBody;
 export type RuntimeVersion = wire.VersionResponse;
 export type EditorSnapshotRead = wire.ProjectSnapshotResponse;
 export type JobEvent = {
@@ -64,11 +64,12 @@ function requestOptions(signal?: AbortSignal): { signal?: AbortSignal } {
 export const coreApi = {
   version: (): Promise<RuntimeVersion> => generated.apiBrowserVersionGet(),
   session: async (): Promise<Session> => {
-    const session = (await generated.apiSessionGet()) as wire.ApiSessionBody & { ownerId?: unknown };
-    if (typeof session.ownerId !== 'string' || !session.ownerId.trim()) {
-      throw new ApiError('The server returned an invalid owner identity', 502, 'INVALID_RESPONSE');
+    const session = await generated.apiSessionGet();
+    const role = (session.principal as { role?: unknown } | undefined)?.role;
+    if (typeof session.userId !== 'string' || !session.userId.trim() || (role !== 'owner' && role !== 'member')) {
+      throw new ApiError('The server returned an invalid session', 502, 'INVALID_RESPONSE');
     }
-    return session as Session;
+    return session;
   },
   jobs: (signal?: AbortSignal): Promise<PublicJob[]> => generated.jobsListGet(requestOptions(signal)),
   job: (jobId: string, signal?: AbortSignal): Promise<PublicJob> => generated.jobGet(jobId, requestOptions(signal)),

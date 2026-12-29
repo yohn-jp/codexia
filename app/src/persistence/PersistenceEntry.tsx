@@ -6,7 +6,7 @@ import { authClient } from '../auth-client';
 import { CONSOLE_NAVIGATION_REQUEST } from '../console/console-navigation';
 import { createConsoleReturnLocation } from '../console/console-return';
 import { type AuthMethodAvailability, fetchAuthMethodAvailability, startOidcSignIn } from '../oauth-login';
-import { type SessionMember, SessionMemberContext } from '../session-access';
+import { type SessionPrincipal, SessionPrincipalContext } from '../session-access';
 import { signInLabels } from '../sign-in-labels';
 import { BrandMark } from '../ui/BrandMark';
 import { Button } from '../ui/Button';
@@ -69,7 +69,7 @@ export function PersistenceEntry() {
   const [authMethods, setAuthMethods] = useState<AuthMethodAvailability | null>(null);
   const [authMethodsFailed, setAuthMethodsFailed] = useState(false);
   const [authorScope, setAuthorScope] = useState('owner');
-  const [member, setMember] = useState<SessionMember>();
+  const [principal, setPrincipal] = useState<SessionPrincipal>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState<EntryFailure | null>(null);
@@ -112,18 +112,18 @@ export function PersistenceEntry() {
         observed = 'persistence-unavailable';
         throw new Error('保存基盤が利用できません。');
       }
-      if (!session.authorScope || !session.ownerId) {
+      if (!session.authorScope) {
         observed = 'authority';
         throw new Error('このアカウントには原稿編集権限がありません。');
       }
       if (sequence !== inspectSequenceRef.current) return;
       // Drafts, journals and resume positions are kept per person, so an additional user has their own scope.
-      const scope = session.member?.userId ?? session.ownerId;
+      const scope = session.userId;
       if (workspaceScopeRef.current !== null && workspaceScopeRef.current !== scope)
         throw new Error('認証された作者が変わりました。現在の下書きを保護してから再読み込みしてください。');
       workspaceScopeRef.current = scope;
       markApiSessionConfirmed();
-      setMember(session.member);
+      setPrincipal(session.principal);
       setAuthorScope(scope);
       setSessionBlocked(false);
       setState('database');
@@ -281,7 +281,7 @@ export function PersistenceEntry() {
     return (
       <>
         <div inert={sessionBlocked} hidden={sessionBlocked} className={workspaceFrame[sessionBlocked ? 'blocked' : 'open']}>
-          <SessionMemberContext.Provider value={member}>
+          <SessionPrincipalContext.Provider value={principal}>
             <AuthoringScope
               key={authorScope}
               authorScope={authorScope}
@@ -289,7 +289,7 @@ export function PersistenceEntry() {
               registerCoordinator={registerCoordinator}
               onSignOut={() => void signOutOwnerSession()}
             />
-          </SessionMemberContext.Provider>
+          </SessionPrincipalContext.Provider>
         </div>
         {Boolean(consoleNavigationError) && (
           <div className={navError} role="alert">

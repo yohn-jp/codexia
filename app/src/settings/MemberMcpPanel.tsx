@@ -1,7 +1,7 @@
 import { COAUTHOR_PERMISSIONS } from '@codexia/contracts';
 import { useId, useRef, useState } from 'react';
 import { api } from '../api';
-import { useSessionMember } from '../session-access';
+import { useSessionPrincipal } from '../session-access';
 import { Button } from '../ui/Button';
 import { dialog as dialogStyle } from '../ui/dialog.css';
 import { CheckInput, Select } from '../ui/Field';
@@ -21,7 +21,8 @@ const EMPTY: Draft = { clientId: '', projectIds: [], coauthorProjectIds: [] };
 /** An additional user's own delegation to the clients the owner has registered, within its current permissions. */
 export function MemberMcpButton() {
   const id = useId();
-  const member = useSessionMember();
+  const principal = useSessionPrincipal();
+  const member = principal?.role === 'member' ? principal : undefined;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [list, setList] = useState<MemberMcpList | null>(null);
   const [titles, setTitles] = useState<ReadonlyMap<string, string>>(new Map());

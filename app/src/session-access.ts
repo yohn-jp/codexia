@@ -1,8 +1,8 @@
 import { createContext, useContext } from 'react';
-import type { ApiSessionMember } from './generated/http/schemas/apiSessionMember.zod';
+import type { ApiSessionBody } from './generated/http/schemas/apiSessionBody.zod';
 
-/** What `/api/session` reports about an additional user. The owner has no such record and is unrestricted. */
-export type SessionMember = ApiSessionMember;
+/** The authority `/api/session` confirmed. `undefined` means it has not been confirmed: it is never the owner. */
+export type SessionPrincipal = ApiSessionBody['principal'];
 
 export interface WorkAccess {
   readonly canWrite: boolean;
@@ -11,12 +11,12 @@ export interface WorkAccess {
   readonly canPublish: boolean;
 }
 
-export const SessionMemberContext = createContext<SessionMember | undefined>(undefined);
+export const SessionPrincipalContext = createContext<SessionPrincipal | undefined>(undefined);
 
 /** Only decides what the screen offers; the server checks every operation again. */
-export function workAccess(member: SessionMember | undefined, projectId: string): WorkAccess {
-  if (!member) return { canWrite: true, canPropose: true, canApprove: true, canPublish: true };
-  const permissions = member.projects.find(project => project.projectId === projectId)?.permissions ?? [];
+export function workAccess(principal: SessionPrincipal | undefined, projectId: string): WorkAccess {
+  if (principal?.role === 'owner') return { canWrite: true, canPropose: true, canApprove: true, canPublish: true };
+  const permissions = principal?.projects.find(project => project.projectId === projectId)?.permissions ?? [];
   return {
     canWrite: permissions.includes('write'),
     canPropose: permissions.includes('propose'),
@@ -25,10 +25,15 @@ export function workAccess(member: SessionMember | undefined, projectId: string)
   };
 }
 
-export function useSessionMember(): SessionMember | undefined {
-  return useContext(SessionMemberContext);
+export function useSessionPrincipal(): SessionPrincipal | undefined {
+  return useContext(SessionPrincipalContext);
 }
 
 export function useWorkAccess(projectId: string): WorkAccess {
-  return workAccess(useContext(SessionMemberContext), projectId);
+  return workAccess(useContext(SessionPrincipalContext), projectId);
+}
+
+export function useCanCreateWork(): boolean {
+  const principal = useContext(SessionPrincipalContext);
+  return principal?.role === 'owner' || (principal?.role === 'member' && principal.createProjects);
 }

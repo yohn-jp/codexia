@@ -166,10 +166,23 @@ model OAuthConsentContextBody {
 alias MemberPermission = "read" | "write" | "propose" | "approve" | "publish" | "manage";
 
 /** Present for an additional user only; the owner is unrestricted. */
+model ApiSessionOwner {
+  role: "owner";
+  ...Record<never>;
+}
+
 model ApiSessionMember {
-  userId: string;
+  role: "member";
   createProjects: boolean;
   projects: ApiSessionMemberProject[];
+  ...Record<never>;
+}
+
+/** Which authority the server confirmed for this user. A client that has not read it holds neither. */
+@oneOf
+union ApiSessionPrincipal {
+  owner: ApiSessionOwner,
+  member: ApiSessionMember,
 }
 
 model ApiSessionMemberProject {
@@ -178,11 +191,11 @@ model ApiSessionMemberProject {
 }
 
 model ApiSessionBody {
-  ownerId: string;
+  userId: string;
   authenticated: true;
   authorScope: string;
-  member?: ApiSessionMember;
-  ...Record<unknown>;
+  principal: ApiSessionPrincipal;
+  ...Record<never>;
 }
 
 model PublicJobBody {

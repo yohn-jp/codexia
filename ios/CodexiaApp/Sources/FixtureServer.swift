@@ -235,7 +235,7 @@ actor FixtureServer: ClientTransport {
                 runtime: .init(), modules: .init()))
         case "api_session_get":
             return (.init(status: .ok, headerFields: [.contentType: "application/json"]),
-                    .init(Data(#"{"ownerId":"fixture","authenticated":true,"authorScope":"owner"}"#.utf8)))
+                    .init(Data(#"{"userId":"fixture","authenticated":true,"authorScope":"owner","principal":{"role":"owner"}}"#.utf8)))
         case "projects_list_get":
             return try json(Schema.ProjectPageResponse(projects: scenario == .empty ? [] : [
                 .init(id: Self.projectID, title: "霧の港の灯台守", settings: .init(), version: 1,

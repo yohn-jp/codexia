@@ -62,7 +62,7 @@ public actor NativeOAuthSession {
         ])
         var verified = try makeGrant(response)
         let identity = try await resolveSession(accessToken: verified.accessToken)
-        verified.subject = identity.ownerId
+        verified.subject = identity.userId
         verified.authorScope = identity.authorScope
         guard let refresh = response.refresh_token, validBearer(refresh) else { throw OAuthError.invalidToken }
         try Task.checkCancellation()
@@ -137,7 +137,7 @@ public actor NativeOAuthSession {
             try keychain.write(rotated)
         }
         let identity = try await resolveSession(accessToken: verified.accessToken)
-        verified.subject = identity.ownerId
+        verified.subject = identity.userId
         verified.authorScope = identity.authorScope
         if let grant, grant.subject != verified.subject {
             self.grant = nil
@@ -157,7 +157,7 @@ public actor NativeOAuthSession {
         try OAuthGrant(response: response, config: configuration)
     }
 
-    private struct SessionIdentity: Decodable { let authenticated: Bool; let ownerId: String; let authorScope: String }
+    private struct SessionIdentity: Decodable { let authenticated: Bool; let userId: String; let authorScope: String }
 
     private func resolveSession(accessToken: String) async throws -> SessionIdentity {
         var request = URLRequest(url: configuration.origin.appending(path: "api/session"))
@@ -165,7 +165,7 @@ public actor NativeOAuthSession {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, status) = try await requestData(request)
         guard status == 200, let value = try? JSONDecoder().decode(SessionIdentity.self, from: data),
-              value.authenticated, !value.ownerId.isEmpty, !value.authorScope.isEmpty else { throw OAuthError.invalidToken }
+              value.authenticated, !value.userId.isEmpty, !value.authorScope.isEmpty else { throw OAuthError.invalidToken }
         return value
     }
 

@@ -1,5 +1,5 @@
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
-import { useSessionMember, useWorkAccess } from '../../session-access';
+import { useCanCreateWork, useWorkAccess } from '../../session-access';
 import { Button } from '../../ui/Button';
 import { Select, TextInput } from '../../ui/Field';
 import { fieldHeading, fieldStyle } from '../../ui/field.css';
@@ -43,7 +43,7 @@ export function LibraryPanel({
   handle?: Ref<LibraryPanelHandle>;
   children?: ReactNode;
 }) {
-  const canCreateWork = useSessionMember()?.createProjects ?? true;
+  const canCreateWork = useCanCreateWork();
   const { canPublish } = useWorkAccess(project?.id ?? '');
   const management = useRef<HTMLElement>(null);
   const projectSelect = useRef<HTMLSelectElement>(null);
